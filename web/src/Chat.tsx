@@ -49,7 +49,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -2636,7 +2636,10 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   const sleep = useSleep(channelId, work.busy)
   const background = useInBackground(channelId), ends = useStore((d) => sampledEnds(d.sessions[channelId]) ?? null)
   const end = useStore((d) => runEnd(d.sessions[channelId]))
-  const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null })
+  // Whose run is out of reach, or who would have to answer what he wrote last and is not there. A message the hub keeps
+  // for its agent says under itself whom it waits for.
+  const away = useAwayMachine(channelId), asked = useStore((d) => { const last = d.messages[channelId]?.list.at(-1); return !last?.inbox && last?.author.id === d.state?.me.id })
+  const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null }) ?? (asked ? away : null)
   const machineName = useMachineName()
   const slot = useRef<HTMLDivElement>(null)
   const { says, thing } = useLineState({
@@ -3772,7 +3775,9 @@ export function Chat({
   // A control that stands in for a bot command (the model chip for /model) runs it here, as if
   // typed. The reply names the interaction; its first usable menu opens by itself (ReplyPicker).
   const [opensReply, setOpensReply] = useState<ReadonlySet<string>>(NO_IDS)
+  const unreached = useAwayMachine(channel.id)
   const runCommand = async (name: string) => {
+    if (unreached) return fail(`/${name} was not run. ${machineName(unreached)} is offline.`)
     try {
       const result = await api.command(channel.id, name, [])
       if (!result.acknowledged) return fail(`/${name} may have run. Check the thread.`)

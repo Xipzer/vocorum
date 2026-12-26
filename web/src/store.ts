@@ -5106,11 +5106,13 @@ export function useAgentOnline(channelId: string): boolean | undefined {
 // The machine that would have to answer a press on this bot's message, when it is not connected to the hub. Null: it is,
 // or nobody knows (no machine named, or this page itself is still finding out). One that has just gone is mostly back in a
 // moment (its Kimaki starts anew, its line drops): that is not said, and nothing goes off and on again.
+// `bot` left out: the machine that answers in this chat, whichever bot writes for it.
 const AWAY_AFTER_MS = 15_000
-export function useAwayMachine(channelId: string, bot: string | null): string | null {
+export function useAwayMachine(channelId: string, bot?: string | null): string | null {
   const away = useSyncExternalStore(store.onPresences, () => {
-    const machine = bot && !store.data.presencePending ? machineOf(store.data.state, store.channel(channelId)) : null
-    return machine && store.presence(bot!)?.machines?.some((m) => m.machine === machine && !m.online) ? machine : null
+    const machine = bot !== null && !store.data.presencePending ? machineOf(store.data.state, store.channel(channelId)) : null
+    const known = !machine ? [] : bot ? [store.presence(bot)] : Object.values(store.presences)
+    return known.some((p) => p?.machines?.some((m) => m.machine === machine && !m.online)) ? machine : null
   })
   const [gone, setGone] = useState(away)
   useEffect(() => {
