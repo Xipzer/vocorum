@@ -119,3 +119,14 @@ test("the page's upload in parts arrives through the app, which hands on only th
   expect(sent).toMatchObject({ filename: 'image.png', size: 3_000_000 })
   await t.cleanup()
 })
+
+test('the bytes go while the device still writes the upload down, and the hub is told that it is whole only after that', async () => {
+  const h = hub(), file = new Blob([bytes(100_000)])
+  let written = () => {}
+  const sent = sendParts(file, 'note-1', {}, h.ask, () => {}, undefined, (_id, _have, drop) => drop && new Promise<void>((resolve) => { written = resolve }))
+  await expect.poll(() => h.kept.get('note-1')?.length).toBe(100_000)
+  await new Promise((r) => setTimeout(r, 50))
+  expect(h.asked.at(-1)).toMatch(/^PUT/)
+  written()
+  expect(await sent).toMatchObject({ size: 100_000 })
+})
