@@ -91,8 +91,10 @@ export { isSpoiler }
  *  the sender gave the picture (Discord's alt text). `file`: what Download saves when the picture is a view of a file (a PDF's
  *  page): the file itself, not the picture. */
 export type Viewable = { fileId?: string; url: string; small?: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
+/** A picture to draw on. `seen`: the address of what the page shows of it. */
+export type ToDraw = Pick<Viewable, 'url' | 'name' | 'width' | 'height'> & { seen?: string }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
-export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: { url: string; name: string }) => void }
+export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: ToDraw) => void }
 
 // A separate button, never part of the picture's open or long-press target.
 // The description can be much longer than its tile, so give it a scrolling dialog.
@@ -340,7 +342,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   const forward = posted?.forward && (() => { closed(current.current); posted.forward!() })
   const image = useImageMenu(item.video || !item.url ? null : item, {
     forward: tablet ? forward : undefined,
-    draw: posted?.draw && !item.file ? () => { closed(current.current); posted.draw!(item) } : undefined,
+    draw: posted?.draw && !item.file ? () => { closed(current.current); posted.draw!({ ...item, seen: picture.current?.currentSrc }) } : undefined,
   })
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
   // back to the picture's thumbnail afterwards.
@@ -729,15 +731,20 @@ const alone = (e: React.SyntheticEvent<HTMLVideoElement>) => {
   backWithHub(e.currentTarget)
 }
 
-/** `stand`: its still, for one he has stepped to. `children`: the same behind it until it has a picture of its own to show, as a
- *  player shows not even its poster at once. */
-function ViewerVideo({ item, stand, children }: { item: Viewable; stand?: Stand; children: ReactNode }) {
-  const ref = useRef<HTMLVideoElement>(null)
+/** Whether a player has a picture of its own to show. Until then its still stands behind it, as it shows not even its poster at once. */
+function useShows(player: React.RefObject<HTMLVideoElement | null>) {
   const [shows, setShows] = useState(false)
   useEffect(() => {
-    const video = ref.current!, first = video.requestVideoFrameCallback?.(() => setShows(true))
+    const video = player.current!, first = video.requestVideoFrameCallback?.(() => setShows(true))
     return () => { if (first !== undefined) video.cancelVideoFrameCallback(first) }
-  }, [])
+  }, [player])
+  return shows
+}
+
+/** `stand`: its still, for one he has stepped to. `children`: the same, to stand behind it. */
+function ViewerVideo({ item, stand, children }: { item: Viewable; stand?: Stand; children: ReactNode }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  const shows = useShows(ref)
   const { src, lack, hear, making } = useFilm(item.url, item.width, () => ref.current)
   useLayoutEffect(() => {
     const viewer = ref.current!, inline = item.inline
@@ -800,7 +807,7 @@ function useFilm(url: string, width: number | null | undefined, player: () => HT
 // The hub's still stands where the picture would. (A poster goes when the sound starts.)
 const still = (lack: Lack | null, url: string): CSSProperties | undefined =>
   lack === 'picture' && url.startsWith('/attachments/') ? { background: `#000 url("${posterOf(url)}") center / contain no-repeat` } : undefined
-const posterOf = (url: string) => `${url}${url.includes('?') ? '&' : '?'}poster=1`
+export const posterOf = (url: string) => `${url}${url.includes('?') ? '&' : '?'}poster=1`
 
 /** The machine's own player, where the app can call it. */
 function useVideoPlayer(url: string) {
@@ -844,9 +851,11 @@ function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; n
   </div>
 }
 
-/** A video in the Workspace. One that cannot be read says so in its place: the player's own mark would turn for ever. */
-export function PlainVideo({ a, url, player }: { a: Attachment; url: string; player: React.RefObject<HTMLVideoElement> }) {
+/** A video in the Workspace. One that cannot be read says so in its place: the player's own mark would turn for ever.
+ *  `stand`: its still, where that is ready. */
+export function PlainVideo({ a, url, player, stand }: { a: Attachment; url: string; player: React.RefObject<HTMLVideoElement>; stand?: string }) {
   const { src, lack, hear, making, again } = useFilm(url, a.width, () => player.current)
+  const shows = useShows(player)
   const { opening, path, open } = useVideoPlayer(url)
   const lost = lack === 'file' && making === undefined
   const retry = useRef(again)
@@ -854,7 +863,8 @@ export function PlainVideo({ a, url, player }: { a: Attachment; url: string; pla
   useEffect(() => (lost ? onBack(() => retry.current()) : undefined), [lost])
   if (lost) return <NotLoaded retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</NotLoaded>
   return <div className="plain-video">
-    <video ref={player} className="look-media" src={src} controls preload="metadata" onPlay={alone} {...hear} style={still(lack, url)} />
+    {stand && !shows && <img className="look-still" src={stand} alt="" decoding="sync" />}
+    <video ref={player} className="look-media" src={src} poster={shows ? undefined : stand} controls preload="metadata" onPlay={alone} {...hear} style={still(lack, url)} />
     {lack ? <VideoFallback lack={lack} url={url} making={making} /> : <FilmWaits player={player} />}
   </div>
 }
@@ -1069,12 +1079,12 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
   return props.controls ? <><video ref={ref} onPlay={alone} onClick={startsAt} {...props} /><FilmWaits player={ref} /></> : <video ref={ref} {...props} />
 }
 
-// The small copy of a picture for this place: the hub's address of it, and how wide it is. One small enough to be shown
-// itself has one too, by its id alone.
+// The small copy of a picture for this device to keep: the hub's address of it, by its id alone, and how wide it is. Never the
+// address the picture is drawn from: a browser has one thing under an address, and once it has the bytes from there it has the
+// picture no longer. What opens from it (the viewer, the editor) stood empty then until it had come once more.
 const copyOf = (id: string, src: string, shown: number): [string, number] => {
   const { width } = previewOf(src)
-  if (width < Infinity) return [src, width]
-  const want = previewSize(Math.ceil((shown || 550) * (window.devicePixelRatio || 1))) ?? 1920
+  const want = width < Infinity ? width : (previewSize(Math.ceil((shown || 550) * (window.devicePixelRatio || 1))) ?? 1920)
   return [`/attachments/${id}?width=${want}`, want]
 }
 /** The device's copy is drawn: with no hub in reach whatever it has, else one as good as the hub's own. */
@@ -1228,7 +1238,8 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
   const cap: CSSProperties | undefined = !fit && own ? { maxWidth: own.width, maxHeight: own.height } : undefined
   const upload = useSendingFile(item.upload)
   const kept = useOwnFilm(item.url)
-  const image = useImageMenu(shown && !item.video && !item.upload ? item : null, { show: onWorkspace, draw: onDraw && (() => onDraw(item)) })
+  const cell = useRef<HTMLDivElement>(null)
+  const image = useImageMenu(shown && !item.video && !item.upload ? item : null, { show: onWorkspace, draw: onDraw && (() => onDraw({ ...item, seen: cell.current?.querySelector('img')?.currentSrc })) })
   const description = shown && !item.video ? item.alt?.trim() || undefined : undefined
   const actions = image.open && <button type="button" className="icon-button image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" /></button>
   if (failed && shown)
@@ -1245,7 +1256,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
       </div>
     )
   return (
-    <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
+    <div ref={cell} className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
         {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
         {item.video ? shown ? kept.still && !kept.film ? <img src={kept.still} alt="" onError={kept.lose} /> : <InlineVideo src={kept.film ?? item.url} poster={kept.still} onLoadedData={kept.shown} onError={kept.film ? kept.lose : undefined} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}
@@ -1720,8 +1731,7 @@ function GallerySet({ items, of }: { items: GalleryItem[]; of: object }) {
   const show = (index: number, own: GalleryItem[]) => {
     const at = groups.findIndex((g) => g.of === of)
     const before = groups.slice(0, Math.max(0, at)).flatMap((g) => g.items), after = at < 0 ? [] : groups.slice(at + 1).flatMap((g) => g.items)
-    // In the viewer its colours stand for one that is not there yet.
-    setView({ items: [...before, ...own, ...after].map((i) => ({ ...i, tint: i.attachment?.tint })), index: before.length + index })
+    setView({ items: [...before, ...own, ...after], index: before.length + index })
   }
   const live = items.filter((i) => !i.missing)
   const lone = live.length === 1 && live[0]!.video ? live[0]! : null

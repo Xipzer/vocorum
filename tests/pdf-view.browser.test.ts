@@ -277,17 +277,19 @@ test.skipIf(!ready)('a slow image version cannot display or open the previous pi
       const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/figure`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'image/png', 'x-ws-kind': 'doc', 'x-ws-title': 'Figure' }, body })
       expect(r.status).toBe(200)
     }
+    // It is asked for while he looks at the one before it.
+    const started = Promise.withResolvers<void>(), first = Promise.withResolvers<string>()
+    await p.route('**/*', async r => {
+      const url = r.request().url()
+      if (r.request().resourceType() === 'image' && url.includes('figure')) { first.resolve(url); if (url !== await first.promise) { started.resolve(); await gate.promise } }
+      await r.continue()
+    })
     await f.go(p, `#/c/${work.id}?w=figure@1`)
     const picture = pop(p).locator('img.look-image')
     const width = () => picture.evaluate(el => (el as HTMLImageElement).naturalWidth)
     await expect.poll(width).toBe(60)
-    const started = Promise.withResolvers<void>()
-    await p.route('**/*', async r => {
-      if (r.request().resourceType() === 'image' && r.request().url().includes('figure')) { started.resolve(); await gate.promise }
-      await r.continue()
-    })
-    await pop(p).getByRole('button', { name: 'Newer version' }).click()
     await started.promise
+    await pop(p).getByRole('button', { name: 'Newer version' }).click()
     expect.soft(await width()).toBe(0)
     gate.resolve()
     await expect.poll(width).toBe(90)

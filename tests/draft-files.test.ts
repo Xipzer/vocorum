@@ -612,6 +612,19 @@ test('an edited picture is not put back as it was before the edit when the bytes
   expect(s.disk.get('draft:a')![0]!.blob!.size).toBe(40)
 })
 
+test('an edited picture stays at the address it was made ready under, and one whose file has gone meanwhile is let go of', async () => {
+  const s = setup(), letGo = vi.spyOn(URL, 'revokeObjectURL')
+  const plan = png('plan.png', 500), preview = URL.createObjectURL(plan)
+  s.files.add('draft:a', [plan], preview)
+  const { key } = s.files.list('draft:a')[0]!, edited = png('plan.png', 40), ready = URL.createObjectURL(edited)
+  expect(s.files.list('draft:a')[0]!.preview).toBe(preview)
+  s.files.replaceFile('draft:a', key, edited, ready)
+  expect(s.files.list('draft:a')[0]!.preview).toBe(ready)
+  s.files.replaceFile('draft:a', 'removed', edited, 'blob:late')
+  expect(letGo.mock.calls).toEqual([[preview], ['blob:late']])
+  letGo.mockRestore()
+})
+
 test('a picture the device has is read again from there, also when the last write of its row was refused', async () => {
   let full = false
   const s = setup({ full: () => full })

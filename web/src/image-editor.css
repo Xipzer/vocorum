@@ -61,7 +61,16 @@
   touch-action: none;
   user-select: none;
 }
+/* What stands there until the file is decoded, under the strokes. */
+.image-editor-picture > img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  translate: -50% -50%;
+}
 .image-editor-picture canvas {
+  position: relative;
   display: block;
 }
 .image-editor-picture.draw canvas {

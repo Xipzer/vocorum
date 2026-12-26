@@ -82,16 +82,20 @@ export const sentFilm = (url: string): { film?: string; still?: string } | undef
   const id = idOf(url), k = id ? kept.get(id) : [...kept.values()].find((k) => k.url === url)
   return k && (k.film ? { film: k.url, still: k.frame || undefined } : { still: k.url })
 }
-/** Its picture as a player shows it now: the row is drawn anew as the hub gets it, and the next player opens on this. */
-export function keepFrame(film: string, player: HTMLVideoElement) {
-  const k = [...kept.values()].find((k) => k.film && k.url === film)
-  if (!k || k.frame !== undefined || !player.videoWidth) return
+/** What a player shows now, as a picture. */
+export function frameOf(player: HTMLVideoElement) {
   const canvas = document.createElement('canvas'), scale = Math.min(1, 1600 / player.videoWidth)
   canvas.width = Math.round(player.videoWidth * scale)
   canvas.height = Math.round(player.videoHeight * scale)
   canvas.getContext('2d')?.drawImage(player, 0, 0, canvas.width, canvas.height)
+  return new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.85))
+}
+/** Its picture as a player shows it now: the row is drawn anew as the hub gets it, and the next player opens on this. */
+export function keepFrame(film: string, player: HTMLVideoElement) {
+  const k = [...kept.values()].find((k) => k.film && k.url === film)
+  if (!k || k.frame !== undefined || !player.videoWidth) return
   k.frame = ''
-  canvas.toBlob((blob) => { if (blob && [...kept.values()].includes(k)) k.frame = URL.createObjectURL(blob) }, 'image/jpeg', 0.85)
+  void frameOf(player).then((blob) => { if (blob && [...kept.values()].includes(k)) k.frame = URL.createObjectURL(blob) })
 }
 /** The hub's copy has shown: the file's goes a while later (another view of it may still be drawing). */
 export function hubShown(url: string) {

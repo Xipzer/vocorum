@@ -121,6 +121,19 @@ svg.flip {
   border: 0;
   background: var(--bg-0);
 }
+/* Behind a player until that has a picture of its own to show. */
+.look-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--bg-0);
+}
+.look-still + .look-media {
+  position: relative;
+  background: none;
+}
 /* A PDF drawn by the app (PdfPages.tsx): white pages one under another on the dark ground, the
    column scrolling; a page opens in the picture viewer. The pager floats at the foot. */
 .pdf-view {

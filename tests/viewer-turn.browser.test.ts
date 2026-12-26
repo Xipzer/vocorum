@@ -9,7 +9,7 @@ import { AttachmentBuilder } from 'discord.js'
 import type { Page, Route } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, calls, engine, startFold, type Fold } from './fold-kit.ts'
 import { inSight, more, paced, paintedFrames } from './painted-frames.ts'
 
 const COLOURS = { desk: [200, 70, 60], laptop: [60, 160, 90], studio: [60, 100, 200], lamp: [210, 180, 60], walk: [150, 70, 170] } as const
@@ -215,8 +215,7 @@ for (const [name, size, reach] of [['phone', PHONE, 300], ['iPad', TABLET, 900]]
   } finally { await p.context().close() }
 }, 120_000)
 
-// Some Linux WebKit builds crash on video without the GStreamer WebM plugins.
-test.skipIf(!behaviour || engine === 'webkit')('phone: a film among pictures comes in as its still, which stands until it plays', async () => {
+test.skipIf(!behaviour || !calls)('phone: a film among pictures comes in as its still, which stands until it plays', async () => {
   const { p, free } = await open(PHONE, film, ({ name, whole }) => name === 'walk' && whole)
   try {
     expect(await painted(p, ['desk', 'walk'], () => swipes(p, [-240]), free)).toMatchObject({ back: 0, nothing: 0, last: 'walk' })

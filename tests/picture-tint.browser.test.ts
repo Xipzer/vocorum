@@ -17,6 +17,11 @@ beforeAll(async () => {
   await thread.send({ content: 'one', files: [await file('wide.png', 1800, 1100, '#6fb3e8', '#3f8a4a')] })
   await thread.send({ content: 'covered', files: [await file('SPOILER_end.png', 1800, 1100, '#6fb3e8', '#3f8a4a')] })
   await thread.send({ content: 'three', files: [await file('a.png', 1600, 1600, '#e88f6f', '#55408a'), await file('b.png', 1800, 1100, '#22335f', '#0f1420'), await file('c.png', 1500, 2400, '#cfe8d0', '#2f6a5a')] })
+  // As an agent sends them: numbered, each in a gallery of its own.
+  await thread.send({
+    flags: 1 << 15, files: [await file('d.png', 1800, 1100, '#e8d06f', '#3f4a8a'), await file('e.png', 1800, 1100, '#6fb3e8', '#8a3f4a')],
+    components: [{ type: 10, content: '**1.** The gate' }, { type: 12, items: [{ media: { url: 'attachment://d.png' } }] }, { type: 10, content: '**2.** Covered' }, { type: 12, items: [{ media: { url: 'attachment://e.png' }, spoiler: true }] }],
+  })
   id = thread.id
 }, 120_000)
 afterAll(async () => { if (behaviour) await f.stop() })
@@ -25,7 +30,7 @@ test.skipIf(!behaviour)('a picture on its way shows its colours, then itself alo
   // Seen once: the hub has made the copies, and from them the colours.
   const first = await f.page('phone', {}, { ios: true, touch: true })
   await f.go(first, `#/c/${id}`)
-  await expect.poll(async () => (await f.hub.store.tints(await first.evaluate((c) => fetch(`/client/channels/${c}/messages`).then((r) => r.json()).then((r: { messages: Array<{ attachments: Array<{ id: string }> }> }) => r.messages.flatMap((m) => m.attachments.map((a) => a.id))), id))).size, { timeout: 15_000 }).toBeGreaterThanOrEqual(4)
+  await expect.poll(() => first.evaluate((c) => fetch(`/client/channels/${c}/messages`).then((r) => r.json()).then((r: { messages: Array<{ attachments: Array<{ tint?: string }> }> }) => r.messages.flatMap((m) => m.attachments).filter((a) => a.tint).length), id), { timeout: 15_000 }).toBe(5)
   await first.context().close()
 
   const p = await f.page('phone', {}, { ios: true, touch: true })
@@ -35,16 +40,16 @@ test.skipIf(!behaviour)('a picture on its way shows its colours, then itself alo
     await p.route('**/attachments/**', (r) => (hold ? void held.push(r) : r.continue()))
     await f.go(p, `#/c/${id}`)
     const cells = p.locator('.chat-history .media-cell')
-    await expect.poll(() => cells.count()).toBe(5)
+    await expect.poll(() => cells.count()).toBe(7)
     const seen = () => cells.evaluateAll((all) => all.map((c) => { const t = c.querySelector('.media-tint'); return t ? Number(getComputedStyle(t).opacity) : null }))
-    await expect.poll(seen).toEqual([1, null, 1, 1, 1])
+    await expect.poll(seen).toEqual([1, null, 1, 1, 1, 1, null])
     // It lies exactly where the picture will be.
     const boxes = await cells.first().evaluate((c) => ['.media-tint', 'img'].map((s) => { const r = c.querySelector(s)!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) }))
     for (const [i, n] of boxes[0]!.entries()) expect(Math.abs(n - boxes[1]![i]!), `side ${i}`).toBeLessThanOrEqual(1)
     if (process.env['SHOTS_TO']) await p.screenshot({ path: `${process.env['SHOTS_TO']}/tint-${engine}-before.png` })
     hold = false
     for (const r of held) await r.continue().catch(() => {})
-    await expect.poll(seen).toEqual([0, null, 0, 0, 0])
+    await expect.poll(seen).toEqual([0, null, 0, 0, 0, 0, null])
     if (process.env['SHOTS_TO']) await p.screenshot({ path: `${process.env['SHOTS_TO']}/tint-${engine}-after.png` })
   } finally { await p.context().close() }
 }, 60_000)

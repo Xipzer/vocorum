@@ -37,7 +37,7 @@ import { cronLabel, remindSaid, timesSheet } from './remind.ts'
 import { replyIn, setReply } from './reply.ts'
 import { ApiError, api, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
-import { Lightbox } from './Media.tsx'
+import { Lightbox, type ToDraw } from './Media.tsx'
 import { exportOwn } from './media-export.tsx'
 import { SendMark } from './SendMark.tsx'
 import { customName, customTag, emojify, emojiNow, expandEmoji, serverEmoji } from './emoji.tsx'
@@ -716,7 +716,7 @@ export function Composer({
   onReplyPing: (ping: boolean) => void
   onCancelReply: () => void
   /** A picture from the chat being drawn on; Done attaches the drawing here. */
-  drawing?: { url: string; name: string } | null
+  drawing?: ToDraw | null
   onDrawn?: (done: boolean) => void
   onResult: (result: InteractionResult, name: string) => void
   onError: (why: unknown) => void
@@ -1697,8 +1697,9 @@ export function Composer({
 
   // Drops anywhere in the chat, pastes and the file picker share this intake.
   // A picked command owns the whole selection, even when it can't use it.
-  const addFiles = (files: FileList | File[]) => {
+  const addFiles = (files: FileList | File[], preview?: string) => {
     if (!files.length) return
+    if (preview && (command || !takesFiles)) URL.revokeObjectURL(preview)
     if (command) {
       if (!command.options.some(o => o.type === 11)) store.fail('This command doesn’t take files.')
       else if (files.length > 1) store.fail('No files added. Add one file at a time.')
@@ -1707,7 +1708,7 @@ export function Composer({
     }
     if (!takesFiles) return void store.fail(`${NO_FILES}.`)
     glideRow.current = true
-    draftFiles.add(draftKey, files)
+    draftFiles.add(draftKey, files, preview)
   }
   const addRef = useRef(addFiles)
   addRef.current = addFiles
@@ -2502,10 +2503,12 @@ export function Composer({
           return u && (u.file || load) && (
             <ImageEditor
               file={u.file}
+              seen={u.library ? library?.thumb(u.library.id, 512) : u.preview}
+              natural={u.library}
               load={load}
               onClose={() => setEditingImage(null)}
-              onDone={(file) => {
-                draftFiles.replaceFile(draftKey, u.key, file)
+              onDone={(file, preview) => {
+                draftFiles.replaceFile(draftKey, u.key, file, preview)
                 setEditingImage(null)
               }}
             />
@@ -2514,9 +2517,11 @@ export function Composer({
         {drawing && onDrawn && (
           <ImageEditor
             start="draw"
+            seen={drawing.seen}
+            natural={drawing}
             load={() => pictureFile(drawing.url, drawing.name)}
             onClose={() => onDrawn(false)}
-            onDone={(file) => { addFiles([file]); onDrawn(true) }}
+            onDone={(file, preview) => { addFiles([file], preview); onDrawn(true) }}
           />
         )}
         {dropping && (takesFiles || command) && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}

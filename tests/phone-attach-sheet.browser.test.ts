@@ -1817,10 +1817,18 @@ test.skipIf(!ready)('the iPhone app: a photo held in the grid opens its sheet, a
     await held.waitFor()
     expect(await held.locator('.sheet-wide').innerText()).toBe('Remove file')
     expect(await held.getByRole('menuitemcheckbox').getAttribute('aria-checked')).toBe('true')
-    // Edit Image: the editor opens on it.
+    // Edit Image: the editor opens on it as the sheet showed it, and it lies still once the app has made the one to edit.
+    const { promise: made, resolve: give } = Promise.withResolvers<void>()
+    await context.route('**/app/photos/thumb/*?edit=1*', async (route) => { await made; await route.fallback() })
     await held.getByRole('menuitem', { name: 'Edit Image' }).tap()
     await page.getByRole('dialog', { name: 'Edit image' }).waitFor()
-    await page.locator('.image-editor canvas').waitFor()
+    const stands = page.locator('.image-editor-picture > img'), lies = () => rect(page, '.image-editor canvas')
+    await stands.waitFor()
+    expect(new URL(await stands.evaluate((img: HTMLImageElement) => img.src)).searchParams.get('w')).toBe('512')
+    const first = await lies()
+    give()
+    await stands.waitFor({ state: 'detached' })
+    expect(await lies()).toEqual(first)
   } finally { await context.close() }
 }, 90_000)
 
@@ -2017,9 +2025,8 @@ test.skipIf(!ready)('the iPhone app with photos-edit: a library photo in the row
     await options.getByRole('menuitem', { name: 'Edit Image' }).tap()
     const editor = page.getByRole('dialog', { name: 'Edit image' })
     await page.locator('.image-editor canvas').waitFor()
-    // Opened at the editing size, not the 512 thumbnail.
-    const asked = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('edit=1')))
-    expect(asked.length).toBe(1)
+    // Made of the one at the editing size, not of the 512 thumbnail that stands there first.
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.includes('edit=1')).length)).toBe(1)
     await editor.getByRole('radio', { name: 'Square' }).tap()
     await editor.getByRole('button', { name: 'Done' }).tap()
     await editor.waitFor({ state: 'detached' })

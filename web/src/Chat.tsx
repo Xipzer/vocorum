@@ -21,7 +21,7 @@ import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from '
 import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { NotShared } from './guests/NotShared.tsx'
-import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard } from './Media.tsx'
+import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard, type ToDraw } from './Media.tsx'
 import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
@@ -1100,7 +1100,7 @@ const MessageItem = memo(function MessageItem({
   closed?: string
   onReply: (m: Message, ping?: boolean) => void
   /** Draw on a picture of a message and answer with it; none where nothing can be sent. */
-  onDraw?: (m: Message, picture: { url: string; name: string }) => void
+  onDraw?: (m: Message, picture: ToDraw) => void
   onJump: (id: string, fromReply?: string) => void
   onPins: () => void
   onResult: (result: InteractionResult, messageId: string) => void
@@ -1476,7 +1476,7 @@ const MessageItem = memo(function MessageItem({
       at: message.timestamp,
       forward: () => setDialog('forward'),
       react: setPicker,
-      draw: onDraw && ((picture: { url: string; name: string }) => onDraw(asIs.current, picture)),
+      draw: onDraw && ((picture: ToDraw) => onDraw(asIs.current, picture)),
     }),
     [privateReply, message.local, message.author, message.timestamp, onDraw, bots, botName, users, icons],
   )
@@ -2715,8 +2715,8 @@ export function Chat({
   const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list)
   const { replyTo, replyPing } = useReply(channel.id, entry?.list, Boolean(entry && !entry.loading && !entry.initialPending))
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
-  const [drawing, setDrawing] = useState<{ message: Message; url: string; name: string } | null>(null)
-  const setDrawingOn = useCallback((message: Message, picture: { url: string; name: string }) => setDrawing({ message, url: picture.url, name: picture.name }), [])
+  const [drawing, setDrawing] = useState<(ToDraw & { message: Message }) | null>(null)
+  const setDrawingOn = useCallback((message: Message, { url, name, width, height, seen }: ToDraw) => setDrawing({ message, url, name, width, height, seen }), [])
   const [replies, setReplies] = useState(0)
   const startReply = useCallback((m: Message, ping = true) => { setReply(channel.id, { id: m.id, ping, message: m }); setReplies((n) => n + 1) }, [channel.id])
   const [receipts, setReceipts] = useState<Array<{ id: string; name: string; channelId: string }>>([])

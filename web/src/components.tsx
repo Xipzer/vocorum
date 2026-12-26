@@ -296,6 +296,7 @@ export function galleryItem(item: { media?: { url?: string; proxy_url?: string; 
   return {
     url,
     alt: item.description ?? a?.description,
+    tint: a?.tint,
     name: item.description || a?.filename || decodeURIComponent(url.split('?')[0]!.split('/').pop() || 'Image'),
     file: a && !unavailableFile(a) ? { url: a.url, name: a.filename } : undefined,
     size: a?.size,

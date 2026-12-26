@@ -550,10 +550,11 @@ export function createDraftFiles(deps: {
       restored.set(draft, done)
       return done
     },
-    add(draft: string, files: Iterable<File>) {
+    /** `preview`: the address of the one file, where it has one already; let go of here. */
+    add(draft: string, files: Iterable<File>, preview?: string) {
       const added = [...files].map((file): DraftFile => {
         const spoiler = file.name.startsWith('SPOILER_')
-        return { key: `${file.name}-${Math.random()}`, file, name: spoiler ? file.name.slice(8) || 'file' : file.name, description: '', spoiler, ...(visual(file.type) && { preview: URL.createObjectURL(file) }) }
+        return { key: `${file.name}-${Math.random()}`, file, name: spoiler ? file.name.slice(8) || 'file' : file.name, description: '', spoiler, ...(visual(file.type) && { preview: preview ?? URL.createObjectURL(file) }) }
       })
       set(draft, [...list(draft), ...added])
       for (const u of added) start(draft, u.key)
@@ -573,17 +574,17 @@ export function createDraftFiles(deps: {
       if (added.length) set(draft, [...list(draft), ...added])
     },
     /** An edited picture in place of the file it was made from: the same name, alt text and
-     *  spoiler mark, uploaded again. */
-    replaceFile(draft: string, key: string, file: File) {
+     *  spoiler mark, uploaded again. `preview`: its address, let go of here. */
+    replaceFile(draft: string, key: string, file: File, preview = visual(file.type) ? URL.createObjectURL(file) : undefined) {
       const u = list(draft).find((x) => x.key === key)
-      if (!u || (!u.file && !u.library)) return
+      if (!u || (!u.file && !u.library)) return void (preview && URL.revokeObjectURL(preview))
       // A photo the app held: edited, it is a picture in the page now, uploaded by the page. Its
       // thumbnail was the library's (not a blob of ours to let go).
       if (u.file && u.preview) URL.revokeObjectURL(u.preview)
       const name = u.file && file.name !== u.file.name ? file.name : u.name
       copies.delete(key)
       halt(key, true)
-      patch(draft, key, { file, there: undefined, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, final: undefined, progress: undefined })
+      patch(draft, key, { file, there: undefined, library: undefined, name, preview, attachment: undefined, error: undefined, final: undefined, progress: undefined })
       start(draft, key)
     },
     /** Sending: every library item that has not gone up yet starts now. `settled` waits for each. */

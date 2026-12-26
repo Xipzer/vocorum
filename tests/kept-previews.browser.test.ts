@@ -35,6 +35,8 @@ const startKept = (p: Page) => p.evaluate(async () => (await indexedDB.databases
   }
 }))
 const drawn = (p: Page) => p.locator('.app > .chat .media-open img').evaluateAll((all) => (all as HTMLImageElement[]).map((img) => img.complete && img.naturalWidth > 0))
+/** Whether the browser has each picture under its address, so that one more <img> of it is whole at once. */
+const atHand = (p: Page) => p.locator('.app > .chat .media-open img').evaluateAll((all) => (all as HTMLImageElement[]).map(({ currentSrc }) => { const img = new Image(); img.src = currentSrc; return img.complete && img.naturalWidth > 0 }))
 const shot = (width: number, hue: number) => sharp({ create: { width, height: Math.round(width * 0.6), channels: 3, background: `hsl(${hue},70%,50%)` } }).png().toBuffer()
 let n = 0
 /** A thread with a large picture and one small enough to be shown itself. */
@@ -58,6 +60,8 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${siz
     await kept(p, ids)
     // The hub's own small copies, never the file he sent.
     for (const row of await rows(p)) expect(row).toMatchObject({ type: 'image/webp' })
+    // What opens from the chat (the viewer, the editor) stands there at once, as before they were fetched.
+    expect(await atHand(p)).toEqual([true, true])
     await expect.poll(() => startKept(p), { timeout: 15_000 }).toBe(true)
 
     const asked: string[] = []

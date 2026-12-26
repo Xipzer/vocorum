@@ -7,15 +7,17 @@ import type { Attachment, Message } from './api.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
 import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
-import { Lightbox, PlainVideo, unavailableFile } from './Media.tsx'
+import { Lightbox, PlainVideo, posterOf, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { useArrival } from './arrival.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Coming, Outlines } from './LoadingRows.tsx'
+import { frameOf } from './sent-files.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
 import { listen } from './perf.ts'
 import { pressable } from './pressable.ts'
+import { readyPictures } from './ready-pictures.ts'
 import { snowflakeGt, store, useStore } from './store.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 
@@ -137,7 +139,7 @@ function Picture({ a, url, name, onOpen }: { a: Attachment; url: string; name: s
   return (
     <>
       {waits && <span className="visually-hidden" role="status">{label}</span>}
-      <img ref={there} className="look-image" src={made ?? (broke ? undefined : url)} alt={waits ? '' : name} data-arriving={waits ? '' : undefined}
+      <img ref={there} className="look-image" decoding="sync" src={made ?? (broke ? undefined : url)} alt={waits ? '' : name} data-arriving={waits ? '' : undefined}
         style={waits ? { width: a.width ?? '100%', aspectRatio: a.width && a.height ? `${a.width} / ${a.height}` : '3 / 2' } : undefined}
         onLoad={() => setState('here')} onError={() => (made ? setState('failed') : setBroke(true))} {...(waits ? undefined : pressable(onOpen))} />
       {waits && parts && <Coming what="picture" share={parts.share} away={parts.away} />}
@@ -283,6 +285,20 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
     const items = viewer.ids.map(id => files.get(id)).filter((a): a is Attachment => !!a)
     return items.length === viewer.ids.length ? items.map(a => ({ url: a.url, name: a.filename, size: a.size, width: a.width, height: a.height })) : null
   }, [viewer, output.versions])
+  // The versions beside a picture are ready before he steps to one, or compares. Of a film that is its still, or what it
+  // showed as he left it, where he has a place in it (`left`).
+  const [ready] = useState(readyPictures), [left] = useState(() => new Map<string, string>())
+  const stillOf = ({ id, url }: Attachment) => (positions.get(`time:${id}`) ? left.get(id) : posterOf(url))
+  const near = output.versions.filter((x, i) => Math.abs(i - v) < 2 && !covered?.(x.attachment)).flatMap(({ attachment: a }) => {
+    const kind = kindOf(a)
+    return (kind === 'image' ? a.url : kind === 'video' ? stillOf(a) : undefined) ?? []
+  })
+  useEffect(() => {
+    ready.keep(near)
+    for (const src of near) if (src !== url) void ready.ask(src, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [near.join(' ')])
+  useEffect(() => () => { ready.keep([]); for (const frame of left.values()) URL.revokeObjectURL(frame) }, [ready, left])
   // A picture that goes ends the view. Its return is not a request to show it again.
   useLayoutEffect(() => { if (viewer && !pictures) setViewer(null) }, [viewer, pictures])
   const textKinds: Kind[] = ['markdown', 'table', 'code']
@@ -329,8 +345,16 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
     return () => {
       if (el.ended) positions.delete(key)
       else if (el.readyState) positions.set(key, el.currentTime)
+      if (!positions.get(key) || !(el instanceof HTMLVideoElement) || el.readyState < 2) return
+      void frameOf(el).then((frame) => {
+        if (!frame || !scroller.current) return
+        URL.revokeObjectURL(left.get(attachment.id) ?? '')
+        const at = URL.createObjectURL(frame)
+        left.set(attachment.id, at)
+        void ready.ask(at)
+      })
     }
-  }, [url, attachment.id, output.kind, positions])
+  }, [url, attachment.id, output.kind, positions, left, ready])
   const tools = (
     <>
       <Versions output={output} v={v} onV={onV} />
@@ -362,7 +386,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
             <div className="look-compare">
               {[prev, version].map((x, i) => (
                 <figure key={x.attachment.id}>
-                  <img src={x.attachment.url} alt={`${output.name}, v${x.v ?? v + i}`} {...pressable(() => enlarge(x.attachment))} />
+                  <img decoding="sync" src={x.attachment.url} alt={`${output.name}, v${x.v ?? v + i}`} {...pressable(() => enlarge(x.attachment))} />
                   <figcaption className="num">v{x.v ?? v + i}</figcaption>
                 </figure>
               ))}
@@ -370,7 +394,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
           ) : (
             <Picture key={url} a={attachment} url={url} name={output.name} onOpen={() => enlarge(attachment)} />
           ))}
-        {output.kind === 'video' && <MessagePlace.Provider value={message ? { channelId: message.channel_id, messageId: message.id } : null}><PlainVideo a={attachment} url={url} player={media as React.RefObject<HTMLVideoElement>} /></MessagePlace.Provider>}
+        {output.kind === 'video' && <MessagePlace.Provider value={message ? { channelId: message.channel_id, messageId: message.id } : null}><PlainVideo key={attachment.id} a={attachment} url={url} player={media as React.RefObject<HTMLVideoElement>} stand={ready.here(stillOf(attachment) ?? '')?.src} /></MessagePlace.Provider>}
         {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={url} url={url} name={attachment.filename} media={media} alone /></div>}
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
         {output.kind === 'pdf' && <PdfPages key={attachment.id} file={attachment.id} url={url} name={output.name} download={attachment.filename} positions={positions} />}

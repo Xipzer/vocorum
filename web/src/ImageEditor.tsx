@@ -11,6 +11,7 @@ import { FormError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { handling } from './perf.ts'
+import { readyPictures } from './ready-pictures.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -63,13 +64,15 @@ function fit(ratio: number, W: number, H: number): Rect {
   return { x: (W - w) / 2 / W, y: (H - h) / 2 / H, w: w / W, h: h / H }
 }
 
-function draw(ctx: CanvasRenderingContext2D, img: HTMLImageElement, shape: Shape, W: number, H: number, scale: number) {
-  const w0 = img.naturalWidth * scale, h0 = img.naturalHeight * scale
-  ctx.save()
-  ctx.translate((W * scale) / 2, (H * scale) / 2)
-  ctx.rotate((shape.turn * Math.PI) / 2)
-  ctx.drawImage(img, -w0 / 2, -h0 / 2, w0, h0)
-  ctx.restore()
+function draw(ctx: CanvasRenderingContext2D, img: HTMLImageElement | undefined, shape: Shape, W: number, H: number, scale: number) {
+  if (img) {
+    const w0 = img.naturalWidth * scale, h0 = img.naturalHeight * scale
+    ctx.save()
+    ctx.translate((W * scale) / 2, (H * scale) / 2)
+    ctx.rotate((shape.turn * Math.PI) / 2)
+    ctx.drawImage(img, -w0 / 2, -h0 / 2, w0, h0)
+    ctx.restore()
+  }
   const side = Math.min(W, H) * scale
   for (const s of shape.strokes) {
     ctx.strokeStyle = s.color
@@ -104,21 +107,27 @@ async function render(img: HTMLImageElement, shape: Shape, file: File): Promise<
   return new File([blob], name, { type, lastModified: Date.now() })
 }
 
-export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose }: { file?: File; start?: 'crop' | 'draw'; load?: () => Promise<File>; onDone: (file: File) => void; onClose: () => void }) {
-  // A photo the app holds is fetched first, at an editing size (photos.ts edit).
-  const [file, setFile] = useState<File | null>(given ?? null)
-  useEffect(() => {
-    if (given || !load) return
-    let live = true
-    load().then((f) => live && setFile(f), () => live && setFailed(true))
-    return () => { live = false }
-    // Once, as it opens: a new `load` each render is the same photo.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [given])
+type Measured = { width?: number | null; height?: number | null }
+/** How large the picture is that the page shows at `seen`, where that is at hand at once. `natural`: the file's own size, where it is
+ *  known: a small copy's is rounded to whole pixels, and the picture would move by one as the file takes its place. */
+function standing(seen: string | undefined, natural: Measured | undefined) {
+  const img = new Image()
+  if (seen) img.src = seen
+  const { complete, naturalWidth: w, naturalHeight: h } = img, { width, height } = natural ?? {}
+  if (!complete || !w) return
+  return width && height && Math.abs((width * h) / (height * w) - 1) < 0.02 ? { w: width, h: height } : { w, h }
+}
+
+/** `seen`: the address under which the page shows the picture. So it stands here from the first frame on, to be worked on until the
+ *  file itself is decoded. `onDone` gets the new file with an address of it that can be painted at once. */
+export function ImageEditor({ file, seen, natural, load, start = 'crop', onDone, onClose }: { file?: File; seen?: string; natural?: Measured; start?: 'crop' | 'draw'; load?: () => Promise<File>; onDone: (file: File, preview: string) => void; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [img, setImg] = useState<HTMLImageElement | null>(null)
+  // Not asked for in `ready`: WebKit paints nothing of a picture while it decodes it ahead.
+  const [stand] = useState(() => standing(seen, natural))
+  const [ready] = useState(readyPictures)
+  const [img, setImg] = useState<HTMLImageElement>()
   const [failed, setFailed] = useState(false)
   const [shape, setShape] = useState<Shape>({ turn: 0, crop: FULL, strokes: [] })
   const [history, setHistory] = useState<Shape[]>([])
@@ -132,28 +141,42 @@ export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const pending = useRef<AbortController | null>(null)
-  useLayoutEffect(() => () => pending.current?.abort(), [file])
+  useLayoutEffect(() => () => pending.current?.abort(), [])
   const cancel = () => { pending.current?.abort(); onClose() }
   const layer = useRef<HTMLDivElement>(null)
   useModal(root, cancel, { hold: true, layer })
 
+  // The new file is made of the file itself, never of what the page shows of it.
+  const whole = useRef<Promise<{ file: File; img: HTMLImageElement }>>(undefined)
   useEffect(() => {
-    if (!file) return
-    const url = URL.createObjectURL(file)
-    const image = new Image()
-    image.onload = () => setImg(image)
-    image.onerror = () => setFailed(true)
-    image.src = url
-    return () => URL.revokeObjectURL(url)
-  }, [file])
+    let live = true, url = ''
+    const open = async () => {
+      // A photo the app holds comes at an editing size (photos.ts edit).
+      const own = file ?? (await load!())
+      if (!live) throw new Error('Closed')
+      url = URL.createObjectURL(own)
+      if (!(await ready.ask(url))) throw new Error('No picture')
+      return { file: own, img: ready.here(url)! }
+    }
+    whole.current = open()
+    whole.current.then(({ img }) => live && setImg(img), () => {
+      if (!live) return
+      pending.current?.abort()
+      setSaving(false)
+      setFailed(true)
+    })
+    return () => { live = false; ready.keep([]); URL.revokeObjectURL(url) }
+    // Once, as it opens: a new `load` each render is the same photo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  const turned = shape.turn % 2 === 1
-  const W = img ? (turned ? img.naturalHeight : img.naturalWidth) : 1
-  const H = img ? (turned ? img.naturalWidth : img.naturalHeight) : 1
+  const turned = shape.turn % 2 === 1, own = img ? { w: img.naturalWidth, h: img.naturalHeight } : stand, shown = !failed && Boolean(own)
+  const W = own ? (turned ? own.h : own.w) : 1
+  const H = own ? (turned ? own.w : own.h) : 1
   // The picture's size on screen: as large as the stage allows.
   useLayoutEffect(() => {
     const el = stage.current
-    if (!el || !img) return
+    if (!el || !shown) return
     const place = () => {
       const s = Math.min(el.clientWidth / W, el.clientHeight / H)
       setSize({ w: Math.floor(W * s), h: Math.floor(H * s) })
@@ -162,10 +185,10 @@ export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose
     const watch = new ResizeObserver(place)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [img, W, H])
-  useEffect(() => {
+  }, [shown, W, H])
+  useLayoutEffect(() => {
     const c = canvas.current
-    if (!c || !img || !size.w) return
+    if (!c || !size.w) return
     const dpr = window.devicePixelRatio || 1
     c.width = Math.round(size.w * dpr)
     c.height = Math.round(size.h * dpr)
@@ -191,7 +214,7 @@ export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose
     setShape(future[0]!)
     setFuture(future.slice(1))
   }
-  const ratioOf = (r: Ratio) => (r.value === 'original' ? (img ? W / H : 1) : r.value)
+  const ratioOf = (r: Ratio) => (r.value === 'original' ? (shown ? W / H : 1) : r.value)
   const pickRatio = (r: Ratio) => {
     setRatio(r)
     const value = ratioOf(r)
@@ -264,13 +287,17 @@ export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose
   }
 
   const done = async () => {
-    if (!img || !file || pending.current || gesture.current) return
+    if (!shown || pending.current || gesture.current) return
     const request = pending.current = new AbortController()
     setSaveFailed(false)
     setSaving(true)
     try {
-      const result = await render(img, shape, file)
-      if (!request.signal.aborted) onDone(result)
+      const { file, img } = await whole.current!
+      const result = await render(img, shape, file), preview = URL.createObjectURL(result)
+      // Decoded by then, it is in its tile in the frame in which this goes.
+      await ready.ask(preview)
+      if (request.signal.aborted) URL.revokeObjectURL(preview)
+      else onDone(result, preview)
     } catch {
       if (request.signal.aborted) return
       pending.current = null
@@ -286,14 +313,15 @@ export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose
         <div className="image-editor-head">
           <button className="button" onClick={cancel}>Cancel</button>
           <span className="image-editor-title">Edit image</span>
-          <button className="button success" onClick={() => void done()} disabled={!img || saving || !changed}><Waits on={saving} failed={!!saveFailed}>Done</Waits></button>
+          <button className="button success" onClick={() => void done()} disabled={!shown || saving || !changed}><Waits on={saving} failed={!!saveFailed}>Done</Waits></button>
         </div>
         {saveFailed && <FormError retry={() => void done()}>Couldn’t save the picture.</FormError>}
         <div ref={stage} className="image-editor-stage" inert={saving}>
           {failed && <p className="image-editor-failed" role="alert">This picture could not be opened here.</p>}
-          {!failed && !img && <p className="image-editor-loading" role="status"><WaitLine>Opening the picture</WaitLine></p>}
-          {img && size.w > 0 && (
+          {!failed && !shown && <p className="image-editor-loading" role="status"><WaitLine>Opening the picture</WaitLine></p>}
+          {shown && size.w > 0 && (
             <div className={`image-editor-picture ${mode}`} style={{ width: size.w, height: size.h }}>
+              {!img && <img src={seen} alt="" decoding="sync" draggable={false} style={{ width: turned ? size.h : size.w, height: turned ? size.w : size.h, rotate: `${shape.turn * 90}deg` }} />}
               <canvas ref={canvas} style={{ width: size.w, height: size.h }} aria-label="The picture" role="img" onPointerDown={(e) => mode === 'draw' && down(e, 'pen')} onPointerMove={handling('pointermove', move)} onPointerUp={up} onPointerCancel={up} />
               {mode === 'crop' && (
                 <div className="image-editor-crop" aria-label="Crop" style={{ left: shape.crop.x * size.w, top: shape.crop.y * size.h, width: shape.crop.w * size.w, height: shape.crop.h * size.h }} onPointerDown={(e) => down(e, 'move')} onPointerMove={handling('pointermove', move)} onPointerUp={up} onPointerCancel={up}>
