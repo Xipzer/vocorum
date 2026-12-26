@@ -198,16 +198,18 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       return `${gone}, the words at the hub after ${told} s, both in the chat after ${took} s`
     })
 
-    // While the app itself still sends, and once it sleeps and iOS does.
+    // While the app itself still sends, and once it sleeps and iOS does. In the first case the line breaks too, some seconds
+    // after iOS has started the app again from behind, and none is to be had for a moment.
     const ended = way === 'the phone locked' ? 40 : 5
-    await test(`words, a film and words again, and iOS ends the app after ${ended} s, ${way}`, async () => {
+    await test(`words, a film and words again, and iOS ends the app after ${ended} s${ended === 5 ? ', and the line breaks after that' : ''}, ${way}`, async () => {
       line.is(400_000)
       const texts = [`ENDED ONE ${way}`, `ENDED FILM ${way}`, `ENDED TWO ${way}`]
       await box.write(texts[0]!); await box.send()
       await box.write(texts[1]!); await box.library('Video'); await box.send()
       await box.write(texts[2]!); await sendAndLeave(way, box.press)
       await sleep(ended * 1000); assert.equal(await inChat(texts[2]!), false); kill()
-      const took = await within(texts[2]!, 400, () => inChat(texts[2]!)).finally(async () => {
+      if (ended === 5) setTimeout(() => { line.gone(true); setTimeout(() => line.gone(false), 5000) }, 9000)
+      const took = await within(texts[2]!, 600, () => inChat(texts[2]!)).finally(async () => {
         if (way === 'the phone locked') { sh(`touch ${HAND}/asks/press`); await sleep(1500) }
         await stop(); await start(true); await signedIn()
         await on('own', `(location.hash = '#/c/${work}', 1)`)
