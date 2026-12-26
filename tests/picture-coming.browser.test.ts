@@ -27,14 +27,14 @@ test.skipIf(!ready || engine !== 'webkit')('a chat that slides in once more show
       const look = () => {
         for (const img of document.querySelectorAll('.app > .chat .media-cell img:not([src])')) {
           w.without++
-          if (getComputedStyle(img).visibility === 'visible' && getComputedStyle(img).opacity !== '0') w.bare++
+          if (getComputedStyle(img).clipPath === 'none' && getComputedStyle(img).opacity !== '0') w.bare++
         }
         requestAnimationFrame(look)
       }
       look()
     })
     await p.locator(`.sidebar [data-nav="${c.id}"]`).first().click()
-    await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.naturalWidth && getComputedStyle(el).visibility)).toBe('visible')
+    await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.naturalWidth && getComputedStyle(el).clipPath)).toBe('none')
     const { bare, without } = await p.evaluate(() => { const { bare, without } = window as unknown as { bare: number; without: number }; return { bare, without } })
     expect(without, 'frames in which it had no address').toBeGreaterThan(0)
     expect(bare).toBe(0)
