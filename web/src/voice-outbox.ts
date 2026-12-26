@@ -55,7 +55,10 @@ const watchers = new Set<() => void>()
 const heard = new Map<string, Set<(o: VoiceOutcome) => void>>()
 const set = (key: string, note: VoiceNote) => {
   if (note.draft || note.sending) notes.set(key, note)
-  else notes.delete(key)
+  else {
+    notes.delete(key)
+    for (const gone of reads) gone.add(key)
+  }
   for (const w of watchers) w()
   if (holdsUnsent()) heldChanged()
   turnsMoved()
@@ -263,7 +266,14 @@ const isSent = (d: VoiceDraft) => {
   if (d.posted !== undefined && !(Array.isArray(d.posted) && d.posted.every(id))) return false
   return d.meta === undefined || (Number.isFinite(d.meta?.durationSecs) && typeof d.meta.waveform === 'string')
 }
-const keptVoice = () => listVoice(d => isSent(d) && voiceOwner(d.key)())
+// Reading the recordings takes a while. One that he deleted, or that went, meanwhile was still there when the read began:
+// its row came back for good, waiting, with nothing on the device to send. `gone` names those, until `use` is through.
+const reads = new Set<Set<string>>()
+async function keptVoice(use: (kept: VoiceDraft[], gone: ReadonlySet<string>) => void | Promise<void>) {
+  const gone = new Set<string>()
+  reads.add(gone)
+  try { await use(await listVoice(d => isSent(d) && voiceOwner(d.key)()), gone) } finally { reads.delete(gone) }
+}
 /** The note as its row plays it. */
 const voiceOf = (d: VoiceDraft): NonNullable<Message['local_voice']> => ({ url: urlOf(d), duration_secs: d.meta?.durationSecs || undefined, waveform: d.meta?.waveform || undefined })
 /** The note's row says how it stands: on its way, waiting for the hub, or refused and why. */
@@ -432,7 +442,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // Gone from the device: another window sent or settled it. Its row goes here too.
       const kept = await onDevice(key).catch(() => null)
       if (kept === undefined) {
-        if (previous?.draft) letGo(previous.draft)
+        letGo(previous?.draft ?? d)
         set(key, NONE)
         return 'unsent' as const
       }
@@ -724,14 +734,17 @@ export async function resumeVoice(all = !holdsUnsent()) {
   untimed()
   try {
     const mine = voiceKey(inputHub(state), state.me.id, '')
-    const waiting = (await keptVoice()).filter((d) => (all || fresh.has(d.key)) && d.wanted === true && isSent(d) && d.key.startsWith(mine)).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
-    // Pressed for: one that must wait its turn still goes when that comes.
-    if (all && holdsUnsent()) for (const d of waiting) fresh.add(d.key)
-    for (const d of waiting) {
-      // One behind another that waits keeps its place too.
-      if (behind(d) || parked.some((p) => voiceChannel(p.key) === voiceChannel(d.key))) parked.push(d)
-      else if ((await deliverVoice(d, { quiet: true })) === 'waiting') return
-    }
+    await keptVoice(async (kept, gone) => {
+      const waiting = kept.filter((d) => !gone.has(d.key) && (all || fresh.has(d.key)) && d.wanted === true && isSent(d) && d.key.startsWith(mine)).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
+      // Pressed for: one that must wait its turn still goes when that comes.
+      if (all && holdsUnsent()) for (const d of waiting) fresh.add(d.key)
+      for (const d of waiting) {
+        if (gone.has(d.key)) continue
+        // One behind another that waits keeps its place too.
+        if (behind(d) || parked.some((p) => voiceChannel(p.key) === voiceChannel(d.key))) parked.push(d)
+        else if ((await deliverVoice(d, { quiet: true })) === 'waiting') return
+      }
+    })
   } finally {
     resuming = false
     const next = again
@@ -859,15 +872,15 @@ if (typeof window !== 'undefined') {
     const upgrade = state.input_guild_id ? upgradeVoice(state.input_guild_id, state.me.id, inputHub(state)).catch(() => {
       if (current()) store.fail('Could not recover earlier recordings. Check device storage.')
     }) : Promise.resolve()
-    void upgrade.then(fromApp).then(keptVoice).then((kept) => {
+    void upgrade.then(fromApp).then(() => keptVoice((kept, gone) => {
       if (!current()) return
       for (const d of kept) {
-        if (typeof d.key !== 'string' || !d.key.startsWith(mine) || notes.has(d.key)) continue
+        if (typeof d.key !== 'string' || !d.key.startsWith(mine) || notes.has(d.key) || gone.has(d.key)) continue
         set(d.key, { ...NONE, draft: d })
         if (isSent(d)) store.showWaiting(voiceChannel(d.key))
       }
       void resumeVoice()
-    }).finally(known)
+    })).finally(known)
   }
   holdsSends({
     count: () => [...notes.values()].filter(({ draft: d, sending }) => d?.wanted && !sending && !fresh.has(d.key) && !seen.has(d.key) && isSent(d) && voiceOwner(d.key)()).length,

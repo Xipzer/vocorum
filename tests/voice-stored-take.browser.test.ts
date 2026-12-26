@@ -120,6 +120,17 @@ beforeAll(async () => {
           const real = IDBObjectStore.prototype.delete
           IDBObjectStore.prototype.delete = function (k) { IDBObjectStore.prototype.delete = real; if (broken) throw new DOMException('Full', 'QuotaExceededError'); void resumeVoice(true); return real.call(this, k) }
         },
+        // Waiting, as the app is back and still reads the recording from this device: until letRead.
+        async leftAsRead() {
+          setHoldsUnsent(true)
+          await this.left('waiting')
+          const real = Blob.prototype.arrayBuffer
+          await new Promise(reads => {
+            const slow = new Promise(go => { this.letRead = () => { Blob.prototype.arrayBuffer = real; go() } })
+            Blob.prototype.arrayBuffer = async function () { setTimeout(reads, 300); await slow; return real.call(this) }
+            window.dispatchEvent(new Event('online'))
+          })
+        },
         click(action) { const r = row(), actions = r && unsentActions(r); if (!actions) return false; actions[action](); return true },
         async read() {
           await settle()
@@ -227,6 +238,19 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await p.clock.runFor(120_000)
       const s = await read(p)
       expect({ posts: s.posts.length, kept: s.kept, notices: s.notices }).toEqual({ posts: at === 'posting' ? 1 : 0, kept: null, notices: at === 'posting' ? ['This voice note is being sent now.'] : [] })
+    } finally { await close() }
+  }, 30_000)
+
+  test.skipIf(!engines[engine])(`Delete on a waiting note while the device still reads it: its row stays away: ${engine}`, async () => {
+    const { p, close } = await open(engine)
+    try {
+      await p.evaluate('scene.leftAsRead()')
+      expect(await p.evaluate('scene.click("discard")')).toBe(true)
+      await expect.poll(() => p.evaluate('scene.waits()')).toBe(false)
+      await p.evaluate('scene.letRead()')
+      await read(p)
+      const s = await read(p)
+      expect({ row: s.row, kept: s.kept, posts: s.posts.length, notices: s.notices }).toEqual({ row: null, kept: null, posts: 0, notices: [] })
     } finally { await close() }
   }, 30_000)
 
