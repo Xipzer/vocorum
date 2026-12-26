@@ -20,6 +20,7 @@ import { kimakiDirs, type Links } from './links.ts'
 import { MessageUnits } from './message-units.ts'
 import { ServiceLinks, linkMachine } from './service-links.ts'
 import { SERVICE_LOG_LINES, serviceLog } from './service-log.ts'
+import { TranscriptUnits } from './transcript-units.ts'
 
 const exec = promisify(execFile)
 // VOCORUM_SYSTEMCTL swaps systemctl for a stand-in (tests), and journalctl too unless
@@ -209,6 +210,7 @@ export class Services {
   private originsAt = -Infinity
   // The messages that may name a unit, kept as each is written.
   readonly named: MessageUnits
+  private readonly transcripts: TranscriptUnits
   // The unit names each of them held when the origins were last read, by message.
   private known = new Map<string, string>()
   private soon: NodeJS.Timeout | null = null
@@ -234,6 +236,7 @@ export class Services {
     private readonly links?: Links,
   ) {
     this.named = new MessageUnits(hub)
+    this.transcripts = new TranscriptUnits(hub, unitNames)
     this.available = run('systemctl', ['--user', '--version']).then(
       () => true,
       () => false,
@@ -529,13 +532,10 @@ export class Services {
     for (const dir of kimakiDirs(this.hub.options.paths.root)) {
       const transcripts = path.join(dir, 'transcripts')
       if (!this.links || !fs.existsSync(transcripts)) continue
-      const found = await run('grep', ['-r', '-o', '-E', '--include=*.md', 'systemctl --user (start|restart|enable|stop|disable|reload-or-restart)( --now)?( [A-Za-z0-9@._:-]+)+|systemd/user/[A-Za-z0-9@._:-]+\\.(service|timer)|systemd-run --user[^"]{0,160}--unit[= ]?[A-Za-z0-9@._:-]+', transcripts], { maxBuffer: 64 << 20 }).catch((e: { stdout?: string }) => ({ stdout: e.stdout ?? '' }))
-      for (const line of found.stdout.split('\n')) {
-        const colon = line.indexOf(':')
-        if (colon < 0) continue
-        const thread = this.links.threadOf(path.basename(line.slice(0, colon), '.md'))
+      for (const [session, units] of await this.transcripts.read(transcripts)) {
+        const thread = this.links.threadOf(session)
         if (!thread) continue
-        for (const name of unitNames(line.slice(colon + 1))) {
+        for (const name of units) {
           const list = map.get(name) ?? []
           if (!list.includes(thread) && list.length < 5) list.push(thread)
           map.set(name, list)
