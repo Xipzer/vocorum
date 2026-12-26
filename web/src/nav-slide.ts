@@ -22,10 +22,11 @@ const navMs = (name = '--nav') => {
 let navRun: { to: number; from: number; anims: Animation[]; /** The page of the second kind it moves; none for a chat. */ page?: Element; /** With a page: where the slide it opened over was going, already said. */ over?: number; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
 /** Whether a slide is under way. */
 export const navSliding = () => Boolean(navRun)
-/** `run` once no slide is under way and no finger drags a chat or the list. Returns what calls it off. */
+/** Whether a slide is under way, or a finger drags a chat, the list or a page. */
+export const navMoves = () => Boolean(navRun || 'stack' in document.documentElement.dataset || 'paging' in document.documentElement.dataset || document.querySelector('.app > .chat[data-swiping]'))
+/** `run` once nothing moves (`navMoves`). Returns what calls it off. */
 export function whenStill(run: () => void): () => void {
-  const moves = () => navRun || 'stack' in document.documentElement.dataset || document.querySelector('.app > .chat[data-swiping]')
-  const look = () => { if (moves()) frame = requestAnimationFrame(look); else run() }
+  const look = () => { if (navMoves()) frame = requestAnimationFrame(look); else run() }
   let frame = requestAnimationFrame(look)
   return () => cancelAnimationFrame(frame)
 }
@@ -46,6 +47,14 @@ function put(run: NonNullable<typeof navRun>) {
   delete document.documentElement.dataset['stack']
   delete document.documentElement.dataset['navPop']
 }
+/** A chat (`stack`) or a page (`paging`) is on its way. Said on the root, and on the still copies (chat-stack.ts), which see
+ *  nothing of the root: what hangs on it in a chat or a page does the same in its copy. One made in this moment is styled
+ *  first as it was, or what goes in it would have nowhere to set off from. */
+function say(mark: 'stack' | 'paging', word = '') {
+  const copies = [...document.querySelectorAll<HTMLElement>('.chat-ghost')]
+  for (const copy of copies) void getComputedStyle(copy).opacity
+  for (const el of [document.documentElement, ...copies]) el.dataset[mark] = word
+}
 // `end` runs when the slide finishes or is cut short by another one. `top` is moved in the
 // chat's place: a chat over the one before it (chat-stack.ts).
 // `then`: what the slide shows is only said once it is over (the end of a swipe). Said at the
@@ -53,7 +62,8 @@ function put(run: NonNullable<typeof navRun>) {
 // first frame came after that and was most of the way there: on the iPhone a let-go moved
 // 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
 // (the next slide asked for to the same place lets it go), or goes back (taken-off.ts).
-export function navSlide(from: number, to: number, end?: () => void, top?: HTMLElement, then?: () => void, velocity = 0) {
+// `alike`: chat over chat, and both have the connection's pill in the same place (App.tsx OfflineNotice): it stands still.
+export function navSlide(from: number, to: number, end?: () => void, top?: HTMLElement, then?: () => void, velocity = 0, alike = false) {
   if (navRun?.over === to && !end) return
   if (navRun?.to === to && !navRun.page && !end) {
     if (navRun.held) navStop()
@@ -85,7 +95,7 @@ export function navSlide(from: number, to: number, end?: () => void, top?: HTMLE
   // What the hub sends meanwhile is told to the page once the slide is over (store.hold).
   run.release = store.hold()
   navRun = run
-  root.dataset['stack'] = ''
+  say('stack', alike ? 'alike' : '')
   // It is inherited by everything in the chat, which is all styled again for it (styles/11-phone-stack.css): done once the
   // slide's first frame is out, and the compositor moves it. Before it, that was all the first frame waited for.
   if (to > from && !top) requestAnimationFrame(() => requestAnimationFrame(() => { if (navRun === run) root.dataset['navPop'] = '' }))
@@ -152,6 +162,8 @@ function beneath(page: HTMLElement): HTMLElement[] {
       shown.style.transform = shown.style.filter = ''
       page.before(shown)
       for (const [el, top] of parent.scrolls) el.scrollTop = top
+      // Put back, all in it would come once more.
+      for (const a of shown.getAnimations({ subtree: true })) if (Number.isFinite(a.effect?.getComputedTiming().endTime)) a.finish()
     }
     return [parent.page]
   }
@@ -181,6 +193,7 @@ export function pageHold(page: HTMLElement) {
     },
     at(p: number) {
       const frame = pageFrame(Math.min(1, p))
+      if (!('paging' in document.documentElement.dataset)) say('paging')
       lift(page, ...under)
       page.style.transform = frame.page.transform
       for (const el of under) Object.assign(el.style, frame.under)
@@ -221,7 +234,9 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
     // The slide it turns round from has just taken away what it was opened from.
     under = beneath(page)
   }
+  const root = document.documentElement
   const settle = () => {
+    delete root.dataset['paging']
     // A page that has gone stays off the screen until it is taken away, and what it was opened from until it is back.
     page.style.transform = to && page.isConnected ? pageFrame(1).page.transform : ''
     for (const el of under) el.style.transform = el.style.filter = ''
@@ -235,8 +250,9 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
       slidePage(page, beneath(page), 1, 0, 0)
     })
   }
-  const { duration, easing } = navTiming(navMs('--page'), getComputedStyle(document.documentElement).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
+  const { duration, easing } = navTiming(navMs('--page'), getComputedStyle(root).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
   if (!(duration > 0) || from === to) return settle(), was?.tell?.()
+  say('paging')
   const timing = { duration, easing, fill: 'both' as const }
   const [a, b] = [pageFrame(from), pageFrame(to)]
   const run: NonNullable<typeof navRun> = { from, to, page, over: was?.to, end: settle, anims: [page.animate([a.page, b.page], { ...timing, id: 'page-move' }), ...under.map((el) => el.animate([a.under, b.under], timing))] }

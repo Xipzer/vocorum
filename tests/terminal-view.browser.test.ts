@@ -319,7 +319,7 @@ test.skipIf(!ready)('phone: the header is the red bar, the row of keys types wha
   expect(s.y + s.height).toBeLessThanOrEqual(k.y + 1)
   await shot(phone, 'live-phone')
   await go(phone, elsewhere)
-  const mark = phone.locator('.app > .shell-mark')
+  const mark = phone.locator('.app > .chat > .shell-mark')
   await mark.waitFor()
   const [m, h, body] = [(await mark.boundingBox())!, (await phone.locator('.app > .chat > .chat-header').boundingBox())!, (await phone.locator('.app > .chat .messages').boundingBox())!]
   expect(m.y).toBeGreaterThanOrEqual(h.y + h.height)

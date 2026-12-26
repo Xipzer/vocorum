@@ -2,7 +2,8 @@
 // (styles/53-offline-skeleton-gaps.css), a round Retry in it where it can be tried again. Nothing moves as it comes or goes.
 // Over a dialog's or a sheet's card it stands just above that card, on the dim; where there is no room, over the card's title
 // row, between its buttons. On a page and in Settings it floats at the foot; where the field he types in or the page's own
-// button is there, at its head. An error in the text chat is ErrorNote.tsx; what could not be loaded is NotLoaded.tsx.
+// button is there, at its head. It lives in what it is about, so it has the middle of that, goes where that goes and lies under
+// what comes over it. An error in the text chat is ErrorNote.tsx; what could not be loaded is NotLoaded.tsx.
 // What lasts (an update that is held back, a folder that is gone) is no pill: grey words say it where it stands.
 //
 // One at a time, the newest. While the app says that the hub is away there is none: that pill says it. With something to
@@ -59,17 +60,18 @@ export function ErrorPill({ children, retry, act, busy, detail, onDismiss }: {
 const putAway = (one: Said) => { said = said.filter((s) => s !== one); tell(); one.away() }
 
 /** The parts of the window with a middle and a foot of their own. */
-const PAGES = '.settings-main, .side-panel, .chat'
+const PAGES = '.settings-main, .side-panel, .voice-main, .chat'
 /** What stands at the foot of one and is pressed or written in there. */
 const BARS = '.modal-footer, .chat .footer, .chat .archived-bar, .talk-screen-controls, .voice-controls'
 /** The title row of a card or a page. */
 const HEAD = '.modal-header, .sheet-head, .panel-head, .chat-header, .settings-head'
 
-/** The card it belongs to (a dialog, a sheet, Settings; else the window), and what it is drawn in: the card, or the layer
- *  that dims the app behind a card. */
+/** The card it belongs to (a dialog, a sheet, Settings; else the window), the layer that dims the app behind a card, and what
+ *  it is drawn in (`within`): that layer, the card, or the part of the app it is about. */
 function placeOf(at: HTMLElement) {
   const card = at.closest<HTMLElement>('.overlay > *, .sheet-layer > .sheet, [role=dialog]') ?? document.body
-  return { card, over: card.parentElement?.matches('.overlay, .sheet-layer') ? card.parentElement : null }
+  const over = card.parentElement?.matches('.overlay, .sheet-layer') ? card.parentElement : null
+  return { card, over, within: over ?? (card === document.body ? at.closest<HTMLElement>(PAGES) : null) ?? card }
 }
 
 /** One in the app: draws the newest. */
@@ -78,7 +80,7 @@ export function ErrorPills() {
   const newestSaid = useSyncExternalStore(watch, newest)
   const now = away ? null : newestSaid
   const pill = useRef<HTMLDivElement>(null)
-  const last = useRef<{ one: Said; card: HTMLElement; over: HTMLElement | null } | null>(null)
+  const last = useRef<({ one: Said } & ReturnType<typeof placeOf>) | null>(null)
   if (now && last.current?.one !== now) last.current = { one: now, ...placeOf(now.at) }
   const shown = useFades(Boolean(now), pill)
   const [held, setHeld] = useState(false)
@@ -87,15 +89,17 @@ export function ErrorPills() {
     const timer = window.setTimeout(() => putAway(now), SAID_MS)
     return () => window.clearTimeout(timer)
   }, [now, held])
-  const card = last.current?.card, layer = last.current?.over
+  const card = last.current?.card, layer = last.current?.over, within = last.current?.within
   useLayoutEffect(() => {
     const el = pill.current
-    if (!el || !card || !now) return
+    if (!el || !card || !within || !now) return
     const page = now.at.closest<HTMLElement>(PAGES) ?? card
     const sizes = new ResizeObserver(() => place())
     const say = (name: string, px: number) => el.style.setProperty(name, `${px}px`)
     const place = () => {
-      const whole = restsAt(layer ?? card), over = restsAt(page), middle = (over.left + over.right) / 2
+      const whole = restsAt(within), over = restsAt(page), middle = (over.left + over.right) / 2
+      // The bars of the device are the window's: a part of the app can begin under them, and end over the lower one on a keyboard.
+      const all = card === document.body ? restsAt(card) : whole
       const most = (px: number) => {
         say('--pill-most', px)
         // More than two lines beside its button: the button goes under the words.
@@ -103,7 +107,8 @@ export function ErrorPills() {
         const words = el.querySelector<HTMLElement>('[data-words]')!
         el.toggleAttribute('data-under', words.offsetHeight > 2.5 * parseFloat(getComputedStyle(words).lineHeight) && Boolean(el.querySelector('button')))
       }
-      el.style.left = `${middle - whole.left}px`
+      // In the part it is about it keeps the middle by itself, also as that grows or gives way.
+      el.style.left = within === page ? '' : `${middle - whole.left}px`
       most(over.right - over.left - 24)
       el.toggleAttribute('data-head', Boolean(layer))
       if (!layer) {
@@ -112,6 +117,7 @@ export function ErrorPills() {
         for (const bar of found) sizes.observe(bar)
         const bars = found.filter((bar) => bar.offsetHeight).map(restsAt).filter((bar) => Math.abs((bar.left + bar.right) / 2 - middle) < (bar.right - bar.left + el.offsetWidth) / 2)
         say('--pill-foot', whole.bottom - Math.min(over.bottom - 16, ...bars.map((bar) => bar.top - 8)))
+        say('--pill-up', all.bottom - whole.bottom)
         // Over the field that has his words, or the button the page is about: then at the page's head.
         const spot = restsAt(el), typing = document.activeElement?.matches('input, textarea, [contenteditable]') ? [document.activeElement] : []
         const covers = [...typing, ...page.querySelectorAll('.button:is(.primary, .success, .danger), button[type=submit]')].some((it) => {
@@ -122,7 +128,7 @@ export function ErrorPills() {
         el.toggleAttribute('data-head', true)
       }
       // A phone's sheet rises with the keyboard, its layer with it: the top of the screen is that much lower in there.
-      say('--pill-lift', layer?.matches('.sheet-layer.phone') ? parseFloat(getComputedStyle(layer).getPropertyValue('--kb-up')) || 0 : 0)
+      say('--pill-lift', layer?.matches('.sheet-layer.phone') ? parseFloat(getComputedStyle(layer).getPropertyValue('--kb-up')) || 0 : all.top - whole.top)
       say('--pill-top', -9999)
       const highest = el.offsetTop, above = over.top - whole.top - 12 - el.offsetHeight
       if (layer && above >= highest) return say('--pill-top', above)
@@ -144,7 +150,7 @@ export function ErrorPills() {
       keyboard.disconnect()
       document.removeEventListener('focusin', place)
     }
-  }, [card, layer, now])
+  }, [card, layer, within, now])
   if (!shown || !last.current) return null
   const { one } = last.current, gone = !now
   return createPortal(
@@ -154,5 +160,5 @@ export function ErrorPills() {
       <span aria-hidden data-words={one.words} />
       {one.act && <button type="button" className="offline-act" onClick={(e) => { e.stopPropagation(); putAway(one); one.press() }}>{one.act}</button>}
       {one.retry && <button type="button" className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={one.busy || undefined} onClick={(e) => { e.stopPropagation(); if (!one.busy) one.retry!() }}><Waits on={!!one.busy} failed={null} soon icon="retry" size={14} /></button>}
-    </div>, last.current.over ?? last.current.card)
+    </div>, last.current.within)
 }

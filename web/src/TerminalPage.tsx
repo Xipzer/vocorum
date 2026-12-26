@@ -21,6 +21,7 @@ import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
+import { UnderHeader } from './panes.tsx'
 import { Outlines, Unread } from './LoadingRows.tsx'
 import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
@@ -290,7 +291,7 @@ export function ShellMark({ place, current, onOpen }: { place: 'list' | 'page'; 
   const last = live.at(-1)
   if (!last || (place === 'page' && !phone) || (current === TERMINAL_ROUTE && (place === 'page' || !phone))) return null
   const words = live.length === 1 ? `Live shell on ${machineName(last.machine)}` : `${live.length} live shells`
-  return (
+  const mark = (
     <div className={`shell-mark${place === 'page' ? ' on-page' : ''}`} role="group" aria-label="Terminal" data-swipe="off">
       <button type="button" className="shell-mark-where" title={words} onClick={() => { pickShell(last.machine); onOpen(TERMINAL_ROUTE) }}>
         <Icon name="terminal" size={18} /><span><b>{words}</b><Left shell={last} /></span>
@@ -298,4 +299,5 @@ export function ShellMark({ place, current, onOpen }: { place: 'list' | 'page'; 
       <button type="button" className="button tm-end" aria-label={live.length === 1 ? `End the shell on ${machineName(last.machine)}` : 'End all shells'} onClick={() => { for (const s of live) endShell(s.machine) }}>{live.length === 1 ? 'End' : 'End all'}</button>
     </div>
   )
+  return place === 'page' ? <UnderHeader>{mark}</UnderHeader> : mark
 }

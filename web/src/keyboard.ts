@@ -257,7 +257,7 @@ export function installKeyboardOverlay() {
   let restText = ''
   const restAt = (height: number) => {
     const foot = document.querySelector(`.app .chat > ${FOOT}`)
-    const text = `html[data-kb-rest] .chat, html[data-kb-rest] .sheet-layer.phone, html[data-kb-rest] .offline-notice, html[data-kb-rest] [data-kb-room] { --kb-rest: ${liftFor(foot, height)}px; --kb-up: ${height}px; }`
+    const text = `html[data-kb-rest] .chat, html[data-kb-rest] .sheet-layer.phone, html[data-kb-rest] .offline-pill, html[data-kb-rest] [data-kb-room] { --kb-rest: ${liftFor(foot, height)}px; --kb-up: ${height}px; }`
     if (text !== restText) restRule.replaceSync((restText = text))
   }
   const rested = () => {

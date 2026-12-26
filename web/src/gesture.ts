@@ -358,7 +358,7 @@ const drawerStarts = new WeakMap<EventTarget, (e: TouchEvent) => boolean>()
 const offered = new WeakSet<TouchEvent>()
 function startDrawer(e: TouchEvent) {
   if (offered.has(e) || e.touches.length !== 1 || !(e.target instanceof Element)) return
-  if (e.target.closest('input, textarea, select, [contenteditable=true], [role=slider], [data-drag-handle]')) return
+  if (e.target.closest('input, textarea, select, [contenteditable=true], [role=slider], [data-drag-handle], .offline-pill')) return
   offered.add(e)
   for (const node of e.composedPath()) if (drawerStarts.get(node)?.(e)) break
 }

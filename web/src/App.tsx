@@ -10,7 +10,7 @@ import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } fro
 // App shell: passkey gate, channel list with sessions hung under projects,
 // message pane. On phones the list is a full screen and a thread pushes over it.
 
-import { cloneElement, createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
@@ -125,7 +125,7 @@ initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
-import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, useLayer, wentItself, writeEntry } from './layers.ts'
+import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
 import { chatAsked, chatGone, forgetStart, notPressed, pressedOutside } from './chat-open.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
@@ -158,7 +158,7 @@ import { failureText } from './failure.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { Tally } from './Tally.tsx'
 import { haptic } from './haptics.ts'
-import { useSpot, type Spot } from './notice-spot.ts'
+import { usePlaces, type Spot } from './notice-spot.ts'
 import { openOutside } from './outside.ts'
 
 
@@ -821,8 +821,8 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
 // With the list open (`listed`) only a panel over it takes a swipe.
 // `stacked`: with chats on the stack (chat-stack.ts) the one before shows beneath instead of the
 // list, and letting go past the mark goes back to it.
-/** `back`: whether the chat stays, under a page. */
-type Stacked = { under: () => HTMLElement | null; back: (under: HTMLElement) => boolean | void }
+/** `alike`: as navSlide's, with that chat beneath. `back`: whether the chat stays, under a page. */
+type Stacked = { under: () => HTMLElement | null; alike: (under: HTMLElement) => boolean; back: (under: HTMLElement) => boolean | void }
 // An iPad has columns, so there only its whole pages do.
 function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, stacked: { current: Stacked | null }) {
   useEffect(() => {
@@ -859,13 +859,14 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
     // iOS back: the thread slides off to the right, the list (or the chat before) shows beneath.
     const backSwipe = (width: number): Moves => {
       let behind: HTMLElement | null = null
-      let still = false
+      let still = false, alike = false
       return {
         take() {
           still = motion() === 'auto'
           // A push still on its way in: the finger takes it from here.
           const at = (navStop() ?? 0) * width
           behind = still ? null : (stacked.current?.under() ?? null)
+          alike = Boolean(behind && stacked.current?.alike(behind))
           return at
         },
         move(dx) {
@@ -875,7 +876,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
           top.style.transition = 'none'
           top.style.transform = `translateX(${dx}px)`
           holdEdge(top, dx / width)
-          top.setAttribute('data-swiping', '')
+          top.setAttribute('data-swiping', alike ? 'alike' : '')
         },
         end(dx, velocity, done) {
           if (still) return void (done && onOpen())
@@ -900,7 +901,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
             }
             clear()
             prior.remove()
-          }, top, undefined, velocity / width)
+          }, top, undefined, velocity / width, alike)
           navSlide(from, to, clear, undefined, done ? onOpen : undefined, velocity / width)
         },
       }
@@ -1727,7 +1728,9 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         // and the bottom pill sits 6px above it (Discord). During a call the voice strip
         // floats above the panel, so it is the strip the pill has to clear; while rows are
         // picked the selection's bar stands under the list, above both, and it is the bar.
-        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.offline-notice[data-spot="list"]') ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.access-line') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
+        // The connection's pill counts where it stands, also on its way in or out.
+        const bulk = document.querySelector('.side-main > .bulk-bar'), offline = document.querySelector<HTMLElement>('.sidebar > .offline-pill')
+        const panel = !bulk && offline ? restsAt(offline) : (bulk ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.access-line') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
         const floor = panel && panel.top < box.bottom ? panel.top : box.bottom
         floorRef.current = panel ? panel.top : box.bottom
         // Rows occur in vertical order. Find where those past the edge end without measuring every
@@ -2889,7 +2892,7 @@ function useHubTry() {
   }
   return { ...tried, retry }
 }
-function OfflineNotice({ home }: { home: Spot }) {
+function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in; `listed`: a phone's list lies over that. */ chat: Spot; listed: boolean; phone: boolean }) {
   const online = useStore((d) => d.online)
   const connecting = useStore((d) => !d.eventsClosed)
   const restarting = useHubRestarting()
@@ -2900,30 +2903,43 @@ function OfflineNotice({ home }: { home: Spot }) {
   // The update he looks at says it there.
   const told = useUpdateSeen()
   const { on, failed, retry } = useHubTry()
-  const box = useRef<HTMLDivElement>(null)
-  const spot = useSpot(box, home)
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   const away = !told && !(keptAt === undefined && (online || !(shown || waiting)))
+  const { pills, ruler } = usePlaces(away, chat, listed, phone)
   const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
   const calm = Boolean(restarting || connecting)
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
-  const pill = away ? (
-    <div key={spot} ref={box} className={`offline-notice${calm ? ' restarting' : ''}`} role="status" data-spot={spot} data-swipe="off">
+  const says = {
+    calm,
+    words: <>
       <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
       {waiting > 0 && <button className="offline-act" onClick={callOffElsewhere}>Cancel</button>}
       {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
-    </div>
-  ) : null
-  // Back: it goes up the way it came, with the words it had.
-  const last = useRef(pill)
-  if (pill) last.current = pill
-  const [left, setLeft] = useState(true)
-  useEffect(() => { if (away) setLeft(false) }, [away])
-  if (pill) return pill
-  if (left || !last.current || motion() === 'auto') return null
-  return cloneElement(last.current, { role: undefined, 'aria-hidden': true, inert: true, className: `${last.current.props.className} leaving`, onAnimationEnd: () => setLeft(true) })
+    </>,
+  }
+  // Back: it goes the way it came, with the words it had.
+  const last = useRef(says)
+  if (away) last.current = says
+  const { calm: quiet, words } = last.current
+  // The same pill in each of its places (notice-spot.ts); he is told of one.
+  return <>{pills.map(({ key, in: within, host, spot, told, up, over, bar, twin }) => {
+    const pill = (
+      <div key={key} ref={twin || (!phone && !over && spot === chat) ? ruler : undefined} className={`offline-pill${told ? ' offline-notice' : ''}${quiet ? ' restarting' : ''}${away ? '' : ' leaving'}`} {...(told && away ? { role: 'status' } : { 'aria-hidden': true, inert: !twin })} data-in={within} data-spot={spot} data-up={up || undefined} data-over={over || undefined} data-twin={twin || undefined} data-swipe="off" style={bar ? { '--spot-bar': `${bar}px` } as CSSProperties : undefined}>
+        {words}
+      </div>
+    )
+    return host ? createPortal(pill, host, key) : pill
+  })}</>
 }
+
+/** Its place in what a route shows. */
+const spotOf = (route: string | null): Spot => {
+  const type = !route || route.startsWith('x:') ? undefined : store.channel(route)?.type
+  return type === undefined || [2, 4, 15].includes(type) ? 'foot' : 'head'
+}
+/** Two chats have it in the same place, and `copy` is one of them, not a page that lay over it. */
+const sameSpot = (copy: HTMLElement, a: string | null, b: string | null) => !('page' in copy.dataset) && spotOf(a) === spotOf(b)
 
 const SCHEDULED_KEY = 'scheduledPanel'
 
@@ -3236,7 +3252,7 @@ function Main() {
     if (pop?.to === current) {
       // Back: the chat leaves to the right over the one before, which comes up from beneath.
       pop.under?.remove()
-      if (pop.over && page) navSlide(0, 1, () => pop.over!.remove(), pop.over)
+      if (pop.over && page) navSlide(0, 1, () => pop.over!.remove(), pop.over, undefined, 0, sameSpot(pop.over, from, current))
       else pop.over?.remove()
       return
     }
@@ -3254,7 +3270,7 @@ function Main() {
       // Kept for a swipe back to show beneath; the last three only.
       if (chatStack.top() === from) snapshots.set(from, left)
       for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
-    }, page)
+    }, page, undefined, 0, sameSpot(left, from, current))
   }, [current, drawer])
   // A press on whatever opens a chat (a row of the list, a panel's row, a thread's card, a link in a
   // message) asks for its messages and jobs, so the chat is ready to be shown or to slide in when the press ends (item 40).
@@ -3297,22 +3313,25 @@ function Main() {
   const backRef = useRef(back)
   backRef.current = back
   const openDrawer = useCallback(() => backRef.current(), [])
+  // A finger's: the connection's pill it was copied with is not in sight there (nav-slide.ts say).
+  const beneath = (copy: HTMLElement) => {
+    copy.dataset['stack'] = ''
+    show(copy, 30)
+    return copy
+  }
   const stacked = useRef<Stacked | null>(null)
   stacked.current = {
     under: () => {
       const l = nextList()
       if (l) {
         if (!l.page) return null
-        const copy = l.copy ?? ghost(null)
-        show(copy, 30)
-        return copy
+        return beneath(l.copy ?? ghost(null))
       }
       const top = chatStack.top()
       if (!top || top === current) return null
-      const copy = snapshots.get(top) ?? ghost(null)
-      show(copy, 30)
-      return copy
+      return beneath(snapshots.get(top) ?? ghost(null))
     },
+    alike: (under) => sameSpot(under, chatStack.top(), current),
     back: (under) => {
       if (listHere(under)) {
         under.remove()
@@ -3957,7 +3976,7 @@ function Main() {
 
   return (
     <div className="app" ref={columnSlides}>
-      <OfflineNotice home={phone && drawer ? 'list' : chatId && !page ? 'head' : 'foot'} />
+      <OfflineNotice chat={chatId && !page ? 'head' : 'foot'} listed={drawer} phone={phone} />
       <Notices />
       <MediaExport />
       {/* Discord's first Tab stop: straight to the conversation. */}

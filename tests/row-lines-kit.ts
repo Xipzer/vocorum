@@ -5,7 +5,7 @@ export type Askew = { /** Which rule. */ rule: 'middle' | 'field' | 'end' | 'hei
 
 /** Read in other ways, or not at all. */
 export const BARS = [
-  '.chat-header, .panel-head, .panel-tabs, .user-panel, .voice-strip, .shell-mark, .access-line, .locked-banner, .archived-bar, .selection-controls, .offline-notice', // a bar along an edge, as high as its controls
+  '.chat-header, .panel-head, .panel-tabs, .user-panel, .voice-strip, .shell-mark, .access-line, .locked-banner, .archived-bar, .selection-controls, .offline-pill', // a bar along an edge, as high as its controls
   '.select-trigger, .search-filter-field, .wsl-item', // a field, and a row round a large picture
   '.file-row, .text-file-foot, .message .section, .run-row, .channel-page-id', // a card round a large sign, and one whose tools are for all of it
   '.tl-lane', // a drawing of a day: a mark is at its hour

@@ -84,6 +84,8 @@ const hosted = (selector: string) => selector.replace(ROOT, (_, lead: string, re
 const within = (inner: string, outer: string) => (inner.includes('&') ? inner.replaceAll('&', outer) : `${outer} ${inner}`)
 const ruleText = (rule: CSSRule, outer?: string): string => {
   if (rule instanceof CSSKeyframesRule) return rule.cssText
+  // What is in a copy has come already.
+  if (rule.cssText.startsWith('@starting-style')) return ''
   const inner = (rule as CSSGroupingRule).cssRules
   if (rule instanceof CSSStyleRule) {
     const selector = outer ? within(rule.selectorText, outer) : rule.selectorText
@@ -165,6 +167,7 @@ export function ghost(chat: HTMLElement | null): HTMLElement {
   app.append(copy)
   root.append(app)
   host.dataset['scroll'] = String(chat?.querySelector(SCROLLER)?.scrollTop ?? 0)
+  if (chat && !chat.matches('.chat')) host.dataset['page'] = ''
   return host
 }
 

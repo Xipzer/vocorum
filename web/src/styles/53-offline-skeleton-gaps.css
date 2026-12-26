@@ -41,13 +41,13 @@
 :where(html:not([data-motion='reduce'])) .history-edge button:disabled svg { animation: history-edge-pull 360ms ease-out; }
 @keyframes history-edge-pull { 0% { transform: translateY(4px) rotate(90deg); } 55% { transform: translateY(-1px) rotate(90deg); } }
 
-/* Its three places (notice-spot.ts): under a chat's header and whatever hangs from that, over a phone's own bar in the
-   channel list, and at the window's foot. */
+/* The connection's pill. Its three places (notice-spot.ts): under a chat's header and whatever hangs from that, over a phone's
+   own bar in the channel list, and at the window's foot. */
 @property --spot-head { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --spot-list { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --pill-high { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --spot-foot { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.offline-notice {
+.offline-pill {
   --spot-under: 0px;
   --spot-docked: 0px;
   --spot-over: 0px;
@@ -55,12 +55,12 @@
   --spot-list: calc(var(--float-foot) + var(--panel-h) + var(--above-self) + 8px + var(--spot-over) + var(--kb-up, 0px));
   --spot-foot: calc(max(env(safe-area-inset-bottom), var(--kb-up, 0px)) + 24px);
 }
-html[data-shell] .offline-notice { --spot-over: 56px; }
-html[data-voice='on'] .offline-notice { --spot-over: 64px; }
-html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
-.app:has(> .chat > .jump-dock.top > .new-bar) > .offline-notice { --spot-under: 34px; }
-@media (pointer: coarse) { .app:has(> .chat > .jump-dock.top > .new-bar) > .offline-notice { --spot-under: 45px; } }
-.offline-notice, .copy-notice, .error-pill {
+html[data-shell] .offline-pill { --spot-over: 56px; }
+html[data-voice='on'] .offline-pill { --spot-over: 64px; }
+html[data-shell][data-voice='on'] .offline-pill { --spot-over: 120px; }
+:is(.app:has(> .chat > .jump-dock.top > .new-bar), .chat:has(> .jump-dock.top > .new-bar)) > .offline-pill { --spot-under: 34px; }
+@media (pointer: coarse) { :is(.app:has(> .chat > .jump-dock.top > .new-bar), .chat:has(> .jump-dock.top > .new-bar)) > .offline-pill { --spot-under: 45px; } }
+.offline-pill, .copy-notice, .error-pill {
   position: fixed;
   top: calc(var(--chrome, 0px) + var(--screen-top) + var(--header) + 8px);
   left: 50%;
@@ -88,15 +88,13 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
 :is(.copy-notice, .snackbar)[data-gone] { opacity: 0; translate: 0 var(--said-from, -100%); pointer-events: none; }
 :where(html:not([data-motion='reduce'])) :is(.copy-notice, .snackbar)[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }
 @keyframes said-in { from { translate: 0 var(--said-from, -100%); opacity: 0; } }
-/* The connection's pill comes down from behind the header on Discord's spring, and goes back up when the hub answers. */
-:where(html:not([data-motion='reduce'])) .offline-notice { --said-from: calc(-100% - 8px); }
-:where(html:not([data-motion='reduce'])) :is(.offline-notice, .error-pill) { animation: offline-in calc(var(--spring-in) * 2) var(--spring); }
-:where(html:not([data-motion='reduce'])) .offline-notice.leaving { animation: offline-out var(--move) var(--ease-out) forwards; }
+:where(html:not([data-motion='reduce'])) .error-pill { animation: offline-in calc(var(--spring-in) * 2) var(--spring); }
+/* It has come already in the still copy of a page (chat-stack.ts), where an animation starts afresh. */
+html.chat-ghost .error-pill { animation: none; }
 @keyframes offline-in { 0% { translate: 0 var(--said-from); opacity: 0; } 16% { opacity: 1; } }
-@keyframes offline-out { to { translate: 0 var(--said-from); opacity: 0; } }
 /* As wide as its words: from the middle of the screen it would otherwise get half of a phone's width. */
-:is(.offline-notice, .error-pill) { width: max-content; max-width: calc(100vw - 24px); height: auto; min-height: 32px; padding: 4px 14px 4px 12px; }
-:is(.offline-notice, .error-pill) > svg { flex: none; }
+:is(.offline-pill, .error-pill) { width: max-content; max-width: calc(100vw - 24px); height: auto; min-height: 32px; padding: 4px 14px 4px 12px; }
+:is(.offline-pill, .error-pill) > svg { flex: none; }
 .offline-words { min-width: 0; }
 .offline-age { white-space: nowrap; }
 /* What can be done, small and inside the pill: a word among its words, or Retry, round. A finger still has 44px of it. */
@@ -122,25 +120,62 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 .copy-notice.ok > svg { color: var(--ok); }
 
 /* Normal feedback uses a quiet raised pill rather than the alarm. */
-.offline-notice.restarting, .copy-notice.ok {
+.offline-pill.restarting, .copy-notice.ok {
   background: var(--bg-4);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
 }
 
-.offline-notice { top: var(--spot-head); }
-.offline-notice:is([data-spot='list'], [data-spot='foot']) { --said-from: calc(100% + 8px); top: auto; bottom: max(var(--spot-foot), var(--spot-bar, 0px)); }
-.offline-notice[data-spot='list'] { bottom: var(--spot-list); }
+/* There is one in each of its places, away behind the edge it stands at. The one that is up (data-up) comes from there on
+   Discord's spring, and goes back at once as what it is on sets off, turned round where it is: the slides' own marks say so,
+   there is no other word for it. On its way it lies under the header, or the account bar, and over the rows; at rest it is
+   over the dim of a sheet too, as long as that leaves its place free. */
+.offline-pill {
+  --said-from: calc(-100% - 8px);
+  top: var(--spot-head);
+  z-index: 1;
+  visibility: hidden;
+  opacity: 0;
+  translate: 0 var(--said-from);
+  transition: translate var(--move) var(--ease-out), opacity var(--move) var(--ease-out), visibility 0s var(--move), top var(--move) var(--ease-out), bottom var(--move) var(--ease-out);
+}
+.offline-pill:is([data-spot='list'], [data-spot='foot']) { --said-from: calc(100% + 8px); top: auto; bottom: max(var(--spot-foot), var(--spot-bar, 0px)); }
+.offline-pill[data-spot='list'] { bottom: var(--spot-list); }
+html:not([data-stack=''], [data-paging]) :not([data-swiping=''], :has(> .chat[data-swiping=''])) > .offline-pill[data-up]:not(html[data-pulled] [data-over]) {
+  z-index: var(--z-editor);
+  visibility: visible;
+  opacity: 1;
+  translate: 0 0;
+  transition: translate calc(var(--spring-in) * 2) var(--spring), opacity calc(var(--spring-in) * 0.32) var(--spring), visibility 0s, z-index 0s calc(var(--spring-in) * 2), top var(--move) var(--ease-out), bottom var(--move) var(--ease-out);
+  /* Made anew in the next chat, up already, it comes from its edge too. */
+  @starting-style { z-index: 1; opacity: 0; translate: 0 var(--said-from); }
+}
+/* Over a card it leaves over that. */
+.offline-pill[data-over] { z-index: var(--z-editor); }
+/* In a phone's chat or list, or a card's layer, it is held by that, which starts under the window's own bar and may end over
+   the keyboard already (composer.css). */
+.offline-pill:not([data-in='window']) {
+  position: absolute;
+  --spot-head: calc(var(--screen-top) + var(--header) + 8px + var(--spot-docked) + var(--spot-under));
+}
+[data-kb-room]:not(.overlay) > .offline-pill[data-in='card'] { --spot-foot: 24px; }
+.offline-pill[data-in='list'] { z-index: 4; }
+.sidebar:has(> .offline-pill) > :is(.voice-strip, .shell-mark, .access-line) { z-index: 5; }
+/* From one chat to another it stands still, over both, and a menu over the list does not dim it: for that while the window's
+   own is seen, which is where theirs are, and not theirs. */
+html[data-stack='alike'] .chat > .offline-pill, .chat[data-swiping='alike'] > .offline-pill,
+html:not([data-stack], [data-paging]) body:has(> :is(.sheet-layer, .overlay)) .sidebar > .offline-pill[data-up] { clip-path: inset(50%); }
+.offline-pill[data-twin]:not(html[data-stack='alike'] *, .app:has(> .chat[data-swiping='alike']) > *, html:not([data-stack], [data-paging]) body:has(> :is(.sheet-layer, .overlay)) [data-up][data-spot='list']) { visibility: hidden !important; }
 /* The list's last row still scrolls up clear of it. */
-.app:has(> .offline-notice[data-spot='list']) .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
+.sidebar:has(> .offline-pill) .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
 
-/* What went wrong on a page or in a dialog (ErrorPill.tsx): at the foot of the page or card it belongs to; above a dialog's
-   card, on the dim, so that it covers no field. */
+/* What went wrong on a page or in a dialog (ErrorPill.tsx): at the foot of the page or card it belongs to, and in it; above a
+   dialog's card, on the dim, so that it covers no field. */
 .error-pill {
   --said-from: calc(100% + 8px);
   position: absolute;
   top: auto;
-  bottom: max(var(--pill-foot, 0px), calc(env(safe-area-inset-bottom) + 24px));
+  bottom: max(var(--pill-foot, 0px), calc(env(safe-area-inset-bottom) + 24px - var(--pill-up, 0px)));
   z-index: 3;
   max-width: min(var(--pill-most, 100% - 24px), 480px);
   cursor: default;
@@ -155,6 +190,7 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
   bottom: auto;
 }
 /* Over its page, and under what is opened over that. */
+:is(.side-panel, .voice-main, .chat) > .error-pill { z-index: var(--z-snackbar); }
 body > .error-pill { position: fixed; z-index: var(--z-covered); }
 .error-pill[data-gone] { opacity: 0; translate: 0 var(--said-from); pointer-events: none; }
 :where(html:not([data-motion='reduce'])) .error-pill[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }

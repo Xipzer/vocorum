@@ -77,11 +77,13 @@ export function restsAt(el: HTMLElement): Area {
 }
 /** The open layers' cards, the top one last. */
 export const layerCards = () => stack.map((l) => (l.leaving ? null : l.box?.())).filter((box): box is HTMLElement => Boolean(box?.isConnected))
-/** The top one of the open layers' cards that covers this part of the window, or will once it has slid in. */
-export const layerOver = (area: Area) => layerCards().findLast((box) => {
+/** The top one of the open layers' cards that covers this part of the window, or will once it has slid in, of those that `count`. */
+export const layerOver = (area: Area, count: (card: HTMLElement) => boolean = () => true) => layerCards().filter(count).findLast((box) => {
   const r = restsAt(box)
   return r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top
 }) ?? null
+/** All that is drawn with a card: the whole layer of the modal it is, or lies in, its dim too. */
+export const layerOf = (card: HTMLElement) => stack.findLast((l) => l.surface?.()?.contains(card))?.surface?.() ?? card
 /** Told as a layer opens or goes. */
 export const watchLayers = watch
 

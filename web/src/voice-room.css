@@ -6,6 +6,7 @@
   display: flex;
 }
 .voice-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -118,7 +119,7 @@
   }
   /* The call, docked under the header of every other screen. */
   .voice-strip.call-pill {
-    position: fixed;
+    position: absolute;
     top: calc(var(--screen-top) + var(--header) + 8px);
     bottom: auto;
     height: var(--hit);
@@ -134,10 +135,10 @@
   .call-pill .voice-strip-channel {
     flex: none;
   }
-  .app:has(> .call-pill) > .chat > .chat-header {
+  .app:has(> .docks) > .chat > .chat-header, .chat:has(> :is(.call-pill, .shell-mark)) > .chat-header {
     margin-bottom: calc(var(--hit) + 16px);
   }
-  .app:has(> .call-pill) > .offline-notice {
+  .app:has(> .docks) > .offline-pill, .chat:has(> :is(.call-pill, .shell-mark)) > .offline-pill {
     --spot-docked: calc(var(--hit) + 8px);
   }
 }

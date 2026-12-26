@@ -22,6 +22,7 @@ import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { eachSecond } from './seconds.ts'
 import { useFades } from './LineParts.tsx'
 import { usePlacesGlide } from './places-glide.ts'
+import { UnderHeader } from './panes.tsx'
 import { isDm, usePresence, useStore } from './store.ts'
 import { call, callIn, callPeople, roomName, type RoomPerson } from './friends/dm-calls.ts'
 import { RingAgain } from './friends/RingAgain.tsx'
@@ -441,14 +442,14 @@ export function CallPill({ state, current, listed, onOpen }: { state: HubState; 
   if (!phone || !id) return null
   const channel = state.channels.find((c) => c.id === id)
   if (channel) return <CallDock state={state} channel={channel} away={id !== current} listed={listed} onOpen={onOpen} />
-  return id === current ? null : <Pill id={id} name="voice" onOpen={onOpen} />
+  return id === current ? null : <UnderHeader><Pill id={id} name="voice" onOpen={onOpen} /></UnderHeader>
 }
 
 // A room an extension floats as a face gets its bubble; any other its pill.
 function CallDock({ state, channel, away, listed, onOpen }: { state: HubState; channel: Channel; away: boolean; listed: boolean; onOpen: (id: string) => void }) {
   const bubble = useOwnRoom(channel, state, true)?.bubble
   if (bubble) return away || listed ? <CallBubble spec={bubble} onOpen={() => onOpen(channel.id)} /> : null
-  return away ? <Pill id={channel.id} name={roomName(channel, state.me.id)} dm={isDm(channel)} onOpen={onOpen} /> : null
+  return away ? <UnderHeader><Pill id={channel.id} name={roomName(channel, state.me.id)} dm={isDm(channel)} onOpen={onOpen} /></UnderHeader> : null
 }
 
 function Pill({ id, name, dm, onOpen }: { id: string; name: string; dm?: boolean; onOpen: (id: string) => void }) {

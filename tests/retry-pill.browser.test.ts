@@ -102,6 +102,7 @@ const reached = (p: Page, what: string) => p.evaluate((what) => {
 test.skipIf(!behaviour)('a touch on the pill is the pill’s; as it leaves it takes none', async () => {
   const { p, hub } = await open(PHONE, true)
   try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
     expect(await reached(p, pill)).toEqual([true, true, true, true, true])
     if (engine === 'chromium') {
       // Back's swipe, begun on its words: nothing under it moves.
@@ -116,8 +117,7 @@ test.skipIf(!behaviour)('a touch on the pill is the pill’s; as it leaves it ta
       expect(await top(), 'the messages under its stroke').toBe(was)
       expect(await p.locator('.sidebar.open').count()).toBe(0)
     }
-    await p.emulateMedia({ reducedMotion: 'no-preference' })
-    await p.addStyleTag({ content: '.offline-notice.leaving { animation-play-state: paused !important }' })
+    await p.addStyleTag({ content: '.offline-notice.leaving { transition-duration: 60s !important }' })
     await hub.back()
     await p.locator('.offline-notice.leaving').waitFor()
     expect(await reached(p, '.offline-notice.leaving')).toEqual([false, false, false, false, false])

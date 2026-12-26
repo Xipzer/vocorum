@@ -61,6 +61,7 @@ export type Card = {
 
 /** The card itself, for whatever draws it: a finger (pullsAway), or a pen or a mouse (Sheet.tsx). */
 export function cardMove(el: HTMLElement, card: Card) {
+  const root = document.documentElement
   let going = false, shade: Animation | undefined, from = 0, free = () => {}
   const height = () => card.shows?.() || el.offsetHeight || 1
   const fade = (from: number, to: number, timing: KeyframeAnimationOptions) => {
@@ -76,6 +77,8 @@ export function cardMove(el: HTMLElement, card: Card) {
         card.takes?.(event)
         from = entering(el)
       }
+      // What stands over it and is no part of it goes meanwhile (the connection's pill).
+      root.dataset['pulled'] = ''
       const dy = from + pulled, away = Math.min(1, dy / height())
       el.style.transform = `translateY(${dy}px)`
       if (!shade) (shade = fade(1, 0, { duration: 1000 }))?.pause()
@@ -88,7 +91,10 @@ export function cardMove(el: HTMLElement, card: Card) {
       el.style.transform = ''
       shade?.cancel()
       shade = undefined
-      if (!dy || !el.isConnected) return card.along?.(null)
+      if (!dy || !el.isConnected) {
+        delete root.dataset['pulled']
+        return card.along?.(null)
+      }
       const h = height(), away = Math.max(0, Math.min(1, dy / h))
       const rests = cancelled ? undefined : card.rests?.(dy, velocity)
       going = !rests && completesSwipe(cancelled, velocity, dy > Math.max(h * (card.past ?? 1 / 4), Math.min(SURE, h / 2)), pulled > (card.flick ?? 0))
@@ -104,6 +110,7 @@ export function cardMove(el: HTMLElement, card: Card) {
       } else card.along?.(null, clock)
       const rest = () => { run.cancel(); light?.cancel() }
       void run.finished.then(() => {
+        delete root.dataset['pulled']
         if (!going) return rest()
         card.gone()
         takenOff(() => !el.isConnected, () => {

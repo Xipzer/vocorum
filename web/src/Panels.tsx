@@ -238,7 +238,7 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
     if (!anchor || !on) return
     const down = (e: PointerEvent) => {
       const target = e.target as Element
-      if (box.current?.contains(target) || target.closest?.(`${anchor}, .panel-shield, .sheet-layer, .overlay, .lightbox, .snackbar, .error-pill, .offline-notice`)) return
+      if (box.current?.contains(target) || target.closest?.(`${anchor}, .panel-shield, .sheet-layer, .overlay, .lightbox, .snackbar, .error-pill, .offline-pill`)) return
       close.current()
     }
     document.addEventListener('pointerdown', down)
