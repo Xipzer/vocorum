@@ -511,6 +511,11 @@ export function createDraftFiles(deps: {
   const api = {
     list,
     find: (key: string) => list(homes.get(key) ?? '').find((u) => u.key === key),
+    /** The library's photos that are not at the hub yet, in a box or in a message that goes. The one picked last is last. */
+    libraryIds(): string[] {
+      const at = new Map([...drafts].flatMap(([draft, files]) => (foreign(draft) ? [] : files.flatMap((u) => (u.library && !u.attachment ? [[u.key, u.library.id] as const] : [])))))
+      return [...new Set([...had].reverse().flatMap((key) => at.get(key) ?? []))].reverse()
+    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => void listeners.delete(listener)

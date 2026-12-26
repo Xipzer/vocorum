@@ -230,3 +230,25 @@ test('where there is no library, kept library photos are not brought back', asyn
   await browser.files.restore('draft:a')
   expect(browser.files.list('draft:a')).toEqual([])
 })
+
+test('the photos the app gets ready: all not at the hub yet, in a box or in a message that goes, the one picked last at the end', async () => {
+  const s = setup()
+  s.files.addLibrary('draft:one', photo('a'), 't')
+  s.files.addLibrary('draft:two', photo('b'), 't')
+  s.files.addLibrary('draft:one', photo('c'), 't')
+  expect(s.files.libraryIds()).toEqual(['a', 'b', 'c'])
+  // Picked again for another chat: it is the newest now, and there once.
+  s.files.addLibrary('draft:two', photo('a'), 't')
+  expect(s.files.libraryIds()).toEqual(['b', 'c', 'a'])
+  s.files.remove('draft:two', [s.files.list('draft:two')[1]!.key])
+  expect(s.files.libraryIds()).toEqual(['a', 'b', 'c'])
+  // Sent: they stay until the hub has them.
+  void s.files.move('draft:one', 'send:one', s.files.list('draft:one'))
+  s.files.begin('send:one')
+  await s.settle()
+  s.going[0]!.progress(0.5)
+  expect(s.files.libraryIds()).toEqual(['a', 'b', 'c'])
+  s.going[0]!.finish()
+  await s.settle()
+  expect(s.files.libraryIds()).toEqual(['b', 'c'])
+})

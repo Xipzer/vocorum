@@ -32,7 +32,7 @@ export function png(width: number, height: number, [r, g, b]: [number, number, n
 }
 export const hue = (i: number): [number, number, number] => { const h = (i * 47) % 360, f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.5 - 0.35 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }; return [f(0), f(8), f(4)] }
 
-export type Shell = { picked: number; pickSome: unknown[]; running: number; most: number; statused?: number; access: string; answer: string; asked: number; managed: number; settings: number; listed: number; shared: number; gone: string[]; fail: Record<string, string | { status?: number; message: string }>; held: boolean; release: () => void; uploads: Array<{ id: string; filename: string; token: string; state: string }>; cancelled: string[] }
+export type Shell = { prepared?: string[][]; picked: number; pickSome: unknown[]; running: number; most: number; statused?: number; access: string; answer: string; asked: number; managed: number; settings: number; listed: number; shared: number; gone: string[]; fail: Record<string, string | { status?: number; message: string }>; held: boolean; release: () => void; uploads: Array<{ id: string; filename: string; token: string; state: string }>; cancelled: string[] }
 declare global {
   interface Window { __shell: Shell; overlapAudio: { streams: MediaStream[]; chunks: Blob[] } }
 }
@@ -97,6 +97,7 @@ export const shell = `(() => {
         work.catch(() => {}).finally(() => { if (started) shell.running-- })
         return Promise.race([work, stopped])
       }
+      if (cmd === 'photos_ready') { (shell.prepared ??= []).push(args.ids); return null }
       if (cmd === 'photos_pick') { shell.picked++; const items = shell.pickSome; await gate; return items }
       if (cmd === 'photos_upload_cancel') { shell.cancelled.push(args.token); stops.get(args.token)?.(); return null }
       return null

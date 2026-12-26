@@ -474,6 +474,24 @@ for (const back of ['away', 'returned', 'edited'] as const) test.skipIf(!ready)(
   } finally { await context.close() }
 })
 
+test.skipIf(!ready)('the app hears which photos he may send next: at the start, as he picks and takes out, and that none is left when the hub has them', async () => {
+  const id = await thread('Prepared'), context = await phone({ width: 390, height: 844 }, true, ['photos', 'photos-ready'])
+  try {
+    const p = await open(context, id, 'Prepared'), told = () => shellState(p, (s) => s.prepared?.map((ids) => ids.map((x) => x.slice(0, 4)).join()))
+    await expect.poll(told).toEqual([''])
+    await plus(p).tap()
+    const photos = p.locator('.attach-tile[aria-pressed]')
+    await photos.first().tap(); await photos.nth(1).tap(); await photos.first().tap()
+    await expect.poll(told).toEqual(['', 'P000', 'P000,P001', 'P001'])
+    await p.evaluate(() => { window.__shell.held = true })
+    await p.locator('.composer .send').tap()
+    await expect.poll(() => shellState(p, (s) => s.uploads.length)).toBe(1)
+    expect(await told()).toEqual(['', 'P000', 'P000,P001', 'P001'])
+    await p.evaluate(() => window.__shell.release())
+    await expect.poll(told).toEqual(['', 'P000', 'P000,P001', 'P001', ''])
+  } finally { await context.close() }
+})
+
 test.skipIf(!ready)('two library files: only retry the failed item, then post both original identities once', async () => {
   const id = await thread('Retry pair'), context = await overlayPhone('vocorum')
   try {

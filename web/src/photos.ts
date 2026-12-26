@@ -39,6 +39,9 @@ export type PhotoLibrary = {
   /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1. `parts`: as in api.ts `upload`; an app
    *  that cannot go on with one sends it whole. */
   upload(id: string, filename: string, progress?: (part: number) => void, parts?: string, begun?: (upload: string) => void): PhotoUpload
+  /** Told which of them he may send next, the newest last, each time that changes: all, so one not named any more is let
+   *  go of. A film is copied and read before its first byte goes, which takes too long for one who leaves as he sends. */
+  ready?: (ids: string[]) => Promise<void>
   /** iOS's own picker, any number; resolves when it closes with what was chosen (none if
    *  cancelled), nothing read yet. Absent in an app without it: then the file input. */
   pick?: () => Promise<Photo[]>
@@ -54,6 +57,7 @@ const COMMANDS = {
   upload: 'photos_upload',
   cancel: 'photos_upload_cancel',
   pick: 'photos_pick',
+  ready: 'photos_ready',
 } as const
 const thumbUrl = (id: string, size: number) => `/app/photos/thumb/${encodeURIComponent(id)}?w=${Math.min(512, Math.max(1, Math.round(size)))}`
 const CANCELLED = 'cancelled'
@@ -112,6 +116,7 @@ function library(features?: string[]): PhotoLibrary {
     recent: async ({ limit, before }) => photos(await invoke(COMMANDS.recent, { limit, ...(before !== undefined && { before }) })),
     get: async (ids) => (ids.length ? photos(await invoke(COMMANDS.get, { ids })) : []),
     ...(features?.includes('photos-pick') && { pick: async () => photos(await invoke(COMMANDS.pick)) }),
+    ...(features?.includes('photos-ready') && { ready: (ids: string[]) => invoke<void>(COMMANDS.ready, { ids }) }),
     thumb: thumbUrl,
     ...(features?.includes('photos-video') && { video: (id: string) => `/app/photos/video/${encodeURIComponent(id)}` }),
     ...(appCan('photos-edit') && {

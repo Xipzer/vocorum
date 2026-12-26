@@ -73,6 +73,24 @@ export const draftFiles = createDraftFiles({
   },
 })
 
+// The app gets a photo ready while it is in the box. It is told once per change, and once at the start: it may have some from
+// before. Without an answer it only takes longer at Send.
+let ready: string | undefined
+let telling = false
+function tellReady() {
+  if (telling) return
+  telling = true
+  void photoLibrary().then((library) => {
+    telling = false
+    const ids = draftFiles.libraryIds(), is = JSON.stringify(ids)
+    if (!library?.ready || is === ready) return
+    ready = is
+    return library.ready(ids)
+  }).catch(() => { telling = false })
+}
+draftFiles.subscribe(tellReady)
+tellReady()
+
 onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
 store.onViewerChange(forgetSent)
 outbox.onRelease((key) => {
