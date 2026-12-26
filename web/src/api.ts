@@ -467,6 +467,7 @@ export class ApiError extends Error {
 /** How much of a file the app is handed at a time (see `upload`): also how finely it can say how far it has gone. */
 const UPLOAD_PIECE = 1024 * 1024
 
+import { itsTurn } from './chat-first.ts'
 import { currentInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
@@ -502,9 +503,24 @@ export function onAnswered(listener: (asked: number) => void) {
 const CHANGE_MS = 60_000
 
 type Asks = RequestInit & { json?: unknown; limit?: number; /** The first of the answer is here. */ began?: () => void; /** A read that is to say at once whether the hub answers. */ once?: boolean }
+const inTurn = new Map<string, Promise<unknown>>()
 export function call<T>(path: string, { limit = CHANGE_MS, once, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
   const changes = init.method && !['GET', 'HEAD'].includes(init.method)
-  if (!changes) return read<T>(path, { ...init, once }, expectedStatus)
+  if (!changes) {
+    const turn = once ? undefined : itsTurn(path), asker = writer(), go = () => read<T>(path, { ...init, once }, expectedStatus)
+    if (!turn) return go()
+    // Asked again before it went (by a part as it is drawn, and as the line greets the page): one answer is for both.
+    const plain = !Object.keys(init).length && expectedStatus === undefined, same = plain ? inTurn.get(path) : undefined
+    if (same) return same as Promise<T>
+    const asked = turn.then(() => {
+      if (inTurn.get(path) === asked) inTurn.delete(path)
+      // Somebody else signed in while it waited: their answer is not for who asked.
+      if (asker && (writer() !== asker || !currentInput())) throw new ApiError(0, LOST)
+      return go()
+    })
+    if (plain) inTurn.set(path, asked)
+    return asked
+  }
   const asked = !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
   return asked.catch((error) => {
     if (error instanceof ApiError) error.notDone ??= notDone(init.method!, path)

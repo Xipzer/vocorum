@@ -3,6 +3,7 @@
 
 import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { keepSame } from './keep-same.ts'
+import { chatsFirst } from './chat-first.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError, call, lineBack, lineLost, onOutlived, resetWriting, stopWriting } from './api.ts'
@@ -1319,6 +1320,7 @@ class Store {
     const access = this.data.accessVersion
     const before = this.data.machines
     const changed = this.loadingOverview = new Set<string>()
+    this.overviewRead?.abort() // Its answer would be dropped below.
     const { signal } = this.overviewRead = new AbortController()
     const overview = await api.overview(signal).catch(() => null)
     if (this.loadingOverview !== changed) return
@@ -1929,13 +1931,14 @@ class Store {
     this.early = undefined
   }
   /** As the app starts: the chat it opens on is asked for with the state, not a whole answer after it. */
-  askFirst(channelId: string) {
+  askFirst(channelId: string, state: Promise<unknown>) {
     if (this.data.state) return
     this.dropEarly() // Of a try before, whose state never came.
     let read: string | undefined
     try { read = JSON.parse(localStorage.getItem(`seen:${lastOwner()}`) ?? '{}')?.[channelId] } catch { /* the hub knows */ }
     const stop = new AbortController(), page = api.messages(channelId, undefined, stop.signal, false, undefined, read ?? '0')
     page.catch(() => {})
+    chatsFirst([channelId], [state, page])
     this.early = { id: channelId, page, stop }
   }
   // After a gap the chats he is looking at are asked for with the state, not a whole answer after it. They land once the
@@ -4646,12 +4649,15 @@ class Store {
     if (!start) this.askBeside()
     const beside = [...this.beside]
     forgetMissingImages()
+    let stateIn = () => {}
+    if (beside.length) chatsFirst(beside.map(([id]) => id), [new Promise<void>((done) => { stateIn = done }), ...beside.map(([, one]) => one.page)])
     this.emit('RESYNC', { focus })
     const previous = this.data.state, answered = this.stateReadAfterNow()
     // A state load that fails is tried again, and does not hold back the messages.
     window.clearTimeout(this.stateRetry)
     const resuming = this.resuming = Symbol()
     await this.loadState(true).catch(() => this.retryState())
+    stateIn()
     for (const id of links) if (this.channel(id)) void this.loadLinks(id).catch(() => {})
     // A failed read batch may be the last action in the old chat. No new
     // read in the current chat should be needed to send it again.

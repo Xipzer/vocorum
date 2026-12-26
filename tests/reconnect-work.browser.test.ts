@@ -313,6 +313,9 @@ for (const phone of [false, true]) test.skipIf(!ready)(`after a gap the open cha
   const p = await f.page(phone ? 'phone' : 'desktop')
   const d = await device(p)
   const asked = (from: number) => d.calls.filter(c => c.start >= from && c.kind === 'messages' && c.path.includes(th.id)).length
+  // The page's other reads wait for the chat and the state (chat-first.ts): on a weak line they are several times its size.
+  // Pictures are the browser's own.
+  const others = (from: number) => d.calls.filter(c => c.start >= from && !/^\/client\/(state|auth\/|avatars\/)/.test(c.path) && !new RegExp(`${th.id}/(messages|live|queue)`).test(c.path)).map(c => c.path)
   let hold = Promise.resolve(), state = () => {}, short = false
   await p.route('**/client/state', async route => { const response = await route.fetch(); await hold; await route.fulfill({ response }).catch(() => {}) })
   await p.route(`**/client/channels/${th.id}/messages*`, async route => {
@@ -342,15 +345,22 @@ for (const phone of [false, true]) test.skipIf(!ready)(`after a gap the open cha
     await p.waitForTimeout(300)
     // The state may say that he read it elsewhere: it is drawn with that.
     expect(await one.row.count()).toBe(0)
+    expect(others(one.from)).toEqual([])
     state()
     await one.row.waitFor({ state: 'attached' })
     await d.quiet()
+    expect(others(one.from).length).toBeGreaterThan(2)
     expect(asked(one.from)).toBe(1)
 
     // The chat's page was read before a message the state names, and the line told nothing of it: asked for once more.
     short = true
     const two = await gap('Written as the hub answered')
     await expect.poll(() => asked(two.from)).toBe(1)
+    await p.waitForTimeout(300)
+    expect(others(two.from)).toEqual([])
+    // He does something himself: nothing waits any longer.
+    await p.keyboard.press('Shift')
+    await expect.poll(() => others(two.from).length).toBeGreaterThan(0)
     state()
     await two.row.waitFor({ state: 'attached' })
     expect(asked(two.from)).toBe(2)

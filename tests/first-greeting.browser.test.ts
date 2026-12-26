@@ -182,7 +182,7 @@ describe('the store', () => {
     const known = s.data.state, first = page(), counts = when === 'before the greeting' || when === 'after it'
     read.mockReturnValueOnce(first.promise).mockResolvedValue({ messages: [row('11'), row('12', 'asked anew')], hasMore: false })
     s.data.state = null
-    s.askFirst('8')
+    s.askFirst('8', Promise.resolve())
     s.data.state = known
     expect(read).toHaveBeenCalledOnce()
     const signal = read.mock.calls[0]![2]!
@@ -277,7 +277,7 @@ describe('the store', () => {
     const asked = vi.spyOn(api, 'state').mockResolvedValue(state('2'))
     for (const name of ['routines', 'bookmarks', 'schedules', 'services', 'requests', 'overview'] as const) vi.spyOn(api, name).mockReturnValue(new Promise(() => {}) as never)
     vi.spyOn(api, 'messages').mockResolvedValueOnce({ messages: [row('11', 'of the one before')], hasMore: false }).mockResolvedValue({ messages: [row('12', 'his own')], hasMore: false })
-    s.askFirst('8')
+    s.askFirst('8', Promise.resolve())
     await s.loadState()
     s.setOnline(true)
     await s.resync(true)
