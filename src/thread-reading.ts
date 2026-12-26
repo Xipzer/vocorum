@@ -37,6 +37,8 @@ const NOBODY = new Set(['cli', 'kimaki', 'user'])
 const DAY_MS = 24 * 60 * 60_000
 // So long after the last word in the newest one that fits, another of that name is not the one that is meant.
 const SILENT_MS = 7 * DAY_MS
+// So soon after its start a thread's first question to another is what it was begun for.
+const ERRAND_MS = 10 * 60_000
 // What was done in a thread longer ago does not count when it is looked for by its work.
 const WORK_DAYS = 60
 /** As long as a question waits for its answer at most. */
@@ -381,6 +383,13 @@ export class ThreadReading {
     await this.hub.store.db.execute({ sql: 'INSERT INTO thread_sends (by, chat, at, asked) VALUES (?, ?, ?, ?)', args: [by, chat, Date.now(), asked ? 1 : 0] })
   }
 
+  /** Of these threads the ones that began with a question to another: which one that was. */
+  private async errands(ids: string[]): Promise<Map<string, string>> {
+    if (!ids.length) return new Map()
+    const { rows } = await this.hub.store.db.execute({ sql: `SELECT by, chat, min(at) AS at FROM thread_sends WHERE asked = 1 AND by IN (${ids.map(() => '?').join()}) GROUP BY by`, args: ids })
+    return new Map(rows.flatMap((r) => (Number(r['at']) - snowflakeDate(String(r['by'])).getTime() < ERRAND_MS ? [[String(r['by']), String(r['chat'])] as const] : [])))
+  }
+
   /** Both chats are this computer's own, so its bot writes there itself: whether its agent may, by the same two rules. Not
    * asked of a chat this hub does not have, nor inside a computer the owner does not trust in full. */
   async mayWrite(machine: string, from: string, to: string, itself = false): Promise<void> {
@@ -541,6 +550,7 @@ export class ThreadReading {
     const looked = searched(words)
     const { found: counts, sizes } = await this.hub.search.counted(looked.map((one) => one.match), new Set(candidates.map((c) => c.id)), Date.now() - WORK_DAYS * DAY_MS)
     const found = bestMatches(words, candidates, { said: looked.map((one, i) => ({ ...one, in: counts[i]! })), sizes })
+    const errands = await this.errands(found.map((one) => one.id))
     const rows = [], had = new Set<string>(), alive = new Map<string, number>()
     for (const { id, sure } of found) {
       const thread = await this.channel(id)
@@ -553,6 +563,11 @@ export class ThreadReading {
       const last = page.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
       const unasked = !(await this.may(asking, thread, 'drive')), read_by = unasked ? [] : await this.readThere(asking, thread)
       rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(read_by.length > 0 && { read_by: read_by.map((one) => one.name) }), ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
+    }
+    // A chat he began only to have one of the others asked is called after it: he means the other.
+    for (const row of rows.filter((one) => one.sure)) {
+      const other = rows.find((one) => one.id === errands.get(row.id))
+      if (other) [row.sure, other.sure] = [false, true]
     }
     // Of namesakes he means the one that is alive.
     const newest = Math.max(...rows.filter((row) => row.sure).map((row) => alive.get(row.id)!))

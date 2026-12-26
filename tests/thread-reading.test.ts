@@ -221,6 +221,19 @@ test('by what was done there: worked on, and not only mentioned', async () => {
   expect((await found('the lighthouse brochure', desk, shared)).map((one) => one.id)).not.toContain(did)
 })
 
+test('a chat begun only to ask another one is not the one he means: the other is', async () => {
+  const from = await thread(desk, 'Asks about the wall'), wall = await thread(laptop, 'Climbing Wall Builder'), errand = await thread(desk, 'Climbing Wall Height')
+  const sure = async () => ((await find(desk, 'the climbing wall one', from)).body.threads as Array<{ id: string; sure: boolean }>).filter((one) => one.sure).map((one) => one.id)
+  expect((await sure()).sort()).toEqual([wall, errand].sort())
+  await t.hub.threadReading.wrote(wall, errand, false)
+  expect(await sure()).toHaveLength(2)
+  await t.hub.threadReading.wrote(errand, wall, true)
+  expect(await sure()).toEqual([wall])
+  // One that has worked for a while before it asks is no such chat.
+  await t.hub.store.db.execute({ sql: 'UPDATE thread_sends SET at = at + ? WHERE by = ?', args: [60 * 60_000, errand] })
+  expect(await sure()).toHaveLength(2)
+})
+
 test('of two that fit, one silent for weeks is not the one he means', async () => {
   const from = await thread(desk, 'Asks for a planner'), [old, live] = [await thread(laptop, 'Garden Planner'), await thread(desk, 'Garden Planner')]
   const sure = async () => ((await find(desk, 'the garden planner', from)).body.threads as Array<{ id: string; sure: boolean }>).filter((one) => one.sure).map((one) => one.id).sort()
