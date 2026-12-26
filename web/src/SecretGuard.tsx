@@ -4,7 +4,7 @@
 // anyway (as it is, secret_ok) and Cancel (the words stay in the box). The value itself is never
 // shown: only its name and a masked form.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api, ApiError } from './api.ts'
 import { Icon } from './icons.tsx'
 import { machineOf, store, useStore } from './store.ts'
@@ -71,6 +71,8 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
   const machines = state?.machines ?? []
   const [chosen, setChosen] = useState<string[]>(() => (here && machines.includes(here) ? [here] : machines.slice(0, 1)))
   const [busy, setBusy] = useState(false)
+  // Saved at an earlier press, whose send then failed or whose next name was taken: not saved again.
+  const saved = useRef(new Set<string>())
   const [error, setError] = useState<string | null>(null)
   const what = found.length > 1 ? 'These look like keys or passwords' : 'This looks like a key or password'
   const run = async (job: () => Promise<void>) => {
@@ -88,8 +90,11 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
     run(async () => {
       const named = found.map((f, i) => ({ ...f, name: snake(names[i] ?? '') || f.name }))
       for (const f of named) {
+        const one = JSON.stringify([f.name, f.value])
+        if (saved.current.has(one)) continue
         try {
           await api.addSecret({ name: f.name, value: f.value, machines: chosen })
+          saved.current.add(one)
         } catch (e) {
           if (e instanceof ApiError && e.status === 409) throw new Error(`A secret named ${f.name} already exists. Pick another name.`)
           throw e

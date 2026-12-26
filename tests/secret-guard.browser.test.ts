@@ -149,6 +149,27 @@ test.skipIf(!behaviour)('a key beside a file: the file stays in the box while he
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('two keys, the second name taken: with another name both are saved and the message goes; a friend’s pass goes to the hub without being asked about', async () => {
+  const p = await chat(), first = key(), second = key()
+  try {
+    await p.evaluate(async (value) => { await fetch('/client/secrets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'TIDE_KEY', value, machines: [] }) }) }, key())
+    await box(p).fill(`WIND_KEY=${first} and\nTIDE_KEY=${second}`)
+    await box(p).press('Enter')
+    await bar(p).getByRole('button', { name: 'Move to vault' }).click()
+    await bar(p).getByRole('textbox', { name: 'Name 1' }).press('Enter')
+    await bar(p).getByText('A secret named TIDE_KEY already exists. Pick another name.').waitFor()
+    await bar(p).getByRole('textbox', { name: 'Name 2' }).fill('TIDE_KEY_NEW')
+    await bar(p).getByRole('textbox', { name: 'Name 2' }).press('Enter')
+    await expect.poll(latest).toBe('WIND_KEY=[secret: WIND_KEY] and\nTIDE_KEY=[secret: TIDE_KEY_NEW]')
+
+    const asked = p.waitForRequest((r) => r.method() === 'POST' && /\/messages/.test(r.url()))
+    await box(p).fill(`Look here vocorum-pass:${'A'.repeat(60)}`)
+    await box(p).press('Enter')
+    expect((await asked).postDataJSON()).toMatchObject({ content: `Look here vocorum-pass:${'A'.repeat(60)}` })
+    expect(await bar(p).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('beside a sidebar on a tablet the bar says what it is in one line, its buttons under it', async () => {
   const p = await f.page({ width: 820, height: 1180 })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)

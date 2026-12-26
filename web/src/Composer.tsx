@@ -2168,8 +2168,9 @@ export function Composer({
     // The words are kept before their emoji are looked up: a slow list must not hold them in the box.
     const drawn = emojiNow(checked ?? body, guildId), words = drawn ?? checked ?? body
     // Asked before anything leaves the box: what goes to the hub first empties it, and comes back a moment later.
+    // A friend's pass is meant to be pasted here: the hub takes it out of the words before it looks for keys.
     if (!target && checked === undefined) {
-      const spans = secretSpans(words)
+      const spans = secretSpans(words).filter((s) => s.kind !== 'vocorum_pass')
       if (spans.length) return guard ? undefined : setGuard({ nonce: `box-${textRevision.current}`, text: words, spans, way })
     }
     if (writer) stopWriting(channelId)
