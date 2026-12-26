@@ -4,6 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { kimakiModel } from './kimaki-model-bot.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -106,5 +107,30 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await note.waitFor()
     const [left, right] = await note.evaluate((el) => { const n = el.getBoundingClientRect(), h = el.parentElement!.getBoundingClientRect(); return [n.left - h.left, h.right - n.right] })
     expect([left, right]).toEqual([16, 16])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a computer: under the row of a new thread’s model the strip stands clear of it, as the reply bar does', async () => {
+  await kimakiModel(f.demo)
+  const p = await f.page({ width: 1280, height: 800 }, { theme: 'dark' })
+  const strip = (selector: string) => p.evaluate((selector) => {
+    const bubble = document.querySelector('.new-thread-model .model-bubble')!.getBoundingClientRect(), el = document.querySelector(selector)!, dock = document.querySelector('.footer')!.getBoundingClientRect(), r = el.getBoundingClientRect()
+    return { clear: r.top - bubble.bottom >= 1, corners: getComputedStyle(el).borderRadius, sides: [r.left - dock.left, dock.right - r.right] }
+  }, selector)
+  const stands = { clear: true, corners: '0px', sides: [1, 1] }
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await expect.poll(() => p.locator('.new-thread-model .model-pill').innerText()).toContain('Claude')
+    const box = p.locator('.composer textarea').first()
+    await box.fill('/pick-model')
+    await p.locator('.slash-item.command').first().waitFor()
+    await box.press('Enter')
+    await p.locator('.slash-head').waitFor()
+    await expect.poll(() => strip('.slash-head')).toEqual(stands)
+    await x(p).click()
+    await p.locator('.message').last().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Reply' }).click()
+    await p.locator('.reply-bar').waitFor()
+    await expect.poll(() => strip('.reply-bar')).toEqual(stands)
   } finally { await p.context().close() }
 }, 60_000)

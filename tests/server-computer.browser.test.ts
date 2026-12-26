@@ -95,7 +95,7 @@ test.skipIf(!behaviour)('a bot of a computer that is gone keeps its own name bes
   expect(names({ shed: { discord_user_id: '600', name: 'Shed PC' } })).toEqual([['Old Laptop', null], ['Shed PC', 'shed'], ['Shed PC', 'shed']])
   // Which agent wrote it goes before all of it.
   expect(writerMachine({ ...old, writer: { machine: 'shed' } as never }, null)).toBe('shed')
-  // In a server with several computers a channel's own category decides, as before.
+  // For a computer that is the only one of no server a channel's own category decides.
   store.data = { ...store.data, state: { ...state, guild_machines: {} } as never }
   expect(writerMachine(old, 'shed')).toBe('shed')
 })

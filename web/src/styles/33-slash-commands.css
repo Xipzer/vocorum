@@ -300,6 +300,11 @@
     border-radius: calc(var(--dock-r) - 1px) calc(var(--dock-r) - 1px) 0 0;
     background: rgb(var(--tint-rgb) / 0.037);
   }
+  /* Under the reply bar, which is a strip too. */
+  .footer-line ~ .slash-command > .slash-head {
+    margin-top: 0;
+    border-radius: 0;
+  }
   .slash-head-name > .slash-mark {
     margin-right: 0;
   }

@@ -281,6 +281,13 @@
     font: var(--fw-regular) 14px / 18px var(--font);
     color: var(--text);
   }
+  /* Under the row of a new thread's model such a strip is not the box's top: clear of the row, a rule on both sides. */
+  .footer > .composer-box > .new-thread-model + .reply-bar,
+  .new-thread-model + .slash-command > .slash-head {
+    margin-top: 4px;
+    border-top: 1px solid rgb(var(--tint-rgb) / 0.055);
+    border-radius: 0;
+  }
   .reply-bar strong {
     color: var(--text-strong);
     font-weight: 600;
