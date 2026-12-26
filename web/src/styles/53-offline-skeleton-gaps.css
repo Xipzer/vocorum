@@ -132,6 +132,7 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
    over the dim of a sheet too, as long as that leaves its place free. */
 .offline-pill {
   --said-from: calc(-100% - 8px);
+  --seen: hidden;
   top: var(--spot-head);
   z-index: 1;
   visibility: hidden;
@@ -142,6 +143,7 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 .offline-pill:is([data-spot='list'], [data-spot='foot']) { --said-from: calc(100% + 8px); top: auto; bottom: max(var(--spot-foot), var(--spot-bar, 0px)); }
 .offline-pill[data-spot='list'] { bottom: var(--spot-list); }
 html:not([data-stack=''], [data-paging]) :not([data-swiping=''], :has(> .chat[data-swiping=''])) > .offline-pill[data-up]:not(html[data-pulled] [data-over]) {
+  --seen: visible;
   z-index: var(--z-editor);
   visibility: visible;
   opacity: 1;
@@ -165,7 +167,11 @@ html:not([data-stack=''], [data-paging]) :not([data-swiping=''], :has(> .chat[da
    own is seen, which is where theirs are, and not theirs. */
 html[data-stack='alike'] .chat > .offline-pill, .chat[data-swiping='alike'] > .offline-pill,
 html:not([data-stack], [data-paging]) body:has(> :is(.sheet-layer, .overlay)) .sidebar > .offline-pill[data-up] { clip-path: inset(50%); }
-.offline-pill[data-twin]:not(html[data-stack='alike'] *, .app:has(> .chat[data-swiping='alike']) > *, html:not([data-stack], [data-paging]) body:has(> :is(.sheet-layer, .overlay)) [data-up][data-spot='list']) { visibility: hidden !important; }
+.offline-pill[data-twin] { visibility: hidden !important; }
+/* Said outright, and not as exceptions inside a :not(): for what stands in there WebKit works out every style of the page anew,
+   at each menu and sheet that opens (row-restyle). */
+html[data-stack='alike'] .offline-pill[data-twin], .app:has(> .chat[data-swiping='alike']) > .offline-pill[data-twin],
+html:not([data-stack], [data-paging]) body:has(> :is(.sheet-layer, .overlay)) .offline-pill[data-twin][data-up][data-spot='list'] { visibility: var(--seen) !important; }
 /* The list's last row still scrolls up clear of it. */
 .sidebar:has(> .offline-pill) .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
 

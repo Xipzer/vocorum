@@ -126,6 +126,39 @@ test('no rule styles or restyles the whole page', () => {
   expect(wide).toEqual([])
 })
 
+// A :has() on the page's own root is asked again at whatever comes to or leaves the page, and what hangs on its answer is
+// styled anew. Each of them is here with why it costs little; what is about one part hangs on that part.
+const ROOT_HAS: Record<string, string> = {
+  'html:has(.settings-window)': 'ends in the title bar alone, on a computer (html[data-chrome])',
+  'html:has(:is(.settings-scrim, .overlay, .image-editor-layer):not([data-leaving]))': 'ends in the title bar alone, on a computer (html[data-chrome])',
+  'body:has(> :is(.sheet-layer, .overlay))': 'a direct child, and ends in the pill at the foot of the list alone, measured in row-restyle',
+  'body:has(.delete-notices)': 'ends in the notice of a copy alone',
+  '.app:has(> .chat > .chat-header)': 'direct children, and ends in the list of members alone',
+  '.app:has(> .members-panel[data-column]:not([data-leaves]))': "a direct child, and ends in the chat's header alone",
+  '.app:has(> .chat > .jump-dock.top > .new-bar)': 'direct children, and ends in the pill alone',
+  ".app:has(> .chat[data-swiping='alike'])": 'direct children, and ends in the pill alone',
+  '.app:has(> .search-panel:not([data-leaves]))': "a direct child, and ends in the header's search alone",
+  '.app:has(> .docks ~ .docks)': "direct children, and ends in the chat's header or the pill alone",
+  '.app:has(> .docks)': "a direct child, and ends in the chat's header or the pill alone",
+}
+test("no :has() hangs on the page's root but the ones here, and none inside a :not()", () => {
+  const found = new Set<string>(), inNot: string[] = []
+  const end = (css: string, from: number) => { let i = from, depth = 0; do { if (css[i] === '(') depth++; else if (css[i] === ')') depth-- ; i++ } while (depth); return i }
+  for (const file of files.filter((f) => f.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, prelude] of css.matchAll(/([^{}]+)\{/g)) {
+      const root = /(?<![\w.#-])(:root|html|body|\.app)(?![\w-])((?:\[[^\]]*\]|[.#][\w-]+|:(?!has\()[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*):has\(/g
+      const all = [...prelude!.matchAll(root)]
+      for (const m of all) found.add(`${m[1]}:has${prelude!.slice(m.index + m[0].length - 1, end(prelude!, m.index + m[0].length - 1))}`)
+      // There WebKit works out every style of the page anew at each menu and sheet: 140 ms in place of 85 for a sheet that opened
+      // over 200 rows, and 300 to 500 ms for the emoji on an iPad (Dec 2026). Say the exception as a rule of its own.
+      for (const m of prelude!.matchAll(/:not\(/g)) if (new RegExp(root).test(prelude!.slice(m.index, end(prelude!, m.index + 4)))) inNot.push(`${file}: ${prelude!.trim()}`)
+    }
+  }
+  expect(inNot).toEqual([])
+  expect([...found].sort()).toEqual(Object.keys(ROOT_HAS).sort())
+})
+
 // The app moves at five speeds, named in styles/01-tokens-base.css: thirty one-off times had grown there
 // (motion index). A new motion takes one of them. A time that stays its own is listed here
 // with why; a loop's round, a wait before a motion and a thing that only waits and is then there (1ms) are not speeds.

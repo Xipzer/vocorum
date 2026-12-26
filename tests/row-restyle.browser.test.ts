@@ -38,13 +38,16 @@ for (const [name, size, opts] of [['phone app', { width: 440, height: 956 }, { i
         const older = () => { const add = some.map((r) => r.cloneNode(true) as HTMLElement), took = timed(() => first.before(...add)); add.forEach((r) => r.remove()); void box.scrollHeight; return took }
         // A menu, a sheet or a tip that closes leaves the end of the body.
         const closed = () => { const tip = document.body.appendChild(document.createElement('div')); void box.scrollHeight; return timed(() => tip.remove()) }
-        const out = { row: middle(row), older: middle(older), closed: middle(closed), page: middle(page) }
+        // A menu or a sheet that opens comes to the end of the body.
+        const opened = () => { const layer = document.createElement('div'); layer.className = 'sheet-layer'; const took = timed(() => document.body.append(layer)); layer.remove(); void box.scrollHeight; return took }
+        const out = { row: middle(row), older: middle(older), closed: middle(closed), opened: middle(opened), page: middle(page) }
         sheet.remove()
         return out
       })
       if (process.env['RESTYLE_TO']) (await import('node:fs')).appendFileSync(process.env['RESTYLE_TO'], `${name} ${JSON.stringify(cost)}\n`)
       expect(cost.row / cost.page, JSON.stringify(cost)).toBeLessThan(0.25)
       expect(cost.closed / cost.page, JSON.stringify(cost)).toBeLessThan(0.25)
+      expect(cost.opened / cost.page, JSON.stringify(cost)).toBeLessThan(0.25)
       // WebKit asks each :has() again for every row of an older page: main took 0.34 to 0.7 of the page's time.
       if (engine === 'webkit') expect(cost.older / cost.page, JSON.stringify(cost)).toBeLessThan(0.3)
     } finally { await p.context().close() }
