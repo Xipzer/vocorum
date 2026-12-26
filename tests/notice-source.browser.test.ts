@@ -121,6 +121,8 @@ async function scene(phone = false) {
     const req = r.request(), url = new URL(req.url())
     if (req.url() === origin && req.method() === 'GET') return r.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' })
     if (url.origin + '/' === origin && req.method() === 'GET' && url.pathname === '/client/avatars/3') return r.fulfill({ status: 404 })
+    // A message that mentions him went or changed: its chat's count is asked for again.
+    if (req.method() === 'GET' && url.pathname === '/client/inbox') return r.fulfill({ json: { mentions: [] } })
     errors.push(req.method() + ' ' + url.pathname)
     return r.abort()
   })

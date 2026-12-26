@@ -252,3 +252,19 @@ test.skipIf(!behaviour)('Stop the run chosen while the hub stays away longer say
   expect(stops()).toBe(0)
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour)('the browser has its network back: the hub is asked then, not at the next of ever longer tries (desktop)', async () => {
+  const p = await f.page('desktop')
+  const gap = await hubGap(f, p, false, { refuse: true })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await waitFor(() => gap.hellos() > 0)
+  await gap.away()
+  // Tried after 0.5, 1.5, 3.5 and 7.5 seconds; the next would be at 15.5.
+  await p.waitForTimeout(8500)
+  const there = gap.back(), from = Date.now()
+  await p.waitForTimeout(100)
+  await p.evaluate(() => void window.dispatchEvent(new Event('online')))
+  await there
+  expect(Date.now() - from).toBeLessThan(3500)
+  await p.context().close()
+})

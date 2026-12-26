@@ -56,6 +56,14 @@ afterAll(async () => {
   await t?.cleanup()
 })
 
+test('several deleted at once: the devices hear which message is the last one now', async () => {
+  const channel = await chat('last-of-several')
+  const first = await post(owner, channel, 'first'), two = await post(member, channel, 'two'), three = await post(owner, channel, 'three')
+  expect((await remove(owner, channel, [two, three])).status).toBe(200)
+  const heard = await waitFor(() => ownerEvents.find((p) => p.t === 'MESSAGE_DELETE' && p.d?.id === three))
+  expect(heard.d).toMatchObject({ channel_id: channel, last_message_id: first })
+})
+
 test('a member deletes only their selected messages; both devices and search agree, with no bot delete', async () => {
   const channel = await chat('local-selection')
   const first = await post(member, channel, 'violetproof first')

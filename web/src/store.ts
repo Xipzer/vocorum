@@ -2761,8 +2761,8 @@ class Store {
 
   // The same count from the hub, once it has the new position: its unread mentions here.
   private asking = new Map<string, { after: string }>()
-  private askMentions(channelId: string, after: string, retry = true) {
-    if (this.asking.get(channelId)?.after === after) return
+  private askMentions(channelId: string, after: string, changed = false) {
+    if (!changed && this.asking.get(channelId)?.after === after) return
     const before = this.data.mentions[channelId]
     const grant = this.data.accessVersion
     const read = { after }
@@ -2774,14 +2774,30 @@ class Store {
         // Not if the position moved again meanwhile: that move counted for itself.
         if (grant !== this.data.accessVersion || (this.data.seen[channelId] ?? '0') !== after) return
         // A newer mention may already have landed while the count was in flight.
-        if (before !== this.data.mentions[channelId]) {
-          if (retry) this.askMentions(channelId, after, false)
-          return
-        }
+        if (before !== this.data.mentions[channelId]) return this.askMentions(channelId, after)
         this.setMentions(channelId, mentions.filter((m) => !m.read).length)
       },
       () => { if (this.asking.get(channelId) === read) this.asking.delete(channelId) },
     )
+  }
+
+  // An unread message that mentions him went, or an edit put his name in one or took it out: no new message says so,
+  // and the count of a page opened now is another. Only the hub knows which are dismissed, so the count is its own.
+  // A state or a count on its way can be from before it: then it is looked at again after that one. `came`: also where none is known.
+  private mentionsChanged(channelId: string, came = false) {
+    if (this.stateLoads.size) this.duringStateLoad('MENTIONS_CHANGED', { channel_id: channelId, came })
+    if (came || this.data.mentions[channelId] || this.asking.has(channelId)) this.askMentions(channelId, this.data.seen[channelId] ?? '0', true)
+  }
+
+  // Whether an unread message named him, as last seen: a long answer edited as it grows asks nothing more.
+  private naming = new Map<string, boolean>()
+  private named(m: Message, edited: boolean) {
+    const me = this.data.state?.me.id
+    if (!me || !m.author || typeof m.content !== 'string' || !snowflakeGt(m.id, this.data.seen[m.channel_id])) return
+    const now = mentionsUser(m, me, rolesHere(this.data.state, m.channel_id)), before = this.naming.get(m.id)
+    this.naming.set(m.id, now)
+    if (this.naming.size > 500) this.naming.delete(this.naming.keys().next().value!)
+    if (edited && now !== before) this.mentionsChanged(m.channel_id, now)
   }
 
   // Long history scrolled back through costs memory in every view of it: a channel
@@ -3597,6 +3613,10 @@ class Store {
           this.receiveMentions(d.mentions, replay ? d.before : undefined)
         }
         break
+      // Kept from while a state was read (mentionsChanged).
+      case 'MENTIONS_CHANGED':
+        this.mentionsChanged(d.channel_id, d.came)
+        break
       case 'ROUTINES_UPDATE': {
         const m = d as MachineRoutines
         this.set({ routines: [...this.data.routines.filter((x) => x.machine !== m.machine), m].sort((a, b) => a.machine.localeCompare(b.machine)) })
@@ -3672,6 +3692,7 @@ class Store {
         }
         if (mention && !this.justCounted.has(message.id) && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
+        this.named(message, false)
         this.receiveMessage(message)
         // His own, sent from elsewhere or for him by the hub: a chat he had read to its end stays read. The hub decides it
         // and says so a moment later (readOwn); drawn unread until then, its row flashed. Not in a chat this page does not know.
@@ -3700,6 +3721,7 @@ class Store {
             else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           }
           this.editPreview(d)
+          this.named(d as Message, true)
           this.replaceMessage(d as Message)
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
         }
@@ -3715,6 +3737,7 @@ class Store {
         if (!replay && this.stateLoads.size) this.duringStateLoad(t, d)
         if (!replay) this.removeMessages(d.channel_id, [d.id])
         this.previewGone(d.channel_id, [d.id], d.last_message)
+        if (snowflakeGt(d.id, this.data.seen[d.channel_id])) this.mentionsChanged(d.channel_id)
         if (this.last(d.channel_id) === d.id) {
           this.writers.set(d.channel_id, d.last_author_id)
           if ('last_message_id' in d) this.newest.set(d.channel_id, d.last_message_id)
@@ -3723,6 +3746,7 @@ class Store {
       case 'MESSAGE_DELETE_BULK':
         this.removeMessages(d.channel_id, d.ids)
         this.previewGone(d.channel_id, d.ids, d.last_message)
+        if (d.ids.some((id: string) => snowflakeGt(id, this.data.seen[d.channel_id]))) this.mentionsChanged(d.channel_id)
         break
       case 'MESSAGE_REACTION_ADD':
       case 'MESSAGE_REACTION_REMOVE': {

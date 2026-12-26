@@ -1265,12 +1265,15 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     if (document.visibilityState === 'visible' && !socket) open()
   }
   document.addEventListener('visibilitychange', wake)
+  // The browser has its network back: the next try could be 15 s away.
+  window.addEventListener('online', wake)
   return () => {
     closed = true
     clearTimeout(retry)
     clearInterval(watch)
     openNow = null
     document.removeEventListener('visibilitychange', wake)
+    window.removeEventListener('online', wake)
     // Closing is asynchronous. Retire this viewer's callbacks before a new
     // subscription can receive HELLO, including any already queued frames.
     const retired = socket

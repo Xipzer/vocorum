@@ -122,7 +122,7 @@ test('a hub whose thread facts are from before keeps them, and none of its threa
   const db = createClient({ url: 'file::memory:' })
   await db.execute('CREATE TABLE thread_meta (thread TEXT PRIMARY KEY, role_line TEXT, routine INTEGER NOT NULL DEFAULT 0)')
   await db.execute("INSERT INTO thread_meta VALUES ('1', 'Checks the deploys', 1)")
-  const names = new ThreadNames({ store: { db }, sessions: { summaryOf: () => undefined } } as unknown as Hub)
+  const names = new ThreadNames({ store: { db }, sessions: { toldOf: () => undefined } } as unknown as Hub)
   await names.start()
   await names.start()
   expect(names.fields('1', false)).toMatchObject({ role_line: 'Checks the deploys', lifecycle: 'routine', output: false })
@@ -142,6 +142,35 @@ test('lifecycle: routine when a routine started it, live while its agent works, 
   await th.setArchived(true)
   await waitFor(() => updates(th.id).some((u) => u.lifecycle === 'done'))
   expect((await state(th.id)).lifecycle).toBe('done')
+})
+
+test('a thread that was live when the hub started again: a device that read it so hears when it ends', async () => {
+  const th = await thread('evening report')
+  await th.send('Working on it')
+  await th.sendTyping()
+  await waitFor(() => updates(th.id).some((u) => u.lifecycle === 'live'))
+  // The hub of now has told nobody anything yet; a device reads the state from it.
+  const names = t.hub.threadNames as unknown as { told: Map<string, unknown>; read: Set<string> }
+  names.told.clear()
+  names.read.clear()
+  expect((await state(th.id)).lifecycle).toBe('live')
+  await th.send('Done.\n-# *sample-project ⋅ main ⋅ 1m 2s ⋅ 5% ⋅ claude-opus-5-5*')
+  await waitFor(() => t.hub.sessions.summaryOf(th.id)?.state === 'done')
+  await waitFor(() => updates(th.id).at(-1)?.lifecycle === null)
+})
+
+test('a run its own computer tells of is live from its start to its end, whatever its messages look like', async () => {
+  const th = await thread('quiet report')
+  await th.send('Ready.')
+  await waitFor(() => t.hub.sessions.summaryOf(th.id))
+  const { activityEpoch: epoch } = await (await hub('/hub/hello', 'POST', { features: ['live', 'activity-v1'] })).json() as { activityEpoch: string }
+  const report = (seq: number, threads: object[]) => hub('/hub/activity', 'PUT', { epoch, seq, threads, ended: [] })
+  await report(1, [{ id: th.id, running: true, workers: false, waiting: false, startedAt: Date.now() }])
+  await waitFor(() => updates(th.id).at(-1)?.lifecycle === 'live')
+  expect((await state(th.id)).lifecycle).toBe('live')
+  await report(2, [])
+  await waitFor(() => updates(th.id).at(-1)?.lifecycle === null)
+  expect((await state(th.id)).lifecycle).toBeNull()
 })
 
 test('first titles from before the hub kept them: added once, never over what the hub saw, and only for the bot`s own servers', async () => {

@@ -30,6 +30,8 @@ export class ThreadNames {
   private outputs = new Set<string>()
   // The lifecycle devices were last told, so a change is sent once.
   private told = new Map<string, Lifecycle | null>()
+  // Those a device read as live (/client/state), told or not, as after a start of the hub: it hears of the end.
+  private read = new Set<string>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -71,14 +73,17 @@ export class ThreadNames {
 
   lifecycle(thread: string, archived: boolean): Lifecycle | null {
     if (archived) return 'done'
-    const summary = this.hub.sessions.summaryOf(thread)
+    // The state its row has: by the messages alone it could be over, or go on, and nobody would be told of it.
+    const summary = this.hub.sessions.toldOf(thread)
     if (summary?.state === 'busy' || (summary?.queued ?? 0) > 0) return 'live'
     return this.routines.has(thread) ? 'routine' : null
   }
 
   /** All that `fields` are made of: the same parts give the same fields. */
   parts(thread: string, archived: boolean): readonly unknown[] {
-    return [this.titles.get(thread), this.roles.get(thread), this.lifecycle(thread, archived), this.outputs.has(thread)]
+    const life = this.lifecycle(thread, archived)
+    if (life === 'live') this.read.add(thread)
+    return [this.titles.get(thread), this.roles.get(thread), life, this.outputs.has(thread)]
   }
 
   fields(thread: string, archived: boolean): ThreadNameFields {
@@ -104,8 +109,9 @@ export class ThreadNames {
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread } })
     if (!channel || !THREAD_TYPES.has(channel.type)) return
     const now = this.lifecycle(thread, Boolean(channel.archived))
+    const over = now !== 'live' && this.read.delete(thread)
     // Not told yet: devices read it with /client/state, so only a lifecycle is news.
-    if (this.told.has(thread) ? this.told.get(thread) === now : now === null) return
+    if (!over && (this.told.has(thread) ? this.told.get(thread) === now : now === null)) return
     this.announce(channel)
   }
 

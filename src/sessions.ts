@@ -609,6 +609,11 @@ export class Sessions {
     return [this.hub.options.config.botUserId, ...this.byDiscordBot.keys()]
   }
 
+  /** As the devices were told it: with the word of its own computer (project). */
+  toldOf(id: string): SessionSummary | undefined {
+    return this.published.get(id) ?? this.summaryOf(id)
+  }
+
   summaryOf(id: string): SessionSummary | undefined {
     return this.summaries.get(id)
   }

@@ -12,6 +12,7 @@ import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { closeGently } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
 import { P, THREAD_TYPES } from './access.ts'
+import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { snowflakeTime } from './discord/rest.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceRow, DeviceUi } from './store.ts'
@@ -702,17 +703,19 @@ export class ClientEvents {
   }
 
   // A single deletion can leave the thread pointing at a missing reply.
-  // Repair only that pointer, and only if no later reply has replaced it.
+  // Repair only that pointer, and only if no later reply has replaced it. Several deleted at once have it repaired
+  // with them: a page that is open still points at one of those, so it is told the same.
   private async previousReply(channelId: string, deleted: string) {
     const db = this.hub.twin.prisma
     const thread = await db.channel.findUnique({ where: { id: channelId }, select: { type: true, lastMessageId: true } })
-    if (!thread || !THREAD_TYPES.has(thread.type) || thread.lastMessageId !== deleted) return
+    const repaired = thread && (!thread.lastMessageId || compareSnowflakes(thread.lastMessageId, deleted) < 0)
+    if (!thread || (!repaired && (!THREAD_TYPES.has(thread.type) || thread.lastMessageId !== deleted))) return
     // A thread can have one hidden Workspace carrier above its last real reply.
     const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true, content: true, attachments: true, components: true, extra: true } })
     const carriers = this.hub.boards.carriers(rows.map(row => row.id))
     const last = rows.find(row => !carriers.has(row.id))
     const id = last?.id ?? null
-    const saved = await db.channel.updateMany({ where: { id: channelId, lastMessageId: deleted }, data: { lastMessageId: id } })
+    const saved = repaired ? { count: 1 } : await db.channel.updateMany({ where: { id: channelId, lastMessageId: deleted }, data: { lastMessageId: id } })
     if (saved.count) return { last_message_id: id, last_author_id: last?.authorId, last_message: last ? messagePreview(last) : null }
   }
 
