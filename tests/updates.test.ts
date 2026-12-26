@@ -97,6 +97,36 @@ test('a hub learns what is new from where it was cloned, with each release\'s no
   expect(JSON.parse(fs.readFileSync(path.join(paths.root, 'update.json'), 'utf8')).checked.available).toHaveLength(2)
 })
 
+// Each write is on the disk before the hub goes on, and a source can look once a minute.
+test('a look that finds nothing else than the last one writes nothing for an hour, and its time is told all the same', async () => {
+  const file = path.join(paths.root, 'update.json'), HOUR = 3_600_000
+  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).checked as { checked_at: number; available: unknown[] }
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+  try {
+    const at = (root: typeof paths, repo: string) => check(root, repo).then((c) => c.supported ? c.checked_at : 0)
+    vi.advanceTimersByTime(2 * HOUR)
+    const first = await at(paths, hubRepo)
+    expect(saved().checked_at).toBe(first)
+    const { ino } = fs.statSync(file)
+    for (let minute = 1; minute < 60; minute++) {
+      vi.advanceTimersByTime(60_000)
+      expect(await at(paths, hubRepo)).toBe(first + minute * 60_000)
+    }
+    expect([fs.statSync(file).ino, saved().checked_at]).toEqual([ino, first])
+    vi.advanceTimersByTime(60_000)
+    expect(await at(paths, hubRepo)).toBe(first + HOUR)
+    expect(saved().checked_at).toBe(first + HOUR)
+    // Something new is noted at once.
+    vi.advanceTimersByTime(60_000)
+    const had = saved().available.length
+    publish('Quieter rooms', ['Rooms are quieter.'])
+    expect(await at(paths, hubRepo)).toBe(saved().checked_at)
+    expect(saved().available).toHaveLength(had + 1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('tests, docs, plans and ledgers are left out of what is new, and alone are no update', async () => {
   git(hubRepo, 'pull', '-q', '--ff-only')
   publish('Tests: videos in the mosaic and alt text', [], 'test.txt')

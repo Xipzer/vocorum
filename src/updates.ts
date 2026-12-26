@@ -46,10 +46,25 @@ const stateFile = (paths: HubPaths) => path.join(paths.root, 'update.json')
 type Saved = { checked?: Checked; run?: Run }
 const load = (paths: HubPaths): Saved => {
   try {
-    return JSON.parse(fs.readFileSync(stateFile(paths), 'utf8')) as Saved
+    const saved = JSON.parse(fs.readFileSync(stateFile(paths), 'utf8')) as Saved, again = looks.get(paths.root)
+    if (saved.checked?.supported && saved.checked.checked_at === again?.written) saved.checked.checked_at = again.at
+    return saved
   } catch {
     return {}
   }
+}
+// A look that finds what the last one found has only its own time to tell, which this process keeps by itself: the file
+// says the time `written` until it is an hour old. A source can look once a minute, and a write holds the hub's one
+// thread until it is on the disk: beside a program that writes much, that was a second and more.
+const looks = new Map<string, { written: number; at: number }>()
+const foundIn = (checked: Checked) => JSON.stringify({ ...checked, checked_at: 0 })
+function noteLook(paths: HubPaths, checked: Checked) {
+  const before = load(paths).checked
+  if (checked.supported && before?.supported && foundIn(checked) === foundIn(before)) {
+    const again = looks.get(paths.root), written = again?.at === before.checked_at ? again.written : before.checked_at
+    if (checked.checked_at - written < HOUR) return void looks.set(paths.root, { written, at: checked.checked_at })
+  }
+  save(paths, { checked })
 }
 const save = (paths: HubPaths, change: Saved) => {
   const next = { ...load(paths), ...change }
@@ -397,7 +412,7 @@ export async function check(paths: HubPaths, repo: string): Promise<Checked> {
   const found = await from.look(repo)
   const shown = typeof found === 'string' ? [] : listed(found.available)
   const checked: Checked = typeof found === 'string' ? { supported: false, reason: found } : { supported: true, checked_at: Date.now(), ...found, available: shown, target: shown.length ? found.target : null }
-  save(paths, { checked })
+  noteLook(paths, checked)
   return checked
 }
 
