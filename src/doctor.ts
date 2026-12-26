@@ -144,7 +144,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   add('openssl', (await quiet(tool('openssl'), ['version'])) ? 'ok' : 'warn', 'openssl makes the hub\'s own certificates', 'Install openssl (needed for the private listener)')
   add('ffmpeg', (await quiet('ffmpeg', ['-version'])) ? 'ok' : 'warn', 'ffmpeg converts voice notes', 'Optional: install ffmpeg so voice notes from phones play everywhere')
   const built = fs.existsSync(path.join(repo, 'dist/hub.mjs')) && fs.existsSync(path.join(repo, 'web/dist/index.html'))
-  const { modeOf, publisherSilent, staleBuild } = await import('./updates.ts')
+  const { failedUpdate, modeOf, publisherSilent, staleBuild } = await import('./updates.ts')
   const stale = built && (await staleBuild(repo))
   add('build', !built ? 'fail' : stale ? 'warn' : 'ok', !built ? 'dist/hub.mjs or web/dist is missing' : stale ? 'built before the newest commit, so the hub runs older code' : 'hub and app are built', !built || stale ? `vocorum setup (builds it), or: cd ${repo} && pnpm install && pnpm build, then vocorum restart` : undefined)
 
@@ -156,6 +156,8 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   add('config', 'ok', `${paths.root}, port ${config.port}`)
   // With the checks off nobody has asked.
   if (modeOf(config) !== 'off' && publisherSilent(paths)) add('publisher', 'warn', 'No word from the publisher for 30 days', 'Is this computer online, and its clock right? Then ask whoever publishes your version')
+  const failed = failedUpdate(paths)
+  if (failed) add('update', 'warn', `The last update did not go in. ${failed}`, `What happened stands in ${path.join(paths.root, 'update.log')}`)
   const loose: string[] = []
   // Windows has no file modes; a folder in the user's profile is theirs alone by default.
   if (WINDOWS) add('permissions', 'skip', 'Windows: protected by your user profile, not file modes')

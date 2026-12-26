@@ -352,7 +352,7 @@ for (const looked of [true, false]) check(`an update that fails says so and stan
   await says(looked ? 'Update available' : /^Not checked yet$/)
   await rests()
   await press(looked ? 'Update now' : 'Check now')
-  await says(/^Update unsuccessful\nThe hub kept its previous version\. .*The new version did not start\./)
+  await says(/^Update unsuccessful\nThe hub kept its previous version\. The new one did not start on a copy of your data, so it was not put in\. Try again later, or wait for the next one\.$/)
   await rests()
   expect(leapt).toEqual([])
   // The words first, and the bar goes after them.
@@ -395,7 +395,7 @@ check('an update pressed on another device shows its bar here, and leaves this p
   await page.goBack()
   await page.locator('.updates-page').waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Updates', exact: true }).click()
-  await expect.poll(() => words(page.locator('.update-state').first())).toBe('On next open')
+  await expect.poll(() => words(page.locator('.update-state').first())).toBe('Updates when it opens')
 })
 
 check('with an older hub and in an older app a press installs, and is done as the hub is back', async () => {

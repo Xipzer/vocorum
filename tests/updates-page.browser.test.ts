@@ -510,13 +510,13 @@ check('devices use the published UI, never the running hub commit; technical det
   await expect.poll(() => rows.count()).toBe(5)
   expect(await rows.first().innerText()).toContain('This device')
   // A shell that would serve the published UI is not a page that drew it.
-  expect(await p.locator('.update-state').allInnerTexts()).toEqual(['On next open', 'Unknown', 'Unknown', 'On next open', 'Unknown'])
+  expect(await p.locator('.update-state').allInnerTexts()).toEqual(['Updates when it opens', 'Updates when it opens', 'Version 0.2.68', 'Updates when it opens', 'Not opened yet'])
   expect(await p.locator('.updates-page').innerText()).not.toContain(latest.commit)
   await rows.first().click()
   await expect.poll(() => p.locator('.update-detail').first().locator('dt, dd').allInnerTexts()).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Not reported', 'Served UI', `Bundle ${latest.seq}`, 'Reported', 'just now'])
   await p.context().close()
   const old = await open({ checked: checked([]) }, { devices, app: APP })
-  await expect.poll(() => old.locator('.update-state').allInnerTexts()).toEqual(['App update ready', 'Unknown', 'Unknown', 'Unknown', 'Unknown'])
+  await expect.poll(() => old.locator('.update-state').allInnerTexts()).toEqual(['App update ready', 'Version 0.2.68', 'Version 0.2.68', 'Version 0.2.68', 'Not opened yet'])
   expect(await tones(old)).toEqual(['warn', 'muted', 'muted', 'muted', 'muted'])
   // Its own update going in takes nothing from what is known of it.
   await button(old).click()
@@ -524,22 +524,24 @@ check('devices use the published UI, never the running hub commit; technical det
   expect(await old.locator('.update-state').first().innerText()).toBe('App update ready')
   await old.context().close()
   const local = await open({ checked: checked([]), reach }, { devices: [device('Desktop', { source: 'bundle', seq: 11, commit: 'fedcba987654' }, true)], app: { ...APP, ready: null, pending: latest.seq } })
-  await expect.poll(() => local.locator('.update-state').allInnerTexts()).toEqual(['On next open'])
+  await expect.poll(() => local.locator('.update-state').allInnerTexts()).toEqual(['Updates when it opens'])
   await local.context().close()
 })
 
 check('a device shows the UI a page loaded and when, apart from what its shell would serve', async () => {
   const served = { ...latest, commit: latest.commit.slice(0, 12), source: 'bundle' }
   const list = [
-    { ...device('Sample tablet', served), online: false },
+    { ...device('Sample tablet', served), online: false, last_seen_at: NOW - 4 * 86_400_000 },
     { ...device('Sample laptop', served), loaded: { seq: 11, commit: CURRENT.commit, at: NOW - 3 * 86_400_000 } },
     { ...device('Sample phone', served, false, 'ios'), online: false, loaded: { seq: latest.seq, commit: latest.commit, at: Date.parse('2026-11-20T09:00:00Z') } },
   ]
   const p = await open({ checked: checked([]), reach }, { devices: list })
   try {
-    await expect.poll(() => p.locator('.update-state').allInnerTexts()).toEqual(['Unknown', 'On next open', 'Current'])
-    // Current is done, On next open is on its way, Unknown is not known.
-    expect(await tones(p)).toEqual(['muted', 'info', 'ok'])
+    await expect.poll(() => p.locator('.update-state').allInnerTexts()).toEqual(['Updates when it opens', 'Updates when it opens', 'Current'])
+    // Current is done, the others are on their way.
+    expect(await tones(p)).toEqual(['info', 'info', 'ok'])
+    // One that has been away for days says since when; one that is open does not.
+    expect(await p.locator('.update-devices summary small').allInnerTexts()).toEqual(['Last open 26 Nov 2026'])
     const detail = async (i: number) => {
       const row = p.locator('.update-devices details').nth(i)
       await row.locator('summary').click()
@@ -553,7 +555,7 @@ check('a device shows the UI a page loaded and when, apart from what its shell w
 })
 
 check('native build and active UI are independent; a downloaded pack is not active', async () => {
-  for (const [running, ready, shown, state] of [[11, 12, 'Bundle 11', 'On next open'], [null, 12, 'Built-in (8)', 'On next open'], [12, null, 'Bundle 12', 'Current']] as const) {
+  for (const [running, ready, shown, state] of [[11, 12, 'Bundle 11', 'Updates when it opens'], [null, 12, 'Built-in (8)', 'Updates when it opens'], [12, null, 'Bundle 12', 'Current']] as const) {
     const p = await open({ checked: checked([]), reach }, { devices, app: { ...APP, ready: null, build: '104', ui: { running, ready, builtin: 8 } } })
     try {
       const here = p.locator('.update-devices details').first()

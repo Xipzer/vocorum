@@ -13,7 +13,7 @@ import { knownDevices, useKnown } from './known.ts'
 import { Outlines, Unread } from './LoadingRows.tsx'
 import { motionAt } from './motion.ts'
 import { changesOf, topLines, type ChangeDay } from './changelog.ts'
-import { deviceStatus, deviceUiRows, type DeviceState } from './device-ui.ts'
+import { deviceStatus, deviceUiRows, lastOpen, type DeviceState } from './device-ui.ts'
 import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { machineName, store, useStore } from './store.ts'
@@ -247,8 +247,7 @@ function DeviceDetails({ device, local, ready }: { device: DeviceInfo; local: Lo
     {!local?.ui && device.app && <><dt>Reported</dt><dd>{ago(device.app.at)}</dd></>}
   </dl>
 }
-const markers = { Current: 'check', 'On next open': 'clock', 'App update ready': 'download', Unknown: 'info' } satisfies Record<string, IconName>
-const tones = { Current: 'ok', 'On next open': 'info', 'App update ready': 'warn', Unknown: 'muted' } satisfies Record<keyof typeof markers, string>
+const marks: Partial<Record<DeviceState, [IconName, tone: string]>> = { Current: ['check', 'ok'], 'Updates when it opens': ['clock', 'info'], 'App update ready': ['download', 'warn'] }
 function Devices({ status }: { status: Updates }) {
   const [devices, setDevices] = useState<DeviceInfo[] | null>(() => knownDevices.get('') ?? cameBack?.devices ?? null)
   useKnown(knownDevices, '', devices)
@@ -288,12 +287,13 @@ function Devices({ status }: { status: Updates }) {
       {apps.map(d => {
         const here = d.current ? local : null
         const is = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !under(status))
-        const label = !d.current ? is : press ? word.current : (word.current = updated && is === 'On next open' ? 'Current' : is)
+        const label = !d.current ? is : press ? word.current : (word.current = updated && is === 'Updates when it opens' ? 'Current' : is)
+        const [mark, tone] = marks[label] ?? [null, 'muted'], open = lastOpen(d)
         return <details key={d.id}>
           <summary>
             <Icon name={deviceIcon(d.name, d.app?.platform)} />
-            <span className="update-name">{d.name}{d.current && <small>This device</small>}</span>
-            <span className="update-state" data-tone={tones[label]}><Icon name={markers[label]} size={16} />{label}</span>
+            <span className="update-name">{d.name}{(d.current || open) && <small>{d.current ? 'This device' : `Last open ${ago(open!)}`}</small>}</span>
+            <span className="update-state" data-tone={tone}>{mark && <Icon name={mark} size={16} />}{label}</span>
             <Icon name="chevron" size={16} />
           </summary>
           <div className="update-fold"><DeviceDetails device={d} local={here} ready={d.current ? ready : null} /></div>

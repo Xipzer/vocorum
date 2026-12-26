@@ -1,6 +1,6 @@
 // A device's UI on the Updates page: what its shell would serve and what a page loaded are told apart.
 import { expect, test } from 'vitest'
-import { deviceStatus, deviceUiRows } from '../web/src/device-ui.ts'
+import { deviceStatus, deviceUiRows, lastOpen } from '../web/src/device-ui.ts'
 
 const NOW = Date.parse('2026-12-16T12:00:00Z')
 const DAY = 86_400_000
@@ -21,13 +21,13 @@ test('a shell that would serve the newest bundle, with no page that loaded it, n
     expect(JSON.stringify(rows.find((r) => r.label === 'Loaded UI'))).not.toContain('37')
     expect(rows.some((r) => r.label === 'Last loaded')).toBe(false)
   }
-  expect(deviceStatus(device('Sample tablet', { online: false }), latest, null, null, false)).toBe('Unknown')
-  expect(deviceStatus(device('Sample tablet', { online: true }), latest, null, null, false)).toBe('On next open')
+  expect(deviceStatus(device('Sample tablet', { online: false }), latest, null, null, false)).toBe('Updates when it opens')
+  expect(deviceStatus(device('Sample tablet', { online: true }), latest, null, null, false)).toBe('Updates when it opens')
 })
 
 test('a loaded report shows the bundle loaded, and the one served beside it when they differ', () => {
   const d = device('Sample laptop', { online: true, loaded: { seq: 36, commit: 'f'.repeat(40), at: NOW - 3 * DAY } })
-  expect(deviceStatus(d, latest, null, null, false)).toBe('On next open')
+  expect(deviceStatus(d, latest, null, null, false)).toBe('Updates when it opens')
   expect(deviceUiRows(d, null, null)).toEqual([
     { label: 'Loaded UI', value: 'Bundle 36' },
     { label: 'Last loaded', at: NOW - 3 * DAY },
@@ -37,7 +37,7 @@ test('a loaded report shows the bundle loaded, and the one served beside it when
   expect(deviceStatus(same, latest, null, null, false)).toBe('Current')
   expect(deviceUiRows(same, null, null)).toEqual([{ label: 'Loaded UI', value: 'Bundle 37' }, { label: 'Last loaded', at: NOW - 60_000 }])
   // A loaded report under a commit other than the published one is not the published UI.
-  expect(deviceStatus(device('Sample phone', { loaded: { seq: 37, commit: 'f'.repeat(40), at: NOW } }), latest, null, null, false)).toBe('Unknown')
+  expect(deviceStatus(device('Sample phone', { loaded: { seq: 37, commit: 'f'.repeat(40), at: NOW } }), latest, null, null, false)).toBe('Updates when it opens')
 })
 
 test('a stale loaded report keeps its own time, not the time the shell last connected', () => {
@@ -58,13 +58,24 @@ test('a newer served record naming another pack outranks an older loaded report'
   const loaded = { seq: 37, commit: latest.commit, at: NOW - 7 * DAY }
   // Reinstalled or cleared after the report: the shell now names its built-in UI.
   const after = device('Sample laptop', { online: true, loaded, app: { version: '0.2.68', build: null, platform: 'windows', ui: builtIn, at: NOW - DAY } })
-  expect(deviceStatus(after, latest, null, null, false)).toBe('Unknown')
+  expect(deviceStatus(after, latest, null, null, false)).toBe('Updates when it opens')
   expect(deviceUiRows(after, null, null)).toContainEqual({ label: 'Served UI', value: 'Built-in' })
   // Another bundle named later outranks it too.
   const other = device('Sample laptop', { online: true, loaded, app: { version: '0.2.68', build: null, platform: 'windows', ui: { ...served, seq: 36 }, at: NOW - DAY } })
-  expect(deviceStatus(other, latest, null, null, false)).toBe('Unknown')
+  expect(deviceStatus(other, latest, null, null, false)).toBe('Updates when it opens')
   // A served record from before the report does not, and neither does a newer one naming the same pack.
   const before = device('Sample laptop', { online: true, loaded, app: { version: '0.2.68', build: null, platform: 'windows', ui: builtIn, at: NOW - 8 * DAY } })
   expect(deviceStatus(before, latest, null, null, false)).toBe('Current')
   expect(deviceStatus(device('Sample laptop', { online: true, loaded }), latest, null, null, false)).toBe('Current')
+})
+
+test('what is not known is never said: the version where no screens were told, and when a device was last open', () => {
+  const app = { version: '0.2.68', build: null, platform: 'windows', at: NOW - DAY }
+  expect(deviceStatus(device('Sample desktop', { app }), latest, null, null, false)).toBe('Version 0.2.68')
+  expect(deviceStatus(device('Sample desktop'), undefined, null, null, false)).toBe('Version 0.2.68')
+  expect(deviceStatus(device('Sample browser', { app: undefined }), latest, null, null, false)).toBe('Updates when it opens')
+  expect(deviceStatus(device('Sample browser', { app: undefined, last_seen_at: null }), latest, null, null, false)).toBe('Not opened yet')
+  // Only one that has been away for a while: neither this one, nor one that is open, nor one of today.
+  expect(lastOpen(device('Sample phone'), NOW)).toBe(NOW - 4 * DAY)
+  for (const near of [{ online: true }, { current: true }, { last_seen_at: NOW - DAY / 2 }, { last_seen_at: null }]) expect(lastOpen(device('Sample phone', near), NOW)).toBeNull()
 })

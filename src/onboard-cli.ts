@@ -652,6 +652,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     requireConfig()
     const updates = await import('./updates.ts')
     const when = (iso: string) => iso.slice(0, 10)
+    const told = (c: { blocked: string | null; blockedBy?: string }) => [c.blocked, c.blockedBy && `${c.blockedBy}\nFor your agent: docs/update-with-an-agent.md`].filter(Boolean).join('\n')
     const show = (releases: Release[]) => {
       for (const r of releases) {
         if (r.news) {
@@ -685,15 +686,15 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     }
     const checked = await updates.check(paths, repo)
     if (!checked.supported) {
-      await emit(checked, () => console.log(checked.reason))
+      await emit(checked, () => console.log(`${checked.reason}\nFor your agent: docs/update-with-an-agent.md`))
       return true
     }
     if (flags['check'] === true || checked.available.length === 0 || checked.blocked) {
       await emit(checked, () => {
-        if (checked.available.length === 0) return console.log(checked.blocked ?? `Up to date: ${checked.current.title} (${when(checked.current.date)}).`)
+        if (checked.available.length === 0) return console.log(checked.blocked ? told(checked) : `Up to date: ${checked.current.title} (${when(checked.current.date)}).`)
         console.log(`${checked.available.length === 1 ? 'A new version is' : `${checked.available.length} new versions are`} available. You have: ${checked.current.title} (${when(checked.current.date)}).`)
         show(checked.available)
-        console.log(checked.blocked ? `\nNot installed: ${checked.blocked}` : '\nInstall with: vocorum update')
+        console.log(checked.blocked ? `\nNot installed: ${told(checked)}` : '\nInstall with: vocorum update')
       })
       if (checked.blocked && flags['check'] !== true) process.exitCode = 1
       return true

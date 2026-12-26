@@ -12,6 +12,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { hubPaths } from '../src/config.ts'
 import { FULL } from '../src/disk-room.ts'
+import { updateSaid } from '../src/update-failure.ts'
 import { updateSources } from '../src/extensions.ts'
 import { backstage } from '../src/git.ts'
 import { PutOff } from '../src/put-off.ts'
@@ -128,14 +129,14 @@ test('the subjects left out are the ones about tests, docs, CI, deploys, plans a
 test('a checkout changed by hand is told so; a fork or a checkout with no remote is left alone', async () => {
   fs.writeFileSync(path.join(hubRepo, 'notes.txt'), 'my own edit\n')
   const dirty = await check(paths, hubRepo)
-  expect(dirty).toMatchObject({ supported: true, blocked: expect.stringMatching(/changed by hand \(notes\.txt\).*docs\/update-with-an-agent\.md/) })
+  expect(dirty).toMatchObject({ supported: true, blocked: expect.stringMatching(/^Somebody changed Vocorum’s own files .* Ask your agent/), blockedBy: 'Changed: notes.txt' })
   git(hubRepo, 'checkout', '-q', 'notes.txt')
 
   // Its own commit on top: someone's fork. No update is offered and nobody is nagged.
   fs.writeFileSync(path.join(hubRepo, 'mine.txt'), 'private feature\n')
   git(hubRepo, 'add', '-A')
   git(hubRepo, 'commit', '-q', '-m', 'My own feature')
-  expect(await check(paths, hubRepo)).toMatchObject({ supported: false, reason: expect.stringMatching(/commits of its own/) })
+  expect(await check(paths, hubRepo)).toMatchObject({ supported: false, reason: expect.stringMatching(/changes of its own/) })
   // The same when the remote has nothing new: a fork never contacts its remote.
   git(hubRepo, 'reset', '-q', '--hard', 'origin/main')
   git(hubRepo, 'pull', '-q', '--ff-only')
@@ -143,7 +144,7 @@ test('a checkout changed by hand is told so; a fork or a checkout with no remote
   git(hubRepo, 'add', '-A')
   git(hubRepo, 'commit', '-q', '-m', 'My own feature')
   git(hubRepo, 'remote', 'set-url', 'origin', path.join(work, 'gone.git'))
-  expect(await check(paths, hubRepo)).toMatchObject({ supported: false, reason: expect.stringMatching(/commits of its own/) })
+  expect(await check(paths, hubRepo)).toMatchObject({ supported: false, reason: expect.stringMatching(/changes of its own/) })
 
   const alone = path.join(work, 'alone')
   fs.mkdirSync(alone)
@@ -198,13 +199,13 @@ test('a branch written over at the publisher stops a hub only for as long as it 
   fs.mkdirSync(state.root)
   const run = (status: string) => fs.writeFileSync(path.join(state.root, 'update.json'), JSON.stringify({ run: { from: 'a'.repeat(40), to: good, started_at: 1, finished_at: 2, status, step: 'restart', error: null } }))
   run('failed')
-  expect(await check(state, hub)).toMatchObject({ supported: false, reason: expect.stringMatching(/commits of its own/) })
+  expect(await check(state, hub)).toMatchObject({ supported: false, reason: expect.stringMatching(/changes of its own/) })
   run('done')
   expect(await check(state, hub)).toMatchObject({ supported: true, blocked: null, available: [{ title: 'Faster rooms' }] })
 
   // Commits of its own on top are still somebody's fork, whatever was installed before.
   git(hub, 'commit', '-q', '--allow-empty', '-m', 'My own feature')
-  expect(await check(paths, hub)).toMatchObject({ supported: false, reason: expect.stringMatching(/commits of its own/) })
+  expect(await check(paths, hub)).toMatchObject({ supported: false, reason: expect.stringMatching(/changes of its own/) })
 })
 
 test('a checkout that moved after its build is stale, even to a commit dated before the build', async () => {
@@ -494,7 +495,7 @@ test('only an install that will come by itself is announced, and switching it of
     await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto', whileBusy: true } })
     expect(await until()).toBe(installed + 3 * HOUR)
     // Neither one that cannot be installed nor one that failed is tried again by itself.
-    blocked = 'Files in this checkout were changed by hand.'
+    blocked = 'Somebody changed Vocorum’s own files.'
     expect(await until()).toBeNull()
     blocked = null
     const file = path.join(t.paths.root, 'update.json')
@@ -838,7 +839,7 @@ test('a failed install keeps everything the hub took in: the previous version co
     machine.asked = []
     machine.web = () => (fs.existsSync(path.join(repo, 'web/dist/index.html')) ? 'the new web in place' : 'the old web in place')
     const first = await apply(t.paths, repo)
-    expect(first).toMatchObject({ status: 'failed', error: expect.stringMatching(/did not come back/) })
+    expect(first).toMatchObject({ status: 'failed', error: updateSaid('start') })
     expect(starts).toEqual(['new, databases copied to', 'previous'])
     // The last call (uploads in progress get up to a minute) is made while the running hub still
     // has its own web build, never after the new one is in place: it would serve the new app
@@ -1013,7 +1014,7 @@ test('a hub installed with git takes a version in which only the app is new and 
       if (args[0] === 'build') fs.writeFileSync(path.join(repo, 'app.txt'), 'by hand')
       return build!(args, cwd)
     }
-    expect(await apply(t.paths, repo)).toMatchObject({ status: 'failed', error: expect.stringContaining('changed by hand') })
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'failed', error: updateSaid('changed') })
     expect([git(repo, 'rev-parse', 'HEAD'), fs.readFileSync(path.join(repo, 'app.txt'), 'utf8')]).toEqual([before, 'by hand'])
     git(repo, 'checkout', '-q', '--', 'app.txt')
     machine.pnpm = build

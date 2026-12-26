@@ -24,20 +24,22 @@ import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { diskFull, freeMb, FULL, LEAST_MB } from './disk-room.ts'
 import { updateSources } from './extensions.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
-import { backstage, CommandError, fetchFor, git, history, run, type Release, listed } from './git.ts'
+import { backstage, fetchFor, git, history, run, type Release, listed } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { PutOff } from './put-off.ts'
 import { forgetCompressed } from './static.ts'
+import { failureOutput, UpdateFailed, updateSaid, whyFailed } from './update-failure.ts'
 import { handOver, SIGNED_BRANCH, signedFiles, signedVersion, trust } from './update-trust.ts'
 import { writeWhole } from './whole-file.ts'
 
 // pid and beat_at: the updater process and its last heartbeat, so a run whose updater died reads as ended.
 export type Run = { from: string; to: string; started_at: number; finished_at: number | null; status: 'running' | 'done' | 'failed'; step: string; error: string | null; pid?: number; beat_at?: number }
 export type UpdateMode = 'off' | 'notify' | 'auto'
-// current: what runs. target and available: what is newer. blocked: why it cannot be installed.
+// current: what runs. target and available: what is newer. blocked: why it cannot be installed, for the person who reads
+// it; blockedBy: the files or commands behind that, for the terminal.
 // signed: when the publisher last signed a version this hub can read; absent where nothing was signed.
-export type Found = { current: Release; source: string; target: string | null; available: Release[]; blocked: string | null; signed?: string }
+export type Found = { current: Release; source: string; target: string | null; available: Release[]; blocked: string | null; blockedBy?: string; signed?: string }
 export type Checked = { supported: false; reason: string } | ({ supported: true; checked_at: number } & Found)
 
 const stateFile = (paths: HubPaths) => path.join(paths.root, 'update.json')
@@ -140,7 +142,7 @@ function preUpdateBackups(dir: string, isWhole: (dir: string) => boolean, partia
 async function upstream(repo: string): Promise<{ remote: string; branch: string } | string> {
   if (!fs.existsSync(path.join(repo, '.git'))) return 'This hub was not installed with git, so it cannot update itself. Update it the way it was installed.'
   const branch = await git(repo, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '')
-  if (!branch) return 'This hub is held at one version, so it gets no updates. On its computer, check out the branch you installed (usually main).'
+  if (!branch) return 'This hub is held at one version, so it gets no updates. Ask your agent to let it follow the newest one again.'
   const tracked = await git(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).catch(() => '')
   if (tracked.includes('/')) return { remote: tracked.slice(0, tracked.indexOf('/')), branch: tracked.slice(tracked.indexOf('/') + 1) }
   const remotes = (await git(repo, ['remote']).catch(() => '')).split('\n').filter(Boolean)
@@ -182,9 +184,9 @@ async function publishedVersion(repo: string, from: { remote: string; branch: st
   if (!/^[0-9a-f]{40,64}$/.test(tip)) throw new Error(`${from.remote} has no branch ${from.branch}`)
   if (!trust.keys) return { commit: tip }
   const signed = await signedVersion(repo, from.remote, listed.get(heads[1]!), trust.keys)
-  if (signed === 'wrong') return { blocked: `The signature on what ${from.remote} publishes is not from Vocorum, so nothing is installed. The hub looks again by itself.` }
+  if (signed === 'wrong') return { blocked: 'The newest version is not signed by Vocorum, so it is not installed. The hub looks again by itself.' }
   if (signed !== 'missing') return { commit: signed.commit, signed: signed.at }
-  return trust.required ? { blocked: `What ${from.remote} publishes is not signed, so nothing is installed. The hub looks again by itself.` } : { commit: tip }
+  return trust.required ? { blocked: 'The newest version is not signed, so it is not installed. The hub looks again by itself.' } : { commit: tip }
 }
 
 async function fetchVersion(repo: string, from: { remote: string; branch: string }, commit: string) {
@@ -197,9 +199,9 @@ async function fetchVersion(repo: string, from: { remote: string; branch: string
 const madeAt = async (repo: string, commit: string) => Number(await git(repo, ['log', '-1', '--format=%ct', commit]))
 
 async function stillAt(repo: string, commit: string) {
-  if ((await git(repo, ['rev-parse', 'HEAD'])) !== commit) throw new Error('The checkout was moved while the new version was being built, so it is left as it is.')
+  if ((await git(repo, ['rev-parse', 'HEAD'])) !== commit) throw new UpdateFailed('changed', 'The checkout was moved while the new version was being built, so it is left as it is.')
   const changed = await changedByHand(repo)
-  if (changed) throw new Error(changed)
+  if (changed) throw new UpdateFailed('changed', `Changed by hand: ${changed}`)
 }
 
 // The checkout from one version to the next, also to one whose history was written anew. Git moves nothing when a file
@@ -211,9 +213,12 @@ export async function moveTo(repo: string, from: string, to: string) {
   else await git(repo, ['reset', '--keep', '--quiet', to])
 }
 
+const CHANGED = 'Somebody changed Vocorum’s own files on the hub’s computer, so nothing is installed. Ask your agent to update it: it keeps those changes.'
+const byHand = (files: string | null) => (files ? { blocked: CHANGED, blockedBy: `Changed: ${files}` } : { blocked: null })
+/** The files somebody changed in this checkout, the first of them named. */
 async function changedByHand(repo: string): Promise<string | null> {
   const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
-  return changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or give your agent the task in docs/update-with-an-agent.md: it keeps them.` : null
+  return changed.length ? `${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}` : null
 }
 
 const gitCheckout: UpdateSource = {
@@ -228,12 +233,12 @@ const gitCheckout: UpdateSource = {
     const from = await upstream(repo)
     if (typeof from === 'string') return from
     const [current] = await history(repo, '-1')
-    if (!current) return 'This checkout has no commits.'
+    if (!current) return 'This hub’s own files are not whole, so it cannot update itself. Ask your agent to look at it.'
     const found: Found = { current, source: `${from.remote}/${from.branch}`, target: null, available: [], blocked: null }
     const ancestor = (a: string, b: string) => git(repo, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false)
     // A checkout with commits of its own is someone's fork: they update it by hand and are not
     // nagged. Known from what was last fetched or installed, so such a hub never contacts its remote at all.
-    const own = 'This checkout has commits of its own, so it is updated with git, by you or by your agent: docs/update-with-an-agent.md has the task for it.'
+    const own = 'This hub runs a copy of Vocorum with changes of its own, so it does not update itself. Ask your agent to update it: it keeps the changes.'
     const tracking = `refs/remotes/${from.remote}/${from.branch}`
     const has = (ref: string) => git(repo, ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false)
     const inBranch = await ancestor('HEAD', tracking)
@@ -253,9 +258,9 @@ const gitCheckout: UpdateSource = {
     const continues = await ancestor('HEAD', target)
     const ours = await madeAt(repo, 'HEAD')
     const anew = !continues && published && newest.signed !== undefined && (await madeAt(repo, target)) > ours
-    if (!continues && !anew) return published ? { ...found, blocked: `What ${from.remote} publishes now does not continue from the version this hub runs, so nothing is installed. The hub looks again by itself.` } : own
+    if (!continues && !anew) return published ? { ...found, blocked: 'What is published now does not continue from the version this hub runs, so nothing is installed. The hub looks again by itself.' } : own
     if (!published) await noteInstalled(repo, current.commit)
-    return { ...found, target, available: await history(repo, `HEAD..${target}`, ...(anew ? [`--max-age=${ours + 1}`] : [])), blocked: await changedByHand(repo) }
+    return { ...found, target, available: await history(repo, `HEAD..${target}`, ...(anew ? [`--max-age=${ours + 1}`] : [])), ...byHand(await changedByHand(repo)) }
   },
 
   // Builds the new version beside the running one and tries it on a copy of the data; only then
@@ -401,6 +406,12 @@ export function publisherSilent(paths: HubPaths, now = Date.now()): boolean {
   return !!trust.keys && checked?.supported === true && !!checked.signed && now - Date.parse(checked.signed) > SILENT
 }
 
+/** Why the version that waits did not go in when it was tried. */
+export function failedUpdate(paths: HubPaths): string | null {
+  const { checked, run } = load(paths)
+  return run?.status === 'failed' && checked?.supported && checked.target === run.to ? run.error : null
+}
+
 // The commit an agent merges into a checkout with changes of its own: the one the publisher signed. null: it
 // has that already. `checked` false: this source has no keys, or nothing is signed yet, and it is the branch's.
 export async function toMerge(repo: string): Promise<{ commit: string; checked: boolean } | null> {
@@ -442,7 +453,7 @@ function ownPackages(repo: string) {
     if (!fs.lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink()) continue
     const target = fs.realpathSync.native(full)
     if (target !== top && !target.startsWith(top + path.sep)) {
-      throw new Error(`${place} in ${repo} is a link to another folder (${target}), so installing here would change that one. Remove the link and run again: it installs its own.`)
+      throw new UpdateFailed('changed', `${place} in ${repo} is a link to another folder (${target}), so installing here would change that one. Remove the link and run again: it installs its own.`)
     }
   }
 }
@@ -494,7 +505,7 @@ async function install(repo: string) {
   ownPackages(repo)
   // A service's PATH is often bare: bin/pnpm.mjs finds pnpm the way the first run did.
   const searchPath = pnpmPath(repo)
-  if (!searchPath) throw new Error('pnpm is not installed where the hub can find it. Run: npm install -g pnpm')
+  if (!searchPath) throw new UpdateFailed('pnpm', 'pnpm is not installed where the hub can find it. Run: npm install -g pnpm')
   await run('pnpm', ['install', '--frozen-lockfile'], repo, 900_000, searchPath)
   return searchPath
 }
@@ -516,7 +527,7 @@ async function named(repo: string, commit: string): Promise<Found & { target: st
   if (!current) throw new Error('This checkout has no commits.')
   if (commit === current.commit) throw new Error('This hub runs that version already.')
   if (!(await git(repo, ['merge-base', '--is-ancestor', 'HEAD', commit]).then(() => true, () => false))) throw new Error('That version does not continue from the one this hub runs, so it cannot be put in this way.')
-  return { current, source: `${from.remote}/${from.branch}`, target: commit, available: await history(repo, `HEAD..${commit}`), blocked: await changedByHand(repo) }
+  return { current, source: `${from.remote}/${from.branch}`, target: commit, available: await history(repo, `HEAD..${commit}`), ...byHand(await changedByHand(repo)) }
 }
 
 // Installs what check() found, or the version named in `unsigned`. Returns what happened (null: nothing to install); throws only
@@ -585,13 +596,13 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
     const details = path.join(paths.root, 'update.log')
     // git and pnpm say only that they failed when the disk is full, and then the log takes nothing either.
     try {
-      fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${(error as Error).message}\n${error instanceof CommandError ? error.output : ''}\n`, { mode: 0o600 })
+      fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${failureOutput(error)}\n`, { mode: 0o600 })
     } catch (error) {
       log(`Could not write ${details}: ${(error as Error).message}`)
     }
-    state.error = diskFull(error) ? FULL : freeMb(paths.root) < LEAST_MB ? `${FULL} Details: ${details}` : `${(error as Error).message.replace(/\.$/, '')}. Details: ${details}`
+    state.error = diskFull(error) || freeMb(paths.root) < LEAST_MB ? FULL : updateSaid(whyFailed(error, state.step))
     state.status = 'failed'
-    log(`That did not work: ${state.error}\nThe hub is on the version it had.${fs.existsSync(kept) ? ` The backup from before is in ${kept}` : ''}`)
+    log(`That did not work: ${state.error}\n${(error as Error).message}\nDetails: ${details}\nThe hub is on the version it had.${fs.existsSync(kept) ? ` The backup from before is in ${kept}` : ''}`)
   }
   clearInterval(beat)
   state.finished_at = Date.now()
@@ -784,7 +795,7 @@ export class Updates {
 
   summary() {
     const saved = this.saved()
-    const run = saved.run?.status === 'running' && !running(saved.run) ? { ...saved.run, status: 'failed' as const, error: 'The update stopped without finishing.' } : (saved.run ?? null)
+    const run = saved.run?.status === 'running' && !running(saved.run) ? { ...saved.run, status: 'failed' as const, error: updateSaid('stopped') } : (saved.run ?? null)
     // reach: where an update's new screens show. Browsers and phone pages load them from the hub
     // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
     // screens: whether the bundle with this version's screens is there, on its way, or not to come.
@@ -906,7 +917,8 @@ export class Updates {
     // its own to outlive it. A hub run in the background is started again by the updater itself.
     await detach(this.paths, 'update', ['update', '--yes'], { cli: path.join(this.repo, 'bin/vocorum.js'), unit: backgroundPid(this.paths) === null }).catch((error) => {
       this.ended()
-      throw error
+      console.error('[updates] the updater did not start:', failureOutput(error))
+      throw new HttpError(500, `The update did not start. ${updateSaid(whyFailed(error, 'start'))}`)
     })
     this.follow(this.begun)
   }
@@ -955,7 +967,8 @@ export class Updates {
     if (pathname === '/client/hub/update' && method === 'GET') return this.summary()
     if (pathname === '/client/hub/update/check' && method === 'POST') {
       await this.check().catch((error: Error) => {
-        throw new HttpError(502, `Could not check for updates: ${error.message}`)
+        console.error('[updates] looking for a new version:', failureOutput(error))
+        throw new HttpError(502, 'The place updates come from did not answer. See that the hub’s computer is online.')
       })
       return this.summary()
     }

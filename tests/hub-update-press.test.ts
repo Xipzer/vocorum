@@ -55,7 +55,7 @@ const ended = () => waitFor(async () => { const { run } = await seen(); return r
 test('Try again right after a quick failure starts another update, not the minute after', async () => {
   install = async () => { throw new Error('The build broke') }
   expect(await press()).toEqual([200, { started: true }])
-  expect(await ended()).toMatchObject({ status: 'failed', error: expect.stringContaining('The build broke') })
+  expect(await ended()).toMatchObject({ status: 'failed', error: expect.stringMatching(/ask your agent to look at it\.$/) })
   await waitFor(() => (t.hub.updates as unknown as { following: unknown }).following === null)
   expect(await press()).toEqual([200, { started: true }])
   expect(updater.runs).toHaveLength(2)
