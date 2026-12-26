@@ -2,7 +2,7 @@
 // looks. What has come stays. Slow is no failure and neither is a line that is gone: only the hub's own no is one.
 
 import { useEffect, useState } from 'react'
-import { asking, whenQuiet } from './api.ts'
+import { asking, FIRST_MS, whenQuiet } from './api.ts'
 import { originalProblem } from './media-export.tsx'
 import { onBack } from './hub-away.ts'
 import { store } from './store.ts'
@@ -17,8 +17,6 @@ const LEAST = 32 * 1024
 const LATE_MS = 25_000
 /** Two at a time: the next is on its way while one comes. */
 const ASKED = 2
-/** So long the next part lets a small question of the app's go first: one that is never answered does not stop a file. */
-const TURN_MS = 3000
 
 /** The hub's own no: he may not see it, or it is gone. */
 export class Refused extends Error {}
@@ -137,7 +135,7 @@ export class Arrival {
     if (this.done || this.problem || !this.heard.size || this.turn) return
     // The first is what he waits for himself.
     if (!waited && this.total !== null && asking()) {
-      this.turn = whenQuiet(() => { this.turn = undefined; this.go(true) }, TURN_MS)
+      this.turn = whenQuiet(() => { this.turn = undefined; this.go(true) }, FIRST_MS)
       return
     }
     // How long it is comes with the first.

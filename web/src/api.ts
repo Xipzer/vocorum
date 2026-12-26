@@ -598,10 +598,12 @@ async function bytesOf(form: FormData) {
 let unpacks = native && typeof DecompressionStream !== 'undefined'
 const unpacked = (bytes: ArrayBuffer) => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
 
-// What is asked of the hub and not answered yet. A file that comes in parts lets it go first (arrival.ts).
+// What is asked of the hub and not answered yet. A file that comes in parts lets it go first (arrival.ts), each question for
+// so long: one whose answer is lost held back every next part anew.
+export const FIRST_MS = 3000
 let open = 0
 const quiet = new Set<() => void>()
-/** Whether a question waits for its answer. */
+/** Whether a question waits for its answer, and it is still its turn. */
 export const asking = () => open > 0
 /** Once nothing waits any more, or after `most` ms. Returns the way to stop waiting. */
 export function whenQuiet(done: () => void, most: number) {
@@ -613,7 +615,10 @@ export function whenQuiet(done: () => void, most: number) {
 }
 async function ask<T>(path: string, init: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
   open++
-  try { return await askNow<T>(path, init, expectedStatus) } finally { if (!--open) for (const go of [...quiet]) go() }
+  let waits = true
+  const over = () => { if (waits) { waits = false; if (!--open) for (const go of [...quiet]) go() } }
+  const timer = setTimeout(over, FIRST_MS)
+  try { return await askNow<T>(path, init, expectedStatus) } finally { clearTimeout(timer); over() }
 }
 
 async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {

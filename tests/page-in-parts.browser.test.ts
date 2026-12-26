@@ -115,7 +115,7 @@ test.skipIf(!behaviour)('on a weak line its first words and pictures are there i
 test.skipIf(!behaviour)('the next part of a page lets a small question go first, and one never answered does not stop it', async () => {
   const line = await slowLine(f.hub.port, WEAK)
   const p = await onLine(line, 'long')
-  const parts: string[] = []
+  const parts: number[] = []
   try {
     await p.locator('.wsp-coming').getByText(/Loading the page, \d+%/).waitFor()
     // A message he sends. Older ones may all be here before the line gets weak: then nothing asks for them.
@@ -124,11 +124,16 @@ test.skipIf(!behaviour)('the next part of a page lets a small question go first,
     await p.locator('.app > .chat .composer textarea').fill('Goes first')
     await p.keyboard.press('Enter')
     await expect.poll(() => sent, { timeout: 15_000 }).toBe(1)
-    p.on('request', (r) => { if (r.url().includes('page=1')) parts.push(r.url()) })
+    p.on('request', (r) => { if (r.url().includes('page=1')) parts.push(Date.now()) })
     // What was on its way comes in; no more is asked for as long as the question may still be answered.
     await p.waitForTimeout(2200)
     expect(parts.length).toBe(0)
     await expect.poll(() => parts.length, { timeout: 8000 }).toBeGreaterThan(0)
+    // It has had its turn: the parts after those do not wait for it again.
+    await page(p).getByText('Its last words').waitFor({ timeout: 20_000 })
+    const gaps = parts.slice(1).map((at, i) => at - parts[i]!)
+    expect(gaps.length).toBeGreaterThan(1)
+    expect(Math.max(...gaps), `ms between the parts: ${gaps}`).toBeLessThan(2600)
   } finally { await p.context().close(); await line.stop() }
 }, 60_000)
 
