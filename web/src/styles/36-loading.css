@@ -1,9 +1,11 @@
 /* Loading: the V draws itself once, then flips left and right around its upright
    axis, on a loop. Transform and stroke offset only, no layout. Reduced motion
    shows the finished mark, still. */
+/* The page has one before any script runs (index.html) and the app draws its own in its place: both take the body whole, which is
+   the window, or the V moved as what the app puts at an edge came (its title bar, which lies over it). */
 .splash {
-  height: 100%;
-  min-height: 100vh;
+  position: absolute;
+  inset: 0;
   display: grid;
   place-items: center;
   background: var(--bg-1);
