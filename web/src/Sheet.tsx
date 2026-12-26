@@ -14,6 +14,7 @@ import { strayPress } from './own-press.ts'
 import { byKey } from './last-input.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, isDesktop, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
+import { goesWith, loweredIn } from './follow.ts'
 import { sheetOpens } from './keyboard.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
@@ -489,7 +490,8 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     // short viewports, and scroll the options rather than covering the field.
     if (trigger) {
       const place = () => {
-        const r = trigger.getBoundingClientRect()
+        // Where the field comes to stand: the list may stand there only with what has just come gliding in.
+        const low = loweredIn(trigger), at = trigger.getBoundingClientRect(), r = new DOMRect(at.x, at.y - low, at.width, at.height)
         el.style.width = `${Math.min(r.width, window.innerWidth - 16)}px`
         // In a chat the message box is not room below: the list opens upward rather than cover it.
         const floor = Math.min(window.innerHeight, trigger.closest('.chat-history')?.getBoundingClientRect().bottom ?? Infinity)
@@ -498,13 +500,14 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         const wants = Math.min(264, (el.querySelector('[role=listbox]')?.scrollHeight ?? 0) + (el.querySelector('.choice-foot')?.clientHeight ?? 0) + el.offsetHeight - el.clientHeight + 2 * parseFloat(getComputedStyle(el).paddingTop))
         const up = below < wants && above > below
         // Upward it would lie over the very words it answers: it stands above them where all of it fits there.
-        const words = up ? wordsOver(trigger, r.top) : r.top
+        const words = up ? wordsOver(trigger, at.top) - low : r.top
         const over = words - 16 - clear >= wants ? words : r.top
         el.style.maxHeight = `${Math.max(0, Math.min(264, up ? above : below))}px`
         const { width, height } = el.getBoundingClientRect()
         const left = fitX(r.left, width)
         const top = Math.max(8 + clear, up ? over - 8 - height : r.bottom + 8)
         setPos((p) => p && 'top' in p && p.left === left && p.top === top ? p : { left, top })
+        goesWith(trigger, el)
       }
       place()
       const observer = new ResizeObserver(() => flushSync(place))

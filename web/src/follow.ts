@@ -46,13 +46,23 @@ export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? 
 /** The room at the list's end was traded for the list's own lift (keyboard.ts): what he sees has not moved on the
  *  screen, and the offset that keeps it so is the list's, not a move of his. */
 export const roomTraded = (el: HTMLElement, top: number) => { const f = readers.get(el); if (f) f.scroll(el, top); else el.scrollTop = top }
-/** Brings what a key or a press leads to (a row, its edit box, a menu in it) into view, by the least way. */
-export function bringIntoView(target: Element) {
+/** Brings what a key or a press leads to (a row, its edit box, a menu in it) into view, by the least way. `glides`: a press
+ *  led to it, and he sees the way there. */
+export function bringIntoView(target: Element, glides = false) {
   const list = target.closest<HTMLElement>('.chat-history')
   const f = list && readers.get(list)
-  if (f) f.bring(list, target)
+  if (f) f.bring(list, target, glides)
   else target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
+/** How far below its place a thing in a chat is drawn now, while what came at the end glides in. */
+export function loweredIn(at: Element) {
+  const el = at.closest<HTMLElement>('.chat-history')
+  const row = el && readers.get(el)?.lowered ? [...el.firstElementChild!.children].find((r) => r.contains(at)) as HTMLElement | undefined : undefined
+  // Read off the row itself: by the animation's clock WebKit's answer can be a frame off what it measures.
+  return row ? row.getBoundingClientRect().top - (el!.getBoundingClientRect().top + row.offsetTop - el!.scrollTop) : 0
+}
+/** What hangs from a thing in a chat (its menu) stands at that thing's own place, and goes there with the rows. */
+export const goesWith = (at: Element, el: HTMLElement) => { const list = at.closest('.chat-history'); if (list) readers.get(list as HTMLElement)?.along(el) }
 /** Whether the list keeps the reader at its newest message. */
 export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
 /** How far the list has to go for a field in it (a message edited where it stands) to be whole in view. */
@@ -524,20 +534,24 @@ export class Following {
   // kept there: only the picture of the rows in view comes up to it, from where they stood. The next one on the way
   // goes on from where they are, so many are one move, never from further than half the pane.
   // `waits`: held where they are under his finger (takeOver).
-  private rising?: { by: number; runs: Animation[]; end: () => void; waits?: true }
+  private rising?: { by: number; runs: Animation[]; clock: KeyframeAnimationOptions; end: () => void; waits?: true }
+  private hung = new Set<HTMLElement>()
   /** How far below their place the rows are drawn now. */
   get lowered() {
     // A row that left the page on the way has given up its effect (let-go.ts): the others go on by the same clock.
     const r = this.rising, on = r?.runs.find((run) => run.effect)
     return on ? r!.by * (1 - (on.effect!.getComputedTiming().progress ?? 1)) : 0
   }
+  /** Whether what comes at the end glides in now: not under his hand, nor where nobody sees it. */
+  rises(el: HTMLElement) {
+    return this.state === 'end' && !this.moves && !this.reading(el) && !reducedMotion() && document.visibilityState === 'visible' && !el.closest('[aria-hidden="true"], [data-covered]') && !unfolding(el)
+  }
   /** The list has just been kept at its end, and that moved what he sees up by `by`, or down where something went.
    *  `beside`: what else goes with it. */
   rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined): boolean {
     const rows = el.firstElementChild
     if (this.rising?.waits) this.risen()
-    if (Math.abs(by) < 1 || this.state !== 'end' || fromEnd(el) > 1 || this.moves || this.reading(el) || !(rows instanceof HTMLElement)) return false
-    if (reducedMotion() || document.visibilityState !== 'visible' || el.closest('[aria-hidden="true"], [data-covered]') || unfolding(el)) return false
+    if (Math.abs(by) < 1 || fromEnd(el) > 1 || !(rows instanceof HTMLElement) || !this.rises(el)) return false
     const left = this.lowered
     this.risen()
     const over = this.lift?.px ?? 0, most = (el.clientHeight - over) / 2, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
@@ -549,6 +563,7 @@ export class Following {
       moves.push(row)
     }
     if (!moves.length) return false
+    for (const el of this.hung) el.isConnected ? moves.push(el) : this.hung.delete(el)
     // Rows drawn past the list's end would make the list longer: they are cut there, or at the card of a job under them.
     const under = rows.nextElementSibling, room = !under || under.matches('.status-room') ? Math.max(0, Math.floor(view.bottom - rows.getBoundingClientRect().bottom)) : 0
     rows.style.overflowY = 'clip'
@@ -567,8 +582,23 @@ export class Following {
       rows.style.overflowY = rows.style.paddingBottom = rows.style.marginBottom = ''
     }
     runs[0]!.onfinish = end
-    this.rising = { by: way, runs, end }
+    this.rising = { by: way, runs, clock, end }
     return true
+  }
+  /** Something outside the list goes with its rows, now and when more comes. */
+  along(el: HTMLElement) {
+    if (this.hung.has(el) && el.isConnected) return
+    this.hung.add(el)
+    const r = this.rising, on = r?.runs.find((run) => run.effect)
+    if (!on) return
+    const run = el.animate([{ translate: `0 ${r!.by}px` }, { translate: '0 0' }], r!.clock)
+    if (r!.waits) {
+      run.currentTime = on.currentTime
+      run.pause()
+    } else if (on.startTime !== null) run.startTime = on.startTime
+    // They set out with the next frame: with them, not when it is ready itself.
+    else void on.ready.then(() => { if (this.rising === r && !r!.waits) run.startTime = on.startTime }, () => {})
+    r!.runs.push(run)
   }
   /** It stands in its place from now on: something is about to measure the rows. */
   risen() {
@@ -652,8 +682,16 @@ export class Following {
   }
 
   // He is meant to be where this can be seen: from here on that is his place, or the end if it is there.
-  bring(el: HTMLElement, target: Element) {
+  bring(el: HTMLElement, target: Element, glides = false) {
+    const box = target.getBoundingClientRect(), view = el.getBoundingClientRect(), low = this.lowered + (this.toEnd ? Math.max(0, fromEnd(el)) : 0)
+    const over = box.top - low - view.top - (this.lift?.px ?? 0), under = view.bottom - box.bottom + low
+    // What came at the end glides in, or the list glides there: that brings it along.
+    if (low && over >= 0 && under >= 0) return
     this.takeRoom(true)
+    if (glides && !reducedMotion()) {
+      const by = over < 0 ? over : under < 0 ? Math.min(-under, over) : 0
+      return by ? this.glide(el, Math.max(0, Math.min(el.scrollTop + by, bottom(el))), true) : undefined
+    }
     this.takeOver(el)
     this.stop(el)
     const was = el.scrollTop

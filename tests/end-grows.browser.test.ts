@@ -352,12 +352,16 @@ test.skipIf(!behaviour)('what goes to its new height by itself is not moved a se
     await p.locator(`#m-${asked.id} .button`).first().tap()
     await p.locator(`#m-${asked.id} .clicked-marker`).waitFor()
     await p.waitForTimeout(700)
-    expect(await moved()).toBe(0)
+    // The rows go down over what the buttons leave, by the chat's own way: what comes under them joins it.
+    const once = await moved()
+    expect(once).toBeGreaterThan(0)
+    expect(Math.abs(await top() - was), 'the rows set out from where they stood').toBeLessThan(2)
+    await p.evaluate(() => { for (const run of (window as unknown as Held).moves) run.finish() })
     expect(await top()).toBeGreaterThan(was + 10)
     await p.locator('.composer textarea').fill('Pink it is.')
     await p.locator('.composer .send').click()
     await p.locator('.message.you', { hasText: 'Pink it is.' }).waitFor()
     await p.waitForTimeout(2500)
-    expect(await moved()).toBe(0)
+    expect(await moved()).toBe(once)
   } finally { await p.context().close() }
 }, 60_000)

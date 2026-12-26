@@ -157,7 +157,8 @@ check('a select at the end of the chat opens with every option in view, clear of
       await p.mouse.click(half.x + 20, (half.y + pane.y + pane.height) / 2)
     } else await trigger.click()
     await p.locator('.choice-sheet [role=listbox]').waitFor()
-    await p.waitForTimeout(150)
+    // The field comes out from under the box in one glide, its list with it.
+    await p.waitForTimeout(500)
     const seen = await p.evaluate(() => {
       const sheet = document.querySelector('.choice-sheet')!.getBoundingClientRect()
       const trigger = document.querySelector('[aria-expanded=true].select-trigger')!.getBoundingClientRect()

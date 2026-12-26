@@ -176,7 +176,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
   const draft = marked.filter((v) => options.some((o) => o.value === v))
   const open = (el: HTMLButtonElement) => {
     // A field partly out of the chat's view (under the message box) comes into it first.
-    if (el.closest('.chat-history')) bringIntoView(el)
+    if (el.closest('.chat-history')) bringIntoView(el, true)
     setDraft(picked)
     setAt(below(el, 'start'))
   }

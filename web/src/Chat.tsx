@@ -171,6 +171,16 @@ const SUPPRESS_EMBEDS = 1 << 2
 // A forward is a copy: its buttons and menus show, but answer nothing.
 const NO_INTERACT: Interact = async () => false
 const LOADING = 1 << 7
+// A message that turned into another as a whole (the answer in place of its "thinking", a menu, buttons that were answered), not
+// one whose words are being written on.
+const turned = (was: Message, now: Message) => Boolean((was.flags ?? 0) & LOADING && !((now.flags ?? 0) & LOADING)) || (was.components !== now.components && JSON.stringify(was.components ?? []) !== JSON.stringify(now.components ?? []))
+/** What his own press or command brought, within the minute: no news to him. */
+const calledBy = (m: Message, me: string) => {
+  const by = m.interaction_metadata ?? m.interaction
+  return by?.user?.id === me && new Date(snowflakeDate(m.id)).getTime() - new Date(snowflakeDate(by.id)).getTime() < 60_000
+}
+/** The way of a row's height as its answered buttons leave it. */
+const ANSWERED = 'answered'
 // Discord gives up on a deferred reply when its interaction token expires.
 const DEFER_TTL_MS = 15 * 60_000
 const NO_IDS: ReadonlySet<string> = new Set()
@@ -1287,7 +1297,7 @@ const MessageItem = memo(function MessageItem({
     const top = row?.getBoundingClientRect().top ?? 0
     if (row && height > row.offsetHeight && top < innerHeight && top + height > 0) {
       const { ms, ease } = motionAt(row, '--nav', '--nav-ease')
-      if (ms) row.animate([{ minHeight: `${height}px` }, { minHeight: `${row.offsetHeight}px` }], { duration: ms, easing: ease })
+      if (ms) row.animate([{ minHeight: `${height}px` }, { minHeight: `${row.offsetHeight}px` }], { id: ANSWERED, duration: ms, easing: ease })
     }
     if (!button || document.activeElement !== document.body) return
     ;(row?.querySelector<HTMLElement>('.select-trigger:not(:disabled)') ?? row)?.focus({ preventScroll: true })
@@ -3213,6 +3223,13 @@ export function Chat({
       && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k)) parts.add(effect.target)
     return [...parts].filter((part) => { for (let e = part.parentElement; e && e !== el; e = e.parentElement) if (parts.has(e)) return false; return true })
   }
+  const startOf = (part: HTMLElement) => {
+    for (const { effect } of part.getAnimations()) if (effect instanceof KeyframeEffect) {
+      const first = effect.getKeyframes()[0], from = first?.['height'] ?? first?.['minHeight'] ?? first?.['gridTemplateRows']
+      if (from !== undefined) return /^0(fr|px)?$/.test(String(from)) ? 0 : /^[\d.]+px$/.test(String(from)) ? parseFloat(String(from)) : undefined
+    }
+    return undefined
+  }
   // Something among the rows, wherever, is on its way to another height by itself.
   const heights = (rows: HTMLElement) => rows.getAnimations({ subtree: true }).some(({ effect }) => effect instanceof KeyframeEffect && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k))
   // The end of the chat has moved, by something that came or went whole, an agent's next step too: the rows go there. What
@@ -3220,12 +3237,18 @@ export function Chat({
   const goes = (el: HTMLElement) => {
     const last = lastRows.current.whole && lastRows.current.rows.find(({ row }) => row.isConnected)
     if (!last) return
+    // Buttons answered in the last row he saw: what they leave and what comes under them is one way, not first down, then up.
+    if (last === lastRows.current.rows[0] && follow.rises(el)) for (const run of last.row.getAnimations()) if (run.id === ANSWERED) run.cancel()
     let by = last.y - standsAt(el, last.row) - (lastRows.current.height - el.clientHeight)
     if (Math.abs(by) < 1) return
     const were = ways.current, now = growing(el, last.row)
     ways.current = new Map(now.map((part) => [part, part.offsetHeight]))
-    // One that sets out has shown no height yet to go by.
-    if (now.some((part) => !were.has(part))) return
+    // One that sets out has shown the height it starts from.
+    for (const part of now) if (!were.has(part)) {
+      const from = startOf(part)
+      if (from === undefined) return
+      by -= part.offsetHeight - from
+    }
     for (const [part, height] of were) if (part.isConnected) by -= part.offsetHeight - height
     // Two heights rounded to a pixel each.
     if (Math.abs(by) > (were.size ? 1 : 0) && follow.rise(el, by, fadeUnder(el))) rose.current = by
@@ -3246,7 +3269,7 @@ export function Chat({
     wordsOf.current = new Map(entry?.list.map((m) => [m.id, m]))
     for (const m of entry?.list ?? []) {
       const was = had.get(m.id)
-      if (was && was !== m && was.content !== m.content && m.author.id !== state.me.id && !started.current.has((m.interaction_metadata ?? m.interaction)?.id ?? '')) written.current.add(m.id)
+      if (was && was !== m && was.content !== m.content && !turned(was, m) && m.author.id !== state.me.id && !started.current.has((m.interaction_metadata ?? m.interaction)?.id ?? '')) written.current.add(m.id)
     }
     const before = renderedTail.current
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
@@ -3270,8 +3293,10 @@ export function Chat({
       place.current = undefined
       setBound(undefined)
       left()
-      follow.stop(el)
-      follow.settle(el, 'end')
+      if (entry?.sent && entry.sent !== lastSent.current) {
+        follow.stop(el)
+        follow.settle(el, 'end')
+      } else follow.arrive(el, false)
       setCaughtUp(true)
     }
     lastSent.current = entry?.sent
@@ -3299,13 +3324,13 @@ export function Chat({
     // What others and agents write glides in, in a chat he has before him, and so does what then changes there whole: a
     // reaction, a thread's card, a step that is told anew, a message that is taken away. What he sends stands there at
     // once, and what is written on in a message.
-    const now = renderedTail.current, words = lastWords.current, newest = entry?.list.findLast((m) => !m.board_carrier)
+    const now = renderedTail.current, words = lastWords.current, stood = words && had.get(words.id), newest = entry?.list.findLast((m) => !m.board_carrier)
     lastWords.current = newest && { id: newest.id, text: newest.content }
     if (atNewest && page && before && now && before.channel_id === channel.id) {
       const wrote = now.author.id === state.me.id && [0, 19].includes(now.type)
       const news = snowflakeGt(now.id, before.id)
       if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
-        : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!) || answer))) goes(el)
+        : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!) || (stood && turned(stood, newest!)) || answer))) goes(el)
     }
     // With the hub away newer ones may be missing, and those come at once; what the app itself says there glides all the same.
     noteLast(el, stands)
@@ -3935,7 +3960,7 @@ export function Chat({
   const unread = entry?.list.filter((m) => {
     if (m.channel_id !== channel.id || m.private_reply || m.board_carrier) return false
     if (heldAt) return !snowflakeGt(heldAt, m.id)
-    if (m.author.id === state.me.id) return false
+    if (m.author.id === state.me.id || calledBy(m, state.me.id)) return false
     const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(m.id, onEntry.after) && !snowflakeGt(m.id, onEntry.through)
     return Boolean(onReturn || (!following && seen && snowflakeGt(m.id, seen)))
   })
