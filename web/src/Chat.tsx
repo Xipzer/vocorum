@@ -2594,7 +2594,7 @@ function RunPart({ work, says, watch, sleep, ends }: { work: Work; says: Says; w
   if (typing) typed.current = whoTypes(work.typing)
   const drawn = useFades(typing, also)
   return <>
-    <span className="run-mark"><WorkingDots />{isMark(says) && <svg className={`run-end ${says}`} viewBox="0 0 18 14"><path pathLength="1" d={RUN_END[says]} /></svg>}</span>
+    <span className="run-mark" data-tip={says === 'background' ? 'In the background' : undefined}><WorkingDots />{isMark(says) && <svg className={`run-end ${says}`} viewBox="0 0 18 14"><path pathLength="1" d={RUN_END[says]} /></svg>}</span>
     {says === 'background' ? <BackgroundWords sleep={sleep} ends={ends} /> : <span className="num run-words">
       <strong>{together(names.current)}</strong> {are(names.current)} working<WorkingFor work={work} line={watch} going={going} />
       {drawn && <span ref={also} className="fades" data-gone={!typing || undefined}> · {typed.current}</span>}

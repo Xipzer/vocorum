@@ -10,12 +10,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { LoadingMark, LoadingRows } from './LoadingRows.tsx'
-import { useFades } from './LineParts.tsx'
+import { useFades, useKept } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { RunTime, Tally } from './Tally.tsx'
+import { RunTime, Tally, Wakes } from './Tally.tsx'
 import type { Ends } from './expected.ts'
 import { useSlides } from './slides.ts'
 import { runningCount, useWork } from './JobCard.tsx'
@@ -34,7 +34,7 @@ import { onLayer, useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useGrant, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
 import { failureText } from './failure.ts'
-import { clock, plain, untilTime } from './text.ts'
+import { clock, plain } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
@@ -128,31 +128,34 @@ export function AsleepPart({ channelId, sleep }: { channelId: string; sleep: Sle
   // The reason takes the room the line has and is cut only at its end; where it is cut, or not
   // shown at all (a phone, a narrow chat), the whole of it is one hover, one focus or one tap away
   // (Tooltips; a tap asks for it where there is no hover).
-  const whole = sleep.reason
-    ? { title: `Asleep until ${untilTime(sleep.until)} · ${sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (fits('(hover: none)')) explain(e.currentTarget) } }
-    : {}
   return <>
-    <Icon name="moon" size={14} className="strip-moon" />
-    <span className="strip-status num" {...whole}><strong>Asleep</strong> until {untilTime(sleep.until)}</span>
-    {sleep.reason && <span className="strip-step" {...whole}>· {sleep.reason}</span>}
+    <Wakes sleep={sleep} why tabIndex={0} onClick={(e) => { if (fits('(hover: none)')) explain(e.currentTarget) }} />
     <span className="visually-hidden">{name} is asleep</span>
   </>
 }
 
 // The count at the line's end, for the words at its start: what it says, and what a press on it opens.
 const Count = createContext({ says: '', open: () => {} })
+// Where the line has no room for all of it the words give way: the dots before them are their sign, and say them to a pointer
+// (Tooltip.tsx). What still has none goes into a row above (send-way.css).
+function giveWay(strip: HTMLElement) {
+  const words = strip.firstElementChild as HTMLElement
+  words.toggleAttribute('data-out', false)
+  const out = ([...strip.children] as HTMLElement[]).some((one) => one.offsetTop + one.offsetHeight <= words.offsetTop)
+  words.toggleAttribute('data-out', out)
+  strip.previousElementSibling!.toggleAttribute('data-tip-wide', out)
+}
 /** The agent rests, its work goes on: a press opens what that is, as the count at the line's other end does. `ends`: what
  *  of it ends last, of all that says when. */
 export function BackgroundWords({ sleep, ends }: { sleep: Sleep | null; ends: Ends | null }) {
-  const time = useRef<HTMLSpanElement>(null), last = useRef(ends)
-  if (ends) last.current = ends
-  const timed = useFades(Boolean(ends), time) ? last.current : null
+  const time = useRef<HTMLSpanElement>(null), moon = useRef<HTMLSpanElement>(null)
+  const timed = useKept(ends, time), wakes = useKept(sleep, moon)
   const { text } = useRan(timed?.from, timed?.to), { says, open } = useContext(Count)
-  const [words] = useSlides<HTMLButtonElement>(`${text} ${says}`, (strip) => strip.closest('.footer-line')!)
-  return <button ref={words} type="button" className="strip-open strip-status num run-words" onClick={open}>
+  const [words] = useSlides<HTMLButtonElement>(`${text} ${wakes?.until} ${says}`, (strip) => strip.closest<HTMLElement>('.footer-line')!, giveWay)
+  return <button ref={words} type="button" className="strip-open num run-words" onClick={open}>
     <strong>In the background</strong>
     {timed && <span ref={time} className="fades" data-gone={!ends || undefined}><RunTime {...timed} /></span>}
-    {sleep && <span className="strip-wakes">wakes at {untilTime(sleep.until)}</span>}
+    {wakes && <span ref={moon} className="fades" data-gone={!sleep || undefined}><Wakes sleep={wakes} /></span>}
   </button>
 }
 

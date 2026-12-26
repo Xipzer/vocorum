@@ -8,3 +8,7 @@
   white-space: nowrap;
 }
 .tally > :is(svg, .st) { flex: none; align-self: center; }
+/* What a sleep waits for stands with it as far as there is room, and is cut at its end. */
+.tally:has(.tally-why) { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.tally > :has(> .tally-why) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tally-why { color: var(--text-faint); }

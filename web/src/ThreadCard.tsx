@@ -216,7 +216,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
       {former && <div className="thread-peek-was">Was: {former}</div>}
       {status && (
         <div className="thread-peek-state">
-          <span className="thread-peek-chip" data-state={state}>
+          <span className="thread-peek-chip" data-state={beside ? 'background' : state}>
             {beside ? <BackgroundSign /> : <i aria-hidden />}
             {status}
           </span>

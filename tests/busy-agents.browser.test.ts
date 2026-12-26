@@ -21,7 +21,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { heardText, inTurn, LOGIN, pairedDevice, rewriteState, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
+import { heardText, inTurn, LOGIN, pairedDevice, rewriteState, seenText, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 import type { Route } from 'playwright-core'
 import { holdRow } from './hold-in-view.ts'
@@ -527,6 +527,8 @@ async function still(page: Page, name: string, _clock?: string, target: Page | L
   await target.screenshot({ path: path.join(shots!, `${stage}-${name}.png`), animations: 'disabled' })
 }
 const strip = (page: Page) => page.locator('.send-strip')
+/** When the agent wakes, alone on the line. */
+const sleep = (page: Page) => strip(page).locator('.line-part > span > .tally')
 // The hub's id of a message. Its row is this device's own at first, with an id of its own, until the hub has answered.
 const hubId = async (page: Page, text: string) => (await page.locator('.message[data-reply]', { hasText: text }).last().getAttribute('data-reply'))!
 // The go way (what Enter does) against the theme's accent, as Send, in the Vocorum theme and in Dark.
@@ -551,7 +553,7 @@ const fits = (page: Page) => page.evaluate(() => {
   const line = document.querySelector('.send-strip')
   if (!line) return 'no strip'
   const edge = line.getBoundingClientRect(), box = line.closest('.footer')?.getBoundingClientRect() ?? edge
-  const out = [...line.querySelectorAll<HTMLElement>('.line-part .num, .strip-status, .strip-count')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > (el.matches('.strip-count') ? box : edge).right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || el.scrollWidth > el.clientWidth + 1))
+  const out = [...line.querySelectorAll<HTMLElement>('.line-part .num, .strip-count')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > (el.matches('.strip-count') ? box : edge).right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || el.scrollWidth > el.clientWidth + 1))
   return document.documentElement.scrollWidth <= innerWidth && out.length === 0 ? true : out.map((el) => el.className).join(', ') || 'page scrolls sideways'
 })
 const WORKING = '2m 14s'
@@ -567,7 +569,7 @@ const QUEUE = '6m 2s'
 const ROW: Array<[key: Key, name: string, choice: boolean, says: RegExp | null, count: boolean]> = [
   ['calm', 'idle', true, null, false],
   ['working', 'working', true, /^Studio is working · (\d+m )?\d+s$/, false],
-  ['asleep', 'asleep', true, /^Asleep until 09:00 · Waiting for the nightly build$/, false],
+  ['asleep', 'asleep', true, /^09:00 · Waiting for the nightly build$/, false],
   ['retrying', 'retrying', true, null, false],
   ['queue', 'queue', true, /^Studio is working · (\d+m )?\d+s$/, true],
   ['leftover', 'idle-count', true, null, true],
@@ -602,7 +604,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
         if (choice) await page.locator('.composer .inline-ways').waitFor()
         else expect(await page.locator('.composer .inline-ways').count(), name).toBe(0)
         if (count) await strip(page).locator('.strip-count').waitFor()
-        if (name === 'asleep') await strip(page).locator('.strip-moon').waitFor()
+        if (name === 'asleep') await sleep(page).waitFor()
         await page.mouse.move(0, 0)
         await still(page, `row-${name}-${view}`)
         if (after) {
@@ -614,7 +616,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
               line: line ? { top: footer.y - line.top, bottom: line.bottom - footer.y } : null,
               left: first ? first.left - footer.left : null,
               tally: tally && line ? { right: footer.right - tally.right, below: line.bottom - tally.bottom, height: tally.height } : null,
-              text: [...document.querySelectorAll<HTMLElement>('.footer > .status-line > .footer-line .line-part :is(.num, .strip-step)')].map((el) => el.innerText).join(' ').replace(/\s+/g, ' ').trim(),
+              text: [...document.querySelectorAll<HTMLElement>('.footer > .status-line > .footer-line .line-part .num')].map((el) => (el.matches('.tally') ? el.querySelector<HTMLElement>('span[aria-hidden]')! : el).innerText).join(' ').replace(/\s+/g, ' ').trim(),
               wide: document.documentElement.scrollWidth <= innerWidth,
             }
           })
@@ -952,7 +954,8 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await page.mouse.move(0, 0)
       await still(page, `v2-asleep-${view}`)
       if (!after) continue
-      expect((await strip(page).innerText()).replace(/\s+/g, ' ')).toContain(phone ? 'Asleep until 09:00' : 'Asleep until 09:00 · Waiting for the nightly build')
+      expect(await seenText(sleep(page))).toBe(phone ? '09:00' : '09:00 · Waiting for the nightly build')
+      expect(await heardText(sleep(page))).toBe('Asleep until 09:00 · Waiting for the nightly build')
       expect(await strip(page).innerText()).not.toContain('Your next message wakes it')
       // A long reason is not cut by a count of characters: it runs to the end of the room the line has, and
       // the whole of it is one hover away, or one tap where there is no hover.
@@ -960,18 +963,18 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: LONG_REASON })
       const whole = `Asleep until 09:00 · ${LONG_REASON}`
       if (phone) {
-        await expect.poll(() => strip(page).locator('.strip-status').getAttribute('title').then((t) => t ?? strip(page).locator('.strip-status').getAttribute('data-tip'))).toBe(whole)
-        await strip(page).locator('.strip-status').tap()
+        await expect.poll(() => sleep(page).getAttribute('data-tip')).toBe(whole)
+        await sleep(page).tap()
       } else {
-        await expect.poll(() => strip(page).locator('.strip-step').evaluate((el) => el.textContent)).toBe(`· ${LONG_REASON}`)
+        await expect.poll(() => sleep(page).locator('.tally-why').textContent()).toBe(` · ${LONG_REASON}`)
         const room = await strip(page).evaluate((line) => {
-          const step = line.querySelector<HTMLElement>('.strip-step')!
+          const step = line.querySelector<HTMLElement>('.tally > span[aria-hidden]')!
           const end = line.querySelector('.strip-count')?.getBoundingClientRect().left ?? line.getBoundingClientRect().right
           return { remaining: Math.round(end - step.getBoundingClientRect().right), cut: step.scrollWidth > step.clientWidth }
         })
         expect(room.remaining).toBeGreaterThanOrEqual(0)
         if (room.cut) expect(room.remaining).toBeLessThanOrEqual(12)
-        await strip(page).locator('.strip-step').hover()
+        await sleep(page).locator('.tally-why').hover()
       }
       await expect.poll(() => page.locator('.tip.wide').innerText().catch(() => '')).toBe(whole)
       const tip = (await page.locator('.tip.wide').boundingBox())!
@@ -979,15 +982,15 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       expect(tip.x + tip.width).toBeLessThanOrEqual(page.viewportSize()!.width)
       await page.mouse.move(0, 0)
       await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
-      await expect.poll(() => strip(page).innerText()).toContain('Asleep until 09:00')
+      await expect.poll(() => heardText(sleep(page))).toBe('Asleep until 09:00 · Waiting for the nightly build')
       // Three days away, "until 09:00" would read as tomorrow's.
       const far = NOW + 66 * HOUR + 52 * MIN + 48 * SEC
       await fields.sleep(ids.asleep, { until: far, reason: 'Waiting for the nightly build' })
       const day = await page.evaluate((t) => new Date(t).toLocaleDateString(undefined, { weekday: 'short' }), far)
-      await expect.poll(() => strip(page).locator('.strip-status').innerText()).toBe(`Asleep until ${day} 09:00`)
+      await expect.poll(() => seenText(sleep(page))).toBe(`${day} 09:00${phone ? '' : ' · Waiting for the nightly build'}`)
       await still(page, `v2-asleep-far-${view}`)
       await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
-      await expect.poll(() => strip(page).innerText()).toContain('Asleep until 09:00')
+      await expect.poll(() => heardText(sleep(page))).toBe('Asleep until 09:00 · Waiting for the nightly build')
       // No run: the box offers Send and Fork, as in any idle thread that takes it.
       if (!phone) expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
       expect(await fits(page)).toBe(true)
@@ -1683,10 +1686,9 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     // A sleep goes by this device's clock: shown until its time, gone once that has passed.
     await fields.sleep(ids.asleep, { until: NOW + 2 * SEC, reason: 'Waiting for the nightly build' })
     await go(page, 'asleep')
-    await strip(page).getByText('Asleep', { exact: true }).waitFor()
+    await sleep(page).waitFor()
     await page.clock.setFixedTime(NOW + 3 * SEC)
-    await strip(page).getByText('Asleep', { exact: true }).waitFor({ state: 'detached' })
-    expect(await strip(page).locator('.strip-moon').count()).toBe(0)
+    await sleep(page).waitFor({ state: 'detached' })
     await page.clock.setFixedTime(NOW)
     await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
   } finally {

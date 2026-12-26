@@ -350,11 +350,14 @@ export const shownText = async (target: Locator) => (await target.innerText()).t
 export const shownTexts = async (targets: Locator) => (await targets.allInnerTexts()).map((t) => t.trim())
 // As it is heard: a count or a time shows a sign and figures, and its words are for a screen reader (web/src/Tally.tsx).
 export const heardTexts = (targets: Locator) => targets.evaluateAll((all: any[]): string[] => all.map((el) => {
-  const copy = el.cloneNode(true)
+  const copy = el.ownerDocument.createElement('div')
+  copy.append(el.cloneNode(true))
   for (const one of copy.querySelectorAll('.tally')) one.replaceWith(` ${one.querySelector('.visually-hidden').textContent} `)
   return copy.textContent.replace(/\s+/g, ' ').trim()
 }))
 export const heardText = async (target: Locator) => (await heardTexts(target))[0]
+/** And as it is seen: its figures, and what stands with them. */
+export const seenText = (tally: Locator) => shownText(tally.locator(':scope > span[aria-hidden]'))
 
 // Sets the wall clock forward by `ms`, as a time sync does: Date.now() reads that much later until
 // the returned function is called. The monotonic clock (performance.now, timers) is not touched.

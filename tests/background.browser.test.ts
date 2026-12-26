@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
-import { heardText } from './helpers.ts'
+import { heardText, seenText } from './helpers.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
@@ -47,7 +47,42 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 // A time wherever it stands (web/src/Tally.tsx): whether its clock is there, what is seen, what is heard. One that goes is no more.
-const timeIn = (place: Locator) => place.locator('.tally:not([data-gone] *)').evaluateAll((all) => all.map((el) => [!!el.querySelector('svg'), el.querySelector('span')!.textContent, el.querySelector('.visually-hidden')!.textContent]))
+const timeIn = (place: Locator) => place.locator('.tally:not([data-gone] *, [data-tip^="Asleep"])').evaluateAll((all) => all.map((el) => [!!el.querySelector('svg'), el.querySelector('span')!.textContent, el.querySelector('.visually-hidden')!.textContent]))
+let told = 0
+/** The agent sleeps for 40 minutes, or does not, and something waits in its queue, or nothing. */
+const sleeps = async (on: boolean, queued: boolean, reason = 'the copy') => expect((await bot(`/hub/queues/${at}`, 'PUT', { seq: ++told, merge_auto: false, sleep: on ? { until: ago(-40), reason } : null, left: [], items: queued ? [{ id: 'q-1', from: { kind: 'agent', name: 'Relay' }, text: 'Then check it', queuedAt: ago(1) }] : [] })).status).toBe(200)
+/** When the agent wakes, beside it. */
+const wakes = (place: Locator) => place.locator('.tally[data-tip^="Asleep until"]')
+/** By how much each move in the line began elsewhere than the thing stood: a watch for leaps trusts what slides. */
+const watchStarts = (p: Page) => p.addInitScript(() => {
+  const stood = new Map<Element, number>(), off: number[] = [], animate = Element.prototype.animate
+  Object.assign(window, { off })
+  // Read as a frame is drawn: after what the page puts right as it hears of new sizes (as leaps-kit.ts).
+  const each = () => requestAnimationFrame(() => {
+    if (!document.documentElement) return each()
+    const last = new ResizeObserver(() => {
+      last.disconnect()
+      stood.clear()
+      for (const el of document.querySelectorAll('.strip-open > *, .strip-count > *')) stood.set(el, el.getBoundingClientRect().left)
+      each()
+    })
+    last.observe(document.documentElement)
+  })
+  each()
+  Element.prototype.animate = function (...of: Parameters<typeof animate>) {
+    const run = animate.apply(this, of), was = stood.get(this)
+    if (was !== undefined) off.push(Math.round(this.getBoundingClientRect().left - was))
+    return run
+  }
+})
+/** Of the moves since it was asked last, of which there must be some. */
+const starts = async (p: Page, after = '') => {
+  const off = await p.evaluate(() => (window as unknown as { off: number[] }).off.splice(0))
+  expect(off.length, `${after}: moves`).toBeGreaterThan(0)
+  expect(off.filter((by) => Math.abs(by) > 1), after).toEqual([])
+}
+/** Whether its words are seen beside its signs, and in how many rows it stands. */
+const wordsSeen = (line: Locator) => line.evaluate((el: HTMLElement) => ({ seen: getComputedStyle(el.querySelector('strong')!).opacity === '1', rows: Math.round((el.offsetHeight - 6) / 16) }))
 const still = async (p: Page, name: string) => { if (process.env['BACKGROUND_SHOTS']) { fs.mkdirSync(shots, { recursive: true }); await p.waitForTimeout(500); await p.screenshot({ path: `${shots}/${name}.png` }) } }
 
 for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: the line, the list, one opened, one stopped`, async () => {
@@ -406,6 +441,12 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     })
     const open = await half()
     expect(open).toMatchObject({ full: false, open: true, halo: false })
+    // The card under the pointer has the open ring too.
+    const at = (await row.boundingBox())!
+    await p.mouse.move(at.x + 30, at.y + 6)
+    await p.mouse.move(at.x + 40, at.y + 10)
+    expect(await p.locator('.thread-peek-chip').evaluate((el) => { const s = getComputedStyle(el.querySelector('i')!); return [el.textContent, s.width, s.backgroundColor, s.boxShadow.includes('inset')] })).toEqual(['In the background', '8px', 'rgba(0, 0, 0, 0)', true])
+    await p.mouse.move(900, 300)
     // The footer keeps the bot's own words, and is nothing to press.
     const foot = p.locator('.meta-line')
     expect(await foot.textContent()).toMatch(/11% ⋅ 4 bg shells ⋅/)
@@ -484,7 +525,7 @@ test.skipIf(!ready)('desktop: a row of either list ends at the same place, wheth
   } finally { await p.context().close() }
 }, 60_000)
 
-for (const width of [1440, 393, 320]) test.skipIf(!ready)(`${width}: as the time comes, changes and goes nothing beside it leaps, and with all it can say the line has room`, async () => {
+for (const width of [1440, 393, 320]) test.skipIf(!ready)(`${width}: as the time and the wake come, change and go nothing beside them leaps, and with all it can say the line has room`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Wait for the copy ${width}` })
   await thread.send('I look again when it is through.')
   at = thread.id
@@ -493,15 +534,16 @@ for (const width of [1440, 393, 320]) test.skipIf(!ready)(`${width}: as the time
   await report()
   const p = await f.page(touch ? { width, height: 844 } : 'desktop', {}, { touch, ios: touch, motion: true })
   try {
-    expect((await bot(`/hub/queues/${at}`, 'PUT', { seq: 1, merge_auto: false, sleep: { until: Date.now() + 40 * MIN, reason: 'the copy' }, left: [], items: [{ id: 'q-1', from: { kind: 'agent', name: 'Relay' }, text: 'Then check it', queuedAt: ago(1) }] })).status).toBe(200)
+    await sleeps(true, true)
+    await watchStarts(p)
     await f.go(p, `#/c/${at}`)
     const words = p.locator('.strip-open'), line = p.locator('.status-line')
-    await words.getByText('wakes at').waitFor()
+    await wakes(words).waitFor()
     await p.getByRole('button', { name: '4 running · 1 queued' }).waitFor()
     await p.waitForTimeout(700)
     // Each in one piece, none on another or on the count, all over the box.
     const roomy = () => line.evaluate((el) => {
-      const box = document.querySelector('.app .footer')!.getBoundingClientRect(), parts = [...el.querySelectorAll('.strip-open > *, .strip-count')].map((part) => part.getBoundingClientRect())
+      const box = document.querySelector('.app .footer')!.getBoundingClientRect(), parts = [...el.querySelectorAll('.strip-open > :not([data-out]), .strip-count')].map((part) => part.getBoundingClientRect())
       return parts.every((a, i) => a.height < 23 && a.bottom <= box.top + 1 && parts.every((b, n) => n === i || a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5))
     })
     await watchLeaps(p, '.status-line', true)
@@ -510,8 +552,132 @@ for (const width of [1440, 393, 320]) test.skipIf(!ready)(`${width}: as the time
       await expect.poll(async () => (await timeIn(words)).map(([, text]) => text)).toEqual(seen ? [seen] : [])
       await p.waitForTimeout(500)
       expect(await roomy(), String(seen)).toBe(true)
+      // The words give way first. A row above is left for what has no room even then.
+      expect(await wordsSeen(words), String(seen)).toEqual({ seen: width === 1440 || (width === 393 && !seen), rows: width === 320 && seen === '35 mins / ~2 hrs' ? 2 : 1 })
       await still(p, `line-${width}-${seen?.replace(/\W+/g, '-')}`)
     }
+    // A sign and the time; the words, with what it waits for, for who hears it or rests on it.
+    expect([await wakes(words).locator('svg').count(), await seenText(wakes(words))]).toEqual([1, expect.stringMatching(/^\d\d:\d\d$/)])
+    expect(await heardText(wakes(words))).toMatch(/^Asleep until \d\d:\d\d · the copy$/)
+    await sleeps(false, true)
+    await expect.poll(() => wakes(words).count()).toBe(0)
+    await sleeps(true, true)
+    await wakes(words).waitFor()
+    await p.waitForTimeout(500)
+    expect(await roomy()).toBe(true)
     expect((await leaps(p)).found).toEqual([])
+    await sleeps(true, false)
+    await report(takes(5.05, 8.2))
+    await expect.poll(async () => (await timeIn(words)).length).toBe(1)
+    await expect.poll(() => wordsSeen(words)).toEqual({ seen: width > 320, rows: 1 })
+    if (!touch) {
+      await wakes(words).hover()
+      await expect.poll(() => p.locator('.tip').innerText().catch(() => '')).toMatch(/^Asleep until \d\d:\d\d · the copy$/)
+    }
+    // Nor the first time after the line got another width.
+    await report()
+    await expect.poll(() => words.locator('.tally:not([data-tip^="Asleep"])').count()).toBe(0)
+    await p.setViewportSize({ width: width + 24, height: p.viewportSize()!.height })
+    await p.waitForTimeout(700)
+    await watchLeaps(p, '.status-line', true)
+    await report(takes(5.05, 8.2))
+    await expect.poll(async () => (await timeIn(words)).length).toBe(1)
+    await p.waitForTimeout(500)
+    expect((await leaps(p)).found).toEqual([])
+    await starts(p)
   } finally { await p.context().close() }
 })
+
+test.skipIf(!ready)('a line too narrow for all it says stays one line: its words give way to its signs, who hears it has them still, and they come back as there is room', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Wait for the narrow copy' })
+  await thread.send('I look again when it is through.')
+  at = thread.id
+  items = fresh().slice(0, 2)
+  await report(takes(5.05, 8.2))
+  await sleeps(true, false)
+  const p = await f.page({ width: 393, height: 852 }, {}, { touch: true, ios: true, motion: true })
+  try {
+    await watchStarts(p)
+    await f.go(p, `#/c/${at}`)
+    const words = p.locator('.strip-open'), all = { seen: true, rows: 1 }, signs = { seen: false, rows: 1 }
+    await wakes(words).waitFor()
+    await p.waitForTimeout(700)
+    expect(await wordsSeen(words)).toEqual(all)
+    /** How far the words, as much of them as is drawn, ever reach under what stands beside them. */
+    const under = () => words.evaluate((el) => new Promise<number>((done) => {
+      const [said, next] = [...el.children] as [Element, Element], from = performance.now()
+      let most = -Infinity
+      const look = () => {
+        const s = getComputedStyle(said), r = said.getBoundingClientRect(), cut = Number(/inset\(\S+ ([\d.]+)%/.exec(s.clipPath)?.[1] ?? 0)
+        if (Number(s.opacity) > 0) most = Math.max(most, r.left + r.width * (1 - cut / 100) - next.getBoundingClientRect().left)
+        if (performance.now() - from < 900) requestAnimationFrame(look)
+        else done(most)
+      }
+      requestAnimationFrame(look)
+    }))
+    await watchLeaps(p, '.status-line', true)
+    for (const [what, change, now] of [
+      ['one waits in the queue', () => sleeps(true, true), signs], ['none waits', () => sleeps(true, false), all],
+      ['a narrower phone', () => p.setViewportSize({ width: 375, height: 852 }), signs], ['a wider one', () => p.setViewportSize({ width: 440, height: 852 }), all],
+    ] as const) {
+      const reach = under()
+      await change()
+      await expect.poll(() => wordsSeen(words), { message: what }).toEqual(now)
+      expect(await reach, what).toBeLessThan(1)
+      expect(await p.getByRole('button', { name: /^In the background\s*Running for 5 minutes, about 8 expected\s*Asleep until \d\d:\d\d · the copy$/ }).count(), what).toBe(1)
+      // With the window's own edge the count goes along.
+      if (what === 'none waits') expect((await leaps(p)).found).toEqual([])
+      await starts(p, what)
+    }
+  } finally { await p.context().close() }
+  // To a pointer the dots say what their words said, and nothing where the agent works or those stand beside them.
+  const narrow = await f.page({ width: 360, height: 800 })
+  try {
+    await f.go(narrow, `#/c/${at}`)
+    const words = narrow.locator('.strip-open'), dots = narrow.locator('.status-line .run-mark'), tip = () => narrow.locator('.tip:not(.out)').allInnerTexts()
+    await expect.poll(() => wordsSeen(words)).toEqual({ seen: false, rows: 1 })
+    await dots.hover()
+    await expect.poll(tip).toEqual(['In the background'])
+    await report({ running: true, startedAt: Date.now() })
+    await expect.poll(tip).toEqual([])
+    await report()
+    await expect.poll(() => wordsSeen(words)).toEqual({ seen: true, rows: 1 })
+    await narrow.mouse.move(200, 300)
+    await dots.hover()
+    await narrow.waitForTimeout(600)
+    expect(await tip()).toEqual([])
+  } finally { await narrow.context().close() }
+})
+
+for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: on the agent's card the wake stands under what goes on, all of it is seen whole, and nothing leaps as it comes and goes`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Sleep on the copy ${mode}` })
+  await thread.send('I look again when it is through.')
+  at = thread.id
+  items = fresh().slice(0, 2)
+  await report()
+  await sleeps(false, false)
+  const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch, motion: true })
+  try {
+    await f.go(p, `#/c/${at}`)
+    const opens = mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Members' }) : p.locator('.chat-header .chat-title')
+    await (touch ? opens.tap() : opens.click())
+    const card = p.locator('.agent-now')
+    await card.locator('.tally').waitFor()
+    await p.waitForTimeout(700)
+    /** Where each stands in the card, the lines of the title, and whether something is past its edge. */
+    const stands = () => card.evaluate((el) => {
+      const at = el.getBoundingClientRect(), room = el.querySelector('.agent-under')!.getBoundingClientRect(), title = el.querySelector<HTMLElement>('b')!, all = [...el.querySelectorAll('.tally')]
+      return { lines: title.offsetHeight / 20, cut: all.some((one) => one.getBoundingClientRect().right > room.right + 0.5), at: [title, ...all].map((one) => { const r = one.getBoundingClientRect(); return [r.left - at.left, r.top - at.top].map(Math.round) }) }
+    })
+    await watchLeaps(p, '.app', true)
+    await sleeps(true, false, 'the copy of all the pictures')
+    await wakes(card).waitFor()
+    await p.waitForTimeout(500)
+    const [title, count] = (await stands()).at as [number[], number[]]
+    expect(await stands()).toEqual({ lines: 1, cut: false, at: [title, count, [count[0], count[1]! + 18]] })
+    await sleeps(false, false)
+    await expect.poll(() => wakes(card).count()).toBe(0)
+    await p.waitForTimeout(500)
+    expect((await leaps(p)).found).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)

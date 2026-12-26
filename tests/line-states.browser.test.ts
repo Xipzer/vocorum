@@ -67,7 +67,7 @@ const watch = (slow: number) => {
     tick: () => [...slot.querySelectorAll('.run-end')],
     work: () => [...slot.querySelectorAll('.working-for')],
     typing: () => deepest(/typing/),
-    sleep: () => [...slot.querySelectorAll('.strip-status:not(.strip-open)')],
+    sleep: () => [...slot.querySelectorAll('.line-part > span > .tally')],
     rests: () => [...slot.querySelectorAll('.strip-open')],
     scheduled: () => [...slot.querySelectorAll('.scheduled-link')],
     count: () => [...slot.querySelectorAll('.strip-count')],
@@ -278,7 +278,7 @@ test.skipIf(!behaviour)('an interrupt does not take the line away, and a run sho
     expect(marks.map((m) => m.mark)).toEqual(['done'])
     // What goes says what it said: on a phone the reason of a sleep is not on the line, and not on its last look.
     line.say({})
-    const last = p.locator('.activity-out .strip-step')
+    const last = p.locator('.activity-out .tally-why')
     await last.waitFor({ state: 'attached' })
     expect(await last.isVisible()).toBe(false)
   } finally { line.stop(); await p.context().close() }

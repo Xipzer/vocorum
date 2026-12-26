@@ -53,7 +53,7 @@ import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
-import { askWords, clock, saidIn, dateTime, plain, sessionLine, stampWords, summary, untilTime } from './text.ts'
+import { askWords, clock, saidIn, dateTime, plain, sessionLine, stampWords, summary } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -83,7 +83,7 @@ import { PressesWaiting } from './Waits.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
-import { Tally } from './Tally.tsx'
+import { Tally, Wakes } from './Tally.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
 import { fits } from './window-fits.ts'
@@ -2516,7 +2516,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                         <i className={`st ${shownState(session)}`} />
                         <b>{name}</b>
                       </span>
-                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? `asleep until ${untilTime(sleepOf(session)!.until)}` : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
+                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
                       {status.text && (
                         <span className="link-status">
                           {names(status.text)}

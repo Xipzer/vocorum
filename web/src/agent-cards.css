@@ -17,8 +17,11 @@
   color: var(--text);
   text-align: left;
 }
-.agent-now { width: auto; min-height: 56px; margin-top: 8px; }
+/* With this gap "In the background" stands in one line beside Wake on a computer. */
+.agent-now { width: auto; min-height: 56px; margin-top: 8px; gap: 8px; }
 .agent-words { flex: 1; min-width: 0; display: grid; }
+/* Growing (card-grows.ts), what stands in it keeps its place, and the rest comes in at its foot. */
+.agent-now[data-grows] > .agent-words { align-self: flex-start; }
 .agent-words b { font-weight: var(--fw-semibold); color: var(--text-strong); overflow-wrap: anywhere; }
 .agent-under {
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
@@ -29,6 +32,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* What goes on, and a wake under it. */
+.agent-under:has(> .tally) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
 .agent-moon, .agent-go { flex: none; color: var(--text-muted); }
 .agent-row { position: relative; }
 .agent-row + .agent-row::before {

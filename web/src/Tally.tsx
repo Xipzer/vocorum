@@ -1,11 +1,13 @@
 // A count and a time as they stand beside something, a sign and its figures: no place writes its own. What is seen is too
 // short to be heard, so the words are there for a screen reader, and for a pointer that rests on it (Tooltip.tsx).
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
+import type { Sleep } from './busy-contract.ts'
 import { Icon } from './icons.tsx'
 import { useRan } from './message-age.ts'
+import { untilTime } from './time-format.ts'
 
-function Short({ sign, words, children }: { sign: ReactNode; words: string; children: ReactNode }) {
-  return <span className="tally num" data-tip={words}>
+function Short({ sign, words, children, ...more }: { sign: ReactNode; words: string; children: ReactNode } & ComponentProps<'span'>) {
+  return <span className="tally num" data-tip={words} {...more}>
     {sign}
     <span aria-hidden="true">{children}</span>
     <span className="visually-hidden">{words}</span>
@@ -25,4 +27,10 @@ export const Tally = ({ of, n }: { of: keyof typeof COUNTED; n: number }) => <Sh
 export function RunTime({ from, to, aged }: { from: number; to?: number; aged?: boolean }) {
   const { text, spoken, expected } = useRan(from, to)
   return <Short sign={(expected || !aged) && <Icon name="clock" size={14} />} words={spoken}>{text}</Short>
+}
+
+/** When an agent that sleeps wakes. `why`: what it waits for stands with it as far as there is room, else only its tip says it. */
+export function Wakes({ sleep: { until, reason }, why, ...more }: { sleep: Sleep; why?: boolean } & ComponentProps<'span'>) {
+  const at = untilTime(until), waits = reason && ` · ${reason}`
+  return <Short sign={<Icon name="moon" size={14} />} words={`Asleep until ${at}${waits}`} data-tip-wide="" {...more}>{at}{why && waits && <span className="tally-why">{waits}</span>}</Short>
 }

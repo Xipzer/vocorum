@@ -6,7 +6,7 @@
 .ov {
   min-width: 0;
 }
-.ov > .ov-section:first-child > h3 {
+.ov > .ov-section:first-child > h3:first-child {
   margin-top: 0;
 }
 .dot {
@@ -22,7 +22,7 @@
 .ov-section h3 {
   font: 600 14px/20px var(--font);
   color: var(--text-strong);
-  margin: 28px 0 4px;
+  margin: 20px 0 4px;
 }
 .ov-section h3 .num {
   color: var(--text-muted);

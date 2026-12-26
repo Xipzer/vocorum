@@ -3,7 +3,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
-import { shownTexts, waitFor } from './helpers.ts'
+import { heardText, seenText, shownText, shownTexts, waitFor } from './helpers.ts'
 
 let f: Fold, pier = '', mill = '', plain = ''
 const ran: string[] = []
@@ -31,9 +31,9 @@ afterAll(async () => { await f?.stop() })
 const cards = (p: Page) => p.locator('.side-panel .panel-body')
 const row = (p: Page, name: string) => cards(p).locator('.agent-row', { has: p.locator('.agent-name', { hasText: name }) })
 /** The agent sleeps, as its machine's report has it. */
-const asleep = (p: Page) => p.route('**/client/overview*', async (route) => {
+const asleep = (p: Page, more: object = {}) => p.route('**/client/overview*', async (route) => {
   const response = await route.fetch(), body = await response.json()
-  await route.fulfill({ response, json: { ...body, sessions: body.sessions.map((s: { id: string }) => (s.id === pier ? { ...s, state: 'idle', sendChoice: true, sleep: { until: Date.now() + 3_600_000, reason: 'The paint has to dry' } } : s)) } })
+  await route.fulfill({ response, json: { ...body, sessions: body.sessions.map((s: { id: string }) => (s.id === pier ? { ...s, state: 'idle', sendChoice: true, sleep: { until: Date.now() + 3_600_000, reason: 'The paint has to dry' }, ...more } : s)) } })
 })
 
 test.skipIf(!behaviour)('a phone: a thread\'s page opens on its agent, and what it names opens from there', async () => {
@@ -83,6 +83,26 @@ test.skipIf(!behaviour)('an agent that sleeps says until when and why, and Wake 
     await expect.poll(async () => (await shownTexts(p.locator('.agent-now .agent-words > *'))).join(' | ')).toMatch(/^Asleep until .+ \| The paint has to dry$/)
     await p.getByRole('button', { name: 'Wake' }).tap()
     await expect.poll(async () => (await f.hub.twin.prisma.message.findMany({ where: { channelId: pier } })).filter((m) => m.content === 'Wake up and go on.').length).toBe(1)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('an agent that rests and sleeps while its work goes on says all three, and what works with it says when it wakes', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await asleep(p, { activity: { source: 'agent', working: false, background: 2 } })
+    await f.go(p, `#/c/${pier}`)
+    await p.reload()
+    await p.locator('.chat-header .chat-title').tap()
+    const under = p.locator('.agent-now .agent-under')
+    await expect.poll(() => heardText(under)).toMatch(/^2 running Asleep until \d\d:\d\d · The paint has to dry$/)
+    expect(await shownText(p.locator('.agent-now b'))).toBe('In the background')
+    expect(await seenText(under.locator('.tally').last())).toMatch(/^\d\d:\d\d · The paint has to dry$/)
+    await p.getByRole('button', { name: 'Wake' }).waitFor()
+    await f.go(p, `#/c/${mill}`)
+    await p.locator('.chat-header .chat-title').tap()
+    await p.getByRole('button', { name: 'More options' }).tap()
+    await p.locator('.sheet-item', { hasText: 'Linked sessions' }).tap()
+    await expect.poll(() => heardText(p.locator('.link-item', { hasText: 'Pier' }).locator('.link-where'))).toMatch(/ · Asleep until \d\d:\d\d · The paint has to dry$/)
   } finally { await p.context().close() }
 }, 90_000)
 

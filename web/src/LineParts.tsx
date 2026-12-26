@@ -156,3 +156,10 @@ export function useFades(show: boolean, el: RefObject<HTMLElement | null>) {
   }, [show, el])
   return drawn.current
 }
+
+/** The same for what says something: while it goes, what it said last. */
+export function useKept<T>(now: T | null, el: RefObject<HTMLElement | null>): T | null {
+  const last = useRef(now)
+  if (now) last.current = now
+  return useFades(Boolean(now), el) ? last.current : null
+}

@@ -44,19 +44,18 @@
   .status-line[data-place='capped'] > .footer-line { max-width: calc(var(--row-cap) - 9px); }
   .status-line[data-place='centred'] > .footer-line { margin-left: max(0px, (100% - var(--row-cap)) / 2); margin-right: max(-9px, (100% - var(--row-cap)) / 2); }
 }
-.strip-status { flex: none; color: var(--text-muted); }
-/* The reason takes the available room before the count. The tooltip shows it in full. */
-.strip-step { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
-.line-part [data-tip-wide] { cursor: default; border-radius: var(--r-inline); }
-.strip-gap { flex: 1 1 0; min-width: 0; }
-.strip-moon { flex: none; color: var(--text-muted); }
-/* As tall as the line to press, and in its place. What it says and has no room for goes into a row above, in one piece: what
-   stands stays, the dots and the count too. The dot between two is cut off where the second begins a row. */
-.strip-open { flex: 0 1 auto; display: flex; flex-wrap: wrap-reverse; align-items: baseline; gap: 0 8px; min-width: 0; padding-block: 3px; overflow-x: clip; border-radius: var(--r-inline); text-align: start; }
+/* The sleep alone on the line (AsleepPart): its reason takes the room before the count. */
+.line-part > span > [data-tip-wide] { cursor: default; border-radius: var(--r-inline); }
+/* What stands on its two sides is one gap apart, not two. */
+.strip-gap { flex: 1 1 0; min-width: 0; margin-left: -8px; }
+/* As tall as the line to press, and in its place. Where it has no room for all it says the words go first (giveWay in
+   SendWay.tsx), and only what still has none goes into a row above, in one piece: what stands stays, the dots and the count too. */
+.strip-open { position: relative; flex: 0 1 auto; display: flex; flex-wrap: wrap-reverse; align-items: baseline; gap: 0 8px; min-width: 0; padding-block: 3px; border-radius: var(--r-inline); text-align: start; }
+.strip-open > strong { flex: none; white-space: nowrap; }
+/* Who hears the line still has them. */
+.strip-open > [data-out] { position: absolute; inset: auto auto 3px 0; opacity: 0; pointer-events: none; }
 .send-strip:has(> .line-part[data-says='background']), .line-part[data-says='background'] > span { align-items: flex-end; }
 .line-part[data-says='background'] .run-mark { height: 22px; align-items: center; }
-.strip-wakes { position: relative; }
-.strip-wakes::before { content: '·'; position: absolute; right: 100%; width: 8px; text-align: center; }
 @media (hover: hover) { .strip-open:hover { color: var(--text); } }
 
 /* What runs and what is queued: opens the list of both. As the sidebar's category names, hover and open brighten
@@ -207,7 +206,7 @@
 
 /* A narrow chat (a board docked beside it): the sleep's reason goes first. */
 @container chat (max-width: 760px) {
-  .status-line .strip-step { display: none; }
+  .status-line .tally-why { display: none; }
 }
 
 /* Fingers get Discord's 44pt through the line, not a taller line, an iPad's too. */
@@ -219,7 +218,7 @@
 }
 /* Phones: the line keeps its size; the count ends on the box's right edge. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .status-line .strip-step { display: none; }
+  .status-line .tally-why { display: none; }
   .strip-asof { display: none; }
 }
 /* The narrowest phones give the count less padding. */

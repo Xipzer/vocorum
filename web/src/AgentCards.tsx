@@ -8,6 +8,7 @@ import { footerRun } from '../../src/thread-model.ts'
 import { backgroundOf, shownState } from './background.ts'
 import { openItemInWorkspace, openWorkspace } from './board-route.ts'
 import { sleepOf } from './busy-contract.ts'
+import { useGrows } from './card-grows.ts'
 import { E } from './emoji.tsx'
 import { isGuest } from './guests/frames.ts'
 import { Icon } from './icons.tsx'
@@ -26,7 +27,7 @@ import { askWords, fromTime, linkless, plain, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems } from './workspace-items.ts'
 import { useSleep } from './SendWay.tsx'
-import { Tally } from './Tally.tsx'
+import { Tally, Wakes } from './Tally.tsx'
 import { useAgentBusy } from './working.ts'
 import { waitsToRetry } from './retrying.ts'
 
@@ -52,6 +53,7 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   const working = useAgentBusy(id) || session.state === 'busy'
   const sleep = useSleep(id, working)
   const speaks = useStore((d) => { const channel = d.state?.threads.find((t) => t.id === id); return Boolean(channel && canSend(channel) && !isGuest(d.state)) })
+  const grows = useGrows<HTMLDivElement>()
   const [, tick] = useState(0)
   useEffect(() => {
     if (!working) return
@@ -65,8 +67,8 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   const [title, under]: [string, ReactNode] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
     : state === 'waiting' ? ['Waiting for you', words(askWords(session.ask)?.replace(/^\s*question:\s*/i, ''))]
       : state === 'failed' ? [waitsToRetry(session) ? 'Waiting to retry' : 'Failed', words(session.error)]
-        : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
-          : state === 'background' ? ['In the background', <Tally of="running" n={beside} />]
+        : state === 'background' ? ['In the background', <><Tally of="running" n={beside} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
+          : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
             : ['Idle', rest]
   const wake = () => {
     const sent = send({ channelId: id, content: WAKE })
@@ -74,8 +76,8 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
     sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(e) })
   }
   return (
-    <div className="agent-card agent-now">
-      {sleep && state !== 'waiting' && state !== 'failed' ? <Icon name="moon" size={16} className="agent-moon" /> : <i className={`st ${state}`} />}
+    <div ref={grows} className="agent-card agent-now">
+      {sleep && (state === 'idle' || state === 'done') ? <Icon name="moon" size={16} className="agent-moon" /> : <i className={`st ${state}`} />}
       <span className="agent-words">
         <b className="num">{title}</b>
         {under && <span className="agent-under">{under}</span>}
