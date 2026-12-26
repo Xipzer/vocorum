@@ -96,7 +96,8 @@ async fn tailscale_peers() -> Vec<String> {
   };
   for cli in candidates {
     let mut command = tokio::process::Command::new(cli);
-    command.args(["status", "--json"]).kill_on_drop(true);
+    // The program inside Tailscale.app takes itself for the window app where no shell started it, and answers nothing.
+    command.args(["status", "--json"]).env("TAILSCALE_BE_CLI", "1").kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // no console window
     #[cfg(target_os = "linux")]
