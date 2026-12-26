@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { HubPaths } from './config.ts'
+import { kimakiName } from './machine-names.ts'
 import { readEnv } from './platform.ts'
 
 // Named as the app names it.
@@ -62,7 +63,7 @@ export async function firstStart(paths: HubPaths, { machine, command, ca, guild,
     let said = ''
     child.stderr!.on('data', (data: Buffer) => { said += data })
     child.stdin!.on('error', () => {})
-    child.stdin!.end(JSON.stringify({ dist, dataDir, guild, channel, greeting: greeting(machine), notes: { 'AGENTS.md': NOTES, '.gitignore': 'node_modules/\ntmp/\n*.log\n.DS_Store\n' } }))
+    child.stdin!.end(JSON.stringify({ dist, dataDir, guild, channel, machine: kimakiName(machine), greeting: greeting(machine), notes: { 'AGENTS.md': NOTES, '.gitignore': 'node_modules/\ntmp/\n*.log\n.DS_Store\n' } }))
     const code = await new Promise<number | null>((resolve, reject) => child.on('error', reject).on('close', resolve))
     if (code !== 0) throw new Error(said.trim().split('\n').find((line) => /Error/.test(line)) ?? `it ended with ${code}`)
     return true

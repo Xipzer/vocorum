@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const { dist, dataDir, guild, channel, greeting, notes } = JSON.parse(fs.readFileSync(0, 'utf8'))
+const { dist, dataDir, guild, channel, machine, greeting, notes } = JSON.parse(fs.readFileSync(0, 'utf8'))
 const kimaki = (file) => import(pathToFileURL(path.join(dist, file)).href)
 const [{ openDb }, project, schema] = await Promise.all([kimaki('db.js'), kimaki('project.js'), kimaki('schema.js')])
 const whole = (value) => {
@@ -29,7 +29,7 @@ try {
     api, db, guildId: guild, directory,
     name: project.defaultChannelName({ botName: 'kimaki', gateway: true }),
     topic: 'For anything that has no project of its own.',
-    machine: project.defaultMachineName(),
+    machine: machine ?? project.defaultMachineName(),
   })).channelId
   // Kimaki takes a channel with a message in it as set up. One where somebody wrote already needs no greeting.
   if (!(await api.channels.getMessages(own, { limit: 1 })).length) await api.channels.createMessage(own, { content: greeting })

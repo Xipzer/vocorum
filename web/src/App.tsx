@@ -30,6 +30,7 @@ import { AddServer, LeaveServer } from './AddServer.tsx'
 import { ADD_HUB, HubRail, newHub, NameNewHub, OtherCallHost, OtherHubs } from './hubs/Hubs.tsx'
 import { useHubName } from './hubs/hubs.ts'
 import { closeFolders, openFolders } from './open-folders.ts'
+import { categoryMachine } from '../../src/category-machine.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
@@ -2171,8 +2172,8 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
   }, [nextChange, clock])
   // A machine that's down dims its category; the reason lives in the status light.
   const machineOf = (category: Channel) => {
-    const machine = machineNamed(state, category.name ?? '')?.toLowerCase()
-    return machines.find((x) => x.name.toLowerCase() === machine || x.name.toLowerCase() === (category.name ?? '').toLowerCase() || `kimaki ${x.name.toLowerCase()}` === (category.name ?? '').toLowerCase())
+    const machine = (machineNamed(state, category.name ?? '') ?? categoryMachine(category.name ?? '', machines.map((x) => x.name)))?.toLowerCase()
+    return machines.find((x) => x.name.toLowerCase() === machine)
   }
   // A text channel with active threads previews them on hover, newest activity first.
   const active = (channel: Channel, threads: Channel[], node: ReactNode) => {

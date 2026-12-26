@@ -182,7 +182,7 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   const { guild } = (await call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']).catch(() => ({ body: {} as Record<string, unknown> }))).body
   if (typeof guild === 'string') await firstStart(paths, { machine, command: await kimaki(paths), ca: caFile(paths), guild })
   const logged = logSize(paths)
-  await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths), ca: caFile(paths), keep: false })
+  await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths, machine), ca: caFile(paths), keep: false })
   log('Waiting for its first start (this can take a few minutes)...')
   return { machine, online: await comesOnline(paths, () => call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']), log, logged) }
 }

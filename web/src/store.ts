@@ -24,6 +24,7 @@ import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { forgetRuns, watchRun } from './run-watch.ts'
 import { because, failureText } from './failure.ts'
 import { notDoneFor, orNotDone } from './writes.ts'
+import { categoryMachine } from '../../src/category-machine.ts'
 import { previewText } from '../../src/preview-text.ts'
 import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
@@ -4900,9 +4901,7 @@ export function machineOf(state: HubState | null | undefined, channel: Channel |
 // The machine a category stands for: "<machine>" or "Kimaki <machine>", where a mirrored
 // server names the machine by its Discord bot ("Kimaki Desk PC" for "desk-pc").
 export function machineNamed(state: HubState, category: string): string | null {
-  const name = category.toLowerCase()
-  const names = (m: string) => m.toLowerCase() === name || `kimaki ${m.toLowerCase()}` === name
-  return state.machines.find(names) ?? Object.entries(state.machine_bots ?? {}).find(([, bot]) => names(bot.name))?.[0] ?? null
+  return categoryMachine(category, state.machines, Object.fromEntries(Object.entries(state.machine_bots ?? {}).map(([machine, bot]) => [bot.name.toLowerCase(), machine])))
 }
 
 // How a machine's agent is named: its Discord bot's name ("Desk PC"), else the machine's.

@@ -4,6 +4,7 @@
 // only when a message, edit, typing event or thread change arrives.
 
 import { askWords } from './ask-words.ts'
+import { categoryMachine } from './category-machine.ts'
 import { PROJECTS_FEATURE, projectRegistrationId } from './machine-projects.ts'
 import { aliasKey, machineTrust } from './machine-trust.ts'
 import { ADMIN_MACHINE } from './admin.ts'
@@ -936,12 +937,7 @@ export class Sessions {
 // its name is a registered bot's machine, or starts with "Kimaki " (Kimaki's own naming).
 // aliases: a machine's Discord bot name (lower case) -> the machine.
 export function machineName(category: string, botMachines: string[] = [], aliases: Record<string, string> = {}): string | null {
-  const name = category.trim()
-  const bot = botMachines.find((m) => m.toLowerCase() === name.toLowerCase() || name.toLowerCase() === `kimaki ${m.toLowerCase()}`)
-  if (bot) return bot
-  const kimaki = /^kimaki\s+(.+)$/i.exec(name)
-  if (!kimaki) return aliases[name.toLowerCase()] ?? null
-  return aliases[kimaki[1]!.trim().toLowerCase()] ?? kimaki[1]!.trim()
+  return categoryMachine(category, botMachines, aliases) ?? /^kimaki\s+(.+)$/i.exec(category.trim())?.[1]!.trim() ?? null
 }
 
 export function deliveryOf(extra: string | null): Pick<LiteMessage, 'delivery' | 'outcome'> {

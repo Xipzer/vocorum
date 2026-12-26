@@ -14,7 +14,7 @@ import { freeMb, LEAST_MB } from './disk-room.ts'
 import { firstStart } from './first-start.ts'
 import { readEnv, serviceName, startAgent, WINDOWS } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
-import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
+import { ADMIN_MACHINE, kimakiName, TALK_MACHINE } from './machine-names.ts'
 import { flushNames, flushTree, writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
@@ -276,7 +276,10 @@ export async function startKimaki(paths: HubPaths, { machine, command, args, ca,
 
 // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
 // machines. The person's own --coordinator after -- wins.
-export const kimakiArgs = (paths: HubPaths, extra: string[] = [], peerDataDir?: string) => ['--data-dir', path.join(paths.root, 'kimaki-data'), ...(peerDataDir ? ['--peer-data-dir', peerDataDir] : []), ...(extra.some((arg) => COORDINATOR.test(arg)) ? [] : DEFAULT_ARGS), ...extra]
+export const kimakiArgs = (paths: HubPaths, machine: string, extra: string[] = [], peerDataDir?: string) => {
+  const name = extra.some((arg) => /^--machine-name(=|$)/.test(arg)) ? undefined : kimakiName(machine)
+  return ['--data-dir', path.join(paths.root, 'kimaki-data'), ...(peerDataDir ? ['--peer-data-dir', peerDataDir] : []), ...(extra.some((arg) => COORDINATOR.test(arg)) ? [] : DEFAULT_ARGS), ...(name ? ['--machine-name', name] : []), ...extra]
+}
 
 export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string; lockPort?: number; peerDataDir?: string; service: boolean; /** The first one: it answers in Home #general. */ general?: boolean; extraArgs: string[] }
 
@@ -315,7 +318,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   }
   await fetch(`http://127.0.0.1:${config.port}/admin/reload`, { method: 'POST', headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).catch(() => null)
 
-  const args = kimakiArgs(paths, options.extraArgs, options.peerDataDir)
+  const args = kimakiArgs(paths, options.machine, options.extraArgs, options.peerDataDir)
   const log = path.join(paths.root, 'kimaki.log')
   const ca = config.privateListener ? path.join(paths.ca, 'ca.crt') : null
   await firstStart(paths, { machine: options.machine, command, ca, guild: config.guildId, general: options.general ? async () => (await import('./kimaki-general.ts')).generalFor(config, paths, options.machine) : undefined })

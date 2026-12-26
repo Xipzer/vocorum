@@ -250,4 +250,9 @@ test('machineName: registered bots and Kimaki categories are machines, others ar
   expect(machineName('Kimaki Desk PC', ['desk-pc'], { 'desk pc': 'desk-pc' })).toBe('desk-pc')
   expect(machineName('Desk PC', ['desk-pc'], { 'desk pc': 'desk-pc' })).toBe('desk-pc')
   expect(machineName('Kimaki Laptop', ['desk-pc'], { 'desk pc': 'desk-pc' })).toBe('Laptop')
+  // Kimaki writes the computer's own name, the hub keeps it in letters, digits and dashes.
+  expect(machineName('Kimaki Web-1.example.com', ['web-1', 'web-1-example-com'])).toBe('web-1-example-com')
+  expect(machineName('Kimaki DESK_7', ['desk-7'])).toBe('desk-7')
+  expect(machineName('Kimaki Desk 7', ['desk-7', 'attic'], { 'desk 7': 'attic' })).toBe('attic')
+  expect(machineName('Desk 7', ['desk-7'])).toBeNull()
 })

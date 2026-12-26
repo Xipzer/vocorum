@@ -8,6 +8,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { loadConfig } from '../src/config.ts'
 import { hears } from '../src/connect-machine.ts'
 import { firstStart, greeting } from '../src/first-start.ts'
+import { kimakiArgs } from '../src/kimaki-setup.ts'
+import { kimakiName } from '../src/machine-names.ts'
 import { startTestHub } from './helpers.ts'
 
 const DB = `
@@ -91,6 +93,17 @@ test('where somebody wrote already there is no greeting; a later computer greets
   const own = rows()[0]!.channel_id
   expect(own).not.toBe(home)
   expect((await messages(own)).map((m) => m.content)).toEqual([greeting('desk')])
+  // Its projects stand under the name the hub has for it: another computer here may be called the same.
+  const channel = await t.hub.twin.prisma.channel.findUnique({ where: { id: own } })
+  expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: channel!.parentId! } })).toMatchObject({ name: 'Kimaki Desk' })
+})
+
+test('Kimaki is told a name only where the hub has another than the computer itself', () => {
+  expect(kimakiName('attic', 'Attic.local')).toBeUndefined()
+  expect(kimakiName('web-1-example-com', 'web-1.example.com')).toBeUndefined()
+  expect(kimakiName('attic-2', 'attic')).toBe('Attic-2')
+  expect(kimakiArgs(t.paths, 'desk').slice(-2)).toEqual(['--machine-name', 'Desk'])
+  expect(kimakiArgs(t.paths, 'desk', ['--machine-name', 'Mine']).slice(-2)).toEqual(['--machine-name', 'Mine'])
 })
 
 test('a Kimaki it does not fit starts as it always did', async () => {
