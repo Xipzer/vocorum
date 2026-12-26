@@ -150,3 +150,38 @@ test.skipIf(!behaviour)('what an agent writes anew every second is put on the de
   await expect.poll(kept).toBe('Written 8')
   await seen(p, true)
 }, 60_000)
+
+// Each time a timer of the app's runs, by how long it waits.
+const timers = () => {
+  const w = window as any, ran = (w.__ran = {} as Record<string, number>), later = w.setTimeout, again = w.setInterval
+  const counted = (run: any, ms = 0) => typeof run !== 'function' || ms < 50 ? run : (...a: unknown[]) => { ran[ms >= 900 && ms <= 1100 ? 'second' : ms] = (ran[ms >= 900 && ms <= 1100 ? 'second' : ms] ?? 0) + 1; return run(...a) }
+  w.setTimeout = (run: any, ms?: number, ...a: unknown[]) => later.call(w, counted(run, ms), ms, ...a)
+  w.setInterval = (run: any, ms?: number, ...a: unknown[]) => again.call(w, counted(run, ms), ms, ...a)
+}
+test.skipIf(!behaviour)('the page wakes by itself no more than it must: with nothing to show, while an agent works in the open chat, and unseen', async () => {
+  const big = await openBig(f, `#/c/${f.demo.thread.id}`, 'desktop', { first: timers }), { p, say } = big, here = { ...say.thread(0), id: f.demo.thread.id }
+  const wakes = async (seconds: number) => {
+    await p.evaluate(() => { for (const k in (window as any).__ran) delete (window as any).__ran[k] })
+    await p.waitForTimeout(seconds * 1000)
+    return await p.evaluate(() => (window as any).__ran as Record<string, number>)
+  }
+  const all = (ran: Record<string, number>) => Object.values(ran).reduce((a, b) => a + b, 0)
+  try {
+    // The start is over: what it reads ahead too.
+    await p.waitForTimeout(12_000)
+    // Is the line to the hub alive (every 5 s), what he did (every 10 s), what the page holds (every 30 s).
+    const still = await wakes(10)
+    expect(all(still), JSON.stringify(still)).toBeLessThanOrEqual(6)
+    await tell(p, [say.typing(here), say.session(here, { state: 'busy', runStartedAt: Date.now() - 60_000, lastStep: 'Reads a file', since: new Date().toISOString() })])
+    await p.locator('.working-for').first().waitFor()
+    await p.waitForTimeout(1500)
+    // The line's own second, and one for all else that ages.
+    const works = await wakes(5)
+    expect(works['second'] ?? 0, JSON.stringify(works)).toBeLessThanOrEqual(11)
+    await seen(p, false)
+    await p.waitForTimeout(3500)
+    const unseen = await wakes(5)
+    expect(unseen['second'] ?? 0, JSON.stringify(unseen)).toBe(0)
+    expect(all(unseen), JSON.stringify(unseen)).toBeLessThanOrEqual(3)
+  } finally { await p.context().close() }
+}, 60_000)

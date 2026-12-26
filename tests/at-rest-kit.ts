@@ -65,11 +65,11 @@ function probe() {
 export type Told = { t: string; d: Row }
 export type Cost = { drawn: Record<string, number>; names: Record<string, Record<string, number>>; ms: number[] }
 
-/** A window on the big hub, open at `hash`. */
-export async function openBig(f: Fold, hash: string, size: Size = 'desktop', first?: () => void) {
+/** A window on the big hub, open at `hash`. `first`: runs in the page before the app. */
+export async function openBig(f: Fold, hash: string, size: Size = 'desktop', { first, motion }: { first?: () => void; motion?: true } = {}) {
   const now = Date.now()
   let hub: Hub | undefined
-  const p = await f.page(size, {}, first && !process.env['STILL'] ? { motion: true } : {})
+  const p = await f.page(size, {}, { motion })
   if (first) await p.addInitScript(first)
   await p.addInitScript(probe)
   await rewriteState(p, (state: Row) => {
@@ -82,6 +82,12 @@ export async function openBig(f: Fold, hash: string, size: Size = 'desktop', fir
     const body = await (await route.fetch()).json()
     while (!hub) await new Promise((r) => setTimeout(r, 20))
     await route.fulfill({ json: { ...body, sessions: [...body.sessions, ...hub.sessions] } })
+  })
+  // The app reads the unread chats next to the open one ahead: those made up are chats it may read, with nothing in them.
+  // Refused, it would read all it may see again, and have the lists drawn for it.
+  await p.route(/\/client\/(channels|threads)\/\d+\/(messages|window|jobs)/, async (route) => {
+    const response = await route.fetch()
+    return response.status() === 404 ? route.fulfill({ json: route.request().url().endsWith('/jobs') ? { jobs: [] } : { messages: [], hasMore: false } }) : route.fulfill({ response })
   })
   await p.route('**/client/services', async (route) => { const body = await (await route.fetch()).json(); await route.fulfill({ json: { ...body, services: hub?.services ?? [] } }) })
   await f.go(p, hash)
