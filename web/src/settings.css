@@ -2192,6 +2192,13 @@ select.settings-input {
 .settings-secret-edit > .settings-input {
   flex: none;
 }
+/* On a phone its rows are one card, as on every page: the spaces are those of the fields and the cards above. */
+.settings-layer.phone .settings-secret-edit {
+  gap: 0;
+}
+.settings-layer.phone .settings-secret-edit > .settings-input + .paste-field {
+  margin-top: 8px;
+}
 
 /* Add a device: the QR code (its own light card, so it scans in either theme) beside the short
    code and what to do with it. */

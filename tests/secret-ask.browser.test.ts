@@ -309,3 +309,18 @@ test.skipIf(!behaviour)('Settings, Secrets: a value that is shown is covered as 
   await row.getByRole('button', { name: 'Show', exact: true }).waitFor()
   await p.context().close()
 }, 60_000)
+
+// The form's own spaces stood between the rows of the card, and it was in pieces.
+test.skipIf(!behaviour)('Settings, Secrets: on a phone the computers of a new secret are one card', async () => {
+  const p = await f.page('phone')
+  await rewriteState(p, (s) => ({ ...s, machines: ['alpha', 'beta', 'gamma'] }))
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.evaluate(() => { location.hash = '#/settings/secrets' })
+  const rows = p.locator('.settings-secret-edit > .settings-item')
+  await rows.nth(2).waitFor()
+  const edges = await rows.evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(); return [r.top, r.bottom] }))
+  expect(edges.slice(1).map(([top], i) => Math.round(top! - edges[i]![1]!))).toEqual([0, 0])
+  const spaces = await p.locator('.settings-secret-edit').first().evaluate((el) => [...el.children].slice(1).map((c, i) => Math.round(c.getBoundingClientRect().top - el.children[i]!.getBoundingClientRect().bottom)))
+  expect(spaces).toEqual([8, 16, 0, 0, 16])
+  await p.context().close()
+}, 60_000)
