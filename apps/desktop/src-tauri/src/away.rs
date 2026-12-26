@@ -385,7 +385,7 @@ async fn left_in(name: &str, folder: &Path, version: u64, at: u64, size: u64, by
   }
   let up = up(&file);
   ups().insert(name.into(), up.clone());
-  if AWAY.load(Ordering::SeqCst) {
+  if GONE.load(Ordering::SeqCst) {
     bring(up);
   }
   Ok(())
@@ -493,11 +493,17 @@ pub fn empty(home: &Home) {
 /// that it is over; it gives up after seven days.
 pub fn tidy(home: &Home) {
   for file in std::fs::read_dir(folder(home)).into_iter().flatten().flatten() {
-    let old = || file.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() > 8 * 24 * 3600);
-    if file.path().extension().is_some_and(|e| e == "kept") || old() {
+    if file.path().extension().is_some_and(|e| e == "kept") || is_old(&file.path()) {
       let _ = std::fs::remove_file(file.path());
     }
   }
+}
+
+/// By its name (`rest_of`): the file itself may be a film of his, and as old as that.
+fn is_old(rest: &Path) -> bool {
+  let made = rest.file_name().and_then(|name| name.to_str()).and_then(|name| name.rsplit('-').nth(1)).and_then(|ms| ms.parse::<u64>().ok()).map(Duration::from_millis);
+  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+  made.is_none_or(|made| now.saturating_sub(made) > Duration::from_secs(8 * 24 * 3600))
 }
 
 // MARK: he leaves, and is back
@@ -742,13 +748,14 @@ fn leaves() {
   }
   may_come();
   stay_awake();
-  let left: Vec<_> = ups().values().filter(|up| up.own.is_some()).cloned().collect();
-  left.into_iter().for_each(bring);
 }
 
 fn gone() {
   GONE.store(true, Ordering::SeqCst);
   leaves();
+  // Not before: the page hears nothing of a look at Control Centre, and what he takes back there would go all the same.
+  let left: Vec<_> = ups().values().filter(|up| up.own.is_some()).cloned().collect();
+  left.into_iter().for_each(bring);
 }
 
 /// iOS stops the app in some seconds.
@@ -1110,6 +1117,7 @@ mod tests {
     assert!(leave_behind("l1", 2, &answers).await.is_err());
     assert_eq!((behind_files("l1"), counted("own")), (vec![vec![3; 10]], 0));
     leaves();
+    gone();
     // No answer, and one that passes: the same again.
     within(4, || counted("own") == 3).await;
     within(2, || has("tell status 200, sent by the app; 10 bytes")).await;
@@ -1119,6 +1127,19 @@ mod tests {
     leave_behind("l1", 4, &answers).await.unwrap();
     within(2, || has("tell status 409, sent by the app; 10 bytes")).await;
     assert!(ups().is_empty());
+  }
+
+  #[tokio::test]
+  async fn a_look_at_control_centre_brings_nothing_he_may_still_take_back() {
+    let _one = alone().await;
+    let answers = Arc::new(Mutex::new(vec![200]));
+    leave_behind("l4", 1, &answers).await.unwrap();
+    leaves();
+    leave_behind("l4", 2, &answers).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(counted("own"), 0);
+    gone();
+    within(2, || has("tell status 200, sent by the app; 10 bytes")).await;
   }
 
   #[tokio::test]
@@ -1151,6 +1172,7 @@ mod tests {
     let answers = Arc::new(Mutex::new(vec![]));
     leave_behind("l3", 1, &answers).await.unwrap();
     leaves();
+    gone();
     within(2, || has("send l3") && has("own")).await;
     let folder = ups().get("l3").unwrap().rest.0.clone();
     system::SAID.lock().unwrap().clear();
@@ -1186,6 +1208,9 @@ mod tests {
       (at, is)
     };
     let itself = std::fs::metadata(folder.join("film")).unwrap().ino();
+    // A film of last month, given to iOS now.
+    std::fs::File::options().write(true).open(folder.join("film")).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(30 * 24 * 3600)).unwrap();
+    assert!(!is_old(&rest_for(&up, 0).unwrap().1) && is_old(Path::new("u-1000-0.rest")) && is_old(Path::new("other")));
     assert_eq!([of(0), of(5)], [(0, itself); 2]);
     let half = of(50);
     assert!(half.0 == 50 && half.1 != itself);
