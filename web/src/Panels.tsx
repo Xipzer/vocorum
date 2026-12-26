@@ -880,7 +880,8 @@ function useMentions(guildId?: string, channelId?: string) {
     }).catch((e: Error) => {
       if (!current()) return 'unsent'
       forget(items)
-      setError(failureText(e))
+      // Not the list's own words: it is read again now, and those go as it comes.
+      store.failed(e)
       settle(items, restoring)
       setAgain(n => n + 1)
       return 'failed'

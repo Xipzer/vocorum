@@ -78,6 +78,21 @@ const group = (p: Page, text: string) => p.locator('.cm-group', { has: p.locator
 const edges = (p: Page, sel: string, side: 'left' | 'right') => p.locator(sel).evaluateAll((els, side) => [...new Set(els.filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect()[side as 'left' | 'right'])))], side)
 const badge = (p: Page) => p.getByRole('tab', { name: 'Mentions' }).locator('span').getAttribute('title')
 
+test.skipIf(!behaviour)('a dismissal the hub refuses is said, and stays said while the list comes again', async () => {
+  const { p } = await open()
+  try {
+    const n = await rows(p).count()
+    await p.route('**/client/mentions/dismiss', (r) => r.fulfill({ status: 500, json: { error: 'disk' } }))
+    const again = p.waitForResponse((r) => r.url().includes('/client/inbox') && r.request().method() === 'GET')
+    await row(p, 'The build box is back').hover()
+    await row(p, 'The build box is back').getByRole('button', { name: 'Dismiss' }).click()
+    await again
+    await expect.poll(() => rows(p).count()).toBe(n)
+    await p.waitForTimeout(300)
+    expect(await p.getByRole('alert').filter({ hasText: 'The mentions were not dismissed.' }).isVisible()).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for good, with Undo; the counts follow and no column moves', async () => {
   const { p, sent } = await open()
   expect(await rows(p).count()).toBe(6)
