@@ -246,11 +246,14 @@ async function readMessageBody(request: Request, storeAttachment?: AttachmentSto
   return storeMessageFiles(await readMessageDraft(request), storeAttachment, to)
 }
 
+// A file of a message is a field named files[n]; anything else in the form is not kept.
+const isMessageFile = (key: string, value: File | string): value is File => /^files\[\d+\]$/.test(key) && typeof value !== 'string'
+
 async function storeMessageFiles({ body, form }: MessageDraft, storeAttachment?: AttachmentStore, to?: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId'> | null): Promise<RESTPostAPIChannelMessageJSONBody & { uploadedAttachments: APIAttachment[] }> {
   if (!form) return { ...body, uploadedAttachments: [] }
   const uploadedAttachments: APIAttachment[] = []
   for (const [key, file] of form.entries()) {
-    if (!/^files\[\d+\]$/.test(key) || typeof file === 'string') continue
+    if (!isMessageFile(key, file)) continue
     const id = generateSnowflake()
     const data = Buffer.from(await file.arrayBuffer())
     const contentType = file.type || 'application/octet-stream'
@@ -1573,7 +1576,7 @@ export function createServer({
         // A post comes as a form when its first message has files, like a message with files.
         const draft = await readMessageDraft(request)
         const body = draft.body as unknown as RESTPostAPIChannelThreadsJSONBody
-        const files = [...(draft.form?.values() ?? [])].some((value) => typeof value !== 'string')
+        const files = [...(draft.form ?? [])].some(([key, value]) => isMessageFile(key, value))
         // A forum post: tags from the forum's, and its opening message has the thread's id.
         const forum = FORUM_TYPES.has(channel.type)
         const post = forum ? (body as RESTPostAPIGuildForumThreadsJSONBody) : null

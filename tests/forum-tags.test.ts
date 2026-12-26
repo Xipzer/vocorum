@@ -108,4 +108,6 @@ test('a bot starts a post with files, with words or without; the files are on it
   const bare = await forum.threads.create({ name: 'Only a file', message: { files: [{ attachment: notes, name: 'notes.txt' }] } })
   expect((await bare.fetchStarterMessage())!.attachments.size).toBe(1)
   await expect(forum.threads.create({ name: 'Nothing', message: { content: ' ' } })).rejects.toThrow(/first message/)
+  const other = { name: 'Nothing', message: {} }
+  await expect(guild.client.rest.post(`/channels/${forum.id}/threads`, { body: other, files: [{ key: 'picture', name: 'notes.txt', data: notes }] })).rejects.toThrow(/first message/)
 })
