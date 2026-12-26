@@ -29,6 +29,7 @@ pub struct Alert {
 enum Ask {
   Show(Alert),
   Clear(String),
+  Take((String, String)),
 }
 
 /// What stands on the desktop, by the desktop's number.
@@ -50,6 +51,11 @@ pub fn show(alert: Alert) {
 /// Takes a chat's alerts away.
 pub fn clear(group: String) {
   ask(Ask::Clear(group));
+}
+
+/// Takes the alert of this place away.
+pub fn take(place: (String, String)) {
+  ask(Ask::Take(place));
 }
 
 /// From the main thread, where `pressed` is called too.
@@ -86,15 +92,17 @@ pub fn start(app_name: &str, pressed: impl Fn(Alert) + 'static) {
     let mut markup = None;
     for what in asked {
       let there = |fits: &dyn Fn(&Alert) -> bool| shown.lock().map(|s| s.iter().filter(|(_, a)| fits(a)).map(|(id, _)| *id).collect::<Vec<u32>>()).unwrap_or_default();
-      match what {
-        Ask::Clear(group) => {
-          for id in there(&|a| a.place.0 == group) {
-            let _ = call("CloseNotification", Some((id,).to_variant()), "()");
-            if let Ok(mut shown) = shown.lock() {
-              shown.remove(&id);
-            }
+      let close = |fits: &dyn Fn(&Alert) -> bool| {
+        for id in there(fits) {
+          let _ = call("CloseNotification", Some((id,).to_variant()), "()");
+          if let Ok(mut shown) = shown.lock() {
+            shown.remove(&id);
           }
         }
+      };
+      match what {
+        Ask::Clear(group) => close(&|a| a.place.0 == group),
+        Ask::Take(place) => close(&|a| a.place == place),
         Ask::Show(alert) => {
           let markup = *markup.get_or_insert_with(|| call("GetCapabilities", None, "(as)").ok().and_then(|c| c.get::<(Vec<String>,)>()).is_some_and(|(can,)| can.iter().any(|c| c == "body-markup")));
           let before = there(&|a| a.place == alert.place).into_iter().max().unwrap_or(0);

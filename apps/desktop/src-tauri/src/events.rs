@@ -272,10 +272,12 @@ impl Events {
     #[cfg(any(windows, target_os = "linux"))]
     if reads(&focus) {
       if let Some(channel) = focus.get("channel_id").and_then(Value::as_str) {
+        let group = toast_group(home.id(), channel);
+        home.stands.cleared(&group);
         #[cfg(windows)]
-        toast::clear(&toast_group(home.id(), channel));
+        toast::clear(&group);
         #[cfg(target_os = "linux")]
-        crate::desk_alerts::clear(toast_group(home.id(), channel));
+        crate::desk_alerts::clear(group);
       }
     }
   }
@@ -294,6 +296,40 @@ impl Events {
       return;
     }
     notify(&home, d, picture);
+  }
+
+  /// This hub's alerts that stand on this device. None when the hub does not answer: an answer comes after all it said
+  /// before, so the page then knows what each of them is about.
+  pub async fn there(&self, home: &Home) -> Option<Vec<Value>> {
+    #[cfg(desktop)]
+    let there: Vec<Value> = home.stands.all().iter().filter_map(|one| serde_json::to_value(one).ok()).collect();
+    #[cfg(target_os = "ios")]
+    let there = crate::photos::alerts_there(home).await;
+    #[cfg(not(any(desktop, target_os = "ios")))]
+    let there = { let _ = home; Vec::<Value>::new() };
+    (there.is_empty() || self.answers(Duration::from_secs(3)).await).then_some(there)
+  }
+
+  /// The page says that these are over.
+  pub async fn over(&self, home: &Home, ids: Vec<String>) {
+    // None is shown meanwhile, in the place of one of these.
+    #[cfg(desktop)]
+    let _held = self.0.lock().await;
+    #[cfg(desktop)]
+    for one in home.stands.over(&ids) {
+      #[cfg(windows)]
+      toast::take(&one.place.0, &one.place.1);
+      #[cfg(target_os = "linux")]
+      crate::desk_alerts::take(one.place);
+      #[cfg(target_os = "macos")]
+      if let Some(named) = one.named {
+        listed::take(&named);
+      }
+    }
+    #[cfg(target_os = "ios")]
+    crate::photos::alerts_over(home, ids).await;
+    #[cfg(not(any(desktop, target_os = "ios")))]
+    let _ = (home, ids);
   }
 
   /// The chat this focus brings into view, if it was not in view before.
@@ -722,6 +758,14 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
   let title = if title.is_empty() { "Vocorum".to_string() } else { title };
   // With more than one hub an alert says whose it is.
   let title = if crate::hubs::several(app) { format!("{title} ({})", home.called()) } else { title };
+  #[cfg(desktop)]
+  let stood = crate::stands::Alert::of(&d, stood_place(home.id(), &d));
+  #[cfg(target_os = "macos")]
+  let named = stood.as_ref().map(|alert| alert.id.clone());
+  #[cfg(desktop)]
+  if let Some(alert) = stood {
+    home.stands.add(alert);
+  }
   #[cfg(windows)]
   let shown = {
     let (group, tag) = toast_place(home.id(), &d);
@@ -735,7 +779,10 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
     true
   };
   #[cfg(target_os = "macos")]
-  let shown = picture.is_some_and(|picture| pictured(app, &title, &text("body"), &picture));
+  let shown = {
+    listed::show(home, &title, &text("body"), picture, named);
+    true
+  };
   #[cfg(not(desktop))]
   let shown = false;
   if !shown {
@@ -746,7 +793,7 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
     if let Some(place) = crate::place::of_alert(&d) {
       alert = alert.extra("channel_id", place);
     }
-    for key in ["message_id", "alert_id"] {
+    for key in ["message_id", "alert_id", "kind", "tag"] {
       if let Some(id) = d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()) {
         alert = alert.extra(key, id);
       }
@@ -769,22 +816,84 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
   if let Ok(mut last) = crate::homes::shell(app).last_alert.lock() {
     *last = target.map(|c| (home.label.clone(), c, d.get("message_id").and_then(Value::as_str).map(str::to_string), std::time::Instant::now()));
   }
+  // It may be over already: what ended it can have reached the page first.
+  home.event("vocorum:alert", Value::Null);
 }
 
-/// The plugin takes no picture, so an alert with one goes to the library under it, as the plugin itself does it.
+/// Alerts on a Mac, shown with the library that the notification plugin uses: the plugin takes no picture, and never says
+/// which alert is whose. The library keeps the name it gives an alert to itself, so that is read from macOS's own list.
 #[cfg(target_os = "macos")]
-fn pictured(app: &tauri::AppHandle, title: &str, body: &str, picture: &std::path::Path) -> bool {
-  let Some(picture) = picture.to_str() else { return false };
-  let mut alert = notify_rust::Notification::new();
-  alert.summary(title).body(body).auto_icon().image_path(picture);
-  let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &app.config().identifier });
-  // It waits until macOS has it.
-  tauri::async_runtime::spawn_blocking(move || {
-    if let Err(error) = alert.show() {
-      eprintln!("[vocorum] an alert was not shown: {error}");
+mod listed {
+  use std::path::PathBuf;
+  use std::sync::{Mutex, PoisonError};
+
+  use objc2::rc::autoreleasepool;
+  use objc2::runtime::AnyObject;
+  use objc2::{class, msg_send};
+  use objc2_foundation::NSString;
+
+  use crate::homes::Home;
+
+  /// Every alert of this app that stands in Notification Centre: its name, its title, and how to take it away.
+  fn each(mut look: impl FnMut(String, String, &dyn Fn())) {
+    autoreleasepool(|_| unsafe {
+      let text = |of: *mut NSString| of.as_ref().map(ToString::to_string).unwrap_or_default();
+      let center: *mut AnyObject = msg_send![class!(NSUserNotificationCenter), defaultUserNotificationCenter];
+      if center.is_null() {
+        return;
+      }
+      let there: *mut AnyObject = msg_send![center, deliveredNotifications];
+      if there.is_null() {
+        return;
+      }
+      let count: usize = msg_send![there, count];
+      for at in 0..count {
+        let one: *mut AnyObject = msg_send![there, objectAtIndex: at];
+        let (name, title): (*mut NSString, *mut NSString) = (msg_send![one, identifier], msg_send![one, title]);
+        look(text(name), text(title), &|| {
+          let _: () = msg_send![center, removeDeliveredNotification: one];
+        });
+      }
+    });
+  }
+
+  pub fn take(named: &str) {
+    each(|name, _, remove| if name == named { remove() });
+  }
+
+  /// `id`: the one it has among those that stand here (stands.rs), if it is one of them.
+  pub fn show(home: &Home, title: &str, body: &str, picture: Option<PathBuf>, id: Option<String>) {
+    // One after the other: the one that is new in the list is this one.
+    static ONE: Mutex<()> = Mutex::new(());
+    let mut alert = notify_rust::Notification::new();
+    alert.summary(title).body(body).auto_icon();
+    if let Some(picture) = picture.as_ref().and_then(|file| file.to_str()) {
+      alert.image_path(picture);
     }
-  });
-  true
+    let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &home.app.config().identifier });
+    let (home, title) = (home.clone(), title.to_string());
+    // It waits until macOS has it.
+    tauri::async_runtime::spawn_blocking(move || {
+      let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+      let mut before = Vec::new();
+      each(|name, _, _| before.push(name));
+      if let Err(error) = alert.show() {
+        return eprintln!("[vocorum] an alert was not shown: {error}");
+      }
+      let mut new = None;
+      each(|name, of, _| {
+        if of == title && !name.is_empty() && !before.contains(&name) {
+          new = Some(name);
+        }
+      });
+      // Over while macOS took it.
+      if let (Some(id), Some(name)) = (id, new) {
+        if !home.stands.name(&id, &name) {
+          take(&name);
+        }
+      }
+    });
+  }
 }
 
 /// Pressed, an alert opens its chat at its message, however old it is and whether the app still runs. Windows opens this
@@ -851,7 +960,7 @@ fn place_of(hub: &str, d: &Value) -> Option<i32> {
 // Discord does. In it a question or mention has a place of its own, so a second never hides the first; an
 // ordinary message takes the place of the one before it, but not of "And 3 more", which has a tag of its own. A call
 // and a mention stand by the message they are about: "Missed call", which the hub sends as a mention, takes the call's place.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(desktop, test))]
 fn toast_place(hub: &str, d: &Value) -> (String, String) {
   let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect::<String>());
   let own = match text("kind").as_deref() {
@@ -862,8 +971,16 @@ fn toast_place(hub: &str, d: &Value) -> (String, String) {
   (toast_group(hub, &text("channel_id").unwrap_or_else(|| "vocorum".into())), own.unwrap_or_else(|| "news".into()))
 }
 
+/// macOS puts no alert in the place of another.
+#[cfg(desktop)]
+fn stood_place(hub: &str, d: &Value) -> (String, String) {
+  let place = toast_place(hub, d);
+  let own = d.get("alert_id").and_then(Value::as_str).filter(|_| cfg!(target_os = "macos"));
+  (place.0, own.map(str::to_string).unwrap_or(place.1))
+}
+
 // Two hubs may carry the same chat: a further hub's alerts lie by themselves. Windows takes 64 characters.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(desktop, test))]
 fn toast_group(hub: &str, chat: &str) -> String {
   if hub == "own" { chat.into() } else { format!("{}-{chat}", &hub[..8]).chars().take(64).collect() }
 }
@@ -908,6 +1025,14 @@ mod toast {
     if let Some(id) = app_id() {
       if let Ok(history) = ToastNotificationManager::History() {
         let _ = history.RemoveGroupWithId(&HSTRING::from(channel), &id);
+      }
+    }
+  }
+
+  pub fn take(group: &str, tag: &str) {
+    if let Some(id) = app_id() {
+      if let Ok(history) = ToastNotificationManager::History() {
+        let _ = history.RemoveGroupedTagWithId(&HSTRING::from(tag), &HSTRING::from(group), &id);
       }
     }
   }

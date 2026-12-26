@@ -10,6 +10,7 @@ struct AlertWords: Decodable, Equatable {
   let v: Int
   let alert_id: String
   let kind: String
+  let tag: String?
   let title: String
   let body: String
   let channel_id: String?

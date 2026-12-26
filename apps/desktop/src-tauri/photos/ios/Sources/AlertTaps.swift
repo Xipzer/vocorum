@@ -46,12 +46,39 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
   func read(_ channel: String, hub: String) {
     let center = UNUserNotificationCenter.current()
     center.getDeliveredNotifications { there in
-      let its = there.filter {
-        let extra = $0.request.content.userInfo["__EXTRA__"] as? [String: Any]
-        return extra?["channel_id"] as? String == channel && extra?["hub"] as? String ?? "" == hub
-      }
+      let its = there.filter { Self.extra($0, of: hub)?["channel_id"] as? String == channel }
       if !its.isEmpty { center.removeDeliveredNotifications(withIdentifiers: its.map { $0.request.identifier }) }
     }
+  }
+
+  // The hub's alerts that stand here and that a chat is what they are about, for its page to judge (web/src/notify.ts).
+  // One without its kind is from before this version, or came through Apple and kept its words locked: the page cannot.
+  func there(hub: String, done: @escaping ([[String: String]]) -> Void) {
+    UNUserNotificationCenter.current().getDeliveredNotifications { there in
+      done(there.compactMap {
+        guard let extra = Self.extra($0, of: hub), let id = extra["alert_id"] as? String, !id.isEmpty,
+          let chat = extra["channel_id"] as? String, !chat.isEmpty, let kind = extra["kind"] as? String
+        else { return nil }
+        var one = ["id": id, "channel_id": chat, "kind": kind]
+        one["message_id"] = extra["message_id"] as? String
+        one["tag"] = extra["tag"] as? String
+        return one
+      })
+    }
+  }
+
+  // The page says that these are over, by the hub's ids. One that has taken the place of such an alert has an id of its own.
+  func over(_ ids: [String], hub: String) {
+    let center = UNUserNotificationCenter.current()
+    center.getDeliveredNotifications { there in
+      let its = there.filter { (Self.extra($0, of: hub)?["alert_id"] as? String).map(ids.contains) ?? false }
+      if !its.isEmpty { center.removeDeliveredNotifications(withIdentifiers: its.map { $0.request.identifier }) }
+    }
+  }
+
+  private static func extra(_ alert: UNNotification, of hub: String) -> [String: Any]? {
+    let extra = alert.request.content.userInfo["__EXTRA__"] as? [String: Any]
+    return extra?["hub"] as? String ?? "" == hub ? extra : nil
   }
 
   func userNotificationCenter(

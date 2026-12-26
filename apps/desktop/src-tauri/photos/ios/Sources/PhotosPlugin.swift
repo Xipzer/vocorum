@@ -105,6 +105,11 @@ struct AlertArgs: Decodable {
   let id: String?
   let channel: String?
   let hub: String?
+  let ids: [String]?
+}
+
+struct AlertsThere: Encodable {
+  let alerts: [[String: String]]
 }
 
 struct AlertIds: Encodable {
@@ -236,6 +241,16 @@ class PhotosPlugin: Plugin {
   @objc public func alertsRead(_ invoke: Invoke) throws {
     let of = try invoke.parseArgs(AlertArgs.self)
     AlertTaps.shared.read(of.channel ?? "", hub: of.hub ?? "")
+    invoke.resolve()
+  }
+
+  @objc public func alertsThere(_ invoke: Invoke) throws {
+    AlertTaps.shared.there(hub: try invoke.parseArgs(AlertArgs.self).hub ?? "") { invoke.resolve(AlertsThere(alerts: $0)) }
+  }
+
+  @objc public func alertsOver(_ invoke: Invoke) throws {
+    let of = try invoke.parseArgs(AlertArgs.self)
+    AlertTaps.shared.over(of.ids ?? [], hub: of.hub ?? "")
     invoke.resolve()
   }
 

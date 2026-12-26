@@ -24,6 +24,8 @@ test('a question, while its session waits', () => {
   expect(over(ask, { sessionsRead: false })).toBe(false)
   // What the hub says of a pass there is no question of the session.
   expect(over({ ...ask, message_id: null })).toBe(false)
+  // Nor is what stands at a page: an iPhone names that in the chat's place (place.rs).
+  expect(over({ tag: 'login:a', channel_id: 'x:usage', kind: 'needs_you' })).toBe(false)
 })
 
 test('a reminder about a message he read long ago stands until it is done or put off', () => {

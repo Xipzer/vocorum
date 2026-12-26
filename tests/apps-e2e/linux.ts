@@ -97,6 +97,17 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
     if (r?.ok) session = ((await r.json()) as { value: { sessionId: string } }).value.sessionId
   }
   if (!session) throw new Error(`tauri-driver did not start the app (see ${dir}/driver.log)`)
+  // The number and the words of each alert that stands: a later one may have taken the place of an earlier one.
+  const standing = () => {
+    const there = new Map<string, string>()
+    const log = path.join(dir, 'alerts.log')
+    for (const line of fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n') : []) {
+      const [what, id, words] = line.split('\t')
+      if (what === 'shown' || what === 'closed') there.delete(id!)
+      if (what === 'shown') there.set(id!, words!)
+    }
+    return [...there]
+  }
   return {
     dir,
     profile: dataDir,
@@ -149,12 +160,12 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
       return fs.existsSync(monitor) && fs.readFileSync(monitor, 'utf8').includes(text)
     },
     async press(text: string) {
-      const all = () => (fs.existsSync(path.join(dir, 'alerts.log')) ? fs.readFileSync(path.join(dir, 'alerts.log'), 'utf8') : '').split('\n').filter(Boolean).map((l) => l.split('\t'))
-      const shown = all().filter(([what, id, body]) => what === 'shown' && body!.includes(text) && !all().some(([w, i]) => w === 'closed' && i === id))
+      const shown = standing().filter(([, words]) => words.includes(text))
       if (!shown.length) return false
-      fs.writeFileSync(path.join(dir, 'press'), shown.at(-1)![1]!)
+      fs.writeFileSync(path.join(dir, 'press'), shown.at(-1)![0])
       return true
     },
+    stands: (text: string) => standing().some(([, words]) => words.includes(text)),
     async screenshot(size) {
       if (size) {
         await fetch(`${base}/session/${session}/window/rect`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(size) })

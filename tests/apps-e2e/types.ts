@@ -18,6 +18,8 @@ export type AppRun = {
   // He presses the newest alert with this text that still stands there: false when there is none, and on Windows the
   // link it opens, for there it would go to the installed app.
   press?(text: string): Promise<boolean | string>
+  // Whether an alert with this text stands in the desktop's list (Linux).
+  stands?(text: string): boolean
   // The app itself ended at once, with no chance to say anything (on Windows `stop` does just that).
   crash?(): void
   // The whole window as the app draws it (its own title bar included), PNG; sized first if asked (Linux).

@@ -566,6 +566,22 @@ mod ios {
     let _ = call::<Value>(&home.app, "alertsRead", json!({ "channel": channel, "hub": hub })).await;
   }
 
+  /// The alerts of this hub that stand on this device, also those that came through Apple.
+  pub async fn alerts_there(home: &crate::homes::Home) -> Vec<Value> {
+    #[derive(Deserialize)]
+    struct There {
+      alerts: Vec<Value>,
+    }
+    let hub = if home.is_own() { "" } else { home.id() };
+    soon::<There>(&home.app, "alertsThere", json!({ "hub": hub })).await.map(|t| t.alerts).unwrap_or_default()
+  }
+
+  /// These are over, by the hub's ids.
+  pub async fn alerts_over(home: &crate::homes::Home, ids: Vec<String>) {
+    let hub = if home.is_own() { "" } else { home.id() };
+    let _ = call::<Value>(&home.app, "alertsOver", json!({ "hub": hub, "ids": ids })).await;
+  }
+
   // MARK: video previews (GET /app/photos/video/<id>; the Swift side is VideoPreview.swift)
 
   #[derive(Deserialize)]
@@ -664,7 +680,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_read, alerts_shown, memory_warnings, ready};
+pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_over, alerts_read, alerts_shown, alerts_there, memory_warnings, ready};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

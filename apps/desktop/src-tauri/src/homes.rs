@@ -148,6 +148,8 @@ impl Home {
       kept: crate::kept::Kept::new(cache_folder(app, PAGES, label)),
       #[cfg(desktop)]
       pictures: crate::alert_picture::Pictures::new(cache_folder(app, FACES, label)),
+      #[cfg(desktop)]
+      stands: crate::stands::Stands::new(&dir),
       voice: Default::default(),
       sockets: Default::default(),
       workspace: Default::default(),
@@ -418,7 +420,10 @@ impl Home {
     drop_keys(&self.dir, &hub.config);
     self.kept.leave(&hub.config.pairing());
     #[cfg(desktop)]
-    self.pictures.leave(&hub.config.pairing());
+    {
+      self.pictures.leave(&hub.config.pairing());
+      self.stands.forget();
+    }
     self.empty();
   }
 

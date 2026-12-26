@@ -61,6 +61,8 @@ mod uploads;
 mod sockets;
 mod spelling;
 mod stage;
+#[cfg(desktop)]
+mod stands;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod stay;
@@ -123,6 +125,8 @@ pub struct State {
   kept: Arc<kept::Kept>,
   #[cfg(desktop)]
   pictures: Arc<alert_picture::Pictures>,
+  #[cfg(desktop)]
+  stands: stands::Stands,
   voice: voice::Voice,
   sockets: sockets::Sockets,
   // The hub's workspace port, when it is not the hub's own (workspace.rs); the page passes it on.
@@ -1118,6 +1122,20 @@ async fn alerts_on(home: Home) -> Result<bool, String> {
   Ok(events::alerts(&home.dir) && app.notification().permission_state().map_err(|e| e.to_string())? == PermissionState::Granted)
 }
 
+/// Feature "alerts-over": this hub's alerts that stand on this device. None: the hub does not answer now, so what the page
+/// knows may be older than one of them.
+#[tauri::command]
+async fn alerts_there(home: Home) -> Result<Option<Vec<Value>>, String> {
+  Ok(home.events.there(&home).await)
+}
+
+/// The page says that these are over, by their ids: they go.
+#[tauri::command]
+async fn alerts_over(home: Home, ids: Vec<String>) -> Result<(), String> {
+  home.events.over(&home, ids).await;
+  Ok(())
+}
+
 #[cfg(desktop)]
 fn tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
   use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -1589,6 +1607,8 @@ pub fn run() {
       set_focus,
       set_alerts,
       alerts_on,
+      alerts_there,
+      alerts_over,
       window_control,
       window_maximized,
       window_title,

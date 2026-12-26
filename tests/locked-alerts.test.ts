@@ -10,7 +10,7 @@ const file = new URL('./locked-alerts.json', import.meta.url)
 const b64u = (b: Buffer) => b.toString('base64url')
 const made = (seed: string, bytes: number) => crypto.createHash('sha512').update(`vocorum locked alerts ${seed}`).digest().subarray(0, bytes)
 
-type Words = { v: number; alert_id: string; kind: string; title: string; body: string; channel_id?: string; message_id?: string; url?: string; badge?: number; sound?: string }
+type Words = { v: number; alert_id: string; kind: string; tag?: string; title: string; body: string; channel_id?: string; message_id?: string; url?: string; badge?: number; sound?: string }
 type Case = { name: string; device: string; secret: string; message: string; words: Words | null }
 
 function locked(name: string, text: string, words: Words | null, to = 'phone', keyOf = to): Case {
@@ -21,9 +21,9 @@ function locked(name: string, text: string, words: Words | null, to = 'phone', k
   return { name, device: b64u(made(`${keyOf} key`, 32)), secret: b64u(made(`${keyOf} secret`, 16)), message: b64u(message), words }
 }
 
-const mention: Words = { v: 1, alert_id: 'a1', kind: 'mention', title: 'Shop Backend Manager', body: 'The release is out. Shall I tell the others?', channel_id: '1500000000000000001', message_id: '1500000000000000002', badge: 3, sound: 'default' }
+const mention: Words = { v: 1, alert_id: 'a1', kind: 'mention', tag: '1500000000000000001', title: 'Shop Backend Manager', body: 'The release is out. Shall I tell the others?', channel_id: '1500000000000000001', message_id: '1500000000000000002', badge: 3, sound: 'default' }
 const plain: Words = { v: 1, alert_id: 'a2', kind: 'message', title: 'Zoë 🌙', body: 'Größe “12”\nsecond line' }
-const page: Words = { v: 1, alert_id: 'a3', kind: 'needs_you', title: 'Sign in to Claude again', body: 'sam@example.com has ended', channel_id: '', url: '/#/x/usage' }
+const page: Words = { v: 1, alert_id: 'a3', kind: 'needs_you', tag: 'login:a3', title: 'Sign in to Claude again', body: 'sam@example.com has ended', channel_id: '', url: '/#/x/usage' }
 const cases = () => [
   locked('an alert with everything in it', JSON.stringify(mention), mention),
   locked('an alert with only what it needs, other letters and a new line', JSON.stringify(plain), plain),

@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--over: Linux, alerts whose cause is over, homes-over.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -39,11 +39,12 @@ async function serve(paths: HubPaths, token: string) {
     short: new X509Certificate(fs.readFileSync(listener.files.caCert)).fingerprint256.replaceAll(':', '').toLowerCase().slice(0, 16),
     ports: [listener.port, listener.httpPort!],
     async link(device: string) { return appPairLink({ ...listener.config, port: listener.port, httpPort: listener.httpPort }, listener.files.caCert, await hub.store.createPairing(device))! },
-    async post(channel: string, content: string) {
-      const r = await fetch(`${hub.localUrl}/api/v10/channels/${channel}/messages`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ content }) })
-      assert.equal(r.status, 200)
-      return ((await r.json()) as { id: string }).id
+    async api(method: string, at: string, body: object) {
+      const r = await fetch(`${hub.localUrl}/api/v10/${at}`, { method, headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      assert.ok(r.ok, `${at}: ${r.status}`)
+      return (await r.json()) as { id: string }
     },
+    async post(channel: string, content: string) { return (await this.api('POST', `channels/${channel}/messages`, { content })).id },
     devices: async () => (await hub.store.listDevices()).filter((d) => !d.revokedAt),
   }
 }
@@ -72,7 +73,7 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
 export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
-let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'crash'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
+let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
 let asked = 0
 async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
@@ -135,7 +136,7 @@ async function check(what: string, does: () => Promise<unknown>) {
   try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
 }
 
-const kit = { linux: !!linux, A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop(), lose: () => run.losePage?.(), crash: async () => (run.crash ? run.crash() : run.stop()), notified: (text: string) => run.notified(text), press: async (text: string) => { const link = await run.press?.(text); if (typeof link === 'string') await on('link', link); return !!link } }
+const kit = { linux: !!linux, A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop(), lose: () => run.losePage?.(), crash: async () => (run.crash ? run.crash() : run.stop()), notified: (text: string) => run.notified(text), stands: (text: string) => run.stands!(text), press: async (text: string) => { const link = await run.press?.(text); if (typeof link === 'string') await on('link', link); return !!link } }
 export type Kit = typeof kit
 
 win?.prepareWindows()
@@ -150,6 +151,7 @@ try {
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
   }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
+  else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
   else if (process.argv.includes('--left')) await (await import('./homes-left.ts')).left(kit, (script) => run.sh(script))
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {
