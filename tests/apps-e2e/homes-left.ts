@@ -318,6 +318,8 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.equal(await inChat(text), false)
     assert.ok(more < 100_000, `${more} bytes went up after he took it back`)
     assert.equal(sh('find config/away -name "*.rest" 2>/dev/null | wc -l').trim(), '0')
+    // They are his again to send or not.
+    assert.equal(await box.empty(), 3)
     return `${more} bytes went up in the 45 s after`
   })
 
@@ -346,10 +348,13 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   // As a phone takes them: HEIC of 12 megapixels, which the app sends as JPEG. Ten more pictures from here on.
   for (const count of [3, 10]) await test(`${count} photos picked and sent at once, another app in front: how long the app takes to have them ready`, async () => {
     const text = `READY ${count}`, way = 'another app in front'
+    await box.empty()
+    const had = Number(await on<number>('own', `document.querySelectorAll('.attach-tile[aria-label^=Photo]').length`))
     sh(`for i in $(seq ${count}); do f=${HAND}/photo-$i
       /opt/homebrew/bin/ffmpeg -v error -y -f lavfi -i "testsrc2=size=4032x3024:rate=1:duration=1,noise=alls=12:allf=t:all_seed=$((i * 7 + ${count}))" -frames:v 1 "$f.png" </dev/null
       sips -s format heic "$f.png" --out "$f.heic" >/dev/null; xcrun simctl addmedia "$udid" "$f.heic" >/dev/null; rm "$f.png" "$f.heic"; done; sleep 2`)
     line.is(GOOD)
+    await box.relist(had + count)
     await box.write(text); await box.library('Photo', count); await sendAndLeave(way, box.press)
     const took = await within(text, 400, () => inChat(text)).finally(() => back(way))
     const gone = await leftAfter(), pressed = Number(await on<string>('own', `localStorage.getItem('pressed')`))

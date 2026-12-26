@@ -113,6 +113,23 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
         await until('it is picked', () => on('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length === ${i + 1} ? 1 : 0`))
       }
     },
+    /** Every photo out of it again, by the ticks: what he takes back lies in it as he had it. How many there were. */
+    async empty() {
+      const ticked = () => on<number>('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length`)
+      await on('own', `document.querySelector('.attach-sheet:not(.leaving)') ? 1 : ${press('.composer [aria-label="Add to message"]')}`)
+      await until('the photos', () => on('own', `document.querySelector('.attach-tile[aria-pressed]') ? 1 : 0`))
+      const had = Number(await ticked())
+      for (let left = had; left; left--) {
+        await on('own', `(document.querySelector('.attach-tile[aria-pressed=true]').click(), 1)`)
+        await until('it is out again', async () => Number(await ticked()) === left - 1)
+      }
+      await until('nothing in the box', () => on('own', `document.querySelectorAll('.upload-row > .upload-thumb').length ? 0 : 1`))
+      return had
+    },
+    /** The sheet lists the library as it opens and as he is back in the app, not while it stands there. */
+    async relist(photos: number) {
+      await until('the new photos', () => on('own', `document.querySelectorAll('.attach-tile[aria-label^=Photo]').length === ${photos} ? 1 : (window.dispatchEvent(new Event('vocorum:resumed')), 0)`), 40)
+    },
     async photo() {
       await on('own', press('.composer [aria-label="Add to message"]'))
       await until('the newest photo', () => on('own', `(() => { const tile = document.querySelector('.attach-tile[aria-label^=Photo]'); if (!tile?.querySelector('img')?.naturalWidth) return 0; tile.click(); return 1 })()`), 40)
