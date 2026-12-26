@@ -290,7 +290,7 @@ const MEANT: Array<{ press: RegExp; only: RegExp }> = [
 const TOLD = /couldn['’]t|could not|can['’]t|cannot|didn['’]t|did not|don['’]t|no longer|was not|were not|not \w+ed\b|^No code|^Not |^You (still|are still|do not|have not)|still show|has no|try again|Retry|waiting (for the hub|to send)/i
 const BROKEN = /ENOENT|\/srv\/|openSync|HTTP \d|\b50[0-4]\b|TypeError|undefined|\[object|Unknown (Message|\w+$)|That didn.t work/
 // Where an error is said, by what it is drawn as: the red pill, the chat's red bar, and what could not be loaded.
-const DRAWN = /^(pill|note|visually-hidden|snackbar bad|not-loaded|offline-notice|system-light|send-waiting|send-failed|login-card|tm-|loading|alert$)/
+const DRAWN = /^(pill|note|visually-hidden|snackbar bad|not-loaded|offline-pill|system-light|send-waiting|send-failed|login-card|tm-|loading|alert$)/
 /** What is wrong with how a press that failed was answered, each in some words. */
 function faults(s: Seen): string[] {
   const { before, after, heard, way } = s, writes = s.asks.some((a) => !a.startsWith('GET')), wrong: string[] = []
