@@ -3146,7 +3146,7 @@ function Main() {
   const coming = useRef<HTMLElement | null>(null)
   // A page over the whole window (Search, Notifications) that closes for another chat: the address follows a moment
   // later, and without this the chat under the page was drawn in between. Its copy stands until the chat comes, and
-  // lies beneath as that slides in.
+  // lies beneath as that slides in. So it does over the list, whose own chat he is taken to: it slides in at once.
   const covered = useRef<{ copy: HTMLElement; to: string } | null>(null)
   const uncover = () => {
     covered.current?.copy.remove()
@@ -3155,10 +3155,10 @@ function Main() {
   /** Called before the address is changed: that can draw the new chat at once. */
   const closeFor = (to: string) => {
     uncover()
-    const over = to === current ? undefined : pageOverAll()
+    const over = to === current && !drawer ? undefined : pageOverAll()
     if (over) {
       covered.current = { copy: leaving.current?.copy ?? ghost(over), to }
-      show(covered.current.copy, 60)
+      show(covered.current.copy, to === current ? 30 : 60)
       // An address that is refused brings no chat: never left standing over the app.
       const copy = covered.current.copy
       window.setTimeout(() => { if (covered.current?.copy === copy) uncover() }, 1000)
@@ -3208,7 +3208,11 @@ function Main() {
     const wasListed = listed.current
     // The list shown counts until the next chat: a row tapped closes the list a render before
     // its chat comes; the list swiped away back to the same chat says so itself (closeDrawer).
-    if (from === current) return void (drawer && (listed.current = true))
+    if (from === current) {
+      if (drawer) listed.current = true
+      else if (covered.current?.to === current) whenStill(uncover)
+      return
+    }
     route.current = current
     listed.current = drawer
     const pop = popping.current

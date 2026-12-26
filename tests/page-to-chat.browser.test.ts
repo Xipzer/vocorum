@@ -33,12 +33,12 @@ const watch = (p: Page, there: string) => p.evaluate((there) => {
 }, there)
 const seen = (p: Page) => p.evaluate(() => (window as unknown as { seen: string[] }).seen)
 
-for (const list of [false, true]) test.skipIf(!behaviour)(`a phone: a Search result opens its chat with nothing else drawn between (${list ? 'Search opened over the list' : 'over a chat'})`, async () => {
+for (const [list, from] of [[false, 'another chat'], [true, 'another chat'], [true, 'its own chat']] as const) test.skipIf(!behaviour)(`a phone: a Search result opens its chat with nothing else drawn between (Search over ${list ? 'the list, with ' : ''}${from}${list ? ' beneath' : ''})`, async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })
   try {
     // The copy's own root is closed; here it is looked into.
     await p.addInitScript(() => { const own = Element.prototype.attachShadow; Element.prototype.attachShadow = function () { return own.call(this, { mode: 'open' }) } })
-    await f.go(p, `#/c/${home}`)
+    await f.go(p, `#/c/${from === 'its own chat' ? there : home}`)
     await p.locator('.chat-history .message').first().waitFor()
     if (list) {
       await p.locator('.chat-header .menu').first().tap()
