@@ -170,26 +170,24 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], ...(kept && { kimaki: kept }), service: true, general, extraArgs: [] })).unit}. Log: ${logFile}`)
     stage = 'start'
     say({ stage })
-    if (general) {
-      log('Waiting for its first start (this can take a few minutes)...')
-      const { kimakiGeneral } = await import('./kimaki-general.ts')
-      // Without a service manager its process id is kept (platform.ts), and nothing starts it again.
-      const pid = path.join(paths.root, 'kimaki.pid')
-      const { runningPid } = await import('./platform.ts')
-      const { otherPort } = await import('./opencode-port.ts')
-      const stopped = async () => {
-        const moved = await otherPort(config, paths)
-        if (moved) log(`Port ${moved.from} is held by another program, so OpenCode uses ${moved.to}.`)
-        // A service manager starts it again and again, which it would not say here.
-        return !already && (oldOpencode(paths, logged) !== null || (fs.existsSync(pid) && runningPid(pid) === null))
-      }
-      // Its channel can be there before it is (first-start.ts), so that alone does not say that it answers.
-      for (const until = Date.now() + 300_000; !(await runs(config, paths, machine)); await new Promise((resolve) => setTimeout(resolve, 1000))) {
-        if (await stopped()) throw new Error('Kimaki stopped during its first start. Its log says why: kimaki.log in the hub\'s folder')
-        if (Date.now() >= until) throw new Error('Kimaki has not come online within 5 minutes. Its log says why: kimaki.log in the hub\'s folder')
-      }
-      await kimakiGeneral(config, paths, { machine, stopped })
+    log('Waiting for its first start (this can take a few minutes)...')
+    const { kimakiGeneral } = await import('./kimaki-general.ts')
+    // Without a service manager its process id is kept (platform.ts), and nothing starts it again.
+    const pid = path.join(paths.root, 'kimaki.pid')
+    const { runningPid } = await import('./platform.ts')
+    const { otherPort } = await import('./opencode-port.ts')
+    const stopped = async () => {
+      const moved = await otherPort(config, paths)
+      if (moved) log(`Port ${moved.from} is held by another program, so OpenCode uses ${moved.to}.`)
+      // A service manager starts it again and again, which it would not say here.
+      return !already && (oldOpencode(paths, logged) !== null || (fs.existsSync(pid) && runningPid(pid) === null))
     }
+    // Its channel can be there before it is (first-start.ts), so that alone does not say that it answers.
+    for (const until = Date.now() + 300_000; !(await runs(config, paths, machine)); await new Promise((resolve) => setTimeout(resolve, 1000))) {
+      if (await stopped()) throw new Error('Kimaki stopped during its first start. Its log says why: kimaki.log in the hub\'s folder')
+      if (Date.now() >= until) throw new Error('Kimaki has not come online within 5 minutes. Its log says why: kimaki.log in the hub\'s folder')
+    }
+    if (general) await kimakiGeneral(config, paths, { machine, stopped })
     say({ stage: 'ready' })
     fs.rmSync(restoredFile(paths), { force: true })
     return { machine, log: logFile }

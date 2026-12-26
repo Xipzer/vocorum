@@ -149,11 +149,12 @@ test.skipIf(process.platform !== 'linux')('a name another computer has: the next
   try {
     expect(await local()).toMatchObject({ machine: null, state: 'none', byHand: false })
     fs.writeFileSync(path.join(t.paths.root, `${name}-2.env`), '')
-    expect(await connectMachine(config(), t.paths)).toMatchObject({ machine: `${name}-3` })
+    // Until its agent has logged in the page says that it starts, not that it does not run.
+    const connecting = connectMachine(config(), t.paths)
+    await expect.poll(async () => (await local()).stage, { timeout: 20_000 }).toBe('start')
+    expect(await comes(connecting, 1, `${name}-3`)).toMatchObject({ machine: `${name}-3` })
     expect(await local()).toMatchObject({ machine: `${name}-3`, stage: 'ready' })
     expect(await itsLogin()).toBe(200)
-    // Nothing waits for a later computer's agent: it is started, and may not have run its first line yet.
-    await expect.poll(() => fs.existsSync(path.join(t.paths.root, 'starts')), { timeout: 20_000 }).toBe(true)
     // Home is not taken from a hub that has a computer already.
     expect(loadConfig(t.paths)!.generalAgent ?? null).toBeNull()
   } finally {
@@ -168,10 +169,10 @@ test.skipIf(process.platform !== 'linux')('a name another computer has: the next
 }, 60_000)
 
 // The stand-in Kimaki never logs in; its bot does so here once it was started, and is gone again after.
-async function comes<T>(connecting: Promise<T>, started: number): Promise<T> {
-  await expect.poll(() => starts().length, { timeout: 20_000 }).toBe(started)
+async function comes<T>(connecting: Promise<T>, started: number, machine = 'desk'): Promise<T> {
+  await expect.poll(() => fs.existsSync(path.join(t.paths.root, 'starts')) ? starts().length : 0, { timeout: 20_000 }).toBe(started)
   const bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, retries: 0 } })
-  await bot.login(/^KIMAKI_BOT_TOKEN=(.+)$/m.exec(fs.readFileSync(path.join(t.paths.root, 'desk.env'), 'utf8'))![1]!)
+  await bot.login(/^KIMAKI_BOT_TOKEN=(.+)$/m.exec(fs.readFileSync(path.join(t.paths.root, `${machine}.env`), 'utf8'))![1]!)
   try { return await connecting } finally { await bot.destroy() }
 }
 
