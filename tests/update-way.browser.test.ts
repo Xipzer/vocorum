@@ -495,9 +495,11 @@ check('where the picture of the page before is not kept, the start shows its sig
 
 check('a press tells the app at once to fetch what is new, also where the look for its own version fails', async () => {
   await open('computer')
+  // The page looks at the app by itself as a version it has heard of is gone: one it never heard of it does not miss.
+  await openUpdates(shell.page)
+  await says('Update available')
   way.published = false
   await way.hub.updates.check()
-  await openUpdates(shell.page)
   await expect.poll(() => shell.asked).toContain('check_app_update')
   await shell.page.waitForTimeout(500)
   shell.silent = true
