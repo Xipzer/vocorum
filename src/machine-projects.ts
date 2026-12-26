@@ -165,7 +165,8 @@ export class MachineProjects {
 
   // Whether the app may offer projects on this machine.
   available(machine: string, key = [...this.hub.botTokens].find(([, name]) => name.toLowerCase() === machine.toLowerCase())?.[0]) {
-    if (!key || this.hub.botTokens.get(key)?.toLowerCase() !== machine.toLowerCase()) return false
+    // Nor on the admin agent, whose limits stand in its one folder, though its Kimaki could.
+    if (machine.toLowerCase() === ADMIN_MACHINE || !key || this.hub.botTokens.get(key)?.toLowerCase() !== machine.toLowerCase()) return false
     if (this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, key)) return true
     const here = this.local(machine)
     return !!here && botTokenKey(here.env['KIMAKI_BOT_TOKEN'] ?? '') === key
@@ -174,7 +175,7 @@ export class MachineProjects {
   /** Its Kimaki opens a folder for a channel the hub makes. */
   binds(machine: string) {
     const key = [...this.hub.botTokens].find(([, name]) => name.toLowerCase() === machine.toLowerCase())?.[0]
-    return key !== undefined && this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, key) && this.hub.queues.hasFeature(machine, BIND_FEATURE, key)
+    return key !== undefined && machine.toLowerCase() !== ADMIN_MACHINE && this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, key) && this.hub.queues.hasFeature(machine, BIND_FEATURE, key)
   }
 
   /** Its projects folder can be changed: by a Kimaki that takes `root`, or here by the hub. */
@@ -271,6 +272,7 @@ export class MachineProjects {
   }
 
   async passOn(machine: string, d: Record<string, unknown>, expected?: string) {
+    if (machine.toLowerCase() === ADMIN_MACHINE && d['op'] !== 'coordinator') throw new HttpError(409, 'The admin agent works in its own folder alone')
     const registration = await this.registration(machine.toLowerCase())
     if (expected !== undefined && registration?.id !== expected) throw new RegistrationChanged()
     if (!registration) throw new HttpError(503, `${machine} is not connected`)

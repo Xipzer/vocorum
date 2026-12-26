@@ -39,7 +39,10 @@ import { flushNames, move, writeWhole } from './whole-file.ts'
 
 const JOB = 'update-agent'
 type Step = 'download' | 'switch'
-type Saved = { version: string; at: string; step?: Step; by?: ReturnType<typeof thisProcess>; failed?: Step }
+/** The admin agent, where it runs from the hub's copy. */
+type Admin = { command: string[]; service: boolean }
+/** `admin`: it ran as the swap began, so a job that goes on after a cut starts it too. */
+type Saved = { version: string; at: string; step?: Step; by?: ReturnType<typeof thisProcess>; failed?: Step; admin?: Admin }
 /** For the owner's Updates page; null: nothing to say. `since`: the new versions are here and wait for the agent (wall time, ms). */
 export type AgentUpdateState = { machine: string; state: 'waiting' | 'working' | 'failed'; since?: number } | null
 
@@ -79,7 +82,7 @@ function user(paths: HubPaths): { machine: string; envFile: string; kimaki: stri
 }
 
 // The admin agent, while it runs from the same copy: it stops and starts with the other.
-async function adminToo(paths: HubPaths): Promise<{ command: string[]; service: boolean } | null> {
+async function adminToo(paths: HubPaths): Promise<Admin | null> {
   const { envFile } = adminPaths(paths)
   const command = fs.existsSync(envFile) ? keptCommand(fs.readFileSync(envFile, 'utf8')) : null
   if (!command || !inside(paths, command.at(-1))) return null
@@ -117,9 +120,9 @@ async function updateApart(paths: HubPaths, flags: string[]) {
   return detach(paths, JOB, ['kimaki', 'update', ...flags], { cli: path.resolve(import.meta.dirname, '../bin/vocorum.js'), unit: (await serviceManager()) !== null })
 }
 
-/** The agent typed `vocorum kimaki update` itself: the command would end with the agent it stops, before the new one is there. */
+/** An agent typed `vocorum kimaki update` itself, the admin agent too: the command would end with the agent it stops, before the new one is there. */
 export async function updateFromInside(paths: HubPaths, env = process.env): Promise<boolean> {
-  if (!env['KIMAKI_DATA_DIR'] || path.resolve(env['KIMAKI_DATA_DIR']) !== path.join(paths.root, 'kimaki-data') || agentUpdating(paths) || !outdated(paths)) return false
+  if (!env['KIMAKI_DATA_DIR'] || ![path.join(paths.root, 'kimaki-data'), adminPaths(paths).dataDir].includes(path.resolve(env['KIMAKI_DATA_DIR'])) || agentUpdating(paths) || !outdated(paths)) return false
   // The job is not inside any more.
   delete env['KIMAKI_DATA_DIR']
   await updateApart(paths, [])
@@ -135,8 +138,11 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
   const version = versionIn(PROGRAMS)!
   const before = read(paths)
   const goBack = unseen(paths) && before?.version === version && before.failed === 'switch'
-  const say = (step: Step) => write(paths, { version, at: new Date().toISOString(), step, by: thisProcess() })
-  const failed = (step: Step, goingBack = false) => write(paths, { version, at: new Date().toISOString(), failed: step, ...(goingBack && { by: thisProcess() }) })
+  // After a swap that was cut off it does not run, and nobody else would start it again.
+  const left = before?.admin && fs.existsSync(adminPaths(paths).envFile) ? before.admin : null
+  const admin = (download ? null : await adminToo(paths)) ?? left, its = admin && { admin }
+  const say = (step: Step) => write(paths, { version, at: new Date().toISOString(), step, by: thisProcess(), ...its })
+  const failed = (step: Step, goingBack = false) => write(paths, { version, at: new Date().toISOString(), failed: step, ...(goingBack && { by: thisProcess() }), ...((step === 'download' || goingBack || unseen(paths)) && its) })
   if (!unseen(paths) && !downloaded(paths)) {
     say('download')
     log('Getting the new versions of Kimaki and OpenCode...')
@@ -150,12 +156,12 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
     }
   }
   if (download) {
-    write(paths, { version, at: new Date().toISOString() })
+    write(paths, { version, at: new Date().toISOString(), ...its })
     return true
   }
   if (!goBack) say('switch')
   try {
-    await swap(config, paths, { log, waitMs, steadyMs, goBack, failed: () => failed('switch', true) })
+    await swap(config, paths, { log, waitMs, steadyMs, goBack, admin, failed: () => failed('switch', true) })
   } catch (error) {
     failed('switch')
     throw error
@@ -164,8 +170,8 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
   return true
 }
 
-async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; failed: () => void }) {
-  const { machine, envFile, kimaki } = user(paths)!, admin = await adminToo(paths)
+async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, admin, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; admin: Admin | null; failed: () => void }) {
+  const { machine, envFile, kimaki } = user(paths)!
   const [own, next, old] = [ownPrograms(paths), nextTo(paths, 'next'), nextTo(paths, 'old')]
   // The hub's OpenCode is only there when the person has none of his own.
   const ownOne = () => {
@@ -185,6 +191,9 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     const now = ownOpencode(paths)
     const env = fs.readFileSync(envFile, 'utf8')
     if (now && !fs.existsSync(readEnv(envFile)['OPENCODE_PATH'] ?? now)) writeWhole(envFile, env.replace(/^OPENCODE_PATH=.*$/m, () => `OPENCODE_PATH=${now}`))
+    // An admin agent on a Kimaki of its own is left alone, but it may have this OpenCode.
+    const its = adminPaths(paths).envFile, has = fs.existsSync(its) ? readEnv(its)['OPENCODE_PATH'] : undefined
+    if (now && inside(paths, has) && !fs.existsSync(has!)) writeWhole(its, fs.readFileSync(its, 'utf8').replace(/^OPENCODE_PATH=.*$/m, () => `OPENCODE_PATH=${now}`))
     await kimakiSetup(config, paths, { machine, guilds: [], kimaki, service: true, extraArgs: [] })
     // Whether the new versions work is seen at the first one.
     if (admin) await startAdmin(config, paths, admin.command, admin.service).catch((error: Error) => log(`The admin agent did not start: ${error.message}`))

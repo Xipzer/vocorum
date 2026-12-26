@@ -346,6 +346,12 @@ test.skipIf(!linux)("the admin agent runs on the hub's own Kimaki, with none on 
   const key = [...t.hub.botTokens].find(([, name]) => name === ADMIN_MACHINE)?.[0]
   expect(key).toBeDefined()
   expect(t.hub.machineProjects.available(ADMIN_MACHINE, key)).toBe(false)
+  // Nor where its Kimaki offers them itself, as the one the hub brings does.
+  const can = vi.spyOn(t.hub.queues, 'hasFeature').mockReturnValue(true)
+  try {
+    expect([t.hub.machineProjects.available(ADMIN_MACHINE, key), t.hub.machineProjects.binds(ADMIN_MACHINE)]).toEqual([false, false])
+    await expect(t.hub.machineProjects.passOn(ADMIN_MACHINE, { op: 'create', name: 'Shop', slug: 'shop' })).rejects.toThrow('its own folder alone')
+  } finally { can.mockRestore() }
 
   // Its turn holds an update as the other agent's does.
   programs(at('kimaki.next'), 'broken', { lock: shipped(), works: false })
@@ -358,11 +364,21 @@ test.skipIf(!linux)("the admin agent runs on the hub's own Kimaki, with none on 
   expect(back).not.toBeNull()
   expect(back).not.toBe(first)
 
-  fs.rmSync(at('agent-update.json'))
+  expect(saves()).not.toHaveProperty('admin')
+
+  // It asks for the update itself: a job of its own does it, or it would end with the agent it stops.
+  jobs.length = 0
+  expect(await updateFromInside(t.paths, { KIMAKI_DATA_DIR: at('admin-kimaki') })).toBe(true)
+  expect(jobs.map((job) => job.argv)).toEqual([['kimaki', 'update']])
+
+  // A job that ended after it had stopped both: the next one starts the admin agent too.
   fs.rmSync(at('kimaki.next'), { recursive: true, force: true })
   programs(at('kimaki.next'), 'second', { lock: shipped(), opencode: 'cli-linux-x64' })
+  process.kill(back!)
+  await vi.waitFor(() => expect(adminPid(t.paths)).toBeNull(), { timeout: 10_000 })
+  fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version: 'cut', at: new Date().toISOString(), step: 'switch', admin: { command: [process.execPath, cli], service: false } }))
   expect(await updateAgent(config(), t.paths, { steadyMs: 200 })).toBe(true)
-  expect(adminPid(t.paths)).not.toBe(back)
+  expect(adminPid(t.paths)).not.toBeNull()
   expect(readEnv(at('admin.env'))['OPENCODE_PATH']).toBe(path.join(own, 'node_modules/@opencode/cli-linux-x64/bin/opencode'))
   await vi.waitFor(() => {
     const db = new DatabaseSync(at('admin-kimaki/kimaki.db'), { readOnly: true })
