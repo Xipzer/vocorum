@@ -83,3 +83,26 @@ test('one that has begun to come takes as long as it needs', async () => {
     expect(asked).toHaveLength(1)
   } finally { vi.useRealTimers() }
 })
+
+test('a phone that slept over the limit gives a read its time once more', async () => {
+  vi.useFakeTimers()
+  try {
+    let answer: ((r: Response) => void) | undefined
+    vi.stubGlobal('fetch', (path: string, { signal }: RequestInit) => {
+      asked.push(path)
+      return new Promise<Response>((done, reject) => { answer = done; signal?.addEventListener('abort', () => reject(new Error('ended'))) })
+    })
+    const { awayBy, call } = await page()
+    awayBy(() => false)
+    let said: unknown = null
+    void call('/client/search?q=heron').then((v) => { said = v }, (e) => { said = e })
+    await vi.advanceTimersByTimeAsync(20_000)
+    // The page's timers stand still meanwhile, and the one that is past goes as he looks again.
+    vi.setSystemTime(Date.now() + 600_000)
+    await vi.advanceTimersByTimeAsync(26_000)
+    expect(said).toBe(null)
+    answer!(new Response('{"found":1}'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect([said, asked.length]).toEqual([{ found: 1 }, 1])
+  } finally { vi.useRealTimers() }
+})

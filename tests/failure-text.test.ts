@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { appSaid, because, couldNotRead, failureText, reasonFor, UNSURE } from '../web/src/failure.ts'
+import { ApiError } from '../web/src/api.ts'
+import { notDoneFor } from '../web/src/writes.ts'
 import { loginError } from '../web/src/login.ts'
 
 const refused = (status: number, message: string, reason?: string) => Object.assign(new Error(message), { status, reason })
@@ -35,6 +37,7 @@ test('a hub that is away says so in the app too, and what it could not reach its
 test('one never answered is not said to be undone: it may be done', () => {
   expect(because('The service did not start.', refused(0, UNSURE))).toBe(UNSURE)
   expect(failureText(refused(0, UNSURE), 'The role was not saved.')).toBe(UNSURE)
+  expect((notDoneFor(new ApiError(0, UNSURE), 'The role was not saved.') as Error).message).toBe(UNSURE)
 })
 
 test('what could not be loaded gives a refusal as its reason, and not once more that the hub is away', () => {

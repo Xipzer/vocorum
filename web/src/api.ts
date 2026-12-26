@@ -587,8 +587,13 @@ async function standingRead<T>(path: string, { signal, ...init }: Omit<Asks, 'li
   const asker = writer()
   for (;;) {
     const one: Standing = { old: false, line: new AbortController() }, end = () => one.line.abort()
-    let silent = false
-    const late = setTimeout(() => { silent = true; end() }, NO_WORD_MS)
+    let silent = false, late: ReturnType<typeof setTimeout> | undefined
+    // A phone that slept through the limit wakes with it past: the read gets it once more, as in `within`.
+    const wait = (slept = false) => {
+      const due = Date.now() + NO_WORD_MS
+      late = setTimeout(() => { if (!slept && Date.now() - due > 5_000) return wait(true); silent = true; end() }, NO_WORD_MS)
+    }
+    wait()
     if (signal?.aborted) end()
     signal?.addEventListener('abort', end, { once: true })
     standing.add(one)
