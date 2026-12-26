@@ -6,7 +6,8 @@
 
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
-import { capped, MachineFace, limitMoney, spendText } from '../Accounts.tsx'
+import { capped, limitMoney, savedOn, spendText } from '../Accounts.tsx'
+import { listed } from '../account-actions.ts'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
@@ -87,15 +88,12 @@ function Month({ label, limit, used, left, title, past }: { label: string; limit
   )
 }
 
-/** The machines a login is saved on, by their pictures, as everywhere else. */
-const Machines = ({ of }: { of: PlanAccount }) => <span className="pl-on db-faces">{of.machines.map((m) => <MachineFace key={m} machine={m} taps />)}</span>
-
 function Account({ account, all, now, onOpen }: { account: PlanAccount; all: PlanAccount[]; now: number; onOpen: (id: string) => void }) {
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
   const state = stateOf(account)
   const n = account.threads.length, spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
-  const on = account.machines.map(machineName).join(', '), away = signedOutOn(account).map(machineName).join(', ')
+  const on = account.machines.map(machineName).join(', '), away = signedOutOn(account), saved = account.machines.filter((m) => !away.includes(m))
   return (
     <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
       <div className="pl-head">
@@ -105,13 +103,10 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
         <h3 className="pl-name" title={name}>
           {name}
         </h3>
-        {device && <Machines of={account} />}
         <span className={`pl-state ${state}`}>{stateText(account, now)}</span>
       </div>
       <div className="pl-who">
-        <span className="pl-kind" title={on ? `On ${on}` : undefined}>
-          {kindLine(account)}
-        </span>
+        <span className="pl-kind">{kindLine(account)}</span>
         {n > 0 ? (
           <button
             className="pl-uses"
@@ -124,7 +119,8 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
           <span className="pl-uses none">{account.active ? 'in use' : 'not in use'}</span>
         )}
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
-        {away && <span className="pl-last">Signed out on {away}</span>}
+        {saved.length > 0 && <span className="pl-where">{savedOn(saved)}</span>}
+        {away.length > 0 && <span className="pl-where">Signed out on {listed(away)}</span>}
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (
@@ -168,7 +164,7 @@ function Away({ account, all, ...rest }: Parameters<typeof Account>[0]) {
   const [open, setOpen] = useState(false)
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary onClick={(e) => { e.preventDefault(); setOpen(!open) }}><span>{named(account, all)}</span>{deviceOf(account, all) && <Machines of={account} />}<small>{account.provider}</small></summary>
+      <summary onClick={(e) => { e.preventDefault(); setOpen(!open) }}><span><b>{named(account, all)}</b><span>{savedOn(account.machines)}</span></span><small>{account.provider}</small></summary>
       {open && <ul className="pl-list"><Account account={account} all={all} {...rest} /></ul>}
     </details>
   )

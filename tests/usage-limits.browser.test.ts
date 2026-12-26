@@ -135,11 +135,11 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   // The bar says its pace on hover: how much is used against how much of the window has passed.
   expect(await row('Atelier Pro', '5-hour').getByRole('meter').getAttribute('title')).toBe('84% used, 60% of the window gone')
   expect(await signedIn(page, 'Agents key').locator('.pl-limit', { hasText: 'Requests' }).getByRole('meter').getAttribute('title')).toBe('12 of 50')
-  expect(await account(page, 'Studio Team').locator('.pl-who').innerText()).toBe('Studio Team login\nnot in use')
+  expect(await account(page, 'Studio Team').locator('.pl-who').innerText()).toBe('Studio Team login\nnot in use\nSaved on Workstation')
   // Refused for one model only: the state names it in the warning colour, with no rule on the left; a window not yet used says so.
   const other = signedIn(page, 'other@example.com')
   expect(await other.locator('.pl-state').getAttribute('class')).toBe('pl-state close')
-  expect(await other.locator('.pl-who').innerText()).toBe('Studio Max login\nin use')
+  expect(await other.locator('.pl-who').innerText()).toBe('Studio Max login\nin use\nSaved on Workstation')
   expect(await other.locator('.pl-limit', { hasText: 'Weekly Sonnet' }).innerText()).toBe('Weekly Sonnet\n0% used · 100% left\nnot used yet')
   // Paid use beyond the plan as a bar of its own, or a word when it is off; a login's credit as a plain line.
   expect(await account(page, 'Studio Max').locator('.pl-limit', { hasText: 'Extra usage' }).innerText()).toBe('Extra usage\n12 of 50 · 38 left\nthis month')
@@ -194,10 +194,10 @@ test.skipIf(!ready)('a phone: the name with its state, what it is, then each lim
 }, 60_000)
 
 // Logins that are signed out, as their machines report them: no account, only the name each is saved under, which
-// the second machine's credential store had numbered "(2)". One email is one login, with both pictures. Of any other
-// name each line shows its machine's picture, so the "(2)" goes; two copies on one machine keep it, since the
-// picture cannot tell those apart. USAGE_SHOTS keeps the stills.
-test.skipIf(!ready)('one email on two machines is one login; the picture of its machine tells other names apart, and the "(2)" goes', async () => {
+// the second machine's credential store had numbered "(2)". One email is one login, saved on both. Of any other
+// name each line says its machine, so the "(2)" goes; two copies on one machine keep it, since the
+// machine cannot tell those apart. USAGE_SHOTS keeps the stills.
+test.skipIf(!ready)('one email on two machines is one login; its machine tells other names apart, and the "(2)" goes', async () => {
   const mac = await hub.store.addBot('Mac')
   await hub.reload()
   const fromMac = (list: unknown[]) => fetch(`${hub.localUrl}/hub/usage/plans`, { method: 'PUT', headers: { authorization: `Bot ${mac.clientId}:${mac.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ accounts: list }) })
@@ -209,23 +209,15 @@ test.skipIf(!ready)('one email on two machines is one login; the picture of its 
       const page = await open(phone, theme)
       const rows = page.locator('.pl-away summary')
       await expect.poll(() => rows.count()).toBe(5)
-      const said = await rows.evaluateAll((all) => all.map((r) => [r.querySelector('span')!.textContent, [...r.querySelectorAll('.pl-on [role=img]')].map((m) => m.getAttribute('aria-label')).join()]))
-      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Mac,Workstation'], ['Shop', 'Workstation'], ['Shop', 'Mac'], ['Film', 'Mac'], ['Film (2)', 'Mac']]))
+      const said = await rows.evaluateAll((all) => all.map((r) => [r.querySelector('b')!.textContent, r.querySelector('b + span')!.textContent]))
+      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Saved on Mac, Workstation'], ['Shop', 'Saved on Workstation'], ['Shop', 'Saved on Mac'], ['Film', 'Saved on Mac'], ['Film (2)', 'Saved on Mac']]))
       // Signed out on the Mac alone, it is still the account it was, and says where.
       const other = signedIn(page, 'other@example.com')
-      expect([await other.locator('.pl-state').innerText(), await other.locator('.pl-last').allInnerTexts()]).toEqual(['Opus limited until Sun 14:42', ['Signed out on Mac']])
-      // Signed in, the picture sits beside the name on the name's line, and nothing runs off the screen.
+      expect([await other.locator('.pl-state').innerText(), await other.locator('.pl-where').allInnerTexts()]).toEqual(['Opus limited until Sun 14:42', ['Saved on Workstation', 'Signed out on Mac']])
+      // Signed in, it says so under what it is, and nothing runs off the screen.
       const group = signedIn(page, 'work@example.com')
-      const [name, tag] = await Promise.all([group.locator('.pl-name').boundingBox(), group.locator('.pl-on [role=img]').boundingBox()])
-      expect(await group.locator('.pl-on [role=img]').getAttribute('aria-label')).toBe('Workstation')
-      expect(Math.abs(name!.y + name!.height / 2 - (tag!.y + tag!.height / 2))).toBeLessThanOrEqual(1)
-      expect(tag!.x).toBeGreaterThanOrEqual(name!.x + name!.width - 1)
+      expect(await group.locator('.pl-where').allInnerTexts()).toEqual(['Saved on Workstation'])
       for (const d of await page.locator('.pl-away details').all()) await d.evaluate((el) => { (el as HTMLDetailsElement).open = true })
-      // Round everywhere, on its name's line.
-      expect(await page.locator('.pl :is(summary, .pl-head)').evaluateAll((all) => all.filter((r) => r.checkVisibility()).flatMap((r) => [...r.querySelectorAll('.pl-on [role=img]')].map((m) => {
-        const at = m.getBoundingClientRect(), name = (r.querySelector('.pl-name') ?? r.firstElementChild!).getBoundingClientRect()
-        return `${at.width}x${at.height} ${Math.round(at.y + at.height / 2 - name.y - name.height / 2)}`
-      })).filter((x) => x !== '18x18 0'))).toEqual([])
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll('.pl *')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5))).toBe(true)
       const shots = process.env['USAGE_SHOTS']
       if (shots) {

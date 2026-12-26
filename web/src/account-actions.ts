@@ -15,7 +15,7 @@ import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 export { PLAN_ACCOUNT_FEATURE } from './dashboard-reports.ts'
 import { openOutside } from './outside.ts'
 
-const listed = (machines: string[], word = ', ') => machines.map(machineName).join(word)
+export const listed = (machines: string[], word = ', ') => machines.map(machineName).join(word)
 
 type Result = { machine: string; ok: boolean; error?: string }
 type Action = 'activate' | 'remove'

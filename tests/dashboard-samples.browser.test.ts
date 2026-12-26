@@ -557,7 +557,7 @@ for (const picker of [false, true]) {
     await s.signOut()
     s.rows[1]!.machines = ['cedar']
     await s.refresh()
-    expect(await s.row('Spare').locator('.db-face').evaluateAll(all => all.map(el => el.getAttribute('aria-label')!.toLowerCase()))).toEqual(['cedar'])
+    expect((await s.row('Spare').locator('.db-account-where').innerText()).toLowerCase()).toBe('saved on cedar')
     await s.retired()
   })
   check(`account controls: ${where} drops a removed choice from the machine picker`, async () => {

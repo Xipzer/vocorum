@@ -7,10 +7,11 @@
 }
 .pl-away { margin-top: 24px; color: var(--text-muted); }
 .pl-away > h3 { font: 600 14px/20px var(--font); margin: 0 0 8px; }
-.pl-away summary { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line-card); cursor: pointer; font-size: 14px; }
+.pl-away summary { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line-card); cursor: pointer; font-size: 14px; }
 .pl-away summary::before { content: '›'; font-size: 18px; }
 .pl-away details[open] summary::before { transform: rotate(90deg); }
-.pl-away summary > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-away summary > span { flex: 1; min-width: 0; display: grid; font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
+.pl-away summary b { min-width: 0; font: 400 14px/20px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-away summary::-webkit-details-marker { display: none; }
 .pl-away .pl-state { color: var(--text-muted); }
 .pl {
@@ -79,16 +80,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The machines a login is saved on, beside its name, as long as the list spans machines. */
-.pl-on {
-  flex: none;
-  --dashboard-card: var(--bg-2);
-}
-/* Beside the name, not across the row from it: the name gives up its spare room to the tag. */
-.pl-name:has(+ .pl-on) { flex: 0 1 auto; }
-.pl-name + .pl-on { margin-right: auto; }
-.pl-away summary span:has(+ .pl-on) { flex: 0 1 auto; }
-.pl-away summary .pl-on { margin-right: auto; }
 .pl-state {
   flex: none;
   font: 500 13px/20px var(--font);
@@ -317,7 +308,7 @@ button.pl-uses:hover {
     margin-right: 6px;
     color: var(--text-faint);
   }
-  .pl-last {
+  .pl-last, .pl-where {
     flex-basis: 100%;
   }
   .pl-limits {

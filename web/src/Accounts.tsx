@@ -1,10 +1,10 @@
 // The logins and keys agents run on (Machines > Usage), by machine:
-// each machine by its picture with what it runs on, then what is saved and not in use. One line each: its maker's
+// each machine with what it runs on, then what is saved and not in use, and where. One line each: its maker's
 // mark, a short name, how much of its nearest limit is used and when that is back. A press opens the rest of it and
 // what can be done; on a machine's line that begins with what else that machine can run on.
 
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { accountGroups, accountScope, activate, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
+import { accountGroups, accountScope, activate, listed, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit } from './KeyLimit.tsx'
@@ -13,10 +13,8 @@ import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useMachineName, useStore } from './store.ts'
-import { explain } from './Tooltip.tsx'
 import { UsageBar } from './UsageBar.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
-import { fits } from './window-fits.ts'
 
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 || !Number.isInteger(n) ? 2 : 0 })}` : `${n} ${unit}`)
 /** An amount that was typed: cents only where there are some. */
@@ -65,26 +63,28 @@ function brief(a: PlanAccount, now: number) {
   const l = tightest(a)
   return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), a.kind === 'key' ? spendText(a) : l && limitText(l, now)].filter(Boolean).join(' · ')
 }
+/** Where a login or key is, in words wherever it stands: a picture alone says neither which machine nor why it is there. */
+export const savedOn = (machines: string[], how = 'Saved') => `${how} on ${listed(machines)}`
 /** In its menu: all there is to know that its line leaves out, on `machine` with its state there. */
 function details(a: PlanAccount, now: number, machine?: string) {
   const away = signedOutOn(a), also = a.machines.filter((m) => m !== machine && !away.includes(m))
-  return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && `${machine ? 'Also saved' : 'Saved'} on ${also.map(machineName).join(', ')}`].filter(Boolean).join(' · ')
+  return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && savedOn(also, machine ? 'Also saved' : 'Saved')].filter(Boolean).join(' · ')
 }
 
-/** A machine by its picture; its name on hover, and on a tap where nothing hovers. */
-export function MachineFace({ machine, taps }: { machine: string; taps?: boolean }) {
+/** A machine's picture, always with its name beside it. */
+export function MachineFace({ machine }: { machine: string }) {
   const state = useStore((d) => d.state)
   const name = useMachineName()(machine)
   const bot = state && machineBotId(state, machine), picture = machinePicture(state, machine)
   return (
-    <span className="db-face" role="img" aria-label={name} title={name} data-tip-wide="" onClick={taps ? (e) => { if (fits('(hover: none)')) explain(e.currentTarget) } : undefined}>
+    <span className="db-face" aria-hidden="true">
       {bot || picture ? <Avatar id={bot ?? `machine:${machine}`} name={name} size="inline" src={picture} /> : <span className="avatar inline" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>}
     </span>
   )
 }
 
 /** One account on one line, the same wherever an account stands in a list. `onOpen` makes it a control. */
-export function AccountLine({ a, name, label, now, open, aside, said, onOpen }: { a: PlanAccount; name: string; label: string; now: number; open: 'down' | 'more'; aside?: ReactNode; said?: string; onOpen?: (at: SheetAt) => void }) {
+export function AccountLine({ a, name, label, now, open, where, said, onOpen }: { a: PlanAccount; name: string; label: string; now: number; open: 'down' | 'more'; where?: string; said?: string; onOpen?: (at: SheetAt) => void }) {
   const press = usePress((at) => onOpen?.(at))
   const l = a.kind === 'key' ? null : tightest(a)
   const when = whenOf(a, now)
@@ -95,7 +95,7 @@ export function AccountLine({ a, name, label, now, open, aside, said, onOpen }: 
     <>
       <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>
       <span className="db-account-name">{name}</span>
-      {aside && <span className="db-faces">{aside}</span>}
+      {where && <span className="db-account-where">{where}</span>}
       <UsageBar value={used} tone={toneOf(a)} className="db-account-track" />
       {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
       <span className={`db-account-when num${amount ? '' : ' wide'}`}>{when.back && <span className="db-account-back">Back </span>}{when.text}</span>
@@ -106,7 +106,7 @@ export function AccountLine({ a, name, label, now, open, aside, said, onOpen }: 
   return (
     <div className="db-account-row" data-said={said ? '' : undefined}>
       {onOpen
-        ? <button className={row} aria-label={label} aria-description={brief(a, now)} aria-haspopup="menu" onClick={(e) => onOpen(below(e.currentTarget, 'start'))} {...press}>{inner}</button>
+        ? <button className={row} aria-label={label} aria-description={[where, brief(a, now)].filter(Boolean).join(' · ')} aria-haspopup="menu" onClick={(e) => onOpen(below(e.currentTarget, 'start'))} {...press}>{inner}</button>
         : <div className={row} role="group" aria-label={label} title={brief(a, now)}>{inner}</div>}
       {/* What a pick did takes the line's place for a moment, so nothing below it moves. */}
       {said && <span className="db-account-said" role="status">{said}</span>}
@@ -138,7 +138,8 @@ export function AccountsUnread() {
   return (
     <Outline label="Loading accounts" className="db-accounts">
       <h3 className="db-list-head" aria-hidden="true"><Unread of="Accounts 12" /></h3>
-      <div className="db-card" aria-hidden="true">
+      <div className="db-card" aria-hidden="true"><div>
+        <div className="db-runs-head"><span className="db-face"><Unread of="M" /></span><Unread of="Computer" /></div>
         {['Claude Max', 'ChatGPT Pro', 'Claude Max 20x', 'API key'].map((name) => (
           <div key={name} className="db-account-row"><div className="db-account">
             <span className="db-account-mark"><Unread of="M" /></span>
@@ -148,7 +149,7 @@ export function AccountsUnread() {
             <span className="db-account-when num"><Unread of="in 4 h" /></span>
           </div></div>
         ))}
-      </div>
+      </div></div>
     </Outline>
   )
 }
@@ -157,8 +158,6 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
   const { acts, begin, menu, close, said } = useAccountActions(accounts)
   const machines = useMemo(() => slots(accounts).map(({ machine, slots }) => ({ machine, slots: slots.filter((s) => s.active) })).filter((m) => m.slots.length), [accounts])
   const spare = byUse(accounts.filter((a) => !activeOn(a).length))
-  // Where the spare ones are is said once when that is one place.
-  const places = new Set(spare.map((a) => a.machines.join('\n')))
   // An answer about an account in use on two machines stands on the first of its lines.
   const told = new Set<string>()
   const answer = (row: string, a: PlanAccount) => {
@@ -212,7 +211,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
       {machines.length > 0 && <div className="db-card">
         {machines.map(({ machine, slots }) => (
           <div key={machine} className="db-runs" role="group" aria-label={machineName(machine)}>
-            <MachineFace machine={machine} taps />
+            <h4 className="db-runs-head"><MachineFace machine={machine} />{machineName(machine)}</h4>
             <ul>
               {slots.flatMap((s) => s.using.map((a, i) => {
                 const row = `${machine}\n${s.maker}${i || ''}`
@@ -229,12 +228,12 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
         ))}
       </div>}
       {spare.length > 0 && <>
-        {machines.length > 0 && <AccountsHead name="Not in use" count={spare.length}>{places.size === 1 && <>on <span className="db-faces">{spare[0]!.machines.map((m) => <MachineFace key={m} machine={m} taps />)}</span></>}</AccountsHead>}
+        {machines.length > 0 && <AccountsHead name="Not in use" count={spare.length} />}
         <ul className="db-card db-spare">
           {spare.map((a) => (
             <li key={a.id}>
-              <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(makerOfAccount(a))}: ${title(a)}`} now={now} open="more" said={answer(a.id, a)}
-                aside={places.size > 1 && a.machines.map((m) => <MachineFace key={m} machine={m} />)} onOpen={acts ? (at) => more(a, at) : undefined} />
+              <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(makerOfAccount(a))}: ${title(a)}`} now={now} open="more" where={savedOn(a.machines)} said={answer(a.id, a)}
+                onOpen={acts ? (at) => more(a, at) : undefined} />
             </li>
           ))}
         </ul>

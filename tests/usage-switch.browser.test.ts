@@ -1,4 +1,4 @@
-// Machines > Usage by machine (B of upgrade-21dec/usage), on an iPhone: each machine by its picture with
+// Machines > Usage by machine (B of upgrade-21dec/usage), on an iPhone: each machine by its name with
 // a line for each login or key it runs on, then what is saved and not in use. A tap on a machine's line lists what else
 // that machine has for the provider, the one in use ticked, each with its room, and a pick makes it the one there. When
 // the one in use runs out a usable one saved there is offered.
@@ -54,7 +54,7 @@ test.skipIf(!ready)('phone: each machine\'s login in use is a control; a pick ma
     expect(await chips('Alpha')).toEqual(['Anthropic on Alpha: blake@example.test'])
     expect(await chips('Beta')).toEqual(['Anthropic on Beta: avery@example.test', 'OpenAI on Beta: casey@example.test'])
     // Every line is a finger's 44, one under the other.
-    const lines = await panel(p).locator('.db-account').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    const lines = await panel(p).locator('.db-runs .db-account').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
     expect(lines).toEqual(lines.map(() => 44))
 
     // Beta's Anthropic: what it has, usable first, the one in use ticked, each with its room.
@@ -103,13 +103,20 @@ test.skipIf(!ready)('phone: each machine with what it runs on, then what is not 
     expect(await words(on(p, 'Beta'))).toEqual(['avery | 54% | 6d 1h', expect.stringMatching(/^casey \| 100% \| \w{3} \d\d:\d\d$/)])
     expect(await words(on(p, 'Gamma'))).toEqual(['avery | 54% | 6d 1h', 'blake | 0% | 30d'])
     expect(await words(panel(p).locator('.db-spare'))).toEqual(['Anthropic | $0.00 | this month', 'Anthropic 5 | $225.77 | Out of credit'])
-    // A tap on a machine's picture says which it is.
-    await on(p, 'Beta').locator('> .db-face').tap()
-    await p.locator('.tip', { hasText: /^Beta$/i }).waitFor()
-    // Nothing is cut, and no words of where it is saved.
+    // Which machine it is, and where what is not in use is saved, stands there in words: without a hover or a tap, for one
+    // machine as for two.
+    expect(await panel(p).locator('.db-runs-head').evaluateAll((els) => els.map((el) => el.lastChild!.textContent))).toEqual(['Alpha', 'Beta', 'Gamma'])
+    const where = () => panel(p).locator('.db-spare .db-account-where').allInnerTexts()
+    expect(await where()).toEqual(['Saved on Beta', 'Saved on Beta'])
+    await seeded.report('gamma', [...usageAccounts(Date.now()).gamma, usageAccounts(Date.now()).beta.at(-1)])
+    await expect.poll(where).toEqual(['Saved on Beta, Gamma', 'Saved on Beta'])
+    expect((await panel(p).locator('.db-list-head').allInnerTexts()).map((text) => text.trim())).toEqual([expect.stringMatching(/^Accounts\s+\d+\s+\d+ with room$/), expect.stringMatching(/^Not in use\s+2$/)])
+    // Nothing is cut.
     expect(await panel(p).locator('.db-account :is(.db-account-name, .db-account-num, .db-account-when)').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))).toEqual([])
-    expect(await panel(p).innerText()).not.toMatch(/Active on|saved on|Saved on/)
-  } finally { await p.context().close() }
+  } finally {
+    await seeded.report('gamma', usageAccounts(Date.now()).gamma)
+    await p.context().close()
+  }
 }, 90_000)
 
 test.skipIf(!ready)('phone: when the one in use runs out, a usable one saved there is offered in one tap', async () => {
