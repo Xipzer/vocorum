@@ -3,10 +3,12 @@
 // commands he uses most on this device, then each app's commands under its name, and a tab an app
 // along its foot. A picked command stays in the box as text, "/name" and each option as
 // "name: value", typed inline; a layer under the text draws each option as a chip. The text is the
-// box's own, so the box measures and wraps it as it does any text (Composer.tsx `fit`). Over the box
-// a slim header: the app's picture, "/name", the options as pills (the one the caret is in filled
-// with the accent; "optional" before the optional ones) and the focused option's description. An
-// option with choices lists them over the header. The box's own round Send runs it.
+// box's own, so the box measures and wraps it as it does any text (Composer.tsx `fit`). Words typed
+// after it go into its options by themselves (command-text.ts); those with none to go to stay in the
+// box when the command goes. Over the box a slim header: the app's picture, "/name", the options as
+// pills (the one the caret is in filled with the accent; "optional" before the optional ones) and the
+// focused option's description. An option with choices lists them over the header. The box's own
+// round Send runs it.
 
 import { handling, listen } from './perf.ts'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
@@ -14,7 +16,7 @@ import { api, type Command, type CommandOption, type InteractionResult } from '.
 import { Avatar } from './Avatar.tsx'
 import { useBoxRoom } from './box-room.ts'
 import { Icon, VocorumGlyph } from './icons.tsx'
-import { highlight } from './highlight.tsx'
+import { written } from './highlight.tsx'
 import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
 import { Outlines } from './Outlines.tsx'
 import { byId, RELOAD, store, useStore } from './store.ts'
@@ -23,9 +25,10 @@ import { writer } from './input-owner.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { keptCommand } from './command-draft.ts'
+import { AFTER, hasName, intoOptions, isRoom, looseWords, plainText, roomy, segmentsOf, withChip, withTyped, withValue, withoutChip, type Segment } from './command-text.ts'
 import { CommandUnreadable, commandDrafts, sameCommand, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
 import { motion } from './text.ts'
-import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
+import { beforeInvite, hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
 import { isVocorum } from './vocorum-commands.tsx'
 import { because, failureText } from './failure.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -233,28 +236,6 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
   )
 }
 
-// A picked command's options in the box's text: "name: value" after "/name", in any order.
-type Segment = { option: CommandOption; start: number; after: number; valueStart: number; valueEnd: number; value: string }
-function segmentsOf(text: string, head: string, options: CommandOption[]): Segment[] {
-  if (!options.length || !text.startsWith(head)) return []
-  const names = [...options].sort((a, b) => b.name.length - a.name.length).map((o) => o.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  const re = new RegExp(`(\\s)(${names.join('|')}):`, 'g')
-  re.lastIndex = head.length
-  const found: Array<{ option: CommandOption; start: number; after: number }> = []
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    const option = options.find((o) => o.name === m![2])!
-    if (found.some((f) => f.option === option)) continue
-    const start = m.index + 1
-    found.push({ option, start, after: start + option.name.length + 1 })
-  }
-  return found.map((f, i) => {
-    const end = found[i + 1]?.start ?? text.length
-    const raw = text.slice(f.after, end), value = raw.trim()
-    const valueStart = value ? f.after + raw.length - raw.trimStart().length : f.after + (text[f.after] === ' ' ? 1 : 0)
-    return { ...f, valueStart, valueEnd: valueStart + value.length, value }
-  })
-}
-
 type Upload = CommandForm['files'][string] & { consumed?: boolean }
 
 /** A picked command in the box: its header, its chips, its Send and its keys (Composer.tsx). */
@@ -284,7 +265,7 @@ export function useSlashCommand({
   /** The text is this chat's: false for the moment the box still has the one he came from. */
   here: boolean
   caret: number
-  replaceRange: (start: number, end: number, insert: string, select?: [number, number]) => void
+  replaceRange: (start: number, end: number, insert: string, select?: [number, number], from?: string) => void
   textarea: RefObject<HTMLTextAreaElement | null>
   channelId: string
   channels: Array<{ id: string; name: string }>
@@ -298,14 +279,15 @@ export function useSlashCommand({
   const options = (command?.options ?? []).filter((o) => VALUE_TYPES.has(o.type))
   const segments = command ? segmentsOf(text, head, options) : []
   const segment = (name: string) => segments.find((s) => s.option.name === name)
-  // The option the caret is in: from its name to where the next one starts.
-  const at = caret > head.length ? segments.filter((s) => s.start < caret).at(-1) : undefined
+  const loose = command && hasName(text, head) ? looseWords(text, head, options) : ''
+  // The option the caret is in: from its name to its chip's end.
+  const at = segments.find((s) => s.start < caret && caret <= s.end)
   const focused = at?.option
 
   const [picked, setPicked] = useState<Record<string, { label: string; value: string }>>({})
   const [files, setFiles] = useState<Record<string, Upload>>({})
   // Generated option names alone are empty. Keep even unfinished values and uploads.
-  const populated = segments.some(s => s.value) || Object.keys(files).length > 0
+  const populated = segments.some(s => s.value) || Object.keys(files).length > 0 || Boolean(loose)
   const [found, setFound] = useState<Choice[]>([])
   // The bot's choices, while asked for and when it did not answer; Retry asks again.
   const [asking, setAsking] = useState<'waiting' | 'failed' | null>(null)
@@ -373,20 +355,27 @@ export function useSlashCommand({
     void run()
   }, [command, text, picked, files])
   // A late reply to a kept run (the bot answered after the hub stopped waiting, as a fresh bot can):
-  // the command ran, so its note goes, and the box's own word about it.
+  // the command ran, so its note goes, and the box's own word about it, with the command where it stands as it ran.
   const replies = useStore((d) => d.messages[channelId]?.list)
   const privateReplies = useStore((d) => d.privateReplies[channelId])
   useEffect(() => {
     const answered = new Set([...replies ?? [], ...privateReplies ?? []].map((m) => (m.interaction_metadata ?? m.interaction)?.id).filter(Boolean))
     const ran = pending.filter((f) => f.ref && answered.has(f.ref))
     if (!ran.length) return
-    if (ran.some((f) => f.saved.key === retry.current?.key)) { retry.current = undefined; setError(null) }
+    if (ran.some((f) => f.saved.key === retry.current?.key)) {
+      if (command && !form && !submitting.current) leave()
+      retry.current = undefined
+      setError(null)
+    }
     const drafts = commandDrafts(channelId)
     void Promise.all(ran.map((f) => drafts.ran(f, f.saved))).finally(refresh)
   }, [replies, privateReplies, pending])
   // The command's name gone from the box (Backspace, a cut, a select-all and type): the command goes, the text stays.
   useEffect(() => {
-    if (command && !text.startsWith(head)) setCommand(null)
+    if (!command || hasName(text, head)) return
+    setCommand(null)
+    const words = plainText(text), at = plainText(text.slice(0, caret)).length
+    if (words !== text) replaceRange(0, text.length, words, [at, at])
   }, [command, text, head, setCommand])
 
   const typed = (option: CommandOption, raw: string) => (option.type === 4 ? Number.parseInt(raw, 10) : option.type === 10 ? Number(raw) : option.type === 5 ? /^(true|yes)$/i.test(raw) : raw)
@@ -491,11 +480,10 @@ export function useSlashCommand({
   }, [textarea, listOpen, activeId, listId])
 
   // Put the caret in an option's chip, adding the chip at the end when it is not in the box.
-  const chipText = (o: CommandOption) => `${o.name}: `
-  const focusOption = (o: CommandOption, from = text) => {
-    const s = segmentsOf(from, head, options).find((x) => x.option === o)
-    if (s) return replaceRange(0, text.length, from, [s.valueEnd, s.valueEnd])
-    const next = `${from.replace(/\s+$/, '')} ${chipText(o)}`
+  const focusOption = (o: CommandOption) => {
+    const s = segment(o.name)
+    if (s) return replaceRange(0, text.length, text, [s.valueEnd, s.valueEnd])
+    const next = withChip(text, o, head, options)
     replaceRange(0, text.length, next, [next.length, next.length])
   }
   const fileInputs = useRef<HTMLDivElement>(null)
@@ -524,7 +512,7 @@ export function useSlashCommand({
     if (PICKED_TYPES.has(option.type)) setPicked((p) => ({ ...p, [option.name]: { label: choice.name, value: String(choice.value) } }))
     if (miss?.name === option.name) setMiss(null)
     const inserted = base?.name === 'model' && option.name === 'model' && option.autocomplete ? String(choice.value) : choice.name
-    let next = `${text.slice(0, s.valueStart)}${inserted}${text.slice(s.valueEnd)}`
+    let next = withValue(text, s, inserted)
     let caretAt = s.valueStart + inserted.length
     // Move on to the next required option still empty, as Discord does; else the caret after the choice.
     const others = segmentsOf(next, head, options)
@@ -533,13 +521,10 @@ export function useSlashCommand({
       const there = others.find((x) => x.option === empty)
       if (there) caretAt = there.valueEnd
       else {
-        next = `${next.replace(/\s+$/, '')} ${chipText(empty)}`
+        next = withChip(next, empty, head, options)
         caretAt = next.length
       }
-    } else if (caretAt === next.length) {
-      next += ' '
-      caretAt = next.length
-    }
+    } else if (next.slice(caretAt) === AFTER) caretAt = next.length
     setClosed(empty ? null : option.name)
     replaceRange(0, text.length, next, [caretAt, caretAt])
   }
@@ -555,6 +540,10 @@ export function useSlashCommand({
   // change the command. An answer only clears the revision actually submitted.
   const revision = useRef(0)
   useLayoutEffect(() => { revision.current++ }, [scope, command, text, picked, files])
+  // Nor do the words in no option, which are no part of the run.
+  const valuesOf = (text: string) => JSON.stringify(hasName(text, head) && segmentsOf(text, head, options).map((s) => [s.option.name, s.value]))
+  const filled = useRef(0)
+  useLayoutEffect(() => { filled.current++ }, [scope, command, valuesOf(text), picked, files])
   const turnOf = useRef<Listed | null>(null)
   if (turnOf.current !== command) {
     turnOf.current = command
@@ -568,8 +557,8 @@ export function useSlashCommand({
     setFiles((f) => ({ ...f, [option.name]: { name: file.name, uploading: true } }))
     setError(null)
     const el = textarea.current, now = el?.value ?? text
-    const s = segmentsOf(now, head, options).find((x) => x.option === option)
-    const next = s ? `${now.slice(0, s.valueStart)}${file.name}${now.slice(s.valueEnd)}` : `${now.replace(/\s+$/, '')} ${chipText(option)}${file.name}`
+    const chip = (text: string) => segmentsOf(text, head, options).find((x) => x.option === option)
+    const from = chip(now) ? now : withChip(now, option, head, options), next = withValue(from, chip(from)!, file.name)
     replaceRange(0, now.length, next, [next.length, next.length])
     try {
       const attachment = await api.upload(file, file.name)
@@ -634,10 +623,23 @@ export function useSlashCommand({
       if (currentScope.current === scope) void refresh()
     }
   }
+  // The command goes, and the words in none of its options are a draft like any other.
+  const leave = () => {
+    const el = textarea.current, now = el?.value ?? text, words = looseWords(now, head, options)
+    const at = Math.max(0, words.length - now.length + (el?.selectionStart ?? now.length))
+    setCommand(null)
+    replaceRange(0, now.length, words, [at, at], now)
+  }
   const run = async () => {
     if (!command || !base || submitting.current || uploading) return
+    // Words that could still have been an option's name go into one now, and it runs with them.
+    const whole = loose && intoOptions({ text, at: text.length }, head, options, false).text
+    if (whole && looseWords(whole, head, options) !== loose) {
+      runRestored.current = whole
+      return replaceRange(0, text.length, whole, [whole.length, whole.length])
+    }
     const mine = turn.current
-    const submitted = revision.current
+    const submitted = filled.current
     // What is required and empty, or typed and never picked: Discord's word under the header, the caret in it.
     const wanting = options.find((o) => (o.required && valueOf(o) === undefined) || valueOf(o) === null)
     if (wanting) {
@@ -653,7 +655,7 @@ export function useSlashCommand({
     const owner = currentScope.current, input = writer()
     const moved = () => currentScope.current !== owner || writer() !== input
     try {
-      const { sources, saved, ...result } = await submit(command, { id: command.id, name: command.name, text, picked, files }, built(), retry.current)
+      const { sources, saved, ...result } = await submit(command, { id: command.id, name: command.name, text, values: valuesOf(text), picked, files }, built(), retry.current)
       if (moved()) return
       // The box moved on while the bot answered (the command taken away, another typed or picked, the
       // same one picked again): the run is still said, and what is in the box now is left alone.
@@ -672,7 +674,8 @@ export function useSlashCommand({
       // The acknowledged attempt has been retired from the outbox. Further
       // edits are a fresh form, never a retry of its deleted key.
       retry.current = undefined
-      if (submitted !== revision.current || textarea.current?.value !== text) {
+      const el = textarea.current
+      if (submitted !== filled.current || !el || valuesOf(el.value) !== valuesOf(text)) {
         // Keep the bytes even for a reviewed attempt whose saved copy has just
         // been cleared. Never overwrite a replacement picked during the run.
         if (sources.length) setFiles(current => {
@@ -685,8 +688,7 @@ export function useSlashCommand({
         })
         return
       }
-      setCommand(null)
-      replaceRange(0, (textarea.current?.value ?? text).length, '')
+      leave()
     } catch (e) {
       if (moved()) return
       if (turn.current === mine) setError(failureText(e))
@@ -696,11 +698,11 @@ export function useSlashCommand({
       setBusy(false)
     }
   }
-  // On touch a pick only fills the box. Even /abort waits for the round Send.
-  const pick = (c: Listed) => {
+  // Picked from the list it is in the box, and Enter or the round Send runs it. A name sent whole runs on a computer.
+  const pick = (c: Listed, listed: boolean) => {
     retry.current = undefined
     const values = c.options.filter((o) => VALUE_TYPES.has(o.type))
-    if (desktop && !values.length && !softwareReturn()) {
+    if (!listed && desktop && !values.length && !softwareReturn()) {
       replaceRange(0, text.length, '')
       setCommand(null)
       const owner = currentScope.current, input = writer()
@@ -715,14 +717,21 @@ export function useSlashCommand({
     // The picker can replace a paused form directly, even with the same bot.
     setCommand({ ...c })
     const first = values.find((o) => o.required)
-    const next = `/${c.name} ${first ? chipText(first) : ''}`
+    const next = first ? withChip(`/${c.name}`, first, `/${c.name}`, values) : `/${c.name} `
     replaceRange(0, text.length, next, [next.length, next.length])
   }
   const cancel = () => {
     turn.current++
     retry.current = undefined
-    setCommand(null)
-    replaceRange(0, text.length, '')
+    leave()
+  }
+
+  /** What he typed or pasted, each word in its option; null where it stands as it is. While it runs they are no part of
+   *  that run, and in no option. */
+  const place = (value: string, at: number) => {
+    if (!command) return null
+    const next = withTyped(text, { text: value, at }, head, options, !submitting.current)
+    return next.text === value && next.at === at ? null : next
   }
 
   // The keys, before the box's own (Composer.tsx). True: handled here.
@@ -750,20 +759,39 @@ export function useSlashCommand({
       if (!e.shiftKey && !e.repeat && !e.nativeEvent.isComposing && !softwareReturn()) void run()
       return true
     }
-    // Backspace at the command's name takes the command away, and the box is empty: with no x over
-    // the box (Discord's has none), it is the way out on a phone. In an empty chip it takes the chip.
+    // Right at the end of the last chip leaves it: what is typed there is in none of the options in the box.
+    if (e.key === 'ArrowRight' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && at?.value && at.end === text.length && e.currentTarget.selectionStart === text.length) {
+      e.preventDefault()
+      replaceRange(text.length, text.length, AFTER)
+      return true
+    }
+    // Backspace at the command's name takes the command away: with no x over the box (Discord's has
+    // none), it is the way out on a phone. In an empty chip it takes the chip, and the room after a
+    // chip goes at once: the caret is in the chip.
     const el = e.currentTarget
     if (e.key === 'Backspace' && el.selectionStart === el.selectionEnd) {
       const at = el.selectionStart
-      if (at <= head.length + 1) {
+      const chip = segments.filter((s) => s.after <= at).at(-1)
+      if (at <= head.length + 1 || (!chip && isRoom(text.slice(head.length, at)))) {
         e.preventDefault()
         cancel()
         return true
       }
-      const empty = segments.find((s) => !s.value && s.valueStart === at)
-      if (empty) {
+      if (chip && !chip.value && at <= chip.end) {
         e.preventDefault()
-        replaceRange(empty.start, text[at] === ' ' ? at + 1 : at, '', [empty.start, empty.start])
+        const left = withoutChip(text, chip, head, options)
+        replaceRange(0, text.length, left.text, [left.at, left.at])
+        return true
+      }
+      if (chip && isRoom(text.slice(chip.end, at))) {
+        e.preventDefault()
+        const next = text.length - text.slice(chip.end).trimStart().length
+        replaceRange(chip.end, segments.some((s) => s.start === next) ? chip.end : next, '')
+        return true
+      }
+      // An option's name is not deleted from under its value.
+      if (chip && at <= chip.valueStart) {
+        e.preventDefault()
         return true
       }
     }
@@ -822,20 +850,25 @@ export function useSlashCommand({
     />
   )
   const backdrop = command || /^\/[\w-]+(?:\s|$)/.test(text)
-    ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} segments={segments} on={focused?.name} miss={wanting?.name ?? null} />
+    ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} name={hasName(text, head) ? head : ''} segments={segments} on={focused?.name} miss={wanting?.name ?? null} />
     : /```|https?:\/\//i.test(text) && <DraftInk textarea={textarea}>{draftText(text)}</DraftInk>
   const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} run={run} />
   // What is kept of it with the words in the box (Composer.tsx). Not while it runs, nor as it ran: that is a kept run
   // (outbox.ts), which he is asked about.
   const form = useMemo((): CommandForm | null => {
     if (!command || busy || reservedInvite(command.name) || hasInvite(text)) return null
-    const now = { id: command.id, name: command.name, text, picked, files: Object.fromEntries(Object.entries(files).filter(([, f]) => !f.uploading)) }
+    const now = { id: command.id, name: command.name, text, values: valuesOf(text), picked, files: Object.fromEntries(Object.entries(files).filter(([, f]) => !f.uploading)) }
     return retry.current && sameCommand(JSON.parse(retry.current.raw) as CommandForm, now) ? null : now
   }, [command, busy, text, picked, files, error])
+  // Its words in no option are his draft for as long as the command is not here.
+  const draft = command && !reservedInvite(command.name) && !hasInvite(text) ? beforeInvite(loose) : ''
   // Review: the kept run goes back in the box, as it was, for him to look at and run again (the same
   // attempt, which the hub knows: it is not run twice). Retry: the same, and it runs.
   const review = async (form: RecoveredCommand, andRun: boolean) => {
-    if (text && text !== form.text) return onError('Keep or clear your draft first.')
+    const known = () => withSubcommands(store.commandsFor(channelId)).find((row) => row.id === form.id && row.name === form.name)
+    // Nor are the words that were in none of its options a draft of their own.
+    const itsWords = looseWords(form.text, `/${form.name}`, (known()?.options ?? []).filter((o) => VALUE_TYPES.has(o.type)))
+    if (text && text !== form.text && text !== itsWords) return onError('Keep or clear your draft first.')
     const before = revision.current, mine = turn.current
     try { await commandDrafts(channelId).check(form.saved) } catch (e) {
       // Unreadable files are not a change: the row and its warning stay.
@@ -844,7 +877,7 @@ export function useSlashCommand({
       return onError('This command changed. Check the thread first.')
     }
     if (mine !== turn.current || revision.current !== before || currentScope.current !== scope) return
-    const c = withSubcommands(store.commandsFor(channelId)).find(row => row.id === form.id && row.name === form.name)
+    const c = known()
     if (!c || reservedInvite(c.name) || hasInvite(form.text) || inviteOption(form.text)) return onError('This command is unavailable here.')
     retry.current = form.saved
     restoring.current = form
@@ -892,7 +925,7 @@ export function useSlashCommand({
       /{form.name} may have run. Check the thread.
     </ErrorNote>
   ))
-  return { header: recovery || header, backdrop, send, keyDown, pick, run, takeFile, populated, form }
+  return { header: recovery || header, backdrop, send, keyDown, place, pick, run, takeFile, populated, form, draft }
 }
 
 function RunCommand({ desktop, disabled, run }: { desktop: boolean; disabled: boolean; run: () => void }) {
@@ -999,7 +1032,7 @@ function draftText(text: string) {
 // One paint layer for command chips and ordinary drafts. The textarea still
 // owns wrapping, the caret, selection, scrolling and all editing.
 const MIRRORED = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textTransform', 'textIndent', 'whiteSpace', 'wordBreak', 'overflowWrap'] as const
-function DraftInk({ textarea, children }: { textarea: RefObject<HTMLTextAreaElement | null>; children: ReactNode }) {
+function DraftInk({ textarea, chips, children }: { textarea: RefObject<HTMLTextAreaElement | null>; chips?: boolean; children: ReactNode }) {
   const layer = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const box = layer.current, el = textarea.current ?? box?.parentElement?.querySelector('textarea')
@@ -1035,20 +1068,28 @@ function DraftInk({ textarea, children }: { textarea: RefObject<HTMLTextAreaElem
     // The box itself: a resize or a scroll of it re-places the layer; its text is drawn by React.
   }, [textarea])
   return (
-    <div className="slash-backdrop" ref={layer} aria-hidden="true">
+    <div className={`slash-backdrop${chips ? ' with-chips' : ''}`} ref={layer} aria-hidden="true">
       <div>{children}{'\u200b'}</div>
     </div>
   )
 }
 
-function Chips({ textarea, text, segments, on, miss }: { textarea: RefObject<HTMLTextAreaElement | null>; text: string; segments: Segment[]; on: string | undefined; miss: string | null }) {
-  const parts: ReactNode[] = []
-  let from = 0
+// A picked command's `name` is bold and its options are chips; before that it is as plain as the words.
+function Chips({ textarea, text, name, segments, on, miss }: { textarea: RefObject<HTMLTextAreaElement | null>; text: string; name: string; segments: Segment[]; on: string | undefined; miss: string | null }) {
+  const start = name.length || text.search(/\s|$/)
+  const parts: ReactNode[] = [<span key="name" className={name ? 'slash-ink-name' : undefined}>{text.slice(0, start)}</span>]
+  // Kept from before chips had their room in the text, one stands as close as its ordinary spaces.
+  const tight = segments.every((s) => roomy(text, s)) ? '' : ' tight'
+  let from = start
   for (const s of segments) {
-    const end = Math.max(s.valueEnd, s.after + (text[s.after] === ' ' ? 1 : 0))
-    parts.push(<Fragment key={`prefix-${s.start}`}>{highlight('sh', text.slice(from, s.start))}</Fragment>, <mark key={s.option.name} className={`slash-ink${on === s.option.name ? ' on' : ''}${miss === s.option.name ? ' missing' : ''}`}><span className="tk-attr">{text.slice(s.start, s.after)}</span><span className="slash-ink-value">{highlight('sh', text.slice(s.after, end))}</span></mark>)
-    from = end
+    parts.push(
+      <Fragment key={`before-${s.option.name}`}>{written(text.slice(from, s.start))}</Fragment>,
+      <mark key={s.option.name} className={`slash-ink${tight}${on === s.option.name ? ' on' : ''}${miss === s.option.name ? ' missing' : ''}`}>
+        {s.option.name}<span className="slash-ink-colon">:</span><span className="slash-ink-value">{written(text.slice(s.after, s.end))}</span>
+      </mark>,
+    )
+    from = s.end
   }
-  parts.push(<Fragment key="tail">{highlight('sh', text.slice(from))}</Fragment>)
-  return <DraftInk textarea={textarea}>{parts}</DraftInk>
+  parts.push(<Fragment key="tail">{written(text.slice(from))}</Fragment>)
+  return <DraftInk textarea={textarea} chips={segments.length > 0}>{parts}</DraftInk>
 }

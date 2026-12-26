@@ -7,6 +7,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { plainText } from '../web/src/command-text.ts'
 import { behaviour, engine, webDir } from './fold-kit.ts'
 
 const origin = 'http://127.0.0.1:9876'
@@ -194,12 +195,12 @@ for (const theme of ['vocorum', 'dark']) {
       await p.keyboard.insertText('!')
       await expect.poll(() => queries.at(-1)).toBe('Left 完成 末尾!')
       await check('option')
-      expect(await field.inputValue()).toBe(`/${lookup.name} note: Left 完成 末尾!`)
-      expect(await saved(p)).toBe(`/${lookup.name} note: Left 完成 末尾!`)
+      expect(plainText(await field.inputValue())).toBe(`/${lookup.name} note: Left 完成 末尾!`)
+      expect(plainText((await saved(p))!)).toBe(`/${lookup.name} note: Left 完成 末尾!`)
       await main.focus()
       await p.keyboard.insertText('!')
       expect(await main.inputValue()).toBe('Main draft!')
-      expect(await field.inputValue()).toBe(`/${lookup.name} note: Left 完成 末尾!`)
+      expect(plainText(await field.inputValue())).toBe(`/${lookup.name} note: Left 完成 末尾!`)
     } finally { await p.context().close() }
   }, 20_000)
 }

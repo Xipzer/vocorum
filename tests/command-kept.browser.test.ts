@@ -2,6 +2,7 @@
 // neither its words nor what he picked in it (web/src/command-draft.ts).
 import type { Interaction } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { plainText } from '../web/src/command-text.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 type Page = Awaited<ReturnType<Fold['page']>>
@@ -44,7 +45,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await f.go(p, `#/c/${room.id}`)
     await box(p).waitFor()
     const words = await fill(p, 'half of')
-    expect(words).toMatch(/^\/pass who: .+ note: half of$/)
+    expect(plainText(words)).toMatch(/^\/pass who: .+ note: half of$/)
     await go(p, other)
     expect(await box(p).inputValue()).toBe('')
     await go(p, room.id)

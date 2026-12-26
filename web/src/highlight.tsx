@@ -16,6 +16,7 @@ const C_LIKE_STR: Rule[] = [
 const NUM: Rule = [/\b(?:0x[\da-f_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?n?)\b/iy, 'num']
 const CALL: Rule = [/\b[A-Za-z_$][\w$]*(?=\s*\()/y, 'fn']
 const TYPE: Rule = [/\b[A-Z][\w$]*\b/y, 'type']
+const FLAG: Rule = [/(?<=^|[\s|;&(])--?[\w-]+/my, 'attr']
 
 const LANGS: Record<string, Rule[]> = {
   ts: [
@@ -45,7 +46,7 @@ const LANGS: Record<string, Rule[]> = {
     // "$("), as Discord colours a shell line; and, beyond Discord, each flag ("--session", "-i") in
     // the attribute colour, so a command's options read apart from their values (quoted ones are strings).
     [/(?<=(?:^|\|\|?|;|&&|\$\(|\b(?:sudo|then|do|else|exec|xargs|time|env|nohup)[ \t])[ \t]*(?:\$[ \t]+)?)(?![\w.-]*=)[A-Za-z_.~/][\w.~/+:@-]*/my, 'fn'],
-    [/(?<=^|[\s|;&(])--?[\w-]+/my, 'attr'],
+    FLAG,
     NUM,
   ],
   css: [[/\/\*[\s\S]*?\*\//y, 'com'], [/"[^"]*"|'[^']*'/y, 'str'], [/[.#][\w-]+(?=[^{}]*\{)/y, 'type'], [/[\w-]+(?=\s*:)/y, 'prop'], [/#[\da-f]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|%|ms|s|vh|vw|deg)?\b/iy, 'num'], [/@[\w-]+/y, 'kw']],
@@ -90,6 +91,11 @@ function tokenize(code: string, rules: Rule[]): ReactNode[] {
   flush()
   return out
 }
+
+// What is written after a slash command: words, and only the strings, flags and numbers among them coloured. A quote
+// inside a word is an apostrophe.
+const WRITTEN: Rule[] = [[/(?<!\w)(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')(?!\w)/y, 'str'], FLAG, NUM]
+export const written = (text: string) => tokenize(text, WRITTEN)
 
 // ```ansi: SGR colours (30-37, 90-97), bold and underline, as Discord renders them.
 const ANSI_COLOURS = ['#4f545c', '#dc322f', '#859900', '#b58900', '#268bd2', '#d33682', '#2aa198', '#ffffff']

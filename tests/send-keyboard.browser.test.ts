@@ -5,6 +5,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
+import { plainText } from '../web/src/command-text.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -73,7 +74,7 @@ for (const [device, size] of SCREENS) {
     try {
       await box(p).fill('/greet')
       await p.locator('.slash-item', { hasText: 'greet' }).first().tap()
-      await expect.poll(() => box(p).inputValue()).toBe('/greet who: ')
+      await expect.poll(async () => plainText(await box(p).inputValue())).toBe('/greet who: ')
       await box(p).fill('/greet who: Sam')
       await p.locator('.slash-pill', { hasText: 'words' }).tap()
       expect(await typing(p), 'after an option').toBe(true)

@@ -165,7 +165,9 @@ test.skipIf(!ready)('a command with an unknown outcome survives reload without r
     const input = p.getByPlaceholder('Message #general')
     await input.fill('/tidy')
     await p.getByRole('option', { name: /\/tidy/ }).first().click()
+    await input.press('Enter')
     await expect.poll(() => attempts).toBe(1)
+    await p.locator('.slash-error').waitFor()
     await p.reload()
     await input.waitFor()
     const review = p.getByRole('button', { name: 'Review /tidy' })
@@ -182,16 +184,19 @@ test.skipIf(!ready)('a command with an unknown outcome survives reload without r
   } finally { await p.context().close() }
 }, 45_000)
 
-test.skipIf(!ready)('desktop: Enter takes the best match, and one with no options runs', async () => {
+test.skipIf(!ready)('desktop: Enter takes the best match, and the next one runs it', async () => {
   const p = await open(false)
   const input = p.getByPlaceholder('Message #general')
   await input.fill('/backl')
   await p.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /\/tidy/, selected: true }).waitFor()
-  // It has no options: it runs as it is taken, as on Discord, and the box is empty.
-  const ran = p.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/client/commands')
+  // Also with no options it waits in the box, as on Discord.
+  const posted: string[] = []
+  p.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/client/commands') posted.push(r.postDataJSON().name) })
   await input.press('Enter')
-  expect((await ran).postDataJSON().name).toBe('tidy')
-  expect(await input.inputValue()).toBe('')
+  await p.locator('.slash-head').waitFor()
+  expect([await input.inputValue(), posted]).toEqual(['/tidy ', []])
+  await input.press('Enter')
+  await expect.poll(() => posted).toEqual(['tidy'])
   await p.context().close()
 }, 60_000)
 

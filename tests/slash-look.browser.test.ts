@@ -3,6 +3,7 @@
 // several lines. A phone has no x: Backspace at the name is its way out.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { plainText } from '../web/src/command-text.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 
@@ -18,7 +19,7 @@ const pick = async (p: Page) => {
   await p.locator('.slash-item.command').first().waitFor()
   await box.press('Enter')
   await p.locator('.slash-head').waitFor()
-  await expect.poll(() => box.inputValue()).toBe('/new-session prompt: ')
+  await expect.poll(async () => plainText(await box.inputValue())).toBe('/new-session prompt: ')
   return box
 }
 const x = (p: Page) => p.getByRole('button', { name: 'Remove command' })

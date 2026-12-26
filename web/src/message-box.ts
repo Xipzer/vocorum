@@ -72,9 +72,18 @@ export function editBox(box: HTMLTextAreaElement, start: number, end: number, te
   if (document.activeElement !== box || box.disabled || box.readOnly || box.dataset['composing'] !== undefined) return false
   box.setSelectionRange(start, end)
   inserting.add(box)
+  const was = box.value
+  let heard = false
+  const hear = () => { heard = true }
+  box.addEventListener('input', hear)
   try {
-    return text ? document.execCommand('insertText', false, text) : start === end || document.execCommand('delete')
+    const done = text ? document.execCommand('insertText', false, text) : start === end || document.execCommand('delete')
+    // Within words an input method puts in, Chromium holds the event back until they are, and by then the old value would
+    // have been drawn over the new one. Its own, when it comes, finds nothing changed.
+    if (!heard && box.value !== was) box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: text ? 'insertText' : 'deleteContent', data: text || null }))
+    return done
   } finally {
+    box.removeEventListener('input', hear)
     inserting.delete(box)
   }
 }

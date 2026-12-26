@@ -396,6 +396,8 @@ export function reactionDrafts(channel: string, id: string) {
 // the operation for automatic resend: a missing answer can mean it ran.
 export type CommandForm = {
   id: string; name: string; text: string
+  /** The options in `text` and their values, which are what runs: words in none of them are not. */
+  values?: string
   picked: Record<string, { label: string; value: string }>
   files: Record<string, { name: string; id?: string; uploading: boolean; blob?: Blob }>
   /** Which attempt this is, sent with it, so the hub can know it again after a restart. `ref`: the
@@ -404,7 +406,7 @@ export type CommandForm = {
 }
 // Run again unchanged after review, a form is the same attempt. Any edit,
 // pick or newly chosen file makes it a new one he chose after the warning.
-export const sameCommand = (a: CommandForm, b: CommandForm) => a.id === b.id && a.name === b.name && a.text === b.text &&
+export const sameCommand = (a: CommandForm, b: CommandForm) => a.id === b.id && a.name === b.name && (a.values && b.values ? a.values === b.values : a.text === b.text) &&
   JSON.stringify(a.picked) === JSON.stringify(b.picked) && Object.keys(a.files).length === Object.keys(b.files).length &&
   Object.entries(a.files).every(([k, f]) => b.files[k]?.id === f.id && b.files[k]?.name === f.name)
 // The editable form can change without changing which saved attempt it owns.

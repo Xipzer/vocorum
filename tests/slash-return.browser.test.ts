@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Locator, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { plainText } from '../web/src/command-text.ts'
 import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
 
 const ready = behaviour && engine === 'chromium'
@@ -105,7 +106,9 @@ async function split(p: Page, theme: string, name: string) {
     expect(await range(main)).toEqual([5, 10, 'backward'])
     expect(await p.evaluate(() => scrollY)).toBe(0)
   }
-  return { pane, box, run, actions, uploads, shot, pick, check }
+  // What is in the box, with ordinary spaces for the room round its chips.
+  const words = async () => plainText(await box.inputValue())
+  return { pane, box, words, run, actions, uploads, shot, pick, check }
 }
 
 for (const theme of ['vocorum', 'dark']) {
@@ -117,7 +120,7 @@ for (const theme of ['vocorum', 'dark']) {
   for (const mode of ['fine', 'touch', 'dismiss'] as const) test.skipIf(!ready)(`slash choice, IME and file await one authorised action in the split ${mode} ${theme}`, async () => {
     const p = await page(mode === 'touch')
     try {
-      const { pane, box, run, actions, uploads, shot, pick, check } = await split(p, theme, mode)
+      const { pane, box, words, run, actions, uploads, shot, pick, check } = await split(p, theme, mode)
       expect(await p.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(mode === 'touch')
       await cover(p, 64)
       await pick(sample.name)
@@ -128,7 +131,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect(await list.getByRole('option', { selected: true }).innerText()).toContain('Large')
       await p.keyboard.press('Enter')
       await list.waitFor({ state: 'detached' })
-      expect(await box.inputValue()).toBe('/fixture-form kind: Large note: ')
+      expect(await words()).toBe('/fixture-form kind: Large note: ')
       await p.keyboard.insertText('old')
       await pane.locator('.slash-command input[data-option="file"]').setInputFiles(file)
       await expect.poll(() => uploads.length).toBe(1)
@@ -144,7 +147,7 @@ for (const theme of ['vocorum', 'dark']) {
       const cdp = await p.context().newCDPSession(p)
       await cdp.send('Input.imeSetComposition', { text: 'やま', selectionStart: 2, selectionEnd: 2 })
       expect(await box.getAttribute('data-test-start')).toBe('true')
-      expect(await box.inputValue()).toContain('note: やま file: data.bin')
+      expect(await words()).toContain('note: やま file: data.bin')
       await p.keyboard.press('Control+Shift+u')
       expect(await p.getByRole('menuitem').count()).toBe(0)
       // The IME consumes Return's character and commits its candidate instead.
@@ -154,11 +157,11 @@ for (const theme of ['vocorum', 'dark']) {
       await cdp.send('Input.insertText', { text: '山' })
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
       expect(await box.getAttribute('data-test-end')).toBe('山')
-      const filled = '/fixture-form kind: Large note: 山 file: data.bin'
-      expect(await box.inputValue()).toBe(filled)
+      const filled = '/fixture-form kind: Large note: 山 file: data.bin '
+      expect(await words()).toBe(filled)
       const cursor = await range(box)
       await p.keyboard.press('Shift+Enter')
-      expect(await box.inputValue()).toBe(filled)
+      expect(await words()).toBe(filled)
       expect(actions).toEqual([])
       if (mode === 'dismiss') await cover(p, 328)
       await shot('filled')
@@ -187,7 +190,7 @@ for (const theme of ['vocorum', 'dark']) {
         await frames(p)
         await shot('return')
         expect.soft(actions).toEqual([])
-        expect(await box.inputValue()).toBe(filled)
+        expect(await words()).toBe(filled)
         expect(await range(box)).toEqual(cursor)
         expect(await run.isVisible()).toBe(true)
         await run.click()
@@ -204,10 +207,13 @@ for (const theme of ['vocorum', 'dark']) {
       await pick(empty.name)
       await frames(p)
       await shot('pick')
+      expect.soft(actions).toEqual([])
+      expect(await box.inputValue()).toBe('/fixture-empty ')
+      expect(await run.count()).toBe(soft ? 1 : 0)
+      await p.keyboard.press('Enter')
       if (soft) {
+        await frames(p)
         expect.soft(actions).toEqual([])
-        expect(await box.inputValue()).toBe('/fixture-empty ')
-        expect(await run.isVisible()).toBe(true)
         await cover(p, 64)
         await expect.poll(() => run.count()).toBe(0)
         await cover(p, 328)

@@ -63,12 +63,19 @@ async function view(name: string): Promise<Page> {
   return p
 }
 
-// /login has no options: it runs as it is picked.
+// Picked from the list and run.
+const start = async (p: Page, name: string) => {
+  const box = p.locator('.composer textarea')
+  await box.fill(`/${name}`)
+  await p.locator('.slash-item', { hasText: `/${name}` }).click()
+  await box.press('Enter')
+}
+// He leaves it before the bot has answered: its kept run is the one note about it.
+const leave = (p: Page) => p.locator('.composer textarea').press('Escape')
 // Returns the words of the reply this run will get.
 const login = async (p: Page) => {
   const reply = `Pick a provider to sign in to (${runs + 1})`
-  await p.locator('.composer textarea').fill('/login')
-  await p.locator('.slash-item', { hasText: '/login' }).click()
+  await start(p, 'login')
   return reply
 }
 // Every note the app gives about an unanswered command, wherever it is drawn.
@@ -82,8 +89,7 @@ check('three runs the bot answered late are one note, as the shared error with R
     slow = 4000
     for (let n = 0; n < 3; n++) {
       await p.getByText(await login(p)).waitFor({ timeout: 15_000 })
-      // He leaves the command (Escape), as he would to try again.
-      await p.locator('.composer textarea').fill('')
+      await p.locator('.slash-head').waitFor({ state: 'detached' })
     }
     const left = notes(p)
     // At most one note for /login, drawn as the shared error, with Retry; never the raw id.
@@ -101,6 +107,7 @@ check('a run the bot answers late reads as still working, never failed, and its 
   try {
     slow = 4000
     const reply = await login(p)
+    await leave(p)
     await p.locator('.command-working', { hasText: '/login is still working' }).waitFor({ timeout: 6000 })
     expect(await p.locator('.error-note').count()).toBe(0)
     expect(await rawIds(p)).toEqual([])
@@ -110,12 +117,29 @@ check('a run the bot answers late reads as still working, never failed, and its 
   } finally { await p.context().close() }
 }, 120_000)
 
+check('picked from the list and answered late, a command leaves the box with that answer; the words after it stay, and sent again before that it is the same run', async () => {
+  const p = await view('logins-picked')
+  try {
+    slow = 4500
+    const box = p.locator('.composer textarea'), before = runs, reply = `Pick a provider to sign in to (${runs + 1})`
+    await start(p, 'login')
+    const unanswered = p.locator('.slash-error', { hasText: 'No answer yet from /login.' })
+    await unanswered.waitFor({ timeout: 6000 })
+    await p.keyboard.type('then the roses')
+    await box.press('Enter')
+    await p.getByText(reply).waitFor({ timeout: 15_000 })
+    await p.locator('.slash-head').waitFor({ state: 'detached' })
+    await expect.poll(() => box.inputValue()).toBe('then the roses')
+    expect([runs - before, await notes(p).count()]).toEqual([1, 0])
+  } finally { await p.context().close() }
+}, 60_000)
+
 check('Retry on the note asks again for the same run: the bot is not run twice, and the note goes once it is known to have run', async () => {
   const p = await view('logins-retry')
   try {
     slow = 3600
-    await p.locator('.composer textarea').fill('/connect')
-    await p.locator('.slash-item', { hasText: '/connect' }).click()
+    await start(p, 'connect')
+    await leave(p)
     // Still working first; no reply comes (the bot answered with a form), so after a while it may have run.
     await p.locator('.command-working', { hasText: '/connect is still working' }).waitFor({ timeout: 6000 })
     const note = p.locator('.error-note', { hasText: '/connect may have run. Check the thread.' })

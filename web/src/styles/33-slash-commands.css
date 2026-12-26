@@ -323,8 +323,8 @@
   height: 28px;
   padding: 0 8px;
   border-radius: var(--r-inline);
-  background: rgb(var(--accent-rgb) / 0.16);
-  color: var(--accent-mark);
+  background: var(--fill-control-hover);
+  color: var(--text-strong);
   font: 600 15px/20px var(--font);
 }
 
@@ -334,7 +334,9 @@
   position: absolute;
   z-index: 0;
   box-sizing: border-box;
+  /* A chip is wider than its letters and is not cut at the end of a line; up and down it scrolls with them. */
   overflow: hidden;
+  overflow: visible clip;
   color: var(--text);
   pointer-events: none;
 }
@@ -354,45 +356,60 @@
   position: relative;
   z-index: 1;
 }
+/* A chip ends past its value (--room): a line breaks so much earlier, and that is still in the field. */
+.slash-backdrop.with-chips ~ textarea {
+  padding-right: 9px;
+}
+/* A picked name: the box's own letters with a thin line round them, as bold as Discord's. A bold face is wider, and the
+   caret, which the box sets, would stand inside the name. */
+.slash-ink-name {
+  color: var(--text-strong);
+  -webkit-text-stroke: 0.03em currentColor;
+}
+/* A chip is drawn round its letters, which stand where the box itself sets them. Its room is the spaces before, in and
+   after it (command-text.ts); what it takes of them its margins give back, and a wrapped one takes none at the break.
+   Discord's numbers: 5 from the word before it to its line, 9 to the option's name, 8 to the value's cell and 8 in it. */
 .slash-ink {
-  color: inherit;
-  background: var(--fill-control-hover);
+  --room: 9px;
+  --cell: 4px;
+  margin-inline: calc(-1 * var(--room));
+  padding: 2px var(--room);
   border-radius: var(--r-inline);
-  box-shadow: 0 0 0 2px var(--fill-control-hover);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  background: var(--fill-control-hover);
+  color: inherit;
+}
+.slash-ink.tight {
+  --room: 2px;
+  --cell: 0px;
 }
 .slash-ink.missing {
-  box-shadow: 0 0 0 2px var(--fill-control-hover), 0 0 0 3px var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
 }
-/* A computer and an iPad: a chip is a line round two cells, the name's and the value's a shade over it, and the line is
-   the accent while the caret is in it. The room at its ends is taken back by its margins and a wrapped one has none
-   there, so every letter stands where the box itself sets it. The line is four shadows of the whole shape, so it goes
-   round all the rows of a long value as one (an outline goes round each row in Safari). */
+/* The colon is in the text and not to be seen: the value's cell says it. */
+.slash-ink-colon {
+  color: transparent;
+}
+.slash-ink-value {
+  margin-right: calc(-1 * var(--room));
+  padding: 2px var(--room) 2px 0;
+  border-radius: 0 var(--r-inline) var(--r-inline) 0;
+  background: linear-gradient(90deg, transparent var(--cell), rgb(var(--tint-rgb) / 0.086) var(--cell));
+}
+/* A computer and an iPad: a chip is a line round its two cells, the accent while the caret is in it. The line is four
+   shadows of the whole shape, so it goes round all the rows of a long value as one (an outline goes round each row in
+   Safari). */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .slash-ink {
-    margin-inline: -2px;
-    padding: 2px 0 2px 2px;
     --chip-line: var(--backdrop, var(--bg-1));
     background: var(--composer-fill);
     filter: drop-shadow(1px 0 0 var(--chip-line)) drop-shadow(-1px 0 0 var(--chip-line)) drop-shadow(0 1px 0 var(--chip-line)) drop-shadow(0 -1px 0 var(--chip-line));
-    -webkit-box-decoration-break: slice;
-    box-decoration-break: slice;
-  }
-  .slash-ink,
-  .slash-ink.missing {
-    box-shadow: none;
   }
   .slash-ink.on {
     --chip-line: var(--accent-mark);
   }
   .slash-ink.missing {
     --chip-line: var(--danger);
-  }
-  .slash-ink-value {
-    padding: 2px 2px 2px 0;
-    border-radius: 0 var(--r-inline) var(--r-inline) 0;
-    background: rgb(var(--tint-rgb) / 0.086);
+    box-shadow: none;
   }
 }
 /* With a command in the box its own Send runs it: the box's Send, voice note and ways stand aside. */

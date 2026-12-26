@@ -2,6 +2,7 @@
 // that command alone. Check what the bot and the next chat message receive.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
+import { plainText } from '../web/src/command-text.ts'
 import { appKeyboard, behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -21,6 +22,8 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const box = (p: Page) => p.locator('.composer textarea').first()
+// What is in the box, with ordinary spaces for the room round its chips.
+const words = async (p: Page) => plainText(await box(p).inputValue())
 // A command goes as Discord's does: Escape (or Backspace at its name; the header has no x, 1f2d3c66).
 // The box is then empty.
 const cancelCommand = async (p: Page) => {
@@ -148,8 +151,8 @@ for (const how of ['paste', 'drop'] as const) test.skipIf(!behaviour)(`${how} fi
     const uploaded = p.waitForResponse(r => r.url().endsWith('/client/uploads'))
     await offer(p, how, name)
     await uploaded
-    expect(await box(p).inputValue()).toBe(`/submit-file note: draft file: ${name}`)
-    await expect.poll(() => p.locator('.slash-head-line').textContent()).toBe('Source file')
+    expect(await words(p)).toBe(`/submit-file note: draft file: ${name} `)
+    await expect.poll(() => p.locator('.slash-head-line').textContent()).toBe('Submit a report')
     if (phone) await p.getByRole('button', { name: 'Run command' }).click()
     else await box(p).press('Enter')
     await nextMessage(p, `plain after ${how}`)
@@ -211,14 +214,14 @@ test.skipIf(!behaviour)('an explicit second run of an edited command uses fresh 
     })
     await pick(p, 'submit-file')
     await offer(p, 'paste', 'kept.txt')
-    expect(await box(p).inputValue()).toContain('file: kept.txt')
+    expect(await words(p)).toContain('file: kept.txt')
     const run = p.getByRole('button', { name: 'Run command' })
     await run.tap()
     await expect.poll(async () => ({ ids, uploaded, alert: await p.locator('.slash-error').allTextContents() }), {timeout: 3000}).toEqual({ ids: ['1'], uploaded: [true], alert: [] })
     await box(p).fill('/submit-file note: revised file: kept.txt')
     gate.resolve()
     await p.locator('.slash-send:disabled').waitFor({ state: 'detached' })
-    expect(await box(p).inputValue()).toBe('/submit-file note: revised file: kept.txt')
+    expect(await words(p)).toBe('/submit-file note: revised file: kept.txt')
     expect(uploaded).toEqual([true])
     await run.tap()
     await expect.poll(() => ids.length).toBe(2)
@@ -237,7 +240,7 @@ test.skipIf(!behaviour)('a command without a file option declines chat drops and
     await offer(p, 'chat', 'dropped.txt')
     await offer(p, 'paste', 'pasted.txt')
     await p.getByText('This command doesn’t take files.', { exact: true }).first().waitFor()
-    expect(await box(p).inputValue()).toBe('/text-only note: draft')
+    expect(await words(p)).toBe('/text-only note: draft')
     await cancelCommand(p)
     await nextMessage(p, 'after cancellation')
     expect(uploads).toEqual([])
@@ -252,14 +255,14 @@ test.skipIf(!behaviour)('a multi-file drop is declined as a whole; a later paste
     p.on('request', r => { if (r.url().endsWith('/client/uploads')) uploads.push(r.method()) })
     await offer(p, 'drop', 'one.txt', 'two.txt')
     await p.getByText('No files added. Add one file at a time.', { exact: true }).first().waitFor()
-    expect(await box(p).inputValue()).toBe('/submit-file note: draft')
+    expect(await words(p)).toBe('/submit-file note: draft')
     const uploaded = p.waitForResponse(r => r.url().endsWith('/client/uploads'))
     await offer(p, 'chat', 'chosen.txt')
     await uploaded
-    await expect.poll(() => p.locator('.slash-head-line').textContent()).toBe('Source file')
+    await expect.poll(() => p.locator('.slash-head-line').textContent()).toBe('Submit a report')
     await offer(p, 'paste', 'unexpected.txt')
     await p.getByText('File not added. Choose a file option in the command.', { exact: true }).first().waitFor()
-    expect(await box(p).inputValue()).toBe('/submit-file note: draft file: chosen.txt')
+    expect(await words(p)).toBe('/submit-file note: draft file: chosen.txt ')
     await cancelCommand(p)
     await nextMessage(p, 'after removing the file command')
     expect(uploads).toEqual(['POST'])

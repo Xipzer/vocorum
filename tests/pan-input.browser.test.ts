@@ -27,6 +27,7 @@ test.skipIf(!behaviour)(`a late ${kind} reply cannot reverse a wheel pan up a th
     if (kind === 'command') {
       await composer.locator('textarea').first().fill('/abort')
       await p.locator('.slash-item', { hasText: '/abort' }).first().click()
+      await composer.locator('textarea').first().press('Enter')
     } else {
       await composer.locator('input[type=file]').first().setInputFiles({ name: 'memo.txt', mimeType: 'text/plain', buffer: Buffer.from('Checking') })
       await p.locator('.composer-box .upload-tile:not(.busy):not(.failed)').waitFor()

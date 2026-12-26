@@ -7,13 +7,14 @@
 // ones, the one the caret is in filled with the accent) and the focused option's description. Its
 // choices stand over the header, as wide as the box, readable to their end and never sideways, and
 // never under the keyboard. The box's own round Send runs it; Backspace at its name or the x takes it
-// away; a command with no options waits for Send; a required option left empty is said under
+// away; a command with no options waits for Send too; a required option left empty is said under
 // the header in Discord's words. The chat stays at its bottom as the header comes and a chip grows.
 // A computer keeps Enter to run. FOLD_SHOTS takes the stills in both themes.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { appKeyboard, behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
+import { plainText } from '../web/src/command-text.ts'
 
 const PROVIDERS = ['Northwind', 'Juniper Cloud', 'Halcyon Compute Exchange', 'Open Relay Collective']
 const MODELS = [
@@ -92,6 +93,8 @@ async function chat(size: Size, { touch = true, theme = 'vocorum', app = {}, sto
   return p
 }
 const box = (p: Page) => p.locator('.composer textarea').first()
+// What is in the box, with ordinary spaces for the room round its chips.
+const words = async (p: Page) => plainText(await box(p).inputValue())
 const picker = (p: Page) => p.getByRole('listbox', { name: 'Commands' })
 const row = (p: Page, name: string) => picker(p).locator('.slash-item').filter({ has: p.locator('.slash-name').getByText(`/${name}`, { exact: true }) }).first()
 async function pick(p: Page, name: string) {
@@ -203,13 +206,16 @@ for (const theme of ['vocorum', 'dark'] as const) for (const phone of [false, tr
           return part && part.getBoundingClientRect().width > 0 ? getComputedStyle(part).color : null
         }
         const r = el.getBoundingClientRect(), b = layer?.getBoundingClientRect()
-        return { aligned: b && Math.abs(b.left - r.left) < 2 && Math.abs(b.top - r.top) < 2, name: ink('.tk-fn', el.value.split(' ')[0]!), flag: ink('.tk-attr', '--session'), caret: getComputedStyle(el).caretColor, text: layer?.textContent?.replace(/\u200b$/, ''), value: el.value }
+        const probe = document.createElement('i'); probe.style.color = 'var(--text-strong)'; document.body.append(probe)
+        const strong = getComputedStyle(probe).color; probe.remove()
+        return { aligned: b && Math.abs(b.left - r.left) < 2 && Math.abs(b.top - r.top) < 2, name: ink('span', el.value.split(' ')[0]!), plain: layer && getComputedStyle(layer).color, strong, flag: ink('.tk-attr', '--session'), caret: getComputedStyle(el).caretColor, text: layer?.textContent?.replace(/\u200b$/, ''), value: el.value }
       })
       expect.soft(paint.text).toBe(paint.value)
       expect.soft(paint.aligned).toBe(true)
-      expect.soft(paint.name).toBeTruthy()
+      // A picked name is white; before that it is as plain as the words.
+      expect.soft(paint.name).toBe(stage === 'form' ? paint.strong : paint.plain)
       expect.soft(paint.flag).toBeTruthy()
-      expect.soft(paint.name).not.toBe(paint.flag)
+      expect.soft([paint.plain, paint.strong]).not.toContain(paint.flag)
       expect.soft(paint.caret).not.toBe('rgba(0, 0, 0, 0)')
     }
     const raw = '/session-id --session demo'
@@ -307,7 +313,7 @@ inBoth('phone: a picked command stays in the box: chips typed inline, pills with
   expect(await p.locator('.slash-head-row > :first-child').evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(24)
   expect(await pills(p)).toEqual(['optional', 'model', 'variant', 'scope'])
   expect(await line(p)).toBe(SET_MODEL.description)
-  expect(await box(p).inputValue()).toBe('/set-model ')
+  expect(await words(p)).toBe('/set-model ')
   expect(await p.locator('.slash-pill.on').count()).toBe(0)
   // The header is a card of its own, 8 over the box; a pill is 36 high, a finger reaches 44.
   const s0 = await shape(p)
@@ -317,18 +323,18 @@ inBoth('phone: a picked command stays in the box: chips typed inline, pills with
 
   // A pill puts its chip in the box with the caret in it: filled with the accent, its description under it, its choices over the header.
   await pill(p, 'variant').click()
-  await expect.poll(() => box(p).inputValue()).toBe('/set-model variant: ')
+  await expect.poll(() => words(p)).toBe('/set-model variant: ')
   await expect.poll(() => p.locator('.slash-pill.on').textContent()).toBe('variant')
   expect(await pill(p, 'variant').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(await accent(p))
   expect(await pill(p, 'model').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await accent(p))
   expect(await line(p)).toBe('Thinking level, or none')
   await choices(p).locator('.slash-item', { hasText: 'High' }).waitFor()
   await choices(p).locator('.slash-item', { hasText: 'High' }).click()
-  await expect.poll(() => box(p).inputValue()).toBe('/set-model variant: High ')
+  await expect.poll(() => words(p)).toBe('/set-model variant: High ')
   await expect.poll(() => choices(p).count()).toBe(0)
   // The longest choices: each reads to its end, the list never sideways.
   await pill(p, 'model').click()
-  await expect.poll(() => box(p).inputValue()).toBe('/set-model variant: High model: ')
+  await expect.poll(() => words(p)).toBe('/set-model variant: High model: ')
   await choices(p).locator('.slash-item').nth(MODELS.length - 1).waitFor()
   const s = await shape(p)
   await readable(p, s, 'model')
@@ -338,10 +344,10 @@ inBoth('phone: a picked command stays in the box: chips typed inline, pills with
     expect.soft(r.box.height, `"${r.text}" is a finger high`).toBeGreaterThanOrEqual(44)
   }
   await choices(p).locator('.slash-item', { hasText: MODELS[8]! }).click()
-  await expect.poll(() => box(p).inputValue()).toBe(`/set-model variant: High model: ${MODELS[8]} `)
+  await expect.poll(() => words(p)).toBe(`/set-model variant: High model: ${MODELS[8]} `)
   // The chips: each option on its grey ground, inside the box, over its own words.
   const chips = (await shape(p)).chips
-  expect(chips.map((c) => c.text)).toEqual(['variant: High', `model: ${MODELS[8]}`])
+  expect(chips.map((c) => plainText(c.text ?? ''))).toEqual(['variant: High', `model: ${MODELS[8]}`])
   const t = (await shape(p)).text
   for (const c of chips) for (const r of c.runs) expect.soft(r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5, `${c.text} lies in the box`).toBe(true)
   // Back in a chip: its list opens with its choice marked, in view.
@@ -365,7 +371,7 @@ inBoth('phone: a picked command stays in the box: chips typed inline, pills with
   await p.getByText('Running /set-model').last().waitFor()
   expect(ran.slice(before)).toEqual([{ name: 'set-model', options: [{ name: 'variant', value: 'high' }, { name: 'model', value: 'model-8' }].sort((a, b) => SET_MODEL.options.findIndex((o) => o.name === a.name) - SET_MODEL.options.findIndex((o) => o.name === b.name)) }])
   await expect.poll(() => head(p).count()).toBe(0)
-  expect(await box(p).inputValue()).toBe('')
+  expect(await words(p)).toBe('')
   await p.context().close()
 })
 
@@ -378,28 +384,28 @@ inBoth('phone: Backspace removes a command or its empty chip; a command with no 
   expect(await p.getByRole('button', { name: /cancel/i }).count()).toBe(0)
   await box(p).press('Backspace')
   await expect.poll(() => head(p).count()).toBe(0)
-  expect(await box(p).inputValue()).toBe('')
+  expect(await words(p)).toBe('')
   await pick(p, 'set-model')
   await pill(p, 'scope').click()
-  await expect.poll(() => box(p).inputValue()).toBe('/set-model scope: ')
+  await expect.poll(() => words(p)).toBe('/set-model scope: ')
   // Backspace in a chip deletes letters, then the empty chip, then the command.
   await p.keyboard.type('ab')
   await box(p).press('Backspace')
   await box(p).press('Backspace')
-  await expect.poll(() => box(p).inputValue()).toBe('/set-model scope: ')
+  await expect.poll(() => words(p)).toBe('/set-model scope: ')
   await box(p).press('Backspace')
-  await expect.poll(() => box(p).inputValue()).toBe('/set-model ')
+  await expect.poll(() => words(p)).toBe('/set-model ')
   expect(await head(p).count()).toBe(1)
   await box(p).press('Backspace')
   await expect.poll(() => head(p).count()).toBe(0)
-  expect(await box(p).inputValue()).toBe('')
+  expect(await words(p)).toBe('')
   // A tap on /abort in the phone film only fills the box. Backspace can still cancel.
   const before = ran.length
   await pick(p, 'sign-in')
-  expect(await box(p).inputValue()).toBe('/sign-in ')
+  expect(await words(p)).toBe('/sign-in ')
   await head(p).waitFor()
   await box(p).press('Backspace')
-  await expect.poll(() => box(p).inputValue()).toBe('')
+  await expect.poll(() => words(p)).toBe('')
   await pick(p, 'sign-in')
   expect(ran.length).toBe(before)
   await p.getByRole('button', { name: 'Run command' }).tap()
@@ -415,20 +421,20 @@ inBoth('phone: a required option left empty is said under the header in Discord\
   await head(p).waitFor()
   // Required first, then "optional" and the rest; the first required one is in the box with the caret.
   expect(await pills(p)).toEqual(['title', 'owner', 'optional', 'channel', 'days', 'private', 'attachment'])
-  expect(await box(p).inputValue()).toBe('/file-report title: ')
+  expect(await words(p)).toBe('/file-report title: ')
   await expect.poll(() => p.locator('.slash-pill.on').textContent()).toBe('title')
   const before = ran.length
   await run(p).click()
   await expect.poll(() => line(p)).toBe('This option is required. Specify a value.')
   expect(await p.locator('.slash-head-line').getAttribute('role')).toBe('alert')
   expect(await pill(p, 'title').getAttribute('class')).toContain('missing')
-  expect(await p.locator('.slash-ink.missing').textContent()).toBe('title: ')
+  expect(plainText((await p.locator('.slash-ink.missing').textContent())!)).toBe('title: ')
   await p.keyboard.type('Weekly numbers')
   await expect.poll(() => line(p)).toBe(FILE_REPORT.options[0]!.description)
   expect(await p.locator('.slash-ink.missing').count(), 'its chip is no longer marked once it has a value').toBe(0)
   // The next one wanting: its chip comes into the box, the caret in it.
   await run(p).click()
-  await expect.poll(() => box(p).inputValue()).toBe('/file-report title: Weekly numbers owner: ')
+  await expect.poll(() => words(p)).toBe('/file-report title: Weekly numbers owner: ')
   await expect.poll(() => p.locator('.slash-pill.on').textContent()).toBe('owner')
   expect(await line(p)).toBe('This option is required. Specify a value.')
   // A person is picked from their list.
@@ -485,7 +491,7 @@ inBoth('phone: a command\'s subcommands are commands of their own in the picker,
   await head(p).waitFor()
   expect(await p.locator('.slash-head-name').textContent()).toBe('/roll-out production')
   expect(await pills(p)).toEqual(['tag', 'optional', 'notify'])
-  expect(await box(p).inputValue()).toBe('/roll-out production tag: ')
+  expect(await words(p)).toBe('/roll-out production tag: ')
   await p.keyboard.type('v2.4.0')
   const before = ran.length
   await run(p).click()
@@ -596,7 +602,7 @@ test.skipIf(!behaviour)('a computer keeps Enter to run: picked by Enter, a pill 
   expect(inColumn(t), 'the apps stand in a 48 column on the left').toEqual([true, 48, true, true, true, t.tabs.map(() => 32)])
   await box(p).press('Enter')
   await head(p).waitFor()
-  expect(await box(p).inputValue()).toBe('/set-model ')
+  expect(await words(p)).toBe('/set-model ')
   // No Send of its own on a computer, as the box has none: Enter runs it.
   expect(await run(p).count()).toBe(0)
   await pill(p, 'model').click()
@@ -616,7 +622,7 @@ test.skipIf(!behaviour)('a computer keeps Enter to run: picked by Enter, a pill 
   await expect.poll(marked).toEqual({ text: MODELS[0], inView: true })
   const before = ran.length
   await box(p).press('Enter')
-  await expect.poll(() => box(p).inputValue()).toBe(`/set-model model: ${MODELS[0]} `)
+  await expect.poll(() => words(p)).toBe(`/set-model model: ${MODELS[0]} `)
   await box(p).press('Enter')
   await expect.poll(() => ran.length).toBe(before + 1)
   expect(ran.slice(before)).toEqual([{ name: 'set-model', options: [{ name: 'model', value: 'model-0' }] }])
@@ -627,7 +633,7 @@ test.skipIf(!behaviour)('a computer keeps Enter to run: picked by Enter, a pill 
   await head(p).waitFor()
   await p.getByText('Running /set-model').last().waitFor()
   await p.waitForTimeout(100)
-  expect([await head(p).count(), await box(p).inputValue()]).toEqual([1, '/set-model '])
+  expect([await head(p).count(), await words(p)]).toEqual([1, '/set-model '])
   // Escape takes a command away.
   await box(p).press('Escape')
   await expect.poll(() => head(p).count()).toBe(0)
@@ -648,14 +654,14 @@ test.skipIf(!behaviour)('a file still uploading when its command goes leaves not
     await p.locator('input[type=file][data-option="attachment"]').setInputFiles({ name: 'late.txt', mimeType: 'text/plain', buffer: Buffer.from('late') })
   }
   await pickFile()
-  await expect.poll(() => box(p).inputValue()).toContain('attachment: late.txt')
+  await expect.poll(() => words(p)).toContain('attachment: late.txt')
   await box(p).press('Escape')
-  await expect.poll(() => box(p).inputValue()).not.toContain('/file-report')
+  await expect.poll(() => words(p)).not.toContain('/file-report')
   await box(p).fill('/file-report')
   await p.locator('.palette.commands .slash-item', { hasText: '/file-report' }).first().click()
   release()
   await p.waitForTimeout(800)
-  expect(await box(p).inputValue()).not.toContain('late.txt')
+  expect(await words(p)).not.toContain('late.txt')
   expect(await p.getByText(/late\.txt was not uploaded/).count()).toBe(0)
   await p.context().close()
 }, 60_000)

@@ -21,6 +21,7 @@ import { confirmedSend, setTargetSending, targetSending, useTargetSending, type 
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { keepCommand, keptCommand } from './command-draft.ts'
+import { plainText } from './command-text.ts'
 import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion, plain } from './text.ts'
@@ -1212,8 +1213,9 @@ export function Composer({
         return
       }
       beforeEdit.current = start !== end ? { value, start, end, direction } : null
-      if (e.inputType === 'insertText' && e.data === ':' && e.cancelable && start === end && !composition.current && !softwareReturn() &&
-          closing.current(`${value.slice(0, start)}:${value.slice(end)}`, start + 1, true)) e.preventDefault()
+      if (e.inputType !== 'insertText' || !e.data || !e.cancelable || composition.current || softwareReturn()) return
+      const next = value.slice(0, start) + e.data + value.slice(end), at = start + e.data.length
+      if ((e.data === ':' && start === end && closing.current(next, at, true)) || placing.current(value, next, at)) e.preventDefault()
     }
     el.addEventListener('beforeinput', remember)
     return () => el.removeEventListener('beforeinput', remember)
@@ -1672,6 +1674,35 @@ export function Composer({
     editText(next)
     setCaret({ start: a, end: b })
   }
+  // Words typed or pasted behind a picked command go into its options (SlashCommand.tsx `place`): `was`, what the field holds,
+  // becomes `next` with each of them in its place. As a finished emoji: before the key is in, one step for Undo.
+  const fillOptions = (was: string, next: string, at: number) => {
+    const placed = command && !pausedForm ? slash.place(next, at) : null
+    if (!placed) return false
+    // Only what is new, whole characters, so that Undo leaves the caret where it was.
+    const old = [...was], now = [...placed.text], most = Math.min(old.length, now.length)
+    let same = 0, end = 0
+    while (same < most && old[same] === now[same]) same++
+    while (end < most - same && old.at(-1 - end) === now.at(-1 - end)) end++
+    const start = old.slice(0, same).join('').length, changed = old.slice(same, old.length - end).join('').length
+    replaceRange(start, start + changed, now.slice(same, now.length - end).join(''), [placed.at, placed.at], was)
+    return true
+  }
+  const placing = useRef(fillOptions)
+  placing.current = fillOptions
+  // From a picker, where the caret was. A server's emoji reads as :name: while typing; sending turns it back into the emoji.
+  const putEmoji = (emoji: string) => {
+    const words = customName(emoji) ? `:${customName(emoji)}:` : emoji
+    if (!fillOptions(text, text.slice(0, caret.start) + words + text.slice(caret.end), caret.start + words.length)) replaceRange(caret.start, caret.end, words)
+  }
+  // A command's text without the room round its chips, which is the box's own.
+  const copyPlain = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const { value, selectionStart: start, selectionEnd: end } = e.currentTarget
+    if (!command || start === end) return
+    e.preventDefault()
+    e.clipboardData.setData('text/plain', plainText(value.slice(start, end)))
+    if (e.type === 'cut') replaceRange(start, end, '')
+  }
   // ":tada:" typed to its end is the emoji, as in Discord; a server's own stays its name until it is sent.
   // Before the colon is in (`typing`), so that it is one step for Undo; a screen's keyboard keeps its own
   // record of what it typed, and there the finished name is replaced.
@@ -1736,8 +1767,8 @@ export function Composer({
     if (entry.key !== draftKey || (!entry.revision && !ran)) return
     if (!entry.revision) setEntry(e => e.key === draftKey && !e.revision ? { ...e, revision: 1 } : e)
     keepCommand(channelId, slash.form)
-    writeDraft(draftKey, command && !slash.form ? '' : entry.text)
-  }, [draftKey, entry, command, slash.form])
+    writeDraft(draftKey, command && !slash.form ? slash.draft : entry.text)
+  }, [draftKey, entry, command, slash.form, slash.draft])
 
   // Wrap (or unwrap) the selection in a Discord marker; quote prefixes each line.
   const format = (f: (typeof FORMATS)[number]) => {
@@ -1796,11 +1827,12 @@ export function Composer({
     return () => { sizes.disconnect(); window.removeEventListener('resize', again) }
   }, [barred])
 
-  const chooseCommand = (c: Command, args = '') => {
+  // `listed`: picked from the list, not sent as a name.
+  const chooseCommand = (c: Command, { args = '', listed = false } = {}) => {
     setInviteInput(null)
     if (c !== inviteCommand || inviteInput === null) setText('')
     setPick(0)
-    if (!isVocorum(c)) return slash.pick(c)
+    if (!isVocorum(c)) return slash.pick(c, listed)
     if (c !== inviteCommand || !pausedForm) setCommand(null)
     noteUsed(c)
     setCardArgs(args)
@@ -1854,6 +1886,8 @@ export function Composer({
     saved: committed.current.entry === entry && committed.current.text === text &&
       entry.key === draftKey && entry.text === text && !composition.current && savedScheduleDraft(draftKey, text),
   })
+  // What goes as a message: each name as who it is, and a command's text with the spaces he typed.
+  const wordsOut = (words: string) => quiet(sentWords(words.startsWith('/') ? plainText(words) : words, guildId))
   // Every file of a message at the hub, as Send does it. Null when one was taken away or did not arrive.
   const filesUp = async (files: DraftFile[]) => {
     if (sending.current) return null
@@ -1875,7 +1909,7 @@ export function Composer({
     const answers = replyTo && { message_id: replyTo.id, ...(!replyPing && { ping: false as const }) }, answered = replyRevision.current
     const owned = () => sameViewer() && currentInput() && draftOf(channelId) === draftKey
     const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
-      const { body, flags } = quiet(sentWords(content, guildId))
+      const { body, flags } = wordsOut(content)
       const expanded = await expandEmoji(body, guildId)
       if (!owned()) return
       const attached = files.length ? await filesUp(files) : []
@@ -2256,9 +2290,9 @@ export function Composer({
     // A Vocorum command typed with words after it ("/add-device iPad") runs here, never sent.
     const typed = /^\/([\w-]+)\s+([\s\S]+)$/.exec(text.trim())
     const ownTyped = typed && own.find((c) => c.name === typed[1])
-    if (ownTyped) return chooseCommand(ownTyped, typed[2]!.trim())
+    if (ownTyped) return chooseCommand(ownTyped, { args: typed[2]!.trim() })
     if (matches.length && slashQuery !== '') {
-      chooseCommand(matches[pick] ?? matches[0]!)
+      chooseCommand(matches[pick] ?? matches[0]!, { listed: true })
       return
     }
     // An exact command name runs, the list put away or not; never a message. Before the bot's
@@ -2276,7 +2310,7 @@ export function Composer({
     }
     if (localInput) return
     const files = uploads
-    const { body, flags } = quiet(sentWords(text, guildId))
+    const { body, flags } = wordsOut(text)
     if (!body.trim() && files.length === 0) return
     if (sending.current || (target && targetGoing)) {
       const same = handing.current === inBox() || (targetGoing && !targetGoing.first && heldTarget?.text === text)
@@ -2562,7 +2596,7 @@ export function Composer({
           </div>
         )}
         {card && <CommandCard command={card} channelId={channelId} args={cardArgs} onClose={closeCard} />}
-        {matches.length > 0 && <CommandPicker rows={matches} pick={pick} onPick={setPick} onChoose={chooseCommand} appOf={appOf} app={app} />}
+        {matches.length > 0 && <CommandPicker rows={matches} pick={pick} onPick={setPick} onChoose={(c) => chooseCommand(c, { listed: true })} appOf={appOf} app={app} />}
         {suggestions.length > 0 && (
           <div className="palette suggest" role="listbox" ref={suggestList} aria-label={token?.trigger === '@' ? 'Members' : token?.trigger === '#' ? 'Channels' : 'Emoji'}>
             {suggestions.map((s, index) => (
@@ -2590,10 +2624,7 @@ export function Composer({
             anchor={emojiAt}
             multiple
             guildId={guildId}
-            onPick={(emoji) => {
-              // A server emoji reads as :name: while typing; sending turns it back into the emoji.
-              replaceRange(caret.start, caret.end, customName(emoji) ? `:${customName(emoji)}:` : emoji)
-            }}
+            onPick={putEmoji}
             onClose={() => setEmojiAt(null)}
           />
         )}
@@ -2728,9 +2759,9 @@ export function Composer({
                   setBar(null)
                 }}
                 onCompositionEnd={e => {
-                  const live = composition.current?.key === draftKey && textarea.current === e.currentTarget && Boolean(e.data)
-                  endComposition(e.currentTarget, e.data, e.nativeEvent.isTrusted)
-                  if (live) trackCaret()
+                  const el = e.currentTarget, live = composition.current?.key === draftKey && textarea.current === el && Boolean(e.data)
+                  endComposition(el, e.data, e.nativeEvent.isTrusted)
+                  if (live && !fillOptions(el.value, el.value, el.selectionStart)) trackCaret()
                 }}
                 rows={1}
                 value={preedit ?? text}
@@ -2757,13 +2788,15 @@ export function Composer({
                     endComposition(e.currentTarget, e.target.value, input.isTrusted, true)
                     return trackCaret()
                   }
-                  const closed = (e.nativeEvent as InputEvent).data === ':' && closeEmoji(e.target.value, e.target.selectionStart)
-                  if (!closed) editText(e.target.value, value => {
+                  const input = e.nativeEvent as InputEvent, { value: next, selectionStart: at } = e.target
+                  const placed = (input.data === ':' && closeEmoji(next, at)) ||
+                    (input.inputType?.startsWith('insert') && !insertedInput(e.currentTarget) && fillOptions(next, next, at))
+                  if (!placed) editText(next, value => {
                     setText(value)
                     if (e.nativeEvent.isTrusted) typed(e.currentTarget, value)
                   })
                   if (e.target.value) forkTyped(channelId)
-                  if (!closed) setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
+                  if (!placed) setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
                   setDismissed(null)
                 }}
                 onSelect={trackCaret}
@@ -2778,6 +2811,8 @@ export function Composer({
                   yieldAdding()
                   void warmPhotos(library)
                 }}
+                onCopy={copyPlain}
+                onCut={copyPlain}
                 onPaste={(e) => {
                   if (e.clipboardData.files.length) {
                     e.preventDefault()
@@ -2786,7 +2821,8 @@ export function Composer({
                   }
                   // A copied mention is the name of who it means here too.
                   const { value, selectionStart: start, selectionEnd: end } = e.currentTarget, pasted = e.clipboardData.getData('text/plain')
-                  const words = command ? pasted : boxWords(pasted, guildId, value.slice(0, start).slice(-2), value.slice(end, end + 2))
+                  const words = command ? plainText(pasted) : boxWords(pasted, guildId, value.slice(0, start).slice(-2), value.slice(end, end + 2))
+                  if (fillOptions(value, value.slice(0, start) + words + value.slice(end), start + words.length)) return e.preventDefault()
                   if (words === pasted) return
                   e.preventDefault()
                   replaceRange(start, end, words)
@@ -2846,7 +2882,7 @@ export function Composer({
                   }
                   if (matches.length && !e.nativeEvent.isComposing && !e.shiftKey && (e.key === 'Tab' || e.key === 'Enter')) {
                     e.preventDefault()
-                    if (!e.repeat) chooseCommand(matches[pick] ?? matches[0]!)
+                    if (!e.repeat) chooseCommand(matches[pick] ?? matches[0]!, { listed: true })
                     return
                   }
                   // Up in an empty box edits your last message, like Discord.
@@ -2969,8 +3005,7 @@ export function Composer({
         replaceRange(start - before.length, start, '')
       }} onPick={(emoji) => {
         rememberEmoji(emoji)
-        // As the picker over the box does: where the caret was, a server emoji as :name: while typing.
-        replaceRange(caret.start, caret.end, customName(emoji) ? `:${customName(emoji)}:` : emoji)
+        putEmoji(emoji)
       }} /> : undefined} />)}
       {plusMenu && <Sheet spec={plusMenu} onClose={() => setPlusMenu(null)} />}
       {sheet && (sheet.preview

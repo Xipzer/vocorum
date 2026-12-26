@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { snowflake } from '../src/config.ts'
+import { plainText } from '../web/src/command-text.ts'
 import { behaviour, engine, startFold, type Fold, watchSockets } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
@@ -43,6 +44,8 @@ async function fixture(theme: string, phone = false) {
       writes.push('kept file')
       return r.fulfill({ json: { id: upload, filename: 'kept.txt', size: 10, content_type: 'text/plain', url: '/kept.txt' } })
     }
+    // A picked command asks for the choices of its empty option in a moment: a busy computer gets there before the paste.
+    if (path.endsWith('/autocomplete') && !req.postDataJSON().options.some((o: { value: string }) => o.value)) return r.fulfill({ json: { choices: [] } })
     writes.push(path.split('/').at(-1)!)
     if (path === `/client/channels/${id}/messages`) {
       const { content, delivery, nonce } = req.postDataJSON()
@@ -166,7 +169,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       await field.fill('/lookup')
       await field.press('Enter')
-      expect(await field.inputValue()).toBe('/lookup note: ')
+      expect(plainText(await field.inputValue())).toBe('/lookup note: ')
       await field.fill(`/lookup note: ${payload}`)
       await p.waitForTimeout(270)
       await safe()

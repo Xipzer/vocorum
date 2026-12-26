@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Locator, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { plainText } from '../web/src/command-text.ts'
 import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
 
 const ready = behaviour && engine === 'chromium'
@@ -156,7 +157,7 @@ for (const theme of ['vocorum', 'dark']) {
         await p.locator('.slash-command input[data-option="file"]').setInputFiles({ name: 'original.bin', mimeType: 'application/octet-stream', buffer: bytes })
         await expect.poll(() => uploads.length).toBe(1)
         if (kind !== 'uploading') await expect.poll(() => p.locator('.slash-head-line').innerText()).not.toMatch(/^Uploading/)
-        expect(await field.inputValue()).toContain('file: original.bin')
+        expect(plainText(await field.inputValue())).toContain('file: original.bin')
         if (kind === 'generated-again') {
           // Choosing the same bot again is a new form, not a return from /invite.
           await field.press('Control+a')
@@ -165,8 +166,8 @@ for (const theme of ['vocorum', 'dark']) {
         }
       }
       const before = await field.inputValue()
-      if (empty) expect(before).toBe(`/${command.name} ${file ? 'file' : 'note'}: `)
-      if (command === report) expect(before).toContain('note: Review 山 where: #notes')
+      if (empty) expect(plainText(before)).toBe(`/${command.name} ${file ? 'file' : 'note'}: `)
+      if (command === report) expect(plainText(before)).toContain('note: Review 山 where: #notes')
       await field.focus()
       await p.keyboard.press('Control+a')
       const selection = await range(field)
