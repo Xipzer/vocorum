@@ -615,6 +615,11 @@ async function layout(page: Page) {
       controls: controls.length,
       // Inside a card; the page's own button stands at the cards' edge.
       rights: beside.filter((el) => el.closest('.update-auto')).map((el) => Math.round(box(el).right)),
+      // From the card's edge to a row's words, and from its switch to the other edge.
+      pads: [...document.querySelectorAll('.update-auto .settings-item')].flatMap((el) => {
+        const card = box(el.closest('.update-auto')!)
+        return [box(el.querySelector('.settings-item-text')!).left - card.left, card.right - box(el.querySelector('.settings-item-control')!).right].map(Math.round)
+      }),
       buttons: controls.filter((el) => el.querySelector('.button')).length,
       under: under.map((el) => ({ button: Boolean(el.querySelector('.button')), left: Math.round(box(el).left - box(el.closest('.settings-item')!).left) })),
       unclipped: [...controls.flatMap((el) => [...el.children]), ...document.querySelectorAll('.changelog-date')].map(oneLine),
@@ -636,6 +641,8 @@ for (const [name, phone, ios] of inTurn([['desktop', false, false], ['phone brow
     expect(l.lines).toHaveLength(phone ? 6 : 7)
     expect(l.controls).toBe(phone ? 2 : 3)
     expect(l.under).toEqual([])
+    expect(l.pads.length).toBeGreaterThan(0)
+    expect(l.pads.every((v) => v >= 12 && v === l.pads[0]), JSON.stringify(l.pads)).toBe(true)
     expect(l.buttons).toBe(1)
     for (const edges of [l.dates, l.lines, l.rights]) expect(new Set(edges).size, JSON.stringify(edges)).toBe(1)
     expect(l.unclipped.every(Boolean), JSON.stringify(l.unclipped)).toBe(true)
