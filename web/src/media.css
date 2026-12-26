@@ -51,9 +51,11 @@
   opacity: 0;
 }
 /* One let go of while its chat was out of sight has no address for some frames as that comes back (Media.tsx watch):
-   an iPhone's engine draws a white frame there, with the file's name in it. Its description is still read out. */
+   an iPhone's engine draws a white frame there, with the file's name in it. Its description is still read out, and it
+   counts as in view (clipped away it would not, and never be asked for). */
 img:not([src]) {
-  clip-path: inset(50%);
+  transition: none;
+  opacity: 0;
 }
 /* Until then its place has its colours, as Discord's app; they stay behind it while it fades in, and go
    then, since a picture can be see-through. */
