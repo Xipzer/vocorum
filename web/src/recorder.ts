@@ -27,6 +27,7 @@
 // come from there, and everything else here is the same.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { afterFrame } from './after-frame.ts'
 import { hold } from './busy.ts'
 import type { Packed } from './idb-blobs.ts'
 import { appRecords, appTake, heardAs, micLive, type AppTake, type Ended } from './app-mic.ts'
@@ -106,8 +107,6 @@ const LATE_MS = 250
 /** How long the microphone stays open after a take, for the next press to record at once. */
 export const WARM_MS = 2500
 
-// After the next frame is drawn: a frame's callbacks run before it is drawn, a task queued from
-// them after.
 // The longest the page itself could not run while something was awaited (the system opening the
 // microphone on the page's thread): the widest gap between its own turns, until asked.
 function pageHeld() {
@@ -124,13 +123,6 @@ function pageHeld() {
     return Math.max(most, performance.now() - last)
   }
 }
-
-// A page that draws no frames (hidden) waits no longer than a frame or two.
-const drawn = () => new Promise<void>((resolve) => {
-  const go = () => { window.clearTimeout(late); resolve() }
-  const late = window.setTimeout(go, 50)
-  requestAnimationFrame(() => setTimeout(go, 0))
-})
 
 // WebKit on Linux, told by a microphone that names a sample rate of 0. Its recorder takes nothing from
 // such a microphone every other time, cannot play back the AAC it writes, and hands over whole seconds
@@ -562,7 +554,7 @@ export class Recorder {
 
   private async openHere(attempt: object) {
     // The press is drawn first (the bar, its dot): the opening may hold the main thread.
-    await drawn()
+    await afterFrame()
     if (this.attempt !== attempt) return
     let stream: MediaStream
     const asked = performance.now()

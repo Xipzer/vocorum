@@ -42,6 +42,8 @@ beforeAll(async () => {
     location: { protocol: 'https:', host: 'app.local' },
     // The page the call runs in: voice.ts resumes the call's audio when it is shown again or touched.
     document: { visibilityState: 'visible', addEventListener: () => undefined, removeEventListener: () => undefined },
+    // The app draws the press before it starts the sound (after-frame.ts).
+    requestAnimationFrame: (draw: () => void) => setTimeout(draw, 0),
     AudioContext: FakeAudioContext,
     Audio: class {
       srcObject: unknown = null

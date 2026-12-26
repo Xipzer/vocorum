@@ -4,6 +4,7 @@
 // cancellation hears it and the output device can be chosen.
 
 import { useSyncExternalStore } from 'react'
+import { afterFrame } from './after-frame.ts'
 import { hold } from './busy.ts'
 import { asksToLeaveCall, inWindow } from './hubs/hubs.ts'
 import { writer } from './input-owner.ts'
@@ -117,7 +118,7 @@ type Session = {
 let session: Session | null = null
 // A permission prompt can outlive a leave and rejoin, even to the same room.
 type Output = Pick<Session, 'ctx' | 'player' | 'audio'>
-let pending: Output | null = null
+let pending: { output?: Output } | null = null
 type Closed = Pick<CloseEvent, 'code' | 'reason'>
 // So long into a call he is not told that the agent does not hear him yet.
 const HEARS_WITHIN_MS = 1000
@@ -405,7 +406,8 @@ export const sinceCall = () => (session || pending ? 0 : over === null ? null : 
 export function leave() {
   awaited = null
   if (session || pending) over = performance.now()
-  if (pending) { stopOutput(pending); pending = null }
+  if (pending?.output) stopOutput(pending.output)
+  pending = null
   const s = session
   session = null
   if (s) {
@@ -565,7 +567,14 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   // Talking is the point of a talk: it opens with the mic live, and so does a call to a person.
   set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, open: null, hears: 'yes', ...(live && { mute: false }) })
   if (live) background(live.title)
-  // Must start inside the click: iPhone only plays audio started by a tap.
+  const attempt: { output?: Output } = {}
+  pending = attempt
+  // Must start inside the click: an iPhone's browser only plays audio started by a tap. The app plays without one, and
+  // iOS starts the sound on the page's own thread: there the frame that shows the press goes first.
+  if (native) {
+    await afterFrame()
+    if (pending !== attempt) return
+  }
   const ctx = new AudioContext({ sampleRate: 48000 })
   const audio = new AbortController()
   wakeAudio(ctx, audio.signal)
@@ -578,8 +587,8 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   void player.play().catch(() => {})
   if (ui.output) void (player as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(ui.output).catch(() => {})
 
-  const attempt: Output = { ctx, player, audio }
-  pending = attempt
+  const output: Output = { ctx, player, audio }
+  attempt.output = output
   let stream: MediaStream | null = null
   try {
     stream = await openInput()
@@ -605,7 +614,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws = reach()
   } catch {
     stream?.getTracks().forEach((t) => t.stop())
-    stopOutput(attempt)
+    stopOutput(output)
     background(null)
     const why = person ? 'The call could not start. Try again.' : 'Could not reach the hub for voice. Join again to retry.'
     set({ channelId: null, status: 'idle', talk: false, person: false, ...(live ? { talkEnded: why, mute: savedMute() } : { error: why }) })
