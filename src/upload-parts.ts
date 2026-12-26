@@ -187,6 +187,13 @@ export class UploadParts {
     return found?.id ?? null
   }
 
+  // When the last byte of it came, or it began.
+  async lastByte(id: string, device: string): Promise<number> {
+    if ((await this.noted(id))?.device !== device) return 0
+    const times = await Promise.all([this.file(id), `${this.file(id)}.json`].map((file) => fs.promises.stat(file).then((stat) => stat.mtimeMs, () => 0)))
+    return this.writing.has(id) ? Date.now() : Math.max(...times)
+  }
+
   // What arrived of a part that was cut short stays. `again`: a phone sends a request that was cut once more by itself,
   // the same bytes from the same place, though part of them is here by now: those are passed over.
   async part(id: string, device: string, at: number, req: Arriving, again = false): Promise<{ ok: boolean; have: number }> {

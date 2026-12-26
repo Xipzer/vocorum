@@ -12,7 +12,8 @@
 // the message got out. It waits for that upload then, whoever begins it.
 //
 // `after` keeps his order: a small picture whose files are whole first stays behind the video he sent before it, until that
-// one is sent, refused or taken back. Only an older row holds one back, so two can never wait for each other.
+// one is sent, refused or taken back. Only an older row holds one back, so two can never wait for each other. And only while
+// something comes of it: where no byte of its files has come for an hour, what he sent after it goes without it.
 import type { Hub } from './hub.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
@@ -21,6 +22,7 @@ import { isKey } from './upload-parts.ts'
 
 const KEPT_MS = 7 * 24 * 3600_000
 const LOOK_MS = 60_000
+const HOLDS_MS = 3600_000
 const MOST = 100
 const UPLOAD = 'upload:'
 const NAMED = 'named:'
@@ -99,7 +101,10 @@ export class WaitingSends {
     const after = (JSON.parse(row.body) as Body)['after']
     if (typeof after !== 'string') return null
     const older = await this.rows(`${THIS} AND error IS NULL AND rowid < (SELECT rowid FROM waiting_sends WHERE ${THIS})`, [row.channel_id, row.user_id, after, ...args(row)])
-    return older.length ? after : null
+    if (!older.length) return null
+    const { device_id, created_at } = older[0]!, uploads = uploadsOf(await this.bodyOf(older[0]!))
+    const last = Math.max(Number(created_at), ...await Promise.all(uploads.map((id) => this.parts.lastByte(id, device_id))))
+    return last > Date.now() - HOLDS_MS ? after : this.behind(older[0]!)
   }
 
   // One step at a time for each message.

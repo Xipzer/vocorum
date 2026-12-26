@@ -1,7 +1,9 @@
 // He presses Send and puts the phone away: the message is at the hub before its files, and goes out when they are whole.
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
+import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { knownSender, trackRequests } from 'discord-digital-twin/src'
 import { UploadParts } from '../src/upload-parts.ts'
@@ -242,4 +244,34 @@ test('the page\'s own send of the first lets the second go', async () => {
   expect(await sent('own 2')).toEqual([])
   await phone.fetch(`/client/channels/${general}/messages`, { method: 'POST', headers: json, body: body('p-1', [], 'own 1') })
   await waitFor(async () => (await sent('own 2')).length === 1)
+})
+
+test('a video nothing comes of any more holds back what he said after it for an hour, and no longer; one that still grows holds it on', async () => {
+  const behind = (nonce: string, after: string, content: string) => phone.fetch(`/client/channels/${general}/messages/when-uploaded`, { method: 'POST', headers: json, body: JSON.stringify({ ...JSON.parse(body(nonce, [], content)), after }) })
+  const [stuck, grows] = [await begin(), await begin()]
+  await early('s-1', [`upload:${stuck}`], 'stuck film')
+  await behind('s-2', 's-1', 'behind the stuck one')
+  await put(stuck, 0, file.subarray(0, 100))
+  const look = () => (t.hub.waitingSends as unknown as { look(): Promise<void> }).look(), dir = path.join(t.hub.attachments.dir, '.incoming', 'parts')
+  await look()
+  expect(await sent('behind the stuck one')).toEqual([])
+  const ago = new Date(Date.now() - 61 * 60_000)
+  const old = async (id: string, bytes = true) => { for (const name of [`${id}.json`, ...(bytes ? [id] : [])]) await fs.promises.utimes(path.join(dir, name), ago, ago) }
+  await t.hub.store.db.execute({ sql: 'UPDATE waiting_sends SET created_at = ?', args: [ago.getTime()] })
+  await old(stuck)
+  await look()
+  await waitFor(async () => (await sent('behind the stuck one')).length === 1)
+  // The film is not given up: it goes when it is whole.
+  await put(stuck, 100, file.subarray(100))
+  await waitFor(async () => (await sent('stuck film')).length === 1)
+
+  await early('g-1', [`upload:${grows}`], 'slow film')
+  await behind('g-2', 'g-1', 'behind the slow one')
+  await put(grows, 0, file.subarray(0, 100))
+  await t.hub.store.db.execute({ sql: 'UPDATE waiting_sends SET created_at = ?', args: [ago.getTime()] })
+  await old(grows, false)
+  await look()
+  expect(await sent('behind the slow one')).toEqual([])
+  await put(grows, 100, file.subarray(100))
+  await waitFor(async () => (await sent('behind the slow one')).length === 1)
 })
