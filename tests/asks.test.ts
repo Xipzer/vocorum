@@ -102,10 +102,11 @@ test('a machine that has more than it tells is asked for the open ones by themse
   const again = (await waitFor(() => yard.asked[n + 1]))!
   expect(again['since']).toBe(again['now'])
   expect(again).toMatchObject({ users: [t.config.ownerUserId, '100000000000000001'], unnamed: true })
-  await hub(`/hub/asks/${again['request']}`, 'PUT', { asks: [ask('s1:8'), ask('s1:1', { state: 'waiting-you', created_at: '2026-01-01T10:00:00Z' })] }, yard)
+  await hub(`/hub/asks/${again['request']}`, 'PUT', { partial: true, asks: [ask('s1:8'), ask('s1:1', { state: 'waiting-you', created_at: '2026-01-01T10:00:00Z' })] }, yard)
   const got = (await (await reply).json()) as { asks: Array<{ id: string }>; missing: string[]; more?: true }
   expect(got.asks.map((x) => x.id)).toEqual(['s1:9', 's1:8', 's1:1'])
-  expect(got).toMatchObject({ missing: [], more: true })
+  // Half of the second answer is no whole list either.
+  expect(got).toMatchObject({ missing: ['yard'], more: true })
   expect(shed.asked.length).toBe(m + 1)
 })
 

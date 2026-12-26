@@ -81,7 +81,7 @@ export class Asks {
         // It tells the newest alone then, and what has been open for long is what must not be lost: asked for by itself.
         more = true
         const open = await this.machines.ask(m, { now, since: now, ...whose, ...of }).catch(() => null)
-        if (!open && !missing.includes(m)) missing.push(m)
+        if ((!open || open.partial) && !missing.includes(m)) missing.push(m)
         return shown(m, [...new Map([...said.asks, ...(open?.asks ?? [])].map((a) => [a.id, a])).values()])
       } catch {
         missing.push(m)
