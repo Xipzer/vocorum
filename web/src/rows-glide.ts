@@ -36,9 +36,11 @@ export function rowsGlide(list: HTMLElement): () => void {
       for (const el of box.children) {
         if (getComputedStyle(el).position === 'fixed') { over.add(el); continue }
         const by = drawn + (off.get(el) ?? 0)
-        // A box that is only its rows (display: contents) has no place of its own.
-        if ((el as HTMLElement).offsetHeight) now.set(el, el.getBoundingClientRect().top - from - by)
-        if (deep < DEEP && !el.matches('button, a')) each(el, deep + 1, by)
+        // A box that is only its rows (display: contents) has no place of its own. An icon has no offsetHeight; one that is
+        // turned keeps its turn, which the glide would take from it.
+        const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
+        if (icon || (el as HTMLElement).offsetHeight) now.set(el, el.getBoundingClientRect().top - from - by)
+        if (deep < DEEP && !el.matches('button, a, svg')) each(el, deep + 1, by)
       }
     }
     each(list, 1, 0)
@@ -85,7 +87,7 @@ export function rowsGlide(list: HTMLElement): () => void {
         if (over.has(el)) continue
         const old = was.get(el), now = stood.get(el)
         if (now === undefined) {
-          if (!el.matches('button, a') && deep < DEEP) go(el, deep + 1, led, drawn)
+          if (!el.matches('button, a, svg') && deep < DEEP) go(el, deep + 1, led, drawn)
           continue
         }
         if (old === undefined) {
@@ -95,7 +97,7 @@ export function rowsGlide(list: HTMLElement): () => void {
         const off_ = drawn + (off.get(el) ?? 0), shift = old - before + off_ - (now - scrolled), own = shift - led, moved = Math.abs(own) >= 1
         const goes = moved && Math.min(old - before, now - scrolled) < high && !holds(el)
         if (goes) run(el, [{ transform: `translateY(${own}px)` }, { transform: 'none' }])
-        if (deep < DEEP && !el.matches('button, a')) go(el, deep + 1, moved && !goes ? led : shift, off_)
+        if (deep < DEEP && !el.matches('button, a, svg')) go(el, deep + 1, moved && !goes ? led : shift, off_)
       }
     }
     go(list, 1, 0, 0)
