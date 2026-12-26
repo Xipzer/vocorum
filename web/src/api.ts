@@ -497,7 +497,13 @@ export function call<T>(path: string, { limit = CHANGE_MS, once, ...init }: Asks
 type Standing = { old: boolean; line: AbortController }
 const standing = new Set<Standing>()
 export const lineLost = () => { for (const one of standing) one.old = true }
-export const lineBack = () => { for (const one of [...standing]) if (one.old) one.line.abort() }
+export const lineBack = () => {
+  for (const one of [...standing]) if (one.old) one.line.abort()
+  for (const go of [...between]) go()
+}
+// Reads that pause before the next try (see `patiently`). With the hub back they go at once: after a restart they sat out
+// the rest of a pause that had grown to 4 s, though everything else was there again.
+const between = new Set<() => void>()
 
 // The app around the page has one line to the hub. A big answer fills it, a small question beside that gets no further for
 // some seconds, and the app answers it itself: no connection (502). So does what stands before the hub as it restarts.
@@ -510,16 +516,17 @@ const causeOf = (error: unknown): LoadCause => {
   return status === 0 || noConnection(error) ? (away() ? 'away' : status ? 'line' : 'cut') : status >= 500 ? 'hub' : 'refused'
 }
 const TURN_MS = [500, 1000, 2000, 4000], PATIENCE_MS = 180_000
-/** After `ms`, or as `signal` ends it. */
-const pause = (ms: number, signal: AbortSignal | null | undefined) => new Promise<void>((done) => {
-  const end = () => { clearTimeout(timer); signal?.removeEventListener('abort', end); done() }
-  const timer = setTimeout(end, ms)
+/** After `ms`, as `signal` ends it, or as the hub is back: then true. */
+const pause = (ms: number, signal: AbortSignal | null | undefined) => new Promise<boolean>((done) => {
+  const over = (back: boolean) => { clearTimeout(timer); signal?.removeEventListener('abort', end); between.delete(go); done(back) }
+  const end = () => over(false), go = () => over(true), timer = setTimeout(end, ms)
   signal?.addEventListener('abort', end, { once: true })
+  between.add(go)
 })
 /** Asks until there is an answer, or the hub is out of reach. For what may be asked twice, by the same account. */
 async function patiently<T>(ask: () => Promise<T>, signal?: AbortSignal | null): Promise<T> {
   const asker = writer(), until = Date.now() + PATIENCE_MS, began = performance.now()
-  for (let n = 0; ; n++) {
+  for (let n = 0, turn = 0; ; n++) {
     try {
       const found = await ask()
       if (n) loadWaited(began, n + 1)
@@ -527,7 +534,7 @@ async function patiently<T>(ask: () => Promise<T>, signal?: AbortSignal | null):
     } catch (error) {
       const over = () => signal?.aborted || away() || Date.now() > until
       if (noConnection(error) && !over()) {
-        await pause(TURN_MS[Math.min(n, TURN_MS.length - 1)]!, signal)
+        turn = (await pause(TURN_MS[Math.min(turn, TURN_MS.length - 1)]!, signal)) ? 0 : turn + 1
         if (!over() && writer() === asker && (!asker || currentInput())) continue
       }
       if (!signal?.aborted) loadFailed(causeOf(error), began, n + 1)

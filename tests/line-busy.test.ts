@@ -76,6 +76,26 @@ test("what the hub itself answers is an answer, and a change or a look whether t
   expect(asked).toHaveLength(2)
 })
 
+test('goes at once as the hub is back, and starts anew with the short pauses', async () => {
+  answers = [() => full(), () => full(), () => full(), () => full(), () => full(), () => new Response('{"found":1}')]
+  const { call, lineLost, lineBack, told } = await page(), it = outcome(call('/client/search?q=heron'))
+  lineLost()
+  // Asked at 0, 500, 1500 and 3500 ms; the next would come at 7500.
+  await vi.advanceTimersByTimeAsync(3600)
+  expect(asked).toHaveLength(4)
+  lineBack()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(asked).toHaveLength(5)
+  // Not there yet for this one after all: again after half a second, not after four.
+  await vi.advanceTimersByTimeAsync(500)
+  expect(it).toEqual({ found: { found: 1 } })
+  expect(told).toMatchObject([{ k: 'load-wait', c: 6, ms: 4100 }])
+  // Nobody pauses any more: nothing is asked again.
+  lineBack()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(asked).toHaveLength(6)
+})
+
 test('ends with its asker: called off, another account, and after three minutes', async () => {
   answers = [() => full()]
   const { bindInput, call } = await page(), stop = new AbortController()
