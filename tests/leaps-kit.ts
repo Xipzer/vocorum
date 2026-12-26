@@ -83,7 +83,10 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
   let glided: Element[] = []
   const glides = (e: TransitionEvent) => { if (ROOM.includes(e.propertyName.replace(/-(.)/g, (_, c: string) => c.toUpperCase()))) glided.push(...leads(e.target as Element)) }
   document.addEventListener('transitionrun', glides, true)
-  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, open: false, stop: () => { running = false; document.removeEventListener('input', types, true); document.removeEventListener('transitionrun', glides, true) } }
+  // What he draws goes with his finger, in steps as long as the finger's.
+  const draws = (e: TouchEvent) => { glided.push(...leads(e.target as Element)) }
+  document.addEventListener('touchmove', draws, true)
+  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, open: false, stop: () => { running = false; document.removeEventListener('input', types, true); document.removeEventListener('transitionrun', glides, true); document.removeEventListener('touchmove', draws, true) } }
   let columns = document.querySelectorAll('.app > [data-column]:not([data-leaves])').length
   let running = true, ledBefore: Element[][] = [], drawnBefore: Element[] = []
   // Read as the frame is drawn: after what the page puts right as it hears of new sizes (observers are told in the order they

@@ -28,6 +28,19 @@ afterAll(async () => {
   vi.useRealTimers()
 })
 
+// Meant so: these alone, and only at that press.
+const MEANT: Array<{ press: RegExp; only: RegExp }> = [
+  // The message box is as tall as his words and changes with them at once, also as they are sent: its icons go with its edge.
+  { press: /^composer .*\.send Send/, only: /^svg / },
+  // A covered picture is drawn a tenth larger, so that its blur has no edge.
+  { press: /Show spoiler/, only: /^img / },
+  // From this press on all is at once.
+  { press: /Reduce motion/, only: /./ },
+  // The chat of another server, whose header begins with another sign.
+  { press: /inbox-place/, only: /^svg / },
+]
+const meant = (press: string | null, l: Leap) => press !== null && MEANT.some((m) => m.press.test(press) && l.what.split(' | ').every((x) => m.only.test(x)))
+
 type Found = { size: string; scene: string; press: string | null } & Leap
 const found: Found[] = [], missed: string[] = []
 const pressed = new Set<string>(), said = new Set<string>()
@@ -84,7 +97,7 @@ async function drawn(p: Page) {
 }
 
 async function walk(scene: Scene, size: Size) {
-  const say = (press: string | null, list: Leap[]) => { for (const l of list) {
+  const say = (press: string | null, list: Leap[]) => { for (const l of list.filter((x) => !meant(press, x))) {
     const key = `${size.id} ${l.what} ${l.x} ${l.y}`
     if (!press && said.has(key)) continue
     said.add(key)
