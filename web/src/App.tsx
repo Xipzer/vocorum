@@ -1857,7 +1857,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
 // new message). Every other prop and part of the hub state must be the same object.
 type SidebarProps = Parameters<typeof SidebarView>[0]
 function sameSidebar(a: SidebarProps, b: SidebarProps) {
-  if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.railPick !== b.railPick) return false
+  if (a.current !== b.current || a.coming !== b.coming || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.railPick !== b.railPick) return false
   if (a.marks !== b.marks) return false
   return sameShown(a.state, b.state)
 }
@@ -1963,8 +1963,8 @@ function Sidebar(props: Omit<SidebarProps, 'marks'>) {
   return <SidebarMemo {...props} marks={useMarks()} />
 }
 
-function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, onSwitch, railPick = null }: { state: HubState; /** Another once a row turned unread or read, or a thread came back. */ marks: number; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; onSwitch: () => void; railPick?: string | null }) {
-  const { seen } = store.data, { lasts } = store
+function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, onSwitch, railPick = null }: { state: HubState; /** Another once a row turned unread or read, or a thread came back. */ marks: number; current: string | null; /** Pressed, and shown as soon as its messages are here: its row alone is marked as the open one already. */ coming?: string; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; onSwitch: () => void; railPick?: string | null }) {
+  const { seen } = store.data, { lasts } = store, marked = coming ?? current
   // A phone and an iPad follow Discord's iOS list where it differs from its desktop one: the name's
   // chevron leads on, Invite stands beside Search, and a category has no "+" and no picture.
   const desktop = useDesktop()
@@ -2225,7 +2225,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
   }
   const row = (thread: Channel, pin?: Pin) => (
     <Fragment key={thread.id}>
-      <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} pin={pin} mentions={thread.id === current && !(thread.id in held) ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
+      <ThreadRow thread={thread} title={title(thread)} current={thread.id === marked} unread={unread(thread)} muted={muted(thread)} pin={pin} mentions={thread.id === current && !(thread.id in held) ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
       {thread.id === current && !q && <LinkedRows mask={mask} unread={unread} threadId={thread.id} title={title} onOpen={onOpen} />}
     </Fragment>
   )
@@ -2392,7 +2392,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
       {column?.rail?.Column ? (
         <column.rail.Column current={current} onOpen={onOpen} />
       ) : guild === DM_GUILD ? (
-        <DmList state={state} current={current} onOpen={onOpen} onSwitch={onSwitch} searchState={searchState} shown={open || !isPhone()} />
+        <DmList state={state} current={current} marked={marked} onOpen={onOpen} onSwitch={onSwitch} searchState={searchState} shown={open || !isPhone()} />
       ) : (
       <>
           <div className="side-head" onClick={(e) => {
@@ -2480,7 +2480,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
             if (hidden && !needsRow(channel) && visible.length === 0) return []
             if (!kept(channel) && visible.length === 0) return []
             const unfolded = !hidden && foldable.length > 0 && showOlder[channel.id]
-            const heading = frames.includes(channel) ? <FrameRow name={channel.name ?? ''} /> : active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} onMany={setMany} />)
+            const heading = frames.includes(channel) ? <FrameRow name={channel.name ?? ''} /> : active(channel, threads, <ProjectRow channel={channel} current={channel.id === marked} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} onMany={setMany} />)
             const fold = (e: React.MouseEvent) => {
               const button = e.currentTarget, list = listRef.current
               const block = button.closest<HTMLElement>('[data-unfolded]')
@@ -2703,7 +2703,7 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   return <span className="dm-last"><E>{`${who}: ${text}`}</E></span>
 }
 
-function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { state: HubState; current: string | null; onOpen: (id: string) => void; onSwitch: () => void; searchState: ReturnType<typeof useListSearch>; /** Not beneath a phone's chat. */ shown: boolean }) {
+function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }: { state: HubState; current: string | null; marked: string | null; onOpen: (id: string) => void; onSwitch: () => void; searchState: ReturnType<typeof useListSearch>; /** Not beneath a phone's chat. */ shown: boolean }) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const presences = usePresences()
@@ -2799,7 +2799,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
             const count = open ? 0 : (mentions[c.id] ?? 0)
             const status = dmStatus(c, user, machines, user ? presences[user.id] : undefined)
             return (
-              <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
+              <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === marked ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
                 <DmRowAvatar channel={c} status={status} peer={shown && canWatch && c.type === 1 && !c.machine && user && !user.bot && user.id !== me ? user.id : undefined} />
                 {touch ? (
                   // Discord's iPhone row: the name and how long ago, then who said what last.
@@ -3152,6 +3152,8 @@ function Main() {
   const route = useRef(current)
   const listed = useRef(drawer)
   const opening = useRef(0)
+  // The chat a press waits for (whenReady): the list marks it from the press on, as it does the open one.
+  const [awaited, setAwaited] = useState<{ id: string; turn: number } | null>(null)
   useLayoutEffect(() => () => { opening.current++ }, [])
   const popping = useRef<{ to: string; over?: HTMLElement; under?: HTMLElement } | null>(null)
   const leaving = useRef<LeftList | null>(null)
@@ -3520,7 +3522,9 @@ function Main() {
       // unrelated deletion elsewhere should not cancel this tap.
       const viewer = store.data.viewerVersion, known = store.channel(id)
       askChat(id)
+      setAwaited({ id, turn })
       void store.messagesReady(id, OPEN_WAIT_MS).then(() => {
+        setAwaited((c) => (c?.turn === turn ? null : c))
         if (turn === opening.current && viewer === store.data.viewerVersion && (!known || store.channel(id))) go()
         else chatGone(id)
       })
@@ -4031,7 +4035,7 @@ function Main() {
       <BulkModelHost />
       <OpenDashboard.Provider value={showDashboard}>
         <Profiler id="sidebar" onRender={rendered}>
-          <Sidebar state={state} current={page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
+          <Sidebar state={state} current={page ? current : (channel?.id ?? null)} coming={awaited?.id} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
         </Profiler>
       </OpenDashboard.Provider>
       {page?.Page ? (

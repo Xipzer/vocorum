@@ -165,6 +165,35 @@ test.skipIf(!ready)('a finger down on a row asks for its chat before the tap end
   await page.context().close()
 })
 
+test.skipIf(!ready)('a chat not in memory: its row is marked from the press on, and nothing in the list moves for it', async () => {
+  const page = await phone(a)
+  await page.locator('.chat-header .menu').first().tap()
+  await page.locator('.sidebar.open').waitFor()
+  await settled(page)
+  await page.route(`**/client/channels/${more[6]}/messages*`, async (route) => { await new Promise((r) => setTimeout(r, 180)); await route.continue() })
+  await page.evaluate((id) => {
+    const w = window as unknown as { seen: Array<{ ms: number; moving: boolean; marked: string[]; tops: string }> }, rows = [...document.querySelectorAll<HTMLElement>('.sidebar [data-nav]')]
+    w.seen = []
+    let pressed = 0
+    addEventListener('click', () => { pressed ||= performance.now() }, true)
+    const tick = () => {
+      const x = document.querySelector('.app > .chat')?.getBoundingClientRect().x ?? innerWidth
+      if (pressed) w.seen.push({ ms: performance.now() - pressed, moving: x < innerWidth - 1 && location.hash.endsWith(id), marked: [...document.querySelectorAll<HTMLElement>('.sidebar .channel.active')].map((r) => r.dataset['nav']!), tops: rows.map((r) => r.getBoundingClientRect().top).join() })
+      if (w.seen.length < 60) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, more[6]!)
+  await page.locator('.sidebar .channel', { hasText: 'hop-6' }).first().tap()
+  await page.locator('.app > .chat .message', { hasText: 'Hop 6' }).waitFor()
+  await settled(page)
+  const seen = await page.evaluate(() => (window as unknown as { seen: Array<{ ms: number; moving: boolean; marked: string[]; tops: string }> }).seen)
+  const waits = seen.slice(0, seen.findIndex((f) => f.moving))
+  expect(waits.length, 'frames before the slide').toBeGreaterThan(3)
+  expect(waits.slice(2).filter((f) => f.marked.join() !== more[6]).map((f) => Math.round(f.ms)), 'frames with another row marked').toEqual([])
+  expect(new Set(waits.map((f) => f.tops)).size, 'places of the rows').toBe(1)
+  await page.context().close()
+})
+
 test.skipIf(!ready)('a chat not in memory slides in with its messages, not its skeleton, when the hub takes a moment', async () => {
   const page = await phone(a)
   await page.locator('.chat-header .menu').first().tap()
