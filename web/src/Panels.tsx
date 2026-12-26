@@ -669,9 +669,9 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   return (
     <Panel title={W.pinnedMessages} icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor={`.chat-header [aria-label='${W.pinnedMessages}']`}>
       <div ref={body} className="panel-body" {...liveRows}>
-        {error && <NotLoaded line={Boolean(pins)} retry={retry}>{error}</NotLoaded>}
+        {error && <NotLoaded line={Boolean(pins?.length)} retry={retry}>{error}</NotLoaded>}
         {!error && !pins && <Outlines of="card" label="Loading pinned messages" />}
-        {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
+        {pins?.length === 0 && !error && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
           const unpinIt = () => void orNotDone(api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.failed)
@@ -1006,7 +1006,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread, retry } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error && <NotLoaded line={Boolean(list)} reads={retry}>{error}</NotLoaded>}{!list ? !error && <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error && <NotLoaded line={Boolean(list?.length)} reads={retry}>{error}</NotLoaded>}{!list ? !error && <Outlines of="card" label="Loading mentions" /> : !list.length ? !error && <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -2510,9 +2510,9 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   return (
     <Panel title="Linked sessions" icon="linked" count={links?.length} onClose={onClose}>
       <div className="panel-body links-body">
-        {error && <NotLoaded line={Boolean(links)} reads={load}>{error}</NotLoaded>}
+        {error && <NotLoaded line={Boolean(links?.length)} reads={load}>{error}</NotLoaded>}
         {!links && !error && <Outlines of="card" label="Loading linked sessions" />}
-        {links?.length === 0 && <Empty icon="linked" title="No linked sessions">Sessions that name this one show here.</Empty>}
+        {links?.length === 0 && !error && <Empty icon="linked" title="No linked sessions">Sessions that name this one show here.</Empty>}
         {LINK_GROUPS.map(({ id, title }) => {
           const group = items.filter((i) => i.status.group === id).sort(order)
           if (!group.length) return null
