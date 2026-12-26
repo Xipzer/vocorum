@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { asking, FIRST_MS, whenQuiet } from './api.ts'
 import { originalProblem } from './media-export.tsx'
 import { onBack } from './hub-away.ts'
+import { native } from './native.ts'
 import { store } from './store.ts'
 
 export const FIRST = 64 * 1024
@@ -22,8 +23,9 @@ const ASKED = 2
 export class Refused extends Error {}
 class Late extends Error {}
 
-/** One range of a file, asked for once. `packs`: the hub may pack one of a text; it says so by its type, and one that knows
- *  nothing of it answers the range. The range is in the address too, so that no copy a browser keeps is taken for another. */
+/** One range of a file, asked for once. `packs`: the hub may pack one of a text, and says so by its type. Such a range is named in
+ *  the address and, in a browser, nowhere else: asked for one by a header it cuts that out of the answer it kept, which is packed.
+ *  An app keeps none, and its page may be newer than the hub: the header too, for a hub that knows nothing of the other. */
 export async function askPart(url: string, from: number, to: number, signal: AbortSignal, packs = false) {
   signal.throwIfAborted()
   const own = new AbortController(), end = () => own.abort()
@@ -32,16 +34,16 @@ export async function askPart(url: string, from: number, to: number, signal: Abo
   signal.addEventListener('abort', end)
   try {
     // A header of our own: the app hands such a request on as it is, and does not take it for a film that plays.
-    const asked = packs && typeof DecompressionStream !== 'undefined' ? `${url}${url.includes('?') ? '&' : '?'}packed=${from}-${to - 1}` : url
-    const answer = await fetch(asked, { credentials: 'same-origin', signal: own.signal, headers: { range: `bytes=${from}-${to - 1}`, 'x-vocorum-part': '1' } })
+    const named = packs && typeof DecompressionStream !== 'undefined'
+    const answer = await fetch(named ? `${url}${url.includes('?') ? '&' : '?'}packed=${from}-${to - 1}` : url, { credentials: 'same-origin', signal: own.signal, headers: { 'x-vocorum-part': '1', ...((!named || native) && { range: `bytes=${from}-${to - 1}` }) } })
     if ([401, 403, 404, 410].includes(answer.status)) throw new Refused(originalProblem(answer))
     // Of nothing there is no part.
     const none = answer.status === 416 && answer.headers.get('content-range') === 'bytes */0'
     if (answer.status !== 206 && answer.status !== 200 && !none) throw new Error(String(answer.status))
-    const packed = asked !== url && answer.status === 200 && answer.headers.get('content-type') === PACKED && answer.headers.has('content-range')
+    const part = answer.status === 206 || (named && answer.headers.has('content-range')), whole = !part
+    const packed = named && part && answer.headers.get('content-type') === PACKED
     const body = none ? new ArrayBuffer() : await answer.arrayBuffer()
     const bytes = new Uint8Array(packed ? await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : body)
-    const whole = answer.status !== 206 && !packed
     const total = whole ? bytes.length : Number(/\/(\d+)$/.exec(answer.headers.get('content-range') ?? '')?.[1] ?? NaN)
     if (Number.isNaN(total) || (!whole && !bytes.length)) throw new Error('No such part')
     return { bytes, total, type: packed ? '' : answer.headers.get('content-type') ?? '', whole }

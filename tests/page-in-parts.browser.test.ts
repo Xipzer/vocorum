@@ -141,7 +141,7 @@ test.skipIf(!behaviour)('a long page shows its beginning, says how far it is, an
   const line = await slowLine(f.hub.port, WEAK)
   const p = await onLine(line, 'long')
   const asked: string[] = []
-  p.on('request', (r) => { if (r.url().includes('page=1')) asked.push(r.headers()['range']!) })
+  p.on('request', (r) => { if (r.url().includes('page=1')) asked.push(/packed=(\d+-\d+)/.exec(r.url())![1]!) })
   const coming = p.locator('.wsp-coming')
   try {
     await page(p).getByText('Its first words').waitFor()
@@ -162,7 +162,7 @@ test.skipIf(!behaviour)('a long page shows its beginning, says how far it is, an
       const [from, to] = /(\d+)-(\d+)/.exec(range)!.slice(1).map(Number) as [number, number]
       expect(to - from, range).toBeLessThan(WEAK.rate * 2.2)
     }
-    const first = Math.min(...asked.map((range) => Number(/bytes=(\d+)/.exec(range)![1])))
+    const first = Math.min(...asked.map((range) => Number(range.split('-')[0])))
     expect(first / own.length * 100, 'goes on where it was').toBeGreaterThan(here - 1)
     expect(await (await inside(p)).evaluate(() => document.body.textContent!.length)).toBe(own.replace(/^.*?<body>/s, '').replace(/<[^>]*>/g, '').length)
   } finally { await p.context().close(); await line.stop() }
@@ -181,6 +181,25 @@ test.skipIf(!behaviour)('the words of a long page cross the line packed', async 
     expect(bytes).toBeGreaterThan(0)
     expect(bytes).toBeLessThan(table.length / 4)
   } finally { await p.context().close(); await line.stop() }
+}, 60_000)
+
+// A browser cuts a range that is asked for out of the answer it kept, and what it had kept of a text is packed: from the second
+// look on, the text was not one.
+for (const app of [false, true]) test.skipIf(!behaviour)(`a text is the same on the second look, when the browser has kept it${app ? ', in the app' : ''}`, async () => {
+  const last = 'The last boat goes at ten.', sent = await work.send({ files: [{ name: 'kept.md', attachment: Buffer.from(`# Kept\n\n${'The harbour opens at six. '.repeat(5000)}\n\n${last}`) }] })
+  const p = await f.page(IPAD, {}, { touch: true, ios: app })
+  try {
+    const words: string[] = []
+    for (let look = 0; look < 2; look++) {
+      await f.go(p, `#/c/${work.id}`)
+      await p.locator('.message').last().waitFor()
+      await p.evaluate((attachment) => { window.dispatchEvent(new CustomEvent('vocorum:workspace-open', { detail: { attachment } })) }, sent.attachments.first()!.id)
+      await p.locator('.workspace-pop .look-doc').getByText(last).waitFor()
+      words.push(await p.locator('.workspace-pop .look-doc').innerText())
+      await p.reload()
+    }
+    expect(words[1]).toBe(words[0])
+  } finally { await p.context().close() }
 }, 60_000)
 
 // In the iPhone, iPad and Mac app a film cannot be played from its address: the app fetches it and hands it over,

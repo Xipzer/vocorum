@@ -394,8 +394,10 @@ export class AttachmentStore {
   // `?playable=1` on the named address: the video's copy that every app can play (video-copies.ts), or 404.
   // `?page=1` on the named address of a page: its words without its large pieces (page-parts.ts), or the page itself where none
   // are taken out. `?part=n`: one of those pieces.
-  // `?packed=from-to` beside either, of a text: that range, packed for the page to unpack (web/src/arrival.ts). A range has no
-  // packing of its own in HTTP, and a page's megabyte of words crossed a weak line whole.
+  // `?packed=from-to` beside either: that range, of a text packed for the page to unpack (web/src/arrival.ts). A range has no
+  // packing of its own in HTTP, and a page's megabyte of words crossed a weak line whole. It is the whole answer at its own
+  // address, so it is no 206, and a browser may keep it; asked for by a header as well it may not, for it would cut a range of the
+  // file out of what is packed.
   // `?waves=1` on the named address: a sound's loudness bytes (sound-waves.ts), or 404, never the sound.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -440,27 +442,28 @@ export class AttachmentStore {
     const inline = media || pdf
     // A long video or a large file is read in parts (seeking, resuming): one byte range per request.
     const text = Boolean(words) || (!preview && /^(text\/|application\/(json|xml|javascript|x-ndjson)\b)/.test(row.contentType))
-    const pack = text && url.searchParams.has('packed') ? askedRange(`bytes=${url.searchParams.get('packed')}`, stat.size) : null
-    if (Array.isArray(pack) && pack[1] - pack[0] < PACK_MOST && req.method === 'GET') {
-      const data = await packedRange(file, pack)
+    const named = url.searchParams.has('packed') ? askedRange(`bytes=${url.searchParams.get('packed')}`, stat.size) : null
+    const keep = cache && !(named && req.headers.range) ? 'private, max-age=31536000, immutable' : 'no-store'
+    if (text && Array.isArray(named) && named[1] - named[0] < PACK_MOST && req.method === 'GET') {
+      const data = await packedRange(file, named)
       if (!data) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
       res.writeHead(200, {
         'content-type': PACKED,
         'content-length': data.length,
-        'content-range': `bytes ${pack[0]}-${pack[1]}/${stat.size}`,
+        'content-range': `bytes ${named[0]}-${named[1]}/${stat.size}`,
         'x-content-type-options': 'nosniff',
         'content-security-policy': "default-src 'none'; sandbox",
-        'cache-control': cache ? 'private, max-age=31536000, immutable' : 'no-store',
+        'cache-control': keep,
         'content-disposition': 'attachment',
       })
       return void res.end(data)
     }
-    const range = askedRange(req.headers.range, stat.size)
+    const byHeader = askedRange(req.headers.range, stat.size), range = byHeader ?? named
     if (range === 'none') {
       res.writeHead(416, { 'content-range': `bytes */${stat.size}` }).end()
       return
     }
-    res.writeHead(range ? 206 : 200, {
+    res.writeHead(byHeader ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
       'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
@@ -468,7 +471,7 @@ export class AttachmentStore {
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; sandbox",
-      'cache-control': cache ? 'private, max-age=31536000, immutable' : 'no-store',
+      'cache-control': keep,
       'content-disposition': byId ? 'inline' : `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
     })
     if (req.method === 'HEAD') {

@@ -162,7 +162,15 @@ test('a part of a text goes out packed to a page that unpacks it, and of nothing
     expect((await owner.fetch(`${url}&packed=${size - 10}-${size + 500}`)).headers.get('content-range')).toBe(`bytes ${size - 10}-${size - 1}/${size}`)
     for (const wrong of ['x', `${size}-${size + 1}`, '9-2']) expect((await owner.fetch(`${url}&packed=${wrong}`, { headers: { range: 'bytes=0-9' } })).status).toBe(206)
     expect((await fetch(`${t.origin()}${url.split('?')[0]}?packed=0-9`)).status).not.toBe(200)
+    // A browser that kept it would cut the next range out of what is packed: only the one that is named in the address is kept.
+    expect(got.headers.get('cache-control')).toBe('no-store')
+    expect((await owner.fetch(`${url}&packed=100-65635`)).headers.get('cache-control')).toContain('immutable')
   }
+  // What is no text goes out as it is, the range alone.
+  const sent = await thread.send({ files: [{ name: 'noise.bin', attachment: crypto.randomBytes(500) }] })
+  const file = (await owner.json(`/client/channels/${thread.id}/messages`)).messages.find((m: { id: string }) => m.id === sent.id).attachments[0].url as string
+  const part = await owner.fetch(`${file.replace(/^https?:\/\/[^/]+/, '')}&packed=100-199`)
+  expect([part.status, part.headers.get('content-range'), (await part.arrayBuffer()).byteLength]).toEqual([200, 'bytes 100-199/500', 100])
 })
 
 test('looked at on one of his devices is looked at on all of them, and on nobody else’s', async () => {
