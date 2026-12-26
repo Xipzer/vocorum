@@ -424,7 +424,10 @@ test.skipIf(!ready)('Mark unread shows the line and the bar on one frame; Mark a
   let { frames, seen } = await stop()
   const at = flip(frames, 'line')
   expect(at).toBeGreaterThan(0)
-  expect(frames.slice(at).every((f) => f.line![0] === 1 && f.line![1] === 0)).toBe(true)
+  // There from its first frame, and with the row above it on the one way that makes its room; no motion of its own.
+  expect(seen.line).toEqual([])
+  expect(frames.slice(at).every((f) => f.line![0] === 1 && f.line![1] <= 1)).toBe(true)
+  await list(page).evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)))
   // Read down past it: the bar above, whole from its first frame.
   const before = { frames, seen }
   stop = await record(page, { bar: '.new-bar' }, { bar: 1 })
