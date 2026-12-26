@@ -58,3 +58,33 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a job
   expect(await seen(p), 'after a restart').toEqual(['3 messages, 3 cards'])
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour)('and of a chat he has left, though the line was lost and came back since', async () => {
+  const p = await f.page('desktop', {}, { motion: true })
+  let lines: Array<() => Promise<void>> = [], greeted = 0
+  await p.routeWebSocket('**/client/events', (client) => {
+    const server = client.connectToServer()
+    lines.push(async () => { await Promise.all([client.close({ code: 1000 }), server.close({ code: 1000 })]) })
+    server.onMessage((raw) => { if (String(raw).startsWith('{"t":"HELLO"')) greeted++; client.send(raw) })
+  })
+  const put = (away: boolean) => p.evaluate((away) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (away ? 'hidden' : 'visible') })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => away })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, away)
+  const kept = () => p.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith('jobs')).map((k) => localStorage.getItem(k)).join())
+  await f.go(p, `#/c/${thread}`)
+  await p.locator('.app > .chat .job-card').nth(2).waitFor()
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.kimaki.id)
+  await p.waitForTimeout(500)
+  await put(true)
+  expect(await kept()).toContain('Chart north')
+  await put(false)
+  const before = greeted
+  for (const cut of lines.splice(0)) await cut()
+  await expect.poll(() => greeted, { timeout: 20_000 }).toBeGreaterThan(before)
+  await p.waitForTimeout(800)
+  await put(true)
+  expect(await kept()).toContain('Chart north')
+  await p.context().close()
+}, 60_000)

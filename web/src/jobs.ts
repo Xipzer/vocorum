@@ -183,8 +183,9 @@ function read(thread: string, retry = true, ahead = false) {
   )
 }
 
-function forget(thread: string) {
-  dropKept(thread)
+/** `kept`: only this window lets go of it, his device keeps its cards (retire). */
+function forget(thread: string, kept = false) {
+  if (!kept) dropKept(thread)
   denied.delete(thread)
   recent.delete(thread)
   pending.delete(thread)
@@ -200,7 +201,7 @@ function retire(thread: string) {
   if (lists.get(thread)?.some(job => requests.has(attempt(job)))) {
     pending.delete(thread)
     failed.add(thread)
-  } else forget(thread)
+  } else forget(thread, true)
 }
 
 function clearJobs() {
