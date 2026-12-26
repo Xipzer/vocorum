@@ -116,7 +116,7 @@ export const mayBeThere = (nonce: string) => gone.has(nonce)
 /** And whether it is this recording that it brought. */
 export const broughtNote = (nonce: string, note: Blob) => gone.get(nonce) === note.size
 
-if (typeof window !== 'undefined') {
+if (typeof document !== 'undefined') {
   try { gone = new Map(JSON.parse(localStorage.getItem(KEPT) ?? '[]') as Array<[string, number]>) } catch { /* none */ }
   const left = () => { for (const [nonce, size] of had) gone.set(nonce, size) }
   document.addEventListener('visibilitychange', () => { if (document.hidden) left() })
