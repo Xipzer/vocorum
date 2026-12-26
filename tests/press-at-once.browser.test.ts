@@ -284,10 +284,13 @@ test.skipIf(!behaviour)('marked unread and refused: read again as it was, in the
   try {
     const said = () => p.getByRole('alert').filter({ hasText: 'Not marked as unread. Refused here.' })
     const row = p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`).first(), at = () => row.evaluate((e) => e.classList.contains('unread'))
-    await f.go(p, `#/c/${f.demo.thread.id}`)
-    await p.locator('.message').first().waitFor()
-    await f.go(p, `#/c/${f.demo.website.id}`)
-    await p.locator('.message').first().waitFor()
+    await f.demo.website.send('One more to mark')
+    // Read once and opened again: no line of its own stands there.
+    for (const [id, words] of [[f.demo.website.id, 'One more to mark'], [f.demo.thread.id, ''], [f.demo.website.id, 'One more to mark']] as const) {
+      await f.go(p, `#/c/${id}`)
+      await p.locator('.app > .chat .message', { hasText: words }).first().waitFor()
+      await p.waitForTimeout(500)
+    }
     await expect.poll(at).toBe(false)
     // What it has read by itself is told before the door is shut.
     await p.waitForTimeout(800)
@@ -308,6 +311,22 @@ test.skipIf(!behaviour)('marked unread and refused: read again as it was, in the
     await door_.answer('refuse')
     await said().waitFor()
     await line.waitFor({ state: 'detached' })
+
+    // One he had marked before stays marked, also when a second place for it is refused.
+    const mark = async (back: number) => { const all = p.locator('.app > .chat .message'); await all.nth(await all.count() - back).click({ button: 'right' }); await p.getByRole('menuitem', { name: 'Mark Unread' }).click() }
+    const under = () => line.evaluate((e) => { const y = e.getBoundingClientRect().top; return [...document.querySelectorAll('.app > .chat .message')].filter((m) => m.getBoundingClientRect().bottom <= y + 8).length })
+    await said().getByRole('button').click()
+    await mark(1)
+    await door_.answer('let')
+    await line.waitFor()
+    const first = await under()
+    await mark(2)
+    await expect.poll(under).not.toBe(first)
+    await door_.answer('refuse')
+    await said().waitFor()
+    await expect.poll(under).toBe(first)
+    await p.waitForTimeout(600)
+    expect(await under()).toBe(first)
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)
 

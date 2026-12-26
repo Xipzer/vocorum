@@ -2773,11 +2773,12 @@ class Store {
   // Discord's Mark Unread: read up to just before the message, here and on every device.
   markUnread(channelId: string, messageId: string) {
     // It stays unread while he has it before him. One he marks from a list is read as any other when he opens it.
-    const hold = () => {
-      if (this.readers.get(channelId)?.open()) this.set({ held: { ...this.data.held, [channelId]: messageId } })
+    const was = this.data.held[channelId]
+    const hold = (at = messageId) => {
+      if (this.readers.get(channelId)?.open()) this.set({ held: { ...this.data.held, [channelId]: at } })
       else this.release(channelId)
     }
-    this.moveRead(channelId, String(BigInt(messageId) - 1n), 'Not marked as unread.', hold, () => { if (this.data.held[channelId] === messageId) this.release(channelId) })
+    this.moveRead(channelId, String(BigInt(messageId) - 1n), 'Not marked as unread.', () => hold(), () => { if (this.data.held[channelId] === messageId) was ? hold(was) : this.release(channelId) })
   }
 
   // A read position put back where it was (Undo on the Mentions page), here and on every device;
