@@ -25,7 +25,7 @@ beforeEach(async () => {
   await store.migrate()
   const localUrl = 'https://fixture.invalid'
   const twin = {
-    prisma: { channel: { findUnique: () => ({ guildId: '8' }) }, message: {
+    prisma: { channel: { findUnique: () => ({ guildId: '8' }) }, user: { findUnique: () => null }, message: {
       findUnique: ({ where }: { where: { id: string } }) => rows.get(where.id),
       update: ({ where, data }: { where: { id: string }; data: Partial<Row> }) => Object.assign(rows.get(where.id)!, data),
     } },
@@ -35,7 +35,7 @@ beforeEach(async () => {
     },
   }
   mirror = new Mirror({ store, twin, localUrl, guildIds: new Set(['8']), options: { config: {}, paths: { attachments: dir } },
-    attachments: new AttachmentStore(dir, 'synthetic', store, () => localUrl), events: { importedHistory() {} }, community: { hasLeft: () => false }, search: { queueIndex() {} },
+    attachments: new AttachmentStore(dir, 'synthetic', store, () => localUrl), events: { importedHistory() {}, importedPeople() {} }, community: { hasLeft: () => false }, search: { queueIndex() {} },
   } as unknown as Hub)
   mirror.download = async () => { throw Error('unexpected download') }
 })

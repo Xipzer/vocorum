@@ -29,7 +29,7 @@ function fixture() {
   function add(deviceId: string, channelId: string | null, visible: boolean, userId = 'one', kind = 'app') {
     const socket = { readyState: 1, send: (text: string) => { if (JSON.parse(text).t === 'NOTIFY') alerts.push(deviceId) }, close: () => { socket.readyState = 2 } }
     const sockets = events['sockets'] as unknown as Map<object, object>
-    sockets.set(socket, {deviceId, channelId, userId, kind, visible})
+    sockets.set(socket, {deviceId, channelId, userId, kind, visible, front: true})
     if (kind === 'web') subscriptions.push({ deviceId, userId, endpoint: 'https://notify.invalid/' })
     else listed.push({ id: deviceId, userId, kind, createdAt: Date.now() })
   }
