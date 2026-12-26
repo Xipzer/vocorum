@@ -437,6 +437,27 @@ check("Check for Updates in the app's own menu is that press as well, and its di
   await card().waitFor({ state: 'detached' })
 })
 
+check('where the picture of the page before is not kept, the start shows its sign as any other', async () => {
+  await open('phone')
+  const signs: boolean[] = []
+  await shell.page.context().exposeFunction('tellSign', (seen: boolean) => { signs.push(seen) })
+  await shell.page.context().addInitScript(() => {
+    addEventListener('pagereveal', (e) => (e as PageRevealEvent).viewTransition?.skipTransition())
+    const look = () => {
+      const sign = document.querySelector('.splash > *')
+      if (sign) (window as unknown as { tellSign: (seen: boolean) => void }).tellSign(getComputedStyle(sign).visibility === 'visible')
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  await openUpdates(shell.page)
+  await press('Update now')
+  await expect.poll(() => shell.loads, { timeout: 40_000 }).toBe(1)
+  await says(/^Vocorum is up to date\nUpdated just now\.$/)
+  expect(signs.length).toBeGreaterThan(0)
+  expect(signs).not.toContain(false)
+})
+
 check('the page is back at the place it was scrolled to, and Back leads on from there as before', async () => {
   const { page } = await open('phone')
   await openUpdates(page)
