@@ -58,6 +58,13 @@ test.skipIf(!behaviour)('agent receipt, replayed system lines and live activity 
     expect(await chat.locator('.message.system').filter({ hasText: 'distinct-new-name' }).count()).toBe(1)
     deliver(2, 'failed', 'replacement')
     await chat.getByText('Not received by Replacement').waitFor()
+    // Its answer says what went wrong: beside that, "not received" was a second error, and not true.
+    const answer = { ...row(0, '-# ✗ This voice note could not be read'), author: { id: snowflake(), username: 'Replacement', bot: true }, message_reference: { message_id: prompt.id, channel_id: id } }
+    emit('MESSAGE_CREATE', answer)
+    await expect.poll(() => receipt.allTextContents()).toEqual(['Received by Replacement'])
+    expect(await chat.getByText('Not received by').count()).toBe(0)
+    emit('MESSAGE_DELETE', { id: answer.id, channel_id: id })
+    await chat.getByText('Not received by Replacement').waitFor()
     const activity = (working: boolean) => emit('SESSION_STATE', {id, state: working ? 'busy' : 'idle', activity: { source: 'agent', working, workers: false }})
     activity(true)
     await status.filter({ hasText: 'is working' }).waitFor()

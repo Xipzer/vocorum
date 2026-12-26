@@ -816,12 +816,14 @@ function InboxState({ message }: { message: Message }) {
   })
   const behind = useBehind(message), machineName = useMachineName(), again = useSentAgain(message, message.inbox?.state === 'failed'), sendAgain = useSendAgain(message)
   const inbox = message.inbox ?? (expected && !behind ? { state: 'committed', machine: expected, reason: undefined } as const : undefined)
+  // An agent that has answered it has received it: a voice note without a plan that listens is told of in that answer.
+  const answered = useStore((d) => inbox?.state === 'failed' && Boolean(d.messages[message.channel_id]?.list.some((m) => m.author.bot && m.message_reference?.message_id === message.id)))
   if (!enabled || !inbox) return null
   const machine = inbox.machine ? machineName(inbox.machine) : 'the agent'
-  if (inbox.state === 'failed') return again ? <div className="send-waiting"><span>Sent again</span></div> : (
+  if (inbox.state === 'failed' && !answered) return again ? <div className="send-waiting"><span>Sent again</span></div> : (
     <ErrorNote className="interaction-failed" actions={sendAgain ? [{ label: 'Send again', run: sendAgain }] : []}>Not received by {machine}{inbox.reason ? `: ${inbox.reason}` : ''}</ErrorNote>
   )
-  const received = inbox.state === 'accepted'
+  const received = inbox.state === 'accepted' || answered
   return (
     <div className="send-waiting" role="status">
       <SendMark done={received} />
