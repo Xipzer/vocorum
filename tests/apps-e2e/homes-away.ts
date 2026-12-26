@@ -40,6 +40,8 @@ const cutLines = () => { for (const s of open) s.destroy() }
 export const line = {
   /** Bytes a second. */
   is(bytes: number) { rate = bytes },
+  /** All that went up over it so far. */
+  up: () => flowed,
   cut: cutLines,
   gone(is: boolean) { dead = is; if (is) cutLines() },
 }

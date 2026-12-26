@@ -56,13 +56,19 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   })
   const said = () => words('away:').map((l) => l.text)
   const all: string[] = []
-  let presses = 900_000, at = 0
+  let presses = 900_000, at = 0, before = 0
+  /** What went up since Send, and when. */
+  let ups: { at: number; bytes: number }[] = []
+  const carried = () => {
+    const all = ups.at(-1)!.bytes, when = (share: number) => (ups.find(({ bytes }) => bytes >= all * share)!.at / 1000).toFixed(1)
+    return `the line took ${Math.round(all / 1000)} kB: a tenth by ${when(0.1)} s, half by ${when(0.5)} s, all by ${when(1)} s`
+  }
   /** He presses Send and puts the phone away at once: a script on the Mac waits for the press, so that no way there counts. */
   const sendAndLeave = async (way: Way, press: string) => {
     const n = ++presses
     sh(`(for i in $(seq 1500); do [ -f "$data/tmp/door/answer-${n}.json" ] && break; sleep 0.02; done; ${way === 'the phone locked' ? `touch ${HAND}/asks/press` : `touch ${HAND}/asks/home`}; ${way === 'the phone locked' ? '' : 'sleep 2; xcrun simctl launch "$udid" com.apple.Preferences;'} sleep 2; touch ${HAND}/away-${n}) >/dev/null 2>&1 &`)
     await until('Send', () => on('own', `(() => { if (!(${press})) return 0; localStorage.setItem('pressed', String(Date.now())); fetch('/app/e2e/answer/${n}', { method: 'POST', body: '{}' }); return 1 })()`))
-    at = Date.now()
+    at = Date.now(); ups = []; before = line.up()
   }
   const back = async (way: Way) => {
     await until('he is away', () => sh(`ls ${HAND}`).includes(`away-${presses}`))
@@ -82,6 +88,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   /** Seconds after Send until `is`. */
   const within = async (what: string, seconds: number, is: () => Promise<unknown>) => {
     for (;;) {
+      ups.push({ at: Date.now() - at, bytes: line.up() - before })
       if (await is()) return Math.round((Date.now() - at) / 100) / 10
       if (Date.now() - at > seconds * 1000) throw new Error(`${what}: not within ${seconds} s after Send. ${said().join(' | ')}`)
       await sleep(100)
@@ -150,7 +157,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       const kept = A.hub.attachments.fileOf((await A.hub.attachments.known((await messages(text))[0]!.attachments[0]!.id))!)
       const seconds = Number(execFileSync(ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', kept], { encoding: 'utf8' }))
       assert.ok(Math.abs(seconds - 20) < 0.2, `it is ${seconds} s long`)
-      return `${gone}, in the chat after ${took} s`
+      return `${gone}, in the chat after ${took} s; ${carried()}`
     })
 
     await test(`two pictures of the library, ${way}`, async () => {
@@ -159,7 +166,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       const told = await within(`${text} told`, 10, () => atHub(text)), took = await within(text, 90, () => inChat(text)).finally(() => back(way))
       const gone = await leftAfter(); await once(text)
       assert.deepEqual((await files(text)).sort(), [...pictured].sort())
-      return `${gone}, the hub told after ${told} s, in the chat after ${took} s`
+      return `${gone}, the hub told after ${told} s, in the chat after ${took} s; ${carried()}`
     })
 
     // The app sends it for as long as iOS lets it, and iOS the rest; the second time the line breaks while iOS has it.
