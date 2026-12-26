@@ -452,6 +452,8 @@ test.skipIf(!ready)('bell and members: mute a thread from the bell; the member l
   await page.screenshot({ path: path.join(shots, 'members-panel.png') })
   // Discord's member list: a 264px column with no head of its own, under a header that keeps its full width.
   const members = page.locator('.members-panel')
+  // It slides in from the window's side.
+  await members.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   const [list, head] = [(await members.boundingBox())!, (await header.boundingBox())!]
   expect(list.width).toBe(264)
   expect(head.x + head.width).toBe(before.x + before.width)

@@ -259,7 +259,7 @@ test.skipIf(!after)('cards: sections, order, edges, lines and the meta line', as
   expect(await edge(ids.working)).toBe('-1px -1px -1px -1px 4px radius thread-edge-breathe')
   for (const id of [ids.buttons, ids.question, ids.failed, ids.cache]) expect(await edge(id)).toBe('-1px -1px -1px -1px 4px radius none')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await edge(ids.working)).toBe('-1px -1px -1px -1px 4px radius none')
+  await expect.poll(() => edge(ids.working)).toBe('-1px -1px -1px -1px 4px radius none')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
   // Twelve times, nearest neighbour: the top-left and bottom-left corner of each edge colour.

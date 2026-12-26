@@ -116,6 +116,7 @@ import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
 import { LoadingMark, Splash } from './LoadingRows.tsx'
+import { columnSlides } from './column-slides.ts'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
 initColumns()
@@ -3667,7 +3668,7 @@ function Main() {
         // Without a search of ours the browser's own finds what is on the page.
         if (isGuest(store.data.state)) return
         e.preventDefault()
-        const field = document.querySelector<HTMLInputElement>('.search-panel .search-page-field input')
+        const field = document.querySelector<HTMLInputElement>('.search-panel:not([data-leaves]) .search-page-field input')
         if (field) {
           field.focus({ preventScroll: true })
           field.select()
@@ -3930,7 +3931,7 @@ function Main() {
   }, [placeName, placeKey, here, activeGuild, inboxCount, hubName])
 
   return (
-    <div className="app">
+    <div className="app" ref={columnSlides}>
       <OfflineNotice home={phone && drawer ? 'list' : chatId && !page ? 'head' : 'foot'} />
       <Notices />
       <MediaExport />
@@ -4066,7 +4067,7 @@ function Main() {
         const thread = state.threads.find((t) => t.id === panel.channelId)
         if (!thread || thread.id === channel.id) return null
         return (
-          <aside className="side-panel split-panel" role="complementary" aria-label="Thread">
+          <aside className="side-panel split-panel" data-column="" role="complementary" aria-label="Thread">
             <ThreadDivider />
             <Chat
               key={`split-${thread.id}`}

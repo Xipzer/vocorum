@@ -102,6 +102,8 @@ test.skipIf(!ready)('thread card: the message that started a thread carries its 
   const split = page.locator('.split-panel')
   await split.locator('.chat-title', { hasText: 'Fix footer on short turns' }).waitFor()
   await page.locator('.chat:not(.split) .chat-title', { hasText: 'kimaki' }).waitFor()
+  // It slides in from the window's side.
+  await split.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   await expect(split.locator('.thread-card').count()).resolves.toBe(0)
   {
     // Every dock piece: the same bottom, Discord's heights (58 each), and 16px

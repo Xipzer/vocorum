@@ -287,7 +287,7 @@
 }
 .search-message { display: contents; }
 @media (min-width: 768px) and (min-height: 600px) and (pointer: fine), (min-width: 768px) and (pointer: fine) and (pointer: fine), (min-width: 768px) and (pointer: none) and (pointer: fine) {
-  .app:has(> .search-panel) .header-search { display: none; }
+  .app:has(> .search-panel:not([data-leaves])) .header-search { display: none; }
   .search-panel > .panel-head {
     padding: 0 8px 0 16px;
     gap: var(--r-inline);

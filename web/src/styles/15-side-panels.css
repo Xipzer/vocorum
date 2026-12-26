@@ -12,6 +12,10 @@
   min-height: 0;
   background: var(--bg-1);
 }
+/* Bare until the column is there (column-slides.ts): the chat's own ground. Clipped, or the caret in a column still past the
+   window's edge scrolls the whole window to it (WebKit). */
+.app[data-column-comes] { overflow: clip; background: var(--bg-2); }
+.side-panel[data-leaves] { z-index: var(--z-panel); pointer-events: none; }
 .panel-head {
   height: var(--header);
   flex: none;
