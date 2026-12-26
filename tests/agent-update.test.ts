@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { ADMIN_MACHINE, adminPid, adminSetup } from '../src/admin.ts'
 import { giveBackData, keepData } from '../src/agent-keep.ts'
 import { AgentUpdate, outdated, updateAgent, updateFromInside } from '../src/agent-update.ts'
 import { loadConfig } from '../src/config.ts'
@@ -45,6 +46,12 @@ const fs = require('node:fs')
 fs.appendFileSync(${JSON.stringify(at('ran'))}, '${version} ' + process.env.OPENCODE_PATH + '\\n')
 ${changes ? `for (const file of ${JSON.stringify(DATA.map(at))}) { const db = new (require('node:sqlite').DatabaseSync)(file); db.exec('ALTER TABLE said RENAME TO said_anew; CREATE TABLE more (n)'); db.close() }` : ''}
 ${works ? '' : 'process.exit(1)'}
+if (process.argv.includes('project')) { console.log('[]'); process.exit(0) }
+const data = process.argv[process.argv.indexOf('--data-dir') + 1]
+if (data.endsWith('admin-kimaki')) {
+  const db = new (require('node:sqlite').DatabaseSync)(data + '/kimaki.db')
+  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS bot_tokens (token)'); db.prepare('INSERT INTO bot_tokens VALUES (?)').run('${version}'); db.close()
+}
 const { Client } = require(${JSON.stringify(createRequire(import.meta.url).resolve('discord.js'))})
 new Client({ intents: [1], rest: { api: '${t.hub.localUrl}/api' } }).login(process.env.KIMAKI_BOT_TOKEN)
 `)
@@ -84,7 +91,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => {
   const pid = runningPid(at('kimaki.pid'))
-  if (pid) process.kill(pid)
+  for (const one of [pid, adminPid(t.paths)]) if (one) process.kill(one)
   Object.assign(process.env, saved)
   await t?.cleanup()
 })
@@ -323,3 +330,42 @@ test.skipIf(!linux)('a Kimaki and an OpenCode of his own are left alone', async 
     expect(outdated(t.paths)).toBeNull()
   } finally { fs.writeFileSync(at('desk.env'), env) }
 })
+
+test.skipIf(!linux)("the admin agent runs on the hub's own Kimaki, with none on the PATH, and moves with it", async () => {
+  fs.rmSync(at('agent-update.json'), { force: true })
+  fs.rmSync(at('kimaki.next'), { recursive: true, force: true })
+  programs(own, 'first')
+  const cli = path.join(own, 'node_modules/kimaki/dist/cli.js')
+  await adminSetup(config(), t.paths, { service: true })
+  const first = adminPid(t.paths)
+  expect(first).not.toBeNull()
+  const env = fs.readFileSync(at('admin.env'), 'utf8')
+  expect(env).toContain(`# kimaki: ${process.execPath} ${cli}\n`)
+  expect(readEnv(at('admin.env'))['OPENCODE_PATH']).toContain(`${own}/node_modules/@opencode/`)
+  // The app offers no projects on it: those are of the other one.
+  const key = [...t.hub.botTokens].find(([, name]) => name === ADMIN_MACHINE)?.[0]
+  expect(key).toBeDefined()
+  expect(t.hub.machineProjects.available(ADMIN_MACHINE, key)).toBe(false)
+
+  // Its turn holds an update as the other agent's does.
+  programs(at('kimaki.next'), 'broken', { lock: shipped(), works: false })
+  const list = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([{ machine: ADMIN_MACHINE, state: 'busy' }] as never)
+  try { expect((await look()).begun).toEqual([]) } finally { list.mockRestore() }
+
+  // New ones that do not run: it is back on the old ones, with the database it had.
+  await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(/did not come online/)
+  const back = adminPid(t.paths)
+  expect(back).not.toBeNull()
+  expect(back).not.toBe(first)
+
+  fs.rmSync(at('agent-update.json'))
+  fs.rmSync(at('kimaki.next'), { recursive: true, force: true })
+  programs(at('kimaki.next'), 'second', { lock: shipped(), opencode: 'cli-linux-x64' })
+  expect(await updateAgent(config(), t.paths, { steadyMs: 200 })).toBe(true)
+  expect(adminPid(t.paths)).not.toBe(back)
+  expect(readEnv(at('admin.env'))['OPENCODE_PATH']).toBe(path.join(own, 'node_modules/@opencode/cli-linux-x64/bin/opencode'))
+  await vi.waitFor(() => {
+    const db = new DatabaseSync(at('admin-kimaki/kimaki.db'), { readOnly: true })
+    try { expect(db.prepare('SELECT token FROM bot_tokens').all().map((r) => r['token']).at(-1)).toBe('second') } finally { db.close() }
+  }, { timeout: 10_000 })
+}, 90_000)

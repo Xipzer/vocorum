@@ -224,7 +224,7 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
 
 // A Kimaki given as its cli.js runs on this node.
 export function kimakiCommand(file: string): string[] {
-  if (!file) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
+  if (!file) throw new Error('This computer has no agent yet. Give it one first: vocorum kimaki connect. Or pass --kimaki <path to a Kimaki of your own>.')
   if (/\.m?js$/.test(file)) return [process.execPath, file]
   const resolved = resolveKimaki(file)
   return resolved === file ? [file] : resolved.split(/\s+/)
@@ -241,7 +241,7 @@ export function keptCommand(env: string): string[] | null {
 
 /** A machine's env file, once this Kimaki starts it: it names that one, and an OpenCode that is there and that it can use. */
 export async function runBy(paths: HubPaths, text: string, command: string[]): Promise<string> {
-  const next = text.replace(/^# kimaki: .*$/m, () => keptLine(command))
+  const next = /^# kimaki: /m.test(text) ? text.replace(/^# kimaki: .*$/m, () => keptLine(command)) : `${text.trimEnd()}\n${keptLine(command)}\n`
   const opencode = /^OPENCODE_PATH=(.+)$/m.exec(text)?.[1]
   if (opencode && fs.existsSync(opencode)) return next
   const own = (await findOpencode(paths))?.own, line = own ? `OPENCODE_PATH=${own}\n` : ''
@@ -249,7 +249,7 @@ export async function runBy(paths: HubPaths, text: string, command: string[]): P
 }
 
 // A login that came with a backup from another computer names folders and programs of that one.
-async function mendPaths(envFile: string, command: string[], paths: HubPaths, config: HubConfig) {
+export async function mendPaths(envFile: string, command: string[], paths: HubPaths, config: HubConfig) {
   const text = fs.readFileSync(envFile, 'utf8')
   const { KIMAKI_PROJECTS_ROOT: projects } = readEnv(envFile)
   let next = await runBy(paths, text, command)

@@ -13,9 +13,9 @@ const run = promisify(execFile)
 const inIt = (programs: string) => path.join(programs, 'before')
 const listOf = (programs: string) => path.join(inIt(programs), 'list.json')
 
-/** The databases there are of the programs in this folder; asked while they still run. `opencode`: its program, if it is of this folder. */
-export async function databases(root: string, opencode: string | null): Promise<string[]> {
-  const files = [path.join(root, 'kimaki-data', 'kimaki.db')]
+/** The databases there are of the programs in this folder; asked while they still run. `opencode`: its program, if it is of this folder. `admin`: the admin agent's Kimaki is too. */
+export async function databases(root: string, opencode: string | null, admin = false): Promise<string[]> {
+  const files = [path.join(root, 'kimaki-data', 'kimaki.db'), ...(admin ? [path.join(root, 'admin-kimaki', 'kimaki.db')] : [])]
   if (opencode) {
     const { stdout } = await run(opencode, ['debug', 'paths'], { timeout: 30_000, windowsHide: true })
     const file = /^db\s+(.+?)\s*$/m.exec(stdout)?.[1]

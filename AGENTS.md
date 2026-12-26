@@ -157,8 +157,8 @@ time.
 
 ## 4. Connect bots
 
-Each machine gets its own bot token. For Kimaki on the hub machine, use
-`kimaki setup` alone. For any other bot or machine, mint the token with:
+Look first: `vocorum bots list --json`. The install script gives the hub machine its agent
+already. Each machine gets its own bot token. For any other bot, mint one with:
 
 ```bash
 vocorum bots add <machine> --out ~/.vocorum/<machine>.env
@@ -167,18 +167,18 @@ vocorum bots add <machine> --out ~/.vocorum/<machine>.env
 The file holds the bot's token (shown once, stored hashed) and the hub's
 address.
 
-- **A first agent on the hub machine:** `vocorum kimaki connect` gets Kimaki and
+- **No agent on the hub machine yet:** `vocorum kimaki connect` gets Kimaki and
   OpenCode (fixed, checked versions) into `~/.vocorum/kimaki` if either is missing, then does what `kimaki setup` does and points it at
   Home #general. Run it again after a failure. In the app it is **Connect this computer**.
-- **Kimaki on the hub machine:** `vocorum kimaki setup <machine>` does it all:
-  mints the bot token into `~/.vocorum/<machine>.env`, makes the data folder
+- **A Kimaki of the person's own on the hub machine, instead of that one:**
+  `vocorum kimaki setup <machine> --kimaki <path>` mints the bot token into `~/.vocorum/<machine>.env`, makes the data folder
   `~/.vocorum/kimaki-data`, picks a free `KIMAKI_LOCK_PORT`, writes the
-  `kimaki-hub` service (with `KillMode=mixed` and the CA) and starts it. Use
-  `--kimaki <path>` if Kimaki is not on PATH. It refuses if the machine already
-  has a hub bot or the service exists. On its first start Kimaki opens an
+  `kimaki-hub` service (with `KillMode=mixed` and the CA) and starts it. It refuses
+  if the machine already has a hub bot or the service exists. On its first start Kimaki opens an
   onboarding thread and starts a model run on a free model with a low limit:
   set the person's usual model with `/model` in the app.
-- **Kimaki on another machine:** copy the `.env` file and `~/.vocorum/ca/ca.crt`
+- **An agent on another machine of theirs:** **Machines, Add a computer** in the app makes one line to
+  run there. By hand, for a Kimaki that is there already: copy the `.env` file and `~/.vocorum/ca/ca.crt`
   over SSH, set `NODE_EXTRA_CA_CERTS` to the CA file, and check the machine
   reaches the hub before starting Kimaki:
   `curl --cacert ca.crt https://<hub name>:47443/client/auth/status`.
@@ -196,7 +196,7 @@ category appears. A message in a project channel gets an answer in a new thread.
 
 ## 4b. Hand the hub to the person's own admin agent
 
-Once the hub runs and a device is paired, offer this. It needs Kimaki.
+Once the hub runs and has an agent, offer this.
 
 ```bash
 vocorum admin setup --model <their usual model> --json

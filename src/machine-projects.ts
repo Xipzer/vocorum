@@ -26,6 +26,7 @@ import { initHub, loadConfig } from './config.ts'
 import { match, readJson } from './http.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
 import { keptCommand } from './kimaki-setup.ts'
+import { ADMIN_MACHINE } from './machine-names.ts'
 import { botTokenKey, sha256 } from './store.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
@@ -152,7 +153,7 @@ export class MachineProjects {
 
   // The Kimaki of this machine runs on the hub's computer and was set up by the hub.
   private local(machine: string) {
-    if (!/^[a-z0-9_-]{1,64}$/i.test(machine)) return null
+    if (!/^[a-z0-9_-]{1,64}$/i.test(machine) || machine.toLowerCase() === ADMIN_MACHINE) return null
     const envFile = path.join(this.hub.options.paths.root, `${machine.toLowerCase()}.env`)
     const text = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : ''
     const command = keptCommand(text)

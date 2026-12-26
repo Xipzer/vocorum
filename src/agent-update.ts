@@ -24,7 +24,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ADMIN_MACHINE } from './admin.ts'
+import { ADMIN_MACHINE, adminActive, adminPaths, adminPid, adminService, startAdmin } from './admin.ts'
 import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
 import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
@@ -67,15 +67,24 @@ export const agentUpdating = (paths: HubPaths) => {
   return by !== undefined && stillRuns(by)
 }
 
+const inside = (paths: HubPaths, at: string | undefined) => at?.startsWith(ownPrograms(paths) + path.sep) === true
 // The machine that runs from the hub's own copy, by its Kimaki or its OpenCode.
 function user(paths: HubPaths): { machine: string; envFile: string; kimaki: string } | null {
-  const inside = (at: string | undefined) => at?.startsWith(ownPrograms(paths) + path.sep) === true
   for (const name of fs.readdirSync(paths.root).filter((f) => f.endsWith('.env') && f !== `${ADMIN_MACHINE}.env` && f !== `${TALK_MACHINE}.env`)) {
     const envFile = path.join(paths.root, name)
     const kimaki = keptCommand(fs.readFileSync(envFile, 'utf8'))?.at(-1)
-    if (kimaki && (inside(kimaki) || inside(readEnv(envFile)['OPENCODE_PATH']))) return { machine: name.slice(0, -4), envFile, kimaki }
+    if (kimaki && (inside(paths, kimaki) || inside(paths, readEnv(envFile)['OPENCODE_PATH']))) return { machine: name.slice(0, -4), envFile, kimaki }
   }
   return null
+}
+
+// The admin agent, while it runs from the same copy: it stops and starts with the other.
+async function adminToo(paths: HubPaths): Promise<{ command: string[]; service: boolean } | null> {
+  const { envFile } = adminPaths(paths)
+  const command = fs.existsSync(envFile) ? keptCommand(fs.readFileSync(envFile, 'utf8')) : null
+  if (!command || !inside(paths, command.at(-1))) return null
+  const service = await adminActive(paths)
+  return service || adminPid(paths) ? { command, service } : null
 }
 
 // A computer that was turned off between the two moves, or while the new copy was taken away again,
@@ -156,7 +165,7 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
 }
 
 async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; failed: () => void }) {
-  const { machine, envFile, kimaki } = user(paths)!
+  const { machine, envFile, kimaki } = user(paths)!, admin = await adminToo(paths)
   const [own, next, old] = [ownPrograms(paths), nextTo(paths, 'next'), nextTo(paths, 'old')]
   // The hub's OpenCode is only there when the person has none of his own.
   const ownOne = () => {
@@ -164,6 +173,7 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     return at?.startsWith(own + path.sep) && fs.existsSync(at) ? at : null
   }
   const stop = async () => {
+    if (admin) await stopAgent({ name: await adminService(paths), pid: adminPaths(paths).pid, port: Number(readEnv(adminPaths(paths).envFile)['KIMAKI_LOCK_PORT']) })
     await stopAgent({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) })
     // OpenCode runs on by itself.
     const { execFile } = await import('node:child_process')
@@ -176,11 +186,13 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     const env = fs.readFileSync(envFile, 'utf8')
     if (now && !fs.existsSync(readEnv(envFile)['OPENCODE_PATH'] ?? now)) writeWhole(envFile, env.replace(/^OPENCODE_PATH=.*$/m, () => `OPENCODE_PATH=${now}`))
     await kimakiSetup(config, paths, { machine, guilds: [], kimaki, service: true, extraArgs: [] })
+    // Whether the new versions work is seen at the first one.
+    if (admin) await startAdmin(config, paths, admin.command, admin.service).catch((error: Error) => log(`The admin agent did not start: ${error.message}`))
   }
   const online = () => runs(config, paths, machine)
   const inPlace = unseen(paths)
   // Asked while they run, and before anything is stopped.
-  const kept = inPlace ? [] : await databases(paths.root, ownOne())
+  const kept = inPlace ? [] : await databases(paths.root, ownOne(), admin !== null)
   if (!inPlace) roomToKeep(own, kept)
   if (!goBack) log(`Starting the agent on ${machine} with the new versions...`)
   try {
@@ -299,10 +311,10 @@ export class AgentUpdate {
     const saved = read(this.paths)
     if (saved?.version === versionIn(PROGRAMS) && (saved.failed === 'switch' || (saved.failed === 'download' && Date.now() - Date.parse(saved.at) < RETRY_DOWNLOAD_MS))) return
     if (!downloaded(this.paths)) return this.run(['--download'])
-    const machine = this.machine.toLowerCase()
+    const machines = [this.machine.toLowerCase(), ADMIN_MACHINE]
     // A question he has not answered is lost with its turn, so it counts as work. So does a subagent that goes on while
     // its agent rests; a shell left running does not, one can go on for weeks.
-    if (this.hub.sessions.list().some((s) => s.machine?.toLowerCase() === machine && (s.state === 'busy' || s.state === 'waiting' || s.activity?.workers))) return
+    if (this.hub.sessions.list().some((s) => s.machine && machines.includes(s.machine.toLowerCase()) && (s.state === 'busy' || s.state === 'waiting' || s.activity?.workers))) return
     return this.run([])
   }
 

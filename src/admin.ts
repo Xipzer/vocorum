@@ -189,13 +189,10 @@ export function workspaceIntact(paths: HubPaths) {
 export type AdminOptions = { kimaki?: string; service: boolean; model?: string }
 
 export async function adminSetup(config: HubConfig, paths: HubPaths, options: AdminOptions) {
-  const { resolveKimaki } = await import('./kimaki-setup.ts')
-  const { serviceName } = await import('./setup.ts')
+  const { findKimaki, keptKimaki, kimakiCommand, mendPaths } = await import('./kimaki-setup.ts')
   const p = adminPaths(paths)
   const steps: Array<{ step: string; detail: string }> = []
-  const kimaki = options.kimaki ?? (await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => ''))
-  if (!kimaki) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
-  const command = resolveKimaki(kimaki)
+  const command = kimakiCommand(options.kimaki ?? keptKimaki(paths, ADMIN_MACHINE) ?? (await findKimaki(paths)) ?? '')
 
   // 1. the Admin server, only the owner in it
   const { outsideStore } = await import('./store.ts')
@@ -230,6 +227,7 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
   } finally {
     store.close()
   }
+  await mendPaths(p.envFile, command, paths, config)
   await reloadHub(config, paths)
   await fetch(`http://127.0.0.1:${config.port}/admin/mirror/guilds/${guildId}/icon`, { method: 'POST', headers: { authorization: `Bearer ${readSecret(paths.adminToken)}`, 'content-type': 'application/octet-stream' }, body: new Uint8Array(shieldPng()), signal: AbortSignal.timeout(5000) }).catch(() => null)
 
@@ -240,9 +238,8 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
   fs.mkdirSync(p.dataDir, { recursive: true, mode: 0o700 })
   const env: Record<string, string | undefined> = { ...process.env, ...readEnv(p.envFile), ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }
   delete env['KIMAKI_DATA_DIR']
-  const [bin, ...pre] = command.split(' ')
-  // #admin is one conversation with the owner, not a coordinator that starts threads (upstream's default).
-  const botArgs = ['--data-dir', p.dataDir, '--coordinator', 'false']
+  const [bin, ...pre] = command
+  const botArgs = botArgsOf(paths)
   // Kimaki makes its database and saves its login on its first start, then onboards in
   // its server. The admin bot is in no server until the Admin server is named, so that
   // first start stops before onboarding and the only channel it ever has is #admin.
@@ -264,7 +261,7 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
     for (let i = 0; i < 120 && !(await saved()); i++) await new Promise((r) => setTimeout(r, 500))
     first.kill('SIGTERM')
     await new Promise((r) => (first.exitCode !== null ? r(null) : first.once('exit', r)))
-    if (!(await saved())) throw new Error(`Kimaki did not save its login in ${p.dataDir}. Check: ${command} --version`)
+    if (!(await saved())) throw new Error(`Kimaki did not save its login in ${p.dataDir}. Check: ${command.join(' ')} --version`)
     config.adminBotReady = true
     saveConfig(paths, config)
     await reloadHub(config, paths)
@@ -276,9 +273,7 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
     steps.push({ step: 'channel', detail: `#admin in ${ADMIN_GUILD_NAME}, for ${p.workspace}` })
   } else steps.push({ step: 'channel', detail: '#admin, already there' })
 
-  const unitName = `kimaki-${serviceName(paths)}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')
-  const { startAgent } = await import('./platform.ts')
-  const detail = await startAgent({ name: unitName, description: 'Vocorum admin agent (Kimaki)', after: serviceName(paths), command: [...command.split(' '), ...botArgs], envFile: p.envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }, cwd: p.workspace, log: p.log, pid: p.pid }, paths.root, { service: options.service })
+  const detail = await startAdmin(config, paths, command, options.service)
   steps.push({ step: 'agent', detail: `${detail} (log: ${p.log})` })
   if (options.model) {
     // Through the running bot, once it is up.
@@ -290,6 +285,32 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
     steps.push({ step: 'model', detail: set ? options.model : `could not set ${options.model}; set it with /model in #admin` })
   }
   return { guildId, workspace: p.workspace, steps }
+}
+
+// #admin is one conversation with the owner, not a coordinator that starts threads (upstream's default).
+const botArgsOf = (paths: HubPaths) => ['--data-dir', adminPaths(paths).dataDir, '--coordinator', 'false']
+
+/** Its service. */
+export async function adminService(paths: HubPaths) {
+  const { serviceName } = await import('./setup.ts')
+  return `kimaki-${serviceName(paths)}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')
+}
+
+/** Its service runs. One without a service has adminPid. */
+export async function adminActive(paths: HubPaths): Promise<boolean> {
+  const name = await adminService(paths)
+  const { agentServiceState } = await import('./platform.ts')
+  return process.platform === 'linux' ? run('systemctl', ['--user', 'is-active', name], { timeout: 5000 }).then((r) => r.stdout.trim() === 'active', () => false) : (await agentServiceState(name)) === 'running'
+}
+
+/** Starts its Kimaki, one that was stopped too. */
+export async function startAdmin(config: HubConfig, paths: HubPaths, command: string[], service: boolean): Promise<string> {
+  const p = adminPaths(paths)
+  const { mendPaths } = await import('./kimaki-setup.ts')
+  await mendPaths(p.envFile, command, paths, config)
+  const { serviceName } = await import('./setup.ts')
+  const { startAgent } = await import('./platform.ts')
+  return startAgent({ name: await adminService(paths), description: 'Vocorum admin agent (Kimaki)', after: serviceName(paths), command: [...command, ...botArgsOf(paths)], envFile: p.envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }, cwd: p.workspace, log: p.log, pid: p.pid }, paths.root, { service })
 }
 
 export const adminPid = (paths: HubPaths) => runningPid(adminPaths(paths).pid)
@@ -343,10 +364,7 @@ export async function adminStatus(config: HubConfig, paths: HubPaths): Promise<C
     store.close()
   }
   add('admin-limits', workspaceIntact(paths) ? 'ok' : 'fail', workspaceIntact(paths) ? 'the agent\'s limits are as setup wrote them' : `${path.join(p.workspace, 'opencode.jsonc')} is not what this version writes (edited, or Vocorum was updated)`, workspaceIntact(paths) ? undefined : 'vocorum admin setup (writes it back)')
-  const { serviceName } = await import('./setup.ts')
-  const unitName = `kimaki-${serviceName(paths)}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')
-  const { agentServiceState } = await import('./platform.ts')
-  const active = process.platform === 'linux' ? await run('systemctl', ['--user', 'is-active', unitName], { timeout: 5000 }).then((r) => r.stdout.trim() === 'active', () => false) : (await agentServiceState(unitName)) === 'running'
+  const unitName = await adminService(paths), active = await adminActive(paths)
   const pid = adminPid(paths)
   add('admin-agent', active || pid ? 'ok' : 'warn', active ? `${unitName} is running` : pid ? `running in the background (pid ${pid})` : 'the admin agent is not running', active || pid ? undefined : 'vocorum admin setup (starts it)')
   return checks
