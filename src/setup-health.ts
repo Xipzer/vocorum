@@ -12,6 +12,7 @@ import { HttpError } from './auth.ts'
 import type { HubPaths } from './config.ts'
 import type { ServerInventory, ServerRow, ServerState } from './discord-servers.ts'
 import { doctor, type Check } from './doctor.ts'
+import { machineLabel } from './shown-name.ts'
 
 export const SETUP_HEALTH_FEATURE = 'setup-health'
 export type HealthGroup = 'hub' | 'security' | 'machines' | 'discord'
@@ -58,7 +59,7 @@ const WORDS: Record<string, Words> = {
   https: { title: 'Secure connection', line: (c) => (c.status === 'ok' ? 'Devices reach the hub over HTTPS.' : 'Devices cannot reach the hub over HTTPS.') },
   name: { title: 'Hub name', line: () => 'Devices may not find the hub by its name.' },
   'public-url': { title: 'Hub address', line: () => "The hub's address in links is not its private address." },
-  bots: { title: 'Machines', line: (c) => (c.status === 'ok' ? `Connected: ${(c.detail.replace(/^active: /, '').match(/[a-z0-9][a-z0-9-]*/g) ?? []).join(', ')}.` : /but \S+ is not connected/.test(c.detail) ? `The agent on ${/but (\S+) is/.exec(c.detail)![1]} is not running.` : 'No machine is connected yet.') },
+  bots: { title: 'Machines', line: (c) => (c.status === 'ok' ? `Connected: ${(c.detail.replace(/^active: /, '').match(/[a-z0-9][a-z0-9-]*/g) ?? []).map(machineLabel).join(', ')}.` : /but \S+ is not connected/.test(c.detail) ? `The agent on ${machineLabel(/but (\S+) is/.exec(c.detail)![1]!)} is not running.` : 'No machine is connected yet.') },
   devices: { title: 'Your devices', open: { section: 'devices', label: 'Add a device' }, line: (c) => (/needs no pairing/.test(c.detail) ? 'This computer needs no pairing.' : c.status === 'ok' ? `${number(c.detail)} paired.` : 'No phone or other device is paired yet.') },
   'agent-access': { title: 'Who can drive agents', line: (c) => (c.status === 'ok' ? 'Only you can drive agents.' : 'Other people can drive agents on your machines.') },
   'kimaki-projects': { title: 'Project folders', line: (c) => (c.status === 'ok' ? `All ${number(c.detail)} project folders exist.` : `Missing project folders: ${c.detail.replace(/^[^:]*: /, '').split(', ').map((p) => path.basename(p)).join(', ')}.`) },
@@ -218,8 +219,8 @@ const IGNORABLE = /^(tailnet|discord-server) \S+$/
 export type MachineProjectsList = { root: { path: string; how: string } | null; projects: unknown[]; candidates: unknown[] | null }
 export function projectRows(machines: Array<{ machine: string; list: MachineProjectsList | null; /** Its projects folder can be changed from here. */ movable?: boolean }>): HealthRow[] {
   return machines.map(({ machine, list, movable }): HealthRow => {
-    const base = { id: `projects ${plain(machine).replace(/\s+/g, '-')}`, group: 'machines' as const, title: `Projects on ${plain(machine)}` }
-    if (!list) return { ...base, state: 'problem', line: `${plain(machine)} didn't say where its projects are. Check now asks again.` }
+    const base = { id: `projects ${plain(machine).replace(/\s+/g, '-')}`, group: 'machines' as const, title: `Projects on ${machineLabel(plain(machine))}` }
+    if (!list) return { ...base, state: 'problem', line: `${machineLabel(plain(machine))} didn't say where its projects are. Check now asks again.` }
     const create = { id: 'project-new' as const, label: 'New project', machine }
     if (!list.root) return { ...base, state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: create }
     const connected = list.projects.length ? `${list.projects.length} connected` : 'None connected yet'

@@ -72,7 +72,7 @@ test('every row is plain words in its group, with no command to type', () => {
   expect(level('level 2 of 4, your paired devices, and this computer with no sign-in (next: vocorum config set localAccess off)').commands).toEqual(['vocorum config set localAccess off', 'vocorum restart'])
   expect(Object.keys(level('level 4 of 4, paired devices that are also on your Tailscale account'))).toEqual(['id', 'group', 'state', 'title', 'line'])
   expect(by['bots']).toMatchObject({ group: 'machines', state: 'done' })
-  expect(by['bots']!.line).toContain('alpha, beta, gamma')
+  expect(by['bots']!.line).toContain('Alpha, Beta, Gamma')
   expect(by['discord-import']).toMatchObject({ group: 'discord', state: 'todo' })
   expect(by['discord-import']!.line).toContain('377 files')
   expect(by['tailscale-funnel']).toMatchObject({ group: 'security', state: 'todo' })
@@ -80,7 +80,7 @@ test('every row is plain words in its group, with no command to type', () => {
   expect(by['devices']!.open).toBeUndefined()
   const todo = Object.fromEntries(healthRows([{ id: 'devices', status: 'warn', detail: '0 paired', fix: 'vocorum pair phone' }, { id: 'build', status: 'warn', detail: 'built before the newest commit' }]).map((r) => [r.id, r]))
   expect(healthRows([{ id: 'disk', status: 'fail', detail: '120 MB free where the hub keeps its data', fix: 'Free some space' }, { id: 'bots', status: 'warn', detail: 'active: desk, laptop, but desk is not connected now', fix: 'vocorum kimaki connect' }]).map((r) => r.line))
-    .toEqual(['120 MB free on the hub computer. When its disk is full, no message can be saved.', 'The agent on desk is not running.'])
+    .toEqual(['120 MB free on the hub computer. When its disk is full, no message can be saved.', 'The agent on Desk is not running.'])
   expect(todo['devices']!.open).toEqual({ section: 'devices', label: 'Add a device' })
   expect(todo['build']!.open).toEqual({ section: 'updates', label: 'Update' })
   // Only words of the page's own: a check it has none for (a new one) says its state, never doctor's
@@ -354,7 +354,7 @@ test('each machine that makes projects says where new ones go, and offers the fo
     candidates: candidates === null ? null : Array.from({ length: candidates }, (_, i) => ({ path: `/srv/old/tool${i}`, name: `tool${i}`, kind: 'git', under_root: false })),
   })
   expect(projectRows([{ machine: 'desk', list: list(0) }])).toEqual([
-    { id: 'projects desk', group: 'machines', state: 'done', title: 'Projects on desk', line: 'New projects go in /srv/work. 1 connected.', run: { id: 'project-new', label: 'New project', machine: 'desk' } },
+    { id: 'projects desk', group: 'machines', state: 'done', title: 'Projects on Desk', line: 'New projects go in /srv/work. 1 connected.', run: { id: 'project-new', label: 'New project', machine: 'desk' } },
   ])
   expect(projectRows([{ machine: 'desk', list: list(2) }])[0]).toMatchObject({ state: 'todo', line: 'New projects go in /srv/work. 1 connected. 2 more folders there look like projects.', run: { id: 'project-folders', label: 'Add folders', machine: 'desk' } })
   expect(projectRows([{ machine: 'desk', list: list(1) }])[0]!.line).toBe('New projects go in /srv/work. 1 connected. 1 more folder there looks like a project.')
@@ -362,7 +362,7 @@ test('each machine that makes projects says where new ones go, and offers the fo
   expect(projectRows([{ machine: 'desk', list: list(null) }])[0]).toMatchObject({ state: 'done', line: 'New projects go in /srv/work. 1 connected.' })
   expect(projectRows([{ machine: 'desk', list: list(0, null) }])[0]).toMatchObject({ state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: { id: 'project-new', label: 'New project', machine: 'desk' } })
   expect(projectRows([{ machine: 'desk', list: null }])).toEqual([
-    { id: 'projects desk', group: 'machines', state: 'problem', title: 'Projects on desk', line: "desk didn't say where its projects are. Check now asks again." },
+    { id: 'projects desk', group: 'machines', state: 'problem', title: 'Projects on Desk', line: "Desk didn't say where its projects are. Check now asks again." },
   ])
   for (const row of projectRows([{ machine: 'desk', list: list(2) }, { machine: 'desk', list: null }])) expect(row.line).not.toMatch(COMMAND)
 })
@@ -386,7 +386,7 @@ test('the hub asks each machine that makes projects, and only those', async () =
     expect(await rows()).toEqual([])
     const hello = await fetch(`${t.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: ['projects'] }) })
     expect(hello.status).toBe(200)
-    expect(await rows()).toEqual([{ id: 'projects bench', group: 'machines', state: 'done', title: 'Projects on bench', line: 'New projects go in /srv/work. None connected yet.', run: { id: 'project-new', label: 'New project', machine: 'bench' } }])
+    expect(await rows()).toEqual([{ id: 'projects bench', group: 'machines', state: 'done', title: 'Projects on Bench', line: 'New projects go in /srv/work. None connected yet.', run: { id: 'project-new', label: 'New project', machine: 'bench' } }])
   } finally {
     await client.destroy()
   }

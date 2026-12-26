@@ -17,6 +17,7 @@ import { deviceListener } from './config.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { ADMIN_MACHINE, machineName, TALK_MACHINE } from './machine-names.ts'
+import { machineLabel } from './shown-name.ts'
 import { normalizeCode, randomCode, sha256, SHORT_CODE_LENGTH } from './store.ts'
 
 export const ADD_COMPUTER_FEATURE = 'add-computer-v1'
@@ -297,7 +298,7 @@ export class AddComputer {
     if (!rowsAffected) throw new Refused(410, 'none', 'No code works now')
     const key = await this.key(id, machine)
     console.log(`[computers] ${machine} was added (${JSON.stringify(system)})`)
-    void this.alert(`${machine} was added to Vocorum`, 'Its agents can run commands on your computers. If this was not you, remove it in Vocorum.', `computer:${machine}`).catch(() => {})
+    void this.alert(`${machineLabel(machine)} was added to Vocorum`, 'Its agents can run commands on your computers. If this was not you, remove it in Vocorum.', `computer:${machine}`).catch(() => {})
     return key
   }
 

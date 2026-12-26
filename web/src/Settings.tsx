@@ -50,7 +50,7 @@ import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
 import { machineName, byChannelOrder, byId, store, THREAD_TYPES, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
-import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
+import { clock, leave, machineLabel, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
 import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
@@ -800,7 +800,7 @@ function MachineColour({ name, machine, colour, children }: { name: string; mach
   const choice = useId()
   return (
     <div className="settings-machine">
-      <Item label={<span style={colour ? { color: colour } : undefined}>{name}</span>} note={machine}>
+      <Item label={<span style={colour ? { color: colour } : undefined}>{name}</span>} note={machineLabel(machine)}>
         <button type="button" className="settings-machine-colour" aria-label={`${name}: change colour`} aria-expanded={open} aria-controls={choice} onClick={() => setOpen(!open)}>
           <span style={{ background: colour ?? '#99aab5' }} />
           <Icon name="down" size={16} />

@@ -31,7 +31,7 @@ import { byKey } from './last-input.ts'
 import { elsewhereRow } from './elsewhere.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
-import { byId, machineOf, store, useStore } from './store.ts'
+import { byId, machineOf, store, useMachineName, useStore } from './store.ts'
 import { popSheetMotion } from './motion.ts'
 import { sizeGlides, sizeOf } from './size-glide.ts'
 import { displayName, leave } from './text.ts'
@@ -211,7 +211,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const { outputs, read, loading, more, loadEarlier } = useOutputs(channelId)
   const channel = useStore((d) => (d.state ? (byId(d.state.threads, channelId) ?? byId(d.state.channels, channelId)) : undefined))
   const machine = useStore((d) => machineOf(d.state, channel))
-  const bots = useStore((d) => d.state?.machine_bots)
+  const machineName = useMachineName()
   const published = useWorkspaceItems(channelId, true)
   const itemsRead = useWorkspaceRead(channelId)
   // Keep places, not documents, for trips between files and for the Workspace opened again.
@@ -409,7 +409,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     }
     const who = (i: Item) => {
       const m = i.output?.versions.at(-1)?.message
-      return (i.hub ? (bots?.[i.hub.machine]?.name ?? i.hub.machine) : m && (m.author.bot && machine ? (bots?.[machine]?.name ?? machine) : displayName(m.author))) ?? ''
+      return (i.hub ? machineName(i.hub.machine) : m && (m.author.bot && machine ? machineName(machine) : displayName(m.author))) ?? ''
     }
     const row = (i: Item): ListRow => {
       const hub = i.hub, at = hub ? Date.parse(hub.updated_at) : i.output!.versions.at(-1)!.at

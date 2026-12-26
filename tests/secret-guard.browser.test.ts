@@ -7,6 +7,7 @@
 import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
+import { machineLabel } from '../src/shown-name.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -50,7 +51,7 @@ test.skipIf(!behaviour)('Move to vault: the name guessed from the text, this thr
   // The name in its place shows whole in the chat.
   await p.locator('.message').getByText('set this up please ANTHROPIC_KEY=[secret: ANTHROPIC_KEY]', { exact: true }).waitFor()
   const saved = await p.evaluate(async () => ((await (await fetch('/client/secrets')).json()) as { secrets: Array<{ name: string; machines: string[] }> }).secrets)
-  expect(saved.find((s) => s.name === 'ANTHROPIC_KEY')?.machines).toEqual([machines.find(Boolean)!.trim()])
+  expect(saved.find((s) => s.name === 'ANTHROPIC_KEY')?.machines.map(machineLabel)).toEqual([machines.find(Boolean)!.trim()])
   expect(await box(p).inputValue()).toBe('')
   await p.context().close()
 }, 60_000)

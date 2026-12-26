@@ -11,7 +11,7 @@ import { E } from './emoji.tsx'
 import { haptic } from './haptics.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { plain, wallHue } from './text.ts'
+import { machineLabel, plain, wallHue } from './text.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { goTo } from './layers.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
@@ -122,7 +122,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   // Where Discord lists roles: an agent's machine and what it is doing, a person's devices.
   const chips: Array<{ id?: string; dot: string; text: string }> = user.bot
     ? [
-        ...(machine ? [{ dot: status, text: machine }] : []),
+        ...(machine ? [{ dot: status, text: machineLabel(machine) }] : []),
         { dot: working || running?.activity || p?.activity ? 'busy' : 'none', text: working ? 'Working here' : (running?.activity ?? (machine ? null : p?.activity) ?? (status === 'offline' ? 'Offline' : 'Idle')) },
       ]
     : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: [`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)].filter(Boolean).join(' · ') }))
@@ -221,7 +221,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           {(user.bio || writes) && <div className="profile-heading">Bio</div>}
           {user.bio ? <div className="profile-bio" dir="auto"><WordsWithLinks text={user.bio} /></div>
             : writes && <button className="profile-write" onClick={() => { const go = () => sessionActions.settings?.('account'); if (chrome) finish(go); else go() }}>Write something about yourself</button>}
-          {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machine} · {STATUS_TEXT[status]}</div></>}
+          {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machineLabel(machine)} · {STATUS_TEXT[status]}</div></>}
           {since && <div className="profile-since">
             <div className="profile-heading">Member since</div>
             <time dateTime={since}>{new Date(since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>

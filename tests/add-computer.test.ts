@@ -106,7 +106,7 @@ test('a line and its code add a computer, whose agent is online with a key of it
   expect(said).toContain('That is not the code.')
   expect((await other.json('/client/state')).computers.added).toEqual([{ name: 'desk-pc', system: 'Windows', at: expect.any(Number), connected: true, news: true }])
   await waitFor(() => events.some((e) => e.t === 'COMPUTERS' && e.d.computers.line?.asking === 'Desk PC.local'))
-  await waitFor(() => alerts.includes('desk-pc was added to Vocorum'))
+  await waitFor(() => alerts.includes('Desk-pc was added to Vocorum'))
   // Readable by him alone, and no code in anything that is kept or said.
   const env = path.join(paths.root, 'desk-pc.env')
   for (const file of [env, path.join(paths.root, 'joined.json')]) if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o077).toBe(0)

@@ -138,6 +138,7 @@ function askOf(s: Service, all: readonly Service[], status: Service['status']): 
 
 // A web app an agent launched: its state, where it is, and a click shows it in its thread's Workspace.
 function SiteRow({ site }: { site: LaunchedSite }) {
+  const machineName = useMachineName()
   const state = site.site.status === 'running' ? 'Running' : site.site.status === 'stopped' ? 'Stopped' : 'Not checked'
   return (
     <button className="result service-row" onClick={() => openSiteInWorkspace(site.thread, site.id)}>
@@ -146,7 +147,7 @@ function SiteRow({ site }: { site: LaunchedSite }) {
         <b>{site.title}</b>
         <span className="service-meta num">{state.toLowerCase()} · port {site.site.port}</span>
       </span>
-      <span className="result-where">{[site.thread_name, site.machine].filter(Boolean).join(' · ')}</span>
+      <span className="result-where">{[site.thread_name, site.machine && machineName(site.machine)].filter(Boolean).join(' · ')}</span>
     </button>
   )
 }

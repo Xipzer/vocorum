@@ -289,13 +289,24 @@ const settingsPage = (p: Page, phone: boolean) => p.locator('.settings-content')
 }, phone)
 let all: Promise<{ f: Fold; s: Filled }> | undefined
 afterAll(async () => { await (await all)?.f.stop() })
+// A computer is named with a capital wherever its name stands (src/shown-name.ts). A category that has its name is as he typed it.
+const CATEGORY = '.category-name, .cm-where, .switcher-sub, .settings-channel-group, .settings-facts, .settings-note, .modal-sub'
+const smallNames = (p: Page) => p.evaluate((category) => {
+  const out: string[] = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  for (let n = texts.nextNode() as Text | null; n; n = texts.nextNode() as Text | null) {
+    const el = n.parentElement!
+    if (/(?<!Travel )\b(workstation|studio|laptop)\b/.test(n.data) && el.checkVisibility({ visibilityProperty: true }) && !el.closest(`code, pre, ${category}`)) out.push(`a computer named in small letters: ${el.textContent}`)
+  }
+  return out
+}, CATEGORY)
+
 for (const screen of ['computer', 'iPad', 'phone'] as const) {
   test.skipIf(!classic).concurrent(`every button is as tall as Discord's, and on a line of its row, on every surface: ${screen}`, async () => {
     process.env['VOCORUM_DOCK'] = '1'
     const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
     const found: Record<string, string[]> = {}
     const missed = await walkSurfaces(f, s, screen, async (p, where) => {
-      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...await rows(p)]
+      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...await rows(p), ...await smallNames(p)]
       if (wrong.length) found[where] = [...new Set(wrong)]
     })
     expect(found).toEqual({})

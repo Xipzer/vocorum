@@ -16,7 +16,7 @@ import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
 import { sessionActions } from './session-actions.ts'
 import { store, useStore } from './store.ts'
-import { clock, dateTime } from './text.ts'
+import { clock, dateTime, machineLabel } from './text.ts'
 import { isMobile } from './viewport.ts'
 import { Waits, WaitLine } from './WaitRing.tsx'
 import { every } from './seconds.ts'
@@ -41,7 +41,7 @@ function useRemoval() {
 function Remove({ name, onClose }: { name: string; onClose: () => void }) {
   const { busy, failed, remove } = useRemoval()
   return (
-    <Confirm title={`Remove ${name}?`} action={busy ? 'Removing' : 'Remove'} danger onCancel={onClose} onConfirm={() => { if (!busy) remove(name, onClose) }}>
+    <Confirm title={`Remove ${machineLabel(name)}?`} action={busy ? 'Removing' : 'Remove'} danger onCancel={onClose} onConfirm={() => { if (!busy) remove(name, onClose) }}>
       <p>Its agent gets no messages and is cut off from your other computers. Its chats stay.</p>
       <p>To remove the programs too, run on that computer:</p>
       <CommandLine text="vocorum uninstall --yes" />
@@ -117,7 +117,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
     <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
       {!page ? (loading.text ? <NotLoaded reads={read}>Couldn’t load your computers.</NotLoaded> : <LoadingMark />)
         : came ? (
-          <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{came.name} is connected.</WaitLine> : <WaitLine>{came.name} was added. Its agent is starting</WaitLine>}</p>
+          <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{machineLabel(came.name)} is connected.</WaitLine> : <WaitLine>{machineLabel(came.name)} was added. Its agent is starting</WaitLine>}</p>
         ) : open ? <>
           <Choice label="Its system" all={[{ id: 'windows', label: 'Windows' }, { id: 'unix', label: 'Mac or Linux' }]} value={system} onChange={setSystem} />
           <p>Run this in {system === 'windows' ? 'PowerShell' : 'the terminal'} on the other computer.</p>
@@ -139,18 +139,18 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
               <label className="field"><span className="field-label">Which computer</span>
                 <select value={again} onChange={(e) => setAgain(e.target.value)}>
                   <option value="">A new one</option>
-                  {page.again.map((name) => <option key={name} value={name}>{name} again, with its old channels</option>)}
+                  {page.again.map((name) => <option key={name} value={name}>{machineLabel(name)} again, with its old channels</option>)}
                 </select>
               </label>
             )}
-            {now.line && !line && <p className="add-computer-note">A line made on {now.line.made_on} is open until {clock(now.line.expires_at)}. A new one ends it.</p>}
+            {now.line && !line && <p className="add-computer-note">A line made on {machineLabel(now.line.made_on)} is open until {clock(now.line.expires_at)}. A new one ends it.</p>}
           </>}
           <Feedback text={feedback.text} />
           {now.added.length > 0 && (
             <ul className="access-list" aria-label="Added computers">
               {now.added.map((c) => (
                 <li key={c.name}>
-                  <span><b>{c.name}</b><small>{[c.system, `added ${dateTime(c.at)}`].filter(Boolean).join(', ')}</small></span>
+                  <span><b>{machineLabel(c.name)}</b><small>{[c.system, `added ${dateTime(c.at)}`].filter(Boolean).join(', ')}</small></span>
                   <button type="button" className="button" onClick={() => setRemoving(c.name)}>Remove</button>
                 </li>
               ))}
@@ -185,11 +185,11 @@ export function NewComputerLine() {
   return <>
     <div role="status" className={there ? 'access-line' : undefined}>
       {there && news && <>
-        <button type="button" className="access-line-who" title="New computer" onClick={() => setShown(news)}><Icon name="monitor" size={20} /><span><b>{news.name}</b> was added to your computers</span></button>
+        <button type="button" className="access-line-who" title="New computer" onClick={() => setShown(news)}><Icon name="monitor" size={20} /><span><b>{machineLabel(news.name)}</b> was added to your computers</span></button>
         <button type="button" className="button" onClick={() => setShown(news)}>Show</button>
       </>}
       {there && open && <>
-        <span className="access-line-who" title="A computer can be added"><Icon name="monitor" size={20} /><span>A computer can be added until {clock(open.expires_at)}, from <b>{open.made_on}</b></span></span>
+        <span className="access-line-who" title="A computer can be added"><Icon name="monitor" size={20} /><span>A computer can be added until {clock(open.expires_at)}, from <b>{machineLabel(open.made_on)}</b></span></span>
         <button type="button" className="button" disabled={busy} onClick={takeBack}><Waits on={busy} failed={failed}>{failed ? 'Try again' : 'Cancel'}</Waits></button>
       </>}
     </div>
@@ -205,7 +205,7 @@ function News({ computer, onClose }: { computer: AddedComputer; onClose: () => v
       <button type="button" className="button danger" disabled={busy} onClick={() => remove(computer.name, onClose)}><Waits on={busy} failed={!!failed}>Remove</Waits></button>
       <button type="button" className="button success" disabled={busy} onClick={keep}>Yes, that was me</button>
     </>}>
-      <p><b>{computer.name}</b>{computer.system && ` (${computer.system})`} was added, {dateTime(computer.at)}. Its agents can run commands on your other computers.</p>
+      <p><b>{machineLabel(computer.name)}</b>{computer.system && ` (${computer.system})`} was added, {dateTime(computer.at)}. Its agents can run commands on your other computers.</p>
       <p>If this was not you, remove it now, and look through your devices in Settings.</p>
       <Feedback text={failed} />
     </Dialog>

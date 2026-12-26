@@ -17,7 +17,7 @@ import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
-import { store, useStore } from './store.ts'
+import { store, useMachineName, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -47,7 +47,7 @@ function useMachineCheck(): SetupHealthRow {
   const known = useStore(d => !!d.state?.machines.length)
   const home = useStore(d => d.state?.general_agent)
   const visible = useStore(d => !!visibleHome(d.state))
-  const current = useStore(liveFleet)
+  const current = useStore(liveFleet), named = useMachineName()
   const row = (line: string, state: SetupHealthRow['state'] = 'todo'): SetupHealthRow =>
     ({ id: 'bots', group: 'machines', title: 'Machines', line, state })
   if (!current) return row('Waiting for the hub to confirm machine status.')
@@ -56,19 +56,20 @@ function useMachineCheck(): SetupHealthRow {
   if (!home && !known && !machines.length) {
     return row('No machine is connected yet. Set up Kimaki on the hub computer, then choose Check now.')
   }
-  if (assigned?.online === false) return row(`${assigned.name} is offline. Start Kimaki on that computer, then choose Check now.`)
+  if (assigned?.online === false) return row(`${named(assigned.name)} is offline. Start Kimaki on that computer, then choose Check now.`)
   if ((home && assigned?.online == null) || machines.every(m => m.online === null)) {
     return row('Waiting for machine status. If Kimaki is starting, let it finish, then choose Check now.')
   }
+  const list = (all: string[]) => all.map(named).join(', ')
   const online = machines.filter(m => m.online).map(m => m.name)
   const offline = machines.filter(m => m.online === false).map(m => m.name)
-  if (!online.length) return row(`Offline: ${offline.join(', ')}. Start Kimaki on the machine, then choose Check now.`)
-  if (!home) return row(`Online: ${online.join(', ')}. None is assigned to Home yet. Let setup finish, then choose Check now.`)
-  if (!visible) return row(`${home.machine} is online. The Home channel is unavailable. Check again when setup finishes.`)
+  if (!online.length) return row(`Offline: ${list(offline)}. Start Kimaki on the machine, then choose Check now.`)
+  if (!home) return row(`Online: ${list(online)}. None is assigned to Home yet. Let setup finish, then choose Check now.`)
+  if (!visible) return row(`${named(home.machine)} is online. The Home channel is unavailable. Check again when setup finishes.`)
   const others = online.filter(name => name !== home.machine)
-  const lines = [`${home.machine} is online and assigned to Home #general.`]
-  if (others.length) lines.push(`Also online: ${others.join(', ')}.`)
-  if (offline.length) lines.push(`Offline: ${offline.join(', ')}.`)
+  const lines = [`${named(home.machine)} is online and assigned to Home #general.`]
+  if (others.length) lines.push(`Also online: ${list(others)}.`)
+  if (offline.length) lines.push(`Offline: ${list(offline)}.`)
   return row(lines.join(' '), 'done')
 }
 
