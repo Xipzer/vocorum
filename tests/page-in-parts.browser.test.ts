@@ -53,8 +53,10 @@ beforeAll(async () => {
   const noise = await sharp(crypto.randomBytes(400 * 300 * 3), { raw: { width: 400, height: 300, channels: 3 } }).jpeg({ quality: 60 }).toBuffer()
   photo = `data:image/jpeg;base64,${noise.toString('base64')}`
   await put('clips', clips('Clips'))
-  own = `<!doctype html><title>Long</title><body><h1>Its first words</h1>${`<p>${crypto.randomBytes(3000).toString('hex')}</p>`.repeat(200)}<h2>Its last words</h2>`
+  const long = (lines: number) => `<!doctype html><title>Long</title><body><h1>Its first words</h1>${Array.from({ length: lines }, () => `<p>${crypto.randomBytes(3000).toString('hex')}</p>`).join('')}<h2>Its last words</h2>`
+  own = long(200)
   await put('long', own)
+  await put('longer', long(600))
   await put('table', table)
   if (plays) await put('films', `<!doctype html><title>Films</title><body><h1>Films</h1><button onclick="go()">Play the first</button><video id="a" width="200"></video><video id="b" width="200" controls src="data:video/webm;base64,${plays.toString('base64')}"></video><p id="told"></p>
 <script>async function go() { const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(document.getElementById('f').textContent), (c) => c.charCodeAt(0))], { type: 'video/webm' })); a.src = u; a.play().then(() => { told.textContent = 'plays' }, (e) => { told.textContent = e.name }) }</script>
@@ -114,24 +116,23 @@ test.skipIf(!behaviour)('on a weak line its first words and pictures are there i
 
 test.skipIf(!behaviour)('the next part of a page lets a small question go first, and one never answered does not stop it', async () => {
   const line = await slowLine(f.hub.port, WEAK)
-  const p = await onLine(line, 'long')
+  const p = await onLine(line, 'longer')
   const parts: number[] = []
   try {
     await p.locator('.wsp-coming').getByText(/Loading the page, \d+%/).waitFor()
+    p.on('request', (r) => { if (r.url().includes('page=1')) parts.push(Date.now()) })
     // A message he sends. Older ones may all be here before the line gets weak: then nothing asks for them.
     let sent = 0
-    await p.route(/\/messages$/, (r) => { if (r.request().method() === 'POST') sent++; else void r.continue() })
+    await p.route(/\/messages$/, (r) => { if (r.request().method() === 'POST') sent ||= Date.now(); else void r.continue() })
     await p.locator('.app > .chat .composer textarea').fill('Goes first')
     await p.keyboard.press('Enter')
-    await expect.poll(() => sent, { timeout: 15_000 }).toBe(1)
-    p.on('request', (r) => { if (r.url().includes('page=1')) parts.push(Date.now()) })
+    await expect.poll(() => sent, { timeout: 15_000 }).toBeGreaterThan(0)
+    await page(p).getByText('Its last words').waitFor({ timeout: 40_000 })
     // What was on its way comes in; no more is asked for as long as the question may still be answered.
-    await p.waitForTimeout(2200)
-    expect(parts.length).toBe(0)
-    await expect.poll(() => parts.length, { timeout: 8000 }).toBeGreaterThan(0)
+    const after = parts.filter((at) => at > sent)
+    expect(after[0]! - sent).toBeGreaterThan(2200)
     // It has had its turn: the parts after those do not wait for it again.
-    await page(p).getByText('Its last words').waitFor({ timeout: 20_000 })
-    const gaps = parts.slice(1).map((at, i) => at - parts[i]!)
+    const gaps = after.slice(1).map((at, i) => at - after[i]!)
     expect(gaps.length).toBeGreaterThan(1)
     expect(Math.max(...gaps), `ms between the parts: ${gaps}`).toBeLessThan(2600)
   } finally { await p.context().close(); await line.stop() }
