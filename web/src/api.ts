@@ -462,8 +462,9 @@ export class ApiError extends Error {
 const UPLOAD_PIECE = 1024 * 1024
 
 import { currentInput, writer } from './input-owner.ts'
+import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
-import { attempted, PRESS_WAIT_MS, repeated, sentOnce, UNSURE } from './writes.ts'
+import { attempted, PRESS_WAIT_MS, repeated, sentOnce } from './writes.ts'
 import { guestOrNothing } from './guests/unclear.ts'
 import { loadFailed, loadWaited, type LoadCause } from './load-record.ts'
 import type { OpenList, OpenLists } from '../../src/open-lists.ts'

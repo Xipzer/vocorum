@@ -19,7 +19,9 @@ const KNOWN: [RegExp, string][] = [
 export const reasonFor = (why: string | undefined) => (why ? KNOWN.find(([cause]) => cause.test(why))?.[1] : undefined)
 
 const GONE = /^(unknown \w+|not found)\b/i, REFUSED = /^missing permissions?\b/i
-const GONE_SAID = 'It is no longer there.'
+const GONE_SAID = 'It is no longer there.', AWAY_SAID = "Can't reach the hub."
+/** A change that may have been made: said alone, as "It was not changed." before it would be the opposite. */
+export const UNSURE = 'The hub did not answer. The change may have been made: check before trying again.'
 const ENGINE = new Set(['TypeError', 'SyntaxError', 'RangeError', 'ReferenceError', 'NetworkError', 'UnknownError', 'InvalidStateError'])
 // A browser has many names for its own (a full disk, a closed database): one class holds them all.
 const ofEngine = (error: Error) => ENGINE.has(error.name) || (typeof DOMException !== 'undefined' && error instanceof DOMException)
@@ -35,6 +37,8 @@ export function reasonOf(error: unknown): string {
   if (!(error instanceof Error)) return typeof error === 'string' ? error : ''
   const said = error.message.trim()
   if (ofEngine(error)) return reasonFor(said) ?? ''
+  // The app says above everything that the hub is away, and when it is back: here the few words are enough.
+  if (said.startsWith(AWAY_SAID)) return AWAY_SAID
   // An ApiError's status; not imported, as this file is in the hub's own build too.
   const status = (error as { status?: unknown }).status
   if (typeof status !== 'number' || !status) return said
@@ -48,8 +52,8 @@ export const appSaid = (why: unknown) => (typeof why !== 'string' ? undefined : 
 
 // He called it off himself (writes.ts): there is nothing to say.
 const calledOff = (error: unknown) => stopped(error) && !(error as Error).message
-// One that stopped on its way says itself what became of it: "The change may have been made" is not "It was not made."
-const stopped = (error: unknown) => error instanceof Error && (error as { reason?: unknown }).reason === 'called-off'
+// One that stopped on its way, or was never answered, says itself what became of it.
+const stopped = (error: unknown) => error instanceof Error && ((error as { reason?: unknown }).reason === 'called-off' || error.message === UNSURE)
 
 // Said by the request itself, where who asked has no words of its own.
 const byRequest = (error: unknown) => (error instanceof Error ? (error as { notDone?: string }).notDone : undefined)
@@ -58,8 +62,8 @@ const byRequest = (error: unknown) => (error instanceof Error ? (error as { notD
 export function failureText(error: unknown, what = byRequest(error)) {
   if (calledOff(error) || error === '') return ''
   const why = reasonOf(error)
-  // "It is no longer there." alone does not say what.
-  return why === GONE_SAID && what ? `${what} ${why}` : why || what || 'That didn’t work.'
+  // Neither of these alone says what.
+  return (why === GONE_SAID || why === AWAY_SAID) && what ? `${what} ${why}` : why || what || 'That didn’t work.'
 }
 
 /** `what` was not done, and why where there is a reason for him: "The message was not pinned. It is no longer there." */
