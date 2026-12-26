@@ -11,9 +11,27 @@ code and not measured.
 |---|---|---|---|
 | The hub | `github.com` | A minute after it starts and every six hours, to look for a new version. It sends one small request. GitHub sees your hub's internet address, as every site does | `vocorum config set updates off`, then restart the hub |
 | OpenCode, which runs your agents | `models.opencode.ai` | When it starts and every five minutes, for the list of models and their prices | `OPENCODE_DISABLE_MODELS_FETCH=1` in the agent's environment. It then lists no models by itself |
-| Kimaki, which connects your agents to the hub, about its own use | nobody | It can report how much it is used to its makers. Vocorum starts it with that off (`KIMAKI_STRADA_ENABLED=0`) | Off already. If you run a Kimaki that Vocorum did not set up, add that line to its environment yourself |
+| Kimaki, which connects your agents to the hub, about its own use | nobody | It can report how much it is used to its makers | [Off already](#what-we-switched-off) |
 | Kimaki, while an agent sleeps or waits for other agents (from the source) | The provider of that agent's model | Every 4 minutes the chat once more, with a short question of its own, so that it stays ready, for up to 45 minutes of sleep or 90 of waiting. Most of that is charged at the lower price for what is kept. When the waiting is over and the chat is large, it has it summed up, and the agent goes on from that. Both use your plan or key | No switch yet |
-| [Talk](talk.md), if you set it up | nobody | Its library ONNX Runtime can report its use to Microsoft. Vocorum starts it with that off | Off already |
+| [Talk](talk.md), if you set it up | nobody | Its library ONNX Runtime can report its use to Microsoft | [Off already](#what-we-switched-off) |
+
+## What we switched off
+
+Until 25 December 2026, two programs that Vocorum starts for you reported their use to their makers, and
+we had not said so. Since version 0.2.108 Vocorum starts both with that off. What they sent was read in
+their source code: nothing you wrote or said, no sound, no file.
+
+- Talk told Microsoft, in versions 0.2.103 to 0.2.107, if you had set it up. The library that hears and
+  speaks, ONNX Runtime, [does this by itself](https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md).
+  It sent a lasting number for the computer, what kind of computer it is, the names of the speech models, how
+  often and how long they ran, and its error messages. The number stays on your hub's computer, under
+  `.cache/Microsoft/DeveloperTools` in your home folder and in Talk's own. Talk does not read it any more:
+  Vocorum starts the library with `ORT_DISABLE_TELEMETRY=1`.
+- Kimaki told its makers, up to version 0.2.107. It connects your agents to the hub, and counts how much it
+  is used. It sent a lasting number for the installation, the kind of system, the model and its provider, the
+  number of tokens, the cost, how long an answer took, and when sessions and projects began. Vocorum starts it
+  with `KIMAKI_STRADA_ENABLED=0`. An agent that an earlier version set up stops this at its next start after
+  the update. If you run a Kimaki that Vocorum did not set up, add that line to its environment yourself.
 
 ## When you use it
 
@@ -56,18 +74,6 @@ It cannot read what passes.
 | [Talk](talk.md), when you press Download | `registry.npmjs.org`, `huggingface.co` and the servers it names. Best also `github.com`, `files.pythonhosted.org` and `api.nuget.org` (from the source) |
 | The desktop app on Windows, where Microsoft's WebView2 is missing | `microsoft.com` (from the source) |
 | Voice messages on your hub's computer, when you set them up | `github.com`, `huggingface.co` (from the source) |
-
-## What we switched off
-
-Until 25 December 2026, a library in Talk reported its use to Microsoft, and we had not said so. Since
-version 0.2.108 Vocorum starts it with that off. What it sent was read in its source code: nothing you
-wrote or said, no sound, no file.
-
-This was so in versions 0.2.103 to 0.2.107, if you had set up Talk. The library that hears and speaks,
-ONNX Runtime, does this by itself. It sent a lasting number for the computer, what kind of computer it is,
-the names of the speech models, how often and how long they ran, and its error messages. The number stays
-on your hub's computer, under `.cache/Microsoft/DeveloperTools` in your home folder and in Talk's own. Talk
-does not read it any more.
 
 ## How we keep it that way
 
