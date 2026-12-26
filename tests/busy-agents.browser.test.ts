@@ -21,7 +21,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { heardText, LOGIN, pairedDevice, rewriteState, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
+import { heardText, inTurn, LOGIN, pairedDevice, rewriteState, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 import type { Route } from 'playwright-core'
 import { holdRow } from './hold-in-view.ts'
@@ -1777,7 +1777,9 @@ test.skipIf(!after)('an empty fork recording cannot change the next interrupted 
   } finally { await context.close() }
 }, 60_000)
 
-for (const theme of ['vocorum', 'dark']) for (const way of ['Queue', 'Interrupt', 'Fork']) test.skipIf(!after)(`staged way ${way} preserves subsequent edits ${theme}`, async () => {
+// Each half has every way once.
+const STAGED = [['Queue', 'vocorum'], ['Interrupt', 'dark'], ['Fork', 'vocorum'], ['Queue', 'dark'], ['Interrupt', 'vocorum'], ['Fork', 'dark']] as const
+for (const [way, theme] of inTurn(STAGED, 3)) test.skipIf(!after)(`staged way ${way} preserves subsequent edits ${theme}`, async () => {
   const { context, page } = await open('desktop')
   let release!: () => void
   const hold = new Promise<void>(resolve => { release = resolve })
