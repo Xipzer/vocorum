@@ -32,3 +32,9 @@ test('far beyond what was watched it is not said; slow steps count although they
   expect(quick.length).toBeLessThan(40)
   expect(timeLeft(quick)! / S).toBeCloseTo(40, 0)
 })
+
+test('one near the line where it is no longer said does not come and go with its reports', () => {
+  const at = (times: number) => through([[0, 0, 2 + 2 * times], [20 * S, 1, 2 + 2 * times], [40 * S, 2, 2 + 2 * times]])
+  expect([timeLeft(at(19)), timeLeft(at(25)), timeLeft(at(35))]).toEqual([19 * 40 * S, null, null])
+  expect([timeLeft(at(19), true), timeLeft(at(25), true), timeLeft(at(35), true)]).toEqual([19 * 40 * S, 25 * 40 * S, null])
+})

@@ -72,10 +72,12 @@ export const MAX_OPEN_PER_THREAD = 50
 const EVENT_GAP_MS = 1000
 const SWEEP_MS = 2000
 // When a job is through is worked out from its own reports of the last while. It is said once it was watched for a moment,
-// through more than one step, and never far beyond what was watched.
+// through more than one step, and never far beyond what was watched. Once said it goes only from farther still: a slow job at
+// that very line had its end come and go with its reports.
 const WATCHED_MS = 10 * 60_000
 const WATCHED_LEAST_MS = 30_000
 const BEYOND_TIMES = 20
+const BEYOND_SAID_TIMES = 30
 const STEP_GAP_MS = 2000
 
 const bad = (message: string): never => {
@@ -108,14 +110,15 @@ export function watched(steps: Step[], step: Step): Step[] {
   const from = all.findIndex((s) => step.at - s.at <= WATCHED_MS)
   return all.slice(Math.max(0, Math.min(from - 1, all.length - 3)))
 }
-/** How long until it is through, in ms: undefined while too little was seen to know, null where it is too far off to say. */
-export function timeLeft(steps: Step[]): number | null | undefined {
+/** How long until it is through, in ms: undefined while too little was seen to know, null where it is too far off to say.
+ *  `said`: an end stands now. */
+export function timeLeft(steps: Step[], said = false): number | null | undefined {
   const first = steps[0], last = steps.at(-1)
   if (!first || !last || last.value >= last.max || new Set(steps.map((s) => s.value)).size < 3) return undefined
   const seen = last.at - first.at
   if (seen < WATCHED_LEAST_MS) return undefined
   const left = ((last.max - last.value) / (last.value - first.value)) * seen
-  return left <= seen * BEYOND_TIMES ? Math.round(left) : null
+  return left <= seen * (said ? BEYOND_SAID_TIMES : BEYOND_TIMES) ? Math.round(left) : null
 }
 
 export class Jobs {
@@ -496,7 +499,7 @@ export class Jobs {
     // One that waits its turn makes no way, and its pace is counted from when it goes on.
     const { value: far, max: end } = entry.job
     entry.steps = state !== 'running' || waits || far === null || end === null ? [] : watched(entry.steps ?? [], { at: tick, value: far, max: end })
-    const left = timeLeft(entry.steps)
+    const left = timeLeft(entry.steps, before.ends_at !== undefined)
     if (typeof left === 'number') entry.job.ends_at = steadyEnds({ from: before.started_at, to: now + left }, jobEnds(before)).to
     // A hub that has just started has seen no pace yet: what was known stands until it has.
     else if (left === null || entry.steps.length === 0 || (before.value ?? 0) > (far ?? 0) || !(before.ends_at! > now)) delete entry.job.ends_at

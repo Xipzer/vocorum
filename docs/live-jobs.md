@@ -86,7 +86,7 @@ depends on the machine's clock. A running card says nothing about how fresh it i
 A running job may also have `ends_at`: when it is through at its pace. The hub works it out from the job's
 own reports of the last ten minutes, once it has seen three different values over at least half a minute.
 It is absent where that is not known: no `max`, a job that waits its turn, one that went back, or an end
-more than twenty times further off than what was seen. A bot sends nothing for it.
+more than twenty times further off than what was seen (thirty, once it is there). A bot sends nothing for it.
 It does not move with every report: the end told before stands until the whole time is off by more than a
 step (a minute under ten of them, five under an hour, an hour under a day and a half). A thread with
 background work says when the last of it ends, its job cards too ([thread-activity.md](thread-activity.md), Reading).
