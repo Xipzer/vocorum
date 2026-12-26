@@ -368,7 +368,9 @@ pub async fn let_go(home: &Home, upload: &str) -> Result<(), String> {
   }
   let kept = folder(home).join(format!("{upload}.kept"));
   forget(&mut ups(), &name(home, upload), &kept);
-  earlier_ones().remove(&name(home, upload));
+  if earlier_ones().remove(&name(home, upload)) {
+    turned();
+  }
   let _ = std::fs::remove_file(kept);
   stopped(&name(home, upload)).await
 }
@@ -982,8 +984,22 @@ fn ask_again(up: Arc<Up>) {
   let leaving = LEAVINGS.load(Ordering::SeqCst);
   tauri::async_runtime::spawn(async move {
     let _busy = busy();
-    before_sleep(tokio::time::sleep(Duration::from_secs(10))).await;
-    if AWAY.load(Ordering::SeqCst) && LEAVINGS.load(Ordering::SeqCst) == leaving && !up.given.load(Ordering::SeqCst) {
+    // Not once he is back, or it is up meanwhile: nothing keeps the app awake for what is over.
+    let wanted = || AWAY.load(Ordering::SeqCst) && LEAVINGS.load(Ordering::SeqCst) == leaving && ups().get(&up.name).is_some_and(|now| Arc::ptr_eq(now, &up));
+    let over = async {
+      let mut turn = turns().subscribe();
+      while wanted() {
+        let _ = turn.changed().await;
+      }
+    };
+    before_sleep(async {
+      tokio::select! {
+        _ = tokio::time::sleep(Duration::from_secs(10)) => {}
+        _ = over => {}
+      }
+    })
+    .await;
+    if wanted() && !up.given.load(Ordering::SeqCst) {
       give(&up, leaving, sleeping()).await;
     }
   });
@@ -1559,6 +1575,8 @@ mod tests {
     leave_behind("l1", 4, &answers).await.unwrap();
     within(2, || has("tell status 409, sent by the app; 10 bytes")).await;
     assert!(ups().is_empty());
+    // Of what iOS gave up over and the app has brought nothing is left to wait for.
+    within(1, || BUSY.load(Ordering::SeqCst) == 0).await;
   }
 
   #[tokio::test]
