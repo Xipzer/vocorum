@@ -43,7 +43,9 @@ export type Found = { current: Release; source: string; target: string | null; a
 export type Checked = { supported: false; reason: string } | ({ supported: true; checked_at: number } & Found)
 
 const stateFile = (paths: HubPaths) => path.join(paths.root, 'update.json')
-type Saved = { checked?: Checked; run?: Run }
+// ready: the version that was put off at the last moment (PutOff), until an update begins again: what was built and tried for
+// it still stands.
+type Saved = { checked?: Checked; run?: Run; ready?: string }
 const load = (paths: HubPaths): Saved => {
   try {
     const saved = JSON.parse(fs.readFileSync(stateFile(paths), 'utf8')) as Saved, again = looks.get(paths.root)
@@ -110,7 +112,8 @@ export type UpdateSource = {
   // running what it ran before, and throws.
   // backup: the folder apply() just backed the hub up to (both databases). It is from before the
   // install, so it lacks what the hub took in since: good for a trial start, never to go back to.
-  install(paths: HubPaths, repo: string, found: Found & { target: string }, step: (name: string, line: string) => void, backup: string): Promise<void>
+  // ready: the last update was one to this version, and was put off (PutOff) once all of it was ready.
+  install(paths: HubPaths, repo: string, found: Found & { target: string }, step: (name: string, line: string) => void, backup: string, ready: boolean): Promise<void>
   // How often the running hub looks (default: every six hours).
   every?: number
   // A sentence saying why an install by itself should wait a little (the version installed a
@@ -288,42 +291,51 @@ const gitCheckout: UpdateSource = {
   // The databases are put back only when the previous version says it cannot run on them (a data
   // shape it does not know) and the new one never opened its port (switch-fence.ts), so took
   // nothing in; never for a start that only failed or took too long, which says nothing about the data.
-  async install(paths, repo, found, step, backup) {
+  // One that is put off keeps its build, which a small computer takes minutes for: the next time only the switch is left.
+  async install(paths, repo, found, step, backup, ready) {
     const { lastCall, restartHub } = await import('./setup.ts')
     const { endSwitch } = await import('./switch-fence.ts')
     const { rehearse, stageRoot, copyOnStart, copyNotWanted, restoreOnStart, restoreNotWanted, startRefused, forgetRefusal, pairOf, setAside, dropEarlierCopies, startAllowance } = await import('./update-stage.ts')
-    step('download', `Getting ${found.available.length === 1 ? 'the new version' : `${found.available.length} new versions`}`)
-    fs.mkdirSync(stageRoot(paths), { recursive: true, mode: 0o700 })
     const stage = path.join(stageRoot(paths), `build-${found.target.slice(0, 12)}`)
+    const built = ready && fs.existsSync(stage)
+    if (built) step('check', 'The new version was put off: it is built and tried already')
+    else step('download', `Getting ${found.available.length === 1 ? 'the new version' : `${found.available.length} new versions`}`)
+    fs.mkdirSync(stageRoot(paths), { recursive: true, mode: 0o700 })
     const kept = path.join(stageRoot(paths), 'previous')
     const outputs = ['dist', path.join('web', 'dist')]
     // The databases as the hub leaves them when it stops for the switch: the start of the new
     // version copies them here before it opens them (update-stage.ts beforeStart).
     const stopped = path.join(paths.root, 'backups', `pre-switch-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
     const id = crypto.randomUUID()
-    await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => {})
-    // Others are left from an update that was ended before it could clear up.
-    for (const name of fs.readdirSync(stageRoot(paths)).filter((name) => name.startsWith('build-'))) {
-      const left = path.join(stageRoot(paths), name)
-      if (left === stage) fs.rmSync(left, { recursive: true, force: true })
-      else clear(left)
+    if (!built) {
+      await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => {})
+      // Others are left from an update that was put off or ended before it could clear up.
+      for (const name of fs.readdirSync(stageRoot(paths)).filter((name) => name.startsWith('build-'))) {
+        const left = path.join(stageRoot(paths), name)
+        if (left === stage) fs.rmSync(left, { recursive: true, force: true })
+        else clear(left)
+      }
+      await git(repo, ['worktree', 'prune']).catch(() => {})
+      await git(repo, ['worktree', 'add', '--detach', '--quiet', stage, found.target])
     }
-    await git(repo, ['worktree', 'prune']).catch(() => {})
-    await git(repo, ['worktree', 'add', '--detach', '--quiet', stage, found.target])
-    let switched = false
+    let switched = false, putOff = false
     try {
-      step('build', 'Building the new version beside the running one')
-      await build(stage)
-      if (sameProgram(repo, stage) && (await newApp(paths, repo, stage, found, step))) return void (await noteInstalled(repo, found.target))
-      step('check', 'Starting the new version on a copy of the hub\'s data')
-      const signatures = path.join(stageRoot(paths), 'signed')
-      try {
-        await rehearse(paths, stage, backup, undefined, found.signed ? await handOver(repo, signatures, found.target) : {})
-      } finally {
-        fs.rmSync(signatures, { recursive: true, force: true })
+      if (!built) {
+        step('build', 'Building the new version beside the running one')
+        await build(stage)
+        if (sameProgram(repo, stage) && (await newApp(paths, repo, stage, found, step))) return void (await noteInstalled(repo, found.target))
+        step('check', 'Starting the new version on a copy of the hub\'s data')
+        const signatures = path.join(stageRoot(paths), 'signed')
+        try {
+          await rehearse(paths, stage, backup, undefined, found.signed ? await handOver(repo, signatures, found.target) : {})
+        } finally {
+          fs.rmSync(signatures, { recursive: true, force: true })
+        }
       }
       const config = loadConfig(paths)
-      if (config && (await lastCall(paths, config, undefined, true))?.calls) throw new PutOff()
+      // A call that goes on, or a hand that is back on the app.
+      putOff = !!config && !!(await lastCall(paths, config, undefined, true))?.calls
+      if (putOff) throw new PutOff()
       step('restart', 'Switching the hub to it')
       // The running hub's build is kept until the new one answers.
       fs.rmSync(kept, { recursive: true, force: true })
@@ -336,9 +348,10 @@ const gitCheckout: UpdateSource = {
       // The last call before the new build is put in place, not after: the running hub reads its
       // web files from there, and would hand out the new app against its old self for as long as
       // the call takes. The restart below then goes at once. A call that began since the look above gets its
-      // time as well, within the half hour an update may take.
+      // time as well, within the half hour an update may take. A hand does not, nor one that comes in the minute the
+      // uploads get here: the checkout has moved, and a hand in so short a time is rare.
       const calls = performance.now()
-      while (config && (await lastCall(paths, config, undefined, true))?.calls && performance.now() - calls < 15 * 60_000);
+      for (let last; config && (last = await lastCall(paths, config, undefined, true))?.calls && !last.hand && performance.now() - calls < 15 * 60_000;);
       for (const out of outputs) {
         fs.rmSync(path.join(repo, out), { recursive: true, force: true })
         fs.cpSync(path.join(stage, out), path.join(repo, out), { recursive: true })
@@ -394,7 +407,7 @@ const gitCheckout: UpdateSource = {
       restoreNotWanted(paths)
       endSwitch(paths)
       if (pairOf(paths, stopped)) dropEarlierCopies(paths, stopped)
-      await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => clear(stage))
+      if (!putOff) await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => clear(stage))
       clear(kept)
     }
   },
@@ -581,11 +594,11 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {}, uns
 
 async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Checked, { supported: true }> & { target: string }, log: (line: string) => void): Promise<Run> {
   const state: Run = { from: checked.current.commit, to: checked.target, started_at: Date.now(), finished_at: null, status: 'running', step: 'backup', error: null, pid: process.pid, beat_at: Date.now() }
-  const before = load(paths).run
+  const { run: before, ready } = load(paths), again = ready === state.to
   const step = (name: string, line: string) => {
     state.step = name
     state.beat_at = Date.now()
-    save(paths, { run: state })
+    save(paths, { run: state, ready: undefined })
     log(line)
   }
   // A sign of life that cannot be written is a missed one: it must not end the update, nor what runs under it.
@@ -598,8 +611,9 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
   // Only one updater runs at a time (the lock), so an unfinished backup here is nobody's work in progress.
   const earlier = preUpdateBackups(backups, (dir) => readManifest(dir) !== null, PARTIAL)
   for (const dir of earlier.unfinished) fs.rmSync(dir, { recursive: true, force: true })
-  const last = source(repo).ownBackup ? earlier.whole.at(-1) : null
-  const recent = last && Date.now() - last.at < WHOLE_BACKUP_EVERY ? last.dir : null
+  // The backup of one that was put off less than an hour ago still is from just before.
+  const { ownBackup } = source(repo), last = ownBackup || again ? earlier.whole.at(-1) : null
+  const recent = last && Date.now() - last.at < (ownBackup ? WHOLE_BACKUP_EVERY : HOUR) ? last.dir : null
   const kept = recent ?? path.join(backups, `pre-update-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
   try {
     if (!recent) {
@@ -608,7 +622,7 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
       // This one and two earlier ones are enough to go back with; each holds both databases.
       for (const dir of [...earlier.whole.map((b) => b.dir), kept].slice(0, -3)) fs.rmSync(dir, { recursive: true, force: true })
     }
-    await source(repo).install(paths, repo, { ...checked, target: checked.target }, step, kept)
+    await source(repo).install(paths, repo, { ...checked, target: checked.target }, step, kept, again)
     // A hub Kimaki set up by an earlier version starts with today's defaults from now on.
     const kimaki = await (await import('./kimaki-setup.ts')).kimakiDefaults(paths).catch(() => null)
     if (kimaki?.changed) log('The hub Kimaki on this computer now starts with coordinator mode off (restarted).')
@@ -621,7 +635,7 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
   } catch (error) {
     if (error instanceof PutOff) {
       clearInterval(beat)
-      save(paths, { run: before })
+      save(paths, { run: before, ready: state.to })
       log('Put off: somebody is in a call or uses the app. The update goes in by itself when that is over.')
       return { ...state, status: 'failed', error: error.message, finished_at: Date.now() }
     }

@@ -157,7 +157,8 @@ async function onlyACopy(repo: string): Promise<boolean> {
   const { git } = await import('./git.ts')
   try {
     if ((await git(repo, ['rev-parse', '--show-prefix'])) || (await git(repo, ['stash', 'list'])) || (await git(repo, ['log', '--branches', 'HEAD', '--not', '--remotes', '--format=%h']))) return false
-    if ((await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter((line) => line.startsWith('worktree ')).length !== 1) return false
+    // A version that was put off waits built in the hub's own folder (updates.ts), and goes with it.
+    if ((await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter((line) => line.startsWith('worktree ') && !/\/updates\/build-[0-9a-f]{12}$/.test(line)).length !== 1) return false
     const there = (await git(repo, ['status', '--porcelain', '--ignored'])).split('\n').filter(Boolean)
     return there.every((line) => /^!! (?:.*\/)?(?:node_modules|dist)\/$/.test(line))
   } catch {

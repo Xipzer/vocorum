@@ -443,6 +443,10 @@ test.skipIf(process.platform === 'win32')('uninstall with the data takes all the
     await uninstall(null, paths, { execute: true, deleteData: true, repo })
     expect(there()).toContain('vocorum')
     git('-C', repo, 'worktree', 'remove', path.join(home, 'beside'))
+    // A version that was put off waits in the hub's folder: that one is the hub's.
+    make()
+    git('-C', repo, 'worktree', 'add', '-q', '--detach', path.join(paths.root, 'updates/build-0123456789ab'))
+    expect((await uninstall(null, paths, { execute: false, deleteData: true, repo })).steps.map((s) => s.step)).toContain('code')
     git('-C', repo, 'commit', '-q', '--allow-empty', '-m', 'mine')
     await uninstall(null, paths, { execute: true, deleteData: true, repo })
     expect(there()).toContain('vocorum')

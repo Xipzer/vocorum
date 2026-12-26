@@ -406,7 +406,7 @@ test('put off at the last look, a newer version takes its place, and automatic u
   t.hub.options.config.updates = 'auto'
 })
 
-test('the last look tells a call from a hand; an update from git, which would build all of it again, goes on for a hand', async () => {
+test('the last look tells a call from a hand', async () => {
   const w = await window(owner), config = { ...t.config, port: t.hub.port }, said: unknown[] = []
   meanwhile = async () => {
     await w.say({ hand: 0 })
@@ -417,5 +417,5 @@ test('the last look tells a call from a hand; an update from git, which would bu
     said.push(await lastLook(), await lastCall(t.paths, config, undefined, true), await t.hub.lastCall())
   }
   expect(await round()).toBe(20)
-  expect(said).toMatchObject([{ calls: 2, hand: false }, { calls: 1, hand: true }, { calls: 0 }, { calls: 0, hand: false }])
+  expect(said).toMatchObject([{ calls: 2, hand: false }, { calls: 1, hand: true }, { calls: 1, hand: true }, { calls: 0, hand: false }])
 })

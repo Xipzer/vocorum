@@ -108,7 +108,7 @@ hub's owner sees an update button at the bottom left of the app. It opens
 **Settings, Updates**, which lists what changed.
 
 - **Update now** does all of it with one press. The hub backs itself up, installs the new version and restarts, the page you pressed it on takes its new screens and is back at the same place, and a desktop app that has a newer version of its own installs that as well. While you are in a call, record or send a file, it waits until that is over.
-- **Update the hub automatically** lets the hub install new versions by itself, when no agent is in the middle of a turn. It does so three hours after the last one at the earliest, with everything new by then, so the hub does not restart over and over on a busy day. **Update now** waits for none of this.
+- **Update the hub automatically** lets the hub install new versions by itself, when no agent is in the middle of a turn and nobody has touched the app for a minute (for that it waits twenty minutes at most). It does so three hours after the last one at the earliest, with everything new by then, so the hub does not restart over and over on a busy day. **Update now** waits for none of this.
 - **Wait until no agent is working** (shown with it, on at first): turn it off and a version is installed as soon as it is ready. The apps reconnect for a few seconds. Kimaki sends again what the hub refused while it restarted, so agents carry on; a bot that does not can lose what it sent in those seconds.
 - **Check now** asks straight away, and installs what it finds.
 

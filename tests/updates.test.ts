@@ -32,6 +32,9 @@ const machine = vi.hoisted(() => ({
   // held then), and each restart with the last call it was told to make itself.
   asked: [] as string[],
   web: null as null | (() => string),
+  // What the hub answers to that call, and what is noted of a trial start.
+  says: null as null | (() => { waited_ms: number; left: number; calls: number; hand: boolean }),
+  tried: null as null | (() => void),
 }))
 vi.mock('../bin/pnpm.mjs', () => ({ pnpmPath: () => process.env['PATH'] ?? '' }))
 vi.mock('../src/git.ts', async (original) => {
@@ -42,13 +45,13 @@ vi.mock('../src/setup.ts', async (original) => {
   const real = await original<typeof import('../src/setup.ts')>()
   return {
     ...real,
-    lastCall: (...args: Parameters<typeof real.lastCall>) => (machine.restart ? (machine.asked.push(`last call ${args[2] ?? 'whole'}${machine.web ? `, ${machine.web()}` : ''}`), Promise.resolve(null)) : real.lastCall(...args)),
+    lastCall: (...args: Parameters<typeof real.lastCall>) => (machine.restart ? (machine.asked.push(`last call ${args[2] ?? 'whole'}${machine.web ? `, ${machine.web()}` : ''}`), Promise.resolve(machine.says?.() ?? null)) : real.lastCall(...args)),
     restartHub: (...args: Parameters<typeof real.restartHub>) => (machine.restart ? (machine.asked.push(`restart, last call ${args[3] ?? 'whole'}`), machine.restart().then(() => ({ unit: 'test', seconds: 0 }))) : real.restartHub(...args)),
   }
 })
 vi.mock('../src/update-stage.ts', async (original) => {
   const real = await original<typeof import('../src/update-stage.ts')>()
-  return { ...real, rehearse: (...args: Parameters<typeof real.rehearse>) => (machine.restart ? Promise.resolve() : real.rehearse(...args)) }
+  return { ...real, rehearse: (...args: Parameters<typeof real.rehearse>) => (machine.restart ? Promise.resolve(machine.tried?.()) : real.rehearse(...args)) }
 })
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-updates-'))
@@ -900,6 +903,88 @@ test('a failed install keeps everything the hub took in: the previous version co
 
   } finally {
     machine.pnpm = machine.restart = machine.web = null
+    await t.cleanup()
+  }
+})
+
+test('an update from git that is put off at the last moment keeps what it built and tried: the next time only the switch is left', async () => {
+  const t = await startTestHub()
+  const { initHub } = await import('../src/config.ts')
+  initHub(t.paths, { port: t.hub.port })
+  await t.hub.stop()
+  const [source, published, repo] = ['off-upstream', 'off-origin.git', 'off-hub'].map((name) => path.join(work, name)) as [string, string, string]
+  fs.mkdirSync(source)
+  git(source, 'init', '-q', '-b', 'main')
+  const release = (title: string) => {
+    fs.writeFileSync(path.join(source, 'version.txt'), title)
+    git(source, 'add', '-A')
+    git(source, 'commit', '-q', '-m', `${title}\n\n- ${title}.`)
+    if (fs.existsSync(published)) git(source, 'push', '-q', published, 'main')
+  }
+  release('First')
+  execFileSync('git', ['clone', '-q', '--bare', source, published])
+  execFileSync('git', ['clone', '-q', published, repo])
+  const did: string[] = [], calls: Array<{ calls: number; hand: boolean }> = []
+  machine.pnpm = (args, cwd) => {
+    did.push(`${args[0]} ${cwd === repo ? 'in place' : 'beside it'}`)
+    if (args[0] !== 'build') return
+    for (const out of ['dist/hub.mjs', 'web/dist/index.html']) {
+      fs.mkdirSync(path.dirname(path.join(cwd, out)), { recursive: true })
+      fs.copyFileSync(path.join(cwd, 'version.txt'), path.join(cwd, out))
+    }
+  }
+  machine.tried = () => void did.push('trial start')
+  machine.restart = async () => void did.push(`restart on ${fs.readFileSync(path.join(repo, 'dist/hub.mjs'), 'utf8')}`)
+  machine.says = () => ({ waited_ms: 0, left: 0, ...(calls.shift() ?? { calls: 0, hand: false }) })
+  const hand = { calls: 1, hand: true }, call = { calls: 2, hand: false }
+  /** One update, with what the hub answers to its last calls: how it ended, and all it did. */
+  const update = async (...answers: typeof calls) => {
+    calls.splice(0, calls.length, ...answers)
+    did.length = machine.asked.length = 0
+    const { status } = (await apply(t.paths, repo, { log: (line) => { if (line === 'Backing up the hub') did.push('backup') } }))!
+    // Backup folders are named to the millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    return [status, ...did]
+  }
+  const all = ['backup', 'install beside it', 'build beside it', 'trial start']
+  const waiting = () => fs.readdirSync(path.join(t.paths.root, 'updates')).filter((name) => name.startsWith('build-')).length
+  const saved = () => JSON.parse(fs.readFileSync(path.join(t.paths.root, 'update.json'), 'utf8')) as { run?: object; ready?: string }
+  try {
+    release('Second')
+    const before = git(repo, 'rev-parse', 'HEAD')
+    expect(await update(hand)).toEqual(['failed', ...all])
+    expect([git(repo, 'rev-parse', 'HEAD'), waiting(), saved().run, saved().ready]).toEqual([before, 1, undefined, git(source, 'rev-parse', 'HEAD')])
+    // Again and again, for a hand or a call; and a hand that comes as the checkout has moved holds nothing up.
+    expect(await update(hand)).toEqual(['failed'])
+    expect(await update(call)).toEqual(['failed'])
+    expect(await update({ calls: 0, hand: false }, hand)).toEqual(['done', 'install in place', 'restart on Second'])
+    expect(machine.asked).toEqual(['last call whole', 'last call whole', 'restart, last call 0'])
+    expect([git(repo, 'rev-parse', 'HEAD'), waiting(), saved().ready]).toEqual([git(source, 'rev-parse', 'HEAD'), 0, undefined])
+
+    // A newer one by then: that one is built.
+    release('Third')
+    expect(await update(hand)).toEqual(['failed', ...all])
+    release('Fourth')
+    expect(await update(hand)).toEqual(['failed', ...all])
+    expect(waiting()).toBe(1)
+    // An hour on, the backup is no longer from just before; what was built is as good as ever.
+    const backups = path.join(t.paths.root, 'backups'), then = new Date(Date.now() - 3_700_000).toISOString().replace(/[-:.]/g, '').slice(0, 17)
+    fs.readdirSync(backups).filter((name) => name.startsWith('pre-update-')).sort().forEach((name, i) => fs.renameSync(path.join(backups, name), path.join(backups, `pre-update-${then}${i}`)))
+    expect(await update()).toEqual(['done', 'backup', 'install in place', 'restart on Fourth'])
+
+    // Its folder is gone, or the switch failed: all of it once more.
+    release('Fifth')
+    expect(await update(hand)).toEqual(['failed', ...all])
+    fs.rmSync(path.join(t.paths.root, 'updates'), { recursive: true })
+    expect(await update(hand)).toEqual(['failed', ...all.slice(1)])
+    const { restart } = machine
+    machine.restart = async () => { did.push('restart'); if (did.filter((what) => what === 'restart').length === 1) throw new Error('The hub did not come back within 30 s.') }
+    expect(await update()).toEqual(['failed', 'install in place', 'restart', 'install in place', 'restart'])
+    machine.restart = restart
+    expect([waiting(), saved().ready]).toEqual([0, undefined])
+    expect(await update()).toEqual(['done', ...all, 'install in place', 'restart on Fifth'])
+  } finally {
+    machine.pnpm = machine.restart = machine.says = machine.tried = null
     await t.cleanup()
   }
 })
