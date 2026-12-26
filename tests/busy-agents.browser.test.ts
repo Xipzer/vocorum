@@ -660,8 +660,9 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
         await page.mouse.move(0, 0)
         await still(page, `row-${name}-under-${view}`)
         if (atEnd) {
+          // Written on the frame after the scroll, which a loaded machine draws late.
+          await expect.poll(async () => { const { under, opacity, height } = await fade(); return [under, opacity, height] }, { message: name }).toEqual(['1', '1', '78px'])
           const under = await fade()
-          expect([under.under, under.opacity, under.height], name).toEqual(['1', '1', '78px'])
           expect(under.image, name).toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\), rgb\(\d+, \d+, \d+\) 68px\)$/)
           expect(under.chat, name).toBe(atEnd.chat)
         }
