@@ -187,9 +187,6 @@
 :is(.welcome-connect, .nobody-answers)[data-grows] {
   overflow: clip;
 }
-.welcome-connect > svg {
-  margin: 12px 0;
-}
 .welcome-connect > .welcome-text {
   padding: 0;
   border: 0;
@@ -205,7 +202,6 @@
   border-radius: inherit;
 }
 .welcome-connect > .button {
-  align-self: center;
   position: relative;
   z-index: 1;
   flex: none;
@@ -250,9 +246,12 @@
   .welcome-connect {
     flex-wrap: wrap;
   }
-  .welcome-connect > .button {
+  /* A line of its own, under the words. */
+  .welcome-connect[data-first-line] > .button {
     order: 1;
     width: 100%;
+    margin-bottom: 0;
+    translate: none;
   }
   .nobody-answers {
     margin-left: 68px;

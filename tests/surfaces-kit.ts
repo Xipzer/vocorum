@@ -768,11 +768,11 @@ export const drawnButtons = (p: Page, places: string): Promise<Drawn[]> => p.eva
 }, places)
 
 /** Every surface on one screen, a few at a time: `read` is called on each. What could not be reached is said by name, for it was not read. */
-export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null) {
+export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null, size = SCREENS[screen]) {
   const touch = screen !== 'computer', again: Surface[] = []
   const left = SURFACES.filter((one) => (!one.on || one.on.includes(screen)) && (!only || only.test(one.name)))
   const walk = async (one: Surface) => {
-    const p = await f.page(SCREENS[screen], { theme: 'dark', ...one.kept }, { touch, ios: touch && !one.browser })
+    const p = await f.page(size, { theme: 'dark', ...one.kept }, { touch, ios: touch && !one.browser })
     let last = 'its start'
     const look = async (where: string) => { await atRest(p, '.app, .sheet, [role="dialog"], .side-panel, .wait-panel'); await read(p, where); last = where }
     // A mouse that stays where it pressed would bring up the card of what comes to lie under it.

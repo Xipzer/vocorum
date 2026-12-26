@@ -215,7 +215,7 @@ export function Timeline() {
       {!shown ? !error && <Outlines of="line" rows={6} label="Loading the timeline" /> : (
         <>
           <Strip days={shown} picked={since} onPick={pick} />
-          <div className="tl-head">
+          <div className="tl-head" data-first-line="">
             <button type="button" className="icon-button" aria-label="Day before" disabled={at === 0} onClick={() => pick(all[at - 1]!)}><Icon name="back" /></button>
             <button type="button" className="icon-button" aria-label="Day after" disabled={at === DAYS - 1} onClick={() => pick(all[at + 1]!)}><Icon name="chevron" /></button>
             <h3 aria-live="polite">{since === today ? 'Today' : dayName(since)} {shown[at]!.devices.length > 0 && <span key={since} className="num">{long(sum!)}</span>}</h3>

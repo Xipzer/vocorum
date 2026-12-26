@@ -711,7 +711,7 @@ for (const phone of [false, true]) check(`a check moves nothing on the page by a
   await page.context().close()
 }, 60_000)
 
-// Whatever the card says, its button stands in one place: beside the heading and the first line under it. The heading is one
+// Whatever the card says, its button stands in one place: beside the heading, on its line. The heading is one
 // line down to the narrowest window; the words under it wrap.
 const LONG = 'The hub has changes of its own that an update would lose. Keep them or take them back there, then check again.'
 for (const [name, width] of [['a computer', 0], ['a phone', 393], ['a window 320 wide', 320]] as const) check(`the button of the card stands in one place in every state on ${name}`, async () => {
@@ -729,12 +729,12 @@ for (const [name, width] of [['a computer', 0], ['a phone', 393], ['a window 320
       }
       return found.size
     }
-    const at = button.getBoundingClientRect(), of = row.getBoundingClientRect(), first = heading.getBoundingClientRect(), under = note.getBoundingClientRect(), style = getComputedStyle(button)
+    const at = button.getBoundingClientRect(), of = row.getBoundingClientRect(), first = heading.getBoundingClientRect(), style = getComputedStyle(button)
     return {
       place: [at.top - of.top, of.right - at.right, at.height, at.left - words.getBoundingClientRect().right].map((n) => Math.round(n * 2) / 2), width: at.width, type: [style.fontSize, style.borderRadius],
       heading: [lines(heading), heading.scrollWidth <= heading.parentElement!.clientWidth], lines: lines(note),
-      // The middle of the heading and the line under it.
-      off: lines(note) ? Math.round((at.top + at.bottom) / 2 - (first.top + under.top + 18) / 2) : 0,
+      // From the middle of the heading.
+      off: Math.round((at.top + at.bottom) / 2 - (first.top + first.bottom) / 2),
     }
   })
   const seen: Record<string, Awaited<ReturnType<typeof card>>> = {}
@@ -764,7 +764,7 @@ for (const [name, width] of [['a computer', 0], ['a phone', 393], ['a window 320
   seen['checking'] = await card()
   expect(seen['checking'].width).toBe(before.width)
   const one = seen['up to date']!
-  expect(one.place).toEqual([width ? 16 : 19, width ? 16 : 0, 32, 12])
+  expect(one.place).toEqual([width ? 10 : 8, width ? 16 : 0, 32, 12])
   for (const [state, now] of Object.entries(seen)) expect([state, now.place, now.type, now.heading, now.off]).toEqual([state, one.place, ['14px', '8px'], [1, true], 0])
   expect(Math.max(...Object.values(seen).map((s) => s.lines))).toBeGreaterThanOrEqual(width ? 3 : 1)
   await page.context().close()

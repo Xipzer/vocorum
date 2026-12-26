@@ -47,7 +47,8 @@
 /* A kept command that may have run (SlashCommand.tsx), in the box's head where its row stood. */
 .send-waiting.error-note { margin: 4px 0 2px; font-size: 14px; color: var(--text); }
 /* Under a chat's box, or on a poll, there is room for it, so it is read in full. */
-.error-note.in-full { max-width: none; }
+.error-note.in-full { align-items: flex-start; max-width: none; }
+.error-note.in-full > .error-note-icon { margin-top: 2px; }
 :where(html:not([data-motion='reduce'])) .error-note.in-full { animation: error-out var(--spring-in) var(--spring); }
 @keyframes error-out { from { transform: translateY(-8px); opacity: 0; } }
 .error-note.in-full .error-note-text { white-space: normal; overflow-wrap: anywhere; }

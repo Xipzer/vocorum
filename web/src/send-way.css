@@ -271,7 +271,7 @@
 .queue-merge-says { margin: 0 16px 6px; }
 .queue-merge-note.failed { color: var(--danger-text); }
 /* Merge by themselves: its words on the left, the switch at the right edge, under the list. */
-.queue-auto { display: flex; align-items: center; gap: 12px; margin: 8px var(--wait-end) 0 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line-raised); --set-switch: 40px; --set-knob: 18px; }
+.queue-auto { display: flex; align-items: center; gap: 12px; margin: 8px var(--wait-end) 0 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line-raised); --set-switch: 40px; --set-knob: 18px; --first-line: 18px; }
 .queue-auto-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .queue-auto-label { font: 500 14px/18px var(--font); color: var(--text-strong); }
 .queue-auto-sub { font: 400 12px/16px var(--font); color: var(--text-muted); }
@@ -333,7 +333,7 @@
   .queue-row:is(:hover, :focus-within) .queue-top:not([data-hold]) .queue-line > .queue-ago { display: none; }
 }
 /* Not delivered: the red edge every accented card has (card-edges.css). */
-.queue-row[data-undelivered] { border: 1px solid var(--line-strong); padding-left: 16px; }
+.queue-row[data-undelivered] { border: 1px solid var(--line-strong); padding-left: 16px; margin-right: -1px; }
 .queue-row[data-undelivered]::before {
   content: ''; position: absolute; pointer-events: none;
   left: -1px; top: -1px; bottom: -1px; width: 5px;
@@ -346,7 +346,7 @@
 /* The switch row has the list's margins. */
 .wait-panel[data-phone] :is(.queue-merge-note, .queue-merge-says) { font-size: 13px; line-height: 18px; }
 .wait-panel[data-phone] .queue-merge-says { margin: 0 16px 8px; }
-.wait-panel[data-phone] .queue-auto { padding: 12px 8px 4px; }
+.wait-panel[data-phone] .queue-auto { --first-line: 20px; padding: 12px 8px 4px; }
 .wait-panel[data-phone] .queue-auto-label { font-size: 16px; line-height: 20px; }
 .wait-panel[data-phone] .queue-auto-sub { font-size: 13px; line-height: 18px; }
 .wait-panel[data-phone] .queue-title { font: 600 17px/22px var(--font); color: var(--text-strong); }

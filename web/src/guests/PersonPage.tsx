@@ -140,13 +140,13 @@ function New({ id, later, onDone }: { id: string; later: Later[]; onDone: () => 
   )
   return (
     <section className="person-new" aria-label="New since then" {...focusHome}>
-      <div className="person-row">
+      <div className="person-row" data-first-line="">
         <h3>{later.length} new since then</h3>
         {later.length > 1 && <>{press('all', later, true, 'Share all')}{press('none', later, false, 'None')}</>}
       </div>
       <ul>
         {later.map((l) => (
-          <li key={l.id} className="person-row">
+          <li key={l.id} className="person-row" data-first-line="">
             <Icon name={l.kind === 'channel' ? 'hash' : 'thread'} size={18} />
             <span><b>{l.name}</b>{l.in && <small>In {l.in}</small>}</span>
             {press(`yes ${l.id}`, [l], true, 'Share', l.name)}{press(`no ${l.id}`, [l], false, 'No', l.name)}
@@ -213,13 +213,13 @@ function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: 
   // Down to one thread, an open list stays open: the Undo of those he stopped stands in it.
   const items = s.items && (s.items.length > 1 || open) ? s.items : null
   const words = [s.in && `In ${s.in}`, s.count !== null && s.of !== null && `${s.count} of ${count(s.of, 'channel')}`, since(s.from), s.files ? 'with files' : 'no files'].filter(Boolean).join(' · ')
-  const said = <><b>{s.name}</b><small>{words.charAt(0).toUpperCase() + words.slice(1)}</small></>
+  const said = <><b>{s.name}{items && <Icon name="chevron" size={16} />}</b><small>{words.charAt(0).toUpperCase() + words.slice(1)}</small></>
   return (
     <li>
-      <div className="person-row">
+      <div className="person-row" data-first-line="">
         <Icon name={KIND[s.kind]} size={18} />
         {kept ? <Stopped name={s.name} kept={kept} onOver={onOver} /> : <>
-          {items ? <button type="button" className="person-more" aria-expanded={open} onClick={() => setOpen(!open)}><span>{said}</span><Icon name="chevron" size={16} /></button> : <span>{said}</span>}
+          {items ? <button type="button" className="person-more" aria-expanded={open} onClick={() => setOpen(!open)}><span>{said}</span></button> : <span>{said}</span>}
           <button type="button" className="button" aria-label={`Stop sharing: ${s.name}`} disabled={busy} onClick={onStop}><Waits on={busy} failed={null}>Stop sharing</Waits></button>
         </>}
       </div>
@@ -238,7 +238,7 @@ function Items({ share, items, read, onLast }: { share: string; items: { id: str
         const k = stopped.get(i.id)
         return (
           <li key={i.id}>
-            <div className="person-row">
+            <div className="person-row" data-first-line="">
               {k ? <Stopped name={i.name} kept={k} onOver={() => void over(i.id)} /> : <>
                 <span><b>{i.name}</b></span>
                 <button type="button" className="button" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => (items.length > 1 ? void stop(i) : onLast())}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>

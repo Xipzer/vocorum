@@ -8,7 +8,8 @@
 .person-head > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .person-head small { display: block; margin-top: 2px; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .person-does { display: flex; flex-wrap: wrap; gap: 8px; }
-.person-row { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+.person-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding-block: 6px; --first-line: 18px; }
+.person-row:has(> h3) { --first-line: 20px; }
 .person-row > svg { flex: none; color: var(--text-muted); }
 .person-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .person-row > h3 { flex: 1; min-width: 0; margin: 0; font: 600 14px/20px var(--font); color: var(--text-strong); }
@@ -18,8 +19,8 @@
 .person-new { padding: 4px 12px; border-radius: var(--r-field); box-shadow: inset 0 0 0 1px var(--line-raised); }
 .person-more { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; text-align: start; }
 .person-more > span { min-width: 0; overflow-wrap: anywhere; }
-.person-more > svg { flex: none; color: var(--text-muted); transition: rotate var(--fast); }
-.person-more[aria-expanded='true'] > svg { rotate: 90deg; }
+.person-more svg { margin: 1px 0 0 8px; vertical-align: top; color: var(--text-muted); transition: rotate var(--fast); }
+.person-more[aria-expanded='true'] svg { rotate: 90deg; }
 .person-page ul.person-items { padding-inline-start: 30px; }
 /* View as (ViewBar.tsx): one strip over the whole page, under the app's own title bar, from the clock down. The page
    runs under it as it runs under the clock, so every part of it stands clear by the room it leaves there already. */

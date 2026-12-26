@@ -85,6 +85,9 @@
 .sheet-item svg {
   color: var(--text-muted);
 }
+.sheet-item.two-line > .sheet-item-text {
+  flex: 1 1 0;
+}
 @media (hover: hover) {
   .sheet-item:hover {
     background: var(--active);
@@ -517,7 +520,7 @@ button.sheet-way-out:focus-visible {
    a label, 56 with a description under it. */
 .sheet-layer:not(.phone) .choice-sheet { padding: 0; }
 .sheet-layer:not(.phone) .choice-sheet .choice-options .sheet-item { min-height: 38px; padding: 8px; border-radius: 0; font-size: 16px; line-height: 22px; }
-.sheet-layer:not(.phone) .choice-sheet .sheet-item.two-line { height: auto; min-height: 56px; }
+.sheet-layer:not(.phone) .choice-sheet .sheet-item.two-line { height: auto; min-height: 56px; --first-line: 22px; }
 .sheet-layer:not(.phone) .choice-sheet .sheet-sub-label { font: var(--fw-regular) var(--fs-body) / 18px var(--font); }
 .sheet-layer:not(.phone) .choice-sheet > :is(.choice-foot, .choice-cancel) { margin: 0 8px 8px; }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {

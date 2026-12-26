@@ -133,7 +133,7 @@ function Sent({ name, title, onClose, sent }: Props & { sent: ReturnType<typeof 
       footer={(close) => <button type="button" className="button success" onClick={close}>Done</button>}>
       <ul className="many-posts" aria-label="Threads" aria-live="polite">
         {posts.map((p) => (
-          <li key={p.id} data-state={p.state}>
+          <li key={p.id} data-first-line="" data-state={p.state}>
             {MARK[p.state]}
             <button type="button" className="settings-radio-text" onClick={() => { goTo(`#/c/${p.id}`); onClose() }}>
               <span>{names.get(p.id) ?? 'A thread'}</span>

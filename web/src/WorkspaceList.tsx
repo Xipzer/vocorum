@@ -147,7 +147,7 @@ function Row({ row, finish }: { row: ListRow; finish: (run: () => void) => void 
   const asideName = f?.state === 'waiting' ? 'Dismiss' : 'Undo dismiss'
   return (
     <div className={`wsl-row${f?.state === 'waiting' ? ' waiting' : ''}`}>
-      <button className="sheet-item two-line wsl-item" role="menuitemradio" aria-checked={row.checked} onClick={() => finish(row.run)}>
+      <button className="sheet-item two-line wsl-item" data-first-line="" role="menuitemradio" aria-checked={row.checked} onClick={() => finish(row.run)}>
         <Look row={row} />
         <span className="sheet-item-text">
           {row.title}

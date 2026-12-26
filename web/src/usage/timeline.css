@@ -9,8 +9,8 @@
 .tl-strip > [aria-checked='true'] { background: var(--fill-selected); }
 .tl-strip > [aria-checked='true'] i { background: var(--accent-mark); }
 .tl-ends { display: flex; justify-content: space-between; margin-top: 4px; font: 400 12px/16px var(--font); color: var(--text-faint); }
-.tl-head { display: flex; align-items: center; margin: 16px 0 8px -7px; }
-.tl-head > h3 { min-width: 0; margin: 0 0 0 8px; font: 600 16px/20px var(--font); color: var(--text-strong); }
+.tl-head { display: flex; align-items: center; min-height: 32px; margin: 16px 0 8px -7px; }
+.tl-head > h3 { flex: 1 1 0; min-width: 0; margin: 0 0 0 8px; font: 600 16px/20px var(--font); color: var(--text-strong); }
 .tl h3 > .num { margin-left: 6px; font-weight: 400; color: var(--text-muted); }
 .tl-lane { display: grid; grid-template-columns: 184px minmax(0, 1fr); column-gap: 16px; align-items: center; }
 .tl-name { min-width: 0; font: 500 14px/18px var(--font); color: var(--text); }
@@ -56,7 +56,7 @@
   .tl-used:not([aria-pressed='true']):hover { background: color-mix(in srgb, var(--accent-mark) 62%, var(--bg-2)); }
 }
 @media (pointer: coarse) {
-  .tl-head { --hit: 44px; margin-left: -13px; }
+  .tl-head { --hit: 44px; min-height: 44px; margin-left: -13px; }
   .tl .link-button { min-height: 44px; }
 }
 /* A phone's width: the name over its lane. */

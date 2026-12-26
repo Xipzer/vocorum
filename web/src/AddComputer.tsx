@@ -149,7 +149,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
           {now.added.length > 0 && (
             <ul className="access-list" aria-label="Added computers">
               {now.added.map((c) => (
-                <li key={c.name}>
+                <li key={c.name} data-first-line="">
                   <span><b>{c.name}</b><small>{[c.system, `added ${dateTime(c.at)}`].filter(Boolean).join(', ')}</small></span>
                   <button type="button" className="button" onClick={() => setRemoving(c.name)}>Remove</button>
                 </li>

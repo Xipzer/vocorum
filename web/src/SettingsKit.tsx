@@ -345,7 +345,7 @@ export function Radios<T extends string>({ name, label, value: kept, options, on
   return (
     <div className="settings-radios" role="radiogroup" aria-label={label} aria-describedby={useItemNote()}>
       {options.map((o) => (
-        <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : o.off ? ' disabled off' : ''}`} data-saving={held ? (sure && pressed ? 'sure' : true) : undefined}>
+        <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : o.off ? ' disabled off' : ''}`} data-first-line="" data-saving={held ? (sure && pressed ? 'sure' : true) : undefined}>
           <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} aria-label={o.action ? o.label : undefined} aria-disabled={held || Boolean(o.off) || undefined} onChange={() => { if (held || o.off) return; haptic('selection'); choose(o.id) }} onClick={() => !held && value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
           <i className="settings-dot" aria-hidden="true" />
           {o.swatch && <i className="settings-swatch" style={{ background: o.swatch }} aria-hidden="true" />}

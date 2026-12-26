@@ -5,7 +5,7 @@ import { Icon } from './icons.tsx'
 export function CommandLine({ text }: { text: string }) {
   const { copied, copy } = useCopyMark()
   return (
-    <button type="button" className="command-line" onClick={() => void copy(text)} aria-label={`Copy ${text}`}>
+    <button type="button" className="command-line" data-first-line="" onClick={() => void copy(text)} aria-label={`Copy ${text}`}>
       <code>{text}</code>
       <Icon name={copied ? 'check' : 'copy'} size={18} />
     </button>

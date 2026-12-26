@@ -65,6 +65,8 @@ span.service-filter { display: flex; align-items: center; }
 .service-why { color: var(--text); }
 .service-broken .service-about { white-space: normal; }
 .service-does { flex: none; display: flex; align-items: center; gap: 8px; }
+/* On the line of its name. */
+.service-broken > .service-does { align-self: flex-start; margin-top: 5px; }
 .service-does .button { flex: none; background: var(--fill-control-hover); }
 .service-does .service-do { width: 32px; padding: 0; background: none; color: var(--text-muted); }
 .service-does .service-do > span:not(.waits) { display: none; }
@@ -117,7 +119,7 @@ span.service-filter { display: flex; align-items: center; }
   .service-search { flex-basis: 100%; }
   .service-broken:not([data-only]) { flex-direction: column; align-items: stretch; gap: 0; padding: 0 12px 12px; }
   .service-broken:not([data-only]) > .service-row { padding: 11px 0 9px; }
-  .service-broken:not([data-only]) .service-does { flex-direction: row-reverse; }
+  .service-broken:not([data-only]) .service-does { flex-direction: row-reverse; align-self: stretch; margin-top: 0; }
   .service-broken:not([data-only]) .service-does > .button { flex: 1 1 0; width: auto; padding: 0 var(--button-pad); background: var(--fill-control-hover); color: var(--text-strong); }
   .service-does .service-do > span:not(.waits) { display: inline; }
   .service-does .service-do svg { width: 16px; height: 16px; }

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { drawnButtons, fillSurfaces, walkSurfaces, type Filled, type Screen } from './surfaces-kit.ts'
+import { askew, BARS, grown, SAID } from './row-lines-kit.ts'
 
 // Classic bars take room, as on Windows: the platform where a needless one is seen.
 const classic = behaviour && engine === 'chromium'
@@ -304,15 +305,22 @@ const settingsPage = (p: Page, phone: boolean) => p.locator('.settings-content')
   const on = (e: Element | null): boolean => Boolean(e && e !== page) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement))
   return [...out, ...[...page.querySelectorAll('.settings-item, .settings-list > *, .settings-channel:not(.category)')].filter((e) => drawn(e) && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)]
 }, phone)
+// What stands beside the words of a row stands on a line of them, also where names are long; rows end at one edge, and first
+// rows stand as far from their headings as the others on the page.
+const PLACES = '.app, .settings-layer, .overlay, .modal, .sheet, .side-panel, [role=dialog], .panel-page, .drawer, .wait-panel'
+const rows = async (p: Page) => [
+  ...await askew(p, PLACES),
+  ...await grown(p, PLACES, () => askew(p, PLACES, `${BARS}, ${SAID}`)),
+].map((x) => `${{ line: 'stands on no line of its row', end: 'does not end where the others do', height: 'are not of one height', heading: 'is not as far from its heading as the others' }[x.rule]}, by ${x.off}: ${x.what}`)
 let all: Promise<{ f: Fold; s: Filled }> | undefined
 afterAll(async () => { await (await all)?.f.stop() })
 for (const screen of ['computer', 'iPad', 'phone'] as const) {
-  test.skipIf(!classic).concurrent(`every button is as tall as Discord's on every surface: ${screen}`, async () => {
+  test.skipIf(!classic).concurrent(`every button is as tall as Discord's, and on a line of its row, on every surface: ${screen}`, async () => {
     process.env['VOCORUM_DOCK'] = '1'
     const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
     const found: Record<string, string[]> = {}
     const missed = await walkSurfaces(f, s, screen, async (p, where) => {
-      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : [])]
+      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...await rows(p)]
       if (wrong.length) found[where] = [...new Set(wrong)]
     })
     expect(found).toEqual({})

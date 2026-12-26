@@ -1,0 +1,15 @@
+/* A row with a line or several (data-first-line). What stands beside its words, a sign, a switch or a button, stands on the
+   middle of their first line, whatever follows under it: in the middle of several lines it stood beside none of them. It asks
+   for no height of its own, so the words with it stand in the middle of the row, which says with its own min-height how low it
+   may be. (A wrapping row centres them as one; its words are `flex: 1 1 0`, so nothing goes to a second line.) A row whose first
+   line is not 20px high says so with --first-line. */
+[data-first-line] {
+  flex-wrap: wrap;
+  align-content: center;
+}
+[data-first-line] > :is(svg, .button, .icon-button, .settings-switch, .settings-dot, .settings-swatch, .sheet-radio, .sheet-check, .wsl-new) {
+  align-self: flex-start;
+  margin-top: 0;
+  margin-bottom: -44px;
+  translate: 0 calc(var(--first-line, 20px) / 2 - 50%);
+}

@@ -184,6 +184,10 @@ button.forum-tag:disabled {
   flex: 1;
   min-width: 0;
 }
+/* What is drawn of it ends where the button of the last row does. */
+.forum-tag-row > .icon-button:last-child {
+  margin-right: -6px;
+}
 .forum-tag-emoji .emoji {
   width: 18px;
   height: 18px;

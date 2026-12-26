@@ -57,7 +57,7 @@ function People({ people, busy, onEnd, onClose }: { people: FullAccess[]; busy: 
     <Dialog title="Full access" className="access-sheet" onClose={onClose}>
       <ul className="access-list">
         {people.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} data-first-line="">
             <span><b>{p.name}</b><small>{p.devices ? `Signed in on ${count(p.devices, 'device')}` : 'Not signed in yet'}</small></span>
             <button type="button" className="button" disabled={!!busy} onClick={() => onEnd(p)}><Waits on={busy === p.id} failed={null}>End access</Waits></button>
           </li>

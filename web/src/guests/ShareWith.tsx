@@ -162,7 +162,7 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
             </div>
             {from === 'start' && <InIt found={inIt} who={person.name} messages={messages} onLook={() => setLooking(true)} onAgain={search} />}
           </div>
-          <div className="share-row">
+          <div className="share-row" data-first-line="">
             <span><b>Files and pictures</b>{files && <small>{person.name} sees them whole</small>}</span>
             <Switch label="Files and pictures" checked={files} onChange={setFiles} />
           </div>
@@ -196,7 +196,7 @@ function People({ people, who, onPick }: { people: SharePerson[]; who: string; o
 
 function Tick({ label, note, on, onChange }: { label: string; note: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label className={`share-row settings-radio modal-check${on ? ' on' : ''}`}>
+    <label className={`share-row settings-radio modal-check${on ? ' on' : ''}`} data-first-line="">
       <input type="checkbox" checked={on} onChange={(e) => { haptic('selection'); onChange(e.target.checked) }} />
       <span><b>{label}</b><small>{note}</small></span>
       <i className="settings-dot" aria-hidden="true">{on && <Icon name="tick" size={14} />}</i>
@@ -210,7 +210,7 @@ function InIt({ found, who, messages, onLook, onAgain }: { found: Total | null |
   const warns = found && both([found.places > 0 && `${found.places} address${found.places === 1 ? '' : 'es'}`, found.names.length > 0 && `${both(found.names)} by name`])
   const covered = found && found.keys > 0 && ` ${count(found.keys, 'key')} ${found.keys === 1 ? 'stays' : 'stay'} covered.`
   return (
-    <div className={`share-found${warns || found === false ? ' warns' : ''}`} role="status">
+    <div className={`share-found${warns || found === false ? ' warns' : ''}`} data-first-line="" role="status">
       <span>{found === false ? 'It could not be looked through.' : <>{who} gets {messages === 1 ? 'the one message' : `all ${count(messages, 'message')}`}{warns && `, with ${warns}`}.{covered}</>}</span>
       {found === false ? <button type="button" className="button" onClick={onAgain}>Try again</button> : (warns || covered) && <button type="button" className="button" onClick={onLook}>Look</button>}
     </div>
@@ -228,7 +228,7 @@ function Look({ name, who, found, messages, attached, files, onClose }: { name: 
   ]
   return (
     <Dialog title={`What is in ${name}`} sub={`Found in ${count(messages, 'message')}.`} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
-      {rows.map((row) => row && <div key={row[0]} className="share-row"><span><b>{row[0]}</b><small>{row[1]}</small></span><small>{row[2]}</small></div>)}
+      {rows.map((row) => row && <div key={row[0]} className="share-row" data-first-line=""><span><b>{row[0]}</b><small>{row[1]}</small></span><small>{row[2]}</small></div>)}
       <p>This finds the usual shapes, not everything. Files are not looked into.</p>
     </Dialog>
   )

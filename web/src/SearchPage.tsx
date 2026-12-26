@@ -669,7 +669,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const placeRow = (c: Channel) => {
     const thread = THREAD_TYPES.has(c.type)
     return (
-      <button key={c.id} data-opens={thread ? c.id : undefined} className="search-place" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
+      <button key={c.id} data-opens={thread ? c.id : undefined} className="search-place" data-first-line="" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
         <Icon name={thread ? 'threadCrumb' : channelIcon(c)} />
         <span>
           <b>{plain(c.name ?? '')}</b>
@@ -744,7 +744,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           <div className="search-suggest" role="listbox" aria-label="Search options">
             <div className="search-head">{`${typing[1]!.toLowerCase()}:`}</div>
             {suggestions.map((s) => (
-              <button key={s.value} role="option" aria-selected={false} className={`search-place${s.user ? ' search-person' : ''}`} onClick={() => takeSuggestion(s.value)}>
+              <button key={s.value} role="option" aria-selected={false} className={`search-place${s.user ? ' search-person' : ''}`} data-first-line="" onClick={() => takeSuggestion(s.value)}>
                 {s.user && <Avatar id={s.user} name={s.label} size="inline" />}
                 <span>
                   <b>{s.label}</b>
@@ -805,7 +805,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               .map((r) => {
                 const u = r.user, name = memberName(r, machineName)
                 return (
-                  <button key={r.key} className="search-place" onClick={() => applyFilter(`from:${u.username} `)}>
+                  <button key={r.key} className="search-place" data-first-line="" onClick={() => applyFilter(`from:${u.username} `)}>
                     <Avatar id={u.id} name={name} size="panel" machine={r.machine?.machine} />
                     <span>
                       <b>{name}</b>

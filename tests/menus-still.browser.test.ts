@@ -10,6 +10,7 @@ import type { Service } from '../web/src/api.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { inTurn, pairedDevice, rewriteState } from './helpers.ts'
+import { askew } from './row-lines-kit.ts'
 import { leaps, watchLeaps, type Leap } from './leaps-kit.ts'
 
 const filter = (name: string) => new RegExp(process.env[name] || '.')
@@ -160,22 +161,6 @@ const buttons = (p: Page) => p.evaluate((scope) => {
 }, SCOPE)
 const where = (p: Page) => p.evaluate((scope) => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .overlay').length} ${document.querySelectorAll(scope).length} ${document.querySelectorAll('.service-detail').length}`, SCOPE)
 
-/** Signs and buttons that stand beside no line of their row: between two of them. A row's own bar of tools and a page's head are as tall as the row. */
-const astray = (p: Page) => p.evaluate((scope) => [...document.querySelectorAll(scope)].flatMap((root) => [...root.querySelectorAll('svg')].flatMap((svg) => {
-  const b = svg.getBoundingClientRect(), wide = root.getBoundingClientRect().width * 0.7
-  let row = svg.parentElement!
-  while (row !== root && row.getBoundingClientRect().width < wide) row = row.parentElement!
-  if (row === root || !b.width || b.width > 26 || row.getBoundingClientRect().height > 220 || svg.closest('.run-tools, .tl-head, .db-machine-head, .chat-header')) return []
-  const mids: number[] = [], words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
-  while (words.nextNode()) {
-    const r = document.createRange()
-    r.selectNodeContents(words.currentNode)
-    if (words.currentNode.textContent!.trim()) mids.push(...[...r.getClientRects()].filter((l) => l.width > 1).map((l) => l.top + l.height / 2))
-  }
-  const off = Math.min(...mids.map((m) => Math.abs(m - b.top - b.height / 2)))
-  return mids.length && off > 2.5 ? [`${row.className} > ${svg.parentElement!.className}: ${off.toFixed(1)}`] : []
-})), SCOPE)
-
 const CASES = SIZES.filter((s) => filter('SIZES').test(s.id)).flatMap((size) => SURFACES.filter((s) => filter('SURFACES').test(s.name) && (s.only ?? size.id) === size.id).map((surface) => ({ size, surface })))
 for (const { size, surface } of inTurn(CASES, 3))
   test.skipIf(!ready)(`${size.id}, ${surface.name}: nothing leaps as it loads or at a press`, async () => {
@@ -194,7 +179,7 @@ for (const { size, surface } of inTurn(CASES, 3))
     try {
       p = await open(true)
       await say('opens', p)
-      expect(await astray(p)).toEqual([])
+      expect((await askew(p, SCOPE)).map((x) => `${x.rule} ${x.off}: ${x.what}`)).toEqual([])
       for (let n = 0; n < 40; n++) {
         p ??= await open(false)
         const left = (await buttons(p)).filter((b) => !pressed.has(b.key) && !LEFT.test(b.name)), next = left.find((b) => !ALL.test(b.name)) ?? left[0]

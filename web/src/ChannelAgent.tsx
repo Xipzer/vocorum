@@ -123,7 +123,7 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
                 const chosen = (m?.name ?? null) === (machine?.name ?? null)
                 const off = m?.online === false
                 return (
-                  <label key={m?.name ?? ''} className={`settings-radio${chosen ? ' on' : ''}${off ? ' disabled' : ''}`}>
+                  <label key={m?.name ?? ''} className={`settings-radio${chosen ? ' on' : ''}${off ? ' disabled' : ''}`} data-first-line="">
                     <input type="radio" name="channel-agent" checked={chosen} disabled={off} onChange={() => { onChange({ machine: m?.name ?? null, folder: null }); setFind(null) }} />
                     <i className="settings-dot" aria-hidden="true" />
                     {m && face(m.name, 'inline')}

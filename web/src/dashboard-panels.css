@@ -74,7 +74,7 @@
 .add-computer p { margin: 0; font: 400 14px/20px var(--font); color: var(--text); }
 .add-computer .add-computer-note { color: var(--text-muted); }
 .add-computer .access-list, .add-computer .command-line { align-self: stretch; }
-.add-computer .command-line { padding-block: 8px; }
+.add-computer .command-line { padding-block: 8px; --first-line: 16px; }
 .add-computer .command-line > code { font-size: 12px; line-height: 16px; }
 .add-computer-share { align-self: stretch; gap: 8px; }
 .add-computer .command-line > svg { flex: none; width: 16px; height: 16px; }

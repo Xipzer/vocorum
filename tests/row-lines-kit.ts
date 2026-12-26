@@ -1,0 +1,155 @@
+// What stands askew in a row or a list, measured in the page (surface-rules.browser.test.ts, menus-still.browser.test.ts).
+import type { Page } from 'playwright-core'
+
+export type Askew = { /** Which rule. */ rule: 'line' | 'end' | 'height' | 'heading'; what: string; off: number; box: { x: number; y: number; width: number; height: number } }
+
+/** What stands in the middle of several lines on purpose. */
+export const BARS = [
+  '.chat-header, .panel-tabs, .voice-strip, .shell-mark, .access-line, .locked-banner, .archived-bar, .selection-controls, .offline-notice', // a bar along an edge, as high as its controls
+  '.select-trigger, .search-filter-field, .wsl-item', // a field, and a row round a large picture
+  '.file-row, .text-file-foot, .message .section, .run-row, .channel-page-id', // a card round a large sign, and one whose tools are for all of it
+  '.tl-lane', // a drawing of a day: a mark is at its hour
+  '.composer, .vcard, .lightbox-foot', // the message box and what stands in its frame
+].join()
+/** Words that the app says itself and that are never long: only names and what people write are. */
+export const SAID = '.settings-phone-row, .sheet-item:not(.two-line), .approval-head, .secret-ask-head, .secret-machine, .category-name, .model-badge, .send-waiting, .reply-bar, .self-group, .forward-item, .settings-select'
+
+/** Of all that is drawn inside `scope`:
+ *  line: a sign, a switch or a button beside the words of a row, that stands on none of their lines but between two;
+ *  end: rows of one list whose last thing ends at an edge that is theirs all but for a few pixels;
+ *  height: buttons side by side of different heights;
+ *  heading: a first row nearer to its heading than the others on the page to theirs, or further away. */
+export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> => p.evaluate(({ scope, apart }) => {
+  const out: Askew[] = []
+  const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  const name = (el: Element) => `${el.localName}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')}`
+  const words = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 28)
+  const add = (rule: Askew['rule'], el: Element, what: string, off: number) => { const { x, y, width, height } = el.getBoundingClientRect(); out.push({ rule, what, off: Math.round(off * 10) / 10, box: { x, y, width, height } }) }
+  // Where nothing hides it: a line of words may be cut to a few pixels by what holds it.
+  type Line = { left: number; right: number; top: number; bottom: number; mid: number; node: Element }
+  const linesOf = (el: Element, not?: Element) => {
+    const all: Line[] = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    while (walk.nextNode()) {
+      const node = walk.currentNode, on = node.parentElement!
+      if (!node.textContent!.trim() || not?.contains(on) || !shown(on) || on.closest('.visually-hidden, svg')) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      for (const r of range.getClientRects()) if (r.width > 1 && r.height > 4) all.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node: on })
+    }
+    return all
+  }
+  const roots = [...document.querySelectorAll(scope)].filter((el) => shown(el) && el.getBoundingClientRect().width > 0)
+  const top = roots.filter((el) => !roots.some((other) => other !== el && other.contains(el)))
+  const SIGNS = 'svg, [role=switch], input[type=checkbox], input[type=radio], button, .button, .icon-button, select'
+  for (const root of top) {
+    // --- a sign beside the words of its row
+    for (const sign of root.querySelectorAll<HTMLElement>(SIGNS)) {
+      const b = sign.getBoundingClientRect()
+      if (!b.width || !b.height || b.height > 44 || !shown(sign) || sign.closest(apart)) continue
+      // Alone on a ground of its own, the size of several lines, it is a picture.
+      let ground: Element = sign
+      while (ground.parentElement !== root && ground.parentElement!.childElementCount === 1 && !linesOf(ground.parentElement!).length) ground = ground.parentElement!
+      if (sign.localName === 'svg' && ground.getBoundingClientRect().height >= 32 && !ground.matches('button, a')) continue
+      // What is only an icon is read as its icon, a button with words as the button, a sign in one with the button.
+      const around = sign.parentElement!.closest('button, .button, .icon-button, [role=button]')
+      if (around && root.contains(around) && around.getBoundingClientRect().height <= 44) continue
+      const own = linesOf(sign)
+      if (sign.localName === 'button' && b.height <= 26 && own.length) continue
+      if (own.length > 1 && new Set(own.map((l) => Math.round(l.mid / 4))).size > 1) continue
+      const mark = !own.length ? sign.querySelector('svg')?.getBoundingClientRect() ?? b : b, mid = mark.top + mark.height / 2
+      if (mark.width > 30 && !own.length && !sign.matches('[role=switch], select')) continue
+      // Its row: the nearest thing that has words beside it, not only over or under it.
+      let row = sign.parentElement!, beside: Line[] = []
+      for (; row !== root.parentElement; row = row.parentElement!) {
+        if (row.getBoundingClientRect().height > 220) { beside = []; break }
+        const all = linesOf(row, sign)
+        beside = all.filter((l) => l.right <= b.left + 2 || l.left >= b.right - 2)
+        if (beside.some((l) => l.top < b.bottom && l.bottom > b.top)) break
+        beside = []
+      }
+      if (!beside.length) continue
+      const off = Math.min(...beside.map((l) => Math.abs(l.mid - mid)))
+      if (off > 2.5) add('line', sign, `${name(row)} > ${name(sign)} "${words(sign) || words(row)}"`, off)
+    }
+    // --- buttons side by side
+    const buttons = [...root.querySelectorAll<HTMLElement>('.button, .icon-button, select')].filter((el) => !el.closest(apart) && shown(el) && el.offsetHeight > 0)
+    const seen = new Set<string>()
+    for (const one of buttons) for (const other of buttons) {
+      if (one === other || one.parentElement !== other.parentElement || one.contains(other) || other.contains(one)) continue
+      const a = one.getBoundingClientRect(), b = other.getBoundingClientRect()
+      if (a.right > b.left + 1 || b.left - a.right > 40 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < Math.min(a.height, b.height) / 2 || Math.abs(a.height - b.height) < 1) continue
+      const what = `${name(one)} ${a.height} beside ${name(other)} ${b.height} "${words(one)}" "${words(other)}"`
+      if (!seen.has(what)) { seen.add(what); add('height', one, what, Math.abs(a.height - b.height)) }
+    }
+    // --- where the rows of a list end
+    for (const list of [root, ...root.querySelectorAll('*')]) {
+      const box = list.getBoundingClientRect()
+      if (list.childElementCount < 2 || box.width < 200 || !shown(list) || getComputedStyle(list).display === 'inline') continue
+      const kinds = new Map<string, Element[]>()
+      for (const child of list.children) { if (child.closest(`${apart}, .message`)) continue; const r = child.getBoundingClientRect(); if (r.width > box.width * 0.8 && r.height > 20 && r.height < 160 && shown(child)) { const k = child.classList[0] ?? child.localName; kinds.set(k, [...(kinds.get(k) ?? []), child]) } }
+      for (const [, rows] of kinds) {
+        if (rows.length < 2) continue
+        const ends = rows.flatMap((row) => {
+          const at = [...row.querySelectorAll<HTMLElement>(SIGNS)].filter((el) => shown(el) && el.getBoundingClientRect().width).map((el) => {
+            const bare = !el.matches('svg') && !el.matches('.button, [role=switch], select, input') ? el.querySelector('svg') ?? null : el
+            return bare ? { el, right: bare.getBoundingClientRect().right } : null
+          }).filter((x) => x !== null)
+          for (const l of linesOf(row)) at.push({ el: l.node as HTMLElement, right: l.right })
+          const last = at.reduce<{ el: HTMLElement; right: number } | null>((m, x) => (!m || x.right > m.right ? x : m), null)
+          // Buttons that wrap end where they end.
+          if (new Set([...row.children].filter((c) => c.matches('.button')).map((c) => c.getBoundingClientRect().top)).size > 1) return []
+          return last && row.getBoundingClientRect().right - last.right < 60 ? [{ row, ...last }] : []
+        })
+        // Words that wrap end where they end: only what is set at the end counts.
+        const set = ends.filter((e) => e.el.matches(SIGNS) || (e.el.getBoundingClientRect().width < 140 && linesOf(e.el).length === 1))
+        if (set.length < 2) continue
+        const far = Math.max(...set.map((e) => e.right))
+        const off = set.filter((e) => far - e.right > 1 && far - e.right < 16)
+        for (const e of off.slice(0, 2)) add('end', e.el, `${name(list)} > ${name(e.row)}: ${name(e.el)} "${words(e.el) || words(e.row)}" ends early`, far - e.right)
+      }
+    }
+    // --- the first row under a heading
+    const gaps: { el: Element; gap: number; level: string }[] = []
+    for (const h of root.querySelectorAll('h2, h3, h4, [role=heading], .settings-heading, .settings-subhead')) {
+      if (!shown(h) || h.closest('[role=dialog] header')) continue
+      const box = h.getBoundingClientRect(), text = linesOf(h).at(-1)
+      if (!text || !box.width) continue
+      let next: Element | null = h
+      const drawn = (el: Element | null) => el && shown(el) && el.getBoundingClientRect().height > 2
+      while (next && next !== root && !next.nextElementSibling) next = next.parentElement
+      next = next === root ? null : next?.nextElementSibling ?? null
+      while (next && !drawn(next)) next = next.nextElementSibling
+      if (!next) continue
+      const first = next.getBoundingClientRect()
+      if (first.top < box.bottom - 1 || first.top - text.bottom > 60) continue
+      gaps.push({ el: h, gap: first.top - text.bottom, level: `${h.localName}.${h.classList[0] ?? ''} over ${next.classList[0] ?? next.localName}` })
+    }
+    for (const level of new Set(gaps.map((g) => g.level))) {
+      const same = gaps.filter((g) => g.level === level), most = [...same].sort((a, b) => a.gap - b.gap)[Math.floor(same.length / 2)]!
+      for (const g of same) if (Math.abs(g.gap - most.gap) > 1.5) add('heading', g.el, `${level} "${words(g.el)}" ${g.gap.toFixed(1)}, the others ${most.gap.toFixed(1)}`, g.gap - most.gap)
+    }
+  }
+  return out
+}, { scope, apart })
+
+/** Names and notes of rows are as long as they may get: words are put after what stands there, for as long as `run` takes. */
+export async function grown<T>(p: Page, scope: string, run: () => Promise<T>): Promise<T> {
+  const TAIL = ' and all of the harbour with its lamps, posts and the long winter timetable'
+  await p.evaluate(({ scope, tail }) => {
+    const made: Array<[Text, string]> = []
+    for (const root of document.querySelectorAll(scope)) {
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      while (walk.nextNode()) {
+        const node = walk.currentNode as Text, on = node.parentElement!
+        if (!/\p{L}{3}/u.test(node.data) || made.some(([n]) => n === node) || on.closest('button:not([class*=row], [class*=item], [class*=card]), .button, .icon-button, time, [role=tab], [role=switch], select, option, h1, h2, h3, h4, .badge, svg, code, pre, .visually-hidden, [class*=title], [class*=time], [class*=count], [class*=state], [class*=status]')) continue
+        made.push([node, node.data])
+        node.data += tail
+      }
+    }
+    Object.assign(window, { grownWords: made })
+  }, { scope, tail: TAIL })
+  await p.waitForTimeout(120)
+  try { return await run() } finally {
+    await p.evaluate(() => { for (const [node, was] of (window as unknown as { grownWords: Array<[Text, string]> }).grownWords) node.data = was })
+  }
+}

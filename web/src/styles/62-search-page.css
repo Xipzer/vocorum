@@ -145,6 +145,7 @@
   gap: var(--control-pad);
   min-height: var(--hit);
   padding: var(--r-inline) var(--r-control);
+  --first-line: var(--row-line);
   border: 0;
   border-radius: var(--r-control);
   background: none;
@@ -175,6 +176,7 @@
   min-width: 0;
 }
 .search-place > span:not(.avatar) {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   min-width: 0;

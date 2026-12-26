@@ -79,17 +79,17 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
         {left.length > 0 && <p role="status">{`Not done: ${left.join(', ')}.`}</p>}
         {notBack && <FormError>{undo ? 'That was not undone. Try again.' : guest ? 'That could not be undone. Share with… makes a new guest.' : `That could not be undone. Invite ${who.name} again in Settings, Members.`}</FormError>}
         {out && guest && ended.tailscale && <ul className="access-list">
-          <li><span>Stop sharing in Tailscale too</span><button type="button" className="button" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
+          <li data-first-line=""><span>Stop sharing in Tailscale too</span><button type="button" className="button" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
         </ul>}
         {out && !guest && <>
           <h3>{ended.from_discord ? 'Two things only you can do' : 'One thing only you can do'}</h3>
           <ul className="access-list">
-            <li><span>Stop sharing this computer in Tailscale</span><button type="button" className="button" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
+            <li data-first-line=""><span>Stop sharing this computer in Tailscale</span><button type="button" className="button" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
             {ended.from_discord && <li><span>Take the role away on Discord too</span></li>}
           </ul>
           <h3>{`Added while ${who.name} had access`}</h3>
           {added.length > 0 && <ul className="access-list">
-            {added.map((a) => <li key={a.kind + a.id}><span>{a.name}<small>{KINDS[a.kind]}</small></span><button type="button" className="button" onClick={() => void remove(a)}>Remove</button></li>)}
+            {added.map((a) => <li key={a.kind + a.id} data-first-line=""><span>{a.name}<small>{KINDS[a.kind]}</small></span><button type="button" className="button" onClick={() => void remove(a)}>Remove</button></li>)}
           </ul>}
           <FormError>{failed}</FormError>
           <p>{[

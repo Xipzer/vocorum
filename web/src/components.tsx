@@ -207,7 +207,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
             return (
               <button
                 key={option.value}
-                className={`sheet-item${option.description ? ' two-line' : ''}`} role="option" aria-selected={on} disabled={!on && max > 1 && draft.length >= max}
+                className={`sheet-item${option.description ? ' two-line' : ''}`} data-first-line={option.description ? '' : undefined} role="option" aria-selected={on} disabled={!on && max > 1 && draft.length >= max}
                 onClick={() => {
                   if (max === 1) finish(() => onPick(on && optional ? [] : [option.value]))
                   else setDraft(on ? draft.filter((v) => v !== option.value) : [...draft, option.value])

@@ -110,7 +110,7 @@ function InviteDialog({ onOpen }: { onOpen: (route: string) => void }) {
       <PressButton className="button danger" busy={busy} onPress={() => run('endInvite', { dock: made.dock }, close)}>End link</PressButton>
       <button className="button" onClick={leave}>Done</button>
     </>}>
-      <button type="button" className="dock-link-field" onClick={() => void copy(made.link)} aria-label="Copy the link"><code>{made.link}</code><Icon name={copied ? 'check' : 'copy'} size={18} /></button>
+      <button type="button" className="dock-link-field" data-first-line="" onClick={() => void copy(made.link)} aria-label="Copy the link"><code>{made.link}</code><Icon name={copied ? 'check' : 'copy'} size={18} /></button>
       <p>{`It works once, until ${untilTime(made.expires)}. When they have opened it, you compare a code.`}</p>
       <FormError>{error}</FormError>
     </Dialog>

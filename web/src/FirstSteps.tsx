@@ -94,7 +94,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
   return (
     <div className="welcome-steps">
       {connect && (
-        <div ref={connects} className="welcome-step welcome-connect">
+        <div ref={connects} className="welcome-step welcome-connect" data-first-line="">
           <span className="welcome-icon">
             <Icon name="server" size={20} />
           </span>
@@ -110,7 +110,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
       )}
       {steps.map((s, at) => (
         <Fragment key={s.title}>
-          <button className="welcome-step" onClick={s.run}>
+          <button className="welcome-step" data-first-line="" onClick={s.run}>
             <span className="welcome-icon">
               <Icon name={s.icon} size={20} />
             </span>
@@ -138,7 +138,7 @@ function TalkStep() {
   return (
     <>
       <Fold open={can} onGrows={endKept}>{can && (
-        <button className="welcome-step" onClick={() => setOpen(true)}>
+        <button className="welcome-step" data-first-line="" onClick={() => setOpen(true)}>
           <span className="welcome-icon">
             <Icon name="headphones" size={20} />
           </span>

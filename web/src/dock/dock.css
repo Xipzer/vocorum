@@ -63,7 +63,7 @@
 .dock-dialog .dock-facts { gap: 12px; }
 .dock-facts > li { display: flex; gap: 12px; font: 400 14px/20px var(--font); color: var(--text); }
 .dock-facts svg { flex: none; margin-top: 1px; color: var(--text-muted); }
-.dock-link-field { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: var(--r-control); background: var(--code-bg, var(--bg-3)); color: var(--text-muted); text-align: left; }
+.dock-link-field { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: var(--r-control); background: var(--code-bg, var(--bg-3)); color: var(--text-muted); text-align: left; --first-line: 18px; }
 .dock-link-field > code { flex: 1; min-width: 0; font: 400 13px/18px var(--mono); color: var(--text); overflow-wrap: anywhere; }
 .dock-link-field > svg { flex: none; }
 .dock-digits .modal-body { text-align: center; }
