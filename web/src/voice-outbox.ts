@@ -25,6 +25,7 @@ import { view } from './guests/view.ts'
 import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
 import { drain, isNote, spokenFiles, RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
+import { broughtNote, byName, leaves, mayBeThere } from './left-behind.ts'
 import { followFork } from './queue.ts'
 import { can, canSend, P } from './perms.ts'
 import { keepPicture, keptPicture } from './sent-files.ts'
@@ -216,8 +217,8 @@ const pressed = new Set<string>()
 // He takes back one the hub was told of: it is not to send it either. Whether it has, which he is told then.
 const LET_GO_WAIT = 1_500
 const sentThere = async (d: VoiceDraft) => {
-  if (!d.handed) return false
-  const said = hubLetGo({ owner: writer()!, nonce: d.nonce!, channelId: voiceChannel(d.key), keys: [], uploads: [d.handed] }).catch(() => undefined)
+  if (!d.handed && !mayBeThere(d.nonce!)) return false
+  const said = hubLetGo({ owner: writer()!, nonce: d.nonce!, channelId: voiceChannel(d.key), keys: [], uploads: d.handed ? [d.handed] : [] }).catch(() => undefined)
   // Without its word it is asked on, and what he deleted goes from here.
   return await Promise.race([said, new Promise<undefined>((go) => window.setTimeout(go, store.data.online ? LET_GO_WAIT : 0))]) === 'sent'
 }
@@ -229,12 +230,19 @@ const seen = new Set<string>()
 // A take not yet sent still owns its encoder fragments. Those of a sent take
 // went at its handover; any now under its nonce belong to a newer recording.
 const ownFragments = (d: VoiceDraft) => (d.nonce && d.key !== sentKey(voiceBox(d.key), d.nonce) ? d.nonce : undefined)
+// Its message, and the name its upload has.
+const bodyOf = (d: VoiceDraft, attachment: string) => ({ content: d.words ?? '', nonce: d.nonce!, enforce_nonce: true, attachmentIds: [attachment], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) })
+const uploadOf = (d: VoiceDraft) => partsKey(`note-${d.nonce}`, d.name)
+leaves('note', () => [...notes.values()].flatMap(({ draft: d }) => (d?.wanted && isSent(d) && !seen.has(d.key) && voiceOwner(d.key)() ? [{
+  nonce: d.nonce!, channelId: voiceChannel(d.key), body: d.attachment ? bodyOf(d, d.attachment) : bodyOf(d, byName(uploadOf(d))),
+  files: d.attachment ? [] : [{ key: uploadOf(d), filename: d.name, type: d.blob.type || 'application/octet-stream', bytes: d.blob, voice: d.meta ?? { durationSecs: null, waveform: null } }],
+}] : [])))
 // The hub has this note: stop before any further upload, write or progress.
 class Accepted extends Error {}
 // Whether the hub's message is this take's own: it posted that upload. A take
 // saved before takes recorded what they posted has only its upload to go by.
 const isCopyOf = (d: VoiceDraft, message: Message) => message.attachments?.some(a =>
-  d.posted ? d.posted.includes(a.id) : a.id === d.attachment) ?? false
+  d.posted ? d.posted.includes(a.id) : a.id === d.attachment) || Boolean(message.nonce && message.nonce === d.nonce && broughtNote(d.nonce, d.blob))
 // A matching history row or live echo can finish the send before HTTP.
 // Wake the lock holder so it can retire exactly the revision it wrote.
 const awaitingReply = new Map<string, () => void>()
@@ -491,7 +499,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // row it finds under the nonce as it is).
       if (!how.via) store.voiceNonce(channelId, d.nonce!, voiceOf(d))
       if (!how.via) mark(d)
-      const message = (attachment: string) => ({ content: d.words ?? '', nonce, enforce_nonce: true, attachmentIds: [attachment], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) })
+      const message = (attachment: string) => bodyOf(d, attachment)
       const inParts = bySelf && [WHEN_UPLOADED, VOICE_IN_PARTS].every((word) => store.data.state?.features?.includes(word))
       const early = async (upload: string, attachment: string) => {
         d = { ...d, handed: upload, posted: [...new Set([...(d.posted ?? []), attachment])] }
@@ -510,13 +518,14 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       }
       // It was told in an earlier try: the hub may have sent it since, and then nothing goes up for it.
       const sentSince = async (): Promise<Message | void> => {
-        if (!bySelf || !d.handed || d.attachment) return
+        const there = d.handed ? stillUp(d.handed) : mayBeThere(nonce) ? byName(uploadOf(d)) : undefined
+        if (!bySelf || !there || d.attachment) return
         await turn()
         checkDestination()
         checkTaken()
         if (seen.has(key)) return
         try {
-          const said = await within(POST_WAIT, (signal) => api.sendWhenUploaded(channelId, message(stillUp(d.handed!)), signal), undefined, LOST_ANSWER, 3_000)
+          const said = await within(POST_WAIT, (signal) => api.sendWhenUploaded(channelId, message(there), signal), undefined, LOST_ANSWER, 3_000)
           if (!('waiting' in said)) return said
           told = d.handed
           hubTook(nonce, channelId)
@@ -533,7 +542,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         d = await readable(d)
         const had = unkept.get(key)
         unkept.delete(key)
-        const goesUp = () => api.upload(d.blob, d.name, meta, undefined, uploading = new AbortController(), inParts ? partsKey(`note-${nonce}`, d.name) : undefined, (upload, have, attachment) => {
+        const goesUp = () => api.upload(d.blob, d.name, meta, undefined, uploading = new AbortController(), inParts ? uploadOf(d) : undefined, (upload, have, attachment) => {
           hubReached(upload, have)
           return attachment && (telling = early(upload, attachment))
         })

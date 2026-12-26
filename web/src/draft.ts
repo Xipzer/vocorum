@@ -163,6 +163,9 @@ export type Fetched = Blob | null | undefined
 export const FILE_KEPT_MAX = 10 * 1024 * 1024
 export const DRAFT_KEPT_MAX = 25 * 1024 * 1024
 
+/** What an upload of it is known by on this device: an edited picture keeps its key, and with the time of its bytes one never
+ *  goes on where another stopped. A photo of the phone's library the app names by its bytes as well. */
+export const uploadedAs = (u: Pick<DraftFile, 'key' | 'library' | 'file' | 'there'>) => (u.library ? u.key : `${u.key}:${(u.file ?? u.there!.file).lastModified}`)
 export const uploadName = (u: Pick<DraftFile, 'name' | 'spoiler'>) => (u.spoiler ? `SPOILER_${u.name}` : u.name)
 /** image, video, or what its type says. */
 export const fileKind = (u: DraftFile) => u.library?.kind ?? (u.file ?? u.there?.file)?.type.split('/')[0] ?? ''
@@ -346,7 +349,7 @@ export function createDraftFiles(deps: {
       if (!library) throw new Error('The photo library is not available.')
       await deps.freed?.(key)
       if (stopped) throw new Error('cancelled')
-      const up = library.upload(item.id, filename, sent, key, namer(draft, key, still))
+      const up = library.upload(item.id, filename, sent, uploadedAs({ key, library: item }), namer(draft, key, still))
       stop = up.cancel
       return up.done
     })()
@@ -392,8 +395,7 @@ export function createDraftFiles(deps: {
     const still = () => jobs.get(key) === job, sent = reporter(draft, key, still)
     const stop = new AbortController()
     if (!u.library) stops.set(key, (gone) => stop.abort(gone ? DROPPED : undefined))
-    // An edited picture keeps its key: with the time of its bytes, one never goes on where another stopped.
-    const go = (bytes: Blob) => deps.upload(bytes, uploadName(u), sent, stop, `${key}:${(u.file ?? u.there!.file).lastModified}`, namer(draft, key, still), u.note)
+    const go = (bytes: Blob) => deps.upload(bytes, uploadName(u), sent, stop, uploadedAs(u), namer(draft, key, still), u.note)
     const send = (bytes: Blob) => {
       const freed = deps.freed?.(key)
       return freed ? freed.then(() => { if (stop.signal.aborted) throw new Error('cancelled'); return go(bytes) }) : go(bytes)

@@ -9,7 +9,8 @@ import { ApiError, api, onAnswered, type Message } from './api.ts'
 import { hubReached, letGoAside, putAside } from './away-files.ts'
 import { hold } from './busy.ts'
 import { onBytesLost } from './device-db.ts'
-import { createDraftFiles, uploadName, type DraftFile, type Fetched } from './draft.ts'
+import { byName, leaves, leftMoved } from './left-behind.ts'
+import { createDraftFiles, uploadedAs, uploadName, type DraftFile, type Fetched } from './draft.ts'
 import { haptic } from './haptics.ts'
 import { holdPlace, ended, keepVoice } from './voice-outbox.ts'
 import * as outbox from './outbox.ts'
@@ -133,6 +134,7 @@ function sendAll(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft
   const moved = draftFiles.move(draft, fileKey, files)
   if (note) {
     draftFiles.addNote(fileKey, outbox.noteKey(nonce), note.file, note.meta)
+    leftMoved()
     void moved.then(() => draftFiles.flushed()).then(() => {
       stored?.(!draftFiles.find(outbox.noteKey(nonce))?.unsaved)
       left()
@@ -142,6 +144,18 @@ function sendAll(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft
   draftFiles.begin(fileKey)
   return result
 }
+
+// With none begun yet the hub knows each by the name its upload will have.
+leaves('typed', () => {
+  const nameOf = (u: DraftFile) => partsKey(uploadedAs(u), uploadName(u))
+  return outbox.leaving((key) => {
+    const u = draftFiles.find(key)
+    return u && (u.attachment?.id ?? byName(nameOf(u)))
+  }).map(({ keys, ...m }) => ({ ...m, files: keys.flatMap((key) => {
+    const u = draftFiles.find(key)
+    return u?.file && !u.attachment ? [{ key: nameOf(u), filename: uploadName(u), type: u.file.type || 'application/octet-stream', bytes: u.file, ...(u.note && { voice: u.note }) }] : []
+  }) }))
+})
 
 type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[]; marks?: outbox.VoiceMark[] }
 // The messages whose files this window sends up, or would if the window that does were gone (`here`: it does).
@@ -206,6 +220,7 @@ async function adopt(nonce: string) {
     store.fail(`${lost.spoiler ? 'A file' : lost.filename} was not kept on this device. Your message is back in the box.`)
     return
   }
+  leftMoved()
   draftFiles.begin(c.fileKey)
   outbox.redrawFiles(nonce)
   look(nonce)

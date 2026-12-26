@@ -42,6 +42,7 @@ import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
 import { letGo, uploadsOf } from './when-uploaded.ts'
+import { leftMoved, mayBeThere } from './left-behind.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
 export type Outgoing = Going & {
@@ -640,6 +641,7 @@ export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   else store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, shownFiles(o))
   const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { intent: entry, sent, refused }))
   sendFeedback(entry.nonce, 'sending')
+  leftMoved()
   void drain()
   return { saved: true, answer }
 }
@@ -747,7 +749,7 @@ export async function handOver(nonce: string, files: string[] = [], limit = ANSW
     if (o.emoji) await spellOut(o)
     // Kept before it leaves: a page that ends in between leaves word that the hub may have it.
     if (!update(nonce, (row) => (goingUp(row) === up && sameAttempt(row, o) ? { ...row, handed: files } : undefined), true)) return 'later'
-    const body = !up ? bodyOf(o) : bodyOf({ ...o, descriptions: Object.fromEntries(files.flatMap((name, i) => (o.files![i]?.description ? [[name, o.files![i]!.description!]] : []))) }, files)
+    const body = up ? early(o, files) : bodyOf(o)
     const said = await within(limit, (signal) => api.sendWhenUploaded(o.channelId, { ...body, ...(place ?? (keepsOrder() && { after: sentBefore(o.channelId, nonce) })) }, signal))
     if (!activeWriter(o.owner, generation)) return 'later'
     if ('waiting' in said) {
@@ -777,13 +779,19 @@ function handBehind() {
 /** What the hub has to let go of, for one of these he takes back. */
 export function handed(nonce: string) {
   const o = selected(nonce)
-  return o?.handed && goingUp(o) ? ofHub(o) : undefined
+  return o && (o.handed || mayBeThere(nonce)) && goingUp(o) ? ofHub(o) : undefined
 }
+/** Those on their way as the app would tell the hub of them (left-behind.ts). `named`: what the hub is to call a file of
+ *  this device, by its key; undefined: it is not read back yet. */
+export const leaving = (named: (key: string) => string | undefined) => read().filter((o) => o.author === store.data.state?.me.id && o.owner === sender() && !o.failed && !o.back && !o.stalled && !isHeld(o)).flatMap((o) => {
+  const names = goingUp(o) ? o.files!.flatMap((f) => named(f.key) ?? []) : undefined
+  return names && names.length < o.files!.length ? [] : [{ nonce: o.nonce, channelId: o.channelId, body: names ? early(o, names) : bodyOf(o), keys: names ? o.files!.map((f) => f.key) : [] }]
+})
 /** What the hub was told the files of one are called. */
 export const handedAs = (nonce: string) => selected(nonce)?.handed
 const ofHub = ({ owner, nonce, channelId, files, handed }: Outgoing) => ({ owner, nonce, channelId, keys: files?.map((f) => f.key) ?? [], uploads: uploadsOf(handed ?? []) })
 // It leaves the list and was not sent: the hub is not to send it either.
-const notSent = (o: Outgoing) => { if (o.handed) void letGo(ofHub(o)).catch(() => {}) }
+const notSent = (o: Outgoing) => { if (o.handed || mayBeThere(o.nonce)) void letGo(ofHub(o)).catch(() => {}) }
 /** A file of it failed (`on`), or goes up again: what he sent after it need not wait for his Retry. */
 export function filesStall(nonce: string, on: boolean) {
   if (update(nonce, ({ stalled, ...o }) => (goingUp(o) && Boolean(stalled) !== on ? { ...o, ...(on && { stalled: true }) } : undefined)) && on) void drain()
@@ -1068,6 +1076,8 @@ const bodyOf = (o: Outgoing, attachmentIds = o.attachments?.map((a) => a.id)) =>
   ...(o.secretOk && { secret_ok: true }),
   ...(o.spoken && { voice: true, ...(o.marks?.length && { marks: o.marks }) }),
 })
+// Before its files are up: `names` is what the hub is to call them.
+const early = (o: Outgoing, names: string[]) => bodyOf({ ...o, descriptions: Object.fromEntries(names.flatMap((name, i) => (o.files![i]?.description ? [[name, o.files![i]!.description!]] : []))) }, names)
 const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(ANSWER_WAIT + o.content.length / 2, (signal) => api.send(o.channelId, bodyOf(o), signal), (asked = { page: performance.now(), device: Date.now() }, asking = new AbortController()))])
 
 // Words that may name one of the server's emoji (":party:") are kept and shown as typed until its list has come.
