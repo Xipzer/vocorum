@@ -7,6 +7,7 @@ import { messagePreview } from '../src/preview-text.ts'
 import { runWords } from '../src/run-words.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { plainText } from '../src/sessions.ts'
 
 const control = (...causes: string[]) => [{ type: 1, components: causes.map((c) => ({ type: 2, style: 1, label: 'Resume', custom_id: `run-resume:a7:${c}` })) }]
 const raw = '-# ✗ ECONNREFUSED: sample provider detail'
@@ -30,6 +31,11 @@ test('a message without a text of its own says what stands inside its components
   }
   expect(messagePreview({ id: '1', authorId: '2', content: '', attachments: '[]', components: JSON.stringify(table), extra: null }).content).toBe('## Left out\n901: a comma\n902: no date')
   expect(runWords([{ ...box('901: a comma'), spoiler: true }], '')).toBe('Spoiler')
+  // Each text's spoilers are its own: a lone mark in another, or a code mark left open there, uncovers none.
+  for (const lone of ['open || shut', '```', '`']) for (const texts of [[lone, '||901: a comma||'], [lone, '||901: a comma||', lone]]) {
+    const said = plainText(messagePreview({ id: '1', authorId: '2', content: '', attachments: '[]', components: JSON.stringify([box(...texts)]), extra: null }).content)
+    expect(said, JSON.stringify(texts)).not.toContain('901')
+  }
   const picture = [{ type: 12, items: [{ media: { url: 'https://example.com/a.png' } }] }]
   for (const none of [undefined, null, [], '[]', '{broken', control('later'), picture, [box(' ')]]) expect(runWords(none, '')).toBe('')
 })
@@ -69,6 +75,15 @@ test('the newest message of a thread and its state say the cause, and an error t
   const state = await owner.json('/client/state')
   expect(state.threads.find((c: { id: string }) => c.id === thread.id).last_message.content).toBe('Out of credit or at its limit.')
   await expect.poll(() => t.hub.sessions.summaryOf(thread.id)).toMatchObject({ state: 'failed', error: 'Out of credit or at its limit.' })
+})
+
+test('a covered text after a lone mark is not shown in an alert or a search result', async () => {
+  const m = await demo.kimaki.send({ flags: MessageFlags.IsComponentsV2, components: [box(`<@${t.config.ownerUserId}> lighthouse, open || shut`, '||901: a comma||')] } as never)
+  await t.hub.notifications.flush()
+  const alerts = notices.filter((n) => n.message_id === m.id).map((n) => n.body)
+  const found = (await owner.json('/client/search?q=lighthouse')).results.map((r: { snippet: string }) => r.snippet)
+  expect([alerts.length, found.length]).toEqual([1, 1])
+  for (const said of [...alerts, ...found]) expect.soft(said).not.toContain('901')
 })
 
 test('a table is said on its thread\'s card, in the list of reminders and when one is due', async () => {
