@@ -913,12 +913,18 @@ fn back() {
   ups().retain(|_, up| up.spare.get().is_none());
   front();
   // iOS says of each request that it has let go of it (`over`). Should it not, the app does not wait for ever.
-  tauri::async_runtime::spawn(async {
+  let leaving = LEAVINGS.load(Ordering::SeqCst);
+  tauri::async_runtime::spawn(async move {
     tokio::time::sleep(Duration::from_secs(5)).await;
-    if !AWAY.load(Ordering::SeqCst) {
-      from_ios(|_| true);
-    }
+    waited_enough(leaving);
   });
+}
+
+/// `leaving`: the one he was back from. He may have left and come back again since, and that return has a time of its own.
+fn waited_enough(leaving: u64) {
+  if !AWAY.load(Ordering::SeqCst) && LEAVINGS.load(Ordering::SeqCst) == leaving {
+    from_ios(|_| true);
+  }
 }
 
 /// iOS has a request of it from an earlier start of the app. Not of what was left behind: a new one takes its place.
@@ -1175,6 +1181,26 @@ mod tests {
     over("a", 0);
     assert!(!done(runs).await);
     assert_eq!(made.load(Ordering::SeqCst), 2);
+  }
+
+  #[tokio::test]
+  async fn a_return_does_not_take_from_ios_what_a_later_leaving_gave_it() {
+    let _one = alone().await;
+    let going = film("w");
+    let mut returns = vec![];
+    for n in 1..=2 {
+      leaves();
+      within(2, || counted("send w") == n && going.0.given.load(Ordering::SeqCst)).await;
+      gone();
+      ends();
+      back();
+      returns.push(LEAVINGS.load(Ordering::SeqCst));
+    }
+    // The time of the first return is over, some seconds after it.
+    waited_enough(returns[0]);
+    assert!(going.0.handed.load(Ordering::SeqCst), "iOS has not let go of it");
+    waited_enough(returns[1]);
+    assert!(!going.0.handed.load(Ordering::SeqCst), "the app waits for ever");
   }
 
   #[tokio::test]
@@ -1602,10 +1628,13 @@ mod tests {
     within(2, || has("send l2") && has("own")).await;
     ends();
     within(2, || has("rest")).await;
-    // Cut on the way: it stays, for the next time.
+    // Cut on the way: it stays, and iOS is asked again.
     over("l2", 503);
     assert_eq!(behind_files("l2").len(), 1);
+    within(2, || has("send l2 later 15")).await;
+    // He is back, and iOS lets go of it: the app has it again for the next time.
     back();
+    over("l2", 0);
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!((counted("own"), ups().get("l2").unwrap().brings.load(Ordering::SeqCst)), (1, false), "{:?}", said());
     leaves();
