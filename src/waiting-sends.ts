@@ -44,6 +44,9 @@ export class WaitingSends {
   private readonly turn = new Map<string, Promise<unknown>>()
 
   // From here on, not from start(): the hub is asked for uploads before that, and would sweep one a message waits for.
+  // While the hub was down nothing could come.
+  private readonly since = Date.now()
+
   constructor(private readonly hub: Hub) {
     this.parts.onWhole = (id) => void this.arrived(id).catch((error) => console.error('[waiting sends]', error))
     this.parts.awaited = async () => new Set((await Promise.all((await this.rows('1')).map(async (row) => uploadsOf(await this.bodyOf(row))))).flat())
@@ -103,7 +106,7 @@ export class WaitingSends {
     const older = await this.rows(`${THIS} AND error IS NULL AND rowid < (SELECT rowid FROM waiting_sends WHERE ${THIS})`, [row.channel_id, row.user_id, after, ...args(row)])
     if (!older.length) return null
     const { device_id, created_at } = older[0]!, uploads = uploadsOf(await this.bodyOf(older[0]!))
-    const last = Math.max(Number(created_at), ...await Promise.all(uploads.map((id) => this.parts.lastByte(id, device_id))))
+    const last = Math.max(this.since, Number(created_at), ...await Promise.all(uploads.map((id) => this.parts.lastByte(id, device_id))))
     return last > Date.now() - HOLDS_MS ? after : this.behind(older[0]!)
   }
 

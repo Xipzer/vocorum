@@ -259,6 +259,10 @@ test('a video nothing comes of any more holds back what he said after it for an 
   const old = async (id: string, bytes = true) => { for (const name of [`${id}.json`, ...(bytes ? [id] : [])]) await fs.promises.utimes(path.join(dir, name), ago, ago) }
   await t.hub.store.db.execute({ sql: 'UPDATE waiting_sends SET created_at = ?', args: [ago.getTime()] })
   await old(stuck)
+  // A hub that has just started gives the film its hour again.
+  await look()
+  expect(await sent('behind the stuck one')).toEqual([])
+  Object.assign(t.hub.waitingSends, { since: ago.getTime() })
   await look()
   await waitFor(async () => (await sent('behind the stuck one')).length === 1)
   // The film is not given up: it goes when it is whole.
