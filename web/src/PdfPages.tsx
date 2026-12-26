@@ -9,7 +9,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
 import { Coming, Outlines } from './LoadingRows.tsx'
-import { onBack } from './hub-away.ts'
+import { useWhenBack } from './hub-away.ts'
 import { drawnPages, openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
 import { motion } from './text.ts'
@@ -39,7 +39,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => (setSource(url), setAttempt((n) => n + 1)), [url])
   useEffect(() => { if (failed) setSource(url) }, [failed, url])
-  useEffect(() => (failed ? onBack(retry) : undefined), [failed, retry])
+  useWhenBack(failed, retry)
 
   useEffect(() => {
     let live = true

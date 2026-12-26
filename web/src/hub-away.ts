@@ -5,7 +5,7 @@
 // writes go through). "Back" is the
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError, awayBy, call, onAnswered, RESTART_MS, within } from './api.ts'
 import { store } from './store.ts'
 import { hubIsBack, hubRestarts } from './voice.ts'
@@ -104,17 +104,20 @@ export const onBack = (run: () => void) => {
   }
 }
 
-/** What could not be read is read again by itself once the hub or he is back. */
+/**
+ * What could not be read is read again by itself once the hub or he is back. It listens as the note is drawn, and so
+ * does `useFailed`: a plain effect comes after the paint, and who was back by then was not heard, so the note stayed.
+ */
 export function useWhenBack(failed: boolean, again: () => void) {
   const latest = useRef(again)
   latest.current = again
-  useEffect(() => (failed ? onBack(() => latest.current()) : undefined), [failed])
+  useLayoutEffect(() => (failed ? onBack(() => latest.current()) : undefined), [failed])
 }
 
 /** A failed flag that clears when the hub is back, so what failed is shown, and asked for, again. */
 export function useFailed(): [boolean, (failed: boolean) => void] {
   const [failed, setFailed] = useState(false)
-  useEffect(() => (failed ? onReconnect(() => setFailed(false)) : undefined), [failed])
+  useLayoutEffect(() => (failed ? onReconnect(() => setFailed(false)) : undefined), [failed])
   return [failed, setFailed]
 }
 

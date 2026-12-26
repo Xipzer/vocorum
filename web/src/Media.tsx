@@ -36,7 +36,7 @@ import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
 import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
-import { onBack, onReconnect, useFailed } from './hub-away.ts'
+import { onReconnect, useFailed, useWhenBack } from './hub-away.ts'
 import { errorSeen } from './load-record.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -871,9 +871,7 @@ export function PlainVideo({ a, url, player, stand }: { a: Attachment; url: stri
   const { opening, path, open } = useVideoPlayer(url)
   const lost = lack === 'file' && making === undefined
   const shows = useShows(player, lost)
-  const retry = useRef(again)
-  retry.current = again
-  useEffect(() => (lost ? onBack(() => retry.current()) : undefined), [lost])
+  useWhenBack(lost, again)
   if (lost) return <NotLoaded retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</NotLoaded>
   return <div className="plain-video">
     {stand && !shows && <img className="look-still" src={stand} alt="" decoding="sync" />}
