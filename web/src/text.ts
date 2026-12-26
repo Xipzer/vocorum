@@ -171,7 +171,7 @@ export { machineLabel } from '../../src/shown-name.ts'
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
 
 // What Kimaki says under such a prompt, on its last lines.
-const NOTE = /^-# (?:Merged into one queued message|No longer queued|Still queued, see below|Removed from queue|Edited|One message deleted|News, starts no run)$/
+const NOTE = /^-# (?:Merged into one queued message|No longer queued|Still queued, see below|Removed from queue|Read <t:\d+:t>|Edited|One message deleted|News, starts no run)$/
 
 /** What another agent wrote, as its own words: a prompt the chat's bot wrote out for it (Kimaki's formatEcho) is small print
  *  after a mark, and says under it where it is from and that it waits. The head above and the queue say that. `notes`: what Kimaki says of it stays, as the small line it is. */

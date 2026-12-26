@@ -525,3 +525,9 @@ button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px s
   font: inherit;
   color: inherit;
 }
+/* When it was read, under it: part of the small line, not a box of its own. */
+:is(.relayed, .agent-words) .subtext .timestamp-mention {
+  padding: 0;
+  background: none;
+  color: inherit;
+}
