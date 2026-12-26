@@ -71,6 +71,7 @@ import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName,
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headDay, headTime, lineWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
+import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
 import { useSlides } from './slides.ts'
 import { bringIntoView, Following, fromEnd, isEnd, wheelOn } from './follow.ts'
@@ -3209,6 +3210,9 @@ export function Chat({
   const written = useRef(new Set<string>())
   const wordsOf = useRef(new Map<string, Message>())
   const go = useRef<RowsGo | undefined>(undefined)
+  // Whether what he reads ever moves by itself (read-moved.ts).
+  const watch = useRef<ReadWatch | undefined>(undefined)
+  const shownList = useRef<Message[] | undefined>(undefined)
   const fit = useRef(() => {})
   const lastWords = useRef<{ id: string; text: string } | undefined>(undefined)
   const openedAt = useRef(0)
@@ -3630,6 +3634,8 @@ export function Chat({
       const whole = before.width === el.clientWidth && before.height === el.clientHeight && performance.now() - openedAt.current > OPENING_MS
       if (!spot.changed(el)) follow.keep(el)
       spot.sized(el)
+      // Before anything is written: the list has its places.
+      moved.seen(shownList.current, true)
       if (whole) goes(el)
       noteLast(el)
       underLine(el)
@@ -3644,6 +3650,7 @@ export function Chat({
         going.stands()
       } else going.go(follow.state === 'end' ? risen : null)
     }
+    const moved = watch.current = new ReadWatch(el, inner, follow, () => spot.kept, () => !drawn.current || placing.current(el))
     fit.current = () => { if (going.tall === inner.offsetHeight) fitted() }
     let typed = false
     const types = () => { typed = true; requestAnimationFrame(() => requestAnimationFrame(() => { typed = false })) }
@@ -3651,12 +3658,14 @@ export function Chat({
     const observer = new ResizeObserver(fitted)
     observer.observe(inner)
     observer.observe(el)
-    return () => { folds(); grown?.(); unbind(); observer.disconnect(); inner.removeEventListener('input', types, true); going.gone() }
+    return () => { folds(); grown?.(); unbind(); observer.disconnect(); inner.removeEventListener('input', types, true); going.gone(); moved.stop() }
   }, [])
   // A change of the list that leaves its height as it was (one row taller, another as much shorter)
   // is not seen by the observer: the hold is tried on every change of the messages too.
   useLayoutEffect(() => {
     if (scroller.current) spot.steadied(scroller.current)
+    shownList.current = entry?.list
+    watch.current?.seen(entry?.list)
   }, [entry?.list])
   // How much of the chat runs on under the line above the message box, for the fade there
   // (08-composer.css): none at the end, so the newest message is never dimmed; full once a
@@ -4211,6 +4220,7 @@ export function Chat({
           const was = follow.state
           dragged(el, follow.scrolled(el))
           spot.sized(el)
+          watch.current?.seen(entry?.list)
           underLine(el)
           const end = follow.state === 'end'
           if (drawn.current && follow.handOn()) left()

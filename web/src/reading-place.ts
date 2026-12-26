@@ -57,6 +57,8 @@ export class ReadingPlace {
 
   /** The row (`m-<id>`) across the line. */
   get reading() { return this.across?.id }
+  /** The rows he is kept at, the first of them first. */
+  get kept() { return this.stood?.rows.map((row) => row.id) ?? [] }
 
   /** Another chat: what this one still owed is let go. */
   forget() {

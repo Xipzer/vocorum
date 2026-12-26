@@ -60,6 +60,12 @@ and is never sent anywhere else.
   with `dy`, the px the list still is from its end, and `s`: `end` when the list is kept there, `his` when he
   has moved it himself since. It is kept and sent as the gestures are; the hub keeps that word and that number,
   bounded, and nothing else of it. `end` with more than a few px is a press that did not do what it says.
+- **Whether what he reads moves by itself:** when the message he reads moves more than 2 px on the screen with no
+  finger, wheel, key, press or keyboard in the half second before, one event `read-moved` (`web/src/read-moved.ts`): `dy`,
+  how far, and `s`, what had just changed (`message`, `edit`, `picture`, `older` messages, `width`, `box`, `size` for
+  anything else that grew, `scroll` where nothing had), or `end` for a list that was to stay at its newest message and is
+  short of it. As he leaves the chat or puts the app away, `read-held` with `c`, how many changes moved nothing, further
+  up (`read`) or at the newest message (`newest`). Never which chat, which message or what came.
 - **The line that says who works:** "Studio is working · 2m 14s" should stand from a run's start to its end. When it goes
   and comes back within one run, or its time falls, the page records one event `run-line` (`web/src/run-line.ts`): `s`
   (`back` it was away, `again` its time fell within the run, `next` it went straight into another run whose time began
