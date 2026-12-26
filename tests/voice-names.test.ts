@@ -105,3 +105,14 @@ test('a name that somebody who reads the chat may not see is not among them', as
   }
   await expect(names(cellar, userId)).rejects.toThrow('Unknown channel')
 })
+
+test('where a guest reads along, nothing of who and what else is here', async () => {
+  t.config.guests = true
+  const thread = await start(garden, 'For Mia')
+  await write(thread, 'We ask TrellisKit again')
+  await write(thread, 'Then TrellisKit')
+  const id = await t.hub.guests.make('mia', 'Mia')
+  await t.hub.guests.add(id, [{ kind: 'thread', guildId: t.config.guildId, refs: [thread], items: [thread], from: Date.now(), files: false }])
+  later()
+  expect(await names(thread)).toEqual(['For Mia'])
+})

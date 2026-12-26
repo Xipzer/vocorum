@@ -5,6 +5,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { setImmediate as pause } from 'node:timers/promises'
 
 /** One sign for each sound, vowels in capitals of their own. */
 const SPELLED: [RegExp, string][] = [
@@ -114,10 +115,31 @@ export function namesBySound(names: string[], usual: HowUsual = usually): Name[]
 }
 
 // What is no speech: links, paths, code, mentions, and what an app put in brackets.
-const NOT_SAID = /`[^`]*`|\[[^\]]*\]|<[^>]*>|\S*[/\\@#_=]\S*|\S+\.\w\S*/g
+// (A word is looked at from its beginning alone, and a bracket up to the next one: a long text without spaces took seconds.)
+const NOT_SAID = /`[^`]*`|\[[^\][]*\]|<[^<>]*>|(?<!\S)(?:\S*[/\\@#_=]\S*|\S+\.\w\S*)/g
 const MOST_WORDS = 5
 
 export function spellNames(text: string, names: Name[], usual: HowUsual = usually): string {
+  const work = spelling(text, names, usual)
+  for (;;) {
+    const { done, value } = work.next()
+    if (done) return value
+  }
+}
+
+/** The same, with a rest after every few milliseconds: a note of a quarter of an hour is a second of work, and the hub has others to answer. */
+export async function spellNamesInTurns(text: string, names: Name[], usual: HowUsual = usually): Promise<string> {
+  const work = spelling(text, names, usual)
+  for (let since = performance.now(); ; ) {
+    const { done, value } = work.next()
+    if (done) return value
+    if (performance.now() - since < 8) continue
+    await pause()
+    since = performance.now()
+  }
+}
+
+function* spelling(text: string, names: Name[], usual: HowUsual): Generator<undefined, string> {
   const said = text.replace(NOT_SAID, (kept) => '|'.repeat(kept.length))
   const known = new Set(names.map((n) => n.write.toLowerCase()))
   const heard = [...said.matchAll(/[\p{L}\p{N}][\p{L}\p{N}']*/gu)].map((m) => {
@@ -129,6 +151,7 @@ export function spellNames(text: string, names: Name[], usual: HowUsual = usuall
   if (heard.filter((word) => word.usual).length < heard.length / 2) return text
   const found: { from: number; to: number; first: number; last: number; write: string; worth: number }[] = []
   for (let first = 0; first < heard.length; first++) {
+    yield
     if (!heard[first]!.sound) continue
     let sound = ''
     let letters = ''

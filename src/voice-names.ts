@@ -14,7 +14,7 @@ import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { namesBySound, spellNames } from './names-by-sound.ts'
+import { namesBySound, spellNamesInTurns } from './names-by-sound.ts'
 import { machineLabel } from './shown-name.ts'
 
 const MOST = 200
@@ -44,7 +44,7 @@ export const readyNames = (hub: Hub, who: Who) => void listFor(hub, who).catch((
 export async function spelledFor(hub: Hub, who: Who, text: string): Promise<string> {
   try {
     const list = await Promise.race([listFor(hub, who), sleep(WAIT_MS, null, { ref: false })])
-    return list ? spellNames(text, list.bySound) : text
+    return list ? await spellNamesInTurns(text, list.bySound) : text
   } catch (error) {
     console.error('[voice-names] left as heard:', error instanceof Error ? error.message : error)
     return text
@@ -85,6 +85,8 @@ async function gather(hub: Hub, { channelId, userId }: Who): Promise<string[]> {
     chat.guildId ? prisma.applicationCommand.findMany({ where: { guildId: chat.guildId }, select: { name: true } }) : [],
     hub.modelCatalogues.get(userId, channelId),
   ])
+  // A guest hears nothing of who and what else is here, nor of what was written before he came.
+  if (!seen) return chat.name ? [chat.name] : []
   const above = channels.find((c) => c.id === chat.parentId)
   const open = channels.filter((c) => seen.has(c.id) && c.id !== chat.id && c.id !== above?.id)
   const threads = open.filter((c) => THREAD_TYPES.has(c.type)).sort((a, b) => Number(BigInt(b.lastMessageId ?? b.id) - BigInt(a.lastMessageId ?? a.id)))

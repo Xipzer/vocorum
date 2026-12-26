@@ -230,10 +230,11 @@ export class ThreadReading {
     return rows.every((r) => r['server'] === guildId) ? 'server' : 'unknown'
   }
 
-  /** The channels and threads that all who read this chat may see, its agent among them; none where that is not known, or a guest reads along. */
-  async seenByAll(chat: Channel): Promise<Set<string>> {
+  /** The channels and threads that all who read this chat may see, its agent among them; none where that is not known, null where a guest reads along. */
+  async seenByAll(chat: Channel): Promise<Set<string> | null> {
     const { readers, elsewhere } = await this.look(chat)
-    if (elsewhere || !readers.length || readers.some((userId) => this.hub.guests.is(userId))) return new Set()
+    if (readers.some((userId) => this.hub.guests.is(userId))) return null
+    if (elsewhere || !readers.length) return new Set()
     const [first, ...rest] = await Promise.all(readers.map((userId) => this.hub.access.listedChannels(userId)))
     const own = (await this.apart()).has(chat.guildId ?? '') ? new Set((await this.hub.twin.channels.all()).filter((c) => c.guildId === chat.guildId).map((c) => c.id)) : null
     return new Set([...first!].filter((id) => rest.every((seen) => seen.has(id)) && (!own || own.has(id))))

@@ -2,7 +2,7 @@
 // Talk's own hearing made of made-up names, spoken by Kokoro in seven voices.
 
 import { expect, test } from 'vitest'
-import { namesBySound, spellNames, usually } from '../src/names-by-sound.ts'
+import { namesBySound, spellNames, spellNamesInTurns, usually } from '../src/names-by-sound.ts'
 
 const names = namesBySound(['Vendral Billing Manager', 'Tidemark', 'kelp-router', 'Quarrystone', 'copperjay', 'perrin-docs', 'Fennick', 'Moxley Tax Helper', 'Joaquin', 'Leandro', 'Basalt', 'Heronmini', 'Qwen', 'Kimaki', 'OpenCode', 'Tailscale', 'Night Watch', 'Tern', 'Backend'])
 const right = (text: string) => spellNames(text, names)
@@ -54,6 +54,23 @@ test('another language than English is left as it is', () => {
     'Peux-tu regarder dans le salon et me dire ce qui reste à faire avant vendredi ?',
     'Kannst du bitte im Kanal nachsehen, ob die letzten Änderungen schon getestet sind?',
   ]) expect(spellNames(text, more)).toBe(text)
+})
+
+test('a long text is worked at in turns, and one without spaces does not hold the hub', async () => {
+  const more = namesBySound(Array.from({ length: 200 }, (_, i) => `${'bdfgklmnprstvz'[i % 14]}${'aeiou'[i % 5]}rrel${'aeiou'[(i >> 2) % 5]}n${'dkt'[i % 3]} Quorv${i}ex`))
+  const said = 'Ask the agent whether it has read what we wrote on Monday, '.repeat(400) + 'and open the quarrystone.'
+  let turns = 0
+  const beat = setInterval(() => turns++, 1)
+  const at = performance.now()
+  expect(await spellNamesInTurns(said, more)).toBe(spellNames(said, more))
+  const took = performance.now() - at
+  clearInterval(beat)
+  expect(turns).toBeGreaterThan(took / 200)
+  for (const text of ['a'.repeat(100_000), '['.repeat(100_000), 'ab-'.repeat(33_000), '<'.repeat(100_000), '`a'.repeat(50_000), '[a]a'.repeat(25_000)]) {
+    const began = performance.now()
+    expect(spellNames(text, more)).toBe(text)
+    expect(performance.now() - began).toBeLessThan(2000)
+  }
 })
 
 test('the list of ordinary words', () => {
