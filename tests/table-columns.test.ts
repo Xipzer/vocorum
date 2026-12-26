@@ -32,7 +32,7 @@ test('cell text drops markdown marks', () => {
 })
 
 // Which way a table of records reads: Discord's cards (a card per record) or the grid (a row per record).
-import { gridWidth, tableShape } from '../web/src/table-columns.ts'
+import { gridWidth, mayBreak, tableShape } from '../web/src/table-columns.ts'
 
 const records = (n: number, fields: string[], cell = (i: number, j: number) => `${i}${j}`) => Array.from({ length: n }, (_, i) => fields.map((_, j) => cell(i, j)))
 
@@ -66,4 +66,8 @@ test('five to eight records whose grid would be too wide for the chat stay as ca
   expect(tableShape(fields, records(6, fields))).toBe('grid')
   // Marks do not count towards the width: "**2.5%**" is four characters.
   expect(gridWidth(['A', 'B'], [['**2.5%**', '`x`']])).toBe(4 + 3 + 1 + 3)
+})
+
+test('on a phone nothing breaks in a table of up to four rows, only the headers in one of up to eight', () => {
+  expect([1, 4, 5, 8, 9, 40].map(mayBreak)).toEqual(['nothing', 'nothing', 'headers', 'headers', 'words', 'words'])
 })

@@ -66,6 +66,9 @@ const SENTENCES = ['| What was asked for there | What was done about it |', '|--
 
 const EMPTY = '| Counted at | Tray | Recipe | Cost |\n|---|---|---|---|\n|  |  |  |  |'
 const HEADERS = ['| Shop | Typical wait at a table | Longest time cooling |', '|---|---|---|', '| Old town | 4 min | 7 h |', '| Market row | 6 min | 66 h |'].join('\n')
+// Shops with a long name each: a phone holds the table only with those names on two lines.
+const shops = (n: number) => ['| Shop | Open | Loaves |', '|---|---|---|', ...Array.from({ length: n }, (_, i) => `| Old town by the harbour ${i} | 08:00 to 17:00 | 1,2${10 + i} |`)].join('\n')
+const SIX = HEADERS.split('\n').slice(0, 3).concat(['Market row', 'Corner', 'Station', 'Bridge', 'Pier'].map((s) => `| ${s} | 6 min | 66 h |`)).join('\n')
 const MANY = Array.from({ length: 150 }, (_, n) => `Step ${n}\n\n| step | ms |\n|---|---|\n| build | ${n} |`).join('\n\n')
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -106,7 +109,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   origin = `http://localhost:${hub.port}`
   cookie = (await pairedDevice(hub, 'Table layout')).cookie!
-  for (const [name, text] of Object.entries({ bakes: BAKES, wide: WIDE, pair: PAIR, container: CONTAINER, rye: RYE, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, many: MANY, quoted: BAKES.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${BAKES}`) }] } })) {
+  for (const [name, text] of Object.entries({ bakes: BAKES, wide: WIDE, pair: PAIR, container: CONTAINER, rye: RYE, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, six: SIX, shops6: shops(6), shops10: shops(10), many: MANY, quoted: BAKES.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${BAKES}`) }] } })) {
     const thread = await demo.kimaki.threads.create({ name: `Table ${name}` })
     await thread.send(text as never)
     threads[name] = thread.id
@@ -241,9 +244,22 @@ test.skipIf(!ready)('in a narrow message on a wide screen, each row of a table i
 const shapes = (p: Page) => p.locator('.md-table-wrap').evaluateAll((all) => all.map((el) => [getComputedStyle(el.querySelector('tbody tr')!).display, el.scrollWidth - el.clientWidth]))
 
 test.skipIf(!ready)('on a phone a table that fits stays a table, and one that does not is cards, in a message, a quote and a file', async () => {
-  for (const [thread, want] of [['days', [['table-row', 0]]], ['sentences', [['table-row', 0]]], ['headers', [['table-row', 0]]], ['empty', [['table-row', 0]]], ['bakes', [['grid', 0]]], ['quoted', [['grid', 0]]], ['file', [['table-row', 0], ['grid', 0]]]] as const) {
+  for (const [thread, want] of [['days', [['table-row', 0]]], ['sentences', [['table-row', 0]]], ['empty', [['table-row', 0]]], ['bakes', [['grid', 0]]], ['quoted', [['grid', 0]]], ['file', [['table-row', 0], ['grid', 0]]]] as const) {
     const p = await open(390, 844, thread)
     try { expect(await shapes(p), thread).toEqual(want) } finally { await p.context().close() }
+  }
+}, 60_000)
+
+test.skipIf(!ready)('on a phone a small table stays one only with its words whole, a middling one with its labels and values so, a long one where it fits', async () => {
+  // As a table: the most lines a header takes, and a label or value.
+  for (const [thread, display, headers, rest] of [['days', 'table-row', 1, 1], ['headers', 'grid'], ['six', 'table-row', 2, 1], ['shops6', 'grid'], ['shops10', 'table-row', 1, 2]] as const) {
+    const p = await open(390, 844, thread)
+    try {
+      expect(await shapes(p), thread).toEqual([[display, 0]])
+      if (display === 'grid') continue
+      const all = await cells(p), most = (of: typeof all) => Math.max(...of.map((c) => c.lines))
+      expect([most(all.filter((c) => c.scope === 'col')), most(all.filter((c) => c.scope !== 'col'))], thread).toEqual([headers, rest])
+    } finally { await p.context().close() }
   }
 }, 60_000)
 

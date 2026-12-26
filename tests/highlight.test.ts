@@ -134,8 +134,8 @@ test('the markdown table right-aligns number columns, and the author\'s markers 
   expect(marked).toMatch(/<td class="num" style="text-align:left" data-label="Count"><span class="md-cell">1</)
   expect(marked).toMatch(/<td class="num" style="text-align:right" data-label="Score"><span class="md-cell">2</)
   // Three or more columns may turn into cards in a narrow message; two never do.
-  expect(marked).toContain('data-cards=""')
-  expect(table).toContain('data-cards=""')
+  expect(marked).toContain('data-cards="nothing"')
+  expect(table).toContain('data-cards="nothing"')
   expect(html('| a | b |\n|---|---|\n| 1 | 2 |')).not.toContain('data-cards')
 })
 

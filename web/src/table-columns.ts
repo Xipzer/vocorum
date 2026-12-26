@@ -76,3 +76,9 @@ export function tableShape(fields: string[], records: string[][]): 'grid' | 'car
   if (records.length <= FEW_RECORDS) return 'cards'
   return records.length <= CARDS_AT_MOST && gridWidth(fields, records) > WIDE_GRID ? 'cards' : 'grid'
 }
+
+// What may break over two lines on a phone before a table of three or more columns is stacked there, a card per row:
+// nothing in a small one, the headers in one of middling length. A long one is stacked only where it does not fit at
+// all: a column to run the eye down is worth a broken word.
+export type MayBreak = 'nothing' | 'headers' | 'words'
+export const mayBreak = (rows: number): MayBreak => (rows <= FEW_RECORDS ? 'nothing' : rows <= CARDS_AT_MOST ? 'headers' : 'words')

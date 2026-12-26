@@ -164,6 +164,11 @@
   .md-table-wrap[data-cards] tbody th.prose {
     min-width: 10em;
   }
+  /* A small table is a table only with each of its lines whole, a middling one with its labels and values so. */
+  .md-table-wrap[data-cards='nothing'][data-fits] thead th,
+  .md-table-wrap[data-fits]:is([data-cards='nothing'], [data-cards='headers']) tbody :is(th, td) {
+    white-space: nowrap;
+  }
   .md-table-card:has(> .md-table-wrap[data-cards]:not([data-fits])) {
     width: auto;
     margin-inline: 0;

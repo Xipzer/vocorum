@@ -123,6 +123,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/41-tables-block-rhythm.css: .md-table.kv-table tbody .short',
     'styles/41-tables-block-rhythm.css: .md-table .num',
     'styles/41-tables-block-rhythm.css: .md-table thead th.fit',
+    "styles/41-tables-block-rhythm.css: .md-table-wrap[data-cards='nothing'][data-fits] thead th, .md-table-wrap[data-fits]:is([data-cards='nothing'], [data-cards='headers']) tbody :is(th, td)",
     'usage/usage.css: .us-table th, .us-table td',
   ]],
   ['a word inside text that wraps: it stays whole and the paragraph breaks around it', [

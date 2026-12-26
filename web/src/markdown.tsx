@@ -20,7 +20,7 @@ import { RunFooter } from './RunFooter.tsx'
 import { LoginCode } from './login.tsx'
 import { modelName } from './providers.tsx'
 import { modelWords, usingItem } from '../../src/thread-model.ts'
-import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
+import { cellText, columnKinds, mayBreak, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
 import { useFold } from './found.ts'
 import { byWords, refold } from './unfold.ts'
@@ -1024,7 +1024,8 @@ function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, table: stri
 // GitHub pipe tables, sized to their contents within the lane. Columns that mostly hold numbers
 // sit on the right in even figures, unless the author aligned the column; numbers and short
 // values stay on one line and long text wraps at a readable width. Tables of three or more
-// columns that do not fit a narrow message (a phone, a narrow pane) turn into a card per row there.
+// columns that do not fit a narrow message (a phone, a narrow pane) turn into a card per row there, small ones as soon
+// as a word of theirs would break (mayBreak).
 // Also draws tables that reach us another way (a Kimaki table sent as a Discord container).
 // boxed: drawn in Discord's container card, as a table sent as a container always was.
 export function MdTable({ block, ctx, id, boxed = false }: { block: { head: string[]; align: Array<'left' | 'right' | 'center' | null>; rows: string[][] }; ctx: MarkdownContext; id: string; boxed?: boolean }) {
@@ -1038,7 +1039,7 @@ export function MdTable({ block, ctx, id, boxed = false }: { block: { head: stri
   const cellClass = (j: number, cell: string) => (kinds[j] === 'num' && cellText(cell).length > PROSE_CELL ? 'num long' : kinds[j] === 'text' ? undefined : kinds[j])
   return (
     <div className={`md-table-card${boxed ? ' boxed' : ''}`}>
-      <div ref={scroller} className="kv-table-wrap md-table-wrap" data-cards={cards ? '' : undefined}>
+      <div ref={scroller} className="kv-table-wrap md-table-wrap" data-cards={cards ? mayBreak(block.rows.length) : undefined}>
         <table className="kv-table md-table">
           <thead>
             <tr>
