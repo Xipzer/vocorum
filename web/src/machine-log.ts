@@ -63,7 +63,7 @@ function read(machine: string) {
         return say({ lines: null, quiet: 'Log unavailable.' })
       }
       // Offline or a timeout: keep the last lines of this machine only.
-      say(status !== 409 ? { lines: mine.log.lines, quiet: NO_ANSWER, retry: () => void look() } : { lines: mine.log.lines, quiet: store.data.machines.some((m) => m.name === machine && m.online === false) ? (mine.log.lines ? 'Offline.' : 'No log while it is offline.') : 'Its Kimaki sends no log yet.' })
+      say(status !== 409 ? { lines: mine.log.lines, quiet: NO_ANSWER, retry: () => void look() } : { lines: mine.log.lines, quiet: store.data.machines.some((m) => m.name === machine && m.online === false) ? (mine.log.lines ? 'Offline.' : 'No log while it is offline.') : 'No log from this computer yet.' })
     }
   }
   const mine = { log: { machine, lines: sent.get(machine) ?? null, quiet: null } as MachineLog, stop: () => { unwatch(); request?.abort() } }

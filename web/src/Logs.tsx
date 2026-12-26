@@ -8,6 +8,7 @@ import { useGrows } from './card-grows.ts'
 import { copyText } from './clipboard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { useFleet } from './fleet.ts'
+import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { foldLines, mergeLogs, type LogRow, type SourcedLine } from './log-lines.ts'
 import { selectLogs, type MachineLog } from './machine-log.ts'
@@ -205,7 +206,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
     <div className="log" onKeyDown={letGo}>
       <div ref={said} className="log-said">
         {!of && machines.length > 1 && <Sources logs={logs} colourOf={colourOf} />}
-        {!failed && quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
+        {!none && quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
       </div>
       {!none && <div className="log-tools">
         <label className="service-search">
@@ -220,6 +221,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
         </label>
         {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
       </div>}
+      {none && !failed && <Empty icon="feed" title={quiet.length === 1 ? quiet[0]!.replace(/\.$/, '') : 'No logs now'}>{quiet.length > 1 && quiet.map((why) => <span key={why} className="log-why">{logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: {why}</span>)}</Empty>}
       {failed && <NotLoaded reads={() => { for (const l of logs) l.retry?.() }}>Couldn't load the log.</NotLoaded>}
       {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>

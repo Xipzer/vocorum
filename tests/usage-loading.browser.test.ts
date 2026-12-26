@@ -16,7 +16,7 @@ test.skipIf(!behaviour)('Usage loads, then says why not, and only an answer says
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.chat-header .menu').first().tap()
     await p.locator('.machines-button').first().tap()
-    const panel = p.locator('.machines-panel'), none = panel.getByText('No account usage reported')
+    const panel = p.locator('.machines-panel'), none = panel.getByText('No AI plan connected')
     await panel.getByRole('tab', { name: 'Usage' }).tap()
     await expect.poll(() => held.length).toBeGreaterThan(0)
     await panel.getByRole('status', { name: 'Loading accounts' }).waitFor()

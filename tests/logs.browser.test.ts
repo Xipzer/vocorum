@@ -96,7 +96,7 @@ test.skipIf(!ready)('a machine is turned off and on; the last one off brings the
     expect(await row(p, 'build finished').count()).toBe(1)
     // It alone: the reason, and no empty box or search under it.
     await chip(p, 'Studio').click(); await chip(p, 'Laptop').click()
-    await panel(p).getByText('No log while it is offline.').waitFor()
+    await panel(p).locator('.empty').getByText('No log while it is offline', { exact: true }).waitFor()
     expect(await panel(p).locator('.log-frame, .log-tools').count()).toBe(0)
     await chip(p, 'Studio').click()
     await panel(p).locator('.log-row').first().waitFor()

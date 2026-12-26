@@ -22,7 +22,7 @@ import { HubCopies, useCopyTrouble } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { useMachineName, useStore } from './store.ts'
-import { Accounts, AccountsUnread, UsageLink } from './Accounts.tsx'
+import { Accounts, AccountsUnread, NoPlan, UsageLink } from './Accounts.tsx'
 import { readFleetAgain, useFleet, useFleetFailed } from './fleet.ts'
 import { Unread } from './LoadingRows.tsx'
 import { Tally } from './Tally.tsx'
@@ -244,7 +244,7 @@ function Usage({ onOpen }: { onOpen: Open }) {
   }, [])
   if (!accounts && failed) return <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
-  if (!accounts?.length) return <Empty icon="key" title="No account usage reported"><UsageLink onOpen={onOpen} /></Empty>
+  if (!accounts?.length) return <NoPlan><UsageLink onOpen={onOpen} /></NoPlan>
   return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead line error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }
 

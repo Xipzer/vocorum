@@ -6,6 +6,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { accountGroups, accountScope, activate, listed, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
 import { Avatar, machinePicture } from './Avatar.tsx'
+import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit } from './KeyLimit.tsx'
 import { activeOn, byUse, capShare, CLOSE, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
@@ -146,6 +147,11 @@ export function UsageLink({ onOpen, row }: { onOpen: (id: string) => void; row?:
 
 export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: (id: string) => void }) {
   return accounts?.length ? <AccountList accounts={accounts} now={now} onOpen={onOpen} /> : null
+}
+
+/** In place of the accounts where no machine has one to report. */
+export function NoPlan({ children }: { children?: ReactNode }) {
+  return <Empty icon="key" title="No AI plan connected">Your agents need one to answer.{children}</Empty>
 }
 
 /** The accounts on their way, each line where it will be. */

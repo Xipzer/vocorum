@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
-import { capped, limitMoney, savedOn, spendText } from '../Accounts.tsx'
+import { capped, limitMoney, NoPlan, savedOn, spendText } from '../Accounts.tsx'
 import { listed } from '../account-actions.ts'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
@@ -206,11 +206,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)}>{error}</NotLoaded>
   if (!accounts) return error ? failed : <Outlines of="card" label="Loading the limits" />
   if (accounts.length === 0)
-    return (
-      <p className="ov-empty" role="status">
-        No limits reported yet
-      </p>
-    )
+    return <NoPlan />
   const ordered = inOrder(accounts)
   const signedOut = ordered.filter((a) => a.status === 'login')
   return (
