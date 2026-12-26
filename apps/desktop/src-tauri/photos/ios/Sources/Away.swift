@@ -30,6 +30,8 @@ private struct AwayJob: Codable {
   let ca: String
   let file: String
   let headers: [String: String]
+  /// Not before so many seconds.
+  let later: Double?
 }
 
 /// What a request carries with it, for this app started anew: no key in it.
@@ -212,6 +214,7 @@ final class Away: NSObject, URLSessionDataDelegate {
     Away.opens(job.file)
     let task = session.uploadTask(with: request, fromFile: URL(fileURLWithPath: job.file))
     task.taskDescription = String(decoding: written, as: UTF8.self)
+    task.earliestBeginDate = job.later.map { Date(timeIntervalSinceNow: $0) }
     ours.insert(task.taskIdentifier)
     standing.insert(task.taskIdentifier)
     newest[job.name] = task.taskIdentifier

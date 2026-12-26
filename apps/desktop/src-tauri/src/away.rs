@@ -30,6 +30,8 @@ const PATH: &str = "/client/uploads/parts/";
 /// Where the hub takes what he left behind (its src/left-behind.ts), and how that is called here: no upload has such an id.
 const BEHIND_PATH: &str = "/client/left-behind";
 const BEHIND: &str = "left behind";
+/// When iOS begins what it has given up just before.
+const LATER: Duration = Duration::from_secs(15);
 /// A piece of a file the page puts aside.
 const PIECE: usize = 1024 * 1024;
 
@@ -651,7 +653,7 @@ async fn awake() {
       // Asked first: a file that becomes whole after this is found below or in the next round.
       let (more, leaving) = (more(), LEAVINGS.load(Ordering::SeqCst));
       let going: Vec<_> = ups().values().filter(|up| up.have.load(Ordering::SeqCst) < up.size && up.tried.load(Ordering::SeqCst) != leaving && !earlier_ones().contains(&up.name)).cloned().collect();
-      futures_util::future::join_all(going.iter().map(|up| give(up, leaving))).await;
+      futures_util::future::join_all(going.iter().map(|up| give(up, leaving, false))).await;
       if !more && GONE.load(Ordering::SeqCst) {
         break;
       }
@@ -697,9 +699,10 @@ fn from_ios(which: impl Fn(&Up) -> bool) {
   turned();
 }
 
-async fn give(up: &Arc<Up>, leaving: u64) {
+/// `later`: not at once.
+async fn give(up: &Arc<Up>, leaving: u64, later: bool) {
   up.tried.store(leaving, Ordering::SeqCst);
-  if let Err(why) = hand_over(up, leaving).await {
+  if let Err(why) = hand_over(up, leaving, later).await {
     if let Some(why) = why {
       tell(&up.name, &format!("not made: {why}; {} of {} bytes left", up.size - up.have.load(Ordering::SeqCst), up.size));
     }
@@ -707,14 +710,18 @@ async fn give(up: &Arc<Up>, leaving: u64) {
 }
 
 /// iOS gets a request for the rest of it, beside the app, which goes on. An error: why not; none, where it is not needed any more.
-async fn hand_over(up: &Arc<Up>, leaving: u64) -> Result<(), Option<String>> {
+async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option<String>> {
   let (of, have) = (up.clone(), up.have.load(Ordering::SeqCst));
   if have < up.from {
     return Err(Some("the hub has less than the page put aside".into()));
   }
   let written = tokio::task::spawn_blocking(move || rest_for(&of, have)).await.map_err(|_| "not written".to_string())?;
   let (at, rest) = written.map_err(|e| format!("not written: {:?} {}", e.kind(), e.raw_os_error().unwrap_or(0)))?;
-  let asked = given_to_ios(up, leaving, (up.ask)(at, rest.clone()).await);
+  let mut job = (up.ask)(at, rest.clone()).await;
+  if let (Ok(job), true) = (&mut job, later) {
+    job["later"] = json!(LATER.as_secs());
+  }
+  let asked = given_to_ios(up, leaving, job);
   if asked.is_err() {
     let _ = std::fs::remove_file(rest);
   }
@@ -815,11 +822,31 @@ fn over(which: &str, status: u16) {
   }
   let up = ups().get(which).cloned();
   if let Some(up) = up {
-    if up.given.swap(false, Ordering::SeqCst) && up.own.is_some() && ends_it(status) {
+    let given = up.given.swap(false, Ordering::SeqCst);
+    if given && up.own.is_some() && ends_it(status) {
       taken(&up);
     }
-    up.hand(false);
+    let again = given && !ends_it(status) && AWAY.load(Ordering::SeqCst);
+    // About to sleep, the app itself begins nothing more.
+    up.hand(again && sleeping());
+    if again {
+      ask_again(up);
+    }
   }
+}
+
+/// iOS waits where there is no line at all, but gives up over one that breaks as it is made, or when the app is ended over the
+/// question about the certificate. While he is away nobody else would ask. It is asked again after some seconds, as the app
+/// sends as well, or as the app is about to sleep: then for a little later, or it would give up as fast as it is asked.
+fn ask_again(up: Arc<Up>) {
+  let leaving = LEAVINGS.load(Ordering::SeqCst);
+  tauri::async_runtime::spawn(async move {
+    let _busy = busy();
+    before_sleep(tokio::time::sleep(Duration::from_secs(10))).await;
+    if AWAY.load(Ordering::SeqCst) && LEAVINGS.load(Ordering::SeqCst) == leaving && !up.given.load(Ordering::SeqCst) {
+      give(&up, leaving, sleeping()).await;
+    }
+  });
 }
 
 #[cfg(target_os = "ios")]
@@ -871,7 +898,7 @@ mod system {
   }
 
   pub fn send(job: &serde_json::Value) -> bool {
-    note(format!("send {}", job["name"].as_str().unwrap_or_default()));
+    note(format!("send {}{}", job["name"].as_str().unwrap_or_default(), if job["later"].is_null() { "" } else { " later" }));
     true
   }
   pub fn go(which: &str) {
@@ -989,6 +1016,36 @@ mod tests {
     over("a", 0);
     assert!(!done(runs).await);
     assert_eq!(made.load(Ordering::SeqCst), 2);
+  }
+
+  #[tokio::test]
+  async fn ios_gives_up_over_a_broken_line_and_is_asked_again() {
+    let _one = alone().await;
+    let (going, there) = (Arc::new(film("t")), Arc::new(AtomicBool::new(false)));
+    let (runs, _) = sends(&going, &there, false);
+    let asked = || said().iter().filter(|said| said.starts_with("send t")).count();
+    leaves();
+    gone();
+    within(2, || asked() == 1).await;
+    over("t", 0);
+    // Not at once, for iOS gives up at once too; but before the app sleeps, and then for some time later.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(asked(), 1);
+    ends();
+    within(1, || has("send t later")).await;
+    // iOS wakes the app for a moment to say that it gave up again.
+    over("t", 503);
+    within(1, || asked() == 3).await;
+    assert!(going.0.handed.load(Ordering::SeqCst), "the app began to send, and is about to sleep");
+    // The hub will not have it: the same request says nothing new. And in front the app sends.
+    over("t", 413);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    front();
+    back();
+    over("t", 0);
+    there.store(true, Ordering::SeqCst);
+    done(runs).await;
+    assert_eq!(asked(), 3);
   }
 
   #[tokio::test]
