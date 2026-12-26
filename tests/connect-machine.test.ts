@@ -50,8 +50,10 @@ beforeAll(async () => {
   t = await startTestHub()
   bin = path.join(t.paths.root, 'bin')
   fs.mkdirSync(bin)
-  fs.writeFileSync(path.join(bin, 'kimaki.mjs'), STAND_IN)
-  fs.writeFileSync(path.join(bin, 'kimaki'), `#!/bin/sh\nexec ${process.execPath} ${path.join(bin, 'kimaki.mjs')} "$@"\n`, { mode: 0o755 })
+  const kimaki = path.join(t.paths.root, 'kimaki/node_modules/kimaki')
+  fs.mkdirSync(path.join(kimaki, 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(kimaki, 'package.json'), '{"type":"module"}')
+  fs.writeFileSync(path.join(kimaki, 'dist/cli.js'), STAND_IN)
   // No service manager here, whatever this computer has.
   fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\n[ "$1 $2 $3" = "service set port" ] && echo "{\\"port\\":$4}" > "$HOME/.config/opencode/service.json"\necho "opencode v2.5.1"\n', { mode: 0o755 })

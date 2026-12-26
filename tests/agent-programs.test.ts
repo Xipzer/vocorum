@@ -94,15 +94,28 @@ test.skipIf(process.platform !== 'linux')('Kimaki is told of the hub\'s own Open
     for (const tool of ['sh', 'cat']) fs.symlinkSync(`/bin/${tool}`, path.join(bin, tool))
     Object.assign(process.env, { PATH: bin, HOME: t.paths.root })
     expect(await hasPrograms(t.paths)).toBe(false)
-    put(path.join(t.paths.root, 'kimaki/node_modules/kimaki/dist/cli.js'), '')
+    // A Kimaki of his own is of any version: the hub gets one all the same, and he can still set his up by hand.
+    const his = path.join(bin, 'kimaki'), ours = path.join(t.paths.root, 'kimaki/node_modules/kimaki/dist/cli.js')
+    put(his, '#!/bin/bash\n')
+    opencode('2.6.6')
+    expect(await hasPrograms(t.paths)).toBe(false)
+    expect(await findKimaki(t.paths)).toBe(his)
+    put(ours, '')
+    expect(await hasPrograms(t.paths)).toBe(true)
+    expect(await findKimaki(t.paths)).toBe(ours)
+    fs.rmSync(path.join(bin, 'opencode'))
     expect(await hasPrograms(t.paths)).toBe(false)
     put(own, '#!/bin/sh\n')
     expect(await hasPrograms(t.paths)).toBe(true)
     const env = async (machine: string) => fs.readFileSync((await kimakiSetup(loadConfig(t.paths)!, t.paths, { machine, guilds: [], service: false, extraArgs: [] })).envFile, 'utf8')
     expect(await env('none')).toContain(`\nOPENCODE_PATH=${own}\n`)
-    // OpenCode 1 cannot run Kimaki, and is left alone.
-    opencode('1.19.6')
-    expect(await env('old')).toContain('OPENCODE_PATH=')
+    // One it cannot run with is left alone.
+    for (const [n, version] of ['1.19.6', '2.0.28'].entries()) {
+      opencode(version)
+      expect(await env(`old${n}`)).toContain('OPENCODE_PATH=')
+    }
+    opencode('2.0.29')
+    expect(await env('oldest')).not.toContain('OPENCODE_PATH')
     opencode('2.6.6')
     expect(await env('his')).not.toContain('OPENCODE_PATH')
   } finally {

@@ -93,8 +93,8 @@ export function resolveKimaki(file: string): string {
   return exec[1]!.replace(/'/g, '')
 }
 
-// What the hub gets for a computer that has no Kimaki or no OpenCode (which Kimaki runs): the
-// versions written in agent-programs/, every file checked against the lock there, no install script
+// What the hub gets for its agent, also on a computer that has a Kimaki already: that one is of
+// another version, may lack what the app shows, and is updated by somebody else. The versions are written in agent-programs/, every file checked against the lock there, no install script
 // run. They go into the hub's own folder, so no administrator is asked and nothing else on the
 // computer changes. Kimaki alone would fetch OpenCode with a script from the internet, and not at
 // all on Windows.
@@ -115,20 +115,26 @@ export function tooLittleRoom(paths: HubPaths): { freeMb: number; needMb: number
   return free >= needMb || free + sizeOf(`${ownPrograms(paths)}.part`) / 1e6 >= needMb ? null : { freeMb: free, needMb }
 }
 
-/** This computer's Kimaki: the one on PATH, else the hub's own. Null: none. */
+const ownKimaki = (paths: HubPaths) => path.join(ownPrograms(paths), 'node_modules/kimaki/dist/cli.js')
+/** The Kimaki for this hub: its own, else (set up by hand) the one on PATH. Null: none. */
 export async function findKimaki(paths: HubPaths): Promise<string | null> {
-  const found = await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => '')
-  if (found) return found
-  const own = path.join(ownPrograms(paths), 'node_modules/kimaki/dist/cli.js')
-  return fs.existsSync(own) ? own : null
+  if (fs.existsSync(ownKimaki(paths))) return ownKimaki(paths)
+  return await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => '') || null
+}
+
+/** The oldest OpenCode our Kimaki starts with (MIN_OPENCODE_VERSION there). */
+const OLDEST_OPENCODE = [2, 0, 29]
+const runsKimaki = (version: number[]) => {
+  const at = OLDEST_OPENCODE.findIndex((part, i) => part !== version[i])
+  return at < 0 || version[at]! > OLDEST_OPENCODE[at]!
 }
 
 /** This computer's OpenCode: `own` when it is the hub's, else one Kimaki finds by itself. Null: none it can use. */
 async function findOpencode(paths: HubPaths): Promise<{ own: string | null; file: string } | null> {
   const exe = WINDOWS ? 'opencode.exe' : 'opencode'
   for (const file of ['opencode', path.join(os.homedir(), '.opencode', 'bin', exe)]) {
-    const version = await run(file, ['--version'], { timeout: 10_000, windowsHide: true }).then((r) => Number(/(\d+)\.\d+\.\d+/.exec(r.stdout)?.[1]), () => 0)
-    if (version >= 2) return { own: null, file }
+    const version = await run(file, ['--version'], { timeout: 10_000, windowsHide: true }).then((r) => /(\d+)\.(\d+)\.(\d+)/.exec(r.stdout)?.slice(1).map(Number), () => undefined)
+    if (version && runsKimaki(version)) return { own: null, file }
   }
   const own = ownOpencode(paths)
   return own ? { own, file: own } : null
@@ -143,7 +149,7 @@ export function opencodeIn(programs: string): string | null {
   return (fs.existsSync(scope) ? fs.readdirSync(scope).map((name) => path.join(scope, name, 'bin', WINDOWS ? 'opencode.exe' : 'opencode')).find((file) => fs.existsSync(file)) : undefined) ?? null
 }
 
-export const hasPrograms = async (paths: HubPaths) => (await findKimaki(paths)) !== null && (await findOpencode(paths)) !== null
+export const hasPrograms = async (paths: HubPaths) => fs.existsSync(ownKimaki(paths)) && (await findOpencode(paths)) !== null
 
 /** `got`: called as it downloads, with the megabytes so far, then with the share that is on the disk (flushTree). `cancelled`: asked meanwhile; it then stops and leaves nothing. `ready`: all is there, and takes its place next. */
 export async function installPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false, ready: () => Promise<void> = async () => {}): Promise<void> {
