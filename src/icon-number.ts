@@ -47,6 +47,7 @@ type Device = {
   alerted: Set<string>
   read: Map<string, string>
 }
+type Needy = { id: string; state?: string; removed?: boolean }
 // One thing that waits. Those of one thread count once.
 type Thing = { key: string; thread?: string }
 const asleep = (userId: string, said: Said | null): Device => ({ userId, said, told: null, pushed: null, pushedAt: -Infinity, wrongAt: null, is: null, alerted: new Set(), read: new Map() })
@@ -71,6 +72,7 @@ export class IconNumbers {
     await db.execute('DELETE FROM icon_numbers WHERE device_id NOT IN (SELECT id FROM devices WHERE revoked_at IS NULL)')
     for (const row of (await db.execute('SELECT device_id, user_id, said FROM icon_numbers')).rows)
       this.devices.set(String(row['device_id']), asleep(String(row['user_id']), row['said'] == null ? null : JSON.parse(String(row['said'])) as Said))
+    for (const s of this.hub.sessions.list()) this.needy(s)
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
       if (!this.devices.size || !event.startsWith('MESSAGE_')) return
       const gone = event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK'
@@ -93,17 +95,20 @@ export class IconNumbers {
 
   /** An event of the hub: whose number it can move. */
   heard(event: string, data: unknown, userId?: string) {
+    // Kept also while no device shows a number: one that comes later is told when an agent waits no more.
+    if (event === 'SESSION_STATE' && !this.needy(data as Needy)) return
     if (!this.devices.size) return
     if (event === 'MESSAGE_ACK' && userId) this.read(userId, data as { channel_id: string; message_id: string | null; manual?: boolean })
     if (DIRECT.has(event)) return userId ? this.changed(userId) : undefined
     if (OWNERS.has(event)) return this.changed(this.hub.options.config.ownerUserId)
-    if (event === 'SESSION_STATE') {
-      const s = data as { id: string; state?: string; removed?: boolean }
-      const needs = !s.removed && (s.state === 'waiting' || s.state === 'failed')
-      if (needs) this.needs.add(s.id)
-      else if (!this.needs.delete(s.id)) return
-    } else if (event !== 'WORKSPACE_FORM') return
-    for (const person of this.people()) this.changed(person)
+    if (event === 'SESSION_STATE' || event === 'WORKSPACE_FORM') for (const person of this.people()) this.changed(person)
+  }
+
+  // Whether it can move a number: the agent waits or failed, or did until now.
+  private needy(s: Needy) {
+    if (s.removed || (s.state !== 'waiting' && s.state !== 'failed')) return this.needs.delete(s.id)
+    this.needs.add(s.id)
+    return true
   }
 
   // Read on another device: what a sleeping one still shows of that chat is over.
