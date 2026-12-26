@@ -206,7 +206,7 @@ function newestIn(threads: Array<{ id: string; lastMessageId: string | null }>, 
 
 /** Promise.all for a long list that is nearly all there: a promise for each would cost more than the list. */
 async function inPlace<T>(list: Array<T | Promise<T>>): Promise<T[]> {
-  for (const [i, it] of list.entries()) if (it instanceof Promise) list[i] = await it
+  await Promise.all(list.flatMap((it, i) => (it instanceof Promise ? [it.then((row) => { list[i] = row })] : [])))
   return list as T[]
 }
 
