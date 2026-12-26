@@ -205,6 +205,27 @@ test.skipIf(!ready)('a bare box round what glides is not seen to leap', async ()
   }
 }, 60_000)
 
+test.skipIf(!ready)('a jump is seen through the rows that glide over it, and not under a ground that hides it', async () => {
+  const p = await fold!.f.page('desktop', {}, { motion: true })
+  try {
+    // "3 more" is pressed: its own row goes down at once, and the next one, drawn from its old place, is over it in that moment.
+    for (const [next, found] of [['', [40]], ['style="background: rgb(151 151 159 / 0.16)"', [40]], ['style="background: #000"', []], ['class="whole"', []]] as const) {
+      await p.setContent(`<style>main { padding: 80px } button, section { display: block; position: relative; width: 300px; height: 40px } .whole::before { content: ''; position: absolute; inset: 0; background: #000 }</style>
+        <main><div id="above"></div><button>Show less</button><section ${next}>The next row</section></main>`)
+      await watchLeaps(p)
+      await p.waitForTimeout(100)
+      await p.evaluate(() => {
+        document.getElementById('above')!.style.height = '40px'
+        document.querySelector('section')!.animate([{ transform: 'translateY(-40px)' }, { transform: 'none' }], { duration: 300, easing: 'ease-in-out' })
+      })
+      await p.waitForTimeout(500)
+      expect((await leaps(p)).found.map((l) => l.y), `under <section ${next}>`).toEqual(found)
+    }
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!ready)('an eye that is shut says so, and is never taken for a page in which nothing leaps', async () => {
   const p = await fold!.f.page('desktop')
   try {

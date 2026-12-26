@@ -69,17 +69,26 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
   let typed = -1e9
   const types = () => { typed = performance.now() }
   document.addEventListener('input', types, true)
+  // How much a colour hides of what is under it. Black is rgb(0, 0, 0), and hides all.
+  const hides = (colour: string) => (colour === 'transparent' ? 0 : Number(/(?:^rgba.*,|\/) ?([\d.]+)\)$/.exec(colour)?.[1] ?? 1))
+  const clear = (colour: string) => hides(colour) === 0
+  // A ground covers, its own or one drawn over all of it. A bare box and the fill of a hover or a press do not: the rows
+  // that glide lie over the one among them that leapt.
+  const covers = (el: Element) => /^(img|video|canvas|iframe)$/.test(el.localName) || [undefined, '::before', '::after'].some((part) => {
+    const c = getComputedStyle(el, part)
+    return (!part || (parseFloat(c.width) >= el.clientWidth && parseFloat(c.height) >= el.clientHeight)) && (hides(c.backgroundColor) > 0.25 || c.backgroundImage !== 'none')
+  })
   // Under a page or a sheet that covers it, nobody sees it go back to its place. A tip goes to what it names, at once.
   const seen = (el: Element) => {
     if (el.closest('[role=tooltip]')) return false
     const r = el.getBoundingClientRect(), [l, t] = [Math.max(r.left, 0), Math.max(r.top, 0)]
-    const x = (l + Math.min(r.right, innerWidth)) / 2, y = (t + Math.min(r.bottom, innerHeight)) / 2, top = document.elementsFromPoint(x, y)[0]
+    const x = (l + Math.min(r.right, innerWidth)) / 2, y = (t + Math.min(r.bottom, innerHeight)) / 2
+    const top = document.elementsFromPoint(x, y).find((over) => el.contains(over) || over.contains(el) || covers(over))
     // Past the edge of a list that scrolls it is cut off, whatever lies there.
     for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') { const box = up.getBoundingClientRect(); if (y < box.top || y > box.bottom) return false }
     return !top || el.contains(top) || top.contains(el) || getComputedStyle(el).pointerEvents === 'none'
   }
   // A bare box round others is not seen itself: what stands in it is asked by itself.
-  const clear = (colour: string) => colour === 'transparent' || /[,/] ?0\)$/.test(colour)
   const paints = (el: Element) => {
     if (/^(img|svg|video|canvas|input|textarea|select|iframe|hr|progress|meter)$/.test(el.localName)) return true
     if ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())) return true
