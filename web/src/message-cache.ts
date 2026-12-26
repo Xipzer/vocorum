@@ -25,6 +25,9 @@ export const KEEP_CHATS = 40
 export const LAST_READ = 'lastRead:'
 const MAX_BYTES = 4_000_000
 const SAVE_AFTER_MS = 1500
+// An agent writes its message anew every second or two while it works: the device is told what it says now and then, not
+// each time (a chat's whole page is written for one line). A new message, and a person's edit, are kept as ever.
+const EDITS_AFTER_MS = 20_000
 
 type Entry = { key: string; owner: string; channelId: string; savedAt: number; bytes: number; messages: Message[]; start?: string }
 
@@ -36,7 +39,9 @@ const pages = new Map<string, Message[]>()
 const starts = new Map<string, string>()
 let ready: Promise<void> = Promise.resolve()
 const due = new Map<string, { before?: Message[]; messages: Message[]; start?: string }>()
-let timer = 0
+let timer = 0, timerAt = 0
+// Agents' edits in chats that are not open, applied to the copies in memory and not yet to those on the device.
+const edits = new Map<string, Array<{ valid: () => boolean; update: (rows: Message[]) => Message[] | undefined }>>()
 
 const available = () => typeof indexedDB !== 'undefined'
 const { open: database, drop } = keptDb(DB, 2, (r, was) => {
@@ -56,6 +61,7 @@ export function openMessages(who: string) {
   if (timer) window.clearTimeout(timer)
   timer = 0
   if (due.size) void write()
+  edits.clear()
   const target = ++generation
   owner = who
   try { setLastOwner(who) } catch {}
@@ -98,7 +104,7 @@ export function keepOnly(who: string, readable: (channelId: string) => boolean) 
     if (owner !== who) return
     const gone = [...pages.keys()].filter((id) => !readable(id))
     if (!gone.length) return
-    for (const id of gone) { pages.delete(id); due.delete(id) }
+    for (const id of gone) { pages.delete(id); due.delete(id); edits.delete(id) }
     picturesChanged()
     const tx = (await database()).transaction(STORE, 'readwrite')
     for (const id of gone) tx.objectStore(STORE).delete(`${who}:${id}`)
@@ -170,6 +176,7 @@ export function editKeptMessage(who: string, channelId: string, before: Message,
   if (!owner || owner !== who || !keepable(before) || !keepable(after) || before.id !== after.id ||
       before.channel_id !== after.channel_id || before.timestamp !== after.timestamp ||
       !before.author?.id || before.author.id !== after.author?.id) return
+  const agents = Boolean(before.author.bot && after.author.bot)
   changeKept(channelId, current, list => {
     const index = list.findIndex(m => m.channel_id === before.channel_id && m.id === before.id)
     const row = list[index]
@@ -177,7 +184,7 @@ export function editKeptMessage(who: string, channelId: string, before: Message,
     const next = list.slice()
     next[index] = after
     return next
-  })
+  }, agents)
 }
 
 function sameRevision(a: Message, b: Message) {
@@ -188,7 +195,7 @@ function sameRevision(a: Message, b: Message) {
 
 // Apply the same change to the copy held here and the copy actually on disk.
 // A pending visible page is written first, under its original owner.
-function changeKept(channelId: string, current: () => boolean, update: (rows: Message[]) => Message[] | undefined) {
+function changeKept(channelId: string, current: () => boolean, update: (rows: Message[]) => Message[] | undefined, later = false) {
   const who = owner, target = generation
   const page = pages.get(channelId)
   if (!who || !page || !current()) return
@@ -198,6 +205,16 @@ function changeKept(channelId: string, current: () => boolean, update: (rows: Me
   pages.set(channelId, next)
   picturesChanged()
   const valid = () => generation === target && owner === who && current()
+  edits.set(channelId, [...(edits.get(channelId) ?? []), { valid, update }])
+  if (later) writeIn(EDITS_AFTER_MS)
+  else writeEdits(who, channelId)
+}
+
+function writeEdits(who: string, channelId: string) {
+  const all = edits.get(channelId), next = pages.get(channelId)
+  if (!all) return
+  edits.delete(channelId)
+  const valid = () => all.some((e) => e.valid())
   const edit = async () => {
     const db = await database()
     if (!valid()) return
@@ -210,7 +227,8 @@ function changeKept(channelId: string, current: () => boolean, update: (rows: Me
         if (pages.get(channelId) === next) pages.delete(channelId)
         return
       }
-      const messages = update(entry.messages)
+      let messages: Message[] | undefined
+      for (const e of all) if (e.valid()) messages = e.update(messages ?? entry.messages) ?? messages
       if (pages.get(channelId) === next) pages.set(channelId, messages ?? entry.messages)
       if (!messages) return
       if (messages.length) store.put({ ...entry, messages, bytes: JSON.stringify(messages).length })
@@ -247,12 +265,22 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
 
 function savePage(channelId: string, page: Message[], start?: string) {
   picturesChanged()
-  const before = due.has(channelId) ? due.get(channelId)!.before : pages.get(channelId)
+  const had = pages.get(channelId)
+  const before = due.has(channelId) ? due.get(channelId)!.before : had
   pages.set(channelId, page)
   if (start) starts.set(channelId, start)
   else starts.delete(channelId)
   due.set(channelId, { before, messages: page, start })
-  if (!timer) timer = window.setTimeout(() => void write(), SAVE_AFTER_MS)
+  const edited = had?.length === page.length && page.every((m, i) => m === had[i] || (m.id === had[i]!.id && m.author.bot))
+  writeIn(edited ? EDITS_AFTER_MS : SAVE_AFTER_MS)
+}
+
+function writeIn(ms: number) {
+  const at = performance.now() + ms
+  if (timer && timerAt <= at) return
+  window.clearTimeout(timer)
+  timerAt = at
+  timer = window.setTimeout(() => void write(), ms)
 }
 
 /** The app is put away and may not come back: what waits to be kept is kept now. */
@@ -265,7 +293,10 @@ export function flushKept() {
 async function write(only?: string) {
   if (!only) timer = 0
   const who = owner
-  if (!who || !due.size) return
+  if (!who) return
+  // What was edited before a page was kept anew stands on the device first.
+  for (const id of [...edits.keys()]) if (!only || id === only) writeEdits(who, id)
+  if (!due.size) return
   const now = Date.now()
   const entries = [...due].filter(([id]) => !only || id === only)
   for (const [id] of entries) due.delete(id)
@@ -340,6 +371,7 @@ export async function forgetMessages() {
   pages.clear()
   starts.clear()
   due.clear()
+  edits.clear()
   window.clearTimeout(timer)
   timer = 0
   await start
