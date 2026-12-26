@@ -277,8 +277,10 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   const [, chose] = useState(0)
   const docked = localStorage.getItem(chatKey) === '1'
   const chatOpen = Boolean(pane) && (over ? sheet : docked)
-  const room = useRef<HTMLDivElement>(null), beside = useRef<HTMLElement>(null)
+  const head = useRef<HTMLElement>(null), room = useRef<HTMLDivElement>(null), beside = useRef<HTMLElement>(null)
   useCallGlide(room)
+  // Audio and chat come beside Invite as he joins.
+  usePlacesGlide(head, '.voice-chips > *', '.voice-tile')
   // Beside the call it goes as it came: the call takes its room back in step.
   const chatDrawn = useFades(chatOpen, beside)
   const showChat = (open: boolean) => {
@@ -290,7 +292,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   const name = roomName(channel, state.me.id)
   return (
     <section className="chat voice-view">
-      <header className="chat-header">
+      <header className="chat-header" ref={head}>
         <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
           <Icon name="down" className="phone-only" />
           <Icon name="sidebar" className="desk-only-icon" />
