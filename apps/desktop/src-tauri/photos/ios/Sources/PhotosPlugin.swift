@@ -226,7 +226,9 @@ class PhotosPlugin: Plugin {
   // Once Rust listens: what iOS has kept comes at once.
   @objc public func hearEndings(_ invoke: Invoke) {
     if endings == nil {
-      endings = Endings(tell: { [weak self] in _ = try? self?.trigger("ended", data: $0) }, front: { [weak self] in _ = try? self?.trigger("front", data: $0) })
+      endings = Endings(
+        tell: { [weak self] in _ = try? self?.trigger("ended", data: $0) }, day: { [weak self] in _ = try? self?.trigger("day", data: $0) },
+        front: { [weak self] in _ = try? self?.trigger("front", data: $0) })
     }
     invoke.resolve()
   }

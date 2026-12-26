@@ -30,12 +30,12 @@ const BUNDLE_STATUSES = new Set(['loaded', 'refused', 'fell-back'])
 // back, or was left after too many tries; another of the web view's processes failed (WebView2: GPU,
 // utility, the browser itself); the system warned that memory is short; an unattended app update has
 // waited a day because the device key cannot be read (updates.rs); the hub is there again after more than three tries, with
-// how far they came (events.rs); the app itself ended in his hands (stay.rs).
-const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on'])
+// how far they came (events.rs); the app itself ended in his hands (stay.rs); what it cost in a day (reports.rs).
+const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on', 'day'])
 const COMMIT = /^[0-9a-f]{40}$/
 // Each device's last reports: a memory warning must still be there after the next `loaded`.
 const KEPT = 20
-const REASON_MAX = 200
+const REASON_MAX = 400
 // How long the screens of the version this hub serves can be on their way: the signer looks at every install, and every
 // ten minutes. None by then, and there is nothing new in them.
 const COMING_MS = 11 * 60_000
@@ -44,7 +44,7 @@ const AGO_MAX = 7 * 24 * 3600
 
 export type UiReport = { device: string; name: string; seq: number | null; commit: string | null; status: string; reason: string | null; at: number }
 
-/** A report's reason as it is kept and logged: plain words and numbers, one line, 200 characters. */
+/** A report's reason as it is kept and logged: plain words and numbers, one line, 400 characters. */
 export function cleanReason(reason: unknown): string | null {
   if (typeof reason !== 'string') return null
   const clean = reason.replace(/\s+/g, ' ').replace(/[^a-zA-Z0-9 .,:;()-]/g, '').trim().slice(0, REASON_MAX)

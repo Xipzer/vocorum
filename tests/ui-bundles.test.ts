@@ -179,6 +179,10 @@ test('the shell reports an app update that waits on the device key: kept with th
     // What became of what he sent once he had left the app.
     expect((await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'sent-on', reason: 'status 200, no error; made in front 12 ms; 26000000 bytes' } })).status).toBe(200)
     expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] tablet: sent-on: status 200, no error; made in front 12 ms; 26000000 bytes')
+    // The numbers of an iPhone's day: longer than any other word of it, and kept whole.
+    const day = '0.2.111; 2026-12-25T00:00:00Z to 2026-12-26T00:00:00Z; processor 312 s, gpu 88 s; front 4021 s, background 812 s; memory peak 812 MB, suspended 120 MB; written 210 MB; wifi up 3 MB, down 120 MB; mobile up 2 MB, down 14 MB; starts 3, mid 400 ms, longest 900 ms; hangs 3, mid 400 ms, longest 900 ms; hitches scrolling 1.2, all 0.8 ms per s'
+    expect((await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'day', reason: day } })).status).toBe(200)
+    expect(warned.mock.calls.map((c) => c[0])).toContain(`[ui] tablet: day: ${day}`)
     // A word the hub does not know is still refused, and the refusal names this one among those it takes.
     const unknown = await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'update-sleeps' } })
     expect(unknown.status).toBe(400)
@@ -200,9 +204,9 @@ test('the shell reports a lost page and a memory warning; the reason is kept as 
   expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] phone: memory-warning: footprint 812 MB, available 140 MB')
 
   // A reason is a device's own text: no line break, markup or quote reaches the log or the owner, and it is short.
-  await phone.json('/client/ui/report', { method: 'POST', json: { status: 'memory-warning', reason: 'footprint 1 MB\n[ui] owner-laptop: refused <script>"x"</script> \u001b[31m' + 'y'.repeat(400) } })
+  await phone.json('/client/ui/report', { method: 'POST', json: { status: 'memory-warning', reason: 'footprint 1 MB\n[ui] owner-laptop: refused <script>"x"</script> \u001b[31m' + 'y'.repeat(500) } })
   seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone')
-  expect(seen.at(-1).reason).toBe(('footprint 1 MB ui owner-laptop: refused scriptxscript 31m' + 'y'.repeat(400)).slice(0, 200))
+  expect(seen.at(-1).reason).toBe(('footprint 1 MB ui owner-laptop: refused scriptxscript 31m' + 'y'.repeat(500)).slice(0, 400))
   expect(warned.mock.calls.every((c) => !/[\n<>"\u001b]/.test(String(c[0])))).toBe(true)
   expect(cleanReason('   ')).toBeNull()
   expect(cleanReason(7)).toBeNull()

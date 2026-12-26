@@ -431,6 +431,14 @@ mod ios {
       if let Err(error) = photos.listen("ended", heard).await {
         eprintln!("[vocorum] ends by a fault are not heard: {error}");
       }
+      let own = app.clone();
+      let heard = move |numbers: Value| {
+        let home = crate::homes::own(&own);
+        tauri::async_runtime::spawn(async move { crate::reports::event(&home, "day", crate::reports::day(&numbers)).await });
+      };
+      if let Err(error) = photos.listen("day", heard).await {
+        eprintln!("[vocorum] a day's numbers are not heard: {error}");
+      }
       let front = app.clone();
       let heard = move |now: Value| {
         let now = now.get("front").and_then(Value::as_bool) == Some(true);

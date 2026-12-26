@@ -1,20 +1,35 @@
 // What iOS knows of an end of the app that was a fault, told at the next start (MetricKit): which signal, and where in the
-// app's own code, as places that the build's symbols name. No words of anyone's are in it.
+// app's own code, as places that the build's symbols name. No words of anyone's are in it. And what the app cost in a day,
+// which iOS counts itself and gives once: numbers only, and never where the phone was or how well it was reached.
 
 import Foundation
 import MetricKit
 import UIKit
 
 struct Ending: Encodable { let reason: String }
+/// Seconds, megabytes (a million bytes) and milliseconds; nil is what iOS did not say (reports.rs makes the line).
+struct Day: Encodable {
+  let version, from, to: String
+  var cpu, gpu, front, background: Double?
+  /// iOS gives no average of the memory while the app runs: `suspended` is its average while it rests in the background.
+  var peak, suspended: Double?
+  var written, wifiUp, wifiDown, mobileUp, mobileDown: Double?
+  var starts, hangs: Times?
+  /// Milliseconds a second by which pictures came late: as he scrolled, and in all that moves.
+  var scrolling, moving: Double?
+}
+struct Times: Encodable { let count: Int; let mid, longest: Double }
 struct Front: Encodable { let front: Bool }
 
 final class Endings: NSObject, MXMetricManagerSubscriber {
   private let tell: (Ending) -> Void
+  private let day: (Day) -> Void
 
   /// `front`: whether he has the app in his hands, now and at each change. An app that ends then was not closed by him:
   /// for the switcher, and before iOS may stop it, it has left the front (stay.rs).
-  init(tell: @escaping (Ending) -> Void, front: @escaping (Front) -> Void) {
+  init(tell: @escaping (Ending) -> Void, day: @escaping (Day) -> Void, front: @escaping (Front) -> Void) {
     self.tell = tell
+    self.day = day
     super.init()
     for (name, now) in [(UIApplication.didBecomeActiveNotification, true), (UIApplication.willResignActiveNotification, false)] {
       NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in front(Front(front: now)) }
@@ -27,6 +42,46 @@ final class Endings: NSObject, MXMetricManagerSubscriber {
     for payload in payloads {
       for crash in payload.crashDiagnostics ?? [] { tell(Ending(reason: Endings.words(crash, payload.timeStampEnd))) }
     }
+  }
+
+  func didReceive(_ payloads: [MXMetricPayload]) {
+    for payload in payloads { day(Endings.numbers(payload)) }
+  }
+
+  private static func numbers(_ of: MXMetricPayload) -> Day {
+    let seconds = { (m: Measurement<UnitDuration>?) in m?.converted(to: .seconds).value }
+    let megabytes = { (m: Measurement<UnitInformationStorage>?) in m?.converted(to: .megabytes).value }
+    let date = ISO8601DateFormatter(), time = of.applicationTimeMetrics, net = of.networkTransferMetrics
+    var day = Day(
+      version: of.latestApplicationVersion + (of.includesMultipleApplicationVersions ? " and before" : ""),
+      from: date.string(from: of.timeStampBegin), to: date.string(from: of.timeStampEnd))
+    day.cpu = seconds(of.cpuMetrics?.cumulativeCPUTime)
+    day.gpu = seconds(of.gpuMetrics?.cumulativeGPUTime)
+    day.front = seconds(time?.cumulativeForegroundTime)
+    day.background = seconds(time?.cumulativeBackgroundTime)
+    day.peak = megabytes(of.memoryMetrics?.peakMemoryUsage)
+    day.suspended = megabytes(of.memoryMetrics?.averageSuspendedMemory.averageMeasurement)
+    day.written = megabytes(of.diskIOMetrics?.cumulativeLogicalWrites)
+    day.wifiUp = megabytes(net?.cumulativeWifiUpload)
+    day.wifiDown = megabytes(net?.cumulativeWifiDownload)
+    day.mobileUp = megabytes(net?.cumulativeCellularUpload)
+    day.mobileDown = megabytes(net?.cumulativeCellularDownload)
+    day.starts = times(of.applicationLaunchMetrics?.histogrammedTimeToFirstDraw)
+    day.hangs = times(of.applicationResponsivenessMetrics?.histogrammedApplicationHangTime)
+    day.scrolling = of.animationMetrics?.scrollHitchTimeRatio.value
+    if #available(iOS 26.0, *) { day.moving = of.animationMetrics?.hitchTimeRatio.value }
+    return day
+  }
+
+  /// How often, and how long at the most: the ends of the steps that hold the middle one and the longest.
+  private static func times(_ all: MXHistogram<UnitDuration>?) -> Times? {
+    let steps = (all?.bucketEnumerator.allObjects ?? []).compactMap { $0 as? MXHistogramBucket<UnitDuration> }.filter { $0.bucketCount > 0 }
+      .map { (end: $0.bucketEnd.converted(to: .milliseconds).value, count: $0.bucketCount) }.sorted { $0.end < $1.end }
+    guard let longest = steps.last?.end else { return nil }
+    let count = steps.reduce(0) { $0 + $1.count }
+    var before = 0
+    let mid = steps.first { before += $0.count; return before * 2 >= count }
+    return Times(count: count, mid: mid?.end ?? longest, longest: longest)
   }
 
   private static func words(_ crash: MXCrashDiagnostic, _ at: Date) -> String {

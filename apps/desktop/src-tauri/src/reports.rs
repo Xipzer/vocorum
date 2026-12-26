@@ -7,6 +7,7 @@
 //   page-new                                      he came back to another page than the one he left (stay.rs, iOS)
 //   memory-warning                                iOS said memory is short (photos.rs, MemoryWarning.swift)
 //   crash                                         the app ended in his hands (stay.rs), and what iOS knows of it (Endings.swift)
+//   day                                           what the app cost in a day, in iOS's own numbers (Endings.swift)
 //   sent-on                                       what became of a request iOS was given for the time he is away, or why
 //                                                 there was none (away.rs, Away.swift)
 //   update-waits                                  an update nobody asked for has waited a day or more for
@@ -126,6 +127,37 @@ pub fn memory(footprint_mb: u64, available_mb: u64) -> String {
   format!("footprint {footprint_mb} MB, available {available_mb} MB")
 }
 
+/// The numbers of a day (Endings.swift), as one line. What iOS did not give is left out: it is not a nought.
+#[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
+pub fn day(numbers: &Value) -> String {
+  let word = |key: &str| numbers[key].as_str().unwrap_or("unknown").to_string();
+  let whole = |of: &Value, name: &str, key: &str, unit: &str| of[key].as_f64().map(|n| format!("{name} {n:.0}{unit}"));
+  let of = |name, key, unit| whole(numbers, name, key, unit);
+  let group = |name: &str, parts: [Option<String>; 2]| {
+    let parts = parts.into_iter().flatten().collect::<Vec<_>>().join(", ");
+    (!parts.is_empty()).then(|| format!("{name}{parts}"))
+  };
+  let times = |name: &str, key: &str| {
+    let of = &numbers[key];
+    Some([whole(of, name, "count", "")?, whole(of, "mid", "mid", " ms")?, whole(of, "longest", "longest", " ms")?].join(", "))
+  };
+  let hitches = |name: &str, key: &str| numbers[key].as_f64().map(|n| format!("{name} {n:.1}"));
+  let parts = [
+    Some(word("version")),
+    Some(format!("{} to {}", word("from"), word("to"))),
+    group("", [of("processor", "cpu", " s"), of("gpu", "gpu", " s")]),
+    group("", [of("front", "front", " s"), of("background", "background", " s")]),
+    group("memory ", [of("peak", "peak", " MB"), of("suspended", "suspended", " MB")]),
+    of("written", "written", " MB"),
+    group("wifi ", [of("up", "wifiUp", " MB"), of("down", "wifiDown", " MB")]),
+    group("mobile ", [of("up", "mobileUp", " MB"), of("down", "mobileDown", " MB")]),
+    times("starts", "starts"),
+    times("hangs", "hangs"),
+    group("hitches ", [hitches("scrolling", "scrolling"), hitches("all", "moving")]).map(|line| line + " ms per s"),
+  ];
+  parts.into_iter().flatten().collect::<Vec<_>>().join("; ")
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -163,6 +195,26 @@ mod tests {
       sent.push(e.reason);
     }
     assert_eq!(sent, ["5", "6", "7", "8", "9", "10", "11", "12"]);
+  }
+
+  #[test]
+  fn a_day_is_one_line_of_the_numbers_ios_gave() {
+    let times = json!({ "count": 3, "mid": 400.0, "longest": 899.6 });
+    let all = json!({
+      "version": "0.2.111", "from": "2026-12-25T00:00:00Z", "to": "2026-12-26T00:00:00Z",
+      "cpu": 312.4, "gpu": 88.0, "front": 4021.0, "background": 812.0, "peak": 812.3, "suspended": 120.0,
+      "written": 210.0, "wifiUp": 3.2, "wifiDown": 120.0, "mobileUp": 2.0, "mobileDown": 14.0,
+      "starts": times, "hangs": times, "scrolling": 1.24, "moving": 0.8,
+    });
+    let line = day(&all);
+    assert_eq!(line, "0.2.111; 2026-12-25T00:00:00Z to 2026-12-26T00:00:00Z; processor 312 s, gpu 88 s; front 4021 s, background 812 s; \
+      memory peak 812 MB, suspended 120 MB; written 210 MB; wifi up 3 MB, down 120 MB; mobile up 2 MB, down 14 MB; \
+      starts 3, mid 400 ms, longest 900 ms; hangs 3, mid 400 ms, longest 900 ms; hitches scrolling 1.2, all 0.8 ms per s");
+    // The hub keeps every sign of it, and 400 of them (src/ui-bundles.ts).
+    assert!(line.len() <= 400 && line.chars().all(|c| c.is_ascii_alphanumeric() || " .,:;()-".contains(c)), "{}", line.len());
+    // What iOS did not give is not there; it is not a 0.
+    let few = json!({ "version": "0.2.111", "from": "a", "to": "b", "gpu": 0.0, "mobileDown": 14.0, "hangs": null, "moving": 0.8 });
+    assert_eq!(day(&few), "0.2.111; a to b; gpu 0 s; mobile down 14 MB; hitches all 0.8 ms per s");
   }
 
   #[test]
