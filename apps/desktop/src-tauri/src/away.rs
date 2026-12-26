@@ -745,6 +745,7 @@ fn tell(which: &str, line: &str) {
 fn leaves() {
   if !AWAY.swap(true, Ordering::SeqCst) {
     LEAVINGS.fetch_add(1, Ordering::SeqCst);
+    eprintln!("[vocorum] he leaves, {} for iOS", ups().len());
   }
   may_come();
   stay_awake();

@@ -196,6 +196,7 @@ final class Away: NSObject, URLSessionDataDelegate {
     var request = URLRequest(url: url)
     request.httpMethod = job.method
     job.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+    Away.opens(job.file)
     let task = session.uploadTask(with: request, fromFile: URL(fileURLWithPath: job.file))
     task.taskDescription = String(decoding: written, as: UTF8.self)
     ours.insert(task.taskIdentifier)
@@ -226,6 +227,13 @@ final class Away: NSObject, URLSessionDataDelegate {
     if let request, let last = newest[upload], last != request { return }
     newest[upload] = nil
     upload.withCString { name in line.withCString { vocorumAwayOver(name, UInt16(clamping: status), $0) } }
+  }
+
+  /// Readable while the phone is locked, once it was opened since its start: iOS sends then. A film of the library may have come
+  /// with a protection of its own.
+  @discardableResult
+  static func opens(_ file: String) -> Bool {
+    (try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file)) != nil
   }
 
   private static func mark(_ task: URLSessionTask) -> AwayMark? {

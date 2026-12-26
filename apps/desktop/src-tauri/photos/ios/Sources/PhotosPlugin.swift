@@ -547,7 +547,7 @@ class PhotosPlugin: Plugin {
       self.work.async {
         guard let url = (source as? AVURLAsset)?.url, url.isFileURL, let picture = source?.tracks(withMediaType: .video).first,
           Set([Int(abs(picture.naturalSize.width)), Int(abs(picture.naturalSize.height))]) == Set([asset.pixelWidth, asset.pixelHeight]),
-          (try? FileManager.default.copyItem(at: url, to: file)) != nil,
+          (try? FileManager.default.copyItem(at: url, to: file)) != nil, Away.opens(file.path),
           let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, size > 0
         else {
           try? FileManager.default.removeItem(at: file)
