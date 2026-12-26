@@ -1,15 +1,20 @@
 import XCTest
 
-/// The phone's side button, which `simctl` does not have: pressed whenever the file "press" is there, for as long as the
-/// folder is.
+/// What `simctl` cannot do to a phone: its side button ("press"), and the sheet drawn down over the app and pushed up again
+/// ("pull", "push"). Done whenever a file of that name is there, for as long as the folder is.
 final class Hand: XCTestCase {
   func testHand() throws {
-    let folder = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["HAND"])), press = folder.appendingPathComponent("press")
-    let button = NSSelectorFromString("pressLockButton")
+    let folder = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["HAND"]))
+    let button = NSSelectorFromString("pressLockButton"), screen = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     XCTAssertTrue(XCUIDevice.shared.responds(to: button))
+    let draw = { (from: CGFloat, to: CGFloat) in
+      let at = { (y: CGFloat) in screen.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: y)) }
+      at(from).press(forDuration: 0.05, thenDragTo: at(to))
+    }
+    let ways: [(String, () -> Void)] = [("press", { XCUIDevice.shared.perform(button) }), ("pull", { draw(0.001, 0.7) }), ("push", { draw(0.999, 0.2) })]
     FileManager.default.createFile(atPath: folder.appendingPathComponent("ready").path, contents: nil)
     while FileManager.default.fileExists(atPath: folder.path) {
-      if (try? FileManager.default.removeItem(at: press)) != nil { XCUIDevice.shared.perform(button) }
+      for (name, does) in ways where (try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))) != nil { does() }
       Thread.sleep(forTimeInterval: 0.02)
     }
   }

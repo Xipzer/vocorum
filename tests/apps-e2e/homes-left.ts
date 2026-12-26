@@ -24,7 +24,6 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   const { A, work, on, until, sleep, check, open: start, signedIn, stop } = kit
   const { messages, back: front, kill, picture, box, hashes } = his(kit, sh)
   const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]! : ''
-  const test = (what: string, does: () => Promise<unknown>) => (what.includes(only) ? check(what, does) : Promise.resolve())
 
   // The phone's side button (ios-hand).
   execFileSync('ssh', [mac, `rm -rf ${HAND}; mkdir -p ${HAND}/asks; tar -xf - -C ${HAND}`], { input: execFileSync('tar', ['-cf', '-', '-C', path.join(import.meta.dirname, 'ios-hand'), '.']) })
@@ -51,6 +50,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
 
   // The app's own word on what became of iOS's requests, over all its starts of a case.
   const said = () => sh('grep -a "away:" $T/app.log || true').split('\n').filter(Boolean)
+  const all: string[] = []
   let presses = 900_000, at = 0
   /** He presses Send and puts the phone away at once: a script on the Mac waits for the press, so that no way there counts. */
   const sendAndLeave = async (way: Way, press: string) => {
@@ -88,6 +88,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.deepEqual(all.map((m) => m.content), texts)
     for (const text of texts) await until(`${text} stands sent`, async () => (await box.rows(text)).join() === 'sent')
   }
+  const test = (what: string, does: () => Promise<unknown>) => (what.includes(only) ? check(what, does).then(() => { const lines = said(); all.push(...lines); console.log(lines.map((l) => `        ${l}\n`).join('')) }) : Promise.resolve())
   const files = async (text: string) => hashes((await messages(text))[0]!.attachments)
 
   /** A recording of his that waits in the box: the Simulator has no microphone (sim-install.sh). Its button sends it. */
@@ -207,6 +208,28 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       return `${gone}, in the chat ${Math.round(took - again)} s after the line was back; ${lines.filter((l) => l.includes('status 200')).join(' | ')}`
     })
   }
+
+  await test('the page reaches nobody, he looks at the sheet over the app, and takes his message back: nothing arrives', async () => {
+    const text = 'TAKEN BACK', leavings = () => Number(sh('grep -ac "he leaves" $T/app.log || true'))
+    line.is(GOOD)
+    // The app and iOS have a line, only the page has none: what arrives now they sent.
+    await on('own', `(window.__fetch ??= window.fetch, window.fetch = (to, how) => /\\/client\\/(uploads|channels|messages)/.test(String(to.url ?? to)) && (how?.method ?? to.method ?? 'GET') !== 'GET' ? Promise.reject(new TypeError('Load failed')) : window.__fetch(to, how), 1)`)
+    await box.write(text); await box.file('plan.bin', 300_000); await sleep(1000); await box.send(); await sleep(2000)
+    const had = leavings()
+    sh(`touch ${HAND}/asks/pull`)
+    await until('the app is not in front', () => leavings() > had, 20)
+    await sleep(4000)
+    assert.equal(await on('own', 'document.hidden ? 1 : 0'), 0, 'the app was gone, not only covered')
+    sh(`touch ${HAND}/asks/push`); await sleep(2000); front()
+    await until('Cancel', () => box.cancel(text))
+    await on('own', '(window.fetch = window.__fetch, 1)')
+    await sleep(8000)
+    assert.equal(await atHub(text), false)
+    assert.deepEqual(await box.rows(text), [])
+  })
+
+  // Over a line that is there already iOS may begin without asking the app about the certificate (Away.swift).
+  console.log(`      iOS asked ${all.filter((l) => l.includes('asked') && !l.includes('unasked')).length} times, went unasked ${all.filter((l) => l.includes('unasked')).length} times`)
 
   await test('nothing of them is left in the app', async () => {
     assert.equal(sh('find config/away -type f 2>/dev/null | wc -l').trim(), '0')

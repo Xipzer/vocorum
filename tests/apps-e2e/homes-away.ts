@@ -112,6 +112,14 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
       await until('the newest photo', () => on('own', `(() => { const tile = document.querySelector('.attach-tile[aria-label^=Photo]'); if (!tile?.querySelector('img')?.naturalWidth) return 0; tile.click(); return 1 })()`), 40)
       await until('it is picked', () => on('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length`))
     },
+    /** Cancel, on its row in the chat. */
+    cancel: (text: string) => on('own', `(() => {
+      const row = [...document.querySelectorAll('.message')].find((el) => el.innerText.includes(${JSON.stringify(text)}))
+      const button = [...(row?.querySelectorAll('button') ?? [])].find((el) => (el.getAttribute('aria-label') ?? el.innerText).trim() === 'Cancel')
+      if (!button) return 0
+      button.click()
+      return 1
+    })()`),
     send: () => until('Send', () => on('own', press('button[aria-label="Send"]'))),
     /** Its rows in the chat, by how each stands. */
     rows: async (text: string) => (await on<string[]>('own', `[...document.querySelectorAll('.message')].filter((el) => el.innerText.includes(${JSON.stringify(text)})).map((el) => el.matches('.failed') ? 'failed' : el.matches('.uploading, .sending') ? 'on its way' : 'sent')`))!,
@@ -183,12 +191,7 @@ export async function away(kit: Kit, sh: (script: string) => string) {
       rate = SLOW
       await box.write('BOX CANCEL'); await box.file('again.bin', film); await box.send(); await box.left('BOX CANCEL')
       await sleep(2000); leave(); await sleep(4000); back(); await sleep(1000)
-      assert.equal(await on('own', `(() => {
-        const row = [...document.querySelectorAll('.message')].find((el) => el.innerText.includes('BOX CANCEL'))
-        const button = [...row.querySelectorAll('button')].find((el) => (el.getAttribute('aria-label') ?? el.innerText).trim() === 'Cancel')
-        button.click()
-        return 1
-      })()`), 1)
+      assert.equal(await box.cancel('BOX CANCEL'), 1)
       await until('his words back in the box', () => on('own', `document.querySelector('.composer textarea').value === 'BOX CANCEL' && document.querySelectorAll('.upload-row > .upload-thumb').length === 1 ? 1 : 0`))
       rate = 20 * SLOW
       await sleep(15_000)
