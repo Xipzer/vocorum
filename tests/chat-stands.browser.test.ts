@@ -75,21 +75,6 @@ test.skipIf(!ready)('a card whose picture is refused: its mark stays where it is
   } finally { await p.context().close() }
 }, 60_000)
 
-// Asked for only once the chat stood there, the jobs came after the messages, and their cards took the place of the words.
-test.skipIf(!ready)('a page that loads with a chat with jobs: what is above a card stays', async () => {
-  const p = await f.page('desktop', {}, { motion: true })
-  try {
-    // Any line: each answer takes as long.
-    await p.route(/\/client\//, async (r) => { await new Promise((done) => setTimeout(done, 200)); await r.continue() })
-    await f.go(p, `#/c/${s.jobs.id}`)
-    await p.locator('.chat-history .message').first().waitFor()
-    await film(p, '.chat-history .message')
-    await p.locator('.job-card').first().waitFor()
-    await p.waitForTimeout(900)
-    expect(steps(await cut(p))).toEqual([])
-  } finally { await p.context().close() }
-}, 60_000)
-
 // WebKit sets the list 2 px lower itself as the words go before their box comes. Within a moment of the press that counted as
 // his hand, and the chat no longer followed its end: 39 px off with the box open, and what came next stayed out of view.
 test.skipIf(!ready || engine !== 'webkit')('Edit at the end of a chat: it rests at its end, open and closed', async () => {

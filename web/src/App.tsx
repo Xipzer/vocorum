@@ -106,7 +106,7 @@ import { liveFleet, offersProjects, plansAgents, oneChat } from './home-machine.
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
-import { askJobsFirst, readJobsAhead } from './jobs.ts'
+import { readJobsAhead } from './jobs.ts'
 import { cameBack, isBack } from './update-press.ts'
 import { useUpdateSeen } from './updates.ts'
 import { reducedMotion } from './motion.ts'
@@ -4266,10 +4266,7 @@ export function App() {
       state.catch(() => {})
       // So is the chat in the address: his place in it would wait a whole answer more.
       const chat = /^#\/c\/(\d+)$/.exec(location.hash)?.[1]
-      if (chat) {
-        store.askFirst(chat, state)
-        askJobsFirst(chat)
-      }
+      if (chat) store.askFirst(chat, state)
       let away: unknown = null
       const ask = () => api.status().catch((e) => { away = e; if (turnedAway(e)) return { signedIn: false, device: null, open: false, local: false }; throw e })
       let status: Awaited<ReturnType<typeof api.status>> = await ask()
