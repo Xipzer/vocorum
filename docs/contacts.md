@@ -28,10 +28,11 @@ their source code: nothing you wrote or said, no sound, no file.
   `.cache/Microsoft/DeveloperTools` in your home folder and in Talk's own. Talk does not read it any more:
   Vocorum starts the library with `ORT_DISABLE_TELEMETRY=1`.
 - Kimaki told its makers, up to version 0.2.107. It connects your agents to the hub, and counts how much it
-  is used. It sent a lasting number for the installation, the kind of system, the model and its provider, the
-  number of tokens, the cost, how long an answer took, and when sessions and projects began. Vocorum starts it
-  with `KIMAKI_STRADA_ENABLED=0`. An agent that an earlier version set up stops this at its next start after
-  the update. If you run a Kimaki that Vocorum did not set up, add that line to its environment yourself.
+  is used. It sent a lasting number for the installation, its own version, the kind of system, how many servers and
+  projects there were, the model and its provider, the number of tokens, the cost, how long an answer took,
+  and when Kimaki started and sessions and projects began. Vocorum starts it with `KIMAKI_STRADA_ENABLED=0`.
+  An agent that an earlier version set up stops this at its next start after the update. If you run a Kimaki
+  that Vocorum did not set up, add that line to its environment yourself.
 
 ## When you use it
 
