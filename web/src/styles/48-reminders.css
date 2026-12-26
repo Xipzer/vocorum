@@ -84,6 +84,21 @@
     color: var(--text);
   }
 }
+/* 44 to a finger: more over the chat's fade than over the box, whose rim writes. Over files it ends where the marks
+   that take one out begin. */
+@media (pointer: coarse) {
+  .scheduled-link {
+    position: relative;
+  }
+  .scheduled-link::before {
+    content: '';
+    position: absolute;
+    inset: -18px -8px -10px;
+  }
+  .footer:has(> .upload-row:not(.going)) .scheduled-link::before {
+    inset-block: -26px -2px;
+  }
+}
 .reminder-row.failed .reminder-when {
   color: var(--danger-text);
 }

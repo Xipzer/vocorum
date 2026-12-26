@@ -266,11 +266,11 @@ html[data-still],
   }
   /* So too: a sign-in page's links, a thread page's "Thread in #name", a page's two views, and what a notice, the
      line under a message that waits and the first steps offer in words. */
-  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment, :is(.snackbar, .send-waiting) .link-button, .welcome-skip) {
+  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment, :is(.snackbar, .send-waiting) .link-button, .welcome-skip, .secret-field, .secret-machine) {
     position: relative;
     isolation: isolate;
   }
-  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment, :is(.snackbar, .send-waiting) .link-button, .welcome-skip)::before {
+  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment, :is(.snackbar, .send-waiting) .link-button, .welcome-skip, .secret-field, .secret-machine)::before {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));

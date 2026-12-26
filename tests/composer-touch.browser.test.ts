@@ -42,6 +42,34 @@ for (const [device, size] of [['phone', 'phone'], ['iPad', { width: 1366, height
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const [device, size] of [['phone', 'phone'], ['iPad', { width: 1032, height: 1376 }]] as const) test.skipIf(!behaviour)(`${device}: a finger has 44 for what is scheduled, and for each part of the form that puts a key into the vault`, async () => {
+  const chat = await f.demo.kimaki.threads.create({ name: `Harbour times ${device}` })
+  await f.demo.kimaki.send('The tide stands at 3.2 m.')
+  const p = await f.page(size, {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${chat.id}`)
+    await box(p).waitFor()
+    expect(await p.evaluate(async (id) => (await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'message', channel_id: id, content: 'Later', at: Date.now() + 3600_000 }) })).ok, chat.id)).toBe(true)
+    await p.locator('.scheduled-link').waitFor()
+    await p.waitForTimeout(400)
+    expect((await p.locator('.scheduled-link').boundingBox())!.height, 'drawn as it was').toBeLessThan(20)
+    expect.soft((await reach(p, '.scheduled-link')).height, 'scheduled').toBeGreaterThanOrEqual(43)
+    // Over a file it goes up only: the mark that takes the file out keeps what it has.
+    await p.locator('.composer > input[type=file]').setInputFiles({ name: 'tide.txt', mimeType: 'text/plain', buffer: Buffer.from('3.2 m') })
+    await p.locator('.upload-thumb-remove').waitFor()
+    await p.waitForTimeout(400)
+    expect.soft((await reach(p, '.scheduled-link')).height, 'scheduled, over a file').toBeGreaterThanOrEqual(42)
+    expect.soft((await reach(p, '.upload-thumb-remove')).height, 'the mark on the file').toBeGreaterThanOrEqual(25)
+    await p.locator('.upload-thumb-remove').click()
+    await box(p).fill(`HARBOUR_TOKEN=${['sk', 'ant', 'api03'].join('-')}-Q7mZx2Lp9VtR4wYc8NbD1fHs6KjE3gAu0001abcdEFGH`)
+    await p.getByRole('button', { name: 'Send', exact: true }).first().click()
+    await p.locator('.secret-bar').getByRole('button', { name: 'Move to vault' }).click()
+    await p.locator('.secret-field').waitFor()
+    await p.waitForTimeout(400)
+    for (const part of ['.secret-field', '.secret-machine']) expect.soft((await reach(p, part)).height, part).toBeGreaterThanOrEqual(40)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('phone: a thumb on the rim of the message box writes, and beside a button presses it', async () => {
   const p = await f.page('phone', {}, { touch: true })
   try {

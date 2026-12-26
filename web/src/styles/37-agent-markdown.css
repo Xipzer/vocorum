@@ -434,10 +434,26 @@ img.emoji.jumbo {
   position: absolute;
   inset: -5px;
 }
-/* 44 px to a finger, inwards: past the card's edge the block would cut it off. */
+/* 44 px to a finger. Placed from the card's corner, not from the button: what scrolls sideways in the card cuts off
+   what is placed inside it, and a card of one line is lower than 44. It goes up rather than down, where the next line
+   begins. A folded card is tall and cuts off all that is past its edge: there it goes inwards. */
 @media (hover: none) {
-  .codeblock .codeblock-copy::after {
-    inset: -5px -5px -17px -17px;
+  .codeblock:not(.diff) .codeblock-copy {
+    position: static;
+  }
+  .codeblock:not(.diff) .codeblock-copy::after {
+    inset: calc(var(--copy-at, 5px) - 17px) calc(var(--copy-at, 5px) - 10px) auto auto;
+    width: 44px;
+    height: 44px;
+  }
+  .codeblock.folded:not(.diff) .codeblock-copy::after {
+    inset: 0 0 auto auto;
+  }
+  .codeblock.diff .codeblock-copy::after {
+    inset: -18px -11px -4px;
+  }
+  .codeblock.folded.diff .codeblock-copy::after {
+    inset: -4px -6px -18px -16px;
   }
 }
 .codeblock .codeblock-copy:active {

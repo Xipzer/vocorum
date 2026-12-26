@@ -54,3 +54,24 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       expect(own, 'the controls beside it keep their own').toBe(true)
     } finally { await p.context().close() }
   }, 60_000)
+
+for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad', { width: 1032, height: 1376 }]] as const)
+  test.skipIf(!behaviour)(`${name}: Copy on code answers 44pt, on one line, on a folded card and on a diff`, async () => {
+    const code = await f.demo.kimaki.threads.create({ name: `Code ${name}` }), marks = (n: number, at = '') => Array.from({ length: n }, (_, i) => `${at}mark ${i}`).join('\n')
+    for (const [lang, text] of [['ts', 'const tide = 3'], ['', marks(30)], ['diff', '+ one'], ['diff', marks(30, '+ ')]] as const) await code.send(`\`\`\`${lang}\n${text}\n\`\`\``)
+    const p = await f.page(size, {}, { touch: true, ios: true })
+    try {
+      await f.go(p, `#/c/${code.id}`)
+      await expect.poll(() => p.locator('.codeblock-copy').count()).toBe(4)
+      for (const [i, what] of ['one line', 'folded', 'a diff', 'a folded diff'].entries()) {
+        const card = p.locator('.codeblock').nth(i)
+        await card.evaluate((el) => { el.setAttribute('data-at', String([...document.querySelectorAll('.codeblock')].indexOf(el))); el.querySelector('.codeblock-copy')!.scrollIntoView({ block: 'center' }) })
+        await p.waitForTimeout(300)
+        const at = await reach(p, `.codeblock[data-at="${i}"] .codeblock-copy`)
+        expect.soft(at.across, `${what} across`).toBeGreaterThanOrEqual(43)
+        expect.soft(at.down, `${what} down`).toBeGreaterThanOrEqual(43)
+        expect.soft((await card.locator('.codeblock-copy').boundingBox())!.width, `${what} drawn as it was`).toBe(24)
+        expect.soft(await card.locator('pre').evaluate((el) => el.scrollWidth - el.clientWidth), `${what} does not scroll`).toBeLessThanOrEqual(0)
+      }
+    } finally { await p.context().close() }
+  }, 60_000)
