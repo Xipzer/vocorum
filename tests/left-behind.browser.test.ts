@@ -157,6 +157,22 @@ test.skipIf(!behaviour)('he takes one back while no file of the page can be read
   } finally { await s.context.close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('one he takes back is gone from the app at once, however long the files of the others take to read', async () => {
+  const s = await scene('Left slow')
+  try {
+    s.line.there = false
+    await s.add(['stays.bin', 300_000])
+    await s.say('This one stays')
+    await s.add(['goes.bin', 1_000])
+    await s.say('This one not')
+    await expect.poll(() => s.whole() && s.head()!.files.length).toBe(2)
+    await s.p.evaluate(() => { const read = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = async function () { await new Promise((done) => setTimeout(done, 4000)); return read.call(this) } })
+    await row(s.p, 'This one not').getByRole('button', { name: /cancel|delete/i }).first().click()
+    await expect.poll(s.words, { timeout: 2000 }).toEqual(['This one stays'])
+    await expect.poll(s.whole, { timeout: 15_000 }).toBe(true)
+  } finally { await s.context.close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('with a line the app lets go of it as the hub has it, and it is not asked for anything he takes back in front of him', async () => {
   const s = await scene('Not left')
   try {
