@@ -1,0 +1,60 @@
+// What stood still in a chat and yet moved at once, or stopped following: read frame by frame as it is drawn.
+import type { Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { engine, ready, type Fold } from './fold-kit.ts'
+import { foldsWithScenes, type Seed } from './scenes-kit.ts'
+
+let f: Fold, s: Seed
+beforeAll(async () => {
+  if (ready) ({ f, s } = (await foldsWithScenes(1))[0]!)
+  // The scenes hold the clock still, and whoever sends many messages would wait for it.
+  vi.useRealTimers()
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+type Frame = { at: number; x: number; y: number; end: number }
+/** Reads a thing in each frame from now on, after what the page puts right as it hears of new sizes. */
+const film = (p: Page, css: string) => p.evaluate((css) => {
+  const w = window as unknown as { film: Frame[]; on: boolean }, began = performance.now()
+  w.film = []
+  w.on = true
+  const next = () => requestAnimationFrame(() => { const drawn = new ResizeObserver(() => {
+    drawn.disconnect()
+    const r = document.querySelector(css)?.getBoundingClientRect(), list = document.querySelector('.app > .chat .chat-history')
+    if (r) w.film.push({ at: Math.round(performance.now() - began), x: r.x, y: r.y, end: list ? list.scrollHeight - list.clientHeight - list.scrollTop : 0 })
+    if (w.on) next()
+  }); drawn.observe(document.documentElement) })
+  next()
+}, css)
+const cut = (p: Page) => p.evaluate(() => { const w = window as unknown as { film: Frame[]; on: boolean }; w.on = false; return w.film })
+/** The frames in which it moved more than 2 px at once: "at 120 ms: 0, -4". */
+const steps = (frames: Frame[]) => frames.flatMap((a, n) => { const b = frames[n - 1]; return b && Math.hypot(a.x - b.x, a.y - b.y) > 2 ? [`at ${a.at} ms: ${Math.round(a.x - b.x)}, ${Math.round(a.y - b.y)}`] : [] })
+
+async function chat(name: string) {
+  const thread = await f.demo.kimaki.threads.create({ name }) as ThreadChannel
+  for (let i = 0; i < 24; i++) await thread.send(`Entry ${i} of the harbour log.\n\nThe tide stood at mark ${i} and the wind had gone round to the west.`)
+  const p = await f.page('desktop', {}, { motion: true })
+  await f.go(p, `#/c/${thread.id}`)
+  await p.locator('.chat-history .message').last().waitFor()
+  const menu = async (id: string, item: string) => {
+    await p.locator(`#m-${id} .markdown`).first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: item, exact: true }).click()
+  }
+  return { p, thread, menu }
+}
+
+// The bar sets out at height 0: its own margin, which is less than none, took room from the box in its first frame.
+test.skipIf(!ready)('Reply: the box he writes in stays where it is', async () => {
+  const { p, thread, menu } = await chat('Finds, reply')
+  try {
+    const last = await thread.send('The soundings are in, sheet by sheet.')
+    await p.locator(`#m-${last.id}`).waitFor()
+    await p.waitForTimeout(1200)
+    await film(p, '.app > .chat .composer textarea')
+    await menu(last.id, 'Reply')
+    await p.locator('.reply-bar').waitFor()
+    await p.waitForTimeout(700)
+    expect(steps(await cut(p))).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)

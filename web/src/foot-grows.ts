@@ -118,7 +118,12 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, placed: () =
       const own = el.matches(OWN)
       // The strip of files has nothing behind it: it stands there, and the chat makes room.
       if (el.matches('.upload-row')) run(el, [{ marginTop: `${-el.offsetHeight}px` }, {}], own)
-      else turns.set(el, run(el, [{ height: '0px', minHeight: '0px', paddingBlock: '0px', borderBlockWidth: '0px', overflow: 'clip', opacity: 0 }, { height: `${el.offsetHeight}px`, overflow: 'clip', opacity: 1 }], own))
+      else {
+        // It takes no room in its first frame: not that of its margins either, nor less than none.
+        const { marginTop, marginBottom } = getComputedStyle(el), top = parseFloat(marginTop)
+        const beside = came.length === 1 && !turned.size ? -less - el.offsetHeight : top + parseFloat(marginBottom)
+        turns.set(el, run(el, [{ height: '0px', minHeight: '0px', marginTop: `${top - beside}px`, paddingBlock: '0px', borderBlockWidth: '0px', overflow: 'clip', opacity: 0 }, { height: `${el.offsetHeight}px`, marginTop, overflow: 'clip', opacity: 1 }], own))
+      }
     }
     const box = from && (from.matches('.composer-box') ? from.querySelector<HTMLElement>(':scope > .composer') : from as HTMLElement)
     if (gone.length && box && less >= 1) {
