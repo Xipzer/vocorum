@@ -201,7 +201,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     await p.route(`**/client/inbox?channel_id=${channel}`, async r => {
       const first = ++reads === 1
       if (first) await gate.promise
-      await r.fulfill({ json: { mentions: Array.from({ length: first ? 3 : 2 }, () => ({ read: false })) } })
+      await r.fulfill({ json: { mentions: Array.from({ length: first ? 3 : 2 }, (_, i) => ({ read: false, message: { id: String(3 + i) } })) } })
     })
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
