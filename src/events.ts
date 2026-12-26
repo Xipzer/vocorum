@@ -12,7 +12,7 @@ import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { closeGently } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
 import { P, THREAD_TYPES } from './access.ts'
-import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
+import { compareSnowflakes, generateSnowflake } from 'discord-digital-twin/src/snowflake'
 import { snowflakeTime } from './discord/rest.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceRow, DeviceUi } from './store.ts'
@@ -927,7 +927,7 @@ export class ClientEvents {
   private opened(ws: WebSocket, req: http.IncomingMessage, device: DeviceRow, pass?: string) {
     const userId = this.hub.userOf(device)
     const guest = this.hub.guests.is(userId)
-    const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, front: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
+    const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: snowflakeTime(generateSnowflake()), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, front: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
     const only = ![...this.sockets.values()].some((other) => other.userId === userId)
     this.sockets.set(ws, connection)
     void this.accessNews.connected(userId, only).catch((error) => console.error('[access news]', error))

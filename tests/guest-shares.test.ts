@@ -1,7 +1,9 @@
 // Share with…, a guest's page, Stop sharing, "later" and End access (src/shares.ts, src/full-access.ts).
 
+import { idsAfter } from 'discord-digital-twin/src/snowflake'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
+import { snowflakeAt } from '../src/discord/rest.ts'
 import { TestDevice, memberDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -128,6 +130,17 @@ test('a thread shared by itself follows the new choice, and stopping it gives no
   await c(`/client/shares/undo/${undo}`)
   expect((await his.json(`/client/channels/${one}/messages`)).messages).toEqual([])
   expect((await owner.fetch(`/client/shares/undo/${undo}`, { method: 'POST' })).status).toBe(410)
+})
+
+test('"from now on" shows nothing from before, also after a clock that was hours ahead', async () => {
+  idsAfter(snowflakeAt(Date.now() + 5 * 3600_000))
+  try {
+    const one = await thread(notes, 'ahead')
+    await post(one, 'before he came')
+    await c('/client/shares', 'POST', { user_id: toni.id, kind: 'thread', ids: [one], from: 'now', files: false })
+    await post(one, 'since he is here')
+    expect((await his.json(`/client/channels/${one}/messages`)).messages.map((m: any) => m.content)).toEqual(['since he is here'])
+  } finally { idsAfter(null) }
 })
 
 test('one of several goes alone, its Undo brings it back as it was, and after ten seconds it is too late', async () => {

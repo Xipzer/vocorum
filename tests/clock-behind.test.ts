@@ -58,15 +58,20 @@ test('after a clock that was a year ahead ids go on from there, and the time sho
   } finally { idsAfter(null) }
 })
 
-test('a certificate from a clock that was ahead is made anew, as no device takes it yet', async () => {
+test('a certificate from a clock that was ahead is made anew, and a clock from before the CA costs nobody a good one', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-clock-')), files = caFiles(dir), names = ['desk.example.ts.net']
+  const cert = () => new crypto.X509Certificate(fs.readFileSync(files.cert)), at = (ms: number) => vi.spyOn(Date, 'now').mockImplementation(() => ms)
   try {
     await ensureCa(files, { names, ips: [] })
+    // Certificates count in whole seconds.
+    await new Promise((resolve) => setTimeout(resolve, 2100))
     expect(await ensureServerCert(files, { names, ips: [] })).toBe(true)
     expect(await ensureServerCert(files, { names, ips: [] })).toBe(false)
-    const old = new crypto.X509Certificate(fs.readFileSync(files.cert)).serialNumber
-    clock(-DAY)
+    const old = cert().serialNumber, made = Date.parse(cert().validFrom)
+    at(made - 900 * DAY)
+    expect(await ensureServerCert(files, { names, ips: [] })).toBe(false)
+    at(made - 500)
     expect(await ensureServerCert(files, { names, ips: [] })).toBe(true)
-    expect(new crypto.X509Certificate(fs.readFileSync(files.cert)).serialNumber).not.toBe(old)
+    expect(cert().serialNumber).not.toBe(old)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })

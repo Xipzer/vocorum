@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import type http from 'node:http'
 import { ChannelType, MessageType } from 'discord-api-types/v10'
+import { generateSnowflake, timeOf } from 'discord-digital-twin/src/snowflake'
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
@@ -170,8 +171,9 @@ export class Shares {
     const name = body['new_name'] === undefined ? null : typeof body['new_name'] === 'string' ? body['new_name'].trim().slice(0, 32) : ''
     if (name === '' || (name === null) !== (typeof body['user_id'] === 'string')) throw new HttpError(400, 'user_id or new_name')
     if (name === null && !this.hub.guests.here(body['user_id'] as string)) throw new HttpError(404, 'Unknown guest')
-    // The hub's own clock, at this moment, for all of it.
-    const at = from === 'now' ? Date.now() : null
+    // The time a message written at this moment would show, for all of it: with a clock that is or was wrong, what stands
+    // there already can show a later one than the clock.
+    const at = from === 'now' ? timeOf(generateSnowflake()).getTime() : null
     const made: NewShare[] = [...new Set(items.map((i) => i.guildId))].map((guildId) => {
       const here = items.filter((i) => i.guildId === guildId)
       return { kind, guildId, refs: category ? [category] : here.map((i) => i.id), items: here.flatMap((i) => i.places), from: at, files,
