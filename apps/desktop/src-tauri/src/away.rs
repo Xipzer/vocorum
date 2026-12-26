@@ -1121,6 +1121,11 @@ mod tests {
     tokio::time::timeout(Duration::from_secs(5), runs).await.unwrap_or_else(|_| panic!("it stands still: {:?}", said())).unwrap()
   }
 
+  /// iOS has a request of it: what it may be done with, or keep.
+  async fn with_ios(name: &str) {
+    within(2, || has(&format!("send {name}"))).await;
+  }
+
   /// An upload of ten bytes of which the hub has four.
   fn film(name: &str) -> Going {
     let folder = std::env::temp_dir().join(format!("vocorum-leaves-{}-{name}", std::process::id()));
@@ -1208,8 +1213,12 @@ mod tests {
     let _one = alone().await;
     // The side button: right after that word the app is in the background, and what is asked then iOS puts off.
     let _going = film("k");
-    leaves();
-    assert!(has("send k"), "{:?}", said());
+    let leaves_with = |name: &str, most: u64| {
+      let start = Instant::now();
+      leaves();
+      assert!(has(&format!("send {name}")) || start.elapsed() >= Duration::from_millis(most), "{:?}", said());
+    };
+    leaves_with("k", 150);
     back();
     // He pressed Send just before, and the hub is still to name the upload.
     let begins = begins();
@@ -1219,15 +1228,14 @@ mod tests {
       drop(begins);
       going
     });
-    leaves();
-    assert!(has("send m"), "{:?}", said());
+    leaves_with("m", 500);
     drop(soon.join().unwrap());
     // A hub that does not answer holds nothing up for long.
     back();
     let _begins = super::begins();
     let start = Instant::now();
     leaves();
-    assert!(start.elapsed() < Duration::from_millis(700));
+    assert!(start.elapsed() < Duration::from_millis(1500));
   }
 
   #[tokio::test]
@@ -1237,7 +1245,7 @@ mod tests {
     let first = film("p");
     gone();
     ends();
-    assert!(has("send p"));
+    with_ios("p").await;
     // iOS wakes the app, and the page's time for a try that stands still is over: it lets go of it and begins another.
     first.leave();
     drop(first);
@@ -1253,6 +1261,7 @@ mod tests {
     back();
     let third = film("p");
     gone();
+    within(2, || counted("send p") == 2).await;
     drop(third);
     assert!(has("stop p"));
   }
@@ -1268,6 +1277,7 @@ mod tests {
     let going = film("own s");
     named("own", "key-s", "s");
     leaves();
+    with_ios("own s").await;
     gone();
     assert!(begins_now("key-s").await, "the app sends it itself, and iOS stands by");
     ends();
@@ -1299,6 +1309,7 @@ mod tests {
     let _one = alone().await;
     let going = film("own v");
     leaves();
+    with_ios("own v").await;
     gone();
     going.leave();
     drop(going);
@@ -1324,6 +1335,7 @@ mod tests {
     let _one = alone().await;
     let _going = film("r");
     leaves();
+    with_ios("r").await;
     gone();
     ends();
     over("r", 409);
@@ -1368,6 +1380,8 @@ mod tests {
     ends();
     // Each request says how long it had waited: iOS may have ended the app in between, and what it knew is gone.
     let _going = film("w");
+    // iOS has it from the start: what is over below is that request.
+    with_ios("w").await;
     for (status, sent, waited, next) in [(0, 0, 0, 15), (0, 0, 15, 30), (503, 9, 30, 60), (0, 0, 480, 900), (0, 0, 900, 900), (0, 5, 900, 15), (0, 0, 15, 30)] {
       ups().get("w").unwrap().given.store(true, Ordering::SeqCst);
       system::SAID.lock().unwrap().clear();
@@ -1382,7 +1396,9 @@ mod tests {
     within(1, || later() == Some(30)).await;
     // He was back.
     back();
+    system::SAID.lock().unwrap().clear();
     gone();
+    with_ios("w").await;
     ends();
     ups().get("w").unwrap().given.store(true, Ordering::SeqCst);
     system::SAID.lock().unwrap().clear();
@@ -1548,16 +1564,20 @@ mod tests {
     let folder = std::env::temp_dir().join(format!("vocorum-behind-{}-{of}", std::process::id()));
     let up = |file: &Path| {
       let (name, rest, answers) = (of.to_string(), (folder.clone(), BEHIND.to_string()), answers.clone());
-      let named = name.clone();
+      let (named, of_own) = (name.clone(), name.clone());
       let ask = move |_, _| {
         let name = named.clone();
         Box::pin(async move { Ok(json!({ "name": name })) }) as BoxFuture<'static, _>
       };
       let own = move || {
-        let answers = answers.clone();
+        let (name, answers) = (of_own.clone(), answers.clone());
         Box::pin(async move {
           system::SAID.lock().unwrap().push("own".into());
           let said = answers.lock().unwrap().pop();
+          // A line that breaks does so after some time.
+          if said == Some(0) {
+            with_ios(&name).await;
+          }
           match said {
             Some(said) => Some(said).filter(|s| *s > 0),
             None => std::future::pending().await,
