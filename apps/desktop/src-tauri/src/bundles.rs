@@ -46,6 +46,8 @@ use crate::homes::Home;
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UI_PUBKEY");
 const TRIAL: Duration = Duration::from_secs(20);
+/// What was written is on the disk by now, and no longer only in memory: each system writes it out within half a minute.
+const WRITTEN: Duration = Duration::from_secs(60);
 const MAX_BUNDLE: u64 = 64 * 1024 * 1024;
 /// The most files fetched one by one.
 const FEW: usize = 64;
@@ -477,6 +479,9 @@ impl Bundles {
   /// A page that has drawn becomes the good one, and the one before it goes, once all its files were found whole: a power
   /// cut can leave one empty that its first screen does not need.
   fn settle(&self, seq: u64, app_version: &str) {
+    if self.saved.lock().unwrap().good == Some(seq) {
+      return;
+    }
     let whole = self.load(seq, app_version).and_then(Active::whole);
     let mut saved = self.saved.lock().unwrap();
     if saved.current != Some(seq) || saved.trial.is_some() {
@@ -751,7 +756,10 @@ pub fn loaded(home: &Home) {
   let bundles = &home.bundles;
   if let Some(seq) = bundles.loaded() {
     let home = home.clone();
-    std::thread::spawn(move || home.bundles.settle(seq, &home.app.package_info().version.to_string()));
+    std::thread::spawn(move || {
+      std::thread::sleep(WRITTEN);
+      home.bundles.settle(seq, &home.app.package_info().version.to_string());
+    });
   }
   if let Some(seq) = bundles.running() {
     let (home, body) = (home.clone(), serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" }));
