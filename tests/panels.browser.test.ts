@@ -143,6 +143,9 @@ test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click
 })
 
 test.skipIf(!ready)('linked sessions: liaisons and a spawned child show under the open thread and in the panel', async () => {
+  // A thread that waits for him shows that in its row, not what it is to the open one: what this one asked is answered.
+  const question = (await demo.thread.messages.fetch({ limit: 100 })).find((m) => m.content.startsWith('**Question:**'))!
+  await question.edit({ content: `${question.content}\n-# answered: In place`, components: [] })
   const partner = await demo.kimaki.threads.create({ name: 'Liaison partner' })
   const db = sessionsDb()
   await db.execute({ sql: 'INSERT INTO thread_sessions VALUES (?, ?)', args: [partner.id, `ses_${'b'.repeat(26)}`] })
