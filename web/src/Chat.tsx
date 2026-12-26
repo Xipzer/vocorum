@@ -39,7 +39,7 @@ import { cameUp, goingUp, sentPicture, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useGoingUp, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
-import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
+import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSendAgain, useSentAgain, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
 import { isWords, SpokenWords, standsIn, withWords } from './spoken-words.tsx'
@@ -814,11 +814,13 @@ function InboxState({ message }: { message: Message }) {
     const session = d.sessions[message.channel_id]
     return (session && threadTakesDelivery(d.state, session) ? session.machine : d.messages[message.channel_id]?.list.findLast((m) => m.inbox)?.inbox?.machine) || undefined
   })
-  const behind = useBehind(message), machineName = useMachineName()
+  const behind = useBehind(message), machineName = useMachineName(), again = useSentAgain(message, message.inbox?.state === 'failed'), sendAgain = useSendAgain(message)
   const inbox = message.inbox ?? (expected && !behind ? { state: 'committed', machine: expected, reason: undefined } as const : undefined)
   if (!enabled || !inbox) return null
   const machine = inbox.machine ? machineName(inbox.machine) : 'the agent'
-  if (inbox.state === 'failed') return <ErrorNote className="interaction-failed">Not received by {machine}{inbox.reason ? `: ${inbox.reason}` : ''}</ErrorNote>
+  if (inbox.state === 'failed') return again ? <div className="send-waiting"><span>Sent again</span></div> : (
+    <ErrorNote className="interaction-failed" actions={sendAgain ? [{ label: 'Send again', run: sendAgain }] : []}>Not received by {machine}{inbox.reason ? `: ${inbox.reason}` : ''}</ErrorNote>
+  )
   const received = inbox.state === 'accepted'
   return (
     <div className="send-waiting" role="status">

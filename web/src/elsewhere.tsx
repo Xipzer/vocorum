@@ -95,6 +95,8 @@ export function ConfirmHereNotice() {
     const gone = (url: string) => setOffer((o) => (o?.d.url === url ? null : o))
     const off = store.onEvent((type, d) => {
       if (type === 'CONFIRM_OVER') gone(d?.url)
+      // The line was cut, and what is over may have been told meanwhile. Whether a request is, the list says.
+      if (type === 'RESYNC') setOffer((o) => (o?.d.kind === 'request' ? o : null))
       if (type === 'CONFIRM_HERE' && typeof d?.url === 'string' && CONFIRMS.test(d.url) && d.url !== last && d.url !== location.hash) setOffer({ d: d as ConfirmHere, viewer: store.viewerGuard(), key: ++key.current })
     })
     let forget = 0

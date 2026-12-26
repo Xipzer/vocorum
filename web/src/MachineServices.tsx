@@ -13,10 +13,11 @@ import { store, useStore } from './store.ts'
 import { whileSeen } from './while-seen.ts'
 
 export const MACHINE_SERVICES_FEATURE = 'machine-services'
-/** `earlier`: what this device read before; the machine has not said it yet since the list was opened. */
+/** `earlier`: what this device read before; the machine has not said it yet since the list was opened, or no longer answers. */
 export type ElsewhereServices = { machine: string; services: MachineService[]; earlier: boolean }
 const elsewhereRead = lastRead<Record<string, MachineService[]>>('elsewhere')
 const LOOK_MS = 30_000
+const STALE_MS = 75_000
 const knows = (d: typeof store.data) => d.state?.hub_owner !== false && d.state?.features?.includes(MACHINE_SERVICES_FEATURE) === true
 // What is broken and a few more; the rest behind one press.
 const FIRST = 5
@@ -34,6 +35,7 @@ export function useOtherServices(here: string | null | undefined): ElsewhereServ
     if (!key) return
     const viewer = store.viewerGuard()
     let live = true
+    const said = new Map<string, number>()
     const off = whileSeen(() => {
       for (const name of key.split('\n')) api.machineServices(name).then(
         ({ services }) => {
@@ -41,10 +43,11 @@ export function useOtherServices(here: string | null | undefined): ElsewhereServ
           // Of the machines he still has; one taken out goes from the device too.
           const kept = Object.entries(elsewhereRead.get()?.value ?? {}).filter(([other]) => store.data.state?.machines?.includes(other))
           elsewhereRead.set({ ...Object.fromEntries(kept), [name]: services })
+          said.set(name, performance.now())
           setFound((was) => ({ ...was, [name]: services }))
         },
-        // No answer this time: what was there stands.
-        () => {},
+        // No answer this time: what was there stands, and is of earlier once it is no longer fresh.
+        () => { if (live && performance.now() - (said.get(name) ?? 0) > STALE_MS) setFound(({ [name]: _, ...was }) => was) },
       )
     }, LOOK_MS)
     return () => { live = false; off() }

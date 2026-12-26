@@ -2183,6 +2183,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const routines = useStore((d) => d.routines)
     .map((m) => ({ ...m, routines: m.routines.filter((r) => !channelId || r.channel_id === channelId || r.thread_id === channelId) }))
     .filter((m) => m.routines.length)
+  const off = useStore((d) => d.machines.filter((m) => m.online === false).map((m) => m.name.toLowerCase()).join('\n')).split('\n')
   const routineCount = routines.reduce((n, m) => n + m.routines.length, 0)
   const cached = list.length + reminders.length > 0
   const status = checkingAccess ? 'loading' : read
@@ -2268,15 +2269,17 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         {!first && routines.map((m) => (
           <Fragment key={m.machine}>
             <div className="panel-section">
-              Routines on {machineName(m.machine)} <span className="num">{m.routines.length}</span>
+              Routines on {machineName(m.machine)}{off.includes(m.machine.toLowerCase()) && ' (offline)'} <span className="num">{m.routines.length}</span>
             </div>
             {m.routines.map((r) => {
               const target = r.thread_id ?? r.channel_id
               const next = r.next_run ? Date.parse(r.next_run) : NaN
               // Kimaki's usual states say nothing; any other (paused, failed…) is said on the row.
               const state = r.status && !USUAL_ROUTINE.has(r.status) ? r.status : null
+              // What a computer that is off said last is no alarm.
+              const broken = state !== null && state !== 'paused' && !off.includes(m.machine.toLowerCase())
               return (
-                <div key={r.id} className={`reminder-row routine${state ? ` ${state === 'paused' ? 'paused' : 'flagged'}` : ''}`} data-edge={state && state !== 'paused' ? 'failed' : undefined}>
+                <div key={r.id} className={`reminder-row routine${state === 'paused' ? ' paused' : broken ? ' flagged' : ''}`} data-edge={broken ? 'failed' : undefined}>
                   <button className="reminder-main" data-opens={target} onClick={() => target && onOpen(target)} disabled={!target}>
                     <span className="reminder-when num">
                       <Icon name={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} size={14} />

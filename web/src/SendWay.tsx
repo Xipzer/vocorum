@@ -666,8 +666,9 @@ function QueueParts({ parts, me }: { parts: QueuePart[]; me: string | undefined 
 // After the timestamp of a message sent to wait, or to a fork: where it stands.
 export function QueueTag({ message }: { message: Message }) {
   const on = useStore((d) => deliveryOffered(d.state))
-  const mark = queueMark(message, useThreadQueue(message.channel_id, on))
+  const mark = queueMark(message, useThreadQueue(message.channel_id, on)), again = useSentAgain(message, mark?.kind === 'dropped')
   if (!mark || deliveryOf(message) === 'add') return null
+  if (again) return <span className="queue-tag">Sent again</span>
   switch (mark.kind) {
     case 'queued': return <span className="queue-tag"><Icon name="queue" size={12} />Queued</span>
     case 'starting': return <span className="queue-tag"><Icon name="branch" size={12} />Starting a fork</span>
@@ -682,7 +683,8 @@ export function QueueTag({ message }: { message: Message }) {
 
 /** After "Received by" under an added message (Chat.tsx, InboxState): where it stands until the agent has read it. */
 export function AddedState({ message }: { message: Message }) {
-  const mark = queueMark(message, useThreadQueue(message.channel_id, true))
+  const mark = queueMark(message, useThreadQueue(message.channel_id, true)), again = useSentAgain(message, mark?.kind === 'dropped')
+  if (again) return <>, sent again</>
   switch (mark?.kind) {
     case 'queued': return <>, waits for this step to end</>
     case 'removed': return <>, removed before it was read</>
@@ -692,9 +694,20 @@ export function AddedState({ message }: { message: Message }) {
     default: return null
   }
 }
-const SendAgainButton = ({ message }: { message: Message }) => {
+/** Whether he sent these words here once more since, on any of his devices: what was lost is made good. */
+export const useSentAgain = (message: Message, lost: boolean) => useStore((d) => {
+  if (!lost) return false
+  const words = message.content.trim()
+  return words !== '' && d.messages[message.channel_id]?.list.some((m) => m.id !== message.id && m.author.id === message.author.id && Date.parse(m.timestamp) > Date.parse(message.timestamp) && m.content.trim() === words) === true
+})
+/** Puts its words back in the message box, or null where the chat takes no message. */
+export const useSendAgain = (message: Message) => {
   const closed = useStore(() => { const chat = store.channel(message.channel_id); return !chat || Boolean(noMessageBox(chat)) })
-  return !closed && <button type="button" className="queue-again" onClick={() => window.dispatchEvent(new CustomEvent(SEND_AGAIN, { detail: { thread: message.channel_id, text: message.content } }))}>Send again</button>
+  return closed ? null : () => void window.dispatchEvent(new CustomEvent(SEND_AGAIN, { detail: { thread: message.channel_id, text: message.content } }))
+}
+export const SendAgainButton = ({ message }: { message: Message }) => {
+  const send = useSendAgain(message)
+  return send && <button type="button" className="queue-again" onClick={send}>Send again</button>
 }
 // "Send again" puts a message's text back in its thread's message box; it never sends by itself.
 export const SEND_AGAIN = 'vocorum:send-again'

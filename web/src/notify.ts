@@ -7,7 +7,7 @@ import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from 
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 import { sessionActions } from './session-actions.ts'
 import { isGuest } from './guests/frames.ts'
-import { byId, store, THREAD_TYPES } from './store.ts'
+import { byId, snowflakeGt, store, THREAD_TYPES } from './store.ts'
 import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
 import { onScreenLock, screenLocked } from './screen-lock.ts'
 import { isDesktop } from './viewport.ts'
@@ -104,6 +104,31 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
     }
     navigator.serviceWorker.addEventListener('message', onMessage)
     return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
+}
+
+// An alert goes as its message is read, here or on another device, or its question is over. In an app the shell does it.
+export function useAlertsOver() {
+  useEffect(() => {
+    if (native || !('serviceWorker' in navigator)) return
+    let timer = 0, seen: unknown, sessions: unknown
+    const look = async () => {
+      timer = 0
+      const there = await navigator.serviceWorker.getRegistration().then((reg) => reg?.getNotifications()).catch(() => null)
+      for (const alert of there ?? []) {
+        const { channel_id: id, message_id: at, kind } = (alert.data ?? {}) as { channel_id?: string; message_id?: string | null; kind?: string }
+        const d = store.data
+        if (id && ((at && d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting'))) alert.close()
+      }
+    }
+    const changed = () => {
+      if (seen === store.data.seen && sessions === store.data.sessions) return
+      ({ seen, sessions } = store.data)
+      timer ||= window.setTimeout(() => void look(), 1000)
+    }
+    changed()
+    const off = store.subscribe(changed)
+    return () => { off(); window.clearTimeout(timer) }
   }, [])
 }
 

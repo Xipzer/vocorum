@@ -75,7 +75,7 @@ import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
 import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById, writerMachine } from './store.ts'
-import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
+import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable, keyLockedWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
@@ -3746,6 +3746,7 @@ function Main() {
     setCurrent(channelId)
     setDrawer(false)
   }
+  useAlertsOver()
   useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : reveal(channelId)))
   // A list he opened a message from (Search, the Inbox and a phone's Notifications, Bookmarks, Pins,
   // Mentions) and that closed for it comes back on Back, where he was (list-place.ts), as Discord's lists
