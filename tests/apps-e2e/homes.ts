@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -111,7 +111,7 @@ const doorOf = (dir: string) => ({
 })
 let profile: string | undefined
 // --away: his hub is far away, a file takes its time.
-const slow = process.argv.includes('--away') ? await (await import('./homes-away.ts')).slowed(A.ports[0]!) : 0
+const slow = process.argv.includes('--away') || process.argv.includes('--left') ? await (await import('./homes-away.ts')).slowed(A.ports[0]!) : 0
 async function open(again = false) {
   const link = again ? '' : await A.link('of A')
   if (mac) { run = { ...(await mac.launchMac({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
@@ -150,6 +150,7 @@ try {
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
   }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
+  else if (process.argv.includes('--left')) await (await import('./homes-left.ts')).left(kit, (script) => run.sh(script))
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {
   await on('own', `(localStorage.setItem('mine', 'of A'), location.hash = '#/c/${work}', 1)`)

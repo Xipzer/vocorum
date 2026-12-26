@@ -1,0 +1,215 @@
+// He presses Send and puts the iPhone away within a second (`homes.ts --platform ios --left`): words, a voice note, two
+// pictures, a film of 200 MB, once with another app in front and once with the phone locked. All of it is at the hub once
+// and in his order, also when the line was gone or the app was ended meanwhile, and words within ten seconds.
+//
+// What a Simulator cannot show: how long the iOS of a real phone lets a request stand that it was given, on mobile data and on
+// the battery; a real change from Wi-Fi to mobile data (here every connection breaks and none is taken for a while); and what
+// is on the disk of a phone locked with a code (there is none here).
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { his, line } from './homes-away.ts'
+import type { Kit } from './homes.ts'
+
+const mac = process.env['VOCORUM_E2E_MAC'] ?? 'mac', HAND = '/tmp/vocorum-ios-hand'
+/** 1 Mbit/s, a phone's line on a bad day; and one for a film. */
+const WEAK = 125_000, GOOD = 4_000_000
+type Way = 'another app in front' | 'the phone locked'
+const WAYS: Way[] = ['another app in front', 'the phone locked']
+
+export async function left(kit: Kit, sh: (script: string) => string) {
+  const { A, work, on, until, sleep, check, open: start, signedIn, stop } = kit
+  const { messages, back: front, kill, picture, box, hashes } = his(kit, sh)
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]! : ''
+  const test = (what: string, does: () => Promise<unknown>) => (what.includes(only) ? check(what, does) : Promise.resolve())
+
+  // The phone's side button (ios-hand).
+  execFileSync('ssh', [mac, `rm -rf ${HAND}; mkdir -p ${HAND}/asks; tar -xf - -C ${HAND}`], { input: execFileSync('tar', ['-cf', '-', '-C', path.join(import.meta.dirname, 'ios-hand'), '.']) })
+  sh(`export PATH=/opt/homebrew/bin:$PATH; cd ${HAND}; xcodegen generate -q </dev/null
+    /usr/bin/lockf -k "$HOME/vocorum-staging.noindex/heavy.lock" xcodebuild build-for-testing -project Hand.xcodeproj -scheme Hand -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO </dev/null >build.log 2>&1 || { grep error: build.log | head -5 >&2; exit 1; }
+    TEST_RUNNER_HAND=${HAND}/asks nohup xcodebuild test-without-building -project Hand.xcodeproj -scheme Hand -destination "id=$udid" -derivedDataPath dd </dev/null >test.log 2>&1 &`)
+  await until('the hand', () => sh(`ls ${HAND}/asks`).includes('ready'), 180)
+  const locked = () => sh('xcrun simctl spawn "$udid" notifyutil -g com.apple.springboard.lockstate').endsWith(' 1')
+
+  // A film is what it is up to its last box; the rest of the 200 MB is a box a player passes over.
+  const film = `/tmp/vocorum-left-${process.pid}.mp4`
+  execFileSync(process.env['FFMPEG'] ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30:duration=4', '-pix_fmt', 'yuv420p', film])
+  const free = 200_000_000 - fs.statSync(film).size, head = Buffer.alloc(8)
+  head.writeUInt32BE(free); head.write('free', 4)
+  fs.appendFileSync(film, Buffer.concat([head, randomBytes(free - 8)]))
+  const filmed = createHash('sha256').update(fs.readFileSync(film)).digest('hex')
+  execFileSync('scp', ['-q', film, `${mac}:${film}`]); fs.rmSync(film)
+  sh(`xcrun simctl privacy "$udid" grant photos dev.xipz.vocorum; xcrun simctl addmedia "$udid" ${film}; rm -f ${film}`)
+  const pictured = [picture(640), picture(640)]
+  const sound = `/tmp/vocorum-left-${process.pid}.m4a`
+  execFileSync(process.env['FFMPEG'] ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=duration=20:amplitude=0.2', '-b:a', '128k', sound])
+  const note = fs.readFileSync(sound); fs.rmSync(sound)
+  const noted = createHash('sha256').update(note).digest('hex')
+
+  // The app's own word on what became of iOS's requests, over all its starts of a case.
+  const said = () => sh('grep -a "away:" $T/app.log || true').split('\n').filter(Boolean)
+  let presses = 900_000, at = 0
+  /** He presses Send and puts the phone away at once: a script on the Mac waits for the press, so that no way there counts. */
+  const sendAndLeave = async (way: Way, press: string) => {
+    const n = ++presses
+    sh(`(for i in $(seq 1500); do [ -f "$data/tmp/door/answer-${n}.json" ] && break; sleep 0.02; done; ${way === 'the phone locked' ? `touch ${HAND}/asks/press` : 'xcrun simctl launch "$udid" com.apple.Preferences'}) >/dev/null 2>&1 &`)
+    await on('own', `(localStorage.removeItem('left'), document.addEventListener('visibilitychange', () => { if (document.hidden && !localStorage.getItem('left')) localStorage.setItem('left', String(Date.now() - window.__pressed)) }), 1)`)
+    await until('Send', () => on('own', `(() => { if (!(${press})) return 0; window.__pressed = Date.now(); fetch('/app/e2e/answer/${n}', { method: 'POST', body: '{}' }); return 1 })()`))
+    at = Date.now()
+  }
+  const back = async (way: Way) => {
+    if (way === 'the phone locked') { assert.ok(locked(), 'the phone was not locked'); sh(`touch ${HAND}/asks/press`); await sleep(1500) }
+    front()
+    await until('the page', () => on('own', '1'), 30)
+  }
+  /** How soon after the press the page was out of sight. */
+  const leftAfter = async () => {
+    const ms = Number(await on<string>('own', `localStorage.getItem('left')`))
+    assert.ok(ms > 0 && ms < 1000, `he left ${ms} ms after Send`)
+    return `left after ${ms} ms`
+  }
+  /** Seconds after Send until `is`. */
+  const within = async (what: string, seconds: number, is: () => Promise<unknown>) => {
+    for (;;) {
+      if (await is()) return Math.round((Date.now() - at) / 100) / 10
+      if (Date.now() - at > seconds * 1000) throw new Error(`${what}: not within ${seconds} s after Send. ${said().join(' | ')}`)
+      await sleep(100)
+    }
+  }
+  const inChat = async (text: string) => (await messages(text)).length > 0
+  const atHub = async (text: string) => await inChat(text) || (await A.hub.store.db.execute({ sql: 'SELECT 1 FROM waiting_sends WHERE body LIKE ? AND error IS NULL', args: [`%${text}%`] })).rows.length > 0
+  /** Back in the app nothing comes a second time, and all of it stands in the chat once, in this order. */
+  const once = async (...texts: string[]) => {
+    await sleep(4000)
+    const all = (await A.hub.twin.prisma.message.findMany({ where: { channelId: work, content: { in: texts } } })).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+    assert.deepEqual(all.map((m) => m.content), texts)
+    for (const text of texts) await until(`${text} stands sent`, async () => (await box.rows(text)).join() === 'sent')
+  }
+  const files = async (text: string) => hashes((await messages(text))[0]!.attachments)
+
+  /** A recording of his that waits in the box: the Simulator has no microphone (sim-install.sh). Its button sends it. */
+  const RETRY = `(() => { const button = [...document.querySelectorAll('.voice-recovery button')].find((el) => /^(Retry|Send)/.test((el.getAttribute('aria-label') ?? el.innerText).trim())); if (!button) return 0; button.click(); return 1 })()`
+  const record = async (words: string) => {
+    await on('own', `(location.hash = '#/', 1)`)
+    await on('own', `(async () => {
+      const state = await (await fetch('/client/state')).json()
+      const db = await new Promise((done) => { const r = indexedDB.open('vocorum-voice-drafts'); r.onsuccess = () => done(r.result) })
+      const bytes = Uint8Array.from(atob('${note.toString('base64')}'), (c) => c.charCodeAt(0)), nonce = String(BigInt(Date.now() - 1420070400000) << 22n)
+      await new Promise((done, fail) => {
+        const tx = db.transaction('drafts', 'readwrite')
+        tx.objectStore('drafts').put({ key: state.bot.id + '.' + state.input_guild_id + ':' + state.me.id + ':${work}', nonce, words: ${JSON.stringify(words)}, name: 'voice-message.m4a', blob: new Blob([bytes], { type: 'audio/mp4' }), reason: 'The microphone stopped.', meta: { durationSecs: 20, waveform: '' } })
+        tx.oncomplete = done; tx.onabort = () => fail(tx.error)
+      })
+      db.close()
+      return 1
+    })()`)
+    await on('own', `(location.hash = '#/c/${work}', 1)`)
+    await until('the recording in the box', () => on('own', `document.querySelectorAll('.voice-recovery button').length`))
+  }
+
+  front(); await start(true); await signedIn()
+
+  for (const way of WAYS) {
+    line.is(WEAK)
+    await test(`words, ${way}`, async () => {
+      const text = `WORDS ${way}`
+      await box.write(text); await sendAndLeave(way, box.press)
+      const took = await within(text, 10, () => inChat(text)).finally(() => back(way))
+      const gone = await leftAfter(); await once(text)
+      return `${gone}, in the chat after ${took} s`
+    })
+
+    await test(`words with the line gone as he sends, back after 3 s, ${way}`, async () => {
+      const text = `LIFT ${way}`
+      await box.write(text); line.gone(true)
+      await sendAndLeave(way, box.press)
+      setTimeout(() => line.gone(false), 3000)
+      const took = await within(text, 10, () => inChat(text)).finally(() => back(way))
+      const gone = await leftAfter(); await once(text)
+      return `${gone}, in the chat after ${took} s`
+    })
+
+    await test(`a voice note, ${way}`, async () => {
+      const text = `NOTE ${way}`
+      await record(text); await sendAndLeave(way, RETRY)
+      const took = await within(text, 10, () => inChat(text)).finally(() => back(way))
+      const gone = await leftAfter(); await once(text)
+      assert.deepEqual(await files(text), [noted])
+      return `${gone}, in the chat after ${took} s`
+    })
+
+    await test(`two pictures of the library, ${way}`, async () => {
+      const text = `PICTURES ${way}`
+      await box.write(text); await box.library('Photo', 2); await sendAndLeave(way, box.press)
+      const told = await within(`${text} told`, 10, () => atHub(text)), took = await within(text, 90, () => inChat(text)).finally(() => back(way))
+      const gone = await leftAfter(); await once(text)
+      assert.deepEqual((await files(text)).sort(), [...pictured].sort())
+      return `${gone}, the hub told after ${told} s, in the chat after ${took} s`
+    })
+
+    // The app sends it for as long as iOS lets it, and iOS the rest; the second time the line breaks while iOS has it.
+    const breaks = way === 'the phone locked'
+    await test(`a film of 200 MB${breaks ? ', and the line breaks after 40 s' : ''}, ${way}`, async () => {
+      line.is(GOOD)
+      const text = `FILM ${way}`
+      await box.write(text); await box.library('Video'); await sendAndLeave(way, box.press)
+      const told = await within(`${text} told`, 10, () => atHub(text))
+      if (breaks) setTimeout(() => { line.gone(true); setTimeout(() => line.gone(false), 3000) }, 40_000)
+      const took = await within(text, 400, () => inChat(text)).finally(() => back(way))
+      const gone = await leftAfter(), lines = said()
+      await once(text)
+      assert.deepEqual(await files(text), [filmed])
+      const [ios] = lines.filter((l) => l.includes('status 200'))
+      assert.match(ios ?? '', /made in front/, `iOS did not bring it: ${lines.join(' | ')}`)
+      return `${gone}, the hub told after ${told} s, in the chat after ${took} s; ${ios}`
+    })
+
+    await test(`a film, and words behind it, ${way}`, async () => {
+      line.is(GOOD)
+      const [first, second] = [`FILM FIRST ${way}`, `WORDS SECOND ${way}`]
+      await box.write(first); await box.library('Video'); await box.send()
+      await box.write(second); await sendAndLeave(way, box.press)
+      const told = await within(`${second} told`, 10, () => atHub(second))
+      const took = await within(second, 400, () => inChat(second)).finally(() => back(way))
+      const gone = await leftAfter(); await once(first, second)
+      return `${gone}, the words at the hub after ${told} s, both in the chat after ${took} s`
+    })
+
+    await test(`words, a film and words again, and iOS ends the app after 5 s, ${way}`, async () => {
+      line.is(GOOD)
+      const texts = [`ENDED ONE ${way}`, `ENDED FILM ${way}`, `ENDED TWO ${way}`]
+      await box.write(texts[0]!); await box.send()
+      await box.write(texts[1]!); await box.library('Video'); await box.send()
+      await box.write(texts[2]!); await sendAndLeave(way, box.press)
+      await sleep(5000); kill()
+      const took = await within(texts[2]!, 400, () => inChat(texts[2]!)).finally(async () => {
+        if (way === 'the phone locked') { sh(`touch ${HAND}/asks/press`); await sleep(1500) }
+        await stop(); await start(true); await signedIn()
+        await on('own', `(location.hash = '#/c/${work}', 1)`)
+      })
+      await once(...texts)
+      return `all in the chat after ${took} s`
+    })
+
+    await test(`words and a small file with no line until the app sleeps, ${way}`, async () => {
+      const [first, second] = [`TUNNEL ONE ${way}`, `TUNNEL TWO ${way}`]
+      line.is(GOOD)
+      await box.write(first); line.gone(true); await box.send()
+      await box.write(second); await box.file('plan.bin', 300_000); await sleep(1000); await sendAndLeave(way, box.press)
+      const again = 45
+      setTimeout(() => line.gone(false), again * 1000)
+      const took = await within(second, 240, () => inChat(second)).finally(() => { line.gone(false); return back(way) })
+      const gone = await leftAfter(), lines = said()
+      await once(first, second)
+      return `${gone}, in the chat ${Math.round(took - again)} s after the line was back; ${lines.filter((l) => l.includes('status 200')).join(' | ')}`
+    })
+  }
+
+  await test('nothing of them is left in the app', async () => {
+    assert.equal(sh('find config/away -type f 2>/dev/null | wc -l').trim(), '0')
+  })
+  sh(`rm -rf ${HAND}`)
+}

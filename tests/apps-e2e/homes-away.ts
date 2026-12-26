@@ -11,12 +11,15 @@ import type { Kit } from './homes.ts'
 const SLOW = 2 * 1024 * 1024
 let rate = SLOW
 const open = new Set<net.Socket>()
-/** The port of a slow line to `port`. */
 /** What has gone up to the hub, of all files and words. */
 let flowed = 0
+/** No line at all: what is open breaks, and nothing new is taken. */
+let dead = false
 
+/** The port of a slow line to `port`. */
 export async function slowed(port: number) {
   const server = net.createServer((from) => {
+    if (dead) return void from.destroy()
     const to = net.connect(port, '127.0.0.1')
     open.add(from)
     from.on('data', (bytes) => {
@@ -34,8 +37,15 @@ export async function slowed(port: number) {
   return (server.address() as net.AddressInfo).port
 }
 const cutLines = () => { for (const s of open) s.destroy() }
+export const line = {
+  /** Bytes a second. */
+  is(bytes: number) { rate = bytes },
+  cut: cutLines,
+  gone(is: boolean) { dead = is; if (is) cutLines() },
+}
 
-export async function away({ A, work, on, until, sleep, check, open: start, signedIn, stop }: Kit, sh: (script: string) => string) {
+/** The phone in his hand, and the page's own message box. */
+export function his({ A, work, on, until }: Pick<Kit, 'A' | 'work' | 'on' | 'until'>, sh: (script: string) => string) {
   const messages = async (text: string) => (await A.hub.twin.prisma.message.findMany({ where: { channelId: work, content: text } })).map((m) => ({ attachments: JSON.parse(m.attachments) as { id: string; size: number }[] }))
   const leave = () => sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
   const back = () => sh('xcrun simctl launch "$udid" dev.xipz.vocorum >/dev/null')
@@ -58,6 +68,64 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
     sh(`xcrun simctl addmedia "$udid" ${file}; rm -f ${file}`)
     return createHash('sha256').update(bytes).digest('hex')
   }
+  // No stretch of it is like another: a piece at a wrong place shows.
+  const byte = (_: number, i: number) => Math.imul(i ^ (i >>> 13), 2654435761) >>> 24
+  const hashOf = (size: number) => createHash('sha256').update(new Uint8Array(size).map(byte)).digest('hex')
+
+  /** What he does himself in the page's own message box: words, a file or a photo of the library, Send, Cancel. */
+  const press = (what: string) => `(() => { const all = [...document.querySelectorAll(${JSON.stringify(what)})].filter((el) => el.getClientRects().length && !el.disabled); if (!all.length) return 0; all.at(-1).click(); return 1 })()`
+  const box = {
+    async write(text: string) {
+      await on('own', `(location.hash = '#/c/${work}', 1)`)
+      await until('the message box', () => on('own', `(() => {
+        const area = document.querySelector('.composer textarea')
+        if (!area) return 0
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, ${JSON.stringify(text)})
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+        return area.value === ${JSON.stringify(text)} ? 1 : 0
+      })()`))
+    },
+    // The system's own Files window takes no press of a script: the page's input gets the file as from it.
+    async file(name: string, size: number) {
+      await on('own', `(setTimeout(() => {
+        const input = document.querySelector('.composer > input[type=file]'), given = new DataTransfer()
+        given.items.add(new File([new Uint8Array(${size}).map(${byte})], '${name}', { type: 'application/octet-stream' }))
+        input.files = given.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }), 1)`)
+      await until('the file in the box', () => on('own', `document.querySelectorAll('.upload-row > .upload-thumb').length`))
+    },
+    /** Send, by its own button; the same in one script with something else. */
+    press: press('button[aria-label="Send"]'),
+    /** The newest films or photos of the library. */
+    async library(kind: 'Photo' | 'Video', count = 1) {
+      await on('own', press('.composer [aria-label="Add to message"]'))
+      const tiles = `[...document.querySelectorAll('.attach-tile[aria-label^=${kind}]')]`
+      await until(`the newest ${kind}s`, () => on('own', `${tiles}.slice(0, ${count}).filter((tile) => tile.querySelector('img')?.naturalWidth).length === ${count} ? 1 : 0`), 40)
+      for (let i = 0; i < count; i++) {
+        await on('own', `(${tiles}[${i}].click(), 1)`)
+        await until('it is picked', () => on('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length === ${i + 1} ? 1 : 0`))
+      }
+    },
+    async photo() {
+      await on('own', press('.composer [aria-label="Add to message"]'))
+      await until('the newest photo', () => on('own', `(() => { const tile = document.querySelector('.attach-tile[aria-label^=Photo]'); if (!tile?.querySelector('img')?.naturalWidth) return 0; tile.click(); return 1 })()`), 40)
+      await until('it is picked', () => on('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length`))
+    },
+    send: () => until('Send', () => on('own', press('button[aria-label="Send"]'))),
+    /** Its rows in the chat, by how each stands. */
+    rows: async (text: string) => (await on<string[]>('own', `[...document.querySelectorAll('.message')].filter((el) => el.innerText.includes(${JSON.stringify(text)})).map((el) => el.matches('.failed') ? 'failed' : el.matches('.uploading, .sending') ? 'on its way' : 'sent')`))!,
+    left: (text: string) => until('the message left with the hub', async () => (await A.hub.store.db.execute({ sql: "SELECT 1 FROM waiting_sends WHERE body LIKE ? AND error IS NOT 'taken back'", args: [`%${text}%`] })).rows.length),
+  }
+  /** What its files hold, as the hub has them: the hub itself looks only at the length. */
+  const hashes = (attachments: { id: string }[]) => Promise.all(attachments.map(async ({ id }) => createHash('sha256').update(fs.readFileSync(A.hub.attachments.fileOf((await A.hub.attachments.known(id))!))).digest('hex')))
+  return { messages, leave, back, kill, picture, byte, hashOf, box, hashes }
+}
+
+export async function away(kit: Kit, sh: (script: string) => string) {
+  const { work, on, until, sleep, check, open: start, signedIn, stop } = kit
+  const { messages, leave, back, kill, picture, byte, hashOf, box, hashes: held } = his(kit, sh)
+
   sh('xcrun simctl privacy "$udid" grant photos dev.xipz.vocorum')
   let expected = picture(2600)
   await start(true); await signedIn()
@@ -90,49 +158,12 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
     }
     console.log(`      ${text}: there after ${Math.round((Date.now() - began) / 1000)} s, ${Math.round((flowed - had) / 1e6)} MB went up`)
     const [message] = all
-    const there = await Promise.all(message!.attachments.map(async ({ id }) => createHash('sha256').update(fs.readFileSync(A.hub.attachments.fileOf((await A.hub.attachments.known(id))!))).digest('hex')))
-    assert.deepEqual(there, hashes, `${text} does not have the files he sent`)
+    assert.deepEqual(await held(message!.attachments), hashes, `${text} does not have the files he sent`)
     return message!.attachments[0]!.size
   }
   let size = 0
 
-  // No stretch of it is like another: a piece at a wrong place shows.
-  const byte = (_: number, i: number) => Math.imul(i ^ (i >>> 13), 2654435761) >>> 24
-  const hashOf = (size: number) => createHash('sha256').update(new Uint8Array(size).map(byte)).digest('hex')
 
-  /** What he does himself in the page's own message box: words, a file or a photo of the library, Send, Cancel. */
-  const press = (what: string) => `(() => { const all = [...document.querySelectorAll(${JSON.stringify(what)})].filter((el) => el.getClientRects().length && !el.disabled); if (!all.length) return 0; all.at(-1).click(); return 1 })()`
-  const box = {
-    async write(text: string) {
-      await on('own', `(location.hash = '#/c/${work}', 1)`)
-      await until('the message box', () => on('own', `(() => {
-        const area = document.querySelector('.composer textarea')
-        if (!area) return 0
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, ${JSON.stringify(text)})
-        area.dispatchEvent(new Event('input', { bubbles: true }))
-        return area.value === ${JSON.stringify(text)} ? 1 : 0
-      })()`))
-    },
-    // The system's own Files window takes no press of a script: the page's input gets the file as from it.
-    async file(name: string, size: number) {
-      await on('own', `(setTimeout(() => {
-        const input = document.querySelector('.composer > input[type=file]'), given = new DataTransfer()
-        given.items.add(new File([new Uint8Array(${size}).map(${byte})], '${name}', { type: 'application/octet-stream' }))
-        input.files = given.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      }), 1)`)
-      await until('the file in the box', () => on('own', `document.querySelectorAll('.upload-row > .upload-thumb').length`))
-    },
-    async photo() {
-      await on('own', press('.composer [aria-label="Add to message"]'))
-      await until('the newest photo', () => on('own', `(() => { const tile = document.querySelector('.attach-tile[aria-label^=Photo]'); if (!tile?.querySelector('img')?.naturalWidth) return 0; tile.click(); return 1 })()`), 40)
-      await until('it is picked', () => on('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length`))
-    },
-    send: () => until('Send', () => on('own', press('button[aria-label="Send"]'))),
-    /** Its rows in the chat, by how each stands. */
-    rows: async (text: string) => (await on<string[]>('own', `[...document.querySelectorAll('.message')].filter((el) => el.innerText.includes(${JSON.stringify(text)})).map((el) => el.matches('.failed') ? 'failed' : el.matches('.uploading, .sending') ? 'on its way' : 'sent')`))!,
-    left: (text: string) => until('the message left with the hub', async () => (await A.hub.store.db.execute({ sql: "SELECT 1 FROM waiting_sends WHERE body LIKE ? AND error IS NOT 'taken back'", args: [`%${text}%`] })).rows.length),
-  }
   const byHimself = async () => {
       const film = 40 * 1024 * 1024
     await check('his own message box: a photo of the library, Send, and the phone put away: the same', async () => {
