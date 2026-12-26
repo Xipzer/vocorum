@@ -95,7 +95,7 @@ vocorum talk status [--json]
 vocorum talk remove [--json]
 
 Talk to any thread aloud: your words are posted as your message, the agent's answer is read to you.
-Hearing and voice run on this computer, on its processor. A preview, for Linux and English.
+Hearing and voice run on this computer. A preview, for Linux and Mac, in English.
 setup first says what it downloads, what it needs and under which licences, and asks.
 
   --yes         go ahead without asking (agents: only after the person said yes to that text)
