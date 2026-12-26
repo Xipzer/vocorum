@@ -147,6 +147,7 @@ import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
 import { Found, FOLDED, useFold } from './found.ts'
+import { isMoment, momentOf, nearestTo } from './moment.ts'
 import { ReadingPlace } from './reading-place.ts'
 import { byWords, foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
@@ -439,10 +440,12 @@ const EARLIER: OutlineRow[] = [
 type ReadingRow = { id: string; y: number }
 // readAll: he had read all there was up to `last`, and stood by it. That is no place of his: he goes on from what he
 // read last, unless Back brings him to the chat as he left it.
-const places = new Map<string, { rows: ReadingRow[]; readAll: boolean; last: string | undefined }>()
+// from: the message he left it by, with a press on a link in it or the like: Back brings him to that one, also with something
+// new under it. open: the lines of other agents' messages he had open.
+const places = new Map<string, { rows: ReadingRow[]; readAll: boolean; last: string | undefined; from?: ReadingRow; open: string[] }>()
 const placeIn = (id: string) => {
   const left = places.get(id)
-  return left && (!left.readAll || (chatStack.returned() === id && left.last === store.last(id))) ? left.rows : undefined
+  return left && (!left.readAll || (chatStack.returned() === id && (left.from || left.last === store.last(id)))) ? left : undefined
 }
 const BOUND_MS = 4000
 /** Whether the message may be one the chat has not loaded: older than what is here, or in one of its holes. */
@@ -969,10 +972,10 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
 
 // A group's first line: picture, name, BOT tag and time. The name or picture opens the
 // author's profile beside it, as in Discord.
-// Beside the name of an agent from another thread: that thread, and the way to it.
-function WriterThread({ id }: { id: string }) {
+// Beside the name of an agent from another thread: that thread, and the way to where it stood as the message `at` was written.
+function WriterThread({ id, at }: { id: string; at: string }) {
   const name = useStore((d) => writerThread(d.state, { thread: id }))
-  return name ? <a className="writer-thread" href={`#/c/${id}`} title={`From ${name}`}><Icon name="thread" size={14} /><span>{emojify(name)}</span></a> : null
+  return name ? <a className="writer-thread" href={`#/c/${id}/${momentOf(at)}`} title={`From ${name}, at that time`}><Icon name="thread" size={14} /><span>{emojify(name)}</span></a> : null
 }
 
 // One that calls him is for him: it stands whole, as any message.
@@ -992,7 +995,7 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
     </button>
     {open && <div className="unfolds"><div className="relayed">
       {children}
-      {from && <WriterThread id={from} />}
+      {from && <WriterThread id={from} at={message.id} />}
     </div></div>}
   </>
 }
@@ -1020,7 +1023,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
         <E>{name}</E>
       </span>
       {message.author.bot && <BotTag />}
-      {message.author.writer?.thread && <WriterThread id={message.author.writer.thread} />}
+      {message.author.writer?.thread && <WriterThread id={message.author.writer.thread} at={message.id} />}
       <span className="message-time" title={edited ?? fullStamp(message.timestamp)}><span className="head-day">{headDay(message.timestamp)}</span>{clock(message.timestamp)}</span>
       {silent && <SilentMark />}
       {message.talk && <TalkMark />}
@@ -1477,7 +1480,7 @@ const MessageItem = memo(function MessageItem({
   const spoken = isVoiceNote(message)
   // In a thread: a channel's own posts stand whole, whoever wrote them.
   const said = inThread && !feed && folds(message) ? relayed(message) : null
-  const [whole, setWhole] = useFold(false)
+  const [whole, setWhole] = useFold(useContext(Found) === 0)
   // A long job's live card, in the place of the bot's text bar for it (jobs.ts).
   const job = useJobFor(channelId, message.id)
   const jobView = message.author.bot && !mine ? jobMessage(job, message) : null
@@ -2821,8 +2824,6 @@ export function Chat({
   // its light holds (data-lit-waits on the list) while a smooth scroll or the chat's arrival slide is
   // still moving it, so a slow device does not spend the light before the message stands still.
   const [lit, setLit] = useState<string>()
-  // The messages jumped to, each with the number of its last jump: what is folded in them is open (found.ts).
-  const [found, setFound] = useState<ReadonlyMap<string, number>>(() => new Map())
   const litOut = useRef(0)
   const lighting = useRef(0)
   const light = (id: string) => {
@@ -2851,16 +2852,19 @@ export function Chat({
   // On a hash change the channel can commit before the message request
   // arrives as a prop. The cached tail must not be read during that commit.
   const hasDestination = Boolean(jumpTo || /^#\/c\/(\d+)\/\d+/.exec(location.hash)?.[1] === channel.id)
+  const [asLeft] = useState(() => hasDestination ? undefined : placeIn(channel.id))
   // A link or a search result opens the chat at a message that is not here yet, and so can the place he left it at, in a
   // chat let go of since: until it is here, or cannot be had, or the hub takes too long, the outlines stand. (The newest
   // page came first: he was shown the end, and taken away from it.)
-  const [bound, setBound] = useState(() => hasDestination ? jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1] : placeIn(channel.id)?.[0]?.id)
+  const [bound, setBound] = useState(() => hasDestination ? jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1] : asLeft?.rows[0]?.id)
   useEffect(() => {
     if (!bound) return
     const late = window.setTimeout(() => setBound(undefined), BOUND_MS)
     return () => window.clearTimeout(late)
   }, [bound])
-  const place = useRef(hasDestination ? undefined : placeIn(channel.id))
+  const place = useRef(asLeft?.rows)
+  // The messages jumped to, each with the number of its last jump: what is folded in them is open (found.ts).
+  const [found, setFound] = useState<ReadonlyMap<string, number>>(() => new Map(asLeft?.open.map((id) => [id, 0])))
   const restoring = useRef(false)
   // He opens the chat at a place that is not its end, and is not there yet: `hub` while its messages are asked for.
   const opensAt = useRef<'place' | 'hub' | null>(hasDestination || place.current ? 'place' : null)
@@ -3388,8 +3392,8 @@ export function Chat({
     // The leading row can be deleted while away. Keep the next surviving
     // row at its own offset, including when the chat has a split pane.
     let restored = false
-    const after = entry.list.find((m) => snowflakeGt(m.id, saved[0]!.id))
-    for (const at of after && settled && !beyond(entry, saved[0]!.id) ? [...saved, { id: after.id, y: saved[0]!.y }] : saved) {
+    const after = entry.list.find((m) => snowflakeGt(m.id, saved[0]!.id)), rows = asLeft?.from ? [asLeft.from, ...saved] : saved
+    for (const at of after && settled && !beyond(entry, saved[0]!.id) ? [...rows, { id: after.id, y: saved[0]!.y }] : rows) {
       const row = el.querySelector<HTMLElement>(`#m-${CSS.escape(at.id)}`)
       if (!row) continue
       follow.scroll(el, el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y)
@@ -3430,18 +3434,27 @@ export function Chat({
   opens.current = () => { opensAt.current = null; setBound(undefined); stands() }
   useLayoutEffect(stands)
   useLayoutEffect(() => () => chatGone(channel.id, scroller), [channel.id])
+  // The message he pressed something in last, which can be what he leaves the chat by.
+  const pressedIn = useRef<{ row?: string; until: number }>({ until: 0 })
   useLayoutEffect(() => () => {
     const el = scroller.current
     places.delete(channel.id)
     store.left(channel.id)
-    if (!el || follow.toEnd || isEnd(el)) return
+    if (!el) return
+    const { row, until } = pressedIn.current, by = row && performance.now() < until ? el.querySelector(`#${CSS.escape(row)}`) : null
+    const end = follow.toEnd || isEnd(el)
+    if (end && !by) return
     const view = el.getBoundingClientRect(), saved: ReadingRow[] = []
     for (const row of el.querySelectorAll<HTMLElement>('[id^="m-"]')) {
       const box = row.getBoundingClientRect()
       if (box.height && box.top >= view.top) saved.push({ id: row.id.slice(2), y: box.top - view.top })
       if (saved.length === 3) break
     }
-    if (saved.length) places.set(channel.id, { rows: saved, readAll: readAll.current(el), last: store.last(channel.id) })
+    const from = by ? { id: by.id.slice(2), y: by.getBoundingClientRect().top - view.top } : undefined
+    // It can be the last one, and begin above the view.
+    if (from && !saved.length) saved.push(from)
+    const open = [...el.querySelectorAll('.message-body > .steps[aria-expanded="true"]')].map((line) => line.closest('[id^="m-"]')!.id.slice(2))
+    if (saved.length) places.set(channel.id, { rows: saved, readAll: end || readAll.current(el), last: store.last(channel.id), from, open })
     store.left(channel.id, saved[0]?.id)
   }, [])
 
@@ -3826,6 +3839,8 @@ export function Chat({
     opened: pickerOpened,
   }), [opensReply, pickerOpened])
 
+  /** It is a message of this chat with a row of its own. */
+  const hasRow = (m: Message, list: Message[]) => m.channel_id === channel.id && !m.private_reply && !undrawn(m) && !isWords(m, list)
   // The first new message he can read after the one he read to, with nothing missing between them: the
   // stretch after that one is read in when it is not here yet, never the pages between it and the newest.
   const firstUnread = async (after: string, current: () => boolean) => {
@@ -3833,8 +3848,7 @@ export function Chat({
     for (let from = after, tries = 0; tries < 5; tries++) {
       const page = store.data.messages[channel.id]
       if (!page || !current()) return
-      const first = page.list.find(m => m.channel_id === channel.id && !m.private_reply && !undrawn(m) && !isWords(m, page.list) &&
-        (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, after))
+      const first = page.list.find(m => hasRow(m, page.list) && (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, after))
       const hole = page.hasMore && snowflakeGt(page.list[0]?.id, after) ? after
         : page.gaps?.find(g => snowflakeGt(g.before, after) && !(first && snowflakeGt(g.before, first.id)))?.after
       if (hole === undefined) return first && { id: first.id, landed }
@@ -3843,6 +3857,17 @@ export function Chat({
       landed = await store.loadJumpWindow(channel.id, from, current, knownDeletions(), history.landing, true) || landed
     }
     throw new Error('not reached')
+  }
+
+  // A jump that leads to the newest message: at once as the chat opens (`unseen`: nothing of it has been shown), or as Jump to present goes.
+  const atNewest = (unseen: boolean) => {
+    const el = scroller.current
+    if (!el) return
+    if (!unseen && performance.now() - openedAt.current > OPENING_MS) return toPresent()
+    follow.settle(el, 'end')
+    follow.keep(el)
+    opens.current()
+    arrived(true)
   }
 
   // A message is opened with the stretch around it, however far back.
@@ -3892,7 +3917,7 @@ export function Chat({
       if (!retired() && current()) failHere('Could not reach the first new message. Try again.')
       return
     }
-    let located = false, revealing = 0, waits = 0
+    let located = false, newest = false, revealing = 0, waits = 0
     while (current() && waits < 10) {
       if (scroller.current?.querySelector(`#m-${id}`)) break
       const loaded = store.data.messages[channel.id]
@@ -3911,6 +3936,13 @@ export function Chat({
         waits++
         continue
       }
+      // A moment is the message nearest to it, once what is round it is here. The newest is where the chat stands by itself.
+      if (isMoment(id) && (located || !beyond(loaded, id))) {
+        const rows = loaded.list.filter(m => hasRow(m, loaded.list) && !m.local), near = nearestTo(id, rows)
+        if (near && near !== rows.at(-1)) { id = near.id; continue }
+        newest = true
+        break
+      }
       const gap = loaded.gaps?.some(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
       if (!gap && !loaded.hasMore) break
       if (located || knownDeletions().has(`${channel.id}:${id}`)) break
@@ -3919,7 +3951,7 @@ export function Chat({
       located = true
       if (opened) opensAt.current = 'hub'
       try {
-        landed = Boolean(await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing))
+        landed = Boolean(await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing, isMoment(id)))
       } catch (error) {
         if (!retired() && current()) {
           const deniedReply = error instanceof ApiError && error.status === 403 && page.list.some(m => replyTarget(m) === id)
@@ -3928,7 +3960,8 @@ export function Chat({
         return
       }
     }
-    store.dropAhead(channel.id, id)
+    store.dropAhead(channel.id, to)
+    if (newest) return atNewest(unseen)
     const el = scroller.current?.querySelector<HTMLElement>(`#m-${id}`)
     if (!current() || !el) {
       if (retired() || !current()) return
@@ -3944,14 +3977,17 @@ export function Chat({
     // A same-turn link can be visible again before the cover observer runs.
     history.supersede(el)
     if (top) return onTop()
-    // Opened before it is measured. A jump to the first new message is a place to read on from, not words he looked for.
-    if (!unreadAfter && el.querySelector(FOLDED)) {
+    // Opened before it is measured. A jump to the first new message, or to a moment, is a place to read on from, not words he looked for.
+    if (!unreadAfter && !isMoment(to) && el.querySelector(FOLDED)) {
       // Not within the effect that may have started the jump: nothing can be drawn at once in there.
       await null
       if (!current()) return void retired()
       flushSync(() => setFound(was => new Map(was).set(id, (was.get(id) ?? 0) + 1)))
     }
-    follow.show(pane, ...landing(el), () => { arrived(opened); opens.current() }, unseen ? 'here' : !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
+    const [row, under] = landing(el)
+    // The moment is in view with the chat at its newest: he is there.
+    if (isMoment(to) && row.getBoundingClientRect().top - pane.getBoundingClientRect().top - fromEnd(pane) >= under) atNewest(unseen)
+    else follow.show(pane, row, under, () => { arrived(opened); opens.current() }, unseen ? 'here' : !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
   useEffect(() => {
@@ -4294,6 +4330,7 @@ export function Chat({
         onTouchStart={handling('touchstart', history.onTouchStart)}
         onTouchMove={handling('touchmove', history.onTouchMove)}
         onPointerDown={history.onPointerDown}
+        onClickCapture={(e) => { pressedIn.current = { row: (e.target as Element).closest('.message[id^="m-"]')?.id, until: performance.now() + 10_000 } }}
         onKeyDownCapture={(e) => {
           if (e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest('textarea,input,[role=dialog]')) return
           if ((entry?.initialFailed && e.key === 'Tab') || (retryFirst.current?.contains(e.target as Node) && (e.key === 'Enter' || e.key === ' '))) return

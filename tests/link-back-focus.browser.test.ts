@@ -73,6 +73,25 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
   } finally { await p.context().close() }
 }, 40_000)
 
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: a link to a message of another chat leads back to the chat it is in, also when it is followed again`, async () => {
+  const p = size === 'desktop' ? await desk() : await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    if (size === 'phone' && engine === 'webkit') await pairedEvents(f, p)
+    const here = `#/c/${f.demo.kimaki.id}`, there = `#/c/${f.demo.website.id}`, light = await f.demo.website.send('Harbour light')
+    await f.go(p, here)
+    for (let i = 0; i < 3; i++) {
+      await go(p, `${there}/${light.id}`)
+      await p.locator(`.chat-history #m-${light.id}.highlight`).waitFor()
+      expect(at(p)).toBe(there)
+      await p.waitForTimeout(400)
+      await p.goBack()
+      await expect.poll(() => at(p), { timeout: 3000 }).toBe(here)
+      await p.waitForTimeout(400)
+      expect(at(p)).toBe(here)
+    }
+  } finally { await p.context().close() }
+}, 40_000)
+
 test.skipIf(!ready)('computer: a channel opened after an Inbox link is one Back step, and the link none', async () => {
   const p = await desk()
   try {

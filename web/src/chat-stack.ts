@@ -46,6 +46,8 @@ export const chatStack = {
   size: () => stack.length,
   top: () => stack.at(-1) ?? null,
   returned: () => returned,
+  /** Back went there through the browser's history. */
+  cameBack(to: string) { returned = to },
   // `from` was left for `to` without the list in between.
   moved(from: string, to: string) {
     returned = null

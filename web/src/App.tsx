@@ -304,8 +304,10 @@ const entries = { first: 0, last: 0, at: 0 }
 // The route each entry this window has been on shows, by its number.
 const entryRoutes = new Map<number, string | null>()
 const withdrawn = (id: string) => visitedRoutes.has(id) && !store.channel(id) && Boolean(store.data.state) && !store.data.pendingAccess
+// A new one lies over the entry he is on. Those he had gone back from are dropped by the browser, and their numbers with them.
 function stampEntry() {
-  entries.at = entries.last = entries.last + 1
+  entries.at = entries.last = entries.at + 1
+  entryRoutes.set(entries.at, routeNow())
   history.replaceState({ ...history.state, vocorumRoute: entries.at }, '')
 }
 
@@ -329,6 +331,7 @@ function useRoute(): [string | null, (id: string) => void] {
       entries.first = entries.at
     } else entries.first = entries.at = entries.last = history.state.vocorumRoute
     entryRoutes.set(entries.at, taken)
+    let takenAt = entries.at
     const onHash = () => {
       // Inbox links open a panel over the current route. Keep the chat and its draft mounted.
       if (location.hash === '#/inbox' || location.hash.startsWith('#/requests/')) return
@@ -361,8 +364,12 @@ function useRoute(): [string | null, (id: string) => void] {
       take(next)
     }
     const take = (next: string | null) => {
+      const back = entries.at < takenAt
+      takenAt = entries.at
       if (next === taken) return
       taken = next
+      // The chat Back leads to is shown as he left it (Chat.tsx).
+      if (back && next) chatStack.cameBack(next)
       askChat(next)
       beforeRoute.current?.(next)
       setId(next)
@@ -3789,7 +3796,7 @@ function Main() {
     // Back through history onto the entry the list was left from, once it has landed there.
     const onPop = () => afterLanding(() => {
       const l = leftList.current
-      if (l && history.state?.vocorumRoute === l.entry && !(history.state?.layers ?? []).length) reopenList(l)
+      if (l && history.state?.vocorumRoute === l.entry && routeNow() === l.route && !(history.state?.layers ?? []).length) reopenList(l)
     })
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)

@@ -145,8 +145,8 @@ test.skipIf(!behaviour)('phone: to the list a little short of the end and in aga
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone: Back to a chat in which nothing came shows it as he left it, and at what is new where something did', async () => {
-  const p = await start('phone')
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${size}: Back to a chat in which nothing came shows it as he left it, and at what is new where something did`, async () => {
+  const p = await start(size)
   try {
     const other = await f.demo.kimaki.threads.create({ name: 'Opened from there' }), here = (await other.send('Here.')).id
     for (const count of [0, 30]) {
@@ -156,7 +156,8 @@ test.skipIf(!behaviour)('phone: Back to a chat in which nothing came shows it as
       await go(p, other.id)
       await pane(p).locator(`#m-${here}`).waitFor()
       await post(th, 'Away', count)
-      await p.locator('.chat-header .menu').tap()
+      if (size === 'phone') await p.locator('.chat-header .menu').tap()
+      else await p.goBack()
       await pane(p).locator(`#m-${last}`).waitFor()
       if (count) await atRead(p, last)
       else {
