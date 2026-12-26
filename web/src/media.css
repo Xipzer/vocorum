@@ -50,6 +50,11 @@
   transition: none;
   opacity: 0;
 }
+/* One let go of while its chat was out of sight has no address for some frames as that comes back (Media.tsx watch):
+   an iPhone's engine draws a white frame there, with the file's name in it. */
+img:not([src]) {
+  visibility: hidden;
+}
 /* Until then its place has its colours, as Discord's app; they stay behind it while it fades in, and go
    then, since a picture can be see-through. */
 .media-tint {
@@ -63,7 +68,7 @@
 }
 .media-cell.single .media-tint { background-size: 100% 100%; }
 .media-tint + img { position: relative; }
-.media-open:has(> img[data-loading]) > .media-tint {
+.media-open:has(> img:is([data-loading], :not([src]))) > .media-tint {
   opacity: 1;
   transition: none;
 }
