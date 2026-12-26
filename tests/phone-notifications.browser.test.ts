@@ -258,10 +258,9 @@ test.skipIf(!behaviour)('a phone: a removal the hub refuses says it failed, not 
     const items = await hold(p, row)
     await items.filter({ hasText: 'Remove Notification' }).tap()
     await sheetGone(p)
-    const said = page.locator('.cm-toast')
-    await expect.poll(() => said.innerText().catch(() => '')).toMatch(/^Could not remove the notification/)
-    expect(await said.getAttribute('role')).toBe('alert')
-    expect(await said.getByRole('button', { name: 'Undo' }).count()).toBe(0)
+    await page.getByRole('alert').filter({ hasText: /^Could not remove the notification/ }).waitFor({ state: 'attached' })
+    await p.locator('.error-pill [data-words^="Could not remove the notification"]').waitFor()
+    expect(await page.getByRole('button', { name: 'Undo' }).count()).toBe(0)
     await row.waitFor()
   } finally { await p.context().close() }
 }, 60_000)
