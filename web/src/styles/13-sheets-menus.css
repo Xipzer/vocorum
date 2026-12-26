@@ -229,8 +229,10 @@
 /* A card with a bar at its foot (spec.foot): what it holds scrolls in a box of its own and the bar stands
    over it. Stuck to the foot of a sheet that scrolls itself, the bar jumped 56pt on an iPhone as the card
    stepped back and came forward: WebKit measures a stuck foot in the scaled size. */
+/* `clip`: a hidden overflow can still be scrolled by whatever brings a button into view (a focus, VoiceOver), and the
+   bar's fade is as wide as the window: on an iPad all of the card stood 220pt to the left, with no way back. */
 .sheet-layer.phone .sheet.sheet.footed {
-  overflow: hidden;
+  overflow: clip;
 }
 /* What is placed in the card (a profile's picture and its status bubble) is placed in here and scrolls with
    it: placed by the sheet around it, both stood still over the rows that scrolled under them (R167). */
