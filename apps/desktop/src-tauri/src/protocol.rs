@@ -191,9 +191,12 @@ fn asset(home: &Home, path: &str) -> Response<Cow<'static, [u8]>> {
   if path == "/sw.js" || path == "/manifest.webmanifest" {
     return reply(StatusCode::NOT_FOUND, "text/plain", &b""[..]);
   }
+  let html = path == "/" || path.ends_with(".html");
+  if html && home.bundles.opens(&home.app.package_info().version.to_string()) {
+    crate::bundles::check_now(home.clone());
+  }
   match home.bundles.file(path) {
     Some(Some(bytes)) => {
-      let html = path == "/" || path.ends_with(".html");
       let mut response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, mime(if path == "/" { "index.html" } else { path }))
@@ -205,7 +208,13 @@ fn asset(home: &Home, path: &str) -> Response<Cow<'static, [u8]>> {
       }
       return response.body(Cow::Owned(bytes)).unwrap();
     }
-    Some(None) => return reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..]),
+    Some(None) => {
+      if home.bundles.stuck() {
+        let home = home.clone();
+        tauri::async_runtime::spawn(async move { home.eval("location.reload()") });
+      }
+      return reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..]);
+    }
     None => {}
   }
   let Some(asset) = home.app.asset_resolver().get(path.to_string()) else {

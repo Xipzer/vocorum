@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -110,6 +111,10 @@ pub struct Bundles {
   dir: PathBuf,
   saved: Mutex<Saved>,
   active: Mutex<Option<Active>>,
+  /// A file of the running bundle was not there, or not as signed, when the page asked for it.
+  broken: AtomicBool,
+  /// The page loaded last has drawn.
+  drawn: AtomicBool,
 }
 
 fn version(v: &str) -> Option<(u64, u64, u64)> {
@@ -243,7 +248,7 @@ impl Bundles {
     }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
-    let bundles = Bundles { dir, saved: Mutex::new(saved), active: Mutex::new(None) };
+    let bundles = Bundles { dir, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default() };
     bundles.choose(app_version);
     bundles
   }
@@ -286,7 +291,13 @@ impl Bundles {
           active = Some(a);
           break;
         }
-        Err(error) => eprintln!("[vocorum] UI bundle {seq} is not used: {error}"),
+        Err(error) => {
+          eprintln!("[vocorum] UI bundle {seq} is not used: {error}");
+          // It was the newest and it ran: the hub may give it once more, else the app has the older page until the next one.
+          if saved.highest == seq {
+            saved.highest = seq - 1;
+          }
+        }
       }
     }
     saved.current = active.as_ref().map(|a| a.seq);
@@ -317,15 +328,32 @@ impl Bundles {
   }
 
   /// The bundled file for a page path, if a bundle is active. `None`: serve the built-in files.
-  /// `Some(None)`: a bundle is active and has no such file.
+  /// `Some(None)`: a bundle is active and has no such file, or not as it was signed.
   pub fn file(&self, path: &str) -> Option<Option<Vec<u8>>> {
     let active = self.active.lock().unwrap();
     let active = active.as_ref()?;
     let path = path.trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
     let Some(hash) = active.files.get(path) else { return Some(None) };
-    let bytes = std::fs::read(active.root.join(path)).ok()?;
-    Some((&hex(&Sha256::digest(&bytes)) == hash).then_some(bytes))
+    let bytes = std::fs::read(active.root.join(path)).ok().filter(|bytes| &hex(&Sha256::digest(bytes)) == hash);
+    self.broken.fetch_or(bytes.is_none(), Relaxed);
+    Some(bytes)
+  }
+
+  /// The page is about to load: a bundle that is not whole any more is left for one that is. True: so it was.
+  pub fn opens(&self, app_version: &str) -> bool {
+    self.drawn.store(false, Relaxed);
+    let _ = self.file("/");
+    let broken = self.broken.swap(false, Relaxed);
+    if broken {
+      self.choose(app_version);
+    }
+    broken
+  }
+
+  /// The page lacks a file and has not drawn: it has nothing to lose by loading again.
+  pub fn stuck(&self) -> bool {
+    self.broken.load(Relaxed) && !self.drawn.load(Relaxed)
   }
 
   pub fn running_commit(&self) -> Option<String> {
@@ -378,6 +406,7 @@ impl Bundles {
 
   /// The page has booted and drawn: a bundle on trial becomes the good one.
   pub fn loaded(&self) -> Option<u64> {
+    self.drawn.store(true, Relaxed);
     let mut saved = self.saved.lock().unwrap();
     let running = self.running();
     if saved.trial.is_some() && saved.trial == running {
@@ -719,7 +748,7 @@ mod tests {
       let five = verify(&public, &manifest, &signature).unwrap();
       let root = dir.join("ui/5/files");
       unpack(&archive, &five, &root).unwrap();
-      let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })) };
+      let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default() };
 
       let (archive, files) = bundle(SIX);
       let (manifest, signature) = signed(&key, 6, &archive, &files);
@@ -844,6 +873,59 @@ mod tests {
     worse.nothing_came();
   }
 
+  #[test]
+  fn a_page_that_lost_a_file_under_the_app_is_left_at_its_next_load() {
+    // The build these run in has no key, so nothing stored checks out: the way leads to the built-in page.
+    let bad: [fn(&Path); 2] = [|file| std::fs::remove_file(file).unwrap(), |file| std::fs::write(file, b"other").unwrap()];
+    for (n, spoil) in bad.into_iter().enumerate() {
+      let pair = Pair::new(&format!("lost-{n}"));
+      let (bundles, root) = (&pair.bundles, pair.dir.join("ui/5/files"));
+      // Whole: it stays, and a file it never had is no fault of it.
+      assert!(!bundles.opens("0.3.0"));
+      assert_eq!(bundles.file("/none.js"), Some(None));
+      assert!(!bundles.stuck());
+      // A file it can do without while he looks at it: never one built into the app in its place. The next load leaves it.
+      bundles.loaded();
+      spoil(&root.join("fonts/a.woff2"));
+      assert_eq!(bundles.file("/fonts/a.woff2"), Some(None));
+      assert!(!bundles.stuck());
+      assert_eq!(bundles.running(), Some(5));
+      assert!(bundles.opens("0.3.0"));
+      assert_eq!(bundles.running(), None);
+
+      // One without which it never draws: it is to be loaded again at once.
+      let pair = Pair::new(&format!("lost-program-{n}"));
+      assert!(!pair.bundles.opens("0.3.0"));
+      spoil(&pair.dir.join("ui/5/files/assets/app-5.js"));
+      assert_eq!(pair.bundles.file("/assets/app-5.js"), Some(None));
+      assert!(pair.bundles.stuck());
+
+      // The page itself: this very load is the other page's.
+      let pair = Pair::new(&format!("lost-index-{n}"));
+      spoil(&pair.dir.join("ui/5/files/index.html"));
+      assert!(pair.bundles.opens("0.3.0"));
+      assert_eq!(pair.bundles.file("/"), None);
+      assert!(!pair.bundles.stuck());
+    }
+  }
+
+  #[tokio::test]
+  async fn a_page_lost_on_disk_is_fetched_again_and_a_refused_one_is_not() {
+    let pair = Pair::new("again");
+    // It ran 6 and lost it: with nothing newer at the hub it takes 6 once more.
+    *pair.bundles.saved.lock().unwrap() = Saved { current: Some(6), good: Some(6), highest: 6, ..Saved::default() };
+    pair.bundles.choose("0.3.0");
+    assert_eq!(pair.check().await, Ok(true));
+    pair.stands();
+    // 6 never drew, and then 5 was lost: 6 stays refused.
+    let mut pair = Pair::new("refused");
+    *pair.bundles.saved.lock().unwrap() = Saved { current: Some(5), good: Some(5), highest: 6, ..Saved::default() };
+    pair.bundles.choose("0.3.0");
+    pair.hub.insert("/client/ui/manifest?above=6".into(), (204, Vec::new()));
+    assert_eq!(pair.check().await, Ok(false));
+    pair.nothing_came();
+  }
+
   #[tokio::test]
   async fn a_bundle_made_of_files_is_on_trial_like_any_other() {
     let pair = Pair::new("trial");
@@ -909,7 +991,7 @@ mod tests {
       std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
     }
     // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
-    let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved::default()), active: Mutex::new(None) };
+    let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default() };
     bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
     let left = |name: &str| dir.join("ui").join(name).is_dir();
     assert!(!left("1") && left("2") && left("3.tmp/files"));
@@ -922,7 +1004,7 @@ mod tests {
 
   #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
-    let bundles = Bundles { dir: std::env::temp_dir(), saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None) };
+    let bundles = Bundles { dir: std::env::temp_dir(), saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).
     assert_eq!(bundles.takes_at_once(false), Some(9));
     // A window is open: the page chooses when to move (fresh.ts), never under the person.
