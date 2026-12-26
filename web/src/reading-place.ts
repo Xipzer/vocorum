@@ -70,6 +70,16 @@ export class ReadingPlace {
     this.mark(el)
     this.sized(el)
   }
+  /** What he pressed has opened or closed (unfold.ts): the list stands where it did, and he stands here now. The pane can
+   *  have changed in the same step, and nothing tells of that while the way is shown: a touch screen's foot is kept. */
+  folded(el: HTMLElement) {
+    const by = this.pane.height - el.clientHeight
+    if (by && this.pane.height && el.clientHeight && coarse() && this.follow.state === 'free' && !this.follow.reading(el)) {
+      this.follow.scroll(el, el.scrollTop + by)
+      this.follow.settle(el, 'free')
+    }
+    this.note(el)
+  }
   sized(el: HTMLElement) {
     this.pane = { height: el.clientHeight, fromEnd: fromEnd(el) }
   }

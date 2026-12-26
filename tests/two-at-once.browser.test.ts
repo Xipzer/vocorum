@@ -77,10 +77,11 @@ const gates = (p: Page) => ({
   act: (acts: Act[]) => p.evaluate((acts) => (window as unknown as { gates: Gates }).gates.act(acts), acts),
   waiting: () => p.evaluate(() => (window as unknown as { gates: Gates }).gates.waiting()),
 })
-const EDITED = 72, STEPS = 77, HERE = 80, TARGET = 66
+// HERE stands well over the end, or the reader of an older message is one at the newest.
+const EDITED = 62, STEPS = 65, HERE = 68, TARGET = 57
 
 /** One reader, at the newest message or at row HERE; `steps` act one after the other, those in one step in one frame. */
-async function reader(at: 'the newest message' | 'an older one', steps: Act[][]) {
+async function reader(at: 'the newest message' | 'an older one', steps: Act[][], loading = true) {
   const acts = steps.flat()
   await rows[EDITED]!.edit(`Row ${EDITED}`)
   const newest = (await thread.messages.fetch({ limit: 1 })).first()!
@@ -106,6 +107,11 @@ async function reader(at: 'the newest message' | 'an older one', steps: Act[][])
     await p.waitForTimeout(700)
     await to(rows[HERE]!.id)
     await expect.poll(async () => (await g.waiting()).pages, { timeout: 8000 }).toBeGreaterThan(0)
+    if (!loading) {
+      await g.act(['an older page'])
+      await list.locator(`#m-${rows[5]!.id}`).waitFor({ state: 'attached' })
+      await to(rows[HERE]!.id)
+    }
     if (at === 'the newest message') await to(null)
     await p.waitForTimeout(700)
     await p.evaluate((jump) => {
@@ -144,6 +150,7 @@ for (const at of ['the newest message', 'an older one'] as const) for (const [i,
   test.skipIf(!behaviour)(`at ${at}: ${one} and ${two} in one frame leave him where they do one after the other`, async () => {
     const what = one === 'a jump' || two === 'a jump' ? 'target' : at === 'the newest message' ? 'short' : 'here'
     const [ab, ba] = [await reader(at, [[one], [two]]), await reader(at, [[two], [one]])]
+    if (what === 'here') expect(Math.min(ab.short, ba.short), 'he does read further up').toBeGreaterThan(100)
     const both = [await reader(at, [[one, two]]), await reader(at, [[two, one]])]
     for (const now of both) {
       expect.soft(now[what]).not.toBeNull()
@@ -151,3 +158,12 @@ for (const at of ['the newest message', 'an older one'] as const) for (const [i,
       if (what === 'short') expect.soft(now.short).toBeLessThanOrEqual(1)
     }
   }, 90_000)
+
+// While an older page is on its way what he opens is there at once; without one its way is shown, and that too starts
+// from the pane as it is then.
+test.skipIf(!behaviour)('at an older one, all of the chat loaded: the box grows and steps opened in one frame leave him where they do one after the other', async () => {
+  const [ab, ba] = [await reader('an older one', [['the box grows'], ['steps opened']], false), await reader('an older one', [['steps opened'], ['the box grows']], false)]
+  const both = [await reader('an older one', [['the box grows', 'steps opened']], false), await reader('an older one', [['steps opened', 'the box grows']], false)]
+  expect(ab.here).toBe(ba.here)
+  for (const now of both) expect.soft(Math.abs(now.here! - ab.here!)).toBeLessThanOrEqual(1)
+}, 90_000)

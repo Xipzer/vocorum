@@ -3614,7 +3614,7 @@ export function Chat({
           follow.scroll(el, el.scrollTop - up)
           follow.settle(el, 'free')
         } else follow.keep(el)
-        spot.note(el)
+        spot.folded(el)
         noteLast(el)
         going.stands()
       },

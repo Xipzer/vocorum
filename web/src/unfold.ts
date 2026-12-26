@@ -61,8 +61,8 @@ export const unfolded = (pane: Element) => running.get(pane)?.()
 export function unfold(head: HTMLElement, change: () => void) {
   const pane = head.closest<HTMLElement>('.chat-history'), list = pane && lists.get(pane)
   const { ms, ease } = motionAt(head, '--move', '--ease-out')
-  if (!pane || !list?.still()) return change()
-  if (!ms || document.hidden) {
+  if (!pane || !list) return change()
+  if (!list.still() || !ms || document.hidden) {
     // Without the way too it is his press: what stood below the line is not held where it was.
     flushSync(change)
     return list.placed()
@@ -136,7 +136,11 @@ export function byWords(e: ReactMouseEvent<HTMLElement>) {
  *  is room for, it begins at the top of the view, and what is below it is further down. `foot`: pressed at its foot, which stays. */
 export function refold(words: HTMLElement, change: () => void, from: number | 'foot' = 0) {
   const pane = words.closest<HTMLElement>('.chat-history'), list = pane && lists.get(pane)
-  if (!pane || !list?.still()) return change()
+  if (!pane || !list) return change()
+  if (!list.still()) {
+    flushSync(change)
+    return list.placed()
+  }
   const was = words.getBoundingClientRect(), before = new Map<Element, DOMRect>(), side = around(words, pane, 0, false)
   for (const e of [...side.up, ...side.down]) before.set(e, e.getBoundingClientRect())
   const copy = words.cloneNode(true) as HTMLElement
