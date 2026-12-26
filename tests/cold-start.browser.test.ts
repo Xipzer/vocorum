@@ -1,5 +1,6 @@
-// The app opened with the hub out of reach (R154): every surface shows what was held last, or says what is missing
-// with Retry. None waits for ever under an outline, and none says "nothing here" of what it could not read.
+// The app opened with the hub out of reach (R154): every surface shows what was held last, or the outlines of what comes
+// as the hub is back, under the one notice that says so. None says "nothing here" of what it could not read, and none waits
+// without that notice.
 // LOOK=<folder> keeps a picture of each.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -42,7 +43,7 @@ function surfaces(p: Page, kind: Kind): Record<string, () => Promise<void>> {
   }
 }
 
-for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind}: opened without the hub, no surface waits for ever or says it is empty`, async () => {
+for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind}: opened without the hub, each surface waits for it under the one notice, and none says it is empty`, async () => {
   const p = await f.page(SIZES[kind], { theme: 'dark' }, { touch: kind !== 'desktop' })
   let away = false
   await p.routeWebSocket('**/client/events', (client) => { if (away) void client.close(); else client.connectToServer() })
@@ -62,11 +63,11 @@ for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${kind}-${name}.png` })
     const seen = await p.evaluate(() => {
       const shown = (at: string) => [...document.querySelectorAll<HTMLElement>(at)].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height > 0)
-      return { waits: shown('.outlines, .loading-mark, .history-skeleton, .to-come').map((e) => e.getAttribute('aria-label')), empty: shown('.empty:not(.not-loaded) b, .member-empty').map((e) => e.innerText), notes: shown('.error-note, .not-loaded').filter((e) => !e.closest('.history-edge') /* the chat behind it */).map((e) => e.innerText.replace(/\s+/g, ' ')) }
+      return { away: shown('.offline-notice').length > 0, waits: shown('.outlines, .loading-mark, .history-skeleton, .to-come').map((e) => e.getAttribute('aria-label')), empty: shown('.empty:not(.not-loaded) b, .member-empty').map((e) => e.innerText), notes: shown('.error-note, .not-loaded').filter((e) => !e.closest('.history-edge') /* the chat behind it */).map((e) => e.innerText.replace(/\s+/g, ' ')) }
     })
-    expect.soft(seen.waits, `${kind} ${name} still waits`).toEqual([])
-    if (seen.notes.length) expect.soft(seen.empty, `${kind} ${name} says it is empty beside what failed`).toEqual([])
-    if (name === 'inbox') expect.soft(seen.notes.length, `${kind}: one cause, one note`).toBe(1)
+    if (seen.waits.length) expect.soft(seen.away, `${kind} ${name} waits, and nothing says for what`).toBe(true)
+    if (seen.notes.length || seen.waits.length) expect.soft(seen.empty, `${kind} ${name} says it is empty beside what is missing`).toEqual([])
+    if (name === 'inbox') expect.soft([seen.waits.length > 0, seen.notes.length], `${kind}: outlines, notes`).toEqual([true, 0])
     expect.soft(seen.notes.filter((n) => /(reach|connect to) the hub/i.test(n)), `${kind} ${name} says again what the bar above says`).toEqual([])
     if (name === 'logs') expect.soft(await p.getByText('No machine logs available').count(), 'not known: it could not be read').toBe(0)
     if (name === 'updates') expect.soft(await p.getByText('Update unsuccessful').count(), 'no update was tried').toBe(0)

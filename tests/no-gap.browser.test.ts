@@ -28,6 +28,17 @@ const PHONE_APP: Mode = 'phone-app', DESKTOP: Mode = 'desktop'
 const open = (mode: Mode) => (mode === 'phone-app' ? f.page('phone', {}, { touch: true, ios: true }) : f.page('desktop'))
 const line = (label: string) => `${label}\nThe second line of ${label}.`
 
+// More than comes with the newest page: with it come a hundred after the message he read last.
+const MUCH = 260, HOLE = 150
+
+// On to where what came with the page ends: the next one is asked for from there.
+const toHole = async (p: Page, missed: { id: string }[]) => {
+  const at = p.locator(`#m-${missed[95]!.id}`)
+  await at.waitFor({ state: 'attached' })
+  await history(p).evaluate((el) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: 400, bubbles: true })))
+  await at.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+}
+
 async function thread(count: number) {
   const th = await f.demo.kimaki.threads.create({ name: `Away thread ${++n}` })
   const sent = []
@@ -163,7 +174,7 @@ test.skipIf(!behaviour)('a phone, as the app: a page that fails to load leaves a
     await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, elsewhere.id)
     await p.locator('.chat').getByText('Elsewhere.').waitFor()
-    const missed = await post(th, 120)
+    const missed = await post(th, MUCH)
     let failing = true, refused = 0
     await p.route((u) => u.pathname === `/client/channels/${th.id}/messages` && u.searchParams.has('after'), (r) => failing
       ? (refused++, r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub is busy' }) }))
@@ -171,6 +182,7 @@ test.skipIf(!behaviour)('a phone, as the app: a page that fails to load leaves a
     await p.reload()
     await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
+    await toHole(p, missed)
     const retry = p.locator('.history-gap .not-loaded').getByRole('button', { name: 'Retry' })
     await retry.waitFor({ state: 'attached' })
     expect(await button(p).count()).toBe(0)
@@ -180,7 +192,7 @@ test.skipIf(!behaviour)('a phone, as the app: a page that fails to load leaves a
     expect(refused).toBe(asked)
     failing = false
     await retry.evaluate((b) => (b as HTMLButtonElement).click())
-    await expect.poll(() => p.locator(`#m-${missed[0]!.id}`).count()).toBe(1)
+    await expect.poll(() => p.locator(`#m-${missed[HOLE]!.id}`).count()).toBe(1)
     await expect.poll(() => retry.count()).toBe(0)
     await readDown(p)
     for (const m of missed) expect(await p.locator(`#m-${m.id}`).count()).toBe(1)
@@ -197,21 +209,22 @@ async function failedPage() {
   await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
   await p.evaluate((id) => { location.hash = `#/c/${id}` }, elsewhere.id)
   await p.locator('.chat').getByText('Elsewhere.').waitFor()
-  const missed = await post(th, 120)
+  const missed = await post(th, MUCH)
   let failing = true
   await p.route((u) => u.pathname === `/client/channels/${th.id}/messages` && u.searchParams.has('after'), (r) => (failing ? r.abort() : r.continue()))
   await p.reload()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
+  await toHole(p, missed)
   const retry = p.getByRole('alert').filter({ hasText: "Couldn't load the messages." }).getByRole('button', { name: 'Retry' })
   await retry.waitFor({ state: 'attached' })
   // Nothing asks again by itself while nothing has changed: the line stays.
   failing = false
   await p.waitForTimeout(1500)
   expect(await retry.count()).toBe(1)
-  expect(await p.locator(`#m-${missed[0]!.id}`).count()).toBe(0)
+  expect(await p.locator(`#m-${missed[HOLE]!.id}`).count()).toBe(0)
   const filled = async () => {
-    await expect.poll(() => p.locator(`#m-${missed[0]!.id}`).count(), { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => p.locator(`#m-${missed[HOLE]!.id}`).count(), { timeout: 10_000 }).toBe(1)
     await expect.poll(() => retry.count()).toBe(0)
   }
   return { p, gap, filled }
