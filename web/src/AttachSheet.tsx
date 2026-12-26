@@ -254,6 +254,9 @@ export function AttachSheet({
   // Lifting, it starts below the screen with no room and rises from there; going, it goes back
   // there. Both are a transition of its room, so a turn taken halfway carries on from where it is.
   const [placed, setPlaced] = useState(phase !== 'lift')
+  // It went down for a keyboard that did not come: only its room is still to be given back.
+  const sank = useRef(false)
+  if (phase !== 'leaving') sank.current = phase === 'yielding'
   useLayoutEffect(() => mark('drawer-open', { shown: true }), [])
   useLayoutEffect(() => { if (phase !== 'leaving' && phase !== 'yielding') return () => mark('drawer-close', { shown: true }) }, [phase])
   useLayoutEffect(() => {
@@ -625,7 +628,7 @@ export function AttachSheet({
   ]
 
   return (
-    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${tall ? ' grid' : ''}${content ? ' content' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label={content ? 'Emoji' : 'Add to message'} style={place}>
+    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${phase === 'leaving' && sank.current ? ' sunk' : ''}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${tall ? ' grid' : ''}${content ? ' content' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label={content ? 'Emoji' : 'Add to message'} style={place}>
       {tall
         ? <button type="button" className="attach-grab" aria-label={full ? 'Collapse' : 'Expand'} {...grab} onClick={() => { if (!pulled.current) other() }} />
         : <div className="attach-grab" {...grab} />}

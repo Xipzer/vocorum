@@ -70,6 +70,19 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 .attach-sheet.yielding {
   animation: attach-sink var(--attach-move) var(--attach-ease) forwards, attach-unsettle var(--attach-move) var(--attach-ease) forwards;
 }
+/* No keyboard came: it stays down, and the box comes down with its room. */
+.attach-sheet.sunk:not(.over) {
+  animation: attach-give var(--attach-move) var(--attach-ease);
+}
+@keyframes attach-give {
+  from {
+    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - max(10px, env(safe-area-inset-bottom)));
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
 @keyframes attach-rise {
   from {
     transform: translateY(100%);
