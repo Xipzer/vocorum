@@ -115,14 +115,15 @@ mod ios {
 
   use crate::homes::Home;
   use crate::parts::Stop;
-  use tokio::sync::{mpsc, watch, Notify};
+  use crate::ready::Rooms;
+  use tokio::sync::{mpsc, watch, Notify, Semaphore, SemaphorePermit};
   use vocorum_photos::Photos;
 
   use super::{UploadFailure, CANCELLED};
 
-  // Uploads that run at once; the rest wait their turn (still cancellable). Each one prepares a
-  // file on the phone first, so ten ticked videos never fill its storage at the same time.
-  const AT_ONCE: usize = 2;
+  // Uploads begun at the hub at once, which takes no more than 50 unfinished ones of a device. The rest wait (still
+  // cancellable); how many of the begun ones use the line at once is away.rs's.
+  const BEGUN_MOST: usize = 32;
   const PIECE: usize = 256 * 1024;
 
   #[derive(Deserialize)]
@@ -193,11 +194,12 @@ mod ios {
           async move {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let token = format!("ready-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-            let stamp = stamp(&app, &id).await?;
+            let (stamp, began) = (stamp(&app, &id).await?, std::time::Instant::now());
             let mut one = Prepared::new(call(&app, "export", json!({ "id": id, "token": token, "here": true })).await.ok()?);
             let path = one.export.path.clone();
             one.hash = Some(tokio::task::spawn_blocking(move || crate::parts::hash(path.as_ref())).await.ok()?.ok()?);
             one.stamp = Some(stamp);
+            eprintln!("[vocorum] ready before Send: {} bytes, {} ms", one.export.size, began.elapsed().as_millis());
             Some((one.export.size, one))
           }
         })
@@ -277,9 +279,31 @@ mod ios {
     }
   }
 
-  fn turns() -> &'static tokio::sync::Semaphore {
-    static TURNS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
-    TURNS.get_or_init(|| tokio::sync::Semaphore::new(AT_ONCE))
+  static TURNS: Semaphore = Semaphore::const_new(BEGUN_MOST);
+  static ROOMS: Rooms = Rooms::new();
+
+  /// The file of it, with the room it takes on the phone where it was not prepared. `parts`: without them it needs and keeps
+  /// that in any case, for then nothing else says how many go at once.
+  async fn file(home: &Home, id: &str, filename: Option<&str>, token: &str, parts: bool) -> Result<(Arc<Prepared>, Option<SemaphorePermit<'static>>), UploadFailure> {
+    let (rooms, mut room) = (ROOMS.of(filename), None);
+    if !parts {
+      let _still = crate::away::still();
+      room = rooms.acquire().await.ok();
+    }
+    loop {
+      if let Some(ready) = prepared(home, id).await {
+        return Ok((ready, room.filter(|_| !parts)));
+      }
+      if room.is_some() {
+        let began = std::time::Instant::now();
+        let export: Export = call(&home.app, "export", json!({ "id": id, "token": token })).await?;
+        eprintln!("[vocorum] written for an upload: {} bytes, {} ms", export.size, began.elapsed().as_millis());
+        let room = room.filter(|_| !parts || Rooms::keeps(&export.content_type));
+        return Ok((Arc::new(Prepared::new(export)), room));
+      }
+      let _still = crate::away::still();
+      room = picked().room(&home.label, id, rooms).await;
+    }
   }
 
   pub async fn upload(home: &Home, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
@@ -287,44 +311,39 @@ mod ios {
     // Two pages may name an upload alike.
     let token = own_token(home, &token);
     stops().lock().unwrap().insert(token.clone(), stop.clone());
+    let place = crate::away::place();
     let result = async {
       let _turn = tokio::select! {
-        turn = turns().acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
+        turn = TURNS.acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
         _ = stop.ended() => return Err(CANCELLED.into()),
       };
       let _busy = crate::away::busy();
-      send(home, &id, filename, &token, &progress, parts, &stop).await
+      send(home, &id, filename, &token, &progress, parts, &place, &stop).await
     }
     .await;
     stops().lock().unwrap().remove(&token);
     result
   }
 
-  async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Stop) -> Result<Value, UploadFailure> {
-    let app = &home.app;
+  #[allow(clippy::too_many_arguments)]
+  async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, place: &crate::away::Place, stop: &Stop) -> Result<Value, UploadFailure> {
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
-    let ready = tokio::select! {
-      ready = prepared(home, id) => ready,
+    let (file, _room) = tokio::select! {
+      file = file(home, id, filename.as_deref(), token, parts.is_some()) => file?,
       _ = stop.ended() => return Err(CANCELLED.into()),
-    };
-    let file = match ready {
-      Some(ready) => ready,
-      None => tokio::select! {
-        export = call(app, "export", json!({ "id": id, "token": token })) => Arc::new(Prepared::new(export?)),
-        _ = stop.ended() => return Err(CANCELLED.into()),
-      },
     };
     // Not before the file is there: a long film can take minutes, and he who leaves would wait for it each time.
     let begins = parts.is_some().then(crate::away::begins);
     let export = &file.export;
     let total = export.size;
-    let _ = progress.send(json!({ "sent": 0, "total": total }));
     let name = urlencoding(&filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name.clone()));
     if let Some(key) = parts {
       let report = progress.clone();
-      let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone(), begins };
-      return crate::parts::send(home, part, move |upload, sent| drop(report.send(json!({ "sent": sent, "total": total, "upload": upload }))), stop).await;
+      let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone(), begins, place };
+      // No size before its turn: from there on the page counts how long it stands still.
+      return crate::parts::send(home, part, move |upload, sent| drop(report.send(json!({ "sent": sent.unwrap_or(0), "total": sent.map_or(0, |_| total), "upload": upload }))), stop).await;
     }
+    let _ = progress.send(json!({ "sent": 0, "total": total }));
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
     let bearer = hub.proved_token().await?;
 

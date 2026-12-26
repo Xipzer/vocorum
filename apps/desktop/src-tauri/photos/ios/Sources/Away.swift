@@ -8,9 +8,9 @@
 // (https://developer.apple.com/documentation/foundation/urlsessionconfiguration/isdiscretionary).
 //
 // Until the hold ends the app sends the same thing itself, and two senders would end each other's requests at the hub. So
-// iOS's stands still at its first step: iOS has to ask the app whether the hub's certificate is the right one, before a byte
-// goes, and is told only once the app has stopped (`go`). `earliestBeginDate` could put the request off as well, but only by
-// a guess, and Apple does not say how it counts one that begins after the app has left.
+// iOS's begins only when the app is not likely to run any more (`begins`: away.rs says why). Where it runs longer, as in a
+// call, iOS's stands still at its first step: iOS has to ask the app whether the hub's certificate is the right one, before a
+// byte goes, and is told only once the app has stopped (`go`).
 //
 // When he is back, whatever still goes is taken back and the app goes on by itself. What an earlier start of the app gave
 // to iOS stays with iOS: nobody else has it.
@@ -32,8 +32,12 @@ private struct AwayJob: Codable {
   let headers: [String: String]
   /// Not before so many seconds.
   let later: Double?
+  /// The same for what is asked as he leaves: from then on the app is not likely to run any more.
+  let begins: Double?
   /// Under which the upload began at the hub.
   let key: String?
+  /// Which of how many files, for the line about it.
+  let nth: String?
 }
 
 /// What a request carries with it, for this app started anew: no key in it.
@@ -49,6 +53,7 @@ private struct AwayMark: Codable {
   /// How many seconds iOS was to wait with it.
   var later: Double?
   var key: String?
+  var nth: String?
 }
 
 final class Away: NSObject, URLSessionDataDelegate {
@@ -228,7 +233,7 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   private func send(_ job: AwayJob) {
     let isFront = UIApplication.shared.applicationState != .background, now = Date()
-    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later, key: job.key)
+    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later, key: job.key, nth: job.nth)
     guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, 0, 0, 0, "") }
     var request = URLRequest(url: url)
     request.httpMethod = job.method
@@ -236,7 +241,8 @@ final class Away: NSObject, URLSessionDataDelegate {
     Away.opens(job.file)
     let task = session.uploadTask(with: request, fromFile: URL(fileURLWithPath: job.file))
     task.taskDescription = String(decoding: written, as: UTF8.self)
-    task.earliestBeginDate = job.later.map { Date(timeIntervalSinceNow: $0) }
+    let wait = max(job.later ?? 0, job.begins ?? 0)
+    if wait > 0 { task.earliestBeginDate = Date(timeIntervalSinceNow: wait) }
     ours.insert(task.taskIdentifier)
     standing.insert(task.taskIdentifier)
     newest[job.name] = task.taskIdentifier
@@ -244,7 +250,10 @@ final class Away: NSObject, URLSessionDataDelegate {
     session.getAllTasks { tasks in
       DispatchQueue.main.async { [self] in
         guard newest[job.name] == task.taskIdentifier else { return }
-        tasks.filter { $0.taskIdentifier != task.taskIdentifier && Away.mark($0)?.upload == job.name }.forEach { $0.cancel() }
+        for old in tasks where old.taskIdentifier != task.taskIdentifier && Away.mark(old)?.upload == job.name {
+          step(old, "a newer one stands")
+          old.cancel()
+        }
       }
     }
     task.resume()
@@ -280,6 +289,8 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   // MARK: what became of each, in counts and codes
 
+  private static func has(_ steps: [String]?, _ word: String) -> Bool { steps?.contains { $0.hasPrefix(word) } == true }
+
   private func ago(_ since: Date) -> String { "\(Int(Date().timeIntervalSince(since))) s" }
 
   private func step(_ task: URLSessionTask, _ what: String) { steps[task.taskIdentifier, default: []].append(what) }
@@ -288,16 +299,23 @@ final class Away: NSObject, URLSessionDataDelegate {
   private func line(_ task: URLSessionTask, _ mark: AwayMark, _ status: Int, _ error: NSError?) -> String {
     let id = task.taskIdentifier
     guard let made = mark.made, let after = mark.after, let front = mark.front else { return "" }
-    guard !ours.contains(id) || !front || goneAt.timeIntervalSince1970 >= made else { return "" }
+    guard !ours.contains(id) || !front || goneAt.timeIntervalSince1970 >= made || Away.has(steps[id], "refused") else { return "" }
     let left = Date(timeIntervalSince1970: made - Double(after) / 1000)
     let tries = metrics[id]?.transactionMetrics.filter { $0.requestStartDate != nil } ?? []
     let began = tries.first?.requestStartDate.map { "began \(Int($0.timeIntervalSince(left))) s" } ?? "never began"
-    let code = error.map { "\($0.domain) \($0.code)" } ?? "no error"
+    // iOS's own reason for ending it, where it gives one.
+    let reason = (error?.userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).map { " by iOS \($0)" } ?? ""
+    let code = error.map { "\($0.domain) \($0.code)\(reason)" } ?? "no error"
     // What matters most first: the hub cuts a long line.
-    let of = [
-      "status \(status), \(code)", "made \(front ? "in front" : "behind") \(after) ms",
-      "sent \(task.countOfBytesSent) of \(task.countOfBytesExpectedToSend)", "\(began), \(tries.count) tries\(tries.last?.isCellular == true ? ", mobile" : "")",
-      "over \(ago(left))"] + (steps[id] ?? (ours.contains(id) ? [] : ["app new"]))
+    var of = ["status \(status), \(code)"]
+    if let nth = mark.nth { of.append(nth) }
+    of.append("made \(front ? "in front" : "behind") \(after) ms")
+    of.append("sent \(task.countOfBytesSent) of \(task.countOfBytesExpectedToSend)")
+    of.append("\(began), \(tries.count) tries\(tries.last?.isCellular == true ? ", mobile" : "")")
+    // By iOS's own clock: the app hears of it only as iOS wakes it, or as he is back.
+    if let done = metrics[id]?.transactionMetrics.last?.responseEndDate { of.append("done \(Int(done.timeIntervalSince(left))) s") }
+    of.append("over \(ago(left))")
+    of += steps[id] ?? (ours.contains(id) ? [] : ["app new"])
     return of.joined(separator: "; ")
   }
 
@@ -306,15 +324,22 @@ final class Away: NSObject, URLSessionDataDelegate {
   /// Only a certificate for this hub's name that this hub's own authority signed, as everywhere in the app (hub.rs).
   func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge, completionHandler done: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
     guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else { return done(.performDefaultHandling, nil) }
-    guard let trust = challenge.protectionSpace.serverTrust, let mark = Away.mark(task), let der = Data(base64Encoded: mark.ca), let ca = SecCertificateCreateWithData(nil, der as CFData) else { return done(.cancelAuthenticationChallenge, nil) }
+    // Ended for any reason it is the same -999. So each says its own word: this one "refused", the app's own "he was back",
+    // "the app was done" or "a newer one stands", and what has none of them, nor "asked", iOS ended before it asked.
+    if !Away.has(steps[task.taskIdentifier], "asked") { step(task, "asked \(ago(leftAt))") }
+    let no = { [self] (why: String) in
+      step(task, "refused: \(why)")
+      done(.cancelAuthenticationChallenge, nil)
+    }
+    guard let trust = challenge.protectionSpace.serverTrust, let mark = Away.mark(task), let der = Data(base64Encoded: mark.ca), let ca = SecCertificateCreateWithData(nil, der as CFData) else { return no("nothing to go by") }
     SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, mark.host as CFString))
     SecTrustSetAnchorCertificates(trust, [ca] as CFArray)
     SecTrustSetAnchorCertificatesOnly(trust, true)
     SecTrustSetNetworkFetchAllowed(trust, false)
-    guard SecTrustEvaluateWithError(trust, nil) else { return done(.cancelAuthenticationChallenge, nil) }
+    var error: CFError?
+    guard SecTrustEvaluateWithError(trust, &error) else { return no("certificate \(error.map { CFErrorGetCode($0) } ?? 0)") }
     let yes = { done(.useCredential, URLCredential(trust: trust)) }
     guard standing.contains(task.taskIdentifier) else { return yes() }
-    if asked[task.taskIdentifier] == nil { step(task, "asked \(ago(leftAt))") }
     asked[task.taskIdentifier, default: []].append(yes)
   }
 

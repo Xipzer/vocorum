@@ -11,11 +11,36 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore, SemaphorePermit};
 
 /// Of all of them together. A film is a clone of the library's own file and takes no room, a photo as a JPEG some MB: this is
 /// for films that cannot be cloned, and small beside what a phone needs free to work at all.
 const MOST: u64 = 1024 * 1024 * 1024;
+
+/// Uploads at once of what is not prepared: each writes a file on the phone first, so ten ticked films never fill it at the
+/// same time. A film keeps its room until the hub has it. A photo needs it only while it is written: all of a message are
+/// ready in some seconds then, and with iOS if he leaves.
+pub struct Rooms {
+  films: Semaphore,
+  photos: Semaphore,
+}
+
+impl Rooms {
+  pub const fn new() -> Rooms {
+    Rooms { films: Semaphore::const_new(2), photos: Semaphore::const_new(2) }
+  }
+
+  /// By the name it is sent under, before anything is read. What does not say what it is counts as a film.
+  pub fn of(&self, filename: Option<&str>) -> &Semaphore {
+    let photo = filename.and_then(|name| name.rsplit_once('.')).is_some_and(|(_, ext)| ["jpg", "jpeg", "png", "gif", "heic", "webp"].contains(&ext.to_ascii_lowercase().as_str()));
+    if photo { &self.photos } else { &self.films }
+  }
+
+  /// Whether it keeps its room, now that it is written.
+  pub fn keeps(content_type: &str) -> bool {
+    !content_type.starts_with("image/")
+  }
+}
 
 struct Shelf<T> {
   /// The newest last.
@@ -99,6 +124,22 @@ impl<T> Ready<T> {
         }
       }
       let _ = turn.changed().await;
+    }
+  }
+
+  /// One that is not prepared needs room of its own on the phone: that room as soon as there is some, or none once it is
+  /// prepared meanwhile.
+  pub async fn room<'a>(&self, of: &str, id: &str, rooms: &'a Semaphore) -> Option<SemaphorePermit<'a>> {
+    let (name, mut turn) = (named(of, id), self.turn.subscribe());
+    let comes = async {
+      while !self.shelf().kept.contains_key(&name) {
+        let _ = turn.changed().await;
+      }
+    };
+    tokio::select! {
+      biased;
+      _ = comes => None,
+      room = rooms.acquire() => room.ok(),
     }
   }
 
@@ -192,6 +233,30 @@ mod tests {
     ready.want("own", &ids(&["500", "300", "2000"]));
     ready.work(prepare).await;
     assert!(ready.take("own", "500").await.is_some());
+  }
+
+  #[tokio::test]
+  async fn what_is_not_prepared_waits_for_room_and_goes_without_once_it_is() {
+    let (ready, rooms) = (Ready::default(), Semaphore::new(1));
+    let prepare = |id: String| async move { (id != "in iCloud").then_some((MB, id)) };
+    ready.want("own", &ids(&["a", "in iCloud"]));
+    let taken = ready.room("own", "a", &rooms).await;
+    assert!(taken.is_some());
+    let waits = |id: &'static str| tokio::time::timeout(Duration::from_millis(50), ready.room("own", id, &rooms));
+    assert!(waits("a").await.is_err());
+    let (_, a) = tokio::join!(ready.work(prepare), waits("a"));
+    assert!(matches!(a, Ok(None)));
+    assert!(waits("in iCloud").await.is_err());
+    drop(taken);
+    assert!(matches!(waits("in iCloud").await, Ok(Some(_))));
+  }
+
+  #[test]
+  fn photos_do_not_wait_for_films() {
+    let rooms = Rooms::new();
+    let _films = [rooms.of(Some("a.mov")).try_acquire().unwrap(), rooms.of(None).try_acquire().unwrap()];
+    assert!(rooms.of(Some("b.MP4")).try_acquire().is_err() && rooms.of(Some("SPOILER_c.JPG")).try_acquire().is_ok());
+    assert!(Rooms::keeps("video/quicktime") && !Rooms::keeps("image/jpeg"));
   }
 
   #[tokio::test]

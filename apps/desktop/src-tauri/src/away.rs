@@ -6,9 +6,11 @@
 // app, iOS lets go of it and the app goes on from what the hub has by then. The hub passes over bytes it has already
 // (`again=1`), since iOS sends the same request again after a cut line.
 //
-// The app's own uploads (parts.rs) are here for as long as they run. A file the page sends itself is put aside by the
-// page (`away_keep`): nobody else can read it, and the page stands still while the app is away. What he sent and the hub has
-// not heard of, the page leaves here as one body (`away_left`): the app brings that itself as soon as he leaves, or iOS.
+// The app's own uploads (parts.rs) are here from the moment the hub has named them, also while they wait for their turn
+// on the line: what is not here as he leaves, iOS never hears of, and iOS wakes the app only once it is done with all it
+// has. A file the page sends itself is put aside by the page (`away_keep`): nobody else can read it, and the page stands
+// still while the app is away. What he sent and the hub has not heard of, the page leaves here as one body
+// (`away_left`): the app brings that itself as soon as he leaves, or iOS.
 
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
@@ -33,6 +35,12 @@ const BEHIND: &str = "left behind";
 /// When iOS begins what it has given up just before, in seconds: twice as long each time, or a hub that is off all night would
 /// wake the app over and over.
 const LATER: std::ops::RangeInclusive<u64> = 15..=900;
+/// When iOS begins what it is given as he leaves, in seconds from then: just after the time iOS lets the app run on. Begun at
+/// once it would stand at the certificate until the app has stopped (Away.swift), and on an iPhone it was ended there within a
+/// tenth of a second (-999); the next one was made from the background then, and that iOS sends when it sees fit.
+const FROM_IOS: u64 = 30;
+/// How many files of the phone's library the app sends at once. The others have all they need and wait, in his order.
+const AT_ONCE: usize = 2;
 /// A piece of a file the page puts aside.
 const PIECE: usize = 1024 * 1024;
 
@@ -66,6 +74,12 @@ struct Up {
   brings: AtomicBool,
   /// The app's own try of it is over (`Going::leave`): only iOS has it, and this name for its bytes.
   spare: OnceLock<PathBuf>,
+  /// Its place on the line, for a file of the phone's library: the lower ones go first.
+  place: AtomicU64,
+  /// Of a file of the page's own, which the page sends as it likes: only for its number.
+  number: Option<Place>,
+  /// Which of how many files it was as iOS was first asked: one that is missing there shows in the hub's log.
+  nth: OnceLock<String>,
 }
 
 impl Up {
@@ -80,7 +94,7 @@ impl Up {
 
   #[allow(clippy::too_many_arguments)]
   fn of(name: String, file: &Path, from: u64, size: u64, have: u64, ask: Ask, rest: (PathBuf, String), own: Option<Own>) -> Arc<Up> {
-    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into(), spare: OnceLock::new() })
+    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into(), spare: OnceLock::new(), place: u64::MAX.into(), number: None, nth: OnceLock::new() })
   }
 
   fn bytes(&self) -> &Path {
@@ -92,14 +106,30 @@ impl Up {
     turned();
   }
 
-  /// The app got nowhere with it. Whether iOS has it now: only while he is away, for in front iOS sends nothing.
+  /// The app got nowhere with it. Whether it stays here all the same, with iOS or for another try of the app's own: only
+  /// while he is away, for in front iOS sends nothing. iOS has it from when it begins; before that nobody else would send it.
   fn give_way(&self) -> bool {
     let given = AWAY.load(Ordering::SeqCst) && self.given.load(Ordering::SeqCst);
-    if given && !self.handed.load(Ordering::SeqCst) {
+    if given && begins_in() == 0 && !self.handed.load(Ordering::SeqCst) {
       self.hand(true);
       system::go(&self.name);
     }
     given
+  }
+
+  fn nth(&self) -> Option<&String> {
+    if self.nth.get().is_none() {
+      let mine = self.number.as_ref().map_or(self.place.load(Ordering::SeqCst), |place| place.0);
+      let _ = places().nth(mine).map(|nth| self.nth.set(nth));
+    }
+    self.nth.get()
+  }
+
+  /// Whether as many as go at once are before it on the line. What iOS sends takes no place there.
+  fn waits(&self) -> bool {
+    let (mine, rest) = (self.place.load(Ordering::SeqCst), |up: &Up| up.have.load(Ordering::SeqCst) < up.size);
+    let before = |up: &Up| up.place.load(Ordering::SeqCst) < mine && rest(up) && !up.handed.load(Ordering::SeqCst) && !earlier_ones().contains(&up.name);
+    rest(self) && ups().values().filter(|up| before(up)).count() >= AT_ONCE
   }
 
   /// It is at the hub, or not wanted any more. Whether it still stood here: another try may stand in its place by now.
@@ -184,7 +214,7 @@ pub fn named(label: &str, key: &str, upload: &str) {
 pub async fn may_begin(label: &str, key: &str) {
   let with_ios = || {
     let named: Vec<_> = keys().iter().filter(|(name, of)| *of == key && name.split_once(' ').is_some_and(|(of, _)| of == label)).map(|(name, _)| name.clone()).collect();
-    AWAY.load(Ordering::SeqCst) && named.iter().any(|name| earlier_ones().contains(name) || ups().get(name).is_some_and(|up| up.handed.load(Ordering::SeqCst) || (sleeping() && up.given.load(Ordering::SeqCst))))
+    AWAY.load(Ordering::SeqCst) && named.iter().any(|name| ups().get(name).is_some_and(|up| up.handed.load(Ordering::SeqCst) || (sleeping() && up.given.load(Ordering::SeqCst))) || earlier_ones().contains(name))
   };
   let mut turn = turns().subscribe();
   if with_ios() {
@@ -227,6 +257,47 @@ fn is_id(upload: &str) -> bool {
   (1..=80).contains(&upload.len()) && upload.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
+/// A file's place in his order, from Send until it is over with, also while it is not ready yet.
+pub struct Place(u64);
+
+#[derive(Default)]
+struct Places {
+  next: u64,
+  /// The first of those that count together: from when none was under way until none is any more.
+  first: u64,
+  open: usize,
+}
+
+impl Places {
+  fn take(&mut self) -> u64 {
+    if self.open == 0 {
+      self.first = self.next;
+    }
+    self.open += 1;
+    self.next += 1;
+    self.next - 1
+  }
+
+  fn nth(&self, place: u64) -> Option<String> {
+    place.checked_sub(self.first).filter(|_| place < self.next).map(|n| format!("file {} of {}", n + 1, self.next - self.first))
+  }
+}
+
+fn places() -> std::sync::MutexGuard<'static, Places> {
+  static PLACES: Mutex<Places> = Mutex::new(Places { next: 0, first: 0, open: 0 });
+  PLACES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn place() -> Place {
+  Place(places().take())
+}
+
+impl Drop for Place {
+  fn drop(&mut self) {
+    places().open -= 1;
+  }
+}
+
 /// An upload of the app's own, for as long as it runs.
 pub struct Going(Arc<Up>);
 
@@ -257,18 +328,36 @@ impl Going {
     }
   }
 
-  pub fn new(home: &Home, upload: &str, file: &Path, size: u64, have: u64) -> Going {
-    Going::stands(Up::new(home, upload, file, 0, size, have))
+  pub fn new(home: &Home, upload: &str, file: &Path, size: u64, have: u64, place: &Place) -> Going {
+    let up = Up::new(home, upload, file, 0, size, have);
+    up.place.store(place.0, Ordering::SeqCst);
+    Going::stands(up)
   }
 
   pub fn has(&self, have: u64) {
     self.0.have.store(have, Ordering::SeqCst);
+    // The next one on the line may go.
+    if have >= self.0.size {
+      turned();
+    }
   }
 
-  /// One request of it, only while the app sends it itself: dropped when it is iOS's turn, and made again after that.
+  /// Until it is this one's turn on the line.
+  pub async fn turn(&self) {
+    let mut turn = turns().subscribe();
+    while self.0.waits() {
+      let _ = turn.changed().await;
+    }
+  }
+
+  /// One request of it, in its turn and only while the app sends it itself: dropped when it is iOS's turn, and made again after that.
   /// The hub then says where it is. `lost`: the hub was not reached.
   pub async fn here<T, F: Future<Output = T>>(&self, lost: impl Fn(&T) -> bool, request: impl Fn() -> F) -> T {
-    here(|| self.0.handed.load(Ordering::SeqCst) || earlier_ones().contains(&self.0.name), |said| lost(said) && self.0.give_way(), request).await
+    here(|| self.0.handed.load(Ordering::SeqCst) || earlier_ones().contains(&self.0.name), |said| lost(said) && self.0.give_way(), || async {
+      self.turn().await;
+      request().await
+    })
+    .await
   }
 }
 
@@ -280,8 +369,8 @@ impl Drop for Going {
   }
 }
 
-/// `to_ios`: what the request said leaves it to iOS.
-async fn here<T, F: Future<Output = T>>(handed: impl Fn() -> bool, to_ios: impl Fn(&T) -> bool, request: impl Fn() -> F) -> T {
+/// `stays`: what the request said is no answer, and it is made again, by the app or by iOS.
+async fn here<T, F: Future<Output = T>>(handed: impl Fn() -> bool, stays: impl Fn(&T) -> bool, request: impl Fn() -> F) -> T {
   let mut turn = turns().subscribe();
   loop {
     if handed() {
@@ -295,10 +384,18 @@ async fn here<T, F: Future<Output = T>>(handed: impl Fn() -> bool, to_ios: impl 
         let _ = turn.changed().await;
       }
     };
+    let sends = async {
+      let said = request().await;
+      if !stays(&said) {
+        return Some(said);
+      }
+      tokio::time::sleep(Duration::from_secs(1)).await;
+      None
+    };
     tokio::select! {
       biased;
       _ = taken => {}
-      said = request() => if !to_ios(&said) {
+      said = sends => if let Some(said) = said {
         return said;
       },
     }
@@ -325,7 +422,14 @@ pub fn keep(home: &Home, upload: &str, from: u64, at: u64, size: u64, bytes: &[u
   }
   let length = add(&file, at - from, bytes).map_err(|e| e.to_string())?;
   if from + length == size {
-    let up = ups().entry(name).or_insert_with(|| Up::new(home, upload, &file, from, size, from)).clone();
+    let new = || {
+      let mut up = Up::new(home, upload, &file, from, size, from);
+      if let Some(up) = Arc::get_mut(&mut up) {
+        up.number = Some(place());
+      }
+      up
+    };
+    let up = ups().entry(name).or_insert_with(new).clone();
     stands(&up);
   }
   may_come();
@@ -645,8 +749,15 @@ static AWAY: AtomicBool = AtomicBool::new(false);
 static GONE: AtomicBool = AtomicBool::new(false);
 /// iOS is about to stop the app, or has.
 static SLEEPS: AtomicBool = AtomicBool::new(false);
-/// How often he has left.
+/// How often he has left, and when he did last.
 static LEAVINGS: AtomicU64 = AtomicU64::new(0);
+static LEFT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// In how many seconds iOS begins what it was given as he left.
+fn begins_in() -> u64 {
+  let left = LEFT.lock().unwrap_or_else(|e| e.into_inner());
+  left.map_or(0, |left| FROM_IOS.saturating_sub(left.elapsed().as_secs()))
+}
 /// `awake` runs.
 static AWAKE: AtomicBool = AtomicBool::new(false);
 /// What the app writes to a hub just now, and how many of those wait because it is iOS's turn.
@@ -688,6 +799,13 @@ impl Drop for Busy {
     // The next step of the same thing (the message, once its voice note is up) follows on its heels.
     may_come();
   }
+}
+
+/// It waits for something that comes without the app: that alone keeps the app awake no longer.
+pub struct Still(#[allow(dead_code)] Counted);
+
+pub fn still() -> Still {
+  Still(Counted::new(&STILL))
 }
 
 /// An upload that will stand here (`Going`) as soon as the hub has named it.
@@ -846,6 +964,10 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option
   if let (Ok(job), true) = (&mut job, later) {
     job["later"] = json!(waits().get(&up.name).unwrap_or(LATER.start()));
   }
+  if let Ok(job) = &mut job {
+    job["begins"] = json!(begins_in());
+    job["nth"] = json!(up.nth());
+  }
   if let (Ok(job), Some(key)) = (&mut job, keys().get(&up.name)) {
     job["key"] = json!(key);
   }
@@ -887,6 +1009,7 @@ fn tell(which: &str, line: &str) {
 
 fn leaves() {
   if !AWAY.swap(true, Ordering::SeqCst) {
+    *LEFT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let leaving = LEAVINGS.fetch_add(1, Ordering::SeqCst) + 1;
     waits().clear();
     give_all(leaving);
@@ -1070,6 +1193,8 @@ mod system {
 
   pub fn send(job: &serde_json::Value) -> bool {
     note(format!("send {}{}", job["name"].as_str().unwrap_or_default(), job["later"].as_u64().map(|s| format!(" later {s}")).unwrap_or_default()));
+    note(format!("begins {}", job["begins"]));
+    note(job["nth"].as_str().unwrap_or_default().into());
     true
   }
   pub fn go(which: &str) {
@@ -1149,6 +1274,11 @@ mod tests {
     });
     let up = Up::of(name.into(), &folder.join("film"), 0, 10, 4, ask, (folder, "u".into()), None);
     Going::stands(up)
+  }
+
+  /// He left so long ago that iOS begins at once what it is given.
+  fn long_ago() {
+    *LEFT.lock().unwrap() = Instant::now().checked_sub(Duration::from_secs(FROM_IOS + 1));
   }
 
   /// The app's own request for it, which answers once it is `done`; and how often it was made.
@@ -1544,6 +1674,7 @@ mod tests {
     leaves();
     gone();
     within(2, || has("send d")).await;
+    long_ago();
     there.store(true, Ordering::SeqCst);
     within(2, || has("go d")).await;
     assert_eq!((made.load(Ordering::SeqCst), runs.is_finished()), (1, false));
@@ -1553,6 +1684,135 @@ mod tests {
     assert!(other.0.handed.load(Ordering::SeqCst));
     over("d", 0);
     assert!(!done(runs).await);
+  }
+
+  #[tokio::test]
+  async fn a_line_that_breaks_before_ios_begins_is_tried_again_by_the_app_and_ios_begins_when_the_app_has_stopped() {
+    let _one = alone().await;
+    let (going, there) = (Arc::new(film("j")), Arc::new(AtomicBool::new(true)));
+    leaves();
+    gone();
+    with_ios("j").await;
+    assert!(has("begins 30"), "{:?}", said());
+    // The first request is lost, the second gets there.
+    let (runs, made) = sends(&going, &there, true);
+    assert!(!done(runs).await);
+    assert_eq!((made.load(Ordering::SeqCst), has("go j")), (2, false));
+    // Asked again while the app still runs it does not begin at once either.
+    system::SAID.lock().unwrap().clear();
+    *LEFT.lock().unwrap() = Instant::now().checked_sub(Duration::from_secs(12));
+    going.0.given.store(false, Ordering::SeqCst);
+    give(&going.0, LEAVINGS.load(Ordering::SeqCst), false).await;
+    assert!(has("begins 18"), "{:?}", said());
+  }
+
+  /// Photos of the library, as `film`, in his order.
+  fn photos(names: &[&str]) -> (Vec<Arc<Going>>, Vec<Place>) {
+    names.iter().map(|name| {
+      let (going, place) = (film(name), place());
+      going.0.place.store(place.0, Ordering::SeqCst);
+      (Arc::new(going), place)
+    }).unzip()
+  }
+
+  #[test]
+  fn a_file_keeps_its_number_until_all_of_them_are_over_with() {
+    let mut places = Places::default();
+    let (first, _, third) = (places.take(), places.take(), places.take());
+    places.open -= 1;
+    assert_eq!((places.nth(first), places.nth(third)), (Some("file 1 of 3".into()), Some("file 3 of 3".into())));
+    places.open -= 2;
+    let next = places.take();
+    assert_eq!((places.nth(next), places.nth(third), places.nth(u64::MAX)), (Some("file 1 of 1".into()), None, None));
+  }
+
+  #[tokio::test]
+  async fn all_photos_of_a_message_are_with_ios_as_he_leaves_and_two_at_a_time_go_in_his_order() {
+    let _one = alone().await;
+    let (all, _places) = photos(&["own 1", "own 2", "own 3", "own 4"]);
+    let theirs: Vec<_> = all.iter().map(|_| Arc::new(AtomicBool::new(false))).collect();
+    // The last one asks first.
+    let mut runs: Vec<_> = all.iter().zip(&theirs).rev().map(|(going, there)| sends(going, there, false)).collect();
+    runs.reverse();
+    let made = || runs.iter().map(|(_, made)| made.load(Ordering::SeqCst)).collect::<Vec<_>>();
+    within(2, || made() == [1, 1, 0, 0]).await;
+    leaves();
+    assert_eq!((1..=4).filter(|n| has(&format!("send own {n}"))).count(), 4, "{:?}", said());
+    assert!(all.iter().all(|going| going.0.nth.get().is_some_and(|nth| has(nth))), "{:?}", said());
+    // The first is whole, also before the hub has put it in its place.
+    all[0].has(10);
+    within(2, || made() == [1, 1, 1, 0]).await;
+    gone();
+    ends();
+    // iOS has them all. One it is done with takes no place any more, and none begins as the app sleeps.
+    over("own 2", 200);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(made()[3], 0);
+    back();
+    all[1].has(10);
+    over("own 3", 0);
+    over("own 4", 0);
+    within(2, || made()[2..] == [2, 1]).await;
+    runs.iter().for_each(|(run, _)| run.abort());
+  }
+
+  #[tokio::test]
+  async fn the_app_still_sends_as_ios_begins_and_no_two_send_one_file() {
+    let _one = alone().await;
+    let (going, there) = (Arc::new(film("x")), Arc::new(AtomicBool::new(false)));
+    let (runs, made) = sends(&going, &there, false);
+    leaves();
+    gone();
+    with_ios("x").await;
+    long_ago();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    // iOS has begun, and stands at the certificate for as long as the app has not said `go`.
+    assert!(!said().iter().any(|said| said.starts_with("go")) && !runs.is_finished(), "{:?}", said());
+    // Over a line it has already iOS does not ask: the app's own request is dropped there and then.
+    began("x");
+    there.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((made.load(Ordering::SeqCst), runs.is_finished()), (1, false), "two send one file");
+    over("x", 200);
+    done(runs).await;
+  }
+
+  #[tokio::test]
+  async fn a_message_he_takes_back_ends_every_request_of_it_also_of_the_files_that_wait() {
+    let _one = alone().await;
+    let (all, _places) = photos(&["own 5", "own 6", "own 7"]);
+    leaves();
+    gone();
+    for n in 5..=7 {
+      with_ios(&format!("own {n}")).await;
+    }
+    ends();
+    drop(all);
+    assert_eq!((5..=7).filter(|n| has(&format!("stop own {n}"))).count(), 3, "{:?}", said());
+    assert!(ups().is_empty());
+    // One that ends now is not asked for again.
+    system::SAID.lock().unwrap().clear();
+    (5..=7).for_each(|n| over(&format!("own {n}"), 0));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!said().iter().any(|said| said.starts_with("send")), "{:?}", said());
+  }
+
+  #[tokio::test]
+  async fn away_and_back_at_once_nothing_is_given_to_ios_after_he_is_back() {
+    let _one = alone().await;
+    let going = film("y");
+    leaves();
+    let leaving = LEAVINGS.load(Ordering::SeqCst);
+    back();
+    system::SAID.lock().unwrap().clear();
+    // What was still being written for iOS as he came back.
+    give(&going.0, leaving, false).await;
+    leaves();
+    give(&going.0, leaving, false).await;
+    let sent = || counted("send y");
+    within(2, || sent() == 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(sent(), 1, "{:?}", said());
   }
 
   #[tokio::test]
@@ -1618,6 +1878,7 @@ mod tests {
     assert_eq!((behind_files("l1"), counted("own")), (vec![vec![3; 10]], 0));
     leaves();
     gone();
+    long_ago();
     // No answer: iOS has it beside the app, and tries. It gives up, and the app goes on; and one that passes: the same again.
     within(2, || has("go l1")).await;
     assert_eq!(counted("own"), 1);

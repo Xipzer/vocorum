@@ -44,6 +44,7 @@ pub struct File<'a> {
   pub hash: Option<Sha256>,
   /// Kept until the hub has named the upload.
   pub begins: Option<away::Begins>,
+  pub place: &'a away::Place,
 }
 
 /// Ends an upload on its way.
@@ -68,8 +69,8 @@ impl Stop {
   }
 }
 
-/// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has.
-pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, u64), stop: &Stop) -> Result<Value, UploadFailure> {
+/// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has; none while others go first.
+pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u64>), stop: &Stop) -> Result<Value, UploadFailure> {
   let hash = match file.hash.clone() {
     Some(hash) => hash,
     None => {
@@ -94,18 +95,24 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, u64), sto
   let binary = HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"))]);
   let had = have(&begun, 0);
   away::named(&home.label, &key, &id);
-  let going = away::Going::new(home, &id, file.path, file.size, had);
+  let going = away::Going::new(home, &id, file.path, file.size, had, file.place);
   drop(file.begins.take());
+  sent(&id, None);
   let told = |has| {
     going.has(has);
-    sent(&id, has)
+    sent(&id, Some(has))
   };
-  tokio::select! {
-    done = rest(&file, &at, had, &told, |method, to, body| {
+  let sends = async {
+    going.turn().await;
+    rest(&file, &at, had, &told, |method, to, body| {
       let (going, binary, body) = (&going, &binary, bytes::Bytes::from(body));
       let lost = |said: &Result<Value, UploadFailure>| said.as_ref().is_err_and(|e| e.status == Some(0));
       async move { going.here(lost, || ask(home, method.clone(), to.clone(), binary, body.clone())).await }
-    }) => {
+    })
+    .await
+  };
+  tokio::select! {
+    done = sends => {
       if done.as_ref().is_err_and(|e| e.status == Some(0)) {
         going.leave();
       }
@@ -312,7 +319,7 @@ mod tests {
     let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
     let path = std::env::temp_dir().join(format!("vocorum-parts-whole-{}", std::process::id()));
     std::fs::write(&path, &whole).unwrap();
-    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None };
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place() };
     let (hub, told) = (Hub::default(), std::cell::RefCell::new(Vec::new()));
     let sent = |n| told.borrow_mut().push(n);
     let cut = rest(&file, "/up", 0, &sent, |m, to, body| hub.ask(m, to, body, 3, 0)).await;
@@ -369,7 +376,7 @@ mod tests {
     let whole: Vec<u8> = (0..2_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
     let path = std::env::temp_dir().join(format!("vocorum-parts-line-{}", std::process::id()));
     std::fs::write(&path, &whole).unwrap();
-    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None };
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place() };
     let kept = Arc::new(Mutex::new(Vec::new()));
     let (old, new) = (hub_on_a_line(kept.clone(), 1_000_000).await, hub_on_a_line(kept.clone(), usize::MAX).await);
     // The network changed as the line went silent, and the app has a new one.
@@ -408,7 +415,7 @@ mod tests {
   async fn a_hub_that_never_agrees_where_it_is_ends_the_upload() {
     let path = std::env::temp_dir().join(format!("vocorum-parts-never-{}", std::process::id()));
     std::fs::write(&path, b"abc").unwrap();
-    let file = File { path: &path, size: 3, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None };
+    let file = File { path: &path, size: 3, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place() };
     let never = rest(&file, "/up", 0, &|_| (), |_, _, _| std::future::ready(Err(UploadFailure { status: Some(409), message: "{\"have\":0}".into() }))).await;
     assert_eq!(never.unwrap_err().status, Some(409));
     std::fs::remove_file(path).unwrap();
