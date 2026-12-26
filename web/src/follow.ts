@@ -631,7 +631,9 @@ export class Following {
     const drag = f && !f.done && !laid && el.scrollTop !== this.at && this.upright() ? f.moved : undefined
     if (drag) f!.done = true
     const told = this.handOn()
-    let hand = told
+    // A press that is over moves nothing itself: what the list does then is his only with nothing laid out anew (his). What
+    // the press brought was: WebKit fits the offset to it (a message's words gone before its edit box has come).
+    let hand = told && (this.moves || Boolean(this.fling))
     // After Jump to present, with no hand of his on the list: a move from the end is what a fling of before the
     // press still does (on an iPhone its deceleration goes on writing its own offset), never him leaving. The end
     // is put back.
@@ -639,7 +641,7 @@ export class Following {
     // WebKit on iOS tells nothing of a finger that lands on a list that still glides, nor of the throw it goes on
     // to (seen in the Simulator). A list that moves with nothing laid out and nothing of ours behind it
     // is that glide.
-    if (SYSTEM_GLIDE && !hand && !taken && !laid && typeof this.state !== 'object' && Math.abs(el.scrollTop - this.at) > 1) {
+    if (SYSTEM_GLIDE && !told && !taken && !laid && typeof this.state !== 'object' && Math.abs(el.scrollTop - this.at) > 1) {
       this.fling = { quiet: 0 }
       hand = this.coasting = true
     }

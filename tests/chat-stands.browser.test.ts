@@ -89,3 +89,29 @@ test.skipIf(!ready)('a page that loads with a chat with jobs: what is above a ca
     expect(steps(await cut(p))).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+// WebKit sets the list 2 px lower itself as the words go before their box comes. Within a moment of the press that counted as
+// his hand, and the chat no longer followed its end: 39 px off with the box open, and what came next stayed out of view.
+test.skipIf(!ready || engine !== 'webkit')('Edit at the end of a chat: it rests at its end, open and closed', async () => {
+  const { p, thread } = await chat('Finds, edit')
+  try {
+    const own = await p.evaluate((id) => fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Sound it again at the pier, please.' }) }).then((r) => r.json()).then((m) => m.id as string), thread.id)
+    await thread.send('One more entry.')
+    await p.waitForTimeout(1500)
+    const rests: string[] = []
+    for (const what of ['open', 'closed']) {
+      await film(p, `#m-${own}`)
+      if (what === 'open') {
+        await p.locator(`#m-${own}`).hover()
+        await p.locator(`#m-${own} .message-actions`).getByRole('button', { name: /^Edit/ }).click()
+      } else await p.keyboard.press('Escape')
+      await p.waitForTimeout(1100)
+      rests.push(`${what}: ${Math.round((await cut(p)).at(-1)!.end)} px off its end`)
+    }
+    // Another writes: it still comes into the view.
+    await thread.send('A message from another, after that.\n\nWith a second line.')
+    await p.waitForTimeout(1500)
+    rests.push(`a new message: ${await p.locator('.app > .chat .chat-history').evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))} px off its end`)
+    expect(rests).toEqual(['open: 0 px off its end', 'closed: 0 px off its end', 'a new message: 0 px off its end'])
+  } finally { await p.context().close() }
+}, 60_000)
