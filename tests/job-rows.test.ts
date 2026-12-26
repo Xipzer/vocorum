@@ -18,6 +18,8 @@ vi.mock('../web/src/store.ts', () => ({ store: {
   onViewerChange: (fn: () => void) => { harness.reset = fn },
   subscribe: () => () => {}, data: harness.data, channel: (id: string) => ({ id }),
 } }))
+// What the device keeps of them has a test of its own; it needs a real window.
+vi.mock('../web/src/last-read.ts', () => ({ lastRead: () => ({ get: () => undefined, set: () => {}, drop: () => {} }) }))
 vi.mock('../web/src/api.ts', () => ({ call: harness.call, ApiError: class extends Error {} }))
 vi.mock('react', () => ({
   useEffect: (start: () => (() => void) | undefined) => { harness.leave = start() ?? (() => {}) }, useCallback: (fn: unknown) => fn,
