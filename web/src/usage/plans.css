@@ -7,7 +7,7 @@
 }
 .pl-away { margin-top: 24px; color: var(--text-muted); }
 .pl-away > h3 { font: 600 14px/20px var(--font); margin: 0 0 8px; }
-.pl-away summary { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line-card); cursor: pointer; font-size: 14px; }
+.pl-away summary { display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; gap: 12px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line-card); cursor: pointer; font-size: 14px; }
 .pl-away summary::before { content: '›'; font-size: 18px; }
 .pl-away details[open] summary::before { transform: rotate(90deg); }
 .pl-away summary > span { flex: 1; min-width: 0; display: grid; font: 400 13px/18px var(--font); overflow-wrap: anywhere; }

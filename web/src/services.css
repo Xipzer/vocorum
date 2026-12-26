@@ -40,6 +40,8 @@ span.service-filter { display: flex; align-items: center; }
 .service-hold { position: relative; }
 .service-hold > .hold-row-content { min-width: 0; }
 .service-hold > .hold-row-inline { position: absolute; right: 8px; opacity: 0; pointer-events: none; }
+/* In line with what it stands for, where a line of whose it is comes under that. */
+.service-hold:has(.service-from) > .hold-row-inline { top: 17px; translate: 0 -50%; }
 .service-hold:focus-within > .hold-row-inline { opacity: 1; pointer-events: auto; }
 .service-hold:focus-within:has(> .hold-row-inline) :is(.service-memory, .service-about) { visibility: hidden; }
 @media (hover: hover) {

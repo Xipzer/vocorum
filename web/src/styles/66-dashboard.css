@@ -94,6 +94,6 @@ button.db-account[data-pressing] { background: var(--fill-press); }
   .db-account { grid-template-columns: 18px minmax(0, 1fr) 0 auto minmax(70px, max-content) 14px; }
   .db-account-track { visibility: hidden; }
 }
-.db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; }
 .db-side-foot .link-button { position: relative; display: inline-flex; align-items: center; gap: 2px; padding: 0; }
 .db-side-foot .link-button::before { content: ''; position: absolute; inset: -14px -8px; }

@@ -63,7 +63,7 @@
 .today { container: today / inline-size; }
 .today section + section, .today > div + section:not(:empty) { margin-top: 20px; }
 .today > div:empty + section { margin-top: 0; }
-.today-row { display: flex; align-items: center; min-width: 0; position: relative; }
+.today-row { display: flex; align-items: baseline; min-width: 0; position: relative; }
 .today-main { flex: 1; min-width: 0; min-height: 40px; display: grid; align-items: baseline; align-content: center; gap: 1px 12px; padding: 6px 12px; text-align: left; font: 400 14px/18px var(--font); color: var(--text-muted);
   grid-template-columns: 8px 30cqi minmax(0, 1fr) auto; grid-template-areas: 'dot title text time'; }
 .today-main > .st { grid-area: dot; align-self: start; margin-top: 5px; }
@@ -76,11 +76,14 @@
 .today-tag.live { background: color-mix(in srgb, var(--ok) 20%, transparent); }
 /* Over the line's own end, so that the times stand in one column also where a thread has nothing earlier. */
 section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
-.today-more { position: absolute; right: 4px; top: 4px; margin: 0; color: var(--text-faint); }
-/* A finger's size, on the line's own ground: the arrow is drawn as it is. */
+.today-more { position: static; margin: -8px 4px -8px -36px; color: var(--text-faint); }
+/* On the middle of the time beside it, however many lines the row has: it stands on that line's baseline. */
+.today-more::after { content: '\200b'; grid-area: 1/1; order: -1; font: 400 12px/18px var(--font); }
+.today-more > svg { grid-area: 1/1; }
+/* A finger's size, the end of the line itself: the arrow is drawn as it is. */
 @media (pointer: coarse) {
   .today-main, .today .today-earlier > .today-main { min-height: 44px; }
-  .today-more::before { inset: -4px -4px -8px -8px; }
+  .today-more::before { inset: 0 0 0 auto; width: 44px; }
 }
 .today-more > svg { transition: rotate var(--fast) var(--ease-out); }
 .today-more[aria-expanded=true] > svg { rotate: 180deg; }
@@ -116,9 +119,6 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 @container today (max-width: 480px) {
   .today-main { min-height: 52px; padding-block: 8px; grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text text'; }
   .today-earlier > .today-main { min-height: 44px; }
-  /* In line with the name, as its time is. */
-  .today-more { top: 1px; }
-  .today-more::before { inset-block: -1px -11px; }
 }
 /* Under the rows' words: a card's outline and inset, their mark's column and its gap. */
 .link-button.ov-more {

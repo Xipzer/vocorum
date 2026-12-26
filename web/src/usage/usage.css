@@ -62,6 +62,8 @@
   font-weight: 400;
   color: var(--text-muted);
 }
+/* Two tables under one heading keep one set of columns. */
+.us-table:not(.wide) thead th:first-child { width: 30%; }
 /* The bar takes what the columns leave. */
 .us-table .bar {
   width: 45%;

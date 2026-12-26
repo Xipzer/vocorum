@@ -197,6 +197,7 @@ button.member {
 /* In Scheduled a reminder reads as every other row there: when and where first, what under it. */
 .scheduled-list .reminder-main > .reminder-when { order: -1; padding-right: var(--quick-room, 0); }
 .scheduled-list .notification-hold { --card-mid: 8px; }
+.scheduled-list .reminder-row { --first-mid: 8px; }
 /* The words under it begin beside what is left of the button's reach, and go on under it. */
 .scheduled-list .notification-hold .reminder-text { padding-right: 0; }
 .scheduled-list .notification-hold .reminder-text::before { content: ''; float: right; width: var(--quick-room, 0); height: calc(var(--quick-under, 0px) - 2 * var(--card-mid) - 2px); }

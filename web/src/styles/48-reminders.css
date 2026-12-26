@@ -64,6 +64,8 @@
     background: var(--hover);
   }
 }
+/* Its buttons stand on its first line. */
+.reminder-row:not(.due) > .icon-button { align-self: flex-start; margin-block: calc(var(--first-mid, 9px) - var(--button-h-inline) / 2) 0; }
 /* The buttons of a due reminder, or of a message that failed, sit under its text, so the time and place keep one line. */
 :is(.reminder-row.due, .reminder-row.scheduled.failed) {
   flex-wrap: wrap;

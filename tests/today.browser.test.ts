@@ -61,8 +61,10 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     // Nothing on a phone's width is wider than the panel.
     expect(await p.locator('.agents-panel .panel-body').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
     const row = p.locator('.today-row', { hasText: 'Shop checkout' }), more = row.getByRole('button', { name: 'Earlier today in Shop checkout' })
+    // The arrow stands on the middle of the time beside it, also on a line of two rows.
+    expect(await row.evaluate((e) => { const mid = (q: string) => { const b = e.querySelector(q)!.getBoundingClientRect(); return b.top + b.height / 2 }; return Math.abs(mid('.today-more svg') - mid('.today-time')) })).toBeLessThan(1.6)
     // The arrow is a finger's size: 44 by 44, and nothing of the line's own press in it.
-    if (touch) expect(await more.evaluate((e) => { const r = e.getBoundingClientRect(), x = r.right + 4, y = r.top - 1; return [[1, 22], [43, 22], [22, 1], [22, 43]].map(([l, t]) => document.elementFromPoint(x - l!, y + t!) === e) })).toEqual([true, true, true, true])
+    if (touch) expect(await more.evaluate((e) => { const r = e.closest('.today-row')!.getBoundingClientRect(), x = r.right, y = r.top; return [[1, 22], [43, 22], [22, 1], [22, 43]].map(([l, t]) => document.elementFromPoint(x - l!, y + t!) === e) })).toEqual([true, true, true, true])
     await press(p, touch, more)
     await expect.poll(() => p.locator('.today-earlier .today-text').allTextContents()).toContain('The basket keeps its things over night')
     await press(p, touch, more)
