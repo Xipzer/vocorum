@@ -907,22 +907,23 @@ export function previewUrl(url: string, width: number | null | undefined, shownW
 }
 
 // The picture's own width in an address from previewUrl; the original has no bound.
-const previewOf = (src: string) => ({ file: src.split('?')[0], width: Number(/[?&]width=(\d+)/.exec(src)?.[1] ?? Infinity) })
+const previewOf = (src: string) => ({ file: src.split('?')[0]!, width: Number(/[?&]width=(\d+)/.exec(src)?.[1] ?? Infinity) })
 
 // A picture not yet loaded is marked until it is, so the stylesheet can fade it in. One already
 // there (from the cache) is never marked: it is simply shown.
 // Nor is one that came at once, from the same place: the browser says only in its next frame that it had it.
 const AT_ONCE = 100
+const noFade = (img: HTMLImageElement) => {
+  img.style.transition = 'none'
+  requestAnimationFrame(() => requestAnimationFrame(() => img.style.removeProperty('transition')))
+}
 function fadeIn(img: HTMLImageElement | null, asked: () => number) {
   // Before visibility and sizing run, a sourceless img reports complete. Hide it from
   // its first paint so setting src cannot start a backwards transition from opaque.
   if (!img || (img.hasAttribute('src') && img.complete) || 'loading' in img.dataset) return
   img.dataset['loading'] = ''
   const done = () => {
-    if (performance.now() - asked() < AT_ONCE) {
-      img.style.transition = 'none'
-      requestAnimationFrame(() => requestAnimationFrame(() => img.style.removeProperty('transition')))
-    }
+    if (performance.now() - asked() < AT_ONCE) noFade(img)
     delete img.dataset['loading']
   }
   img.addEventListener('load', done, { once: true })
@@ -932,14 +933,14 @@ function fadeIn(img: HTMLImageElement | null, asked: () => number) {
 // Keep the element (its place, focus and accessible name), not the decoder or decoded bitmap.
 // `near`: a screen before it comes into view, so a picture is there when he scrolls to it. A player
 // holds a decoder, so it waits until it is in view.
-const visibility = new WeakMap<Element, (visible: boolean) => void>()
+const visibility = new WeakMap<Element, (visible: boolean, entry: IntersectionObserverEntry) => void>()
 const observers: { near?: IntersectionObserver; shown?: IntersectionObserver } = {}
 // Made out here: made within `watch` it would hold the first element watched, and its whole chat, for good.
 // The margin is the scroller's (scrollMargin): the page itself does not scroll. A browser without it waits for the view.
 const observerOf = (at: 'near' | 'shown') => (observers[at] ??= new IntersectionObserver(entries => {
-  for (const e of entries) visibility.get(e.target)?.(e.isIntersecting)
+  for (const e of entries) visibility.get(e.target)?.(e.isIntersecting, e)
 }, at === 'near' ? { scrollMargin: '100% 0px' } as IntersectionObserverInit : undefined))
-function watch(el: Element, change: (visible: boolean) => void, near = false) {
+function watch(el: Element, change: (visible: boolean, entry: IntersectionObserverEntry) => void, near = false) {
   const observer = observerOf(near ? 'near' : 'shown')
   visibility.set(el, change)
   observer.observe(el)
@@ -1115,20 +1116,53 @@ const standsIn = (id: string, src: string) => {
   return hasPreview(id, 1) && (!store.data.online || store.data.keptAt !== undefined || (width < Infinity && hasPreview(id, width)))
 }
 
+// The pictures seen last, by their address (never by the file alone: a covered one is drawn from an address without its
+// name, and shown from one with it), held as they were drawn: given the same address again, a browser that still has the
+// picture shows it in that very frame. So a chat opened again, or slid back in, has its pictures from its first frame.
+// Bounded by what they take once decoded; `rest`: those of a chat beside the window or under another, let go of with it.
+const SEEN_PIXELS = 8_000_000
+type Seen = { src: string; hub: string; hold: HTMLImageElement; rest: Set<() => void> }
+const seen = new Map<string, Seen>()
+const blobOf = (src: string) => (src.startsWith('blob:') ? src.split('#')[0]! : '')
+function unsee(file: string) {
+  const was = seen.get(file)
+  if (!was) return
+  seen.delete(file)
+  if (blobOf(was.src)) URL.revokeObjectURL(blobOf(was.src))
+  for (const letGo of was.rest) letGo()
+}
+function see(file: string, src: string, hub: string) {
+  const was = seen.get(file)
+  if (was && previewOf(was.hub).width > previewOf(hub).width) return
+  if (was?.src !== src) unsee(file)
+  const now = was?.src === src ? was : { src, hub, hold: new Image(), rest: new Set<() => void>() }
+  now.hold.src = src
+  seen.delete(file)
+  seen.set(file, now)
+  let pixels = 0
+  for (const [other, { hold }] of [...seen].reverse()) {
+    pixels += hold.naturalWidth * hold.naturalHeight
+    if (pixels > SEEN_PIXELS && other !== file) unsee(other)
+  }
+}
+store.onViewerChange(() => { for (const file of [...seen.keys()]) unsee(file) })
+
 const TURNS = 3
 export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, draggable }: {
   url: string; width?: number | null; alt: string; style?: CSSProperties; intrinsic?: boolean; draggable?: boolean
   onLoad?: React.ReactEventHandler<HTMLImageElement>; onError?: () => void
 }) {
+  // Its address as the element is made: given later, the picture would start from see-through.
+  const stood = useMemo(() => (url.startsWith('blob:') || sentPicture(url) ? undefined : seen.get(previewOf(url).file)?.src), [url])
   const ref = useRef<HTMLImageElement>(null)
   const onErrorNow = useRef(onError)
   onErrorNow.current = onError
   const redraw = useRef(() => {}), lost = useRef<() => boolean>(() => false), again = useRef<() => boolean>(() => false)
   useLayoutEffect(() => {
-    const img = ref.current!, id = attachmentId(url)
+    const img = ref.current!, id = attachmentId(url), { file } = previewOf(url)
     // The hub's address of what it shows, also when that is the device's own copy (kept-previews.ts).
     let blob = '', wanted = '', reading = '', tried = '', since = performance.now()
-    const letGo = () => { if (blob) URL.revokeObjectURL(blob); blob = '' }
+    const letGo = () => { if (blob && blobOf(seen.get(file)?.src ?? '') !== blob) URL.revokeObjectURL(blob); blob = '' }
     const keep = (src: string) => { if (id) keepPreview(id, ...copyOf(id, src, img.clientWidth)) }
     const fromDevice = (src: string) => (reading = src, readPreview(id!)).then((kept) => {
       if (reading === src) reading = ''
@@ -1137,10 +1171,29 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
       if (kept) blob = kept
       img.src = kept ? `${kept}#${src}` : src
     })
+    const fromSeen = (src?: string) => {
+      const was = seen.get(file)
+      if (!was || (src && (previewOf(was.hub).width < previewOf(src).width || (blobOf(was.src) && !standsIn(id!, src))))) return false
+      letGo()
+      blob = blobOf(was.src)
+      wanted = src ?? was.hub
+      if (img.getAttribute('src') === was.src) return true
+      img.decoding = 'sync'
+      img.src = was.src
+      if (img.complete) noFade(img)
+      return true
+    }
+    const drawn = () => {
+      const src = img.getAttribute('src')
+      if (id && src && img.naturalWidth && (src === wanted || src === seen.get(file)?.src || (blob && blobOf(src) === blob))) see(file, src, seen.get(file)?.src === src ? seen.get(file)!.hub : wanted)
+    }
+    img.addEventListener('load', drawn)
     const draw = (src: string) => {
       if (wanted !== src) since = performance.now()
       wanted = src
       tried = ''
+      if (fromSeen(src)) return
+      img.decoding = 'async'
       if (id && standsIn(id, src)) return void fromDevice(src)
       letGo()
       if (img.getAttribute('src') !== src) img.src = src
@@ -1196,11 +1249,12 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
         keep(src)
       }, () => { /* the file's stays */ })
     }
+    if (stood && img.getAttribute('src') === stood) fromSeen()
     fadeIn(img, () => since)
     if (intrinsic) {
       if (sentPicture(url)) show(previewUrl(url, width, 550))
       else draw(previewUrl(url, width, 550))
-      return () => { shown = false; asked = wanted = ''; letGo() }
+      return () => { shown = false; asked = wanted = ''; img.removeEventListener('load', drawn); letGo() }
     }
     const resize = new ResizeObserver(() => {
       const w = img.clientWidth
@@ -1215,16 +1269,24 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
       show(src)
       if (had?.file !== next.file) fadeIn(img, () => since)
     })
-    const unwatch = watch(img, visible => {
-      if (visible) resize.observe(img)
-      else {
-        asked = wanted = ''
-        resize.disconnect()
-        img.removeAttribute('src')
-        letGo()
-      }
+    const leave = () => {
+      asked = wanted = ''
+      resize.disconnect()
+      img.removeAttribute('src')
+      letGo()
+    }
+    let rests: Set<() => void> | undefined
+    const unwatch = watch(img, (visible, { boundingClientRect: at }) => {
+      rests?.delete(leave)
+      rests = undefined
+      if (visible) return resize.observe(img)
+      // Its chat lies beside the window, to slide in or gone under the list: not a picture he scrolled away from.
+      const beside = !at.width || at.right <= 0 || at.left >= window.innerWidth || img.closest('[data-covered]')
+      const was = beside ? seen.get(file) : undefined
+      if (was && was.src === img.getAttribute('src')) (rests = was.rest).add(leave)
+      else leave()
     }, true)
-    return () => { shown = false; asked = wanted = ''; resize.disconnect(); unwatch(); letGo() }
+    return () => { shown = false; asked = wanted = ''; rests?.delete(leave); img.removeEventListener('load', drawn); resize.disconnect(); unwatch(); letGo() }
   }, [url, width, intrinsic])
   // A hub in reach has not told its state yet: what is shown is still the device's (standsIn).
   const here = useStore((d) => d.online && d.keptAt === undefined)
@@ -1239,8 +1301,8 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
   // Unknown single-image sizes need an intrinsic size before they have a box to observe. The first address for
   // as long as `url` is the same: what it shows from then on is set above.
   const id = attachmentId(url)
-  const first = useMemo(() => (url.startsWith('blob:') ? url : sentPicture(url) ?? (intrinsic && !(id && standsIn(id, previewUrl(url, width, 550))) ? previewUrl(url, width, 550) : undefined)), [url, intrinsic])
-  return <img ref={ref} src={first} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} draggable={draggable} onLoad={onLoad} onError={failed} />
+  const first = useMemo(() => (url.startsWith('blob:') ? url : sentPicture(url) ?? stood ?? (intrinsic && !(id && standsIn(id, previewUrl(url, width, 550))) ? previewUrl(url, width, 550) : undefined)), [url, intrinsic])
+  return <img ref={ref} src={first} alt={alt} style={style} decoding={stood ? 'sync' : 'async'} loading={intrinsic ? 'lazy' : undefined} draggable={draggable} onLoad={onLoad} onError={failed} />
 }
 
 function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDraw?: Posted['draw']; item: Viewable; onReveal?: () => void; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
