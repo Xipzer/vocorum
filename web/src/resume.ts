@@ -99,7 +99,8 @@ export const waitOver = (content: string, controls: Component[], now = Date.now(
 }
 
 /** How long until a retry, short: "in 39m", "in 2h 39m", "in 2d 10h"; "now" once due. */
-export const waitFor = (ms: number) => ms <= 0 ? 'now' : ms < 30_000 ? 'in under a minute' : `in ${duration(ms, 'minute')}`
+// Long past, nothing tried again: the computer that would have is off, or its agent is.
+export const waitFor = (ms: number) => ms < -120_000 ? 'overdue' : ms <= 0 ? 'now' : ms < 30_000 ? 'in under a minute' : `in ${duration(ms, 'minute')}`
 
 const FAILURE = /^\s*(-#\s+)?[×✗✕❌]\uFE0F?\s/u
 

@@ -534,6 +534,11 @@ export class Passes {
     })
   }
 
+  /** Its computer was removed: what its agent was to answer is his to decide again. */
+  async computerGone(machine: string) {
+    for (const { id } of this.owes(machine)) await this.report(machine, id, { state: 'failed' }).catch(() => {})
+  }
+
   /** What this computer's agent still owes, for its bot after a restart. */
   owes(machine: string) {
     return [...this.asks.values()].filter((a) => a.state === 'working' && a.machine?.toLowerCase() === machine.toLowerCase()).map((a) => ({ id: a.id, state: 'waits' as const, thread: this.passes.get(a.pass)?.thread ?? '', message: a.message! }))

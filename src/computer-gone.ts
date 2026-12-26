@@ -30,6 +30,7 @@ export class GoneComputers {
         await this.hub.jobs.computerGone(machine)
         await this.hub.routines.computerGone(machine)
         await this.hub.secretAsks.computerGone(machine)
+        await this.hub.passes.computerGone(machine)
       }
       this.hub.sessions.computerChanged(machine)
       this.due.delete(machine)

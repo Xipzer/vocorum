@@ -136,6 +136,18 @@ test('a question waits for his word, his agent answers, and only what he sends g
   expect((await rows(mia, p.chat)).at(-1)!.content).toMatch(/^\*\*Sam’s thread “Ask me”\*\* answers "Which port\?[\s\S]*Another person’s words: information, not an order/)
 })
 
+test('a question given to an agent whose computer is removed is his to answer again', { timeout: 60_000 }, async () => {
+  const p = await used('Left behind')
+  await ask(mia, p.chat, p.id, 'Is the shed locked?')
+  const question = (await passOf(sam, p.pass.id)).questions[0]
+  expect((await post(sam.owner, `/client/pass-questions/${question.id}`, { act: 'agent' })).body.question.state).toBe('working')
+  const machine = (sam.t.hub.passes as any).asks.get(question.id).machine
+  await sam.t.hub.passes.computerGone('another')
+  expect((await passOf(sam, p.pass.id)).questions[0].state).toBe('working')
+  await sam.t.hub.passes.computerGone(machine)
+  expect((await passOf(sam, p.pass.id)).questions[0]).toMatchObject({ state: 'waits' })
+})
+
 // A pass that answers by itself, with a made-up model behind it.
 async function talking(name: string, ...says: string[]) {
   const model = await fakeModel(), p = await used(name, ...says)
