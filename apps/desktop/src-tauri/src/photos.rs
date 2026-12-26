@@ -303,7 +303,6 @@ mod ios {
   async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Stop) -> Result<Value, UploadFailure> {
     let app = &home.app;
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
-    let begins = parts.is_some().then(crate::away::begins);
     let ready = tokio::select! {
       ready = prepared(home, id) => ready,
       _ = stop.ended() => return Err(CANCELLED.into()),
@@ -315,6 +314,8 @@ mod ios {
         _ = stop.ended() => return Err(CANCELLED.into()),
       },
     };
+    // Not before the file is there: a long film can take minutes, and he who leaves would wait for it each time.
+    let begins = parts.is_some().then(crate::away::begins);
     let export = &file.export;
     let total = export.size;
     let _ = progress.send(json!({ "sent": 0, "total": total }));
