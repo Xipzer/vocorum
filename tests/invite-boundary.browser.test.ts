@@ -20,7 +20,11 @@ async function fixture(theme: string, phone = false) {
   const writes: string[] = [], messages: { content: string; delivery?: string }[] = []
   let leaked = false
   p.on('request', r => { if (/\/invite\b/i.test(r.postData() ?? '') || r.postData()?.includes(marker) || r.url().includes(marker)) leaked = true })
-  watchSockets(p, { sent: payload => { if (payload.includes(marker)) leaked = true } })
+  // The page reads the state once more when the hub has said HELLO, and that read undoes what a test says of the thread before it.
+  let hello = false
+  const again = new Set<unknown>(), read = new Promise<void>(done => p.on('requestfinished', r => { if (again.has(r)) done() }))
+  p.on('request', r => { if (hello && new URL(r.url()).pathname === '/client/state') again.add(r) })
+  watchSockets(p, { sent: payload => { if (payload.includes(marker)) leaked = true }, received: frame => { if (frame.includes('"t":"HELLO"')) hello = true } })
   await p.route('**/*', async r => {
     const req = r.request(), url = new URL(req.url()), path = url.pathname
     if (url.origin !== f.origin) return r.abort()
@@ -56,6 +60,7 @@ async function fixture(theme: string, phone = false) {
   await field.waitFor()
   const busy = async () => {
     await p.locator(`#m-${question}`).waitFor()
+    await read
     await settle(p)
     f.hub.events.send('SESSION_STATE', { id, name: 'Fixture', state: 'busy', sendChoice: true, server_time_ms: Date.now() })
     await p.locator('.inline-way[data-way="queue"]:not([aria-disabled="true"])').waitFor()
