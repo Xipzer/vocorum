@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 9,
- "app_number": 9,
- "at": "2026-12-26T11:23:46.875Z",
+ "hub_number": 10,
+ "app_number": 10,
+ "at": "2026-12-26T11:41:05.318Z",
  "version": "0.2.110",
  "notes": "- iPhone and iPad: what you send goes on when you leave the app. Messages, voice notes and small files are brought to your hub at once, and iOS sends the rest of large photos and films by itself. Until now it could stand still until you opened the app again.\n- iPhone and iPad: a photo or film is made ready when you pick it, so it starts sooner after Send.\n- New screens reach the app with a sixth of the data, because only what changed is fetched. On a slow line that takes about ten seconds instead of fifty.\n- If a file of the app's screens is lost or damaged on your device, the app fetches it again by itself instead of staying empty.",
  "pub_date": "2026-12-26T11:00:13Z",
@@ -25,6 +25,18 @@ vocorum-app-list-v1
    "size": 13130634,
    "sha256": "77edf658c85b42422057b6c0f80768b726415d69d0d08600441f08309390e449",
    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelVDR0w2amdDWWNNMUpxU3NmTDRzWEpZVVkrR3V4d3Q3VUt4ZW4yUWhtQ01kWmVrNTRHU2JKQlVtd29Vclg0RVFjUUFETS9Ram9YSHBIRzJnVVMyZWd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjgyNTg2CWZpbGU6Vm9jb3J1bV8wLjIuMTEwX2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMTAKbGhyTjR5OFRqM25yNnhaa0RSNEs2R3dnaXpLcWpMZUVyZkZ4d2RJelZWYSs1RE9Cd0RXQW9NZ0p5cFNBbDB0ZUlUb1NzbzlZdlVsWkFQK1o4WWY2Q0E9PQo="
+  },
+  "darwin-aarch64": {
+   "name": "Vocorum_0.2.110_universal.app.tar.gz",
+   "size": 24347561,
+   "sha256": "10d970214626516b6f311798dbe3847d4a30e91bdd9b089f6e6963fc45a907fc",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelFNaFYyaHFZZCtLRXBRL1JUc0dQSXFWVTlMczJHeFdHZENUYkYzRFNtN3BhSCtzUVRIMjl0QVFKTGxJcVRlSnU5ZTV6bGdqV1N5VjRyWVg2SnRBNWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjg0OTAxCWZpbGU6Vm9jb3J1bV8wLjIuMTEwX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExMAp6V2hIU0FKdTdvQldUQlhrZW1GS3NYY01tN0dPOHN6MzZnd1BJaXZ5NlkrMU81MXBTYmYrK2k0US80Qkxpb1dyaEUwL01najduZWkrcmlYRjhBOGlDZz09Cg=="
+  },
+  "darwin-x86_64": {
+   "name": "Vocorum_0.2.110_universal.app.tar.gz",
+   "size": 24347561,
+   "sha256": "10d970214626516b6f311798dbe3847d4a30e91bdd9b089f6e6963fc45a907fc",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelFNaFYyaHFZZCtLRXBRL1JUc0dQSXFWVTlMczJHeFdHZENUYkYzRFNtN3BhSCtzUVRIMjl0QVFKTGxJcVRlSnU5ZTV6bGdqV1N5VjRyWVg2SnRBNWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjg0OTAxCWZpbGU6Vm9jb3J1bV8wLjIuMTEwX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExMAp6V2hIU0FKdTdvQldUQlhrZW1GS3NYY01tN0dPOHN6MzZnd1BJaXZ5NlkrMU81MXBTYmYrK2k0US80Qkxpb1dyaEUwL01najduZWkrcmlYRjhBOGlDZz09Cg=="
   }
  },
  "withdrawn": []
