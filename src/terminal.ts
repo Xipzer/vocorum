@@ -474,7 +474,8 @@ export class Terminal {
       else if (!this.levelOk()) await this.end(s, 'The hub is no longer private enough for a terminal')
       else if (!(await this.hubOn(s.machine)) || !this.machineOn(s.machine)) await this.end(s, 'The terminal was turned off')
       else if ((await this.hub.store.getDevice(s.deviceId))?.revokedAt) await this.end(s, 'The device was removed')
-      else await this.write({ ...this.row(s), leftAt: s.leftAt === null ? null : this.row(s).leftAt })
+      // Its line went while this looked: the row is no longer this one's.
+      else if (!s.ended) await this.write({ ...this.row(s), leftAt: s.leftAt === null ? null : this.row(s).leftAt })
     }
     for (const w of [...this.waits.values()]) {
       if (w.claimed) continue

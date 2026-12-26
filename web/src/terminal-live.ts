@@ -243,7 +243,10 @@ async function sayEnd(it: Ending) {
     try {
       await call(`${terminalUrl(it.machine)}/close`, { method: 'POST', json: { session: it.session } })
       break
-    } catch (e) { if (e instanceof ApiError && e.status === 404) break }
+    } catch (e) {
+      // Not there, or not his to end as the one he is here now: both are an answer.
+      if (e instanceof ApiError && (e.status === 404 || e.status === 403)) break
+    }
     if (!told) {
       told = true
       setUnheard([...unheard, it.machine])

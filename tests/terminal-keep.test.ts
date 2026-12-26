@@ -323,6 +323,24 @@ test('what was turned off or removed while no hub ran is asked before a shell is
   }
 }, 60_000)
 
+test('a shell taken back in the middle of a look keeps its new secret in the row', async () => {
+  await open()
+  const look = hub.store.getDevice, held = Promise.withResolvers<void>()
+  let looks = 0
+  hub.store.getDevice = async function (...args) { if (++looks === 1) await held.promise; return look.apply(this, args) }
+  try {
+    const swept = hub.terminal.sweep()
+    await waitFor(() => looks === 1)
+    desk.ws!.terminate()
+    await waitFor(async () => (await rows())[0]!['left_at'] !== null)
+    desk.dial()
+    await waitFor(() => desk.got.some((m) => m.t === 'TERMINAL_KEPT'))
+    held.resolve()
+    await swept
+    expect((await rows())[0]!['keep']).toBe(crypto.createHash('sha256').update(desk.shell!.keep!).digest('hex'))
+  } finally { held.resolve(); hub.store.getDevice = look }
+})
+
 test('a hub that goes takes no shell back', async () => {
   await open()
   await hub.terminal.stop()

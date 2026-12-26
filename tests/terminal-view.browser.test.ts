@@ -454,6 +454,20 @@ test.skipIf(!ready)('End while the hub cannot be reached is said until the hub h
   expect(await page.evaluate(() => localStorage.getItem('ending-shells'))).toBeNull()
 }, 60_000)
 
+test.skipIf(!ready)('End that the hub refuses is answered: it is not asked again, and nothing stands on the card', async () => {
+  await go(page, '#/x/terminal')
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  await at(page).locator('.xterm-rows').filter({ hasText: '$' }).waitFor()
+  let asked = 0
+  await page.route('**/terminal/close', (route) => { asked++; return route.fulfill({ status: 403, json: { error: 'Only the owner' } }) })
+  await at(page).getByRole('button', { name: /^End the shell/ }).first().click()
+  await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
+  await page.waitForTimeout(1500)
+  expect(asked).toBe(1)
+  expect(await page.evaluate(() => localStorage.getItem('ending-shells'))).toBeNull()
+  await page.unroute('**/terminal/close')
+}, 60_000)
+
 test.skipIf(!ready)('a reload while the machine is on its way back to the hub asks until the shell is there', async () => {
   await go(page, '#/x/terminal')
   await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
