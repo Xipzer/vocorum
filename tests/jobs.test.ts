@@ -512,7 +512,9 @@ test('the readers are told when it is through, by the hub\'s clock; not while it
     ahead += 60_000
     const job = await say(30)
     expect((job.ends_at! - Date.now()) / 60_000).toBeCloseTo(7, 1)
+    expect(t.hub.jobs.endsAt(thread.id, 'pace')).toBe(job.ends_at)
     expect((await say(30, { waiting: true })).ends_at).toBeUndefined()
+    expect(t.hub.jobs.endsAt(thread.id, 'pace')).toBeUndefined()
     for (const value of [40, 50, 60]) { ahead += 60_000; await say(value) }
     expect((await jobs(thread.id)).find((j) => j.id === 'pace')!.ends_at).toBeDefined()
     expect((await say(100, { state: 'done' })).ends_at).toBeUndefined()

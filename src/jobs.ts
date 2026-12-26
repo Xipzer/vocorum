@@ -214,6 +214,12 @@ export class Jobs {
     else await this.db.execute(current)
   }
 
+  /** When a running job is through at its pace, by the hub's clock. */
+  endsAt(thread: string, id: string): number | undefined {
+    const job = this.open.get(key(thread, id))?.job
+    return job?.state === 'running' && !job.waiting ? job.ends_at : undefined
+  }
+
   // A change of state goes at once; progress within the same state at most once a second, the
   // newest last.
   private tell(job: Job, immediate = false) {

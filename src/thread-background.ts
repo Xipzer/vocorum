@@ -14,7 +14,7 @@ const WAIT_MS = 10_000
 const ANSWER_LIMIT = 1024 * 1024
 const MOST_ITEMS = 200
 
-export type BackgroundItem = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number; job?: string }
+export type BackgroundItem = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number; endsAt?: number; job?: string }
 export type BackgroundOpened = { id: string; command?: string; text: string }
 export type ThreadBackground = { items: BackgroundItem[]; opened?: BackgroundOpened }
 
@@ -42,7 +42,12 @@ export class ThreadBackgroundReader {
   async read(thread: string, open: string | null): Promise<ThreadBackground> {
     if (open !== null && !ID.test(open)) bad('open is the id of one of the items')
     const { items, opened } = await this.ask(thread, open === null ? {} : { open })
-    return { items, ...(opened && opened.id === open && { opened }) }
+    // A job's card measures its pace: that goes before what the agent said.
+    const told = items.map(({ endsAt: said, ...item }) => {
+      const endsAt = (item.job && this.hub.jobs.endsAt(thread, item.job)) || said
+      return { ...item, ...(endsAt && { endsAt }) }
+    })
+    return { items: told, ...(opened && opened.id === open && { opened }) }
   }
 
   async stop(thread: string, id: string): Promise<{ stopped: boolean }> {
@@ -57,10 +62,10 @@ export class ThreadBackgroundReader {
     const body = await readJson(req, ANSWER_LIMIT)
     const list = Array.isArray(body['items']) ? (body['items'] as unknown[]).slice(0, MOST_ITEMS) : bad('items is a list')
     const items = list.map((value, i): BackgroundItem => {
-      const { id, kind, title, startedAt, line, lineAt, job } = (value ?? {}) as Record<string, unknown>
-      if (typeof id !== 'string' || !ID.test(id) || (kind !== 'shell' && kind !== 'task') || !time(startedAt)) return bad(`items[${i}] is {id, kind, title, startedAt, line?, lineAt?, job?}`)
+      const { id, kind, title, startedAt, line, lineAt, endsAt, job } = (value ?? {}) as Record<string, unknown>
+      if (typeof id !== 'string' || !ID.test(id) || (kind !== 'shell' && kind !== 'task') || !time(startedAt)) return bad(`items[${i}] is {id, kind, title, startedAt, line?, lineAt?, endsAt?, job?}`)
       const said = text(line, 300)
-      return { id, kind, title: text(title, 200) ?? '', startedAt, ...(said && { line: said }), ...(time(lineAt) && { lineAt }), ...(typeof job === 'string' && job.length <= 64 && { job }) }
+      return { id, kind, title: text(title, 200) ?? '', startedAt, ...(said && { line: said }), ...(time(lineAt) && { lineAt }), ...(time(endsAt) && { endsAt }), ...(typeof job === 'string' && job.length <= 64 && { job }) }
     })
     const one = body['opened'] as Record<string, unknown> | undefined
     const command = text(one?.['command'], 2_000)

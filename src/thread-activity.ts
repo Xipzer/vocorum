@@ -13,7 +13,7 @@ export const QUIET_MS = 35_000
 export const GONE_MS = 120_000
 // background: how many shells and subagents go on by themselves, also when the agent rests (thread-background.ts). Only a
 // Kimaki that knows them says so; without it `workers` is all there is.
-export type Execution = { running: boolean; workers: boolean; waiting: boolean; startedAt?: number; background?: number }
+export type Execution = { running: boolean; workers: boolean; waiting: boolean; startedAt?: number; background?: number; endsAt?: number; endsFrom?: number }
 // How the last run of a thread ended, as its own machine says. waiting: with a question that is still open.
 export type RunEnd = { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number }
 const HOW = new Set<unknown>(['finished', 'stopped', 'failed', 'waiting'])
@@ -123,17 +123,18 @@ export class ThreadActivity {
     if (seq <= source.seq) return { seq: source.seq, stale: true }
     const next = new Map<string, Execution>()
     for (const item of threads) {
-      const { id, running, workers, waiting, startedAt, background } = item ?? {}
+      const { id, running, workers, waiting, startedAt, background, endsAt, endsFrom } = item ?? {}
       if (typeof id !== 'string' || !/^\d{1,20}$/.test(id) || next.has(id) || typeof running !== 'boolean' || typeof workers !== 'boolean' || typeof waiting !== 'boolean' ||
-          (startedAt != null && (!Number.isSafeInteger(startedAt) || startedAt <= 0)) || (background != null && (!Number.isSafeInteger(background) || background < 0))) throw new HttpError(400, 'Invalid activity entry')
+          (startedAt != null && (!Number.isSafeInteger(startedAt) || startedAt <= 0)) || (background != null && (!Number.isSafeInteger(background) || background < 0)) ||
+          [endsAt, endsFrom].some((at) => at != null && (!Number.isSafeInteger(at) || at <= 0))) throw new HttpError(400, 'Invalid activity entry')
       // Its subagents go on and its Kimaki does not tell them as background work: to a reader it still works, and since then.
       const since = startedAt ?? (!running && workers && !background ? source.active.get(id)?.startedAt : undefined)
-      next.set(id, { running, workers, waiting, ...(since != null && { startedAt: since }), ...(background && { background }) })
+      next.set(id, { running, workers, waiting, ...(since != null && { startedAt: since }), ...(background && { background, ...(endsAt != null && { endsAt, ...(endsFrom != null && { endsFrom }) }) }) })
     }
     const changed = new Set(source.active.keys())
     for (const [id, state] of next) {
       const old = source.active.get(id)
-      if (old && old.running === state.running && old.workers === state.workers && old.waiting === state.waiting && old.startedAt === state.startedAt && old.background === state.background) changed.delete(id)
+      if (old && old.running === state.running && old.workers === state.workers && old.waiting === state.waiting && old.startedAt === state.startedAt && old.background === state.background && old.endsAt === state.endsAt && old.endsFrom === state.endsFrom) changed.delete(id)
       else changed.add(id)
     }
     // The end of a run that is over goes when the next one begins, and when one that ran is gone without a word.

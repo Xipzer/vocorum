@@ -34,7 +34,7 @@ export const GOES_ON_FEATURE = 'first-plan-goes-on'
 export type Choice = { customId: string; label: string; style: number }
 // Left to the next hub, which may be a newer version (carried.ts): another form of it needs another VERSION there.
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; background?: number; source: 'agent' | 'signals' | 'stale'; quietAt?: number; outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; background?: number; endsAt?: number; endsFrom?: number; source: 'agent' | 'signals' | 'stale'; quietAt?: number; outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null
@@ -608,7 +608,7 @@ export class Sessions {
         (this.typing.get(summary.id) ?? 0) > performance.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
     const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
     return { ...summary, state, runStartedAt: owner ? (owner.running || (workers && !background) ? owner.startedAt ?? null : null) : summary.runStartedAt,
-      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(background && { background }), ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
+      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(background && { background, ...(owner.endsAt && { endsAt: owner.endsAt, ...(owner.endsFrom && { endsFrom: owner.endsFrom }) }) }), ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
   }
 
   private publish(summary: SessionSummary, quiet = false) {
