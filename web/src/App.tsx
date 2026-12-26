@@ -105,6 +105,7 @@ import { liveFleet, offersProjects, plansAgents } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
+import { readJobsAhead } from './jobs.ts'
 import { cameBack, isBack } from './update-press.ts'
 import { useUpdateSeen } from './updates.ts'
 import { reducedMotion } from './motion.ts'
@@ -3243,14 +3244,16 @@ function Main() {
     }, page)
   }, [current, drawer])
   // A press on whatever opens a chat (a row of the list, a panel's row, a thread's card, a link in a
-  // message) asks for its messages, so the chat is ready to be shown or to slide in when the press ends (item 40).
+  // message) asks for its messages and jobs, so the chat is ready to be shown or to slide in when the press ends (item 40).
   // A chat already loaded asks for nothing (store.loadMessages).
   useEffect(() => {
     const down = (e: PointerEvent) => {
       if (e.button) return
       const row = (e.target as Element | null)?.closest?.<HTMLElement>('[data-nav]:not([data-voice-channel]), [data-opens], a[href*="#/c/"]')
       const id = row?.dataset['nav'] ?? row?.dataset['opens'] ?? (row instanceof HTMLAnchorElement && row.origin === location.origin ? /^#\/c\/(\d+)/.exec(row.hash)?.[1] : undefined)
-      if (id && /^\d+$/.test(id) && store.channel(id)) void store.loadMessages(id).catch(() => {})
+      if (!id || !/^\d+$/.test(id) || !store.channel(id)) return
+      void store.loadMessages(id).catch(() => {})
+      readJobsAhead(id)
     }
     document.addEventListener('pointerdown', down, { capture: true, passive: true })
     return () => document.removeEventListener('pointerdown', down, { capture: true })

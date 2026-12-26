@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
 import { steadyEnds, type Ends } from './expected.ts'
+import { lastRead } from './last-read.ts'
 import { store } from './store.ts'
 
 export type JobState = 'running' | 'stalled' | 'done' | 'failed'
@@ -64,6 +65,30 @@ function useChanges(key: string) {
     }
   }, [key])
 }
+// A chat this device keeps (message-cache.ts) is drawn at once when the app starts, before the hub says which of its
+// messages are jobs: each would show its bare words first, and what stands above it moved as the card took their place.
+// So the cards are kept too. Only a message begins with one; what is running is said by the hub alone.
+type Kept = Record<string, Job[]>
+const KEEP_CARDS = 12
+const keptJobs: ReturnType<typeof lastRead<Kept>> = lastRead<Kept>('jobs', () => {
+  const all = { ...keptJobs.get()?.value } as Kept
+  for (const [thread, jobs] of lists) {
+    delete all[thread]
+    const withCard = jobs.filter((j) => j.message_id).slice(0, KEEP_CARDS)
+    if (withCard.length) all[thread] = withCard
+  }
+  return Object.fromEntries(Object.entries(all).filter(([thread]) => available(thread)).slice(-KEEP_RECENT))
+})
+function keptCard(thread: string, messageId: string) {
+  const jobs = keptJobs.get()?.value[thread]
+  return jobs && available(thread) && !denied.has(thread) ? jobs.find((j) => j.message_id === messageId) : undefined
+}
+function dropKept(thread: string) {
+  const kept = keptJobs.get()?.value
+  if (!kept?.[thread]) return
+  const { [thread]: _, ...rest } = kept
+  keptJobs.set(rest)
+}
 function tell(key: string) {
   // Retire the data now, but let the chat redraw with the rest of the store.
   listeners.get(key)?.forEach((notify) => store.whenTold(notify))
@@ -105,8 +130,8 @@ function freshness(next: Job, current: Job) {
   return next.updated_at - current.updated_at
 }
 
-function read(thread: string, retry = true) {
-  if (!available(thread) || !shown.has(thread)) {
+function read(thread: string, retry = true, ahead = false) {
+  if (!available(thread) || (!ahead && !shown.has(thread))) {
     if (recent.has(thread)) {
       pending.delete(thread)
       failed.add(thread)
@@ -159,6 +184,7 @@ function read(thread: string, retry = true) {
 }
 
 function forget(thread: string) {
+  dropKept(thread)
   denied.delete(thread)
   recent.delete(thread)
   pending.delete(thread)
@@ -240,6 +266,14 @@ if (typeof window !== 'undefined')
     }
   })
 
+/** His press on what opens a chat asks for its messages (App.tsx), and for its jobs with them: asked for only once the chat
+ *  stood there, they came after the messages, and what stands above a card moved as it took its message's place. */
+export function readJobsAhead(thread: string) {
+  if (!available(thread) || shown.has(thread) || pending.has(thread) || (lists.has(thread) && !failed.has(thread))) return
+  recent.add(thread)
+  read(thread, true, true)
+}
+
 /** One feature subscription per chat, even when the footer is hidden. */
 export function useReadJobs(thread: string) {
   // Permission refresh retires the old view before the new channel list is
@@ -272,7 +306,7 @@ export function useJobs(thread: string): Job[] {
 
 /** The job whose card is this message (the bot's text bar), if any. */
 export function useJobFor(thread: string, messageId: string): Job | null {
-  return useSyncExternalStore(useChanges(`${thread}:${messageId}`), () => cards.get(thread)?.get(messageId) ?? null)
+  return useSyncExternalStore(useChanges(`${thread}:${messageId}`), () => (cards.get(thread) ? cards.get(thread)!.get(messageId) : keptCard(thread, messageId)) ?? null)
 }
 
 export const live = (j: Job) => j.state === 'running' || j.state === 'stalled'
