@@ -129,6 +129,11 @@ export function sendNativeFocus(focus: { channel_id: string | null; visible: boo
 export const setNativeAlerts = (on: boolean) => invoke<string>('set_alerts', { on })
 /** Whether this device shows alerts, as the app keeps it (app feature "alerts"); undefined from an app that cannot say. */
 export const nativeAlertsOn = (): Promise<boolean | undefined> => appReady.then(() => (appCan('alerts') ? invoke<boolean>('alerts_on').catch(() => undefined) : undefined))
+/** An alert that stands on this device, by the hub's id: a chat's alerts share their tag. */
+export type AppAlert = { id: string; tag: string; channel_id?: string; message_id?: string | null; kind?: string }
+/** Those of this hub (app feature "alerts-over"). Null while the hub does not answer: what the page knows may then be older than one of them. */
+export const alertsThere = (): Promise<AppAlert[] | null> => appReady.then(() => (appCan('alerts-over') ? invoke<AppAlert[] | null>('alerts_there').catch(() => null) : []))
+export const alertsAway = (ids: string[]) => invoke('alerts_over', { ids }).catch(() => {})
 export const pairApp = (link: string) => invoke('pair', { link })
 // A code typed from another device's screen (app feature "pair-code"). hub: the name shown under the
 // code, when the app found no hub by itself (its error then starts with NO_HUB). Errors start with a

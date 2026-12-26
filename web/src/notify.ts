@@ -8,7 +8,7 @@ import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 import { sessionActions } from './session-actions.ts'
 import { isGuest } from './guests/frames.ts'
 import { byId, snowflakeGt, store, THREAD_TYPES } from './store.ts'
-import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
+import { alertsAway, alertsThere, native, nativeAlertsOn, setNativeAlerts, type AppAlert } from './native.ts'
 import { onScreenLock, screenLocked } from './screen-lock.ts'
 import { isDesktop } from './viewport.ts'
 import { untilTime } from './text.ts'
@@ -109,29 +109,61 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
 
 /** An alert that stands on this device: its tag, and what the hub sent with it. */
 export type ShownAlert = { tag: string; channel_id?: string; message_id?: string | null; kind?: string }
-/** The tags of those that are over: the message was read, here or on another device, or the question is answered. */
-export const alertsOver = (shown: ShownAlert[], d = store.data) => shown.filter(({ channel_id: id, message_id: at, kind }) =>
-  id && ((at && d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting'))).map((a) => a.tag)
+// A reminder's alert comes a moment before the hub counts it as due, and this device's clock is not the hub's.
+const SOON = 5 * 60_000
+/** Those that are over: the message was read, here or on another device, the question is answered, the reminder done or put
+ *  off, or it no longer rings. By what the hub said last, so only while `store.upToDate()`. */
+export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
+  if (!id) return false
+  // What he set a reminder on he has read long ago, and a call rings whatever he has read.
+  if (kind === 'reminder') return tag.startsWith('reminder-') && d.inboxReads?.reminders === 'ready' && !d.reminders?.some((r) => tag === `reminder-${r.id}` && (r.due || r.at < Date.now() + SOON))
+  if (kind === 'call') return Boolean(d.state && !d.state.dm_calls?.some((c) => c.channel_id === id && c.ringing.includes(d.state!.me.id)))
+  if (!at) return false
+  return Boolean(d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting')
+})
 
-// Such an alert goes. In an app the shell does it.
+const inBrowser = async () => ((await navigator.serviceWorker.getRegistration().then((reg) => reg?.getNotifications()).catch(() => null)) ?? [])
+  .map((alert) => ({ ...(alert.data as object), tag: alert.tag, close: () => alert.close() }))
+
+// Such an alert goes: a browser's by itself, an app's by the app (feature "alerts-over").
 export function useAlertsOver() {
   useEffect(() => {
-    if (native || !('serviceWorker' in navigator)) return
-    let timer = 0, seen: unknown, sessions: unknown
+    if (!native && !('serviceWorker' in navigator)) return
+    let timer = 0, was: unknown[] = []
+    // What the app said last holds until it shows another (vocorum:alert), or he comes back: while it slept, Apple may have.
+    let there: AppAlert[] | null = null, news = 0
     const look = async () => {
       timer = 0
-      const there = await navigator.serviceWorker.getRegistration().then((reg) => reg?.getNotifications()).catch(() => null)
-      const over = new Set(alertsOver((there ?? []).map((alert) => ({ ...alert.data, tag: alert.tag }))))
-      for (const alert of there ?? []) if (over.has(alert.tag)) alert.close()
+      if (!store.upToDate() || (there && !alertsOver(there).length)) return
+      if (!native) {
+        const shown = await inBrowser()
+        if (store.upToDate()) for (const alert of alertsOver(shown)) alert.close()
+        return
+      }
+      const asked = news, now = await alertsThere()
+      const over = now && store.upToDate() ? alertsOver(now) : []
+      if (over.length) await alertsAway(over.map((alert) => alert.id))
+      if (asked === news) there = now && now.filter((alert) => !over.includes(alert))
     }
+    const soon = () => { timer ||= window.setTimeout(() => void look(), 1000) }
     const changed = () => {
-      if (seen === store.data.seen && sessions === store.data.sessions) return
-      ({ seen, sessions } = store.data)
-      timer ||= window.setTimeout(() => void look(), 1000)
+      const d = store.data, now = [d.seen, d.sessions, d.reminders, d.state?.dm_calls, store.upToDate()]
+      if (now.every((one, i) => one === was[i]) && was.length) return
+      was = now
+      soon()
     }
+    const another = () => { news++; there = null; soon() }
+    const back = () => { if (document.visibilityState === 'visible') another() }
     changed()
     const off = store.subscribe(changed)
-    return () => { off(); window.clearTimeout(timer) }
+    window.addEventListener('vocorum:alert', another)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      off()
+      window.clearTimeout(timer)
+      window.removeEventListener('vocorum:alert', another)
+      document.removeEventListener('visibilitychange', back)
+    }
   }, [])
 }
 
