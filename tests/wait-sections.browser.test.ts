@@ -9,6 +9,8 @@ import { waitFor } from './helpers.ts'
 let f: Fold, thread = '', epoch = '', seq = 0, queued = 0
 type Item = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number }
 let items: Item[] = []
+/** What the machine was asked and has not said yet, while it is to be silent. */
+let held: string[] | null = null
 const bot = async (path: string, method: string, body: unknown) => {
   const r = await fetch(`${f.origin}/hub/${path}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
   expect(r.ok, path).toBe(true)
@@ -39,7 +41,7 @@ async function has(parts: readonly Part[], n = { queue: 3, shells: 5 }, queue: R
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  f.demo.bot.on('raw' as never, ((p: { t: string; d: { request: string } }) => { if (p.t === 'THREAD_BACKGROUND') void bot(`background/${p.d.request}`, 'PUT', { items }) }) as never)
+  f.demo.bot.on('raw' as never, ((p: { t: string; d: { request: string } }) => { if (p.t !== 'THREAD_BACKGROUND') return; if (held) held.push(p.d.request); else void bot(`background/${p.d.request}`, 'PUT', { items }) }) as never)
   epoch = ((await (await bot('hello', 'POST', { features: ['live', 'delivery', 'activity-v1', 'thread-background'] })).json()) as { activityEpoch: string }).activityEpoch
   const made = await f.demo.kimaki.threads.create({ name: 'Draw the island' })
   thread = made.id
@@ -182,6 +184,41 @@ test.skipIf(!ready)('the only part stands open with nothing to fold, and does no
     await expect.poll(() => shells.getAttribute('aria-expanded')).toBe('false')
   } finally { await p.context().close() }
 })
+
+for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what is not told yet has the boxes of what comes, and opened again the list is there at once`, async () => {
+  await has(['shells'], { queue: 0, shells: 4 })
+  items = items.map((x) => ({ ...x, line: '812 of 1204', lineAt: ago(1) }))
+  held = []
+  const tells = async () => { const all = held ?? []; held = null; for (const id of all) await bot(`background/${id}`, 'PUT', { items }) }
+  const p = await at(size, touch)
+  try {
+    await f.go(p, `#/c/${thread}`)
+    const count = p.locator('.strip-count'), turn = () => (touch ? count.tap() : count.click())
+    // Each line of it: where it stands in the panel and how high it is, and where the last column ends.
+    const lines = () => p.locator('.wait-panel').evaluate((panel) => {
+      const at = panel.getBoundingClientRect()
+      return [`panel ${at.height}`, ...[...panel.querySelectorAll('.queue-head, .queue-title, .job-line, .job-label, .work-line, .work-age')].map((el) => { const r = el.getBoundingClientRect(); return `${el.classList[0]} ${(r.top - at.top).toFixed(1)} ${r.height.toFixed(1)} ${el.matches('.work-age') ? (at.right - r.right).toFixed(1) : (r.left - at.left).toFixed(1)}` })]
+        // What is known of it now begins after its name, on a wide screen.
+        .map((x) => (panel.hasAttribute('data-phone') ? x : x.replace(/^(work-line \S+ \S+) .*/, '$1')))
+    })
+    await turn()
+    await p.locator('.wait-pending .job-line').first().waitFor()
+    await atRest(p)
+    const before = await lines()
+    expect(before.length).toBe(3 + 4 * 4)
+    await still(p, `${size}-not-told`)
+    await tells()
+    await expect.poll(() => p.locator('.wait-pending').count()).toBe(0)
+    await atRest(p)
+    expect(await lines()).toEqual(before)
+    held = []
+    await turn()
+    await p.locator('.wait-panel').waitFor({ state: 'detached' })
+    await turn()
+    await p.locator('.wait-panel[data-open]').waitFor()
+    expect([await p.locator('.wait-pending').count(), await p.locator('.work-row').count()]).toEqual([0, 4])
+  } finally { await tells(); await p.context().close() }
+}, 60_000)
 
 for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens and folds in one even motion, the panel standing on the count`, async () => {
   await has(PARTS, { queue: 2, shells: 4 })

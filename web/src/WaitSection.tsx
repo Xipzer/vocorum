@@ -5,6 +5,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { OPEN_AT_FIRST, type OpenList } from '../../src/open-lists.ts'
 import { Fold } from './Fold.tsx'
 import { Icon } from './icons.tsx'
+import { Outline, Unread } from './LoadingRows.tsx'
 import { store, useStore } from './store.ts'
 
 /** Its rows come into sight as they open, the heading never leaving at the top. */
@@ -56,5 +57,17 @@ export function WaitSection({ list, title, total, alone, trouble, says, aside, c
       </div>
       <Fold open={open} id={id} labelledBy={titleId} onGrows={inSight}><div className="wait-rows">{children}</div></Fold>
     </section>
+  )
+}
+
+/** A part that is not told yet, in the boxes it will have: what comes takes its place. No rows where it comes folded. */
+export function WaitUnread({ label, children }: { label: string; children?: ReactNode }) {
+  return (
+    <Outline label={label} className="wait-section wait-pending">
+      <div className="queue-head" aria-hidden="true">
+        <span className="wait-name"><span className="queue-title"><Unread of="Background Shells" /></span>{' '}<span className="queue-total num"><Unread of="4" /></span></span>
+      </div>
+      {children && <div className="wait-rows" aria-hidden="true">{children}</div>}
+    </Outline>
   )
 }

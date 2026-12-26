@@ -19,6 +19,7 @@ import { handling } from './perf.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { Waits } from './WaitRing.tsx'
 import { Fold } from './Fold.tsx'
+import { Unread } from './LoadingRows.tsx'
 import { workName } from './work-names.ts'
 export { legacyOutcome } from './job-outcome.ts'
 
@@ -262,6 +263,19 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
     {asks && <Sheet spec={asks} onClose={() => setAsks(null)} />}
   </div>
 }
+
+/** Rows of what goes on that are not told yet, in the boxes of theirs. */
+export const WorkUnread = ({ rows }: { rows: number }) => (
+  <div className="queue-rows">
+    {Array.from({ length: rows }, (_, i) => (
+      <div key={i} className="job-row work-row"><div className="job-entry"><div className="job-line">
+        <span className="job-line-title"><span className="job-label"><Unread of={['Compare both maps', 'Find pictures of the harbour', 'Sort them by day'][i % 3]!} /></span></span>
+        <span className="work-line"><Unread of="Reading page 12" /></span>
+        <span className="work-age"><Unread of="20 mins" /></span>
+      </div></div></div>
+    ))}
+  </div>
+)
 
 // A job can outlive thousands of messages. Only an explicit Jump moves the
 // chat, whether or not its card is loaded. The row only opens and closes in place.

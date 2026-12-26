@@ -29,12 +29,23 @@ export function steady(item: BackgroundItem, before: readonly BackgroundItem[]):
   return { ...item, startedAt, ...(ends && { endsAt: ends.to }), ...(item.line === was.line && sameMoment(item.lineAt, was.lineAt) && { lineAt: was.lineAt! }) }
 }
 
+// What the last threads told, so that a list opened again is there with it: as long as the count says as many.
+const LATEST = 20
+const latest = new Map<string, Told>()
+type Told = ThreadBackground & { of: string }
+function keep(told: Told) {
+  latest.delete(told.of)
+  latest.set(told.of, { items: told.items, of: told.of })
+  if (latest.size > LATEST) latest.delete(latest.keys().next().value!)
+}
+const kept = (of: string, count: number) => { const was = latest.get(of); return was?.items.length === count ? was : null }
+
 /** The list while `on`, and with it the output of the one that is `open`. `items` is null until it is first told. */
 export function useThreadBackground(thread: string, on: boolean, open: string | null) {
   const count = useStore((d) => backgroundOf(d.sessions[thread]))
   const known = useStore((d) => Boolean(d.state?.features?.includes('thread-background')) && d.online && !d.pendingAccess)
   const access = useStore((d) => d.accessVersion)
-  const [told, setTold] = useState<(ThreadBackground & { of: string }) | null>(null)
+  const [told, setTold] = useState<Told | null>(null)
   const [failed, setFailed] = useState(false)
   const again = useRef(() => {})
   const of = `${thread}:${access}`
@@ -49,8 +60,10 @@ export function useThreadBackground(thread: string, on: boolean, open: string | 
       try {
         const answer = await api.threadBackground(thread, open)
         if (!live) return
+        const items = answer.items.map((item) => steady(item, latest.get(of)?.items ?? NONE))
+        keep({ items, of })
         // Another one's output never stands under the one opened now; its own last stays until the next is there.
-        setTold((was) => ({ ...answer, items: was?.of === of ? answer.items.map((item) => steady(item, was.items)) : answer.items, opened: answer.opened ?? (was?.of === of && was.opened?.id === open ? was.opened : undefined), of }))
+        setTold((was) => ({ items, opened: answer.opened ?? (was?.of === of && was.opened?.id === open ? was.opened : undefined), of }))
         setFailed(false)
       } catch {
         if (live) setFailed(true)
@@ -70,7 +83,7 @@ export function useThreadBackground(thread: string, on: boolean, open: string | 
     }
     // `count`: one more or less is worth asking at once.
   }, [want, thread, open, of, count])
-  const mine = told?.of === of && count > 0 ? told : null
+  const mine = !count ? null : told?.of === of ? told : kept(of, count)
   return { count, items: mine?.items ?? (count ? null : NONE), opened: mine?.opened, failed: failed && !mine, again: () => again.current() }
 }
 

@@ -9,7 +9,7 @@
 // elsewhere there is nothing of this and the message box is as it always was.
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { LoadingMark, LoadingRows } from './LoadingRows.tsx'
+import { LoadingMark } from './LoadingRows.tsx'
 import { useFades, useKept } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
@@ -18,7 +18,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { RunTime, Tally, Wakes } from './Tally.tsx'
 import type { Ends } from '../../src/ends.ts'
 import { useSlides } from './slides.ts'
-import { runningCount, useWork } from './JobCard.tsx'
+import { runningCount, useWork, WorkUnread } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
 import { FOOT, KEYBOARD_EVENT, keyboardLift } from './keyboard.ts'
@@ -39,7 +39,7 @@ import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
 import { WaitLine } from './WaitRing.tsx'
-import { WaitSection } from './WaitSection.tsx'
+import { WaitSection, WaitUnread } from './WaitSection.tsx'
 import { pressable } from './pressable.ts'
 import { useRan } from './message-age.ts'
 import { fits } from './window-fits.ts'
@@ -400,10 +400,8 @@ function WaitLists({ channelId, jobs, waiting, phone, onTotal, onSections, onJum
           trouble={work.stalled ? { text: `${work.stalled} stalled`, tone: 'warn' } : undefined}><div className="queue-rows">{work.jobs}</div></WaitSection>}
         {work.subagents.length > 0 && <WaitSection list="subagents" title="Subagents" total={work.subagents.length} alone={alone} className="waiting-subagents"><div className="queue-rows">{work.subagents}</div></WaitSection>}
         {work.shells.length > 0 && <WaitSection list="shells" title="Background Shells" total={work.shells.length} alone={alone} className="waiting-shells"><div className="queue-rows">{work.shells}</div></WaitSection>}
-        {pending && <div className="wait-section wait-pending">
-          {work.failed ? <NotLoaded line retry={work.again}>The machine did not say what runs.</NotLoaded>
-            : <LoadingRows label="Loading what runs" className="work-loading" rows={Array.from({ length: alone ? Math.min(8, Math.max(1, work.unknown)) : 1 }, (_, i) => ({ name: 150 + (i % 3) * 40, lines: ['60%'] }))} />}
-        </div>}
+        {pending && (work.failed ? <div className="wait-section wait-pending wait-failed"><NotLoaded line retry={work.again}>The machine did not say what runs.</NotLoaded></div>
+          : <WaitUnread label="Loading what runs">{alone && <WorkUnread rows={Math.min(8, Math.max(1, work.unknown))} />}</WaitUnread>)}
       </div>
     </div>
   )
