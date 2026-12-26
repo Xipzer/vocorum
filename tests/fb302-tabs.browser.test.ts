@@ -35,10 +35,10 @@ for (const phone of [false, true]) {
       const agents = { button: p.locator('.agents-button'), panel: p.locator('.agents-panel') }
       await expect.poll(() => agents.button.locator('.count-badge').allTextContents()).toEqual(['1'])
       const drawers = [
-        { ...agents, pick: 'Failed', first: '' },
-        { button: p.locator('.machines-button'), panel: p.locator('.machines-panel'), pick: 'Logs', first: '' },
+        { ...agents, pick: 'Failed', first: '', lasts: false },
+        { button: p.locator('.machines-button'), panel: p.locator('.machines-panel'), pick: 'Logs', first: '', lasts: true },
         // A phone's Inbox has no tabs to keep (as Discord's Notifications): its one page every time.
-        ...phone ? [] : [{ button: p.locator('.inbox-button').first(), panel: p.locator('.inbox-panel'), pick: 'Unreads', first: '' }],
+        ...phone ? [] : [{ button: p.locator('.inbox-button').first(), panel: p.locator('.inbox-panel'), pick: 'Unreads', first: '', lasts: false }],
       ]
       // Its X where it has one (the Inbox dropdown on a computer has none), else Escape.
       const shut = async (d: { panel: Locator }) => {
@@ -75,11 +75,11 @@ for (const phone of [false, true]) {
         expect(await selected(agents.panel)).toContain('Failed')
         await shut(agents)
       }
-      // Five steady minutes on, though the wall clock went back, every drawer forgets.
+      // Five steady minutes on, though the wall clock went back, every drawer forgets, but Machines: its tab is kept on the device.
       await later(p, 5 * 60_000, -5 * 60_000)
       for (const d of drawers) {
         await open(d)
-        expect(await selected(d.panel)).toContain(d.first)
+        expect(await selected(d.panel)).toContain(d.lasts ? d.pick : d.first)
         await shut(d)
       }
       // A night asleep: the wall clock runs on while the steady clock stands still.
@@ -91,7 +91,7 @@ for (const phone of [false, true]) {
       await later(p, 1000, 10 * 60 * 60_000)
       for (const d of drawers.slice(1)) {
         await open(d)
-        expect(await selected(d.panel)).toContain(d.first)
+        expect(await selected(d.panel)).toContain(d.lasts ? d.pick : d.first)
         await shut(d)
       }
     } finally { await p.context().close() }
