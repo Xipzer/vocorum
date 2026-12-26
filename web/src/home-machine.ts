@@ -19,6 +19,9 @@ export function onlineHome(d: typeof store.data) {
   return home && liveFleet(d) && d.machines.some(m => m.name === home.machine && m.online === true) ? home : null
 }
 
+/** A new hub, to its owner: one channel to write in and no thread yet. */
+export const oneChat = (state: HubState | null) => state?.first_steps === true && !state.threads.length && state.channels.filter((c) => c.type === 0).length === 1
+
 /** Where his agent answers, told in a server that holds nobody but him: what he writes there reaches no one. */
 export function homeFromAlone(d: typeof store.data, guildId?: string) {
   const home = onlineHome(d), state = d.state

@@ -101,7 +101,7 @@ import { ManageThreads } from './ManageThreads.tsx'
 import { canManageMany, MANY, type Scope } from './pick-threads.ts'
 import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
-import { liveFleet, offersProjects, plansAgents } from './home-machine.ts'
+import { liveFleet, offersProjects, plansAgents, oneChat } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
@@ -2998,7 +2998,8 @@ function Main() {
   const state = useStore((d) => d.state, sameShown)
   const opened = useStore((d) => d.opened)
   const [current, setCurrent] = useRoute()
-  const [drawer, setDrawer] = useState(() => (!location.hash || location.hash === '#/channels') && isPhone())
+  // A phone opens on the list; on a hub with nothing in it but Home #general, on that: a list of one row says nothing.
+  const [drawer, setDrawer] = useState(() => (location.hash === '#/channels' || (!location.hash && !oneChat(store.data.state))) && isPhone())
   // Phones: the pane that is covered (the chat under the list, or the list under a chat) is hidden
   // from VoiceOver, which read and tapped it through the one in front. aria-hidden, not inert: inert
   // has the whole pane styled and laid out again as it changes (the list of 880 threads: 40 to 50
