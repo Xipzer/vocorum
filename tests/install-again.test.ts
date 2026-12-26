@@ -72,6 +72,12 @@ test.skipIf(!unix)('a computer without Node.js gets the one that was tried, and 
   expect(lines).toHaveLength(1)
   const tried = /^ {2}version=(v[\d.]+)$/m.exec(text)![1]!
   expect(lines[0]).toContain(`https://nodejs.org/dist/${tried}/node-${tried}-`)
+  // One without npm cannot get the packages, so it is no Node.js to use.
+  const has = (name: string) => fs.writeFileSync(path.join(PATH, name), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 })
+  has('node')
+  expect(install({ PATH }).said).toContain('Getting Node.js')
+  has('npx')
+  expect(install({ PATH }).said).not.toContain('Getting Node.js')
   // Windows gets the same one.
   expect(fs.readFileSync(path.join(path.dirname(script), 'install.ps1'), 'utf8')).toContain(`$version = '${tried}'`)
 })

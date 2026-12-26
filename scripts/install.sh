@@ -121,7 +121,8 @@ node_ok() {
   "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a>22||(a===22&&b>=16))&&a<=26?0:1)' 2>/dev/null
 }
 NODE=
-if command -v node >/dev/null 2>&1 && node_ok node; then NODE=$(command -v node)
+# Arch and Fedora bring Node.js without npm, which gets the packages and the agent.
+if command -v node >/dev/null 2>&1 && command -v npx >/dev/null 2>&1 && node_ok node; then NODE=$(command -v node)
 elif [ -x "$NODE_DIR/bin/node" ] && node_ok "$NODE_DIR/bin/node"; then NODE=$NODE_DIR/bin/node
 fi
 
