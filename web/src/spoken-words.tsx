@@ -2,6 +2,7 @@
 // words are the note's own, under its player, and the number of a picture he tapped while he spoke stands in them.
 import type { Message } from './api.ts'
 import { PlainWords } from './markdown.tsx'
+import { saidByTag } from './queue.ts'
 import { isVoiceNote } from './recording.ts'
 import { agentWords } from './text.ts'
 
@@ -12,16 +13,17 @@ const noteOf = (m: Message, list: readonly Message[]) => {
   const note = list.find((n) => n.id === m.message_reference!.message_id)
   return note && withFiles(note) && note.channel_id === m.channel_id ? note : undefined
 }
-/** Where a message stands that has no row of its own because it is a note's words. */
+/** Where a message stands that has no row of its own because it is a note's words, or said by the head of what it answers. */
 export const standsIn = (list: readonly Message[] | undefined, id: string) => {
   const m = list?.find((m) => m.id === id)
-  return m && noteOf(m, list!)?.id
+  return m && (noteOf(m, list!)?.id ?? saidByTag(m, list!))
 }
-export const isWords = (m: Message, list: readonly Message[]) => Boolean(noteOf(m, list))
+export const isWords = (m: Message, list: readonly Message[]) => Boolean(noteOf(m, list)) || saidByTag(m, list) !== undefined
 
 const joined = new WeakMap<Message, { by: Message; row: Message }>()
 /** The rows as they are drawn: each such note with its words, and those without a row. */
-export function withWords(list: Message[]): Message[] {
+export function withWords(all: Message[]): Message[] {
+  const list = all.some((m) => saidByTag(m, all) !== undefined) ? all.filter((m) => saidByTag(m, all) === undefined) : all
   const words = new Map<Message, Message>()
   for (const m of list) { const note = noteOf(m, list); if (note && !words.has(note)) words.set(note, m) }
   if (!words.size) return list

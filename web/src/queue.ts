@@ -215,6 +215,16 @@ export function startsQueued(message: Message): boolean {
   return items.some((i) => Boolean(i.text && said.includes(flat(i.text.replace(/…$/, '')))))
 }
 
+/** The message whose head says already what this line of its bot says of it ("Queued at position 1", as Discord needs it):
+ *  such a line has no row. An answer that came next to it read as the answer to the message it quoted. '': he deleted that message. */
+export function saidByTag(m: Message, list: readonly Message[]): string | undefined {
+  const of = m.author.bot && m.message_reference?.message_id
+  if (!of || !/^-# (Queued|Queued at position \d+\. .*|Merged into one queued message|Removed from queue|No longer queued)$/.test(m.content)) return undefined
+  const sent = list.find((s) => s.id === of)
+  if (!sent) return m.content === '-# Removed from queue' ? '' : undefined
+  return deliveryOf(sent) === 'queue' ? of : undefined
+}
+
 /** A message that says where it stands after its time keeps its own head (does not group). An added one belongs to
  *  what he sent before it: it groups, and the line under it says where it stands (Chat.tsx, InboxState). */
 export const keepsHead = (message: Message) => Boolean(deliveryOf(message) && deliveryOf(message) !== 'add' && (outcomeOf(message) !== 'delivered' || forkThreadOf(message)))
