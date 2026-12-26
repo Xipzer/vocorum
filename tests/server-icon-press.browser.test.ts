@@ -144,9 +144,10 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: the menu grows out of t
       expect(Math.abs(now.top - rest.top)).toBeLessThan(1)
     }
     expect(rest.left).toBeGreaterThanOrEqual(g.x + g.width)
-    // Back: the same way in, a little quicker.
+    // Back: the same way in, a little quicker. Once it is open: closed before, it goes from the size it has.
     const play = () => p.evaluate(() => { for (const a of document.getAnimations()) a.play() })
     await play()
+    await p.evaluate(() => Promise.all(document.querySelector('.sheet-layer.pop')!.getAnimations({ subtree: true }).map((a) => a.finished)))
     const going = held('.sheet-layer.pop[data-leaving]')
     await p.evaluate(() => history.back())
     await going
