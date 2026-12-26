@@ -98,7 +98,7 @@ test.skipIf(!ready)('a thread is found by every name it had, agrees everywhere, 
       expect.soft(named[`search:${q}`], q).toEqual([current])
     }
 
-    // Live while its agent works: the directory and the list say the same.
+    // Live while its agent works, as the directory says. The list keeps the mark: the routine that started it does not change.
     await thread.send('Reading the sensors now')
     await thread.sendTyping()
     await expect.poll(async () => (await stateOf(p, thread.id))?.lifecycle, { timeout: 8000 }).toBe('live')
@@ -107,7 +107,7 @@ test.skipIf(!ready)('a thread is found by every name it had, agrees everywhere, 
     await expect.poll(() => card.locator('.life').innerText().then(t => t.toLowerCase()).catch(() => null)).toBe('live')
     await p.keyboard.press('Escape')
     await sidebar.fill('greenhouse')
-    expect.soft(await row.getByRole('img', { name: 'Routine' }).count()).toBe(0)
+    expect.soft(await row.getByRole('img', { name: 'Routine' }).count()).toBe(1)
     await sidebar.fill('')
 
     // Messages are found through the first title as a scope too.
