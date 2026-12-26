@@ -95,3 +95,17 @@ test('only people with Manage Threads apply a moderated tag; only Manage Channel
   expect(edited.available_tags).toEqual([{ id: question, name: 'questions', moderated: false, emoji_id: null, emoji_name: '❓' }, expect.objectContaining({ name: 'idea', moderated: false })])
   await waitFor(() => forum.availableTags.length === 2 && forum.availableTags[0]!.name === 'questions')
 })
+
+test('a bot starts a post with files, with words or without; the files are on its first message', async () => {
+  const forum = (await guild.channels.create({ name: 'pictures', type: ChannelType.GuildForum })) as ForumChannel
+  const notes = Buffer.from('what we saw')
+  const post = await forum.threads.create({ name: 'The harbour', message: { content: 'From this morning', files: [{ attachment: notes, name: 'notes.txt', description: 'Notes' }] } })
+  const first = (await post.fetchStarterMessage())!
+  expect(first.content).toBe('From this morning')
+  expect(first.attachments.map((file) => [file.name, file.size, file.description])).toEqual([['notes.txt', notes.length, 'Notes']])
+  const said = (await owner.json(`/client/channels/${post.id}/messages`)).messages.find((m: { id: string }) => m.id === post.id)
+  expect(await (await owner.fetch(new URL(said.attachments[0].url, 'http://hub').pathname)).text()).toBe('what we saw')
+  const bare = await forum.threads.create({ name: 'Only a file', message: { files: [{ attachment: notes, name: 'notes.txt' }] } })
+  expect((await bare.fetchStarterMessage())!.attachments.size).toBe(1)
+  await expect(forum.threads.create({ name: 'Nothing', message: { content: ' ' } })).rejects.toThrow(/first message/)
+})

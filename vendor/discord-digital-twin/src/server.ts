@@ -1556,8 +1556,7 @@ export function createServer({
       method: 'POST',
       path: '/channels/:channel_id/threads',
       async handler({ params, request }): Promise<APIChannel> {
-        // JSON.parse of unknown request body -- `as` is the only option
-        const body = (await request.json()) as RESTPostAPIChannelThreadsJSONBody
+        // The channel is looked up before the body is read: no file is stored for an unknown one.
         const channel = await prisma.channel.findUnique({
           where: { id: params.channel_id },
         })
@@ -1571,12 +1570,17 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
+        // A post comes as a form when its first message has files, like a message with files.
+        const draft = await readMessageDraft(request)
+        const body = draft.body as unknown as RESTPostAPIChannelThreadsJSONBody
+        const files = [...(draft.form?.values() ?? [])].some((value) => typeof value !== 'string')
         // A forum post: tags from the forum's, and its opening message has the thread's id.
         const forum = FORUM_TYPES.has(channel.type)
         const post = forum ? (body as RESTPostAPIGuildForumThreadsJSONBody) : null
-        if (post && !post.message?.content?.trim() && !post.message?.embeds?.length && !post.message?.components?.length) throw invalidForm('message', 'A forum post needs a first message')
+        if (post && !post.message?.content?.trim() && !post.message?.embeds?.length && !post.message?.components?.length && !files) throw invalidForm('message', 'A forum post needs a first message')
         const applied = forum ? await appliedTags(prisma, channel.id, post!.applied_tags ?? []) : null
         const threadId = generateSnowflake()
+        const opening = post && (await storeMessageFiles({ body: post.message ?? {}, form: draft.form }, storeAttachment, uploadTo(request, threadId)))
         const threadType = forum ? ChannelType.PublicThread : (body.type ?? ChannelType.PublicThread)
         await prisma.channel.create({
           data: {
@@ -1598,16 +1602,17 @@ export function createServer({
           data: { channelId: threadId, userId: actor() },
         })
         await started(request, threadId)
-        if (post) await prisma.$transaction(async (tx) => {
+        if (opening) await prisma.$transaction(async (tx) => {
           await tx.message.create({
             data: {
               id: threadId,
               channelId: threadId,
               authorId: actor(),
-              content: post.message.content ?? '',
-              embeds: JSON.stringify(post.message.embeds ?? []),
-              components: JSON.stringify(post.message.components ?? []),
-              flags: channelFlags(post.message.flags ?? 0),
+              content: opening.content ?? '',
+              embeds: JSON.stringify(opening.embeds ?? []),
+              components: JSON.stringify(opening.components ?? []),
+              attachments: JSON.stringify(opening.uploadedAttachments),
+              flags: channelFlags(opening.flags ?? 0),
             },
           })
           await tx.channel.update({ where: { id: threadId }, data: { lastMessageId: threadId, messageCount: 1, totalMessageSent: 1 } })
@@ -1620,7 +1625,7 @@ export function createServer({
         // even when the REST response is processed before the gateway WS event
         const withCreated = { ...apiChannel, newly_created: true }
         gateway.broadcast(GatewayDispatchEvents.ThreadCreate, withCreated)
-        if (post) {
+        if (opening) {
           const message = told(await news.created(gateway, threadId))
           return { ...withCreated, message } as unknown as APIChannel
         }
