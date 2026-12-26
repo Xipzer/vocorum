@@ -256,7 +256,8 @@ export class UploadParts {
   private async begins(id: string, type: string) {
     this.ahead.get(id)?.into.stop()
     this.ahead.delete(id)
-    const into = this.ahead.size < AHEAD_MAX ? await oggOpusAhead(type) : null
+    // A computer with no room for one more process says so by throwing: the note comes in all the same.
+    const into = this.ahead.size < AHEAD_MAX ? await oggOpusAhead(type).catch(() => null) : null
     if (!into) return
     const ahead: Being = { fed: 0, into }
     this.ahead.set(id, ahead)
