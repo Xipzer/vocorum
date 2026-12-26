@@ -1,4 +1,4 @@
-// The rules every surface keeps (surface-rules.browser.test.ts), to be read on any page: how tall a button is, how large an
+// The rules every surface keeps (every-surface.browser.test.ts), to be read on any page: how tall a button is, how large an
 // icon beside its words, that what acts on a row stands in its middle, and no scrollbar where nothing scrolls.
 import type { Page } from 'playwright-core'
 import { askew, BARS, grown, SAID } from './row-lines-kit.ts'

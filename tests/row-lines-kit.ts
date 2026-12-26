@@ -1,4 +1,4 @@
-// What stands askew in a row or a list, measured in the page (surface-rules.browser.test.ts, menus-still.browser.test.ts).
+// What stands askew in a row or a list, measured in the page (every-surface.browser.test.ts, menus-still.browser.test.ts).
 import type { Page } from 'playwright-core'
 
 export type Askew = { /** Which rule. */ rule: 'middle' | 'field' | 'end' | 'height' | 'heading'; what: string; off: number; box: { x: number; y: number; width: number; height: number } }

@@ -1,5 +1,5 @@
 // Every surface of the app with made-up things on it, and the way to each, for a rule that must hold on all of them
-// (surface-rules.browser.test.ts). A new card, page, panel or dialog gets its line in SURFACES.
+// (every-surface.browser.test.ts). A new card, page, panel or dialog gets its line in SURFACES.
 
 import fs from 'node:fs'
 import path from 'node:path'
