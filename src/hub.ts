@@ -557,10 +557,13 @@ export class Hub {
   // PWA gets them relative so they work from any origin the hub is served on.
   relativize(json: string): string {
     let out = json
-    for (const base of new Set([this.localUrl, `http://127.0.0.1:${this.options.config.port}`, this.options.config.publicUrl])) {
-      if (base) out = out.split(`${base}/attachments/`).join('/attachments/')
-    }
+    for (const base of this.ownAddresses()) out = out.split(`${base}/attachments/`).join('/attachments/')
     return out
+  }
+
+  /** What `relativize` takes off. */
+  ownAddresses(): string[] {
+    return [...new Set([this.localUrl, `http://127.0.0.1:${this.options.config.port}`, this.options.config.publicUrl])].filter((base) => base !== undefined && base !== '') as string[]
   }
 
   // Host headers the hub answers: loopback on its port, the public URL, and the private listener's names and address.
@@ -671,6 +674,8 @@ export class Hub {
     // Without it the rest would write, and tell others. He can read meanwhile.
     if (charge) await timed('permission to write', () => charge.permitted())
     void this.store.receiptsTaken().catch((error) => console.error('[hub] receipts are compared again at the next start:', error))
+    // What fails here is read again, and told, when he asks.
+    void timed('read ahead', () => this.api.readAhead()).catch(() => {})
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
     await this.threadReading.start()
@@ -1181,10 +1186,12 @@ export class Hub {
 
   // Machine names (lower case) a person sees: all for the hub owner, otherwise
   // those with a category the person can view.
-  async visibleMachines(userId: string): Promise<Set<string>> {
-    const bots = (await this.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine)
-    const machines = [...new Set([...bots, ...(await this.sessions.machines()).map((m) => m.name)])]
-    if (this.access.isHubOwner(userId)) return new Set(machines.map((m) => m.toLowerCase()))
+  // `listed`: the machines, where the caller has just read them.
+  async visibleMachines(userId: string, listed?: ReadonlyArray<{ name: string }>): Promise<Set<string>> {
+    if (this.access.isHubOwner(userId)) {
+      const bots = (await this.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine)
+      return new Set([...bots, ...(listed ?? await this.sessions.machines()).map((m) => m.name)].map((m) => m.toLowerCase()))
+    }
     const visible = await this.access.visibleChannels(userId)
     const categories = await this.twin.prisma.channel.findMany({ where: { id: { in: [...visible] }, type: 4 }, select: { name: true, guildId: true } })
     return new Set(categories.flatMap((c) => this.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase() ?? []))

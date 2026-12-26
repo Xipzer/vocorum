@@ -214,9 +214,9 @@ export class Presence {
 
   // What `viewer` may see of `presence`.
   // The bot: only the machines the viewer can see (null: none, so no bot at all).
-  private async shape(presence: UserPresence, viewer: string, profiles: Record<string, { showPresence: boolean; showActivity: boolean }>): Promise<UserPresence | null> {
+  private async shape(presence: UserPresence, viewer: string, profiles: Record<string, { showPresence: boolean; showActivity: boolean }>, machinesOf?: ReadonlySet<string>): Promise<UserPresence | null> {
     if (presence.machines) {
-      const visible = await this.hub.visibleMachines(viewer)
+      const visible = machinesOf ?? await this.hub.visibleMachines(viewer)
       const machines = presence.machines.filter((m) => visible.has(m.machine.toLowerCase()))
       return machines.length ? { ...presence, status: machines.some((m) => m.online) ? 'online' : 'offline', activity: newestActivity(machines), machines: machines.map(({ activity_at: _at, ...m }) => m) } : null
     }
@@ -230,13 +230,14 @@ export class Presence {
   }
 
   // Presence of the people `viewer` shares a guild with, and the bot.
-  async snapshotFor(viewer: string): Promise<Record<string, UserPresence>> {
+  // `machinesOf`: the machines `viewer` sees, where the caller knows them.
+  async snapshotFor(viewer: string, machinesOf?: ReadonlySet<string>): Promise<Record<string, UserPresence>> {
     const peers = await this.hub.access.peers(viewer)
     const profiles = await this.hub.store.profiles()
     const out: Record<string, UserPresence> = {}
     for (const presence of this.raw().values()) {
       if (presence.user_id !== viewer && !peers.has(presence.user_id) && !presence.machines) continue
-      const shaped = await this.shape(presence, viewer, profiles)
+      const shaped = await this.shape(presence, viewer, profiles, machinesOf)
       if (shaped) out[presence.user_id] = shaped
     }
     for (const id of peers) if (id !== this.hub.options.config.botUserId) out[id] ??= { user_id: id, status: 'offline' }

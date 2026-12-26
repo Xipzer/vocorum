@@ -603,7 +603,13 @@ export class HubStore {
   // --- read state, favourites and output views (per user, shared across their devices)
 
   async readState(userId: string): Promise<Record<string, string>> {
-    return Object.fromEntries((await this.rows('SELECT channel_id, message_id FROM user_read_state WHERE user_id = ?', [userId])).map((row) => [String(row['channel_id']), String(row['message_id'])]))
+    return JSON.parse(await this.readText(userId)) as Record<string, string>
+  }
+
+  /** `readState` as JSON: one line of text for the thousands of chats, not a row for each. */
+  async readText(userId: string): Promise<string> {
+    const [row] = await this.rows('SELECT json_group_object(channel_id, message_id) AS read FROM user_read_state WHERE user_id = ?', [userId])
+    return String(row!['read'])
   }
 
   async readIn(userId: string, channelId: string): Promise<string | undefined> {

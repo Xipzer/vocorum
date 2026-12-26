@@ -575,10 +575,12 @@ export class SearchIndex {
   async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>, upTo?: ReadonlyMap<string, string | null>, just?: string[]): Promise<Record<string, number>> {
     if (upTo) for (const [id, { told }] of this.fresh) if (!told) this.pending.add(id)
     await this.settle()
-    const rows = await this.db.execute({ sql: `SELECT message_id, channel_id FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER} AND ${NOT_DISMISSED}`, args: [userId] })
+
+    const { rows } = await this.db.execute({ sql: `SELECT json_group_array(message_id) AS messages, json_group_array(channel_id) AS channels FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER} AND ${NOT_DISMISSED}`, args: [userId] })
+    const messages = JSON.parse(String(rows[0]!['messages'])) as string[], where = JSON.parse(String(rows[0]!['channels'])) as string[]
     const counts: Record<string, number> = {}
-    for (const r of rows.rows) {
-      const channel = String(r['channel_id']), message = String(r['message_id'])
+    for (const [i, message] of messages.entries()) {
+      const channel = where[i]!
       if (upTo ? compareSnowflakes(message, upTo.get(channel) ?? '') > 0 : this.fresh.get(message)?.told === false) continue
       if (!channels.has(channel) || compareSnowflakes(message, read[channel] ?? '') <= 0) continue
       counts[channel] = (counts[channel] ?? 0) + 1

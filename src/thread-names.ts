@@ -76,6 +76,11 @@ export class ThreadNames {
     return this.routines.has(thread) ? 'routine' : null
   }
 
+  /** All that `fields` are made of: the same parts give the same fields. */
+  parts(thread: string, archived: boolean): readonly unknown[] {
+    return [this.titles.get(thread), this.roles.get(thread), this.lifecycle(thread, archived), this.outputs.has(thread)]
+  }
+
   fields(thread: string, archived: boolean): ThreadNameFields {
     const list = this.titles.get(thread) ?? []
     return {

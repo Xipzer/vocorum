@@ -55,6 +55,7 @@ import { GUESTS_FEATURE } from './guests.ts'
 import { readable, P, THREAD_TYPES } from './access.ts'
 import { SharedReads } from './shared-reads.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
+import { StateRows } from './state-rows.ts'
 import type { Pieces } from './state-pieces.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
@@ -196,6 +197,19 @@ function selectedIds(body: unknown): string[] {
   return ids
 }
 
+/** The newest message of each thread this person may read, and its thread. */
+function newestIn(threads: Array<{ id: string; lastMessageId: string | null }>, view: View) {
+  const newest = new Map<string, string>()
+  for (const c of threads) if (c.lastMessageId && ((view.listed.get(c.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n) newest.set(c.lastMessageId, c.id)
+  return newest
+}
+
+/** Promise.all for a long list that is nearly all there: a promise for each would cost more than the list. */
+async function inPlace<T>(list: Array<T | Promise<T>>): Promise<T[]> {
+  for (const [i, it] of list.entries()) if (it instanceof Promise) list[i] = await it
+  return list as T[]
+}
+
 export type Grow = () => Promise<{ content: string; inPlaceOf: InPlaceOf }>
 
 function requireMessageDelete(userId: string, authorId: string, permissions: bigint) {
@@ -205,6 +219,7 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 
 export class ClientApi {
   readonly checkpoints: StateCheckpoints
+  private readonly rows = new StateRows()
   private readonly states = new SharedReads<{ view: View } & Awaited<ReturnType<ClientApi['readState']>>>()
   private setupHealth: SetupHealth | null = null
   get health() {
@@ -235,7 +250,7 @@ export class ClientApi {
     // The built app. A version that changes the app alone moves it (updates.ts serveApp).
     public webDir: string,
   ) {
-    this.checkpoints = new StateCheckpoints((json) => hub.relativize(json))
+    this.checkpoints = new StateCheckpoints((json) => hub.relativize(json), () => hub.ownAddresses().join(' '))
   }
 
   private get prisma() {
@@ -1106,6 +1121,12 @@ export class ClientApi {
     return { ...state, ...own }
   }
 
+  /** As the hub starts: what takes longest of its owner's first state is read before his devices are back, a second or two later. */
+  async readAhead() {
+    const view = await this.hub.access.view(this.hub.options.config.ownerUserId)
+    await this.tips.get(newestIn((await this.hub.twin.channels.all()).filter((c) => THREAD_TYPES.has(c.type)), view).keys())
+  }
+
   // Shared between a person's devices, so it knows the person alone, and nobody may write to it.
   private async readState(userId: string, view: View) {
     const { config } = this.hub.options
@@ -1134,25 +1155,37 @@ export class ClientApi {
     // A starter card needs only the writer of the last visible reply. Look up
     // the indexed ids together, without loading each thread or its contents.
     const threads = channels.filter(c => THREAD_TYPES.has(c.type))
-    const tips = new Map(threads.flatMap(c => c.lastMessageId && ((view.listed.get(c.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n ? [[c.lastMessageId, c.id] as const] : []))
-    const writers = new Map<string, string>()
-    const tipped = new Map<string, ReturnType<typeof messagePreview>>()
+    const tips = newestIn(threads, view)
+    const tipped = new Map<string, { authorId: string; preview: ReturnType<typeof messagePreview> }>()
     if (tips.size) {
       const ids = [...tips.keys()]
       const [replies, carriers] = await Promise.all([
         this.tips.get(ids),
         this.hub.boards.carriers(ids),
       ])
-      for (const row of replies.values()) if (tips.get(row.id) === row.channelId && !carriers.has(row.id)) {
-        writers.set(row.channelId, row.authorId)
-        tipped.set(row.channelId, row.preview)
-      }
-      this.tips.keepOnly(new Set(everyChannel.flatMap((c) => c.lastMessageId ?? [])))
+      for (const row of replies.values()) if (tips.get(row.id) === row.channelId && !carriers.has(row.id)) tipped.set(row.channelId, row)
+      const last = new Set<string>()
+      for (const c of everyChannel) if (c.lastMessageId) last.add(c.lastMessageId)
+      this.tips.keepOnly(last)
     }
-    const read = await this.hub.store.readState(userId)
     const links = this.hub.sessions.links.counts(this.hub.access.isHubOwner(userId) ? undefined : view)
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
+    const rows = this.rows.answer(userId)
+    const readText = await this.hub.store.readText(userId)
+    const read = rows.row('read', [readText, view], () => {
+      const all = JSON.parse(readText) as Record<string, string>
+      for (const id in all) if (!visible.has(id)) delete all[id]
+      return all
+    })
+    const threadRow = (c: (typeof channels)[number]) => {
+      const stamped = stamp(c.id), last = tipped.get(c.id)?.preview, author = tipped.get(c.id)?.authorId, archived = Boolean(c.archived)
+      const make = () => ({ ...withPerms(c), ...stamped, last_message_id: c.lastMessageId, last_author_id: author, last_message: last, ...this.hub.threadNames.fields(c.id, archived) })
+      // Who wrote its last line is told as this person may know it now.
+      if (last?.writer) return asRead(this.hub, userId, make())
+      return rows.row(c.id, [c, overwrites.get(c.id), view.channels.get(c.id), stamped.count_epoch, stamped.count_revision, last, author, ...this.hub.threadNames.parts(c.id, archived)], make)
+    }
     const machines = await this.hub.sessions.machines()
+    const seesMachines = await this.hub.visibleMachines(userId, machines)
     const computers = await this.hub.sessions.computers(machines)
     const dms = await Promise.all(this.hub.dms.of(userId).map((dm) => this.hub.dms.toAPI(dm, userId)))
     const justCounted: string[] = []
@@ -1187,7 +1220,7 @@ export class ClientApi {
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
       // original_title, title_history, role_line, lifecycle: thread-names.ts.
-      threads: await this.hub.boards.withoutCarriers(await Promise.all(threads.map((c) => asRead(this.hub, userId, { ...withPerms(c), ...stamp(c.id), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })))),
+      threads: await this.hub.boards.withoutCarriers(await inPlace(threads.map(threadRow))),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // bio: what they say of themselves, for those who wrote one.
       // pending: never had a device (imported from Discord, or invited and not joined yet).
@@ -1206,7 +1239,7 @@ export class ClientApi {
         && activeMachines.has(general.machine) && ![ADMIN_MACHINE, TALK_MACHINE].includes(general.machine.toLowerCase())
         && machines.some(m => m.name === general.machine) && await this.hub.machineInGuild(general.machine, config.guildId)
         ? { channel_id: general.channelId, machine: general.machine } : null,
-      read: Object.fromEntries(Object.entries(read).filter(([id]) => visible.has(id))),
+      read,
       mentions: await this.hub.search.mentionCounts(userId, read, visible, new Map([...channels.map((c) => [c.id, c.lastMessageId] as const), ...dms.map((d) => [d.id, 'last_message_id' in d ? d.last_message_id ?? null : null] as const)]), justCounted),
       // The newest of those: an app may be told of them only after this answer.
       mentions_just_counted: justCounted,
@@ -1217,7 +1250,7 @@ export class ClientApi {
       closed_dms: Object.fromEntries(Object.entries(await this.hub.store.closedDms(userId)).filter(([id]) => visible.has(id))),
       // Threads this person left (hidden from their sidebar until they join again).
       left_threads: (await this.hub.store.leftThreads(userId)).filter((id) => visible.has(id)),
-      presence: await this.hub.presence.snapshotFor(userId),
+      presence: await this.hub.presence.snapshotFor(userId, seesMachines),
       ...(this.hub.access.isHubOwner(userId) && { full_access: await this.hub.fullAccess.list(), computers: await this.hub.addComputer.list() }),
       // Who is in which voice channel (people and bots), where the viewer can see it.
       voice_states: await this.hub.voice.statesFor(userId),
@@ -1235,9 +1268,9 @@ export class ClientApi {
       user_status: this.hub.presence.settingsOf(userId),
       // Per machine: hashes of its bot avatar and Discord server icon; images at
       // /client/machine-icons/:machine/avatar|guild_icon?v=<hash>.
-      machine_icons: await this.machineIconsFor(userId),
+      machine_icons: await this.machineIconsFor(seesMachines),
       // Each machine's own Discord bot (its Kimaki on Discord): messages by that user are the machine's.
-      machine_bots: await this.machineBotsFor(userId),
+      machine_bots: await this.machineBotsFor(seesMachines),
       // Direct messages the viewer is in (Discord's private_channels).
       private_channels: dms,
       // Discord user ids that are a hub user here (the owner's Discord account): resolve <@id> through it.
@@ -1248,16 +1281,15 @@ export class ClientApi {
       // The forms agents put beside their threads that still wait for this person's answers (workspace-forms.ts).
       forms: await this.hub.workspace.forms.open(userId),
     }
+    rows.done()
     return { computers, state }
   }
 
-  private async machineBotsFor(userId: string) {
-    const visible = await this.hub.visibleMachines(userId)
+  private async machineBotsFor(visible: ReadonlySet<string>) {
     return Object.fromEntries(Object.entries(await this.hub.mirror.machineBots()).filter(([machine]) => visible.has(machine.toLowerCase())))
   }
 
-  private async machineIconsFor(userId: string) {
-    const visible = await this.hub.visibleMachines(userId)
+  private async machineIconsFor(visible: ReadonlySet<string>) {
     return Object.fromEntries(Object.entries(await this.hub.machineIcons.list()).filter(([machine]) => visible.has(machine.toLowerCase())))
   }
 

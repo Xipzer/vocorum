@@ -5,14 +5,17 @@ import { IDENTITY, LISTS, MAPS, ROWS, TAG, cut, orderText, readTags, stepFor, ty
 // The caller has already read and authorised the whole state. Only fields of
 // that new read can be reused, including when a channel has become private.
 type Part = { json: string; text: string; fingerprint?: string }
-type Piece = { text: string; print: string }
+/** `text`: written out when it is asked for, as most devices have most pieces. */
+type Piece = { text: () => string; print: string }
 type Mark = { user: string; device: string; fields: Map<string, string> }
 const digest = (text: string) => hash('sha256', text, 'base64')
+const printOf = (key: string, text: string) => digest(`${key}\n${text}`).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22)
 const MAX_ROWS = 32_768
 
 export class StateCheckpoints {
-  // `clean`: what every answer's text goes through (Hub.relativize).
-  constructor(private readonly clean: (json: string) => string = (json) => json) {}
+  // `clean`: what every answer's text goes through (Hub.relativize). `cleans`: names what it does; when that changes, the
+  // same rows make another text.
+  constructor(private readonly clean: (json: string) => string = (json) => json, private readonly cleans: () => string = () => '') {}
 
   // A state is megabytes of text. Each field is written out once for every device that shares it,
   // and goes with the state itself.
@@ -112,23 +115,43 @@ export class StateCheckpoints {
   }
 
   // For an app that holds its last answer in pieces (state-pieces.ts); `v1` and `v2` above are for older ones.
+  // Kept with the value itself, which nobody changes: one that stands in the next state too is not cut again.
   private cuts = new WeakMap<object, Map<string, Piece[]>>()
   private pieces(state: Record<string, unknown>, key: string, steps: number[]): Piece[] | undefined {
-    let known = this.cuts.get(state)
-    if (!known) this.cuts.set(state, known = new Map())
     const value = state[key], list = LISTS.indexOf(key as never)
     if (!value || typeof value !== 'object') return
+    let known = this.cuts.get(value)
+    if (!known) this.cuts.set(value, known = new Map())
     const step = list < 0 ? 0 : (steps[list] = stepFor(Array.isArray(value) ? value.length : Object.keys(value).length, steps[list]!))
-    const slot = `${key} ${step}`, had = known.get(slot)
+    const slot = `${key} ${step} ${this.cleans()}`, had = known.get(slot)
     if (had) return had
-    const parts = ROWS.has(key) && Array.isArray(value) ? cut(value as Array<{ id: string }>, (row) => row.id, step).map((rows) => JSON.stringify(rows))
+    if (ROWS.has(key) && Array.isArray(value)) {
+      const lists = cut(value as Array<{ id: string }>, (row) => row.id, step)
+      if (lists.length > 1) {
+        const made = lists.map((rows) => this.ofRows(key, rows))
+        known.set(slot, made)
+        return made
+      }
+    }
+    const parts = ROWS.has(key) && Array.isArray(value) ? [JSON.stringify(value)]
       : MAPS.has(key) ? cut(Object.entries(value), ([id]) => id, step).map((rows) => JSON.stringify(Object.fromEntries(rows)))
       : [this.part(state, key)!.json]
     // What is short is sent as it is: its print would be as long.
     if (parts.length === 1 && parts[0]!.length < 128) return
-    const made = parts.map((json) => { const text = this.clean(json); return { text, print: digest(`${key}\n${text}`).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22) } })
+    const made = parts.map((json) => { const text = this.clean(json); return { text: () => text, print: printOf(key, text) } })
     known.set(slot, made)
     return made
+  }
+
+  // The print of a piece made of the very rows it was made of before (state-rows.ts), by its first row. It goes with them.
+  private prints = new WeakMap<object, { key: string; rows: object[]; cleans: string; print: string }>()
+  private ofRows(key: string, rows: object[]): Piece {
+    const text = () => this.clean(JSON.stringify(rows))
+    const cleans = this.cleans(), had = this.prints.get(rows[0]!)
+    if (had && had.key === key && had.cleans === cleans && had.rows.length === rows.length && had.rows.every((row, i) => row === rows[i])) return { text, print: had.print }
+    const written = text(), print = printOf(key, written)
+    this.prints.set(rows[0]!, { key, rows, cleans, print })
+    return { text: () => written, print }
   }
 
   // The last answers by name, so a return on an open page need not send what it holds. Tags only. A few for each
@@ -169,7 +192,7 @@ export class StateCheckpoints {
         const i = at.get(print.slice(0, TAG))
         if (i !== undefined && run && i === run[0] + run[1]) { run[1]++; continue }
         end()
-        if (i === undefined) list.push(`["${print}",${text}]`)
+        if (i === undefined) list.push(`["${print}",${text()}]`)
         else run = [i, 1]
       }
       end()
