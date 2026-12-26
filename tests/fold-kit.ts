@@ -406,11 +406,14 @@ export async function still(p: Page, name: string, anchor?: Locator, { pointer }
 
 /** Where every element matching `selector` is drawn, as text, to compare before and after a change. */
 /** Everything that moves has come to rest: no animation that ends still runs, and `sel` (what he is about to touch, or
- *  what is about to be measured) stands where it stood two frames ago. Waited for by a test whose page has its motion on. */
+ *  what is about to be measured) stands where it stood two frames ago. Waited for by a test whose page has its motion on.
+ *  A countdown is no movement: its ring starts anew every second. What never comes to rest is said after half a minute. */
 export const atRest = (p: Page, sel = '.sheet, [role="dialog"], .side-panel, .wait-panel') => p.evaluate(`(async (sel) => {
+  const since = performance.now(), called = (a) => (a.animationName ?? a.transitionProperty) + ' on ' + (a.effect?.target?.getAttribute('class') ?? '')
   for (let last = '', still = 0; still < 2;) {
     await new Promise(requestAnimationFrame)
-    const moving = document.getAnimations().some((a) => (a.pending || a.playState === 'running') && Number.isFinite(a.effect?.getComputedTiming().endTime))
+    const all = document.getAnimations().filter((a) => (a.pending || a.playState === 'running') && a.animationName !== 'retry-drain' && Number.isFinite(a.effect?.getComputedTiming().endTime)), moving = all.length > 0
+    if (performance.now() - since > 30_000) throw new Error('Never at rest: ' + (all.map(called).join(', ') || sel))
     const at = JSON.stringify([...document.querySelectorAll(sel)].map((el) => el.getBoundingClientRect()))
     still = !moving && at === last ? still + 1 : 0
     last = at
