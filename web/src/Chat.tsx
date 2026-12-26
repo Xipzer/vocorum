@@ -4037,24 +4037,31 @@ export function Chat({
   )
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.
   const following = follow.state === 'end' && document.visibilityState === 'visible' && document.hasFocus()
+  const isNew = (id: string) => {
+    if (heldAt) return !snowflakeGt(heldAt, id)
+    const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(id, onEntry.after) && !snowflakeGt(id, onEntry.through)
+    return Boolean(onReturn || (!following && seen && snowflakeGt(id, seen)))
+  }
   const unread = entry?.list.filter((m) => {
     if (m.channel_id !== channel.id || m.private_reply || m.board_carrier || over.has(m.id)) return false
-    if (heldAt) return !snowflakeGt(heldAt, m.id)
-    if (m.author.id === state.me.id || calledBy(m, state.me.id)) return false
-    const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(m.id, onEntry.after) && !snowflakeGt(m.id, onEntry.through)
-    return Boolean(onReturn || (!following && seen && snowflakeGt(m.id, seen)))
+    return isNew(m.id) && Boolean(heldAt || !(m.author.id === state.me.id || calledBy(m, state.me.id)))
   })
-  const firstNew = unread?.[0]?.id
-  const newCount = unread?.length ?? 0
   // The oldest loaded message is already new and older history is not loaded, or new messages
   // run into a gap that is not loaded: there are more.
-  const moreNew = Boolean(unread?.length && ((entry?.hasMore && unread[0]!.id === entry.list.find((m) => m.channel_id === channel.id && !m.private_reply)?.id) || entry?.gaps?.some((g) => !snowflakeGt(firstNew, g.before))))
+  const moreNew = Boolean(unread?.length && ((entry?.hasMore && unread[0]!.id === entry.list.find((m) => m.channel_id === channel.id && !m.private_reply)?.id) || entry?.gaps?.some((g) => !snowflakeGt(unread[0]!.id, g.before))))
+  // On the way to the newest the list lets go of all before the last page: what is new still began where it did, and is
+  // no fewer. The bar said another number and another time for as long as it still stood.
+  const began = useRef<{ id: string; count: number; at?: string }>(undefined)
+  const cut = moreNew && began.current && snowflakeGt(unread![0]!.id, began.current.id) && isNew(began.current.id) ? began.current : undefined
+  const firstNew = cut?.id ?? unread?.[0]?.id
+  const newCount = Math.max(cut?.count ?? 0, unread?.length ?? 0)
+  const firstNewAt = cut ? cut.at : firstNew ? byId.get(firstNew)?.timestamp : undefined
+  began.current = firstNew ? { id: firstNew, count: newCount, at: firstNewAt } : undefined
   lineAhead.current = firstNew !== lineSeen && !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
   const markRead = () => {
     setCaughtUp(true)
     store.markSeen(channel.id)
   }
-  const firstNewAt = firstNew ? byId.get(firstNew)?.timestamp : undefined
   const lastOwnerId = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19))?.id
   const sending = list.at(-1)?.local === true && !list.at(-1)!.local_failed && list.at(-1)!.author.id === state.me.id
   const lastEditable = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19) && editsWords(m) && !isVoiceNote(m))?.id

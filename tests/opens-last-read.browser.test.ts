@@ -234,6 +234,41 @@ test.skipIf(!behaviour)('phone: the stretch he left off in cannot be read: the n
   } finally { await p.context().close() }
 }, 240_000)
 
+// The list lets go of all before the last page on the way: the bar then told of that page alone, another number and another time.
+test.skipIf(!behaviour)('phone: far more new than a page, and the arrow to the newest: the bar tells the same until it goes', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: `Far behind ${++n}` })
+  const last = (await post(th, 'Before', 20)).at(-1)!
+  await f.hub.store.markRead(f.owner, [[th.id, last]])
+  const newest = (await post(th, 'Away', 190)).at(-1)!
+  const p = await SIZES.phone()
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await expect.poll(() => view(p, last, newest), { timeout: 10_000 }).toMatchObject({ off: 0, line: true, newest: false, arrow: true })
+    await p.waitForTimeout(1000)
+    const bar = p.locator('.app > .chat .new-bar-jump')
+    await p.evaluate(() => {
+      const w = window as unknown as { told: string[]; lines: number }, tick = () => {
+        const now = document.querySelector<HTMLElement>('.app > .chat .new-bar-jump')?.textContent
+        if (now && w.told.at(-1) !== now) w.told.push(now)
+        // A line of what is new above a row that was not the first new one.
+        w.lines += Number(Boolean(document.querySelector('.app > .chat .new-divider')) && !document.querySelector('.app > .chat .last-read'))
+        requestAnimationFrame(tick)
+      }
+      Object.assign(w, { told: [], lines: 0 })
+      tick()
+    })
+    expect(await bar.textContent()).toMatch(/^\d+\+ new messages since /)
+    await p.waitForTimeout(100)
+    await p.locator('.app > .chat .present-button').first().tap()
+    await expect.poll(async () => (await view(p, last, newest)).fromEnd).toBeLessThanOrEqual(2)
+    await bar.waitFor({ state: 'detached' })
+    const { told, lines } = await p.evaluate(() => { const { told, lines } = window as unknown as { told: string[]; lines: number }; return { told, lines } })
+    expect(told).toHaveLength(1)
+    expect(lines).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('phone: back to the list and in again: what came meanwhile is new, and he is at the message he read last', async () => {
   const { th, p, before } = await left('phone', 40)
   try {
