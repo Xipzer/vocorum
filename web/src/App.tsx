@@ -2564,7 +2564,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
             No matching threads. <button onClick={() => changeMask(ALL_MARKS)}>Show all statuses</button>
           </div>
         ) : q ? (
-          <div role="status"><Empty icon="search" title="No matching channels or threads" /></div>
+          <div role="status"><Empty icon="search" title="No matching channels or threads">{!isGuest(state) && <button className="link-button" onClick={() => sessionActions.search?.(undefined, q)}>Search messages</button>}</Empty></div>
         ) : null)}
       </div>
         <ListPills list={listRef} edge="bottom" />
@@ -3498,7 +3498,7 @@ function Main() {
   }
   sessionActions.services = () => setPanel({ kind: 'machines', tab: 'services' })
   sessionActions.inbox = () => setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
-  sessionActions.search = (channelId) => setPanel({ kind: 'search', ...(channelId && { channelId }) })
+  sessionActions.search = (channelId, q) => setPanel({ kind: 'search', ...(channelId && { channelId }), ...(q && { q }) })
   sessionActions.mentions = channelId => setPanel({ kind: 'mentions', channelId })
   // A request link (#/requests/<id>, from an agent or the CLI) opens the Inbox where it waits, For you,
   // and #/inbox opens Mentions: a link names its tab, whatever tab the Inbox was left on.

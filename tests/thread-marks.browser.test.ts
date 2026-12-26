@@ -42,6 +42,21 @@ check('sidebar search reports an empty list even when a thread you left matches 
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const [name, size, touch] of [['a phone', 'phone', true], ['a computer', 'desktop', false]] as const) check(`${name}: words that no channel and no thread has go on into Search from the list`, async () => {
+  const said = await f.demo.website.send(`The harbour lamp is out, says ${name}`)
+  const p = await f.page(size, {}, { touch, ios: touch })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (touch) await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.sidebar .channel-list').locator(`[data-nav="${f.demo.website.id}"]`).first().waitFor()
+    await p.getByLabel('Search sessions').fill('harbour lamp')
+    const on = p.locator('.sidebar .channel-list').getByRole('status').getByRole('button', { name: 'Search messages' })
+    await (touch ? on.tap() : on.click())
+    await expect.poll(() => p.getByRole('searchbox', { name: 'Search messages' }).or(p.locator('input[aria-label="Search messages"]')).first().inputValue()).toBe('harbour lamp')
+    await p.locator('.search-results, .side-panel, .search-page').getByText(said.content).first().waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 check('a thread whose agent is in a live run, with nothing posted yet, has the busy mark as the chat has its line', async () => {
   const t = await f.demo.kimaki.threads.create({ name: 'Thinking only' })
   await t.send('Started.\n-# *kimaki ⋅ main ⋅ 3s ⋅ 2% ⋅ claude-opus-5-5*')
