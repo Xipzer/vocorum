@@ -117,5 +117,12 @@ check('an alert in a browser goes as its message is read on another device', asy
   expect(await shown()).toEqual(['new', 'read'])
   await phone.fetch('/client/read', { method: 'PUT', json: { read: { [thread.id]: said.id } } })
   await expect.poll(shown, { timeout: 10_000 }).toEqual(['new'])
+  // Asleep, he was asked something: back again, the page still knows only what was so before, and its line can look open.
+  await p.evaluate(([id, at]) => {
+    (window as any).shown.push({ title: 'asked', tag: id, data: { channel_id: id, message_id: `${BigInt(at!) + 1n}`, kind: 'needs_you' }, close: () => { (window as any).shown = [] } })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, [thread.id, later.id])
+  await p.waitForTimeout(2500)
+  expect(await shown()).toContain('asked')
   await p.context().close()
 })

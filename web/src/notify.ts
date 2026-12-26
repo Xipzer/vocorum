@@ -157,7 +157,9 @@ export function useAlertsOver() {
     changed()
     const off = store.subscribe(changed)
     window.addEventListener('vocorum:alert', another)
-    document.addEventListener('visibilitychange', back)
+    // Only an app can ask first whether the hub answers. A browser's line can look open for a while after a sleep, and what the
+    // page knows is then older than an alert that came meanwhile: there the first change that comes is waited for.
+    if (native) document.addEventListener('visibilitychange', back)
     return () => {
       off()
       window.clearTimeout(timer)
