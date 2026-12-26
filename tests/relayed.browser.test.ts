@@ -57,7 +57,9 @@ for (const [size, view] of [['phone', 'phone'], ['tablet', { width: 1024, height
     await still(p, `relayed-open-${size}`)
     // Open, its line is the name alone: the words stand under it, and a list close under what it belongs to.
     expect(await words(line(p, last.ask!))).toBe('Garden pages')
-    expect(await line(p, last.ask!).locator('b').evaluate((b) => b.scrollWidth - b.clientWidth)).toBe(0)
+    expect(await line(p, last.ask!).locator('.agent-name > span').evaluate((b) => b.scrollWidth - b.clientWidth)).toBe(0)
+    // Its arrow turns, the thread's glyph in the name does not.
+    await expect.poll(() => line(p, last.ask!).locator('svg').evaluateAll((all) => all.map((svg) => getComputedStyle(svg).transform))).toEqual(['matrix(0, 1, -1, 0, 0, 0)', 'none'])
     expect(await row(p, last.ask!).evaluate((el) => el.querySelector('.relayed ul')!.getBoundingClientRect().top - el.querySelector('.relayed .paragraph')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(12)
     await row(p, last.ask!).locator('.writer-thread').waitFor()
     await line(p, last.ask!).click()
@@ -118,6 +120,27 @@ check('what is no agent\'s, or calls him, stands whole; and each way an agent\'s
     } finally { await p.context().close() }
   }
 }, 90_000)
+
+check('who another agent\'s line is from stands in the pill of a mentioned thread, as high as a line of steps and never over half of it', async () => {
+  const long = await f.demo.website.threads.create({ name: 'The pictures of every plant in the shop, large and small' }), room = await f.demo.website.threads.create({ name: 'Labels' })
+  for (let i = 0; i < 3; i++) await bot(room.id, `-# ┣ read _labels/${i}.md_`)
+  const said = (await bot(room.id, 'All of them are in the folder now, each in two sizes.', { ...over({ sourceThreadId: long.id }), extra: { writer: { machine: 'studio', thread: long.id } } })).id
+  await bot(room.id, `They are in <#${long.id}>.`)
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${room.id}`)
+    await p.locator('.markdown .channel-chip').waitFor()
+    const at = await p.evaluate((id) => {
+      const el = document.querySelector(`#m-${id} .steps`)!, pill = el.querySelector('.agent-name')!, own = document.querySelector('.message > .steps')!, look = (e: Element) => { const s = getComputedStyle(e); return [s.color, s.backgroundColor] }
+      return { line: el.getBoundingClientRect(), own: own.getBoundingClientRect().height, pill: pill.getBoundingClientRect().width, cut: pill.lastElementChild!.scrollWidth > pill.lastElementChild!.clientWidth, look: look(pill), mention: look(document.querySelector('.markdown .channel-chip')!), steps: look(own.querySelector('b')!) }
+    }, said)
+    expect(at.line.height).toBe(at.own)
+    expect(at.pill).toBeLessThanOrEqual(at.line.width / 2 + 1)
+    expect(at.cut).toBe(true)
+    expect(at.look).toEqual(at.mention)
+    expect(at.look).not.toEqual(at.steps)
+  } finally { await p.context().close() }
+}, 60_000)
 
 check('a channel\'s own posts stand whole, whoever wrote them', async () => {
   const { id } = await bot(f.demo.website.id, 'The spring list is out.', { ...over({ sourceThreadId: garden.id }), extra: { writer: { machine: 'studio', thread: garden.id } } })

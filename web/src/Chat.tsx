@@ -17,6 +17,7 @@ import { profileSheet, userMenu } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { relayed, withoutLabel, type Relayed } from './relayed.ts'
+import { AgentName } from './AgentName.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
@@ -985,7 +986,7 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
   return <>
     <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} title={fullStamp(message.timestamp)} onClick={(e) => unfold(e.currentTarget, () => onOpen(!open))}>
       <Icon name="chevron" size={14} />
-      <b dir="auto"><E>{name}</E></b>
+      <AgentName><E>{name}</E></AgentName>
       {!open && <span className="what" dir="auto">{words}</span>}
     </button>
     {open && <div className="unfolds"><div className="relayed">

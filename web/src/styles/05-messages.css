@@ -236,16 +236,28 @@
   white-space: nowrap;
   min-width: 0;
 }
-.steps svg {
+.steps > svg {
   transition: transform var(--fast) var(--ease-out);
   flex: none;
 }
-.steps.open svg {
+.steps.open > svg {
   transform: rotate(90deg);
 }
-/* A line of what another agent wrote gives a long name at most half of it. */
-.message-body > .steps > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.message-body > .steps:not(.open) > b { flex: none; max-width: 50%; }
+/* Who a line of another agent's is from. Folded, a long name takes at most half of it. */
+.steps > .agent-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 5px;
+  border-radius: var(--r-inline);
+  background: var(--mention-bg);
+  color: var(--mention-text);
+}
+.steps:not(.open) > .agent-name { flex: none; max-width: 50%; }
+.agent-name > svg { flex: none; }
+.agent-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* All of it, in the voice of an opened relay (39-threads-popout-relay.css), beside the line's own words. */
 .relayed { display: grid; justify-items: start; gap: 4px; min-width: 0; padding: 2px 0 6px 20px; }
 .relayed > * { min-width: 0; max-width: 100%; }

@@ -8,6 +8,7 @@ import { PressButton } from './PressButton.tsx'
 import { copyText, showCopyResult } from './clipboard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
+import { AgentName } from './AgentName.tsx'
 import { Icon } from './icons.tsx'
 import { Outlines } from './LoadingRows.tsx'
 import { answersHere, friendName, loadPasses, passNow, passesOn, usePasses, usePassesFailed, type FriendPass, type Pass, type PassQuestion } from './pass-list.ts'
@@ -169,7 +170,7 @@ function Talk({ pass, asked }: { pass: Pass; asked: PassQuestion[] }) {
   return <div className="pass-talk">
     <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))}>
       <Icon name="chevron" size={14} />
-      <b dir="auto">{pass.calls}’s agent</b>
+      <AgentName>{pass.calls}’s agent</AgentName>
       {!open && <span className="what" dir="auto">{asked.length > 1 && `${asked.length} questions · `}{last.text}{last.answer && ` → ${last.answer}`}</span>}
       {last.state === 'thinking' && <span className="working-dots" aria-label="Being answered"><i /><i /><i /></span>}
     </button>
