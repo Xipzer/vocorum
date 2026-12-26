@@ -65,6 +65,9 @@ for (const [name, size, touch] of SIZES) {
       await p.waitForTimeout(1200)
       const tab = (t: string) => p.getByRole('tab', { name: t })
       for (const t of ['Media', 'Links', 'Files', 'Threads', 'Members']) await still(p, t, '.search-panel', () => press(tab(t)))
+      // The ring of the search takes nothing from the line of the words.
+      await still(p, 'a member', '.search-page-field', () => press(p.locator('.search-panel').locator('.member, .search-place').first()))
+      await still(p, 'Clear, a member', '.search-page-field', () => press(p.getByRole('button', { name: 'Clear search' })))
       const field = p.getByRole('textbox', { name: 'Search messages' })
       await still(p, 'the first letters', '.search-panel', () => field.pressSequentially('lan', { delay: 60 }))
       await still(p, 'the words', '.search-panel', () => field.fill('lantern'))
@@ -77,6 +80,23 @@ for (const [name, size, touch] of SIZES) {
       await still(p, 'the whole server', '.search-panel', () => press(p.getByRole('button', { name: 'Search the whole server' })))
       await still(p, 'Channels', '.search-panel', () => press(tab('Channels')))
       await still(p, 'a channel', '.search-panel', () => press(p.locator('.search-place', { hasText: 'website' }).first()))
+    } finally { await p.context().close() }
+  }, 120_000)
+
+  if (size.width < 768) check(`${name}: a sheet that waits for its rows goes to its size in one move`, async () => {
+    const p = await f.page(size, {}, { touch })
+    try {
+      await f.go(p, `#/c/${work}`)
+      await late(p)
+      await p.route('**/client/devices', (r) => r.fulfill({ json: { devices: ['Studio', 'Tablet', 'Old laptop', 'Kitchen'].map((d, i) => ({ id: `d${i}`, name: d, online: true, current: false })) } }))
+      await press(p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ }))
+      await p.frameLocator('.wsp-frame').getByRole('heading', { name: 'Report' }).waitFor()
+      await press(p.locator('.workspace-pop .wsp-title'))
+      const row = p.locator('.sheet-layer').getByText('Open on Another Device')
+      await row.waitFor()
+      await p.waitForTimeout(800)
+      await still(p, 'the devices', '.sheet-layer', () => press(row))
+      await p.locator('.sheet-item', { hasText: 'Kitchen' }).waitFor()
     } finally { await p.context().close() }
   }, 120_000)
 

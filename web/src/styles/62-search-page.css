@@ -17,6 +17,19 @@
 }
 /* One line that scrolls sideways (SearchPage.tsx sizes the input to what it holds and keeps the
    caret in view): the chip, then the words. Scrolled, its start fades out as Discord's does. */
+/* While it searches, the ring is in the glass's place: beside it, it took the line some of its width and gave it back. */
+.search-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.search-mark > * {
+  grid-area: 1 / 1;
+}
+.search-mark.busy > svg {
+  opacity: 0;
+  transition: opacity var(--fast) ease-out var(--move);
+}
 .search-line {
   flex: 1;
   min-width: 0;
@@ -306,7 +319,7 @@
   }
   .search-panel .search-page-field:focus-within { border-color: var(--accent-mark); }
   .search-panel .search-page-field input { font: inherit; }
-  .search-panel .search-page-field > svg { flex: none; color: var(--text-muted); }
+  .search-panel .search-mark { color: var(--text-muted); }
   .search-panel .search-tabs { gap: var(--r-control); justify-content: space-between; }
   .search-panel .search-tab { height: 34px; font-size: var(--fs-meta); }
   .search-toolbar {

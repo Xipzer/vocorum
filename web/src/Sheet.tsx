@@ -4,7 +4,7 @@
 import { Outlines } from './LoadingRows.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
@@ -134,15 +134,16 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   const leavingOf = (k: number) => () => { if (k === current.current) leaving.current = latest.current }
   // A sheet that fills in later takes what came in place, while it is still the one shown.
   const [filled, setFilled] = useState<{ from: SheetSpec; to: SheetSpec } | null>(null)
+  const fills = useRef<(() => void) | null>(null)
   useEffect(() => {
     let live = true
-    void now.later?.then((to) => { if (live) setFilled({ from: now, to: { ...now, ...to, later: undefined } }) })
+    void now.later?.then((to) => { if (!live) return; fills.current?.(); setFilled({ from: now, to: { ...now, ...to, later: undefined } }) })
     return () => void (live = false)
   }, [now])
   const again = () => {
     const next = now.again?.()
     if (!next) return
-    const put = (to: SheetSpec) => setFilled((was) => (was && was.from !== now ? was : { from: now, to: { ...now, ...to, later: undefined } }))
+    const put = (to: SheetSpec) => { fills.current?.(); setFilled((was) => (was && was.from !== now ? was : { from: now, to: { ...now, ...to, later: undefined } })) }
     put(next)
     void next.later?.then(put)
   }
@@ -151,7 +152,7 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   const shown = { ...open, spec: fill(open.spec) }
   // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
   const stepTo = (to: SheetSpec) => setStep({ of: opening, spec: { ...to, at: spec.at, of: spec.of, tablet: spec.tablet, ...(spec.signal && { signal: spec.signal }) } })
-  const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} onStep={stepTo} />)
+  const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} onStep={stepTo} fills={s.key === key ? fills : undefined} />)
   return nested ? createPortal(cards, document.body) : cards
 }
 
@@ -164,7 +165,7 @@ function wordsOver(field: Element, top: number) {
   return at && at.top < top && top - at.top <= NEAR_WORDS ? at.top : top
 }
 
-function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetProps & { onLeaving: () => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
+function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }: SheetProps & { fills?: RefObject<(() => void) | null>; onLeaving: () => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const press = useLayerPress(spec.signal ?? (spec.card ? spec.rows ?? spec.title : spec))
@@ -417,35 +418,42 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
 
   // The next menu in this same sheet: its top goes from where it stood to where it stands now, its foot stays at the
   // screen's (of a lower one, the sheet's own colour is under it until it is down).
-  const stood = useRef<number | null>(null)
+  const stood = useRef<{ top: number; filled?: boolean } | null>(null)
   const slid = useRef<Animation | null>(null)
   const steps = (action: SheetAction) => {
     const to = isPhone && !picker && typeof action.more === 'function' ? action.more() : null
     if (!to || to instanceof Promise || to.card || to.form || to.confirm || to.popover || to.half) return false
     if (closing.current || ended.current || spec.signal?.aborted) return true
-    stood.current = panel.current!.getBoundingClientRect().top
+    stood.current = { top: panel.current!.getBoundingClientRect().top }
     focused.current = false
     // One that stood whole for want of rows stands at half again if this one has more; one he drew up stays up.
     if (resting && !room.current) setHalf(true)
     onStep(to)
     return true
   }
+  // What it waited for goes in place, and its top goes there the same way, on top of what else moves the sheet just then.
+  useLayoutEffect(() => {
+    if (!fills || !isPhone) return
+    const note = () => { if (panel.current && !closing.current) stood.current = { top: panel.current.getBoundingClientRect().top, filled: true } }
+    fills.current = note
+    return () => { if (fills.current === note) fills.current = null }
+  }, [fills, isPhone])
   useLayoutEffect(() => {
     const el = panel.current, from = stood.current
     if (from === null || !el) return
     // Once more where its half height turned out to be its whole.
     queueMicrotask(() => { stood.current = null })
-    el.scrollTop = 0
+    if (!from.filled) el.scrollTop = 0
     slid.current?.cancel()
     settleAtOnce(el, () => {})
-    const by = from - el.getBoundingClientRect().top, clock = motionAt(el, '--sheet-move', '--sheet-ease')
+    const by = from.top - el.getBoundingClientRect().top, clock = motionAt(el, '--sheet-move', '--sheet-ease')
     if (!clock.ms) return
-    for (const part of el.children) if (!part.matches('.grab')) part.animate({ opacity: [0, 1] }, { duration: motionAt(el, '--fast', '--ease-out').ms, easing: 'ease-out' })
+    for (const part of el.children) if (from.filled ? part.matches('.sheet-group') : !part.matches('.grab')) part.animate({ opacity: [0, 1] }, { duration: motionAt(el, '--fast', '--ease-out').ms, easing: 'ease-out' })
     if (!by) return
     // Of a lower one: laid again and again from its middle, so that no rounded corner of the shade shows, however far it goes.
     const half = el.offsetHeight / 2, color = getComputedStyle(el).backgroundColor
     const under = by < 0 && half ? { boxShadow: Array.from({ length: Math.ceil(-by / half) }, (_, i) => `0 ${Math.min(-by, (i + 1) * half)}px 0 0 ${color}`).join(', ') } : {}
-    slid.current = el.animate([{ transform: `translateY(${by}px)`, ...under }, { transform: 'none', ...under }], { duration: clock.ms, easing: clock.ease })
+    slid.current = el.animate([{ transform: `translateY(${by}px)`, ...under }, { transform: from.filled ? 'translateY(0)' : 'none', ...under }], { duration: clock.ms, easing: clock.ease, composite: from.filled ? 'add' : 'replace' })
   }, [atHalf, spec])
 
   // Start on the current choice. On an action menu only move focus for keyboard input.

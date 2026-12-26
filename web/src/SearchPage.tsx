@@ -626,7 +626,10 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   )
   const field = (
     <label className={`search search-page-field${q ? '' : ' blank'}`}>
-      <Icon name="search" size={18} />
+      <span className={`search-mark${busy ? ' busy' : ''}`}>
+        <Icon name="search" size={18} />
+        {busy && <span role="status" aria-label="Searching"><WaitLine /></span>}
+      </span>
       <span className="search-line" ref={line}>
         {chip && (
           <span className="search-chip">
@@ -653,7 +656,6 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           enterKeyHint="search"
         />
       </span>
-      {busy && <span role="status" aria-label="Searching"><WaitLine /></span>}
       {clear && (
         <button className="icon-button search-clear" onClick={clear.run} aria-label={clear.label} title={clear.label}>
           <Icon name="clear" />
