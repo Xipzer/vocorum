@@ -264,9 +264,8 @@ function localDiscord(paths: HubPaths): LocalDiscord {
       return (await jobs(paths)).some((j) => j.name === 'import' && j.running)
     },
     async tailnet() {
-      const { execFile } = await import('node:child_process')
-      const { tool } = await import('./platform.ts')
-      const text = await new Promise<string | null>((resolve) => execFile(tool('tailscale'), ['status', '--json'], { timeout: 5000, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout)))
+      const { tailscale } = await import('./platform.ts')
+      const text = await tailscale(['status', '--json']).then((r) => r.stdout, () => null)
       if (!text) return []
       try {
         const peers = Object.values((JSON.parse(text) as { Peer?: Record<string, { HostName?: string; DNSName?: string; OS?: string; Online?: boolean }> }).Peer ?? {})

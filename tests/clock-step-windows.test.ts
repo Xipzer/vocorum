@@ -165,6 +165,28 @@ test.skipIf(process.platform === 'win32')('a tailnet address Tailscale does not 
   }
 })
 
+test.skipIf(process.platform === 'win32')('a program of Tailscale that takes itself for the window app is told that it is the command', async () => {
+  // As the one inside the Mac app does when a service started it. The hub keeps where it found the program: the folder of the test before.
+  const bin = path.join(work, 'tailscale-bin'), said = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  fs.mkdirSync(bin, { recursive: true })
+  const program = (ask: string) => fs.writeFileSync(path.join(bin, 'tailscale'), `#!/bin/sh\n${ask} || { echo 'The Tailscale GUI failed to start'; exit 0; }\necho '${JSON.stringify({ UserProfile: { LoginName: LOGIN } })}'\n`, { mode: 0o755 })
+  const { PATH } = process.env
+  process.env['PATH'] = `${bin}:${PATH}`
+  try {
+    const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), whoisAsked: new Map(), unknownLogins: new WeakMap() }) as unknown as { checkPeer(req: object): Promise<string | null | false> }
+    const peer = () => listener.checkPeer({ socket: { remoteAddress: '100.64.0.9' } })
+    program('false')
+    for (let i = 0; i < 2; i++) await expect(peer()).rejects.toThrow('Tailscale did not say whose device this is')
+    // Why, once: whoever helps finds it in the log.
+    expect(said.mock.calls.map(([line]) => String(line))).toEqual([expect.stringMatching(/^\[listener\] Tailscale does not say whose device this is: .*The Tail/)])
+    program('[ "$TAILSCALE_BE_CLI" = 1 ]')
+    expect(await peer()).toBe(LOGIN)
+  } finally {
+    process.env['PATH'] = PATH
+    said.mockRestore()
+  }
+})
+
 test('the origins of services are looked for at most every five minutes when the wall clock is set forward', async () => {
   const services = t.hub.sessions.services as unknown as { originsAt: number; loadOrigins(): Promise<void> }
   await services.loadOrigins()

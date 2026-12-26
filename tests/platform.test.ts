@@ -17,9 +17,8 @@ test('Node 22.16 or newer (node:sqlite with statement.columns)', () => {
   expect(nodeSupported('20.19.0')).toBe(false)
 })
 
-test('tools resolve to a path on PATH, or to their name', () => {
+test('openssl resolves to a path on PATH, or to its name', () => {
   expect(tool('openssl')).toMatch(/openssl/)
-  expect(tool('tailscale')).toMatch(/tailscale/i)
 })
 
 test('Windows reads what starts the hub and its agent also where the person is called Zoë', () => {

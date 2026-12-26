@@ -15,10 +15,8 @@ import { createSecureContext } from 'node:tls'
 import { EventEmitter } from 'node:events'
 import { paced } from './paced.ts'
 import type { Duplex } from 'node:stream'
-import { execFile } from 'node:child_process'
-import { tool, WINDOWS } from './platform.ts'
+import { tailscale, WINDOWS } from './platform.ts'
 import type { Download } from './app-releases.ts'
-import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
@@ -741,10 +739,11 @@ export class PrivateListener {
   // The login Tailscale names for an address (null: none). Asked once for all who wait on it.
   // Not answering (it restarts, the computer is busy) says nothing about the device: it stays who
   // it was for a while, and one not seen before is told to try again, never that it may not come in.
+  private whoisSilent = false
   private whois(ip: string): Promise<string | null> {
     const asking = this.whoisAsked.get(ip)
     if (asking) return asking
-    const answer = promisify(execFile)(tool('tailscale'), ['whois', '--json', ip], { timeout: 5000, windowsHide: true })
+    const answer = tailscale(['whois', '--json', ip])
       .then(
         ({ stdout }) => (JSON.parse(stdout) as { UserProfile?: { LoginName?: string } }).UserProfile?.LoginName ?? null,
         (error: { stderr?: string }) => {
@@ -756,9 +755,13 @@ export class PrivateListener {
         const now = performance.now()
         // One it does not know may be on its way in again (Tailscale just started): asked again in five seconds.
         this.whoisCache.set(ip, { login, at: login ? now : now - WHOIS_MS + 5000, said: now })
+        this.whoisSilent = false
         return login
       })
-      .catch(() => {
+      .catch((error: Error & { stderr?: string }) => {
+        // Said once until it answers again: without it every device of the owner is turned away.
+        if (!this.whoisSilent) console.warn(`[listener] Tailscale does not say whose device this is: ${(error.stderr?.trim() || error.message).split('\n')[0]!.slice(0, 300)}`)
+        this.whoisSilent = true
         const before = this.whoisCache.get(ip)
         if (!before || performance.now() - before.said > WHOIS_KEPT_MS) throw new HttpError(503, 'Tailscale did not say whose device this is. Try again.')
         before.at = performance.now() - WHOIS_MS + 5000 // asked again in five seconds

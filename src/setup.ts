@@ -17,7 +17,7 @@ import { promisify } from 'node:util'
 import { deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, HUB_NODE_FLAGS, HUB_PORT, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
-import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tool, WINDOWS } from './platform.ts'
+import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tailscale, tool, WINDOWS } from './platform.ts'
 
 export { backgroundPid, serviceManager, serviceName }
 
@@ -190,12 +190,14 @@ async function out(cmd: string, args: string[]) {
   }
 }
 
+const asked = (...args: string[]) => tailscale(args, 8000).then((r) => r.stdout, () => null)
+
 export type Network = { kind: 'tailscale' | 'wireguard' | 'loopback' | 'your address'; address: string | null; names: string[]; allow: string[]; login: string | null }
 
 export async function detectNetwork(): Promise<Network> {
-  const ip = (await out(tool('tailscale'), ['ip', '-4']))?.trim().split('\n')[0]
+  const ip = (await asked('ip', '-4'))?.trim().split('\n')[0]
   if (ip) {
-    const status = JSON.parse((await out(tool('tailscale'), ['status', '--json'])) ?? '{}') as { Self?: { DNSName?: string; UserID?: number }; User?: Record<string, { LoginName?: string }>; MagicDNSSuffix?: string; CurrentTailnet?: { MagicDNSEnabled?: boolean } }
+    const status = JSON.parse((await asked('status', '--json')) ?? '{}') as { Self?: { DNSName?: string; UserID?: number }; User?: Record<string, { LoginName?: string }>; MagicDNSSuffix?: string; CurrentTailnet?: { MagicDNSEnabled?: boolean } }
     const dnsName = status.Self?.DNSName?.replace(/\.$/, '')
     const magic = status.CurrentTailnet?.MagicDNSEnabled !== false && dnsName ? [dnsName] : []
     const login = status.Self?.UserID !== undefined ? (status.User?.[String(status.Self.UserID)]?.LoginName ?? null) : null

@@ -43,13 +43,21 @@ function onPath(name: string): string | null {
 }
 
 const found = new Map<string, string>()
-// The command to run for a tool: its name on PATH, or a known install location.
-export function tool(name: 'openssl' | 'tailscale'): string {
+// Where a tool is: its name on PATH, or a known install location.
+function whereIs(name: 'openssl' | 'tailscale'): string {
   // One that is not here may be installed while the hub runs.
   const at = found.get(name) ?? onPath(name) ?? KNOWN[name]?.find((file) => fs.existsSync(file))
   if (at) found.set(name, at)
   return at ?? name
 }
+
+/** The command to run for openssl. Tailscale is asked by tailscale() alone. */
+export const tool = (name: 'openssl') => whereIs(name)
+
+/** Asks Tailscale. The program inside its Mac app takes itself for the window app when a service starts it, as the hub is
+ *  started, and answers nothing: it is told that it is the command. */
+export const tailscale = (args: string[], timeout = 5000) =>
+  run(whereIs('tailscale'), args, { timeout, windowsHide: true, env: { ...process.env, TAILSCALE_BE_CLI: '1' } })
 
 async function out(cmd: string, args: string[], timeout = 8000) {
   try {

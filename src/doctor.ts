@@ -17,7 +17,7 @@ import { awayHere } from './connect-machine.ts'
 import { freeMb, LEAST_MB, LOW_MB } from './disk-room.ts'
 import { drivers } from './full-access.ts'
 import { folderOwner } from './folder-owner.ts'
-import { launchdLabel, launchdState, lingers, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
+import { launchdLabel, launchdState, lingers, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tailscale, tool, WINDOWS } from './platform.ts'
 
 const run = promisify(execFile)
 
@@ -331,7 +331,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     add('discord-import', !finished || gaps || failed ? 'warn' : 'ok', !finished ? 'running or stopped early' : gaps || failed ? [gaps && plural(gaps, 'channel') + ' with missing messages', failed && plural(failed, 'file') + ' not copied yet'].filter(Boolean).join(', ') + goneNote : `complete (${guilds.length} servers)${goneNote}`, gaps || failed || !finished ? 'vocorum discord import <guild id> (resumes where it stopped)' : undefined)
   }
 
-  const funnel = await quiet(tool('tailscale'), ['funnel', 'status'])
+  const funnel = await tailscale(['funnel', 'status'], 8000).then((r) => r.stdout, () => null)
   if (funnel !== null && /https?:\/\//.test(funnel) && !/No serve config/i.test(funnel)) add('tailscale-funnel', 'warn', 'Tailscale Serve or Funnel is publishing something from this machine', 'tailscale funnel status; tailscale serve reset (only if nothing else needs it)')
   if (config.adminGuildId) {
     const { adminStatus } = await import('./admin.ts')
