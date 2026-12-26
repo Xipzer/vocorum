@@ -667,7 +667,7 @@ button img,
 .sidebar [data-older-only] > .tree { --tree-inset: 0px; --branch-inset: 0px; }
 .sidebar [data-older-only] > .tree .trunk { display: none; }
 .sidebar [data-older-only] > .tree .channel.older::before { content: none; }
-.sidebar [data-older-only] > .tree .channel.older { width: max-content; min-width: 60px; padding-inline: 10px; }
+.sidebar [data-older-only] > .tree .channel.older { width: max-content; min-width: 60px; padding-inline: 10px; text-align: right; }
 .tree .channel.dim {
   color: color-mix(in srgb, var(--text-quiet) 80%, transparent);
 }

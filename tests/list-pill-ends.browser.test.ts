@@ -50,6 +50,22 @@ for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true],
   }, 30_000)
 }
 
+for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true], ['iPad', { width: 1194, height: 834 }, true], ['computer', 'desktop', false]] as const) {
+  test.skipIf(!ready)(`${name}: the row of the chat he opens the app on stands clear of the pill`, async () => {
+    const p = await f.page(size, {}, { ios: touch, touch })
+    try {
+      await ((await f.demo.kimaki.client.channels.fetch(rooms.at(-1)!)) as TextChannel).send('new')
+      await f.go(p, `#/c/${rooms[30]}`)
+      if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.list-pill-dock.bottom .list-pill[data-phase="in"]').waitFor({ timeout: 5000 })
+      await p.waitForTimeout(350)
+      const [row, pill] = await p.evaluate((id) => [`.channel-list [data-nav="${id}"]`, '.list-pill-dock.bottom .list-pill'].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.top, b.bottom] as const }), rooms[30]!)
+      expect(pill![0] - row![1]).toBeGreaterThanOrEqual(2)
+      expect(pill![0] - row![1], 'and no further than it has to').toBeLessThan(60)
+    } finally { await p.context().close() }
+  }, 30_000)
+}
+
 test.skipIf(!ready)('phone: a room that turns unread behind the open chat calls the pill once he is back at the list, not before', async () => {
   const p = await f.page('phone', {}, { ios: true, touch: true })
   try {

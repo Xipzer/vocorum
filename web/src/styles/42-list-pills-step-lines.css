@@ -35,6 +35,8 @@
   --pill-gap: 6px;
   --pill-top-gap: 4px;
 }
+/* A row that is brought into sight comes clear of the pill, which may stand over the list's first or last rows by then. */
+.channel-list [data-nav] { scroll-margin-block: 36px; }
 .list-pill-dock.bottom .list-pill {
   bottom: calc(var(--pill-gap) + var(--pill-lift, 2px));
 }

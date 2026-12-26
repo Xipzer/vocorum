@@ -28,7 +28,8 @@ export function ago(value: number | string | null) {
   if (m < 1) return 'just now'
   if (m < 60) return `${m} min ago`
   if (m < 60 * 24) return `${Math.round(m / 60)} h ago`
-  return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  const day = new Date(value)
+  return day.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(day.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })
 }
 
 export function mutedText(until: number | null) {

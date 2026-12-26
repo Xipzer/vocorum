@@ -1,4 +1,5 @@
 // Follow the phone's real list, including the scrollable child of a selector.
+import type { TextChannel } from 'discord.js'
 import { expect, test, vi } from 'vitest'
 import { behaviour, startFold } from './fold-kit.ts'
 
@@ -43,7 +44,12 @@ test.skipIf(!behaviour)('an older-only channel keeps both actions in one row, an
   const f = await startFold()
   try {
     vi.setSystemTime(Date.now() - 31 * 3_600_000)
-    try { await f.demo.website.threads.create({ name: 'Earlier work' }) } finally { vi.useRealTimers() }
+    const second = (await f.hub.twin.simulateChannelCreate({ guildId: f.hub.options.config.guildId, type: 0, name: 'second' })).id
+    const other = (await f.demo.kimaki.client.channels.fetch(second)) as TextChannel
+    try {
+      await f.demo.website.threads.create({ name: 'Earlier work' })
+      for (let i = 0; i < 4; i++) await other.threads.create({ name: `Earlier ${i}` })
+    } finally { vi.useRealTimers() }
     const p = await f.page({ width: 440, height: 956 }, {}, { touch: true, ios: true })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'Channels' }).first().tap()
@@ -54,6 +60,11 @@ test.skipIf(!behaviour)('an older-only channel keeps both actions in one row, an
     const a = (await parent.boundingBox())!, b = (await older.boundingBox())!
     expect(Math.abs(a.y - b.y)).toBeLessThan(1)
     expect(a.x + a.width).toBeLessThanOrEqual(b.x + 1)
+    // "1 older" and "4 older" end on one line.
+    await list.locator('.channel.older[aria-label*="#second"]').waitFor()
+    const ends = await list.locator('.channel.older .channel-name').evaluateAll((all) => all.map((el) => { const r = document.createRange(); r.selectNodeContents(el); return [el.textContent, r.getBoundingClientRect().right] as const }))
+    expect(ends.map(([words]) => words).sort()).toEqual(['1 older', '4 older'])
+    expect(Math.abs(ends[0]![1] - ends[1]![1]), JSON.stringify(ends)).toBeLessThan(0.6)
     await list.evaluate(async (el) => {
       const space = document.createElement('div')
       space.style.height = '1500px'
