@@ -10,6 +10,7 @@ import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdo
 import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
+import { bringIntoView } from './follow.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, MessageGalleries, type GalleryGroup, type GalleryItem, type Posted } from './Media.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
@@ -175,7 +176,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
   const draft = marked.filter((v) => options.some((o) => o.value === v))
   const open = (el: HTMLButtonElement) => {
     // A field partly out of the chat's view (under the message box) comes into it first.
-    if (el.closest('.chat-history')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (el.closest('.chat-history')) bringIntoView(el)
     setDraft(picked)
     setAt(below(el, 'start'))
   }

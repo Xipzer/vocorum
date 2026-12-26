@@ -1,3 +1,4 @@
+import { bringIntoView } from './follow.ts'
 import { layerOpen } from './layers.ts'
 import { isDesktop } from './viewport.ts'
 
@@ -55,6 +56,6 @@ export function installRegionFocus() {
     if (!target) return
     e.preventDefault()
     target.focus({ preventScroll: true })
-    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    bringIntoView(target)
   })
 }

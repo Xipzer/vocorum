@@ -43,6 +43,16 @@ const touch = () => fits('(pointer: coarse)')
 // same reader as the chat's layout and ResizeObserver paths before doing so.
 const readers = new WeakMap<HTMLElement, Following>()
 export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
+/** The room at the list's end was traded for the list's own lift (keyboard.ts): what he sees has not moved on the
+ *  screen, and the offset that keeps it so is the list's, not a move of his. */
+export const roomTraded = (el: HTMLElement, top: number) => { const f = readers.get(el); if (f) f.scroll(el, top); else el.scrollTop = top }
+/** Brings what a key or a press leads to (a row, its edit box, a menu in it) into view, by the least way. */
+export function bringIntoView(target: Element) {
+  const list = target.closest<HTMLElement>('.chat-history')
+  const f = list && readers.get(list)
+  if (f) f.bring(list, target)
+  else target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
 /** Whether the list keeps the reader at its newest message. */
 export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
 /** How far the list has to go for a field in it (a message edited where it stands) to be whole in view. */
@@ -613,6 +623,18 @@ export class Following {
     this.runs++
     this.release('jump')
     this.scroll(el, top)
+    this.settle(el)
+  }
+
+  // He is meant to be where this can be seen: from here on that is his place, or the end if it is there.
+  bring(el: HTMLElement, target: Element) {
+    this.takeRoom(true)
+    this.takeOver(el)
+    this.stop(el)
+    const was = el.scrollTop
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (el.scrollTop === was) return
+    this.runs++
     this.settle(el)
   }
 

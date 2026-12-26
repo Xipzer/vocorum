@@ -73,7 +73,7 @@ import { clock, fullStamp, headDay, headTime, lineWords, pageStep, plain, summar
 import { footGrows } from './foot-grows.ts'
 import { RowsGo } from './rows-go.ts'
 import { useSlides } from './slides.ts'
-import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
+import { bringIntoView, Following, fromEnd, isEnd, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
 import { useHeldRows } from './held-rows.ts'
 import { CollapseHere } from './CollapseHere.tsx'
@@ -1336,7 +1336,7 @@ const MessageItem = memo(function MessageItem({
       if (inBox) return inBox.querySelector<HTMLTextAreaElement>('[data-edit] textarea')?.focus({ preventScroll: true })
       if (isPhone()) return
       row?.querySelector<HTMLTextAreaElement>('.edit-box textarea')?.focus({ preventScroll: true })
-      row?.scrollIntoView({ block: 'nearest' })
+      if (row) bringIntoView(row)
     })
     return () => void editors.delete(message.id)
   }, [channelId, message.id, message.content, revision, draft, editing, inBox, savedEdit, unfinished, mine, editable])
@@ -1722,7 +1722,7 @@ const MessageItem = memo(function MessageItem({
       e.stopPropagation()
       return
     }
-    const go = (to: Element | undefined) => to instanceof HTMLElement && (to.focus(), to.scrollIntoView({ block: 'nearest' }))
+    const go = (to: Element | undefined) => to instanceof HTMLElement && (to.focus({ preventScroll: true }), bringIntoView(to))
     const all = () => [...(el.closest('.messages')?.querySelectorAll('.message[tabindex]') ?? [])]
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     if (key === 'ArrowUp' || key === 'ArrowDown') go(all()[all().indexOf(el) + (key === 'ArrowUp' ? -1 : 1)])
@@ -4173,7 +4173,8 @@ export function Chat({
           const pick = shown.at(-1)
           if (!pick) return
           e.preventDefault()
-          pick.focus()
+          pick.focus({ preventScroll: true })
+          bringIntoView(pick)
         }}
         onScroll={handling('scroll', (e) => {
           const el = e.currentTarget

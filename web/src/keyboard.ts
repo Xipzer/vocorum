@@ -9,7 +9,7 @@ import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
 import { listen, setOff } from './perf.ts'
 import { reducedMotion, sheetMotion } from './motion.ts'
-import { isEnd, moveList, movesAgain, outOfView, readingList, staysLifted } from './follow.ts'
+import { isEnd, moveList, movesAgain, outOfView, readingList, roomTraded, staysLifted } from './follow.ts'
 import { fits } from './window-fits.ts'
 
 const THRESHOLD = 120
@@ -411,7 +411,7 @@ export function installKeyboardOverlay() {
     }
     place(chat, to, spacer)
     const at = end && !his ? list.scrollHeight : top + was - (from - spacer)
-    if (list && at !== top) list.scrollTop = at
+    if (list && at !== top) roomTraded(list, at)
     return [from - spacer, to - spacer]
   }
   // The chat whose box a finger draws down with its sheet, the box's lift over the whole sheet, and where it rests.

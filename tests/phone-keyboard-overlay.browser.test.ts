@@ -11,6 +11,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
+import { otherWriters, watchWriters } from './list-writers.ts'
 import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -66,6 +67,7 @@ async function open(features: string[], home = true, storage: Record<string, str
   if (Object.keys(storage).length) await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, storage)
   await context.route('**/app/info', (route) => route.fulfill({ json: { version: '0.2.50', platform: 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'phone', pendingLink: null, features } }))
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
+  await watchWriters(page)
   if (home) await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { bottom: HOME } } as never)
   await visit(page, `${owner.origin}/#/c/${thread}`)
   await page.locator('.chat-history .message', { hasText: 'Entry 29' }).waitFor()
@@ -178,6 +180,9 @@ test.skipIf(!ready)('overlay: the box covers the same fraction of its travel as 
   expect(tall.box).toBeLessThanOrEqual(visible - 10 + 1)
   expect(tall.top - tall.header).toBeGreaterThanOrEqual(visible * 0.4)
   expect(tall.scrolls).toBe(true)
+  const { others, all } = await otherWriters(page)
+  expect(all, 'the watch sees writes').toBeGreaterThan(3)
+  expect(others, 'only follow.ts places the list').toEqual([])
   await page.context().close()
 }, 90_000)
 
