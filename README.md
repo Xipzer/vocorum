@@ -181,7 +181,7 @@ WireGuard, not an open network.
 > README explains the one-time warning. On Linux, both the `.deb` and the
 > AppImage update themselves from your hub (the `.deb` asks for your password).
 
-Downloads of version 0.2.108: Windows 10.6 MB, macOS 25.3 MB, Linux `.deb` 12.9 MB, Linux AppImage 97.0 MB.
+Downloads of version 0.2.109: Windows 10.8 MB, macOS 26.0 MB, Linux `.deb` 13.1 MB, Linux AppImage 97.2 MB.
 
 Compared with Discord's desktop app on the same machines:
 
