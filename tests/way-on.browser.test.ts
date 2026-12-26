@@ -36,14 +36,15 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await shown.click()
     await p.locator('.lightbox img').first().waitFor()
     const bar = await labels(p)
-    expect(bar).toContain('Open in browser')
+    // On a phone, as on an iPad, the way to it is in the picture's menu.
+    if (size === 'desktop') expect(bar).toContain('Open in browser')
     expect(bar).not.toContain('Download')
     expect(bar).not.toContain('Copy Image')
-    expect(await p.locator('.lightbox-bar').getByRole('link', { name: 'Open in browser' }).getAttribute('href')).toBe(AWAY)
+    if (size === 'desktop') expect(await p.locator('.lightbox-bar').getByRole('link', { name: 'Open in browser' }).getAttribute('href')).toBe(AWAY)
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/outside-${size}.png`, animations: 'disabled' })
-    if (size === 'phone') return
-    await p.locator('.lightbox img').first().click({ button: 'right' })
-    const menu = p.locator('.media-menu .sheet-item')
+    if (size === 'phone') await p.locator('.lightbox-bar').getByRole('button', { name: 'Image actions' }).tap()
+    else await p.locator('.lightbox img').first().click({ button: 'right' })
+    const menu = p.locator(size === 'phone' ? '.sheet .sheet-item' : '.media-menu .sheet-item')
     await menu.first().waitFor()
     expect((await menu.allInnerTexts()).map((s) => s.trim())).toEqual(['Copy Media Link', 'Open Media Link'])
   } finally { await p.context().close() }
