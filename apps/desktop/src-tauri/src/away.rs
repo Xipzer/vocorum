@@ -219,12 +219,12 @@ pub fn at_rest(home: &Home, upload: &str) -> Option<String> {
 
 fn resting(name: &str) -> Option<String> {
   let key = keys().get(name).filter(|key| key.starts_with("sha256-")).cloned();
-  key.filter(|_| !ups().contains_key(name))
+  key.filter(|_| ups().get(name).is_none_or(|up| up.spare.get().is_some()))
 }
 
 /// The hub has all of it.
-pub fn whole(home: &Home, upload: &str) {
-  keys().remove(&name(home, upload));
+pub fn whole(label: &str, upload: &str) {
+  keys().remove(&format!("{label} {upload}"));
 }
 
 /// Before a new try of an upload begins at the hub: that alone ends the request before it there, and the page tries again each
@@ -465,6 +465,16 @@ fn forget(ups: &mut HashMap<String, Arc<Up>>, name: &str, kept: &Path) {
   }
 }
 
+/// One whose try is over (`Going::leave`): or iOS would be asked for it again.
+fn forget_left(name: &str) {
+  let mut ups = ups();
+  if ups.get(name).is_some_and(|up| up.spare.get().is_some()) {
+    ups.remove(name);
+    drop(ups);
+    turned();
+  }
+}
+
 /// The file's length now. A piece that does not follow the last one is refused.
 fn add(file: &Path, at: u64, bytes: &[u8]) -> std::io::Result<u64> {
   if let Some(folder) = file.parent() {
@@ -490,6 +500,7 @@ pub async fn let_go(home: &Home, upload: &str) -> Result<(), String> {
   }
   let kept = folder(home).join(format!("{upload}.kept"));
   forget(&mut ups(), &name(home, upload), &kept);
+  forget_left(&name(home, upload));
   if earlier_ones().remove(&name(home, upload)) {
     turned();
   }
@@ -1293,6 +1304,399 @@ mod tests {
     });
     let up = Up::of(name.into(), &folder.join("film"), 0, 10, 4, ask, (folder, "u".into()), None);
     Going::stands(up)
+  }
+
+  /// A hub on a weak line that keeps the parts by the contract, and one photo for it.
+  #[derive(Clone)]
+  struct Weak(Arc<WeakHub>);
+
+  struct WeakHub {
+    name: String,
+    whole: Vec<u8>,
+    back: crate::taken_back::TakenBack,
+    kept: Mutex<Vec<u8>>,
+    /// Nothing gets there.
+    dead: AtomicBool,
+    /// It does not know what it is to let go of.
+    unknown: AtomicBool,
+    /// No more than so many bytes get there yet.
+    most: AtomicUsize,
+    /// How long it takes to begin an upload, in milliseconds.
+    slow: AtomicU64,
+    arrived: AtomicU64,
+    begun: AtomicUsize,
+    beginning: AtomicUsize,
+    at_once: AtomicUsize,
+    /// The last request of the upload: it ends the one before (src/upload-parts.ts), and goes on once that is over.
+    last: AtomicUsize,
+    alone: tokio::sync::Mutex<()>,
+    /// What it heard of the upload as such, in order.
+    heard: Mutex<Vec<&'static str>>,
+  }
+
+  impl Weak {
+    fn new(name: &str) -> Weak {
+      let dir = std::env::temp_dir().join(format!("vocorum-weak-{}-{name}", std::process::id()));
+      let _ = std::fs::remove_dir_all(&dir);
+      std::fs::create_dir_all(&dir).unwrap();
+      let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
+      std::fs::write(dir.join("photo"), &whole).unwrap();
+      Weak(Arc::new(WeakHub {
+        name: name.into(), whole, back: crate::taken_back::TakenBack::new(&dir), kept: Default::default(), dead: false.into(), unknown: false.into(), most: usize::MAX.into(), slow: 3.into(), arrived: 0.into(),
+        begun: 0.into(), beginning: 0.into(), at_once: 0.into(), last: 0.into(), alone: Default::default(), heard: Default::default(),
+      }))
+    }
+
+    fn dir(&self) -> PathBuf {
+      std::env::temp_dir().join(format!("vocorum-weak-{}-{}", std::process::id(), self.0.name))
+    }
+
+    fn kept(&self) -> usize {
+      self.0.kept.lock().unwrap().len()
+    }
+
+    fn heard(&self) -> Vec<&'static str> {
+      self.0.heard.lock().unwrap().clone()
+    }
+
+    fn up(&self) -> String {
+      format!("{} u", self.0.name)
+    }
+
+    /// As the page asks for it, with a token of its own each time.
+    fn try_it(&self, token: &str) -> tokio::task::JoinHandle<Result<Value, crate::photos::UploadFailure>> {
+      let (way, token, photo) = (self.clone(), format!("{} {token}", self.0.name), self.dir().join("photo"));
+      let (hash, key) = (crate::parts::hash(&photo).unwrap(), format!("box:{}", self.0.name));
+      tokio::spawn(async move {
+        let place = place();
+        crate::parts::tries(&way, &token, Some(&key), |stop| {
+          let (way, photo, key, place) = (&way, &photo, &key, &place);
+          async move {
+            let _busy = busy();
+            let file = crate::parts::File { path: photo, size: way.0.whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key, hash: Some(hash), begins: Some(begins()), place };
+            crate::parts::send(way, file, |_, _| (), &stop).await
+          }
+        })
+        .await
+      })
+    }
+
+    fn end(&self, token: &str, keep: bool) {
+      crate::parts::end(self, &format!("{} {token}", self.0.name), keep);
+    }
+
+    async fn has_more_than(&self, bytes: usize) {
+      within(5, || self.kept() > bytes).await;
+    }
+  }
+
+  impl crate::parts::Way for Weak {
+    fn label(&self) -> &str {
+      &self.0.name
+    }
+
+    fn back(&self) -> &crate::taken_back::TakenBack {
+      &self.0.back
+    }
+
+    fn say(&self) {
+      let way = self.clone();
+      tokio::spawn(async move {
+        way.0.back.say(|_| async {
+          forget_left(&way.up());
+          let _ = stopped(&way.up()).await;
+          if way.0.dead.load(Ordering::SeqCst) {
+            return Err(crate::photos::UploadFailure { status: Some(0), message: String::new() });
+          }
+          way.0.heard.lock().unwrap().push("let go");
+          if way.0.unknown.load(Ordering::SeqCst) {
+            return Err(crate::photos::UploadFailure { status: Some(404), message: String::new() });
+          }
+          way.0.kept.lock().unwrap().clear();
+          Ok(Value::Null)
+        })
+        .await
+      });
+    }
+
+    fn going(&self, upload: &str, file: &crate::parts::File, have: u64) -> Going {
+      let name = format!("{} {upload}", self.0.name);
+      let ask: Ask = Box::new({
+        let name = name.clone();
+        move |_, _| {
+          let name = name.clone();
+          Box::pin(async move { Ok(json!({ "name": name })) })
+        }
+      });
+      let up = Up::of(name, file.path, 0, file.size, have, ask, (self.dir().join("away"), upload.into()), None);
+      up.place.store(file.place.0, Ordering::SeqCst);
+      Going::stands(up)
+    }
+
+    async fn ask(&self, method: reqwest::Method, path: String, _: reqwest::header::HeaderMap, body: bytes::Bytes) -> Result<Value, crate::photos::UploadFailure> {
+      let hub = &self.0;
+      if path == "/client/uploads/parts" {
+        let now = Counted::here(&hub.beginning);
+        hub.at_once.fetch_max(now.0.load(Ordering::SeqCst), Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(hub.slow.load(Ordering::SeqCst))).await;
+        hub.last.fetch_add(1, Ordering::SeqCst);
+        let _alone = hub.alone.lock().await;
+        hub.begun.fetch_add(1, Ordering::SeqCst);
+        hub.heard.lock().unwrap().push("begun");
+        return Ok(json!({ "id": "u", "have": self.kept() }));
+      }
+      if method == reqwest::Method::POST {
+        assert_eq!(path, "/client/uploads/parts/u/done");
+        return Ok(json!({ "size": self.kept() }));
+      }
+      let mine = hub.last.fetch_add(1, Ordering::SeqCst) + 1;
+      let _alone = hub.alone.lock().await;
+      let elsewhere = || Err(crate::photos::UploadFailure { status: Some(409), message: json!({ "have": self.kept() }).to_string() });
+      if path != format!("/client/uploads/parts/u?at={}", self.kept()) {
+        return elsewhere();
+      }
+      // What arrived of a part that is cut stays.
+      for piece in body.chunks(10_000) {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        while hub.last.load(Ordering::SeqCst) == mine && self.kept() >= hub.most.load(Ordering::SeqCst) {
+          tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        if hub.last.load(Ordering::SeqCst) != mine {
+          return elsewhere();
+        }
+        hub.arrived.fetch_add(piece.len() as u64, Ordering::SeqCst);
+        hub.kept.lock().unwrap().extend(piece);
+      }
+      Ok(json!({ "have": self.kept() }))
+    }
+  }
+
+  struct Here<'a>(&'a AtomicUsize);
+
+  impl Counted {
+    fn here(of: &AtomicUsize) -> Here<'_> {
+      of.fetch_add(1, Ordering::SeqCst);
+      Here(of)
+    }
+  }
+
+  impl Drop for Here<'_> {
+    fn drop(&mut self) {
+      self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn a_photo_in_the_box_ended_fifty_times_goes_up_once_and_its_last_try_stands_here() {
+    let _one = alone().await;
+    let hub = Weak::new("fifty");
+    let mut tries = vec![];
+    for n in 0..50 {
+      // Before the hub has named it, as it does, and in the middle of a part.
+      hub.0.slow.store([0, 3, 12][n % 3], Ordering::SeqCst);
+      hub.0.most.store((n + 1) * 40_000, Ordering::SeqCst);
+      tries.push(hub.try_it(&format!("t{n}")));
+      tokio::time::sleep(Duration::from_millis([0, 2, 5, 9][n % 4])).await;
+      hub.end(&format!("t{n}"), true);
+    }
+    // The hub is slow to name it, and the next try is there before that.
+    hub.0.slow.store(300, Ordering::SeqCst);
+    tries.push(hub.try_it("slow"));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    hub.end("slow", true);
+    hub.0.slow.store(3, Ordering::SeqCst);
+    let last = hub.try_it("last");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for one in tries {
+      assert_eq!(done(one).await.unwrap_err().message, crate::photos::CANCELLED);
+    }
+    hub.has_more_than(1_900_000).await;
+    leaves();
+    assert!(has(&format!("send {}", hub.up())), "{:?}", said());
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    done(last).await.unwrap();
+    assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
+    assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.0.at_once.load(Ordering::SeqCst)), (hub.0.whole.len() as u64, 1));
+    assert!(ups().is_empty() && !hub.heard().contains(&"let go"));
+    assert_eq!((BUSY.load(Ordering::SeqCst), BEGINS.load(Ordering::SeqCst)), (0, 0));
+    std::fs::remove_dir_all(hub.dir()).unwrap();
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn he_leaves_between_two_tries_of_a_photo() {
+    let _one = alone().await;
+    let hub = Weak::new("between");
+    let sends = || said().iter().filter(|said| said.starts_with("send")).count();
+    // Ended in front: nothing of it stands with iOS until the page asks for it again, which it may do as he is away.
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.end("1", true);
+    done(first).await.unwrap_err();
+    leaves();
+    gone();
+    assert_eq!((ups().len(), sends()), (0, 0));
+    let second = hub.try_it("2");
+    with_ios(&hub.up()).await;
+    // Ended as he is away: iOS keeps it, and the next try takes it over as it is.
+    hub.end("2", true);
+    done(second).await.unwrap_err();
+    assert!(ups().contains_key(&hub.up()) && !has(&format!("stop {}", hub.up())));
+    let third = hub.try_it("3");
+    let had = hub.kept();
+    hub.has_more_than(had + 50_000).await;
+    assert_eq!(sends(), 1);
+    // Ended again, and he is back: nothing stands here, and the next one goes on from what the hub has.
+    hub.end("3", true);
+    done(third).await.unwrap_err();
+    back();
+    over(&hub.up(), 0);
+    assert!(ups().is_empty());
+    done(hub.try_it("4")).await.unwrap();
+    assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
+    assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.0.at_once.load(Ordering::SeqCst), sends()), (hub.0.whole.len() as u64, 1, 1));
+    std::fs::remove_dir_all(hub.dir()).unwrap();
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn ios_sends_the_rest_between_two_tries_and_the_next_one_waits_for_it() {
+    let _one = alone().await;
+    let hub = Weak::new("rest");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    leaves();
+    gone();
+    with_ios(&hub.up()).await;
+    hub.end("1", true);
+    done(first).await.unwrap_err();
+    ends();
+    let next = hub.try_it("2");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(hub.0.begun.load(Ordering::SeqCst), 1, "it would end what iOS sends");
+    *hub.0.kept.lock().unwrap() = hub.0.whole.clone();
+    over(&hub.up(), 200);
+    within(2, || hub.0.begun.load(Ordering::SeqCst) == 2).await;
+    back();
+    done(next).await.unwrap();
+    assert!(ups().is_empty() && hub.0.arrived.load(Ordering::SeqCst) < hub.0.whole.len() as u64);
+    std::fs::remove_dir_all(hub.dir()).unwrap();
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn a_second_cancel_and_the_pages_own_delete_do_no_harm() {
+    let _one = alone().await;
+    let hub = Weak::new("twice");
+    hub.end("nobody", false);
+    hub.end("nobody", true);
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    for keep in [true, true, false, false] {
+      hub.end("1", keep);
+    }
+    done(first).await.unwrap_err();
+    within(2, || hub.heard() == ["begun", "let go"]).await;
+    // The page has told the hub already, which knows no such upload any more: that is as good.
+    hub.0.unknown.store(true, Ordering::SeqCst);
+    let second = hub.try_it("2");
+    hub.has_more_than(100_000).await;
+    hub.end("2", true);
+    done(second).await.unwrap_err();
+    hub.0.kept.lock().unwrap().clear();
+    hub.end("2", false);
+    within(2, || hub.heard().len() == 4 && !hub.dir().join("taken-back.json").exists()).await;
+    // The photo is wanted again: a late word of the tries before does not end it, nor one after it is there.
+    let third = hub.try_it("3");
+    hub.has_more_than(100_000).await;
+    for token in ["1", "2", "nobody"] {
+      hub.end(token, false);
+    }
+    done(third).await.unwrap();
+    hub.end("3", false);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(hub.heard(), ["begun", "let go", "begun", "let go", "begun"]);
+    assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
+    std::fs::remove_dir_all(hub.dir()).unwrap();
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn a_photo_he_takes_back_after_its_try_was_ended_is_let_go_at_the_hub() {
+    let _one = alone().await;
+    // The try is over.
+    let hub = Weak::new("back 1");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.end("1", true);
+    done(first).await.unwrap_err();
+    hub.end("1", false);
+    within(2, || hub.heard() == ["begun", "let go"]).await;
+    // It is just ending.
+    let hub = Weak::new("back 2");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.end("1", true);
+    hub.end("1", false);
+    done(first).await.unwrap_err();
+    within(2, || hub.heard() == ["begun", "let go"]).await;
+    // The hub has not named it yet, or it is begun once more just now: the word does not get there before that.
+    let hub = Weak::new("back 3");
+    for all in [["begun", "let go"].as_slice(), &["begun", "let go", "begun", "begun", "let go"]] {
+      if all.len() > 2 {
+        hub.0.slow.store(3, Ordering::SeqCst);
+        let known = hub.try_it("known");
+        hub.has_more_than(100_000).await;
+        hub.end("known", true);
+        done(known).await.unwrap_err();
+      }
+      hub.0.slow.store(200, Ordering::SeqCst);
+      let first = hub.try_it("1");
+      within(2, || hub.0.beginning.load(Ordering::SeqCst) == 1).await;
+      hub.end("1", true);
+      done(first).await.unwrap_err();
+      hub.end("1", false);
+      within(2, || hub.heard() == all).await;
+    }
+    // The end is here before the try.
+    let hub = Weak::new("back 7");
+    hub.end("1", false);
+    done(hub.try_it("1")).await.unwrap_err();
+    assert!(hub.heard().is_empty());
+    // Asked for again since: the word is of the try before, and he wants the photo.
+    let hub = Weak::new("back 4");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.end("1", true);
+    let next = hub.try_it("2");
+    within(2, || hub.0.begun.load(Ordering::SeqCst) == 2).await;
+    hub.end("1", false);
+    done(first).await.unwrap_err();
+    done(next).await.unwrap();
+    assert_eq!(hub.heard(), ["begun", "begun"]);
+    // The hub is out of reach: it hears later.
+    let hub = Weak::new("back 5");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.end("1", true);
+    done(first).await.unwrap_err();
+    hub.0.dead.store(true, Ordering::SeqCst);
+    hub.end("1", false);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(hub.dir().join("taken-back.json").exists());
+    hub.0.dead.store(false, Ordering::SeqCst);
+    crate::parts::Way::say(&hub);
+    within(2, || hub.heard() == ["begun", "let go"] && !hub.dir().join("taken-back.json").exists()).await;
+    // iOS has it, for he is away: it is not asked again for what he took back.
+    let hub = Weak::new("back 6");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    leaves();
+    with_ios(&hub.up()).await;
+    hub.end("1", true);
+    done(first).await.unwrap_err();
+    hub.end("1", false);
+    within(2, || hub.heard() == ["begun", "let go"]).await;
+    assert!(ups().is_empty() && has(&format!("stop {}", hub.up())));
+    for n in 1..=7 {
+      let _ = std::fs::remove_dir_all(Weak::new(&format!("back {n}")).dir());
+    }
   }
 
   /// He left so long ago that iOS begins at once what it is given.

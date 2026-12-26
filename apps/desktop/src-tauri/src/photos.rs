@@ -221,11 +221,6 @@ mod ios {
     }
   }
 
-  fn stops() -> &'static Mutex<HashMap<String, Arc<Stop>>> {
-    static STOPS: OnceLock<Mutex<HashMap<String, Arc<Stop>>>> = OnceLock::new();
-    STOPS.get_or_init(Default::default)
-  }
-
   pub async fn call<T: serde::de::DeserializeOwned>(app: &AppHandle, command: &str, payload: Value) -> Result<T, String> {
     app.state::<Photos<Wry>>().call(command, payload).await
   }
@@ -272,9 +267,7 @@ mod ios {
 
   pub async fn cancel(home: &Home, token: &str, keep: bool) {
     let token = own_token(home, token);
-    let stop = stops().lock().unwrap().get(&token).cloned();
-    if let Some(stop) = stop {
-      stop.end(keep);
+    if crate::parts::end(home, &token, keep) {
       let _ = call::<Value>(&home.app, "cancel", json!({ "token": token })).await;
     }
   }
@@ -307,22 +300,18 @@ mod ios {
   }
 
   pub async fn upload(home: &Home, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
-    let stop = Arc::new(Stop::default());
     // Two pages may name an upload alike.
-    let token = own_token(home, &token);
-    stops().lock().unwrap().insert(token.clone(), stop.clone());
-    let place = crate::away::place();
-    let result = async {
+    let (token, place, name) = (own_token(home, &token), crate::away::place(), parts.clone());
+    let run = |stop: Arc<Stop>| async {
+      let stop = stop;
       let _turn = tokio::select! {
         turn = TURNS.acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
         _ = stop.ended() => return Err(CANCELLED.into()),
       };
       let _busy = crate::away::busy();
       send(home, &id, filename, &token, &progress, parts, &place, &stop).await
-    }
-    .await;
-    stops().lock().unwrap().remove(&token);
-    result
+    };
+    crate::parts::tries(home, &token, name.as_deref(), run).await
   }
 
   #[allow(clippy::too_many_arguments)]

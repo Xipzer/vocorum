@@ -4,20 +4,40 @@
 //!
 //! The same photo sent again after all is the same upload at the hub (parts.rs): from then on nothing here ends it, and a word
 //! that is just on its way is waited for before the upload begins.
+//!
+//! One photo may go up in many tries, each ended so that the next goes on from what the hub has. Taken back after such an end
+//! no try is there any more that knows its upload: that is kept here too (`Try`), by the page's name for the upload.
 
 #![cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::watch;
 
 use crate::photos::UploadFailure;
 
+/// The last try of an upload that is not whole.
+#[derive(Default)]
+struct Try {
+  /// The page's, for this try alone.
+  token: String,
+  /// The hub's id of the upload and the key it began under, as soon as one try has heard it.
+  upload: Option<(String, String)>,
+  unwanted: bool,
+  /// Held from before a try begins at the hub until the hub has said how it calls it. Two at once would cost one its place here,
+  /// and a late one would end at the hub what the next one sends.
+  begins: Arc<tokio::sync::Mutex<()>>,
+}
+
+pub type Begins = tokio::sync::OwnedMutexGuard<()>;
+
 #[derive(Default)]
 struct Inner {
+  /// By the page's name for the upload.
+  tries: HashMap<String, Try>,
   /// By the hub's id of the upload, the key it began under.
   open: BTreeMap<String, String>,
   /// The one the hub is just being told of.
@@ -25,8 +45,6 @@ struct Inner {
   runs: bool,
   /// Asked for once more while it ran: the hub may be there by now.
   again: bool,
-  /// By the key, which of its tries is the newest.
-  tries: HashMap<String, u64>,
 }
 
 pub struct TakenBack {
@@ -63,23 +81,67 @@ impl TakenBack {
     self.write(&inner);
   }
 
-  /// He took back this try of it (`mine`, from `wanted`). It may hear of that late, on a slow line: once a newer one goes up
-  /// under the same key, the upload is that one's.
-  pub fn ended(&self, upload: &str, key: &str, mine: u64) {
-    if self.inner().tries.get(key) == Some(&mine) {
-      self.add(upload, key);
+  /// A new try, of what is wanted then.
+  pub fn tries(&self, name: &str, token: &str) {
+    let mut inner = self.inner();
+    let one = inner.tries.entry(name.into()).or_default();
+    (one.token, one.unwanted) = (token.into(), false);
+  }
+
+  pub async fn begins(&self, name: &str) -> Begins {
+    let begins = self.inner().tries.entry(name.into()).or_default().begins.clone();
+    begins.lock_owned().await
+  }
+
+  /// The hub has said how it calls the upload, or nothing (None). True: he took it back meanwhile, and the hub is to be told.
+  pub fn begun(&self, name: &str, named: Option<(String, String)>) -> bool {
+    let mut inner = self.inner();
+    let Some(one) = inner.tries.get_mut(name) else { return false };
+    if named.is_some() {
+      one.upload = named;
     }
+    one.unwanted && self.open(&mut inner, name)
+  }
+
+  pub fn whole(&self, name: &str) {
+    self.inner().tries.remove(name);
+  }
+
+  /// He takes back what this try was of, whether it still runs or has ended. Nothing where a newer try has its place. True: the
+  /// hub is to be told.
+  pub fn end(&self, token: &str) -> bool {
+    let mut inner = self.inner();
+    let Some((name, one)) = inner.tries.iter_mut().find(|(_, one)| one.token == token) else { return false };
+    one.unwanted = true;
+    let (name, begins) = (name.clone(), one.begins.try_lock().is_err());
+    if begins {
+      // Told now, the hub could begin it anew right after. `begun` follows; written down already, for the app may end before that.
+      if let Some((upload, key)) = one.upload.clone() {
+        inner.open.insert(upload, key);
+        self.write(&inner);
+      }
+      return false;
+    }
+    self.open(&mut inner, &name)
+  }
+
+  fn open(&self, inner: &mut Inner, name: &str) -> bool {
+    let Some((upload, key)) = inner.tries.remove(name).and_then(|one| one.upload) else { return false };
+    inner.open.insert(upload, key);
+    self.write(inner);
+    true
   }
 
   /// This device leaves the hub.
   pub fn empty(&self) {
     let mut inner = self.inner();
+    inner.tries.clear();
     inner.open.clear();
     self.write(&inner);
   }
 
-  /// The upload with this key is to begin, perhaps again. The number of this try of it.
-  pub async fn wanted(&self, key: &str) -> u64 {
+  /// The upload with this key is to begin again.
+  pub async fn wanted(&self, key: &str) {
     let mut turn = self.turn.subscribe();
     loop {
       {
@@ -91,9 +153,7 @@ impl TakenBack {
           if inner.open.len() < before {
             self.write(&inner);
           }
-          let mine = inner.tries.entry(key.into()).or_default();
-          *mine += 1;
-          return *mine;
+          return;
         }
       }
       let _ = turn.changed().await;
@@ -101,7 +161,7 @@ impl TakenBack {
   }
 
   /// `tell`: one request to the hub, by the upload's id.
-  async fn say<F: Future<Output = Result<serde_json::Value, UploadFailure>>>(&self, tell: impl Fn(String) -> F) {
+  pub async fn say<F: Future<Output = Result<serde_json::Value, UploadFailure>>>(&self, tell: impl Fn(String) -> F) {
     {
       let mut inner = self.inner();
       if std::mem::replace(&mut inner.runs, true) {
@@ -152,7 +212,6 @@ pub fn say_soon(home: &crate::homes::Home) {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use std::sync::Arc;
   use std::time::Duration;
 
   fn folder(name: &str) -> PathBuf {
@@ -235,10 +294,12 @@ mod tests {
   async fn a_try_that_hears_late_that_he_took_it_back_does_not_end_the_one_after_it() {
     let dir = folder("late");
     let back = TakenBack::new(&dir);
-    let (first, second) = (back.wanted("key1").await, back.wanted("key1").await);
-    back.ended("upload1", "key1", first);
+    back.tries("photo", "first");
+    back.tries("photo", "second");
+    // The hub has named it for the first one only now.
+    assert!(!back.begun("photo", Some(("upload1".into(), "key1".into()))) && !back.end("first"));
     assert_eq!(asked(&back, |_| panic!("the second one is on its way")).await, [""; 0]);
-    back.ended("upload1", "key1", second);
+    assert!(back.end("second"));
     assert_eq!(asked(&back, |_| Ok(serde_json::Value::Null)).await, ["upload1"]);
     std::fs::remove_dir_all(dir).unwrap();
   }

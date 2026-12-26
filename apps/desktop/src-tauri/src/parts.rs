@@ -9,9 +9,12 @@
 // Only the iPhone and iPad app reads a photo library; the tests run everywhere.
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
+use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE};
@@ -25,6 +28,7 @@ use crate::homes::Home;
 use crate::hub::HubError;
 use crate::photos::{UploadFailure, CANCELLED};
 use crate::protocol::over_lines;
+use crate::taken_back::TakenBack;
 
 const SMALLEST: usize = 256 * 1024;
 const LARGEST: usize = 4 * 1024 * 1024;
@@ -52,12 +56,15 @@ pub struct File<'a> {
 pub struct Stop {
   told: Notify,
   keep: AtomicBool,
+  /// He took it back, perhaps after it was ended to go on later.
+  unwanted: AtomicBool,
 }
 
 impl Stop {
   /// `keep`: it goes on later from what the hub has. One that he took back does not.
   pub fn end(&self, keep: bool) {
     self.keep.store(keep, Ordering::SeqCst);
+    self.unwanted.fetch_or(!keep, Ordering::SeqCst);
     // One notice is kept for an upload that is between two waits.
     self.told.notify_one();
   }
@@ -69,8 +76,102 @@ impl Stop {
   }
 }
 
-/// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has; none while others go first.
-pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u64>), stop: &Stop) -> Result<Value, UploadFailure> {
+/// The tries that run, by their token. `none`: the last ones that were ended and did not run, for a try and its end can come
+/// from the page so close to each other that the end is here first.
+#[derive(Default)]
+struct Stops {
+  run: HashMap<String, Arc<Stop>>,
+  none: VecDeque<(String, bool)>,
+}
+
+fn stops() -> MutexGuard<'static, Stops> {
+  static STOPS: OnceLock<Mutex<Stops>> = OnceLock::new();
+  STOPS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One try of an upload, which `end` ends by its token. `name`: the page's own name for the upload, the same in each try of it.
+pub async fn tries<T, F: Future<Output = T>>(way: &impl Way, token: &str, name: Option<&str>, run: impl FnOnce(Arc<Stop>) -> F) -> T {
+  let stop = Arc::new(Stop::default());
+  {
+    let mut stops = stops();
+    stops.none.iter().filter(|(of, _)| of == token).for_each(|(_, keep)| stop.end(*keep));
+    stops.run.insert(token.into(), stop.clone());
+  }
+  if let Some(name) = name {
+    way.back().tries(name, token);
+  }
+  let done = run(stop.clone()).await;
+  stops().run.remove(token);
+  if stop.unwanted.load(Ordering::SeqCst) {
+    take_back(way, token);
+  }
+  done
+}
+
+/// `keep`: the upload goes on in a later try. He may take it back also when this one has ended so before. Whether it still ran.
+pub fn end(way: &impl Way, token: &str, keep: bool) -> bool {
+  let runs = {
+    let mut stops = stops();
+    let runs = stops.run.get(token).map(|stop| stop.end(keep)).is_some();
+    if !runs {
+      stops.none.push_back((token.into(), keep));
+      if stops.none.len() > 100 {
+        stops.none.pop_front();
+      }
+    }
+    runs
+  };
+  if !runs && !keep {
+    take_back(way, token);
+  }
+  runs
+}
+
+fn take_back(way: &impl Way, token: &str) {
+  if way.back().end(token) {
+    way.say();
+  }
+}
+
+/// What an upload needs of the hub it goes to.
+pub trait Way: Clone + Send + Sync + 'static {
+  fn label(&self) -> &str;
+  fn back(&self) -> &TakenBack;
+  /// The hub is told of what he took back.
+  fn say(&self);
+  fn going(&self, upload: &str, file: &File<'_>, have: u64) -> away::Going;
+  fn ask(&self, method: Method, path: String, headers: HeaderMap, body: bytes::Bytes) -> impl Future<Output = Result<Value, UploadFailure>> + Send;
+}
+
+impl Way for Home {
+  fn label(&self) -> &str {
+    &self.label
+  }
+
+  fn back(&self) -> &TakenBack {
+    &self.taken_back
+  }
+
+  fn say(&self) {
+    crate::taken_back::say_soon(self);
+  }
+
+  fn going(&self, upload: &str, file: &File<'_>, have: u64) -> away::Going {
+    away::Going::new(self, upload, file.path, file.size, have, file.place)
+  }
+
+  async fn ask(&self, method: Method, path: String, headers: HeaderMap, body: bytes::Bytes) -> Result<Value, UploadFailure> {
+    ask(self, method, path, &headers, body).await
+  }
+}
+
+fn id_of(begun: &Value) -> Option<String> {
+  begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).map(String::from)
+}
+
+/// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has; none while others go first. That the
+/// hub lets go of one he took back is not done here (`tries`).
+pub async fn send(way: &impl Way, mut file: File<'_>, sent: impl Fn(&str, Option<u64>), stop: &Stop) -> Result<Value, UploadFailure> {
   let hash = match file.hash.clone() {
     Some(hash) => hash,
     None => {
@@ -85,20 +186,39 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
   }
   named(&mut headers, file.key);
   let key = format!("sha256-{key}");
-  let mine = tokio::select! {
-    mine = async {
-      away::may_begin(&home.label, &key).await;
-      home.taken_back.wanted(&key).await
-    } => mine,
+  let turn = tokio::select! {
+    turn = async {
+      let turn = way.back().begins(file.key).await;
+      away::may_begin(way.label(), &key).await;
+      way.back().wanted(&key).await;
+      turn
+    } => turn,
     _ = stop.ended() => return Err(CANCELLED.into()),
   };
-  let begun = ask(home, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
-  let id = begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).ok_or("The hub answered with no upload.")?.to_string();
+  // Not dropped with this try: it may have begun at the hub, and only the answer says under which id.
+  let begins = tokio::spawn({
+    let (way, name, key) = (way.clone(), file.key.to_string(), key.clone());
+    async move {
+      let begun = way.ask(Method::POST, "/client/uploads/parts".into(), headers, bytes::Bytes::new()).await;
+      if way.back().begun(&name, begun.as_ref().ok().and_then(id_of).map(|id| (id, key))) {
+        way.say();
+      }
+      (begun, turn)
+    }
+  });
+  let (begun, turn) = tokio::select! {
+    biased;
+    _ = stop.ended() => return Err(CANCELLED.into()),
+    begun = begins => begun.map_err(|e| e.to_string())?,
+  };
+  let begun = begun?;
+  let id = id_of(&begun).ok_or("The hub answered with no upload.")?;
   let at = format!("/client/uploads/parts/{id}");
   let binary = HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"))]);
   let had = have(&begun, 0);
-  away::named(&home.label, &key, &id);
-  let going = away::Going::new(home, &id, file.path, file.size, had, file.place);
+  away::named(way.label(), &key, &id);
+  let going = way.going(&id, &file, had);
+  drop(turn);
   drop(file.begins.take());
   sent(&id, None);
   let told = |has| {
@@ -110,7 +230,7 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
     rest(&file, &at, had, &told, |method, to, body| {
       let (going, binary, body) = (&going, &binary, bytes::Bytes::from(body));
       let lost = |said: &Result<Value, UploadFailure>| said.as_ref().is_err_and(|e| e.status == Some(0));
-      async move { going.here(lost, || ask(home, method.clone(), to.clone(), binary, body.clone())).await }
+      async move { going.here(lost, || way.ask(method.clone(), to.clone(), binary.clone(), body.clone())).await }
     })
     .await
   };
@@ -120,17 +240,14 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
         going.leave();
       }
       if done.is_ok() {
-        away::whole(home, &id);
+        away::whole(way.label(), &id);
+        way.back().whole(file.key);
       }
       done
     }
     keep = stop.ended() => {
       if keep {
         going.leave();
-      } else {
-        // He does not want it: the hub need not keep what it has.
-        home.taken_back.ended(&id, &key, mine);
-        crate::taken_back::say_soon(home);
       }
       Err(CANCELLED.into())
     }
@@ -261,7 +378,6 @@ pub fn hash(path: &Path) -> std::io::Result<Sha256> {
 mod tests {
   use super::*;
   use crate::protocol::got;
-  use std::sync::{Arc, Mutex};
 
   #[test]
   fn the_pages_name_goes_along_as_it_is_and_one_that_cannot_is_left_out() {
