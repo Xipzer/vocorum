@@ -1791,7 +1791,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   }
   .present-button {
     position: absolute;
-    right: 8px;
+    right: var(--dock-edge);
     bottom: 8px;
     display: grid;
     place-items: center;
