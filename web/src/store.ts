@@ -4602,10 +4602,19 @@ export const callersIn = (state: HubState, guild: string) => [...new Set((state.
 /** A channel or thread an id in a message's words names, or null when he cannot see it. By the index:
  *  a long message can mention hundreds, and each search of the lists passed over every chat. */
 export const nameOfChannel = (id: string) => {
-  const state = store.data.state
-  return (state && (byId(state.channels, id) ?? byId(state.threads, id))?.name) ?? null
+  const name = nameIn(store.data.state, id)
+  if (!told.names.has(id)) told.names.set(id, name ?? passIn(store.data.state, id))
+  return name
 }
-nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? store.data.state?.passes?.[id]?.name ?? null })
+/** Every chat, for a menu to choose one from by its name (nameOfChannel): one made or gone is another menu. */
+export const allChats = (state: HubState) => {
+  told.chats = true
+  return [...state.channels, ...state.threads]
+}
+const nameIn = (state: HubState | null, id: string) => (state && (byId(state.channels, id) ?? byId(state.threads, id))?.name) ?? null
+/** A friend's thread, by his pass. */
+const passIn = (state: HubState | null, id: string) => state?.passes?.[id]?.name ?? null
+nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? passIn(store.data.state, id) })
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)
@@ -4613,17 +4622,25 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(); flushKept() })
 }
 
-// A number that changes only when a channel or thread is added, removed or renamed. Asked on
-// every message (each replaces the lists), so it compares the lists entry by entry and makes
-// nothing: joining every name into one text made about 100 KB of strings a message for the
-// garbage collector, whose sweeps of them showed up as a 1.3 s stall on the Mac.
-const named = { channels: [] as Channel[], threads: [] as Channel[], version: 0 }
-const sameNames = (a: Channel[], b: Channel[]) => a === b || (a.length === b.length && a.every((c, i) => c === b[i] || (c.id === b[i]!.id && c.name === b[i]!.name)))
+// A number that changes only when a name something here was told (nameOfChannel) is another now, or gone. Every message
+// on screen is drawn again with it, and agents rename their threads all day: a name no words on the page hold changes
+// nothing. Whoever draws again asks again, so what was told is forgotten with each change, and a name that has left the
+// page counts no more. Asked for every change of the lists: it makes nothing.
+const told = { names: new Map<string, string | null>(), chats: false }
+const named = { channels: [] as Channel[], threads: [] as Channel[], passes: undefined as HubState['passes'], version: 0 }
+const sameChats = (a: Channel[], b: Channel[]) => a === b || (a.length === b.length && a.every((c, i) => c.id === b[i]!.id))
 export function nameVersion(state: HubState | null): number {
-  if (!state || (state.channels === named.channels && state.threads === named.threads)) return named.version
-  if (!sameNames(named.channels, state.channels) || !sameNames(named.threads, state.threads)) named.version++
+  if (!state || (state.channels === named.channels && state.threads === named.threads && state.passes === named.passes)) return named.version
+  let changed = told.chats && !(sameChats(named.channels, state.channels) && sameChats(named.threads, state.threads))
+  if (!changed) for (const [id, was] of told.names) if ((nameIn(state, id) ?? passIn(state, id)) !== was) { changed = true; break }
+  if (changed) {
+    named.version++
+    told.names.clear()
+    told.chats = false
+  }
   named.channels = state.channels
   named.threads = state.threads
+  named.passes = state.passes
   return named.version
 }
 

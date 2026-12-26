@@ -74,7 +74,7 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
-import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useRoutine, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
+import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useRoutine, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -3793,9 +3793,9 @@ function Main() {
           if (type === 6) return roles
           if (type === 7) return [...users, ...roles]
           const wanted = channelTypes?.length ? new Set(channelTypes) : new Set([0, 2, 5, 10, 11, 12, 13, 15, 16])
-          return [...state.channels, ...state.threads]
+          return allChats(state)
             .filter((c) => wanted.has(c.type) && !c.thread_metadata?.archived && sameGuild(state, here, c))
-            .map((c) => ({ label: `${c.type >= 10 && c.type <= 12 ? '' : '#'}${plain(c.name ?? '')}`, value: c.id, description: state.channels.find((p) => p.id === c.parent_id)?.name ?? undefined }))
+            .map((c) => ({ label: `${c.type >= 10 && c.type <= 12 ? '' : '#'}${plain(nameOfChannel(c.id) ?? '')}`, value: c.id, description: (c.parent_id && nameOfChannel(c.parent_id)) || undefined }))
         },
         linkMenu: ({ url, channelId, label }, at) =>
           setLinkSheet({
