@@ -1420,7 +1420,9 @@ const MessageItem = memo(function MessageItem({
   const over = parts !== null && snowflakeGt(store.last(channelId), message.id) && waitOver(message.content, parts.controls)
   const resume = over ? null : parts
   const open = hasOpenComponents(over ? parts.rest : message.components)
-  const plan = resume ? null : planCause(message)
+  // At the free model's limit a Resume meets it again: the way on is his own plan, also beside the agent's controls.
+  const ended = planCause(message)
+  const plan = !resume || ended === 'free' ? ended : null
   // Its buttons wait for a machine that is not there: off, with that under them, and on again when it is back.
   const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && open ? message.author.id : null)
   const note = away || v2 ? null : unheard(message)
@@ -1827,7 +1829,7 @@ const MessageItem = memo(function MessageItem({
         {spoken && <div className="voice-note-label"><VoiceMark key={message.id} message={message} />Voice note</div>}
         <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} machine={writerMachine(message.author, botName)} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <Markdown text={said.words} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}

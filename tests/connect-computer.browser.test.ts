@@ -468,6 +468,20 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await mine.getByRole('dialog', { name: 'Provider' }).waitFor({ state: 'detached' })
     await row.getByRole('button', { name: 'Switch model' }).click()
     await expect.poll(() => a!.models()).toBe(1)
+    // One with controls of its own keeps them, after the sign-in: resumed on the same model, it would stop there again.
+    const chat = await a.bot.channels.fetch(a.threads[0]!)
+    const control = (id: string, label: string, style: number) => ({ type: 2, custom_id: `run-resume:mjm1:${id}`, label, style })
+    const last = mine.locator('.resume-row').last(), buttons = async () => (await last.getByRole('button').allInnerTexts()).map((text) => text.trim())
+    if (chat?.isThread()) {
+      await chat.send({ content: '-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.\n-# The account is out of credit or at its limit. Resume once it is topped up or has reset, or carry on with another model.', components: [{ type: 1, components: [control('account', 'Resume', 3)] }, { type: 1, components: [{ type: 3, custom_id: 'run-resume:mjm1:account:pick', placeholder: 'Switch model', options: [{ label: 'Another free one', value: 'opencode/other' }] }] }] } as never)
+      await expect.poll(buttons).toEqual(['Sign in to your AI plan', 'Resume', 'Switch model'])
+      expect(await last.innerText()).toContain('Your question is then asked again.')
+      expect(await last.innerText()).not.toContain('topped up')
+      expect(await last.locator('.button.success').allInnerTexts()).toEqual(['Sign in to your AI plan'])
+      // Where a sign-in has run out, it is one press too, and not a button that says how.
+      await chat.send({ content: '-# ✗ Token refresh failed: 400 invalid_grant.\n-# The login expired. Log in again, then resume.', components: [{ type: 1, components: [control('login', 'How to log in', 2), control('network', 'Resume', 3)] }] } as never)
+      await expect.poll(buttons).toEqual(['Sign in to your AI plan', 'Resume'])
+    }
     // A key the provider refuses leads to the same place, in words instead of the provider's.
     const thread = await a.bot.channels.fetch(a.threads[0]!)
     if (thread?.isThread()) await thread.send('-# ✗ invalid x-api-key')
@@ -497,7 +511,8 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await expect.poll(() => p.locator('.resume-row').first().innerText()).toContain('The owner can sign in to an AI plan')
     await named(p).waitFor()
     expect(await named(p).getByRole('button', { name: '/login', exact: true }).count()).toBe(0)
-    expect(await p.locator('.resume-row button').count()).toBe(0)
+    // The agent's own controls are for everybody who may use it.
+    expect(new Set((await p.locator('.resume-row button').allInnerTexts()).map((text) => text.trim()))).toEqual(new Set(['Resume', 'Switch model', 'How to log in']))
   } finally { await a?.bot.destroy(); await p.context().close(); await mine.context().close() }
 }, 90_000)
 

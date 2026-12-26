@@ -14,6 +14,9 @@ import { useStore } from './store.ts'
 import { dayTime } from './text.ts'
 import { unfold } from './unfold.ts'
 
+/** Without the agent's button that only says how to sign in: here the sign-in itself is one press. */
+const withoutHow = (controls: Component[]) => controls.filter((c) => resumeControl(c['custom_id'])?.cause !== 'login')
+
 export function ResumeRow({ content, controls, ctx, interact }: { content: string; controls: Component[]; ctx: MarkdownContext; interact: Interact }) {
   const wait = isWaiting(controls) ? waitLine(content.split('\n')[0] ?? '') : null
   if (wait) return <WaitRow wait={wait} content={content} controls={controls} ctx={ctx} interact={interact} />
@@ -21,6 +24,7 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
   const more = rowMore(errorText(content).more)
   const cause = resumeCause(controls)
   const label = controls.find((c) => c.type === 2)?.['label']
+  const signIn = useContext(LoginContext), login = cause === 'login' ? signIn : undefined
   const [open, setOpen] = useState(false)
   const [long, setLong] = useState(false)
   const text = useRef<HTMLSpanElement>(null)
@@ -41,7 +45,7 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
         {(long || open) && <button type="button" className="link-button resume-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>}
       </div>
       <span className="resume-why resume-act">{explain(cause, label)}</span>
-      <Controls controls={controls} interact={interact} />
+      <Controls controls={login ? withoutHow(controls) : controls} interact={interact} signIn={login} />
       {more && <Markdown text={more} ctx={ctx} />}
     </div>
   )
@@ -57,8 +61,8 @@ const PLAN: Record<PlanCause, { what: string; way: string }> = {
 /** Said by an agent that, after a sign-in, moves its chats off the free model and asks the question the limit stopped again. */
 const GOES_ON = 'first-plan-goes-on'
 
-/** What of his AI plan ended the run, and the way on. Another agent goes on with the model this chat had, so that is changed here too. */
-export function PlanRow({ cause, said, machine }: { cause: PlanCause; said: string; machine?: string | null }) {
+/** What of his AI plan ended the run, and the way on. An agent without controls of its own goes on with the model this chat had, so that is changed here too. */
+export function PlanRow({ cause, said, machine, controls = [], interact }: { cause: PlanCause; said: string; machine?: string | null; controls?: Component[]; interact: Interact }) {
   const login = useContext(LoginContext)
   const { model } = useContext(ModelChangeContext)
   const { what, way: ways } = PLAN[cause]
@@ -71,7 +75,11 @@ export function PlanRow({ cause, said, machine }: { cause: PlanCause; said: stri
         <span title={said}>{what}</span>
       </div>
       <span className="resume-why resume-act">{login ? way : 'The owner can sign in to an AI plan, then ask again.'}</span>
-      {login && <div className="resume-actions"><div className="resume-buttons"><button type="button" className="button success" onClick={login}>Sign in to your AI plan</button>{model && <button type="button" className="button" onClick={(e) => void model(e.currentTarget)}>Switch model</button>}</div></div>}
+      {(login || controls.length > 0) && (
+        <Controls controls={controls} interact={interact} signIn={login}>
+          {login && model && !controls.length && <button type="button" className="button" onClick={(e) => void model(e.currentTarget)}>Switch model</button>}
+        </Controls>
+      )}
     </div>
   )
 }
@@ -123,15 +131,18 @@ function ErrorLine({ error, ctx, className }: { error: string; ctx: MarkdownCont
 }
 
 /** The row's controls: its buttons side by side on one line (stacked at full width on a phone),
- *  and a select on its own line under them. `lead`: the one green (go) button; others are grey. */
-export function Controls({ controls, interact, lead }: { controls: Component[]; interact: Interact; lead?: Component }) {
+ *  and a select on its own line under them. `lead`: the one green (go) button; others are grey.
+ *  `signIn`: his AI plan is what is missing, so that comes first and is the green one. */
+export function Controls({ controls, interact, lead, signIn, children }: { controls: Component[]; interact: Interact; lead?: Component; signIn?: (() => void) | undefined; children?: React.ReactNode }) {
   const buttons = controls.filter((c) => c.type === 2)
   const selects = controls.filter((c) => c.type !== 2)
   return (
     <div className="resume-actions">
-      {buttons.length > 0 && (
+      {(buttons.length > 0 || signIn || children) && (
         <div className="resume-buttons">
-          {buttons.map((c, i) => <Button key={`${c['custom_id']}-${i}`} c={{ ...c, style: !lead || c === lead ? 3 : 2 }} interact={interact} disabled={false} first={i === 0} />)}
+          {signIn && <button type="button" className="button success" onClick={signIn}>Sign in to your AI plan</button>}
+          {buttons.map((c, i) => <Button key={`${c['custom_id']}-${i}`} c={{ ...c, style: !signIn && (!lead || c === lead) ? 3 : 2 }} interact={interact} disabled={false} first={i === 0 && !signIn} />)}
+          {children}
         </div>
       )}
       {selects.map((c, i) => <div key={`${c['custom_id']}-${i}`} className="resume-select"><Select c={c} interact={interact} disabled={false} /></div>)}
@@ -170,6 +181,7 @@ function WaitRow({ wait, content, controls, ctx, interact }: { wait: WaitLine; c
   const { relative, when } = useWhen(wait)
   const more = rowMore(content.split('\n').slice(1).join('\n'))
   const cause = resumeCause(controls)
+  const signIn = useContext(LoginContext), login = cause === 'login' ? signIn : undefined
   const lead = controls.find((c) => c.type === 2 && resumeControl(c['custom_id'])?.cause === cause)
   return (
     <div className="resume-row resume-wait" data-cause="wait">
@@ -180,7 +192,7 @@ function WaitRow({ wait, content, controls, ctx, interact }: { wait: WaitLine; c
       </div>
       {wait.error && <ErrorLine error={wait.error} ctx={ctx} className="resume-wait-error" />}
       <span className="resume-why resume-wait-why">{explain(cause, undefined, true)}</span>
-      <Controls controls={controls} interact={interact} lead={lead} />
+      <Controls controls={login ? withoutHow(controls) : controls} interact={interact} lead={lead} signIn={login} />
       {more && <Markdown text={more} ctx={ctx} />}
     </div>
   )
