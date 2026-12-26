@@ -47,6 +47,10 @@ const FEW: usize = 64;
 
 /// The sequence number of the UI built into this app: no bundle at or below it is taken.
 pub fn builtin_seq() -> u64 {
+  // The tests make bundles of their own, and run in a release build too, where this is a number above theirs.
+  if cfg!(test) {
+    return 0;
+  }
   option_env!("VOCORUM_UI_SEQ").and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
