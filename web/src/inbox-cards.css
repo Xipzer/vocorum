@@ -99,7 +99,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-place { gap: 8px; }
   & .inbox-card .cm-group-head .icon-button { border-radius: var(--r-control); }
   & .inbox-card .cm-group-head .icon-button:not([aria-expanded]) { background: var(--fill-hover); }
-  & .inbox-card .cm-row { padding: 0 16px; margin: 0; opacity: 1; }
+  & .inbox-card .cm-row { padding: 0 12px 0 16px; margin: 0; opacity: 1; }
   & .inbox-card .cm-main { grid-template-columns: 40px auto 1fr; column-gap: 16px; row-gap: 0; padding: 12px 0 16px; }
   & .inbox-card .avatar { width: 40px; height: 40px; }
   & .inbox-card .cm-author { font: 600 16px/22px var(--font); }
@@ -113,6 +113,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
    how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
    lines, 30 between rows. Recent Activity heads the list in the muted 15. */
 .panel-body.notifications { --lane-y: auto; padding: 0; }
+.notifications .reminder-row { margin-inline: 12px; }
 /* Its title is a screen's, Discord's 20 bold (size-phone-discord.md: "Messages", "Notifications"), as the
    Inbox's on an iPad already is (26-review-pass.css). */
 .inbox-panel .panel-head .panel-title { font: 700 20px/24px var(--font); }

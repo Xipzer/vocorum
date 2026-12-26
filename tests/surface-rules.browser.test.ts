@@ -372,6 +372,23 @@ for (const screen of ['computer', 'iPad', 'phone'] as const) {
   }, 900_000)
 }
 
+// Reminders, what needs an answer, mentions and bookmarks stand under each other in the Inbox, messages, reminders and routines in
+// Agents, Scheduled: their rows and cards have the same two edges, their words begin on one line and their crosses stand on one.
+test.skipIf(!classic).concurrent('one left and one right edge for all that stands in the Inbox, and in Scheduled', async () => {
+  const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
+  const read: Record<string, unknown> = {}
+  await walkSurfaces(f, s, 'computer', async (p, where) => {
+    if (!/^Inbox, For you$|^Agents, Scheduled$/.test(where)) return
+    read[where] = await p.locator('.self-flyout, .side-panel.popout').last().evaluate((panel) => {
+      const all = (of: string) => [...panel.querySelectorAll<HTMLElement>(of)].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect())
+      const at = (of: string, side: 'left' | 'right') => [...new Set(all(of).map((r) => Math.round(r[side])))].length
+      const rows = '.reminder-row, .inbox-alert, .inbox-card'
+      return { rows: all(rows).length > 3, left: at(rows, 'left'), right: at(rows, 'right'), words: at('.reminder-main', 'left'), crosses: at('.reminder-cancel:last-of-type svg, .alert-dismiss svg', 'right') }
+    })
+  }, /^(inbox|agents)$/)
+  expect(read).toEqual(Object.fromEntries(['Inbox, For you', 'Agents, Scheduled'].map((where) => [where, { rows: true, left: 1, right: 1, words: 1, crosses: 1 }])))
+}, 300_000)
+
 test.skipIf(!classic)('the window of a server\'s settings: the page\'s title stands over its sections, its opening words without a rule under them', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
