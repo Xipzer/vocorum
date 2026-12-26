@@ -4,6 +4,7 @@
 // restart of the phone. Nothing here reads a photo the person has not let the app see: with
 // "limited" access PhotoKit itself only returns the photos they picked.
 
+import AVFoundation
 import ImageIO
 import Photos
 import PhotosUI
@@ -510,6 +511,55 @@ class PhotosPlugin: Plugin {
       return
     }
 
+    cloned(asset, sent, to: file, token: args.token) { size in
+      if let size {
+        invoke.resolve(self.video(file, size, name))
+      } else if self.finish(args.token) {
+        invoke.reject("cancelled")
+      } else {
+        self.written(sent, to: file, name: name, token: args.token, invoke: invoke)
+      }
+    }
+  }
+
+  private func video(_ file: URL, _ size: Int, _ name: String) -> Export {
+    Export(path: file.path, size: size, contentType: UTType(filenameExtension: (name as NSString).pathExtension)?.preferredMIMEType ?? "video/quicktime", name: name)
+  }
+
+  // A film that is on the phone as one file: a clone of it is there at once whatever its length, and takes no room. Read and
+  // written again, 200 MB took so long that he had left the app before the first byte could go. Nothing where iOS has no
+  // such file or not the whole picture (iCloud).
+  private func cloned(_ asset: PHAsset, _ sent: PHAssetResource, to file: URL, token: String, _ done: @escaping (Int?) -> Void) {
+    let options = PHVideoRequestOptions()
+    options.isNetworkAccessAllowed = false
+    options.version = sent.type == .video ? .original : .current
+    options.deliveryMode = .highQualityFormat
+    let request = PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { source, _, _ in
+      self.work.async {
+        guard let url = (source as? AVURLAsset)?.url, url.isFileURL, let picture = source?.tracks(withMediaType: .video).first,
+          Set([Int(abs(picture.naturalSize.width)), Int(abs(picture.naturalSize.height))]) == Set([asset.pixelWidth, asset.pixelHeight]),
+          (try? FileManager.default.copyItem(at: url, to: file)) != nil,
+          let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, size > 0
+        else {
+          try? FileManager.default.removeItem(at: file)
+          return done(nil)
+        }
+        if self.finish(token) {
+          try? FileManager.default.removeItem(at: file)
+          self.lock.lock()
+          self.cancelled.insert(token)
+          self.lock.unlock()
+          return done(nil)
+        }
+        done(size)
+      }
+    }
+    lock.lock()
+    imageRequests[token] = request
+    lock.unlock()
+  }
+
+  private func written(_ sent: PHAssetResource, to file: URL, name: String, token: String, invoke: Invoke) {
     FileManager.default.createFile(atPath: file.path, contents: nil)
     guard let handle = try? FileHandle(forWritingTo: file) else {
       invoke.reject("This video could not be read.")
@@ -528,18 +578,16 @@ class PhotosPlugin: Plugin {
       }
     }, completionHandler: { error in
       try? handle.close()
-      let stopped = self.finish(args.token)
+      let stopped = self.finish(token)
       if stopped || failed || error != nil {
         try? FileManager.default.removeItem(at: file)
         invoke.reject(stopped ? "cancelled" : failed ? "The phone has no room to prepare this video." : "This video could not be read.")
         return
       }
-      let ext = (name as NSString).pathExtension
-      let type = UTType(filenameExtension: ext)?.preferredMIMEType ?? "video/quicktime"
-      invoke.resolve(Export(path: file.path, size: written, contentType: type, name: name))
+      invoke.resolve(self.video(file, written, name))
     })
     lock.lock()
-    requests[args.token] = request
+    requests[token] = request
     lock.unlock()
   }
 

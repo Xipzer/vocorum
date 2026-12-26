@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE};
 use reqwest::{Method, StatusCode};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -72,6 +72,7 @@ pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &
   for (name, value) in [("content-type", file.content_type), ("x-filename", file.name), ("x-size", &file.size.to_string()), ("x-upload-key", &format!("sha256-{key}"))] {
     headers.insert(name, HeaderValue::from_str(value).map_err(|e| e.to_string())?);
   }
+  named(&mut headers, file.key);
   let begun = ask(home, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
   let id = begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).ok_or("The hub answered with no upload.")?.to_string();
   let at = format!("/client/uploads/parts/{id}");
@@ -96,6 +97,14 @@ pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &
       }
       Err(CANCELLED.into())
     }
+  }
+}
+
+/// The page's own name for the upload, by which the hub joins it to its message when the page is gone. One the hub does not
+/// take (its src/upload-parts.ts `isKey`) is left out: the upload goes on without it.
+fn named(headers: &mut HeaderMap, key: &str) {
+  if (8..=100).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-')) {
+    headers.extend(HeaderValue::from_str(key).ok().map(|key| (HeaderName::from_static("x-upload-named"), key)));
   }
 }
 
@@ -206,6 +215,16 @@ mod tests {
   use super::*;
   use crate::protocol::got;
   use std::sync::{Arc, Mutex};
+
+  #[test]
+  fn the_pages_name_goes_along_as_it_is_and_one_that_cannot_is_left_out() {
+    let of = |key| {
+      let mut headers = HeaderMap::new();
+      named(&mut headers, key);
+      headers.get("x-upload-named").map(|v| v.as_bytes().to_vec())
+    };
+    assert_eq!((of("box:9001-1"), of("a name\nof two lines"), of("short")), (Some(b"box:9001-1".to_vec()), None, None));
+  }
 
   #[test]
   fn a_part_grows_on_a_fast_line_and_shrinks_on_a_slow_one_within_its_limits() {

@@ -245,9 +245,11 @@ final class Away: NSObject, URLSessionDataDelegate {
     let tries = metrics[id]?.transactionMetrics.filter { $0.requestStartDate != nil } ?? []
     let began = tries.first?.requestStartDate.map { "began \(Int($0.timeIntervalSince(left))) s" } ?? "never began"
     let code = error.map { "\($0.domain) \($0.code)" } ?? "no error"
+    // What matters most first: the hub cuts a long line.
     let of = [
-      "made \(front ? "in front" : "behind") \(after) ms", "\(task.countOfBytesExpectedToSend) bytes"] + (steps[id] ?? (ours.contains(id) ? [] : ["app new"])) + [
-      "\(began), \(tries.count) tries\(tries.last?.isCellular == true ? ", mobile" : "")", "sent \(task.countOfBytesSent)", "over \(ago(left))", "status \(status), \(code)"]
+      "status \(status), \(code)", "made \(front ? "in front" : "behind") \(after) ms",
+      "sent \(task.countOfBytesSent) of \(task.countOfBytesExpectedToSend)", "\(began), \(tries.count) tries\(tries.last?.isCellular == true ? ", mobile" : "")",
+      "over \(ago(left))"] + (steps[id] ?? (ours.contains(id) ? [] : ["app new"]))
     return of.joined(separator: "; ")
   }
 

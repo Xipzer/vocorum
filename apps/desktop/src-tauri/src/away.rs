@@ -29,8 +29,8 @@ const PATH: &str = "/client/uploads/parts/";
 /// A piece of a file the page puts aside.
 const PIECE: usize = 1024 * 1024;
 
-/// What iOS is asked to do with the file it is given, from the place the hub is at. An error: why not, in fixed words and
-/// numbers, for the hub's log.
+/// What iOS is asked to do with the file it is given, which begins at this place of the upload. An error: why not, in fixed
+/// words and numbers, for the hub's log.
 type Ask = Box<dyn Fn(u64, PathBuf) -> BoxFuture<'static, Result<Value, String>> + Send + Sync>;
 
 struct Up {
@@ -43,6 +43,8 @@ struct Up {
   ask: Ask,
   /// Where the rest of it is written, under what name.
   rest: (PathBuf, String),
+  /// The last one that was, and the place it begins at.
+  written: Mutex<Option<(u64, PathBuf)>>,
   /// iOS has a request of it.
   given: AtomicBool,
   /// It is iOS's turn: the app sends nothing of it.
@@ -54,15 +56,15 @@ struct Up {
 impl Up {
   fn new(home: &Home, upload: &str, file: &Path, from: u64, size: u64, have: u64) -> Arc<Up> {
     let (of, id, named) = (home.clone(), upload.to_string(), name(home, upload));
-    let ask = move |have, rest: PathBuf| {
-      let (of, name, path) = (of.clone(), named.clone(), format!("{PATH}{id}?at={have}&again=1"));
+    let ask = move |at, rest: PathBuf| {
+      let (of, name, path) = (of.clone(), named.clone(), format!("{PATH}{id}?at={at}&again=1"));
       Box::pin(async move { asks(&of, &name, "PUT", &path, "application/octet-stream", &rest).await }) as BoxFuture<'static, _>
     };
     Up::of(name(home, upload), file, from, size, have, Box::new(ask), (folder(home), upload.into()))
   }
 
   fn of(name: String, file: &Path, from: u64, size: u64, have: u64, ask: Ask, rest: (PathBuf, String)) -> Arc<Up> {
-    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, given: false.into(), handed: false.into(), tried: 0.into() })
+    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into() })
   }
 
   fn hand(&self, to_ios: bool) {
@@ -78,6 +80,14 @@ impl Up {
       system::go(&self.name);
     }
     given
+  }
+}
+
+impl Drop for Up {
+  fn drop(&mut self) {
+    if let Some((_, file)) = self.written.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+      let _ = std::fs::remove_file(file);
+    }
   }
 }
 
@@ -247,7 +257,11 @@ fn add(file: &Path, at: u64, bytes: &[u8]) -> std::io::Result<u64> {
   if let Some(folder) = file.parent() {
     std::fs::create_dir_all(folder)?;
   }
-  let mut kept = std::fs::OpenOptions::new().create(true).write(true).truncate(at == 0).open(file)?;
+  if at == 0 {
+    // Not written over: iOS may still have the one before under a name of its own (`rest_for`).
+    let _ = std::fs::remove_file(file);
+  }
+  let mut kept = std::fs::OpenOptions::new().create(true).append(true).open(file)?;
   if kept.seek(SeekFrom::End(0))? != at {
     return Err(std::io::Error::other("a piece is missing"));
   }
@@ -312,11 +326,36 @@ fn rest_of(folder: &Path, upload: &str) -> PathBuf {
   folder.join(format!("{upload}-{now}-{}.rest", NEXT.fetch_add(1, Ordering::SeqCst)))
 }
 
+/// The rest of it as a file of iOS's own, for the hub has `have`; and the place it begins at. What lies here already serves
+/// again (the file itself, or the rest of the last leaving), as long as no more than a sixteenth goes up twice, which the hub
+/// passes over. So he leaves within a second of Send, or pulls down Control Centre, and no film is written for that; and iOS
+/// is asked while the app is still in front.
+fn rest_for(up: &Up, have: u64) -> std::io::Result<(u64, PathBuf)> {
+  let to = rest_of(&up.rest.0, &up.rest.1);
+  std::fs::create_dir_all(&up.rest.0)?;
+  // Another name for the same bytes, or a copy, which on the iPhone's disk is a clone.
+  let same = |file: &Path| std::fs::hard_link(file, &to).or_else(|_| std::fs::copy(file, &to).map(drop));
+  let mut written = up.written.lock().unwrap_or_else(|e| e.into_inner());
+  let mut here = vec![(up.from, up.file.clone())];
+  here.extend(written.clone());
+  here.retain(|(at, _)| *at <= have && have - at <= (up.size - have) / 16);
+  if let Some((at, file)) = here.into_iter().max_by_key(|(at, _)| *at) {
+    return same(&file).map(|()| (at, to.clone()));
+  }
+  if let Some((_, old)) = written.take() {
+    let _ = std::fs::remove_file(old);
+  }
+  let rest = to.with_extension("kept");
+  if let Err(e) = cut(&up.file, have - up.from, &rest).and_then(|()| same(&rest)) {
+    let _ = std::fs::remove_file(rest);
+    return Err(e);
+  }
+  *written = Some((have, rest));
+  Ok((have, to))
+}
+
 /// `file` from `at` on, into `rest`.
 fn cut(file: &Path, at: u64, rest: &Path) -> std::io::Result<()> {
-  if let Some(folder) = rest.parent() {
-    std::fs::create_dir_all(folder)?;
-  }
   let (mut from, mut to) = (std::fs::File::open(file)?, std::fs::File::create(rest)?);
   from.seek(SeekFrom::Start(at))?;
   let mut piece = vec![0u8; PIECE];
@@ -455,22 +494,30 @@ fn from_ios(which: impl Fn(&Up) -> bool) {
 
 async fn give(up: &Arc<Up>, leaving: u64) {
   up.tried.store(leaving, Ordering::SeqCst);
-  let rest = rest_of(&up.rest.0, &up.rest.1);
-  if let Err(why) = hand_over(up, leaving, &rest).await {
-    let _ = std::fs::remove_file(rest);
+  if let Err(why) = hand_over(up, leaving).await {
     if let Some(why) = why {
-      system::tell(&up.name, format!("not made: {why}; {} of {} bytes left", up.size - up.have.load(Ordering::SeqCst), up.size));
+      tell(&up.name, &format!("not made: {why}; {} of {} bytes left", up.size - up.have.load(Ordering::SeqCst), up.size));
     }
   }
 }
 
 /// iOS gets a request for the rest of it, beside the app, which goes on. An error: why not; none, where it is not needed any more.
-async fn hand_over(up: &Arc<Up>, leaving: u64, rest: &Path) -> Result<(), Option<String>> {
-  let (have, file, to) = (up.have.load(Ordering::SeqCst), up.file.clone(), rest.to_path_buf());
-  let at = have.checked_sub(up.from).ok_or("the hub has less than the page put aside".to_string())?;
-  let written = tokio::task::spawn_blocking(move || cut(&file, at, &to)).await.map_err(|_| "not written".to_string())?;
-  written.map_err(|e| format!("not written: {:?} {}", e.kind(), e.raw_os_error().unwrap_or(0)))?;
-  let job = (up.ask)(have, rest.to_path_buf()).await?;
+async fn hand_over(up: &Arc<Up>, leaving: u64) -> Result<(), Option<String>> {
+  let (of, have) = (up.clone(), up.have.load(Ordering::SeqCst));
+  if have < up.from {
+    return Err(Some("the hub has less than the page put aside".into()));
+  }
+  let written = tokio::task::spawn_blocking(move || rest_for(&of, have)).await.map_err(|_| "not written".to_string())?;
+  let (at, rest) = written.map_err(|e| format!("not written: {:?} {}", e.kind(), e.raw_os_error().unwrap_or(0)))?;
+  let asked = given_to_ios(up, leaving, (up.ask)(at, rest.clone()).await);
+  if asked.is_err() {
+    let _ = std::fs::remove_file(rest);
+  }
+  asked
+}
+
+fn given_to_ios(up: &Arc<Up>, leaving: u64, job: Result<Value, String>) -> Result<(), Option<String>> {
+  let job = job?;
   let ups = ups();
   // It is up meanwhile, or the page put the file aside anew: these are not its bytes. Or he is back.
   if !ups.get(&up.name).is_some_and(|now| Arc::ptr_eq(now, up)) || !AWAY.load(Ordering::SeqCst) || LEAVINGS.load(Ordering::SeqCst) != leaving {
@@ -486,6 +533,16 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, rest: &Path) -> Result<(), Option
     system::go(&up.name);
   }
   Ok(())
+}
+
+/// A line about what became of a request, for the hub's log of this device: counts and codes, in the signs the hub keeps
+/// and no longer than it keeps them (src/ui-bundles.ts). What matters most stands first.
+fn tell(which: &str, line: &str) {
+  let line: String = line.chars().filter(|c| c.is_ascii_alphanumeric() || " .,:;()-".contains(*c)).take(200).collect();
+  if !line.is_empty() {
+    eprintln!("[vocorum] away: {line}");
+    system::tell(which, line);
+  }
 }
 
 fn leaves() {
@@ -563,16 +620,12 @@ mod system {
       News::Began(which) => super::began(&which),
       News::Over(which, line) => {
         super::over(&which);
-        if !line.is_empty() {
-          tell(&which, line);
-        }
+        super::tell(&which, &line);
       }
     });
   }
 
-  /// What became of a request, for the hub's log of this device (reports.rs): counts and codes.
   pub fn tell(which: &str, line: String) {
-    eprintln!("[vocorum] away: {line}");
     let label = which.split(' ').next().unwrap_or_default();
     let Some(home) = APP.get().and_then(|app| crate::homes::shell(app).of(label)) else { return };
     tauri::async_runtime::spawn(async move { crate::reports::event(&home, "sent-on", line).await });
@@ -780,6 +833,47 @@ mod tests {
     assert_eq!(line, "tell not made: not written: NotFound 2; 6 of 10 bytes left");
     assert!(line.chars().all(|c| c.is_ascii_alphanumeric() || " .,:;()-".contains(c)));
     assert!(!going.0.handed.load(Ordering::SeqCst) && !going.0.given.load(Ordering::SeqCst));
+  }
+
+  #[tokio::test]
+  async fn a_line_for_the_hub_has_only_what_the_hub_keeps_of_it() {
+    let _one = alone().await;
+    tell("f x", &format!("status 200, no error_; {}", "let go 25 s; ".repeat(40)));
+    let line = said().pop().unwrap();
+    assert!(line.starts_with("tell status 200, no error; let go") && line.len() == 205, "{line}");
+  }
+
+  #[cfg(unix)]
+  #[tokio::test]
+  async fn ios_gets_a_name_for_what_lies_here_and_a_new_file_only_where_too_much_would_go_twice() {
+    use std::os::unix::fs::MetadataExt;
+    let _one = alone().await;
+    let folder = std::env::temp_dir().join(format!("vocorum-rest-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let film: Vec<u8> = (0..100).collect();
+    std::fs::write(folder.join("film"), &film).unwrap();
+    let up = Up::of("r".into(), &folder.join("film"), 0, 100, 0, Box::new(|_, _| Box::pin(async { Err(String::new()) })), (folder.clone(), "u".into()));
+    let of = |have| {
+      let (at, rest) = rest_for(&up, have).unwrap();
+      assert_eq!(std::fs::read(&rest).unwrap(), film[at as usize..]);
+      let is = std::fs::metadata(&rest).unwrap().ino();
+      std::fs::remove_file(rest).unwrap();
+      (at, is)
+    };
+    let itself = std::fs::metadata(folder.join("film")).unwrap().ino();
+    assert_eq!([of(0), of(5)], [(0, itself); 2]);
+    let half = of(50);
+    assert!(half.0 == 50 && half.1 != itself);
+    // Control Centre, a little later.
+    assert_eq!(of(52), half);
+    assert_eq!(of(80).0, 80);
+    // The page puts the file aside anew: what iOS has stays as it is.
+    let (_, given) = rest_for(&up, 0).unwrap();
+    add(&folder.join("film"), 0, b"other").unwrap();
+    assert_eq!(std::fs::read(given).unwrap(), film);
+    drop(up);
+    assert!(!std::fs::read_dir(&folder).unwrap().flatten().any(|f| f.path().extension().is_some_and(|e| e == "kept")));
+    std::fs::remove_dir_all(folder).unwrap();
   }
 
   #[tokio::test]
