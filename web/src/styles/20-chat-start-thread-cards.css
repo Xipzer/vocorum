@@ -33,6 +33,9 @@
   margin-top: 12px;
 }
 /* A hub no machine has connected to yet: its owner's first steps, under the start of a channel. */
+/* A word in a line, with a finger's room around it. */
+.start-project .link-button { position: relative; }
+.start-project .link-button::before { content: ''; position: absolute; inset: -12px -10px; }
 .channel-start .start-steps {
   max-width: 440px;
   margin-top: 16px;

@@ -7,9 +7,10 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
-import { onlineHome, offersProjects, visibleHome } from './home-machine.ts'
+import { homeFromAlone, onlineHome, offersProjects, visibleHome } from './home-machine.ts'
 import { ProjectDialogs } from './NewProject.tsx'
 import { Icon } from './icons.tsx'
+import { goTo } from './layers.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -31,6 +32,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   })
   // The hub's first steps stay in Home #general after the first agent, until he has a second device.
   const steps = useStore((d) => firstRun || (machine !== null && d.state?.first_steps === true))
+  const alone = useStore((d) => (thread || firstRun ? null : homeFromAlone(d, channel.guild_id)))
   const finger = useMediaQuery('(pointer: coarse)')
   // A phone and an iPad, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css).
   const link = useMediaQuery(`${PHONE}, (pointer: coarse)`)
@@ -59,6 +61,11 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       )}
       {locked && <WhoCanSee channel={channel} />}
       {machine && !firstRun && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
+      {alone && (
+        <div className="start-project">
+          <p>No agent is in this server. Yours answers in <button className="link-button" onClick={() => goTo(`#/c/${alone}`)}>Home</button>.</p>
+        </div>
+      )}
       {steps && !thread && (
         <div className="start-steps">
           {firstRun && <AskInGeneral />}

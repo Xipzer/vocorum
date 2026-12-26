@@ -420,6 +420,7 @@ mark {
 .channel-page-name { margin: 0; font: var(--fw-semibold) 18px/22px var(--font); color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .channel-page-kind { font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); }
 .channel-page-kind .link-button,
+.start-project .link-button,
 .settings-item-note > .link-button { font: inherit; color: var(--link); text-decoration: none; }
 .channel-page-topic { flex: none; margin: 12px 16px 0; font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .channel-page-tabs { flex: none; margin-top: 12px; padding: 0 16px; border-bottom: 1px solid var(--line-strong); }

@@ -19,6 +19,14 @@ export function onlineHome(d: typeof store.data) {
   return home && liveFleet(d) && d.machines.some(m => m.name === home.machine && m.online === true) ? home : null
 }
 
+/** Where his agent answers, told in a server that holds nobody but him: what he writes there reaches no one. */
+export function homeFromAlone(d: typeof store.data, guildId?: string) {
+  const home = onlineHome(d), state = d.state
+  if (!home || !state || !guildId || guildId === (state.input_guild_id ?? state.guild.id)) return null
+  const members = state.members?.[guildId]
+  return members?.length === 1 && members[0]!.user_id === state.me.id ? home.channel_id : null
+}
+
 /** Whether Create Channel makes this computer's new folder and its agent too (channel-agent.ts); in this server, or in any it works in. */
 export function plansAgents(state: HubState | null, machine: MachineSummary | undefined, guildId?: string) {
   return state?.features?.includes('channel-agent') === true && (guildId ? machine?.agent_guilds?.includes(guildId) : !!machine?.agent_guilds?.length) === true
