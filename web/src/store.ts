@@ -5094,12 +5094,22 @@ export const agentName = (bots: HubState['machine_bots'], machine: string) => { 
 // Who wrote something, as shown: a bot by the name of the machine it posts for, anyone else by their own.
 // The caller knows the machine: a message row has its chat's, a list resolves it from the channel (machineOf).
 // `writer` on the author goes before it: another agent wrote that message.
-export const authorName = (bots: HubState['machine_bots'] | undefined, user: { bot?: boolean; username: string; global_name?: string | null; writer?: Writer } | undefined, machine: string | null | undefined) => {
+export const authorName = (bots: HubState['machine_bots'] | undefined, user: { id?: string; bot?: boolean; username: string; global_name?: string | null; writer?: Writer } | undefined, machine: string | null | undefined) => {
   const by = writerMachine(user, machine)
   return by ? agentName(bots, by) : user?.writer ? 'Another agent' : displayName(user)
 }
 /** The machine whose agent an author is, in a place that is for `machine`; null for a person. For the picture and the colour beside authorName. */
-export const writerMachine = (user: { bot?: boolean; writer?: Writer } | undefined, machine: string | null | undefined): string | null => (user?.bot ? (user.writer ? user.writer.machine : machine) ?? null : null)
+export const writerMachine = (user: { id?: string; bot?: boolean; writer?: Writer } | undefined, machine: string | null | undefined): string | null => {
+  if (!user?.bot) return null
+  if (user.writer) return user.writer.machine ?? null
+  return machine && !anotherBot(user.id, machine) ? machine : null
+}
+// The only computer of a server posts as the shared bot, or as its own on Discord. Any other bot there is somebody else's, of a
+// computer that is no longer connected: it keeps its own name.
+function anotherBot(id: string | undefined, machine: string) {
+  const { state } = store.data
+  return Boolean(id && state && id !== state.bot.id && id !== state.machine_bots?.[machine]?.discord_user_id && Object.values(state.guild_machines ?? {}).includes(machine))
+}
 /** Whether one person, or one agent, wrote both. */
 export const sameWriter = ({ author: a }: Message, { author: b }: Message) => a.id === b.id && !a.writer === !b.writer && a.writer?.machine === b.writer?.machine && a.writer?.thread === b.writer?.thread
 /** The name of the thread an agent wrote from, where it is not the chat's own. */

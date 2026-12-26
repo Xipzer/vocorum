@@ -21,5 +21,5 @@ test('a post by the shared bot is the one that posts as it; where none does, of 
   for (const [machine, id] of [['iris', '9001'], ['willow', '9002']] as const) await hub.store.setBotUser(machine, machine, () => id)
   await hub.reload()
   expect([beside, alone, two].map((guild) => hub.sessions.machineOfAuthor(bot, guild))).toEqual(['attic', 'willow', null])
-  expect([beside, alone, two].map((guild) => hub.sessions.onlyMachineIn(guild, []))).toEqual(['attic', null, null])
+  expect([beside, alone, two].map((guild) => hub.sessions.onlyMachineIn(guild))).toEqual(['attic', null, null])
 })

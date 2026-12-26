@@ -465,12 +465,10 @@ export class Sessions {
     return machine && this.routesTo(machine, guildId) ? machine : null
   }
 
-  /** The only computer of a guild: what stands under no category there is its. None where the categories there are another's. */
-  onlyMachineIn(guildId: string, categories: string[]): string | null {
+  /** The only computer of a guild: the hub bot there is its. Bots of others may have posted there too (writerMachine in the page's store.ts). */
+  onlyMachineIn(guildId: string): string | null {
     const machine = this.asHubBot.get(guildId)
-    if (!machine || !this.routesTo(machine, guildId)) return null
-    const named = categories.filter((c) => /^kimaki\s+(?!voice\b)/i.test(c.trim()) || this.machineOf(c, guildId))
-    return !named.length || named.some((c) => this.machineOf(c, guildId) === machine) ? machine : null
+    return machine && this.routesTo(machine, guildId) ? machine : null
   }
 
   // The machine whose agent last posted in a thread.

@@ -74,7 +74,7 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
-import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
+import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById, writerMachine } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -3776,7 +3776,7 @@ function Main() {
           if (!user || !at) return false
           // A machine's bot carries the name the chat it was mentioned in shows for it.
           const here = currentRef.current ? store.channel(currentRef.current) : undefined
-          setLinkSheet(profileSheet({ user, machine: user.bot ? machineOf(s, here) : null }, beside(at, 'right'), here?.id ?? null))
+          setLinkSheet(profileSheet({ user, machine: writerMachine(user, machineOf(s, here)) }, beside(at, 'right'), here?.id ?? null))
           return true
         },
         userMenu: (raw, at, el) => {
@@ -3784,7 +3784,7 @@ function Main() {
           const user = s?.users.find((u) => u.id === (s.user_aliases?.[raw] ?? raw))
           if (!user) return
           const here = currentRef.current ? store.channel(currentRef.current) : undefined
-          setLinkSheet(userMenu({ user, machine: user.bot ? machineOf(s, here) : null }, at, beside(el, 'right'), here?.id ?? null, setLinkSheet))
+          setLinkSheet(userMenu({ user, machine: writerMachine(user, machineOf(s, here)) }, at, beside(el, 'right'), here?.id ?? null, setLinkSheet))
         },
         openChannel: (id) => setCurrent(id),
         openMessage: (channelId, messageId) => {

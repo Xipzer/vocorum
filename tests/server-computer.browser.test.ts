@@ -2,7 +2,7 @@
 // the slash commands there, the one that is picked and its answer have its name and picture, not the shared bot's.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Client, GatewayIntentBits, MessageFlags } from 'discord.js'
-import { agentIn, machineOf, store } from '../web/src/store.ts'
+import { agentIn, authorName, machineOf, store, writerMachine } from '../web/src/store.ts'
 import type { Hub } from '../src/hub.ts'
 import { behaviour, startEmptyFold, type Fold } from './fold-kit.ts'
 import { memberDevice, pairedDevice, type TestDevice } from './helpers.ts'
@@ -46,14 +46,14 @@ afterAll(async () => { await bot?.destroy(); await f?.stop() })
 
 test.skipIf(!behaviour)('the hub says which computer is the only one of a server', async () => {
   expect(await said()).toMatchObject({ [room]: 'garden-mac' })
-  // Another computer's category there: not sure any more.
+  // Also where a category is another computer's, one that is no longer connected.
   const other = await make('Kimaki Attic Box', 4, room)
   await hub.twin.prisma.channel.update({ where: { id: garden }, data: { name: 'Plants' } })
   hub.access.invalidate()
-  expect(await said()).not.toHaveProperty(room)
+  expect(await said()).toMatchObject({ [room]: 'garden-mac' })
   await hub.twin.prisma.channel.delete({ where: { id: other } })
   await hub.twin.prisma.channel.update({ where: { id: garden }, data: { name: 'Kimaki garden-mac' } })
-  // Nor with a second computer.
+  // Not with a second computer.
   await hub.store.addBot('attic'); await hub.store.setBotGuilds('attic', [room]); await hub.reload()
   hub.access.invalidate()
   expect(await said()).not.toHaveProperty(room)
@@ -81,6 +81,23 @@ test.skipIf(!behaviour)('its name goes to every channel there, but only what an 
   // A thread of its own computer; one that says none is where the newest beside it is.
   expect(threads.map((c) => machineOf(state, c as never))).toEqual(['desk', 'attic', 'attic'])
   expect(machineOf(state, { id: '30', type: 1 } as never)).toBeNull()
+})
+
+test.skipIf(!behaviour)('a bot of a computer that is gone keeps its own name beside the only one there is', () => {
+  const state = { guild: { id: '1' }, bot: { id: '500' }, machines: ['shed'], channels: [], threads: [], machine_bots: {}, guild_machines: { 9: 'shed' } }
+  const old = { id: '700', bot: true, username: 'Old Laptop' }, own = { id: '600', bot: true, username: 'Shed PC' }, shared = { id: '500', bot: true, username: 'Kimaki' }
+  const names = (bots = {}) => {
+    store.data = { ...store.data, state: { ...state, machine_bots: bots } as never }
+    return [old, own, shared].map((user) => [authorName(bots, user, 'shed'), writerMachine(user, 'shed')])
+  }
+  expect(names()).toEqual([['Old Laptop', null], ['Shed PC', null], ['Shed', 'shed']])
+  // Its own bot on Discord, once it is known.
+  expect(names({ shed: { discord_user_id: '600', name: 'Shed PC' } })).toEqual([['Old Laptop', null], ['Shed PC', 'shed'], ['Shed PC', 'shed']])
+  // Which agent wrote it goes before all of it.
+  expect(writerMachine({ ...old, writer: { machine: 'shed' } as never }, null)).toBe('shed')
+  // In a server with several computers a channel's own category decides, as before.
+  store.data = { ...store.data, state: { ...state, guild_machines: {} } as never }
+  expect(writerMachine(old, 'shed')).toBe('shed')
 })
 
 test.skipIf(!behaviour)('the list, the picked command and its answer in #general outside its category', async () => {

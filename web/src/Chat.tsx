@@ -4277,7 +4277,7 @@ export function Chat({
           {entry && !entry.initialPending && !entry.initialFailed && !entry.hasMore && !dm && !split?.headless && (
             <ChannelStart channel={channel} title={title} topic={topic} parentName={inName ?? undefined} firstRun={firstRun}
               started={list[0] && !owner ? when(list[0].timestamp) : undefined}
-              startedBy={owner && <b style={{ color: facts.nameColor(owner.id, owner.bot ? botName : null) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
+              startedBy={owner && <b style={{ color: facts.nameColor(owner.id, writerMachine(owner, botName)) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
           )}
           {gapBars.get(-1)?.map(gapBar)}
           </>}

@@ -1284,7 +1284,7 @@ export class ClientApi {
       machine_icons: await this.machineIconsFor(seesMachines),
       // The server's only computer, where it has one: whose agent it is in a channel that no category gives to a computer.
       guild_machines: Object.fromEntries(guilds.flatMap((g) => {
-        const machine = this.hub.sessions.onlyMachineIn(g.id, channels.filter((c) => c.guildId === g.id && c.type === ChannelType.GuildCategory).map((c) => c.name ?? ''))
+        const machine = this.hub.sessions.onlyMachineIn(g.id)
         return machine && seesMachines.has(machine.toLowerCase()) ? [[g.id, machine]] : []
       })),
       // Each machine's own Discord bot (its Kimaki on Discord): messages by that user are the machine's.
