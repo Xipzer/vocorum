@@ -58,19 +58,15 @@ It cannot read what passes.
 
 ## What we switched off
 
-Until 25 December 2026, two programs that Vocorum starts for you reported their use to their makers, and
-we had not said so. Since version 0.2.108 Vocorum starts both with that off. What they sent was read in
-their source code: nothing you wrote or said, no sound, no file.
+Until 25 December 2026, a library in Talk reported its use to Microsoft, and we had not said so. Since
+version 0.2.108 Vocorum starts it with that off. What it sent was read in its source code: nothing you
+wrote or said, no sound, no file.
 
-- Talk told Microsoft, in versions 0.2.103 to 0.2.107, if you had set it up. The library that hears and
-  speaks, ONNX Runtime, does this by itself. It sent a lasting number for the computer, what kind of
-  computer it is, the names of the speech models, how often and how long they ran, and its error
-  messages. The number stays on your hub's computer, under `.cache/Microsoft/DeveloperTools` in your home
-  folder and in Talk's own. Talk does not read it any more.
-- Kimaki told its makers, up to version 0.2.107. It connects your agents to the hub, and counts how
-  much it is used. It sent a lasting number for the installation, the kind of system, the model and its
-  provider, the number of tokens, the cost, how long an answer took, and when sessions and projects began.
-  An agent that an earlier version set up stops this at its next start after the update.
+This was so in versions 0.2.103 to 0.2.107, if you had set up Talk. The library that hears and speaks,
+ONNX Runtime, does this by itself. It sent a lasting number for the computer, what kind of computer it is,
+the names of the speech models, how often and how long they ran, and its error messages. The number stays
+on your hub's computer, under `.cache/Microsoft/DeveloperTools` in your home folder and in Talk's own. Talk
+does not read it any more.
 
 ## How we keep it that way
 
