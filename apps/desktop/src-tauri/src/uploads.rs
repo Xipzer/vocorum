@@ -106,7 +106,9 @@ pub async fn handle(home: &Home, request: Request<Vec<u8>>) -> Reply {
       call = call.header("x-filename", name);
     }
     let (done, outcome) = oneshot::channel::<Outcome>();
+    let goes_up = hub.line.heard.goes_up(usize::MAX);
     tauri::async_runtime::spawn(async move {
+      let _goes_up = goes_up;
       let result = match call.send().await {
         Ok(response) => {
           let status = response.status().as_u16();

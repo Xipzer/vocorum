@@ -4,7 +4,7 @@
 // line, and a question that waited for it was never put to the hub at all.
 
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,12 @@ const TRUSTED: Duration = Duration::from_secs(2);
 pub struct Heard(Arc<Ear>);
 
 struct Ear {
+  /// Of the answers to requests.
   last: Mutex<Instant>,
+  /// Of the sockets, to the byte: a long word of the hub is known here long before it is whole.
+  socket: Mutex<Instant>,
+  /// How many things of more than BIG are on their way up.
+  up: AtomicUsize,
   /// Goes up when something comes after a silence.
   again: watch::Sender<u64>,
   /// The hub's events ended and are not there again.
@@ -35,7 +40,7 @@ struct Ear {
 
 impl Heard {
   pub fn new() -> Heard {
-    Heard(Arc::new(Ear { last: Mutex::new(Instant::now()), again: watch::Sender::new(0), lost: AtomicBool::new(false) }))
+    Heard(Arc::new(Ear { last: Mutex::new(Instant::now()), socket: Mutex::new(Instant::now()), up: AtomicUsize::new(0), again: watch::Sender::new(0), lost: AtomicBool::new(false) }))
   }
   pub fn now(&self) {
     let before = std::mem::replace(&mut *lock(&self.0.last), Instant::now());
@@ -56,6 +61,24 @@ impl Heard {
   pub fn silent(&self) -> Duration {
     lock(&self.0.last).elapsed()
   }
+  /// Something came over a socket.
+  pub fn on_socket(&self) {
+    *lock(&self.0.socket) = Instant::now();
+  }
+  /// How long nothing at all came: neither an answer nor a byte on a socket.
+  pub fn quiet(&self) -> Duration {
+    self.silent().min(lock(&self.0.socket).elapsed())
+  }
+  /// Something of `size` goes up for as long as this is held. What goes up on a weak line holds back every answer.
+  pub fn goes_up(&self, size: usize) -> Option<GoesUp> {
+    (size >= BIG).then(|| {
+      self.0.up.fetch_add(1, Ordering::Relaxed);
+      GoesUp(self.0.clone())
+    })
+  }
+  pub fn is_going_up(&self) -> bool {
+    self.0.up.load(Ordering::Relaxed) > 0
+  }
   /// Whether the line has brought something since `look`, and not only what was there already.
   pub fn since(&self, look: Instant) -> bool {
     *lock(&self.0.last) > look + OLD_NEWS
@@ -73,6 +96,16 @@ impl Heard {
         return Some(done);
       }
     }
+  }
+}
+
+const BIG: usize = 32 * 1024;
+
+pub struct GoesUp(Arc<Ear>);
+
+impl Drop for GoesUp {
+  fn drop(&mut self) {
+    self.0.up.fetch_sub(1, Ordering::Relaxed);
   }
 }
 

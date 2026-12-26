@@ -674,6 +674,7 @@ async fn bring_behind(home: Home, file: PathBuf, size: u64) -> Option<u16> {
   });
   let request = hub.transfers.post(hub.url(BEHIND_PATH)).bearer_auth(token).header(crate::hub::KEY_HEADER, &hub.config.key_id);
   let request = request.header("content-type", "application/octet-stream").header("content-length", size).body(reqwest::Body::wrap_stream(body));
+  let _goes_up = hub.line.heard.goes_up(size as usize);
   let said = async {
     let response = request.send().await.ok()?;
     let status = response.status().as_u16();

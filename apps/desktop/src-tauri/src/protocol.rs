@@ -447,9 +447,9 @@ async fn asked(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   let path = request.uri().path_and_query().map(|p| p.as_str()).unwrap_or_default();
   let plays = playing(request.method(), request.uri().path(), request.headers()).is_some_and(|range| range != "bytes=0-0") && home.pieces.played(path);
   if !plays {
-    return proxy(home, request).await;
+    return watched(home, request).await;
   }
-  until_back(home, || proxy(home, request.clone())).await
+  until_back(home, || watched(home, request.clone())).await
 }
 
 /// For what a player goes on with: the answer once the hub is there again, for as long as this device is on the same one.
@@ -553,6 +553,15 @@ pub async fn part(home: &Home, line: Arc<Hub>, path: &str, from: u64, length: u6
 
 fn closed(_: reqwest::Error) -> HubError {
   HubError::Unreachable("The hub closed the connection.".into())
+}
+
+/// While he waits for an answer, a line that died is noticed. Nobody waits for the page's own look.
+async fn watched(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+  let Some(hub) = home.hub().filter(|_| !looks(&request)) else { return proxy(home, request).await };
+  tokio::select! {
+    answer = proxy(home, request) => answer,
+    never = home.events.notice(&hub.line.heard) => match never {},
+  }
 }
 
 /// The page's own look whether the hub is there.
@@ -715,7 +724,7 @@ fn upload_key(path_and_query: &str, headers: &reqwest::header::HeaderMap) -> Opt
 #[cfg(test)]
 mod tests {
   use super::{capped_range, csp, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
-  use super::{got, twice, Heard, STOOD};
+  use super::{got, looks, twice, Heard, Request, STOOD};
   use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
 
@@ -895,6 +904,13 @@ mod tests {
     assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Ok(7)])).await, Ok(7));
     assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Err("cut")])).await, Err("cut"));
     assert_eq!(got(0, STOOD, next, cut, ask([Err("refused"), Ok(7)])).await, Err("refused"));
+  }
+
+  #[test]
+  fn what_he_waits_for_is_not_the_page_s_own_look() {
+    let asks = |method: &str, path: &str| looks(&Request::builder().method(method).uri(path).body(()).unwrap());
+    assert!(asks("HEAD", "/client/auth/status"));
+    assert!(!asks("GET", "/client/auth/status") && !asks("HEAD", "/attachments/1/a.png") && !asks("POST", "/client/channels/1/messages"));
   }
 
   #[test]

@@ -108,7 +108,8 @@ export async function badLine(hub: ThrowawayHub, app: string): Promise<string> {
     await heard()
 
     // 45 s for the picture: longer than a connection nobody asks over is kept.
-    const seen = line.came()
+    const stream = () => [...(hub.hub.events as unknown as { sockets: Map<unknown, unknown> }).sockets.keys()].at(-1)
+    const [seen, held] = [line.came(), stream()]
     line.full(4_000, noise.length / 45_000)
     const ask = (name: string, url: string) => run.eval(`(window[${JSON.stringify(name)}] = {}, fetch(${JSON.stringify(url)}, { cache: 'no-store' }).then(async (r) => { window[${JSON.stringify(name)}] = { status: r.status, size: (await r.arrayBuffer()).byteLength } }), 0)`)
     const answer = async (name: string, ms: number) => {
@@ -124,7 +125,9 @@ export async function badLine(hub: ThrowawayHub, app: string): Promise<string> {
     await ask('later', `/client/channels/${hub.demo.kimaki.id}/messages?limit=5`)
     const [later, long] = [await answer('later', 30_000), await answer('long', 60_000)]
     if (early.status !== 200 || later.status !== 200 || long.size !== noise.length) throw new Error(`on a full line: ${JSON.stringify({ early, later, long })}`)
-    if (line.came() !== seen) throw new Error(`${line.came() - seen} new connections beside a long answer that was still coming`)
+    // Until the first late byte the line is as silent as a dead one: a try or two for the stream beside it, and no more.
+    if (line.came() > seen + 2) throw new Error(`${line.came() - seen} new connections beside a long answer that was still coming`)
+    if (stream() !== held) throw new Error('the stream on a line that was only full was given up')
     line.full()
 
     line.go(true)

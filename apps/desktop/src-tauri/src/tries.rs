@@ -19,7 +19,7 @@ pub fn stands(standing: usize) -> Duration {
 }
 
 /// The first of the tries that gets through, never more than two at once; the others are let go. `tries`: those that stand
-/// already, after which none is begun at once where `stays` says that the youngest of two is good. `last_word`: asked of one
+/// already, beside which none is begun at once where `stays` says that they are good. `last_word`: asked of one
 /// that ended while another stands, whether the hub itself said no: it says it to the others too. `another`: ends once a new
 /// one is due beside so many, the youngest begun then.
 pub async fn first<F, T, E, M>(tries: &mut Vec<F>, stays: bool, begin: impl Fn() -> F, last_word: impl Fn(&E) -> bool, another: impl Fn(usize, Instant) -> M) -> Result<T, E>
@@ -28,7 +28,7 @@ where
   M: Future<Output = ()>,
 {
   let mut begun = Instant::now();
-  let mut due = !stays || tries.len() < 2;
+  let mut due = !stays || tries.is_empty();
   loop {
     if due {
       tries.truncate(1);

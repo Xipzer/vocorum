@@ -374,6 +374,7 @@ mod ios {
         Some((piece, (rx, sent)))
       }
     });
+    let _goes_up = hub.line.heard.goes_up(total as usize);
     let request = hub
       .transfers
       .post(hub.url("/client/uploads"))

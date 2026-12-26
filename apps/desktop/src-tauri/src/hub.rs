@@ -7,17 +7,20 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Mutex;
 
 use crate::homes::Home;
-use crate::line::{Carried, Line};
+use crate::line::{Carried, Heard, Line};
 use crate::secrets::{self, Unreadable};
 use crate::tries;
 
@@ -373,7 +376,7 @@ impl Hub {
       let token = self.token().await.map_err(|e| e.message())?;
       let mut request = format!("wss://{}:{}{path_and_query}", self.config.name, self.config.port).into_client_request().map_err(|e| e.to_string())?;
       request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
-      match greeted(request, self.config.socket()?, self.tls.clone(), GREETING).await? {
+      match greeted(request, self.config.socket()?, self.tls.clone(), &self.line.heard, GREETING).await? {
         Ok(socket) => return Ok(Ok(socket)),
         Err(Error::Http(response)) if response.status() == 401 && std::mem::take(&mut again) => self.invalidate(&token).await,
         Err(Error::Http(response)) => return Ok(Err(response.status().as_u16())),
@@ -714,6 +717,7 @@ impl Hub {
 
   async fn send_over(&self, line: &Line, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: bytes::Bytes) -> Result<Carried, HubError> {
     let mut retried = false;
+    let _goes_up = line.heard.goes_up(body.len());
     loop {
       let token = self.token().await?;
       let asked = Self::over_line(line, |http| {
@@ -736,7 +740,53 @@ impl Hub {
   }
 }
 
-pub type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<Tcp>>;
+
+/// The connection under a socket to the hub. It tells when anything comes.
+pub struct Tcp {
+  tcp: tokio::net::TcpStream,
+  heard: Heard,
+}
+
+/// What comes over `socket` is told to `heard` from now on.
+pub fn tells(socket: &mut Socket, heard: &Heard) {
+  use tokio_tungstenite::MaybeTlsStream;
+  let tcp = match socket.get_mut() {
+    MaybeTlsStream::Plain(tcp) => tcp,
+    MaybeTlsStream::Rustls(tls) => tls.get_mut().0,
+    _ => return,
+  };
+  tcp.heard = heard.clone();
+}
+
+impl AsyncRead for Tcp {
+  fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+    let before = buf.filled().len();
+    let read = Pin::new(&mut self.tcp).poll_read(cx, buf);
+    if buf.filled().len() > before {
+      self.heard.on_socket();
+    }
+    read
+  }
+}
+
+impl AsyncWrite for Tcp {
+  fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+    Pin::new(&mut self.tcp).poll_write(cx, buf)
+  }
+  fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bufs: &[std::io::IoSlice<'_>]) -> Poll<std::io::Result<usize>> {
+    Pin::new(&mut self.tcp).poll_write_vectored(cx, bufs)
+  }
+  fn is_write_vectored(&self) -> bool {
+    self.tcp.is_write_vectored()
+  }
+  fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+    Pin::new(&mut self.tcp).poll_flush(cx)
+  }
+  fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+    Pin::new(&mut self.tcp).poll_shutdown(cx)
+  }
+}
 
 /// A quiet connection is asked for a sign of life after the first time, then in rounds of the second, this many before it ends.
 const PROVES: (Duration, Duration, u32) = (Duration::from_secs(10), Duration::from_secs(5), 3);
@@ -751,10 +801,10 @@ pub const GREETING: Duration = Duration::from_secs(10);
 
 /// A socket to the hub. One that takes the connection and then says nothing (a line that lets only small packets through)
 /// is given up after `within`: nobody else would end that wait.
-pub async fn greeted(request: tokio_tungstenite::tungstenite::handshake::client::Request, to: SocketAddr, tls: Arc<rustls::ClientConfig>, within: Duration) -> Result<Result<Socket, tokio_tungstenite::tungstenite::Error>, String> {
+pub async fn greeted(request: tokio_tungstenite::tungstenite::handshake::client::Request, to: SocketAddr, tls: Arc<rustls::ClientConfig>, heard: &Heard, within: Duration) -> Result<Result<Socket, tokio_tungstenite::tungstenite::Error>, String> {
   let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(to)).await.map_err(|_| "connect timed out")?.map_err(|e| format!("connect failed: {e}"))?;
   let _ = tcp.set_nodelay(true);
-  let greeting = tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(tokio_tungstenite::Connector::Rustls(tls)));
+  let greeting = tokio_tungstenite::client_async_tls_with_config(request, Tcp { tcp, heard: heard.clone() }, None, Some(tokio_tungstenite::Connector::Rustls(tls)));
   Ok(tokio::time::timeout(within, greeting).await.map_err(|_| "greeting timed out")?.map(|(socket, _)| socket))
 }
 
@@ -869,7 +919,8 @@ mod socket_tests {
     });
     let trust = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap();
     let tls = Arc::new(trust.with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth());
-    let asked = greeted("wss://hub.example.com/client/voice".into_client_request().unwrap(), to, tls, Duration::from_millis(200));
+    let heard = Heard::new();
+    let asked = greeted("wss://hub.example.com/client/voice".into_client_request().unwrap(), to, tls, &heard, Duration::from_millis(200));
     assert_eq!(tokio::time::timeout(Duration::from_secs(20), asked).await.expect("it still waits").err().as_deref(), Some("greeting timed out"));
   }
 
