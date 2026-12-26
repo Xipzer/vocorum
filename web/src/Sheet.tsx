@@ -52,8 +52,8 @@ export const belowInChat = (el: Element): SheetAt => ({ rect: el.getBoundingClie
 /** A popout beside the clicked control, its top level with the control's. */
 export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect: el.getBoundingClientRect(), side, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
 
-// About the height of a filled menu (a thread's Model with its providers), for one that is still loading.
-const FILLED = 360
+// About the height of a filled menu (a thread's Model with its providers), and the width of a wide one, for one that is still loading.
+const FILLED = 360, WIDE = 420
 
 /** Back (a phone's back gesture or button, the browser's Back) closes what is open, as it closes
  *  a sheet: the layers' one Back entry (layers.ts useBackEntry). */
@@ -248,7 +248,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   }, [isPhone])
   // One branch per depth. Entering a sibling retires its predecessor and all
   // descendants, including late responses from an earlier visit to the same item.
-  type Branch = { label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean }
+  type Branch = { label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean; /** The side it opened on, which it keeps. */ side?: 'left' | 'right' }
   const [path, setPath] = useState<Branch[]>([])
   const panels = useRef<Array<HTMLDivElement | null>>([])
   const refocus = useRef(-1)
@@ -559,9 +559,11 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
       const { width, height } = el.getBoundingClientRect()
       const pad = parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).borderTopWidth)
       const right = window.innerWidth - host.right, left = host.left
+      // Still loading, it asks for the room it may need, so longer words do not send it to the other side.
+      const needs = (branch.spec.later || branch.spec.groups.flat().some((a) => a.loading) ? Math.max(width, WIDE) : width) + 12
       const preferLeft = i > 0 && host.left < panel.current!.getBoundingClientRect().left
-      const useLeft = preferLeft ? left >= width + 12 || left > right : right < width + 12 && left > right
-      el.style.left = `${fitX(useLeft ? host.left - 4 - width : host.right + 4, width)}px`
+      branch.side ??= (preferLeft ? left >= needs || left > right : right < needs && left > right) ? 'left' : 'right'
+      el.style.left = `${fitX(branch.side === 'left' ? host.left - 4 - width : host.right + 4, width)}px`
       el.style.top = `${fitY(r.top - pad, height)}px`
     })
     place()
