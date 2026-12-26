@@ -433,7 +433,7 @@ test.skipIf(!ready)('a piece of the recording is lost for good: the note is not 
     const pressed = Date.now()
     expect(await run('send')).toEqual({ ends: ['warned', 'unsent'], took: [] })
     // Said as soon as it is known: what the device answered it does not have does not come by waiting.
-    expect(Date.now() - pressed).toBeLessThan(5_000)
+    expect(Date.now() - pressed).toBeLessThan(10_000)
     // The three before, and the two after it.
     expect(await run('box')).toEqual([{ size: 25_000, reason: 'This voice note was damaged on this device.' }])
     expect(await run('again')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 25000'] })

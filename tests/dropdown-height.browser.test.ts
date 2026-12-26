@@ -75,7 +75,8 @@ for (const windows of [true, false]) {
         await body.locator('.empty').waitFor()
         const short = await box(panel)
         expect(short.width).toBe(562)
-        expect(short.height).toBeLessThan(small.height)
+        // It hangs from its foot: from a press on it gets no lower, or its tabs would go from under the press.
+        expect(short.height).toBe(800)
         expect(await body.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0)
         await select(list)
         await expect.poll(async () => (await box(panel)).height).toBe(800)

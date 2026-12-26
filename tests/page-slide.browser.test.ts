@@ -147,7 +147,9 @@ for (const child of children) {
       const parent = p.locator(child.of.page)
       await parent.waitFor()
       await settle(p)
-      const words = (await parent.locator('.panel-body').innerText()).trim()
+      // A face whose picture cannot be had becomes its letter a moment later: read once the page says the same twice.
+      let words = ''
+      await expect.poll(async () => { const was = words; words = (await parent.locator('.panel-body').innerText()).trim(); return words === was }, { interval: 500 }).toBe(true)
       // A chat's page is there itself under its Search; Bookmarks takes the place of Notifications, which is kept as it was drawn.
       const under = child.title ? '.app > .side-panel[inert]' : '.app > .channel-panel', panels = child.title ? 1 : 2
       const over = { page: child.title ? '.app > .side-panel:not([inert])' : '.app > .search-panel', beneath: [under] } as unknown as Kind
