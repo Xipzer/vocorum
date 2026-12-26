@@ -543,28 +543,6 @@ class PhotosPlugin: Plugin {
     lock.unlock()
   }
 
-  // Asks iOS for time to finish an upload when the app goes to the background (about 30 seconds;
-  // iOS decides). Without it the app is suspended at once and the upload is cut off.
-  @objc public func holdBegin(_ invoke: Invoke) {
-    DispatchQueue.main.async {
-      var task = UIBackgroundTaskIdentifier.invalid
-      task = UIApplication.shared.beginBackgroundTask(withName: "Vocorum upload") {
-        UIApplication.shared.endBackgroundTask(task)
-      }
-      invoke.resolve(["hold": task.rawValue])
-    }
-  }
-
-  @objc public func holdEnd(_ invoke: Invoke) throws {
-    let hold = (try invoke.getArgs())["hold"] as? Int ?? UIBackgroundTaskIdentifier.invalid.rawValue
-    DispatchQueue.main.async {
-      if hold != UIBackgroundTaskIdentifier.invalid.rawValue {
-        UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: hold))
-      }
-      invoke.resolve()
-    }
-  }
-
   // MARK: the full picker (Picker.swift)
 
   private func pickedItem(_ id: String) -> Picked? {

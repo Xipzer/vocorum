@@ -85,7 +85,8 @@ pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &
   tokio::select! {
     done = rest(&file, &at, had, &told, |method, to, body| {
       let (going, binary, body) = (&going, &binary, bytes::Bytes::from(body));
-      async move { going.here(|| ask(home, method.clone(), to.clone(), binary, body.clone())).await }
+      let lost = |said: &Result<Value, UploadFailure>| said.as_ref().is_err_and(|e| e.status == Some(0));
+      async move { going.here(lost, || ask(home, method.clone(), to.clone(), binary, body.clone())).await }
     }) => done,
     keep = stop.ended() => {
       if !keep {

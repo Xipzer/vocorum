@@ -86,8 +86,13 @@ pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder:
     return responder.respond(reply(StatusCode::OK, "text/html; charset=utf-8", crate::lock::page(app).into_bytes()));
   }
   let Some(home) = shell(app).of(page) else { return responder.respond(reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..])) };
+  // What he sends goes on when he puts the phone away in the middle of it, whatever it is.
+  let busy = writes(request.method()).then(crate::away::busy);
   if path.starts_with("/client/") || path.starts_with("/attachments/") {
-    tauri::async_runtime::spawn(async move { responder.respond(asked(&home, request).await) });
+    tauri::async_runtime::spawn(async move {
+      responder.respond(asked(&home, request).await);
+      drop(busy);
+    });
     return;
   }
   if path == "/app/info" {
@@ -113,7 +118,10 @@ pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder:
     return;
   }
   if path == "/app/upload" || path.starts_with("/app/upload/") {
-    tauri::async_runtime::spawn(async move { responder.respond(crate::uploads::handle(&home, request).await) });
+    tauri::async_runtime::spawn(async move {
+      responder.respond(crate::uploads::handle(&home, request).await);
+      drop(busy);
+    });
     return;
   }
   if let Some(base) = LIVE_URL.filter(|_| path != "/sw.js" && path != "/manifest.webmanifest") {
@@ -494,6 +502,10 @@ pub async fn got<L, T, E, A: std::future::Future<Output = Result<T, E>>>(
   }
 }
 
+fn writes(method: &reqwest::Method) -> bool {
+  !matches!(*method, reqwest::Method::GET | reqwest::Method::HEAD)
+}
+
 /// Whether the hub may be asked this twice. Of an upload in parts it takes each byte once: a part only where the last one
 /// ended, and else it says where that is. Begun or finished twice it is still one file.
 fn twice(method: &reqwest::Method, path: &str) -> bool {
@@ -619,20 +631,22 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   let answered = match begun {
     Err(error) => Err(error),
     Ok((line, begun)) if twice(&method, &path) => {
-      if method == reqwest::Method::PUT {
+      if writes(&method) {
         let send = || over_lines(home, line.clone(), None, &method, &path_and_query, &headers, &body);
-        crate::away::part(home, &path_and_query, body.len(), send, |said| said.as_ref().is_ok_and(|(status, ..)| status.is_success())).await
+        let (taken, lost) = (|said: &Result<(StatusCode, HeaderMap, Vec<u8>), HubError>| said.as_ref().is_ok_and(|(status, ..)| status.is_success()), |said: &Result<_, HubError>| matches!(said, Err(HubError::Unreachable(_))));
+        crate::away::part(home, &path_and_query, body.len(), send, taken, lost).await
       } else {
         over_lines(home, line, begun, &method, &path_and_query, &headers, &body).await
       }
     }
-    Ok(_) => match hub.send(method, &path_and_query, headers, body).await {
-      Ok(response) => {
+    Ok(_) => {
+      let send = async {
+        let response = hub.send(method, &path_and_query, headers, body).await?;
         let (status, said) = (response.status(), response.headers().clone());
         response.whole(|| ()).await.map(|bytes| (status, said, bytes)).map_err(closed)
-      }
-      Err(error) => Err(error),
-    },
+      };
+      crate::away::before_sleep(send).await.unwrap_or_else(|| Err(HubError::Unreachable("Vocorum was closed before the hub answered.".into())))
+    }
   };
   let (status, said, bytes) = match answered {
     Ok(answer) => answer,

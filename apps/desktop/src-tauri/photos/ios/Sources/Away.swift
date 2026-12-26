@@ -1,15 +1,29 @@
-// A file that is still going up when he leaves the app. iOS lets an app run for about half a minute then; an upload
-// handed to iOS itself (a background session) goes on, over a change of network, a cut line and the end of this app.
+// What is still on its way when he leaves the app. iOS lets an app run for about half a minute then (`hold`); what is not
+// at the hub by the end of it goes to iOS itself (a background session), which goes on over a change of network, a cut line
+// and the end of this app.
 //
-// away.rs decides what is handed over and writes what the hub lacks of it into one file. Here that file becomes one
-// request. When he is back, whatever still goes is taken back and the app goes on by itself: two senders of one file
-// would only be in each other's way. What an earlier start of the app gave to iOS stays with iOS: nobody else has it.
+// away.rs decides what goes over and writes it into one file. Here that file becomes one request, as he begins to leave and
+// the app is still in front: what an app starts from the background iOS sends when it sees fit, whatever `isDiscretionary`
+// says, which on mobile data was hours
+// (https://developer.apple.com/documentation/foundation/urlsessionconfiguration/isdiscretionary).
+//
+// Until the hold ends the app sends the same thing itself, and two senders would end each other's requests at the hub. So
+// iOS's stands still at its first step: iOS has to ask the app whether the hub's certificate is the right one, before a byte
+// goes, and is told only once the app has stopped (`go`). `earliestBeginDate` could put the request off as well, but only by
+// a guess, and Apple does not say how it counts one that begins after the app has left.
+//
+// When he is back, whatever still goes is taken back and the app goes on by itself. What an earlier start of the app gave
+// to iOS stays with iOS: nobody else has it.
 
 import UIKit
 
+/// What Rust hears, by its place (photos/src/lib.rs).
+private enum News: UInt8 { case leaves, gone, ends, front, back }
+
 /// As away.rs writes it.
 private struct AwayJob: Codable {
-  let upload: String
+  let name: String
+  let method: String
   let url: String
   /// The hub's name in its certificate, and the authority that signed it: known to this app alone.
   let host: String
@@ -24,19 +38,36 @@ private struct AwayMark: Codable {
   let host: String
   let ca: String
   let file: String
+  /// When it was made, how long after he began to leave, and whether the app was still in front. Not in one of an older app.
+  var made: Double?
+  var after: Int?
+  var front: Bool?
 }
 
 final class Away: NSObject, URLSessionDataDelegate {
   static let shared = Away()
+  /// So long before iOS stops the app it is told to: a request is ended, and the word to iOS gets out.
+  private static let last: TimeInterval = 5
   /// iOS waits for this after it woke the app (application:handleEventsForBackgroundURLSession:, crates/tao).
   private var woken: (() -> Void)?
 
   /// All of this on the main thread.
   private var isAway = false
+  private var leftAt = Date()
+  /// When the app last was in the background.
+  private var goneAt = Date.distantPast
+  private var held = UIBackgroundTaskIdentifier.invalid
+  private var clock: Timer?
   private var ours = Set<Int>()
+  /// Those the app still sends itself, and iOS's question about the certificate for each.
+  private var standing = Set<Int>()
+  private var asked = [Int: [() -> Void]]()
   private var stopping = [Int: () -> Void]()
   /// The last request of each upload. One before it that ends says nothing to the app any more.
   private var newest = [String: Int]()
+  /// For the line about each (`line`).
+  private var steps = [Int: [String]]()
+  private var metrics = [Int: URLSessionTaskMetrics]()
 
   private lazy var session: URLSession = {
     let how = URLSessionConfiguration.background(withIdentifier: "\(Bundle.main.bundleIdentifier ?? "vocorum").away")
@@ -51,8 +82,10 @@ final class Away: NSObject, URLSessionDataDelegate {
   func start() {
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(launched), name: UIApplication.didFinishLaunchingNotification, object: nil)
-    center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
-    center.addObserver(self, selector: #selector(back), name: UIApplication.willEnterForegroundNotification, object: nil)
+    center.addObserver(self, selector: #selector(leaves), name: UIApplication.willResignActiveNotification, object: nil)
+    center.addObserver(self, selector: #selector(gone), name: UIApplication.didEnterBackgroundNotification, object: nil)
+    center.addObserver(self, selector: #selector(front), name: UIApplication.willEnterForegroundNotification, object: nil)
+    center.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
     center.addObserver(self, selector: #selector(wakes), name: Notification.Name("TaoBackgroundSession"), object: nil)
   }
 
@@ -64,21 +97,74 @@ final class Away: NSObject, URLSessionDataDelegate {
     guard let done = note.userInfo?["done"] else { return }
     woken = unsafeBitCast(done as AnyObject, to: Done.self)
     _ = session
+    // iOS stopped the app without a word before: it sends nothing any more, and iOS may.
+    if held == .invalid, !standing.isEmpty { vocorumAway(News.ends.rawValue) }
   }
 
-  @objc private func left() {
-    isAway = true
-    vocorumAway(true)
+  // MARK: he leaves, and is back
+
+  @objc private func leaves() {
+    if !isAway { (isAway, leftAt) = (true, Date()) }
+    // Before anything else: iOS may stop the app before it has granted one that is asked for late.
+    hold()
+    vocorumAway(News.leaves.rawValue)
   }
+
+  @objc private func gone() {
+    if !isAway { (isAway, leftAt) = (true, Date()) }
+    goneAt = Date()
+    hold()
+    vocorumAway(News.gone.rawValue)
+  }
+
+  @objc private func front() { vocorumAway(News.front.rawValue) }
 
   @objc private func back() {
-    guard isAway else { return }
     isAway = false
-    vocorumAway(false)
+    vocorumAway(News.back.rawValue)
+    rest()
     session.getAllTasks { tasks in
-      DispatchQueue.main.async { [self] in tasks.filter { ours.contains($0.taskIdentifier) }.forEach { $0.cancel() } }
+      DispatchQueue.main.async { [self] in
+        for task in tasks where ours.contains(task.taskIdentifier) {
+          step(task, "he was back")
+          task.cancel()
+        }
+      }
     }
   }
+
+  /// iOS lets the app run on until `rest`, or until its time is up.
+  fileprivate func hold() {
+    if held == .invalid {
+      held = UIApplication.shared.beginBackgroundTask(withName: "Vocorum sends") { [self] in
+        ends()
+        // After what Rust has just asked for (`go`).
+        DispatchQueue.main.async { [self] in rest() }
+      }
+    }
+    guard clock == nil else { return }
+    clock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [self] _ in
+      // Without an end while the app is in front, or in a call.
+      if UIApplication.shared.backgroundTimeRemaining < Away.last { ends() }
+    }
+  }
+
+  fileprivate func rest() {
+    clock?.invalidate()
+    clock = nil
+    guard held != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(held)
+    held = .invalid
+  }
+
+  private func ends() {
+    guard clock != nil else { return }
+    clock?.invalidate()
+    clock = nil
+    vocorumAway(News.ends.rawValue)
+  }
+
+  // MARK: the requests
 
   fileprivate func stop(_ upload: String, _ done: @escaping () -> Void) {
     session.getAllTasks { tasks in
@@ -94,6 +180,7 @@ final class Away: NSObject, URLSessionDataDelegate {
             left -= 1
             if left == 0 { done() }
           }
+          step(task, "the app was done")
           task.cancel()
         }
       }
@@ -101,33 +188,67 @@ final class Away: NSObject, URLSessionDataDelegate {
   }
 
   fileprivate func send(_ job: AwayJob) {
-    guard isAway, let url = URL(string: job.url), let mark = try? JSONEncoder().encode(AwayMark(upload: job.upload, host: job.host, ca: job.ca, file: job.file)) else { return over(job.upload, job.file) }
+    let isFront = UIApplication.shared.applicationState != .background, now = Date()
+    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront)
+    guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, "") }
     var request = URLRequest(url: url)
-    request.httpMethod = "PUT"
+    request.httpMethod = job.method
     job.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
     let task = session.uploadTask(with: request, fromFile: URL(fileURLWithPath: job.file))
-    task.taskDescription = String(decoding: mark, as: UTF8.self)
+    task.taskDescription = String(decoding: written, as: UTF8.self)
     ours.insert(task.taskIdentifier)
-    newest[job.upload] = task.taskIdentifier
+    standing.insert(task.taskIdentifier)
+    newest[job.name] = task.taskIdentifier
     // One of an earlier start would only be in its way.
     session.getAllTasks { tasks in
       DispatchQueue.main.async { [self] in
-        guard newest[job.upload] == task.taskIdentifier else { return }
-        tasks.filter { $0.taskIdentifier != task.taskIdentifier && Away.mark($0)?.upload == job.upload }.forEach { $0.cancel() }
+        guard newest[job.name] == task.taskIdentifier else { return }
+        tasks.filter { $0.taskIdentifier != task.taskIdentifier && Away.mark($0)?.upload == job.name }.forEach { $0.cancel() }
       }
     }
     task.resume()
   }
 
-  private func over(_ upload: String, _ file: String, _ request: Int? = nil) {
+  /// The app sends nothing of it any more. Empty: of anything.
+  fileprivate func go(_ which: String) {
+    let ids = which.isEmpty ? Array(standing) : newest[which].map { [$0] } ?? []
+    for id in ids where standing.remove(id) != nil {
+      steps[id, default: []].append("let go \(ago(leftAt))")
+      asked.removeValue(forKey: id)?.forEach { $0() }
+    }
+  }
+
+  /// `line`: for the hub's log, or empty.
+  private func over(_ upload: String, _ file: String, _ line: String, _ request: Int? = nil) {
     try? FileManager.default.removeItem(atPath: file)
     if let request, let last = newest[upload], last != request { return }
     newest[upload] = nil
-    upload.withCString { vocorumAwayOver($0) }
+    upload.withCString { name in line.withCString { vocorumAwayOver(name, $0) } }
   }
 
   private static func mark(_ task: URLSessionTask) -> AwayMark? {
     task.taskDescription.flatMap { try? JSONDecoder().decode(AwayMark.self, from: Data($0.utf8)) }
+  }
+
+  // MARK: what became of each, in counts and codes
+
+  private func ago(_ since: Date) -> String { "\(Int(Date().timeIntervalSince(since))) s" }
+
+  private func step(_ task: URLSessionTask, _ what: String) { steps[task.taskIdentifier, default: []].append(what) }
+
+  /// Seconds are counted from his leaving. None of a pull of Control Centre, which never became anything.
+  private func line(_ task: URLSessionTask, _ mark: AwayMark, _ status: Int, _ error: NSError?) -> String {
+    let id = task.taskIdentifier
+    guard let made = mark.made, let after = mark.after, let front = mark.front else { return "" }
+    guard !ours.contains(id) || !front || goneAt.timeIntervalSince1970 >= made else { return "" }
+    let left = Date(timeIntervalSince1970: made - Double(after) / 1000)
+    let tries = metrics[id]?.transactionMetrics.filter { $0.requestStartDate != nil } ?? []
+    let began = tries.first?.requestStartDate.map { "began \(Int($0.timeIntervalSince(left))) s" } ?? "never began"
+    let code = error.map { "\($0.domain) \($0.code)" } ?? "no error"
+    let of = [
+      "made \(front ? "in front" : "behind") \(after) ms", "\(task.countOfBytesExpectedToSend) bytes"] + (steps[id] ?? (ours.contains(id) ? [] : ["app new"])) + [
+      "\(began), \(tries.count) tries\(tries.last?.isCellular == true ? ", mobile" : "")", "sent \(task.countOfBytesSent)", "over \(ago(left))", "status \(status), \(code)"]
+    return of.joined(separator: "; ")
   }
 
   // MARK: URLSessionDataDelegate
@@ -140,34 +261,56 @@ final class Away: NSObject, URLSessionDataDelegate {
     SecTrustSetAnchorCertificates(trust, [ca] as CFArray)
     SecTrustSetAnchorCertificatesOnly(trust, true)
     SecTrustSetNetworkFetchAllowed(trust, false)
-    SecTrustEvaluateWithError(trust, nil) ? done(.useCredential, URLCredential(trust: trust)) : done(.cancelAuthenticationChallenge, nil)
+    guard SecTrustEvaluateWithError(trust, nil) else { return done(.cancelAuthenticationChallenge, nil) }
+    let yes = { done(.useCredential, URLCredential(trust: trust)) }
+    guard standing.contains(task.taskIdentifier) else { return yes() }
+    if asked[task.taskIdentifier] == nil { step(task, "asked \(ago(leftAt))") }
+    asked[task.taskIdentifier, default: []].append(yes)
+  }
+
+  /// Over a line that is there already iOS does not ask: the app stops here.
+  func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+    guard standing.remove(task.taskIdentifier) != nil, let mark = Away.mark(task) else { return }
+    asked[task.taskIdentifier] = nil
+    step(task, "unasked \(ago(leftAt))")
+    mark.upload.withCString { vocorumAwayBegan($0) }
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+    self.metrics[task.taskIdentifier] = metrics
   }
 
   /// Nowhere else than to his hub.
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler done: @escaping (URLRequest?) -> Void) { done(nil) }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0, why = (error as NSError?).map { "\($0.domain) \($0.code)" } ?? "none"
-    if (error as NSError?)?.code != NSURLErrorCancelled { NSLog("[vocorum] away: a file ended with status %d, error %@", status, why) }
-    if let mark = Away.mark(task) { over(mark.upload, mark.file, task.taskIdentifier) }
-    ours.remove(task.taskIdentifier)
-    stopping.removeValue(forKey: task.taskIdentifier)?()
+    let id = task.taskIdentifier, status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+    if let mark = Away.mark(task) { over(mark.upload, mark.file, line(task, mark, status, error as NSError?), id) }
+    ours.remove(id)
+    standing.remove(id)
+    (asked[id], steps[id], metrics[id]) = (nil, nil, nil)
+    stopping.removeValue(forKey: id)?()
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
     // The app may still have a word for the hub: that the file is whole.
     DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [self] in
-      woken?()
+      guard let done = woken else { return }
       woken = nil
+      // It sleeps again: nothing it began meanwhile stays open. Not in a call, which goes on.
+      if UIApplication.shared.applicationState == .background, held == .invalid, UIApplication.shared.backgroundTimeRemaining < 60 { vocorumAway(News.ends.rawValue) }
+      done()
     }
   }
 }
 
 // Defined by the plugin's Rust side (photos/src/lib.rs), linked into the same app.
 @_silgen_name("vocorum_away")
-private func vocorumAway(_ away: Bool)
+private func vocorumAway(_ news: UInt8)
+@_silgen_name("vocorum_away_began")
+private func vocorumAwayBegan(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_over")
-private func vocorumAwayOver(_ upload: UnsafePointer<CChar>)
+private func vocorumAwayOver(_ which: UnsafePointer<CChar>, _ line: UnsafePointer<CChar>)
 
 @_cdecl("vocorum_away_start")
 func vocorumAwayStart() { Away.shared.start() }
@@ -180,8 +323,20 @@ func vocorumAwaySend(_ job: UnsafePointer<CChar>) -> Bool {
   return true
 }
 
+@_cdecl("vocorum_away_go")
+func vocorumAwayGo(_ which: UnsafePointer<CChar>) {
+  let which = String(cString: which)
+  DispatchQueue.main.async { Away.shared.go(which) }
+}
+
+@_cdecl("vocorum_away_hold")
+func vocorumAwayHold() { DispatchQueue.main.async { Away.shared.hold() } }
+
+@_cdecl("vocorum_away_rest")
+func vocorumAwayRest() { DispatchQueue.main.async { Away.shared.rest() } }
+
 @_cdecl("vocorum_away_stop")
-func vocorumAwayStop(_ upload: UnsafePointer<CChar>, _ done: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?) {
-  let upload = String(cString: upload)
-  DispatchQueue.main.async { Away.shared.stop(upload) { done(context) } }
+func vocorumAwayStop(_ which: UnsafePointer<CChar>, _ done: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?) {
+  let which = String(cString: which)
+  DispatchQueue.main.async { Away.shared.stop(which) { done(context) } }
 }

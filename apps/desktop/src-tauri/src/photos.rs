@@ -220,29 +220,7 @@ mod ios {
     TURNS.get_or_init(|| tokio::sync::Semaphore::new(AT_ONCE))
   }
 
-  #[derive(Deserialize)]
-  struct Hold {
-    hold: i64,
-  }
-
-  /// iOS lets the app run on for about half a minute after he leaves it, for as long as this is kept.
-  pub struct Held(AppHandle, Option<i64>);
-
-  pub async fn held(app: &AppHandle) -> Held {
-    Held(app.clone(), call::<Hold>(app, "holdBegin", json!({})).await.ok().map(|h| h.hold))
-  }
-
-  impl Drop for Held {
-    fn drop(&mut self) {
-      if let Some(hold) = self.1 {
-        let app = self.0.clone();
-        tauri::async_runtime::spawn(async move { drop(call::<Value>(&app, "holdEnd", json!({ "hold": hold })).await) });
-      }
-    }
-  }
-
   pub async fn upload(home: &Home, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
-    let app = &home.app;
     let stop = Arc::new(Stop::default());
     // Two pages may name an upload alike.
     let token = own_token(home, &token);
@@ -252,7 +230,7 @@ mod ios {
         turn = turns().acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
         _ = stop.ended() => return Err(CANCELLED.into()),
       };
-      let _hold = held(app).await;
+      let _busy = crate::away::busy();
       send(home, &id, filename, &token, &progress, parts, &stop).await
     }
     .await;
@@ -329,6 +307,7 @@ mod ios {
     let response = tokio::select! {
       response = request => response.map_err(|_| UploadFailure::unreached("Can't reach the hub. Check the connection and try again."))?,
       _ = stop.ended() => return Err(CANCELLED.into()),
+      _ = crate::away::sleeps() => return Err(UploadFailure::unreached("Vocorum was closed before the hub had the file.")),
     };
     drop(file);
     let status = response.status();
@@ -587,7 +566,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_read, alerts_shown, held, memory_warnings};
+pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_read, alerts_shown, memory_warnings};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

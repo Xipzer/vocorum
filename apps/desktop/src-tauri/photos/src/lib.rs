@@ -105,14 +105,27 @@ pub mod away {
   extern "C" {
     fn vocorum_away_start();
     fn vocorum_away_send(job: *const c_char) -> bool;
-    fn vocorum_away_stop(upload: *const c_char, done: extern "C" fn(*mut c_void), context: *mut c_void);
+    fn vocorum_away_go(which: *const c_char);
+    fn vocorum_away_hold();
+    fn vocorum_away_rest();
+    fn vocorum_away_stop(which: *const c_char, done: extern "C" fn(*mut c_void), context: *mut c_void);
   }
 
   pub enum News {
-    /// He left the app (true), or is back and iOS has let go of every file.
-    Away(bool),
-    /// iOS is done with this upload, however it ended.
-    Over(String),
+    /// He begins to leave: the app is still in front, and what it asks of iOS now is not put off.
+    Leaves,
+    /// The app is in the background.
+    Gone,
+    /// iOS stops it in some seconds.
+    Ends,
+    /// It is on the screen.
+    Front,
+    /// He can use it, and iOS lets go of every request.
+    Back,
+    /// iOS sends this without having asked.
+    Began(String),
+    /// iOS is done with this, however it ended; and a line about that for the hub's log, or none.
+    Over(String, String),
   }
 
   static TOLD: OnceLock<Box<dyn Fn(News) + Send + Sync>> = OnceLock::new();
@@ -130,28 +143,58 @@ pub mod away {
     CString::new(job.to_string()).is_ok_and(|job| unsafe { vocorum_away_send(job.as_ptr()) })
   }
 
-  /// `done` once iOS has let go of this upload, also where it never had it.
-  pub fn stop(upload: &str, done: impl FnOnce() + Send + 'static) {
+  /// The app sends nothing of this any more: iOS may. Empty: of anything.
+  pub fn go(which: &str) {
+    if let Ok(which) = CString::new(which) {
+      unsafe { vocorum_away_go(which.as_ptr()) }
+    }
+  }
+
+  /// iOS lets the app run on for some time when he leaves, until `rest`.
+  pub fn hold() {
+    unsafe { vocorum_away_hold() }
+  }
+
+  pub fn rest() {
+    unsafe { vocorum_away_rest() }
+  }
+
+  /// `done` once iOS has let go of this, also where it never had it.
+  pub fn stop(which: &str, done: impl FnOnce() + Send + 'static) {
     extern "C" fn call(context: *mut c_void) {
       // SAFETY: Away.swift calls once, with what it was given below.
       unsafe { Box::from_raw(context.cast::<Box<dyn FnOnce() + Send>>())() }
     }
-    let Ok(upload) = CString::new(upload) else { return };
+    let Ok(which) = CString::new(which) else { return };
     let done: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(done));
-    unsafe { vocorum_away_stop(upload.as_ptr(), call, Box::into_raw(done).cast()) }
+    unsafe { vocorum_away_stop(which.as_ptr(), call, Box::into_raw(done).cast()) }
   }
 
+  /// `news`: its place in Away.swift's `News`.
   #[no_mangle]
-  extern "C" fn vocorum_away(away: bool) {
+  extern "C" fn vocorum_away(news: u8) {
     if let Some(told) = TOLD.get() {
-      told(News::Away(away));
+      told(match news {
+        0 => News::Leaves,
+        1 => News::Gone,
+        2 => News::Ends,
+        3 => News::Front,
+        _ => News::Back,
+      });
     }
   }
 
   #[no_mangle]
-  unsafe extern "C" fn vocorum_away_over(upload: *const c_char) {
-    if let (Some(told), Ok(upload)) = (TOLD.get(), CStr::from_ptr(upload).to_str()) {
-      told(News::Over(upload.into()));
+  unsafe extern "C" fn vocorum_away_began(which: *const c_char) {
+    if let (Some(told), Ok(which)) = (TOLD.get(), CStr::from_ptr(which).to_str()) {
+      told(News::Began(which.into()));
+    }
+  }
+
+  #[no_mangle]
+  unsafe extern "C" fn vocorum_away_over(which: *const c_char, line: *const c_char) {
+    if let (Some(told), Ok(which), Ok(line)) = (TOLD.get(), CStr::from_ptr(which).to_str(), CStr::from_ptr(line).to_str()) {
+      told(News::Over(which.into(), line.into()));
     }
   }
 }

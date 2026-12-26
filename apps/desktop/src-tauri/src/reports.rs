@@ -7,6 +7,8 @@
 //   page-new                                      he came back to another page than the one he left (stay.rs, iOS)
 //   memory-warning                                iOS said memory is short (photos.rs, MemoryWarning.swift)
 //   crash                                         the app ended in his hands (stay.rs), and what iOS knows of it (Endings.swift)
+//   sent-on                                       what became of a request iOS was given for the time he is away, or why
+//                                                 there was none (away.rs, Away.swift)
 //   update-waits                                  an update nobody asked for has waited a day or more for
 //                                                 the key store to give the device key (updates.rs)
 //
