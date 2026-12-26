@@ -554,7 +554,10 @@ export class ClientEvents {
       // Sent as it came, while this was looked up.
       const told = this.asked.get(ws)?.told
       if (told && ids.every((id) => told.has(id))) return
-      if (payload) this.aside(ws, connection, 'NOTIFY', payload)
+      if (payload) {
+        this.aside(ws, connection, 'NOTIFY', payload)
+        this.hub.iconNumbers.showed(connection.deviceId, payload.channel_id)
+      }
       this.ask(ws, ids)
     }).catch((error) => console.error('[owed]', error)).finally(() => { delete this.asked.get(ws)?.told })
   }

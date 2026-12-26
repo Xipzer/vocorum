@@ -11,6 +11,7 @@ import { appleAddress, APPLE_HOSTS, ApplePush, dropAppleKey, keepAppleKey, lock 
 import { backup } from '../src/backup.ts'
 import type { PushTarget } from '../src/push.ts'
 import { appleRows } from '../src/setup-health.ts'
+import { IconNumbers } from '../src/icon-number.ts'
 import { appSocket, type AppSocket } from './app-socket.ts'
 import { startTestHub, waitFor } from './helpers.ts'
 
@@ -431,6 +432,40 @@ test('the red number goes locked with each alert, and quietly when what counts m
   expect(lines.mock.calls.filter(([, , line]) => line['s'] === 'set')).toEqual([[me, phone, { k: 'number', s: 'set', order: orders[3], ms: 1_700_000_000_000 }]])
   lines.mockRestore()
   Object.assign(times, usual)
+  // What stands on the phone is known after a restart too, and what comes then is newer, also with a clock set back.
+  const again = new IconNumbers(t.hub)
+  await again.start()
+  const back = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  expect((again as unknown as { devices: Map<string, { pushed: unknown }> }).devices.get(phone)!.pushed).toEqual({ badge: expect.any(Number), order: orders[3] })
+  expect((await again.of(me)).get(phone)!.order).toBeGreaterThan(orders[3]!)
+  back.mockRestore()
+  again.stop()
+})
+
+test('a page that is back before its number was looked up counts itself again; an alert the open app showed is over once read elsewhere', async () => {
+  const { iconNumbers, store } = t.hub, me = t.config.ownerUserId
+  type Kept = { pushed: unknown; read: Map<string, string> }
+  const c = { deviceId: phone, userId: me, visible: false }
+  await iconNumbers.here(c as never, true)
+  const kept = () => (iconNumbers as unknown as { devices: Map<string, Kept> }).devices.get(phone)!
+  await iconNumbers.page({ ...c, visible: true } as never, undefined)
+  const away = iconNumbers.page(c as never, undefined)
+  c.visible = true
+  await away
+  expect(kept().pushed).toBe(null)
+  c.visible = false
+  await iconNumbers.page(c as never, undefined)
+  expect(kept().pushed).toEqual({ badge: expect.any(Number), order: expect.any(Number) })
+  const app = await appSocket(t.hub, phone)
+  open.push(app)
+  app.say('alerts.hello', { v: 1, shown: [], badge: 1 })
+  app.focus(null, true)
+  await waitFor(() => t.hub.events.inFront(phone))
+  const id = await say(`${you()} look`)
+  await waitFor(() => app.alerts.length === 1)
+  await store.markRead(me, [[chat, id]])
+  t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: false }, { userId: me })
+  expect(kept().read.get(chat)).toBe(id)
 })
 
 test('an alert waits for no number that is slow or cannot be told, and what an app has shown is taken in without one', async () => {

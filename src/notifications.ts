@@ -634,6 +634,7 @@ export class Notifications {
     const devices = new Set(routes.devices.map((d) => d.id))
     const apps = this.hub.events.notifyApps(silent ? null : payload, { userId: only.userId, devices }, quiet, owed, viaApple)
     if (silent) return { sent: 0, failed: 0 }
+    for (const id of apps) this.hub.iconNumbers.showed(id, payload.channel_id)
     if (owed) for (const id of apple) if (!viaApple.has(id)) this.owed.throughApple(id, owed, this.options.answerMs ?? ANSWER_MS)
     const targets = mine.filter((t) =>
       !quiet.has(t.deviceId) && !apps.has(t.deviceId) &&

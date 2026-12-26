@@ -43,7 +43,7 @@ type Device = {
   wrongAt: number | null
   /** As it was counted last. */
   is: number | null
-  /** Chats of which Apple brought an alert, and those of them he has read elsewhere since, up to which message. */
+  /** Chats of which it got an alert, and those of them he has read elsewhere since, up to which message. */
   alerted: Set<string>
   read: Map<string, string>
 }
@@ -70,8 +70,14 @@ export class IconNumbers {
     const { db } = this.hub.store
     await db.execute('CREATE TABLE IF NOT EXISTS icon_numbers (device_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, said TEXT)')
     await db.execute('DELETE FROM icon_numbers WHERE device_id NOT IN (SELECT id FROM devices WHERE revoked_at IS NULL)')
-    for (const row of (await db.execute('SELECT device_id, user_id, said FROM icon_numbers')).rows)
-      this.devices.set(String(row['device_id']), asleep(String(row['user_id']), row['said'] == null ? null : JSON.parse(String(row['said'])) as Said))
+    if (!(await db.execute('PRAGMA table_info(icon_numbers)')).rows.some((r) => r['name'] === 'pushed')) await db.execute('ALTER TABLE icon_numbers ADD COLUMN pushed TEXT')
+    for (const row of (await db.execute('SELECT device_id, user_id, said, pushed FROM icon_numbers')).rows) {
+      const device = asleep(String(row['user_id']), row['said'] == null ? null : JSON.parse(String(row['said'])) as Said)
+      if (row['pushed'] != null) device.pushed = JSON.parse(String(row['pushed'])) as IconNumber
+      this.devices.set(String(row['device_id']), device)
+      // Also with a clock that was ahead before the restart: a sleeping app takes nothing that is not newer.
+      this.order = Math.max(this.order, device.pushed?.order ?? 0)
+    }
     for (const s of this.hub.sessions.list()) this.needy(s)
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
       if (!this.devices.size || !event.startsWith('MESSAGE_')) return
@@ -152,26 +158,34 @@ export class IconNumbers {
     if (!device || device.userId !== c.userId) return
     // The page shows its own number now and takes away what is over, whatever Apple brought before.
     if (c.visible) {
-      device.pushed = null
+      this.stands(c.deviceId, device, null)
       device.alerted.clear()
       device.read.clear()
-    } else if (device.pushed === null) {
-      // It went out of sight with the right number on it: nothing to push until that changes.
-      device.pushed = (await this.beside(c.userId)).get(c.deviceId) ?? null
     }
     const { id, beside, threads } = (waits ?? {}) as { id?: unknown; beside?: unknown; threads?: unknown }
-    if (typeof id !== 'string' || !id || id.length > 64 || id === device.said?.id || !Number.isSafeInteger(beside) || (beside as number) < 0 || !Array.isArray(threads)) return
-    // Of this moment: the page has heard of all that waits by now, or says it again when it has.
-    device.said = { id, beside: beside as number, threads: threads.filter((t): t is string => typeof t === 'string' && /^\d{1,20}$/.test(t)).slice(0, THREADS_AT_MOST), known: [] }
-    const said = device.said
-    said.known = (await this.things(c.userId)).map((thing) => thing.key)
-    if (device.said === said) await this.keep(c.deviceId)
-    this.changed(c.userId)
+    if (typeof id === 'string' && id && id.length <= 64 && id !== device.said?.id && Number.isSafeInteger(beside) && (beside as number) >= 0 && Array.isArray(threads)) {
+      // Of this moment: the page has heard of all that waits by now, or says it again when it has.
+      const said: Said = (device.said = { id, beside: beside as number, threads: threads.filter((t): t is string => typeof t === 'string' && /^\d{1,20}$/.test(t)).slice(0, THREADS_AT_MOST), known: [] })
+      said.known = (await this.things(c.userId)).map((thing) => thing.key)
+      if (device.said === said) await this.keep(c.deviceId)
+      this.changed(c.userId)
+    }
+    if (c.visible || device.pushed) return
+    // It went out of sight with the right number on it: nothing to push until that changes.
+    const number = (await this.beside(c.userId)).get(c.deviceId)
+    if (number && !c.visible && !device.pushed) this.stands(c.deviceId, device, number)
+  }
+
+  // What stands on its icon while it sleeps, kept over a restart: else each would get a push then, with a number it has.
+  private stands(deviceId: string, device: Device, number: IconNumber | null) {
+    if (!device.pushed && !number) return
+    device.pushed = number
+    void this.hub.store.db.execute({ sql: 'UPDATE icon_numbers SET pushed = ? WHERE device_id = ?', args: [number && JSON.stringify(number), deviceId] }).catch((error) => console.error('[icon number]', error))
   }
 
   private keep(deviceId: string) {
     const { userId, said } = this.devices.get(deviceId)!
-    return this.hub.store.db.execute({ sql: 'INSERT INTO icon_numbers (device_id, user_id, said) VALUES (?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET user_id = excluded.user_id, said = excluded.said', args: [deviceId, userId, said && JSON.stringify(said)] })
+    return this.hub.store.db.execute({ sql: 'INSERT INTO icon_numbers (device_id, user_id, said) VALUES (?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET user_id = excluded.user_id, said = excluded.said, pushed = CASE user_id WHEN excluded.user_id THEN pushed END', args: [deviceId, userId, said && JSON.stringify(said)] })
   }
 
   // What waits for him beside his chats, as the page counts it (App.tsx useInboxCount).
@@ -227,6 +241,11 @@ export class IconNumbers {
     return number?.badge ? number : {}
   }
 
+  /** An alert of this chat went to the app itself: it can still stand there once the app sleeps. */
+  showed(deviceId: string, chat: string) {
+    if (chat) this.devices.get(deviceId)?.alerted.add(chat)
+  }
+
   /** Apple took an alert of this chat, with this number if it had one. */
   took(deviceId: string, chat: string, number: IconNumber | undefined) {
     const device = this.devices.get(deviceId)
@@ -238,7 +257,7 @@ export class IconNumbers {
   private brought(deviceId: string, device: Device, number: IconNumber, how: 'alert' | 'quiet') {
     this.note(deviceId, device.userId, how, number)
     if (device.pushed && device.pushed.order > number.order) return
-    device.pushed = number
+    this.stands(deviceId, device, number)
     device.wrongAt = null
   }
 
