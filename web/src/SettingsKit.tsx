@@ -44,10 +44,12 @@ import { canInvite } from './perms.ts'
 import { because, failureText } from './failure.ts'
 
 // The server the sidebar shows: the one picked last, else the primary.
-export function currentGuild(state: HubState) {
-  const picked = localStorage.getItem(`guild:${navigationViewer(state)}`)
-  return store.guilds().find((g) => g.id === picked) ?? store.guilds()[0] ?? { ...state.guild, icon: null }
-}
+const guildKey = (state: HubState) => `guild:${navigationViewer(state)}`
+const pickedGuild = (state: HubState) => store.guilds().find((g) => g.id === localStorage.getItem(guildKey(state)))
+export const currentGuild = (state: HubState) => pickedGuild(state) ?? store.guilds()[0] ?? { ...state.guild, icon: null }
+/** The sidebar shows this one without a press of his: a new device opens on some chat's, and another window picks its own.
+ *  `first`: only where none was picked. */
+export const showsGuild = (state: HubState, id: string, first = false) => { if (!first || !pickedGuild(state)) localStorage.setItem(guildKey(state), id) }
 /** Whether an invite opened away from any server (Messages) has its form: it opens in this one. */
 export const invitesHere = (state: HubState | null) => state !== null && canInvite(currentGuild(state).id)
 

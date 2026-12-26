@@ -51,7 +51,7 @@ import { ShellMark, useLeftShells } from './TerminalPage.tsx'
 import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
-import { invitesHere } from './SettingsKit.tsx'
+import { invitesHere, showsGuild } from './SettingsKit.tsx'
 import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
@@ -1949,6 +1949,8 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
   latestOpen.current = openLatest
   const onOpen = useCallback((id: string) => latestOpen.current(id), [])
   const scope = railPick ? `extension:${railPick}` : guild
+  const old = useStore((d) => d.keptAt !== undefined)
+  useEffect(() => { if (!old && guild !== DM_GUILD) showsGuild(state, guild, true) }, [old, guild])
   const menuGrant = useGrant(guild)
   const columns = useColumns()
   const narrow = useMediaQuery(PHONE)
@@ -2283,7 +2285,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
     const muted = Boolean(state.notifications?.hide_muted?.includes(gid))
     const server = { id: gid, type: -1 } as Channel
     const notifications = () => bellSheet(state, server, { x: r.left + 8, y: r.bottom + 8 }, show)
-    const there = (run: () => void) => { if (gid !== guild) onGuild(gid); run() }
+    const there = (run: () => void) => { if (gid !== guild) onGuild(gid); else showsGuild(state, gid); run() }
     const invite: SheetAction[] = canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite', leads: true, run: () => there(() => sessionActions.settings?.('invite')) }] : []
     const settings: SheetAction[] = can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear', leads: true, run: () => there(() => sessionActions.settings?.('server')) }] : []
     // As Discord's server menu, for people who can manage channels.
