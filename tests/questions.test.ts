@@ -284,7 +284,11 @@ test('the agent of a thread that its bot has only just started reads what it is 
   const byHand = async (channel: string) => (await owner.json(`/client/channels/${channel}/messages/${await write(owner, channel, `look at <#${to}>`)}/threads`, { method: 'POST', json: { name: 'By hand' } })).id as string
   const seen = async (id: string) => [(await call(desk, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status, (await call(laptop, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status]
   await api(side, `/channels/${begun[1]}/messages`, { content: 'on it' })
-  expect(await seen(await byHand(side.project))).toEqual([200, 404])
+  const hand = await byHand(side.project)
+  expect(await seen(hand)).toEqual([200, 404])
+  // A private one is read by fewer than those beside it, so they say nothing of it.
+  await t.hub.twin.prisma.channel.update({ where: { id: hand }, data: { type: 12 } })
+  expect(await seen(hand)).toEqual([404, 404])
   const bare = (await api(desk, `/guilds/${desk.guild}/channels`, { name: 'nobody', type: 0, parent_id: heading.id })).id
   expect(await seen(await byHand(bare))).toEqual([404, 404])
 })

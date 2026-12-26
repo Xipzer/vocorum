@@ -8,7 +8,7 @@
 // reads that chat: `may` is the one place that says yes. Every no is the same answer, as for a wrong number.
 
 import type http from 'node:http'
-import { InteractionType, MessageFlags, MessageType } from 'discord-api-types/v10'
+import { ChannelType, InteractionType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import { P, THREAD_TYPES } from './access.ts'
@@ -180,8 +180,9 @@ export class ThreadReading {
   }
 
   // A thread that a person started by hand: no bot has a hand in it yet. It is the computer's that works in the newest other thread there.
+  // Who reads a public thread reads those beside it, so this opens nothing that asking from one of those does not. A private one has readers of its own.
   private async besideIt({ id, parentId, type }: Channel): Promise<string | null> {
-    if (!parentId || !THREAD_TYPES.has(type)) return null
+    if (!parentId || !THREAD_TYPES.has(type) || type === ChannelType.PrivateThread) return null
     const others = await this.hub.twin.prisma.channel.findMany({ where: { parentId, id: { not: id } }, select: { id: true }, orderBy: { createdAt: 'desc' }, take: 10 })
     for (const other of others) {
       const { machine } = await this.hub.inbox.machineIn(other.id)
