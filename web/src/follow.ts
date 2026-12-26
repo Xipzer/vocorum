@@ -676,8 +676,9 @@ export class Following {
   // the list's top, arrives in the same way, from the side he is on. The message comes to rest in the
   // middle of the list; on a touch screen at its top, and so does one too tall for the list, clear of a
   // bar that hangs there (`under`). One the end will not let move leaves him at the newest message.
-  // `from`: the stretch it is in has just landed between him and it, so what is in view says nothing.
-  show(el: HTMLElement, row?: Element, under = 0, arrived?: () => void, from?: 'above' | 'below') {
+  // `from`: the stretch it is in has just landed between him and it, so what is in view says nothing. `here`: the chat
+  // opens at it, and he has seen nothing else of it: it stands there.
+  show(el: HTMLElement, row?: Element, under = 0, arrived?: () => void, from?: 'above' | 'below' | 'here') {
     this.takeRoom(true)
     this.takeOver(el)
     let last = 0
@@ -692,7 +693,8 @@ export class Following {
       return arrived?.()
     }
     const way = from === 'above' ? -Infinity : from === 'below' ? Infinity : el.scrollTop - rest(), pane = el.clientHeight
-    if (Math.abs(way) > NEAR * pane) this.scroll(el, rest() + Math.sign(way) * pane * (touch() ? 0.5 : NEAR))
+    if (from === 'here') this.scroll(el, rest())
+    else if (Math.abs(way) > NEAR * pane) this.scroll(el, rest() + Math.sign(way) * pane * (touch() ? 0.5 : NEAR))
     this.glide(el, rest, true, arrived)
   }
 

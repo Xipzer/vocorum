@@ -423,6 +423,7 @@ const EARLIER: OutlineRow[] = [
 // view, and how far below the top it was. A reader at the newest message comes back there.
 type ReadingRow = { id: string; y: number }
 const places = new Map<string, ReadingRow[]>()
+const BOUND_MS = 4000
 store.onViewerChange(() => places.clear())
 
 // Where a page of the chat could not be read.
@@ -2804,6 +2805,14 @@ export function Chat({
   // On a hash change the channel can commit before the message request
   // arrives as a prop. The cached tail must not be read during that commit.
   const hasDestination = Boolean(jumpTo || /^#\/c\/(\d+)\/\d+/.exec(location.hash)?.[1] === channel.id)
+  // A link or a search result opens the chat at a message that is not here yet: until it is, or cannot be had, or the
+  // hub takes too long, the outlines stand. (The newest page came first: he was shown the end, and taken away from it.)
+  const [bound, setBound] = useState(() => hasDestination ? jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1] : undefined)
+  useEffect(() => {
+    if (!bound) return
+    const late = window.setTimeout(() => setBound(undefined), BOUND_MS)
+    return () => window.clearTimeout(late)
+  }, [bound])
   const place = useRef(hasDestination ? undefined : places.get(channel.id))
   const restoring = useRef({ pages: 0, oldest: '' })
   // He opens the chat at a place that is not its end, and is not there yet: `hub` while its messages are asked for.
@@ -2951,7 +2960,7 @@ export function Chat({
   awaited.current = (page) => isWaiting(page) || (entering.current && !told) || Boolean(alone.current && page && !reaches(page, onEntry.after!))
   const left = () => { entering.current = alone.current = false }
   const drawn = useRef(false)
-  const veiled = isWaiting(entry) && !drawn.current && !entry?.overdue
+  const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && !entry.list.some((m) => m.id === bound)))
   // Nothing older or missing is asked for until he is at his place.
   const late = useLateRows(scroller, follow, output || hasDestination || Boolean(reveal || selection.picked))
   // Where he reads (reading-place.ts), unless the chat is still putting him somewhere (a jump, the New line, a place put
@@ -2961,7 +2970,7 @@ export function Chat({
   const [spot] = useState(() => new ReadingPlace(follow, (el) => placing.current(el), (row) => go.current?.off(row) ?? 0))
   placing.current = (el) => Boolean(place.current || travellingList(el) || hasDestination || waitingJump.current || catchingUp() || el.closest('[aria-hidden="true"]') || document.visibilityState !== 'visible')
   useEffect(() => () => spot.forget(), [channel.id, spot])
-  const history = useMessageHistory(channel.id, entry, scroller, follow, spot, () => late.on || isWaiting(entry), late.few)
+  const history = useMessageHistory(channel.id, entry, scroller, follow, spot, () => late.on || veiled || isWaiting(entry), late.few)
   const seeking = useRef<object>(undefined)
   const [, gaveUp] = useState(0)
   // For the stall log: how long a chat that had to be fetched took to show its messages. Most of
@@ -3310,7 +3319,7 @@ export function Chat({
     chatDrawn(scroller, channel.id, !shows || opensAt.current === 'hub' ? undefined : hasDestination || opensAt.current ? null : entry.kept ? 'kept' : 'hub',
       store.data.keptAt === undefined ? 'hub' : 'kept', () => scroller.current?.getElementsByClassName('message').length ?? 0)
   }
-  opens.current = () => { opensAt.current = null; stands() }
+  opens.current = () => { opensAt.current = null; setBound(undefined); stands() }
   useLayoutEffect(stands)
   useLayoutEffect(() => () => chatGone(channel.id, scroller), [channel.id])
   useLayoutEffect(() => () => {
@@ -3725,6 +3734,7 @@ export function Chat({
     left()
     stopGlide(undefined, true)
     if (opened) opensAt.current ??= 'place'
+    const unseen = opened && !drawn.current
     const mine = jumping.current
     const access = store.data.accessVersion
     const wanted = () => {
@@ -3823,12 +3833,13 @@ export function Chat({
       if (!current()) return void retired()
       flushSync(() => setFound(was => new Map(was).set(id, (was.get(id) ?? 0) + 1)))
     }
-    follow.show(pane, ...landing(el), () => { arrived(opened); opens.current() }, !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
+    follow.show(pane, ...landing(el), () => { arrived(opened); opens.current() }, unseen ? 'here' : !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
   useEffect(() => {
     if (!jumpTo) return
     onJumpStarted?.(jumpTo)
+    setBound((now) => now && jumpTo.messageId)
     void jump(jumpTo.messageId, undefined, undefined, false, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpTo?.nonce])
