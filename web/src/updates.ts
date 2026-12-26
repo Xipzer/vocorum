@@ -343,8 +343,10 @@ async function throughApp(on: On) {
   begin('desktop')
   change({ app: state.app.version })
   keepPlace()
+  // Its bar goes on until the app ends, which no page hears of: the app that comes back goes on from there.
+  const keeps = window.setInterval(() => { if (state.press) keepPress({ ...state.press, share: Math.max(state.press.share, placeNow().drawn ?? 0) }) }, 200)
   // It answers only when it did not.
-  await on(invoke('install_app_update'))
+  try { await on(invoke('install_app_update')) } finally { window.clearInterval(keeps) }
 }
 
 let walk = 0

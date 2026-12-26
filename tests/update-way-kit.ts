@@ -220,7 +220,8 @@ export async function openWay(way: Way, kind: Kind, { fetches = 500, offer = nul
       if (cmd === 'check_app_update' && shell.silent) throw new Error('No answer')
       if (cmd === 'check_app_update') return offered() && { version: offered(), notes: '- The tray menu opens where it is pressed.' }
       if (cmd === 'install_app_update') {
-        await rest(600)
+        // As long as a real one takes at least: its bar goes on meanwhile.
+        await rest(2500)
         shell.installed++
         shell.version = offer!
         setTimeout(() => void shell.reopen().catch(() => {}), 0)
