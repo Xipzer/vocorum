@@ -6,6 +6,7 @@ import { chromium, type Browser, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
+import { heardText } from './helpers.ts'
 
 const check = test.skipIf(!behaviour)
 const origin = 'http://127.0.0.1:9876'
@@ -130,7 +131,7 @@ async function scene(phone?: 'browser' | 'app', history = messages) {
     expect((await p.locator('.job-card .job-label').allTextContents()).sort()).toEqual([...names].sort())
     const text = `${names.length} running`
     expect(await p.getByRole('button', { name: text, exact: true }).count()).toBe(1)
-    expect((await strip.innerText()).trim()).toBe(text)
+    expect(await heardText(strip)).toBe(text)
     if (expanded) expect(await strip.getAttribute('aria-expanded')).toBe('true')
     else if (await strip.getAttribute('aria-expanded') !== 'true') await strip.click()
     await panel.waitFor()

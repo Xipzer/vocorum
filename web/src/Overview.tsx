@@ -35,6 +35,7 @@ import { failureLine } from './retrying.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
+import { Tally } from './Tally.tsx'
 
 export const STYLE: Record<number, string> = { 1: ' primary', 3: ' success', 4: ' danger' }
 
@@ -207,14 +208,14 @@ const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowPr
   const machineName = useMachineName()
   const desktop = useDesktop()
   const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
-  return <div className="ov-item">
-    <button className="ov-main" data-opens={session.id} onClick={() => onOpen(session.id)}>
-      <BackgroundSign />
-      <span className="ov-title">{names(session.title)}{desktop && <><span className="visually-hidden">, </span>{where}</>}</span>
-      <span className="ov-age num">{backgroundOf(session)} running</span>
-      {!desktop && where}
-    </button>
-  </div>
+  const title = names(session.title)
+  const row = <button className="ov-main" data-opens={session.id} onClick={() => onOpen(session.id)}>
+    <BackgroundSign />
+    <span className="ov-title">{title}{desktop && <><span className="visually-hidden">, </span>{where}</>}</span>
+    <span className="ov-age"><Tally of="running" n={backgroundOf(session)} /></span>
+    {!desktop && where}
+  </button>
+  return <div className="ov-item">{desktop ? row : <HoldRow className="ov-hold" label={title} actions={null}>{row}</HoldRow>}</div>
 })
 const NO_SESSIONS: SessionSummary[] = []
 

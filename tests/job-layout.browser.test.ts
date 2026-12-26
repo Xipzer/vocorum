@@ -103,6 +103,12 @@ for (const [name, size, app] of SIZES)
       await p.waitForTimeout(400)
       wrong.push(...await faults(p, '.waiting-jobs .job-row'))
       await capture('rows')
+      // What can be done with a row comes in the place of its time, and lies on none of its words.
+      if (name === 'desktop') for (const row of await p.locator('.waiting-jobs .job-row').all()) {
+        await row.hover()
+        await expect.poll(() => row.locator('.job-jump').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+        wrong.push(...(await faults(p, '.waiting-jobs .job-row')).map((w) => `under the pointer, ${w}`))
+      }
       // Nothing else is in the list, so there is nothing to fold, and every name starts on one line.
       expect(await p.locator('.waiting-jobs .wait-heading button').count()).toBe(0)
       const lefts = await p.locator('.waiting-jobs .job-label').evaluateAll((all) => all.map((el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.round(r.getBoundingClientRect().left) }))
@@ -110,11 +116,24 @@ for (const [name, size, app] of SIZES)
       expect(new Set(lefts).size).toBe(1)
       // And every bar ends in one line, beside a button to cancel or not.
       expect(new Set(await p.locator('.waiting-jobs .job-track').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().right)))).size).toBe(1)
-      const row = p.locator('.waiting-jobs .job-line')
-      for (let i = 0; i < await row.count(); i++) await row.nth(i).click()
-      await p.waitForTimeout(500)
-      wrong.push(...(await faults(p, '.waiting-jobs .job-row')).map((w) => `open, ${w}`))
-      await capture('rows-open')
+      // One is open at a time: its first line stays where it was, its time and all that can be done with it on it.
+      const rows = p.locator('.waiting-jobs .job-row')
+      const middles = (i: number) => rows.nth(i).evaluate((row) => ['.job-label', '.work-age [aria-hidden]:not(svg)', '.job-jump', '.job-stop', '.hold-row-quick svg'].flatMap((s) => {
+        const el = row.querySelector(s), words = document.createRange()
+        if (!el?.checkVisibility()) return []
+        words.selectNodeContents(el)
+        const r = el.matches('svg') ? el.getBoundingClientRect() : words.getClientRects()[0]!
+        return [Math.round(r.top + r.height / 2 - row.getBoundingClientRect().top)]
+      }))
+      for (let i = 0; i < await rows.count(); i++) {
+        const [stood] = await middles(i)
+        await rows.nth(i).locator('.job-line').click()
+        await p.waitForTimeout(250)
+        wrong.push(...(await faults(p, '.waiting-jobs .job-row')).map((w) => `open, ${w}`))
+        const stands = await middles(i)
+        if (stands.some((at) => Math.abs(at - stood!) > 2)) wrong.push(`open, row ${i + 1}: its name stood at ${stood}, now its first line has ${stands.join(', ')}`)
+        await capture(`rows-open-${i + 1}`)
+      }
       expect(wrong).toEqual([])
     } finally { await p.context().close() }
   }, 60_000)

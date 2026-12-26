@@ -6,6 +6,7 @@ import path from 'node:path'
 import { chromium, type BrowserContext, type WebSocketRoute } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, webDir } from './fold-kit.ts'
+import { heardTexts } from './helpers.ts'
 import { holdRow } from './hold-in-view.ts'
 
 const ready = behaviour && engine === 'chromium'
@@ -72,7 +73,7 @@ async function client(ctx: BrowserContext, theme: string) {
   const frames = () => p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   const raw = () => p.evaluate(({ channel, id }) => localStorage.getItem(`outbox:edit:${localStorage.getItem('input:active')}:${channel}:${id}`), { channel: thread.id, id: target })
   const checkCount = async () => {
-    await expect.poll(() => count.allInnerTexts()).toEqual(queue.total ? [`${queue.total} waiting`] : [])
+    await expect.poll(() => heardTexts(count)).toEqual(queue.total ? [`${queue.total} queued`] : [])
     await frames()
   }
   const change = async (items: object[], vouched = true) => {

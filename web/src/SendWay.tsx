@@ -15,6 +15,9 @@ import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
+import { RunTime, Tally } from './Tally.tsx'
+import type { Ends } from './expected.ts'
+import { useSlides } from './slides.ts'
 import { runningCount, useWork } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
@@ -38,6 +41,7 @@ import { isWorking } from './activity.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { WaitSection } from './WaitSection.tsx'
 import { pressable } from './pressable.ts'
+import { useRan } from './message-age.ts'
 import { fits } from './window-fits.ts'
 
 // The third way. `false` leaves Interrupt and Queue.
@@ -135,12 +139,20 @@ export function AsleepPart({ channelId, sleep }: { channelId: string; sleep: Sle
   </>
 }
 
-// What the count at the line's end opens, for the words at its start.
-const Opens = createContext<() => void>(() => {})
-/** The agent rests, its work goes on: a press opens what that is, as the count at the line's other end does. */
-export function BackgroundWords({ sleep }: { sleep: Sleep | null }) {
-  return <button type="button" className="strip-open strip-status num run-words" onClick={useContext(Opens)}>
-    <strong>In the background</strong>{sleep && <> · wakes at {untilTime(sleep.until)}</>}
+// The count at the line's end, for the words at its start: what it says, and what a press on it opens.
+const Count = createContext({ says: '', open: () => {} })
+/** The agent rests, its work goes on: a press opens what that is, as the count at the line's other end does. `ends`: what
+ *  of it ends last, of all that says when. */
+export function BackgroundWords({ sleep, ends }: { sleep: Sleep | null; ends: Ends | null }) {
+  const time = useRef<HTMLSpanElement>(null), last = useRef(ends)
+  if (ends) last.current = ends
+  const timed = useFades(Boolean(ends), time) ? last.current : null
+  const { text } = useRan(timed?.from, timed?.to), { says, open } = useContext(Count)
+  const [words] = useSlides<HTMLButtonElement>(`${text} ${says}`, (strip) => strip.closest('.footer-line')!)
+  return <button ref={words} type="button" className="strip-open strip-status num run-words" onClick={open}>
+    <strong>In the background</strong>
+    {timed && <span ref={time} className="fades" data-gone={!ends || undefined}><RunTime {...timed} /></span>}
+    {sleep && <span className="strip-wakes">wakes at {untilTime(sleep.until)}</span>}
   </button>
 }
 
@@ -159,16 +171,18 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
   const of = `${channelId} ${running.map((j) => j.id).join()} ${beside}`
   const tell = useCallback((n: number) => setTotal((was) => (was?.n === n && was.of === of ? was : { n, of })), [of])
   const n = total?.of === of ? total.n : runningCount(running, beside)
-  const label = [n && `${n} running`, count && `${count} waiting`].filter(Boolean).join(' · ')
-  const said = useRef(label)
-  if (label) said.current = label
+  const label = [n && `${n} running`, count && `${count} queued`].filter(Boolean).join(' · ')
+  const said = useRef({ label, n, count })
+  if (label) said.current = { label, n, count }
+  const asOf = count > 0 && queue && !queue.vouched ? clock(new Date(queue.reportedAt).toISOString()) : null
   // The list opens as one container grown out of the count, upward, with the count inside it
   // (send-way.css, .wait-panel). `open` is where it is going, `shown` whether it is drawn: it stays
   // drawn while it closes, and a press while it moves turns it back from where it is.
   const [open, setOpen] = useState(false)
   const [shown, setShown] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
-  const countButton = useRef<HTMLButtonElement>(null)
+  const says = `${label} ${asOf}`
+  const [countButton] = useSlides<HTMLButtonElement>(says)
   const tally = useFades(Boolean(label), countButton)
   const want = useRef(false)
   want.current = open
@@ -333,13 +347,14 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
   return (
     <>
       <div ref={root} className={tally || strip?.sleep ? 'footer-line send-strip' : 'footer-line'} data-state={strip?.busy ? 'busy' : strip?.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined}>
-        <Opens.Provider value={toggle}>{children}</Opens.Provider>
+        <Count.Provider value={{ says, open: toggle }}>{children}</Count.Provider>
         <span className="strip-gap" />
         {tally && (
-          <button ref={countButton} type="button" className="strip-count num fades" data-gone={!label || undefined} inert={!label} aria-label={said.current} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
-            <Icon name="down" size={14} />
-            <span>{said.current}</span>
-            {count > 0 && queue && !queue.vouched && <span className="strip-asof"> · as of {clock(new Date(queue.reportedAt).toISOString())}</span>}
+          <button ref={countButton} type="button" className="strip-count num fades" data-gone={!label || undefined} inert={!label} aria-label={said.current.label} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
+            <span className="strip-arrow"><Icon name="down" size={14} /></span>
+            {said.current.n > 0 && <Tally of="running" n={said.current.n} />}
+            {said.current.count > 0 && <Tally of="queued" n={said.current.count} />}
+            {asOf && <span className="strip-asof">as of {asOf}</span>}
           </button>
         )}
         {shown && (
@@ -653,7 +668,7 @@ export function QueueTag({ message }: { message: Message }) {
   const mark = queueMark(message, useThreadQueue(message.channel_id, on))
   if (!mark || deliveryOf(message) === 'add') return null
   switch (mark.kind) {
-    case 'queued': return <span className="queue-tag"><Icon name="clock" size={12} />Queued</span>
+    case 'queued': return <span className="queue-tag"><Icon name="queue" size={12} />Queued</span>
     case 'starting': return <span className="queue-tag"><Icon name="branch" size={12} />Starting a fork</span>
     case 'fork': return <button type="button" className="queue-tag link" onClick={() => sessionActions.openThread?.(mark.thread)}><Icon name="branch" size={12} />Fork</button>
     case 'merged': return <span className="queue-tag"><Icon name="queue" size={12} />Merged</span>

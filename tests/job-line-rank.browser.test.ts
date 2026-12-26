@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { heardText, waitFor } from './helpers.ts'
 
 // Long for an agent's name: with "is working · 12s" it takes most of a phone's line.
 const NAME = 'Studio in the attic'
@@ -71,8 +71,7 @@ const layout = (p: Page) =>
     const innerEdge = rect(seen).right - parseFloat(getComputedStyle(seen).borderRightWidth)
     const words = [...line.querySelectorAll('.line-part .num')].find((el) => /is (working|typing)/.test(el.textContent ?? '')) as HTMLElement | undefined
     const count = line.querySelector('.strip-count')
-    const figures = document.createRange()
-    if (count) figures.selectNodeContents(count)
+    const figures = [...document.querySelectorAll('.strip-count .tally > [aria-hidden]')].at(-1)
     return {
       // One rule for every device: the count ends at the box's edge (an iPad had it 16pt further in than a phone).
       line: { ...rect(line), end: innerEdge },
@@ -80,14 +79,12 @@ const layout = (p: Page) =>
       boxTop: Math.round(box.getBoundingClientRect().top),
       words: words && { ...rect(words), scroll: words.scrollWidth, client: words.clientWidth, text: words.textContent },
       count: count && rect(count),
-      figuresEnd: rect(seen).right - figures.getBoundingClientRect().right,
-      label: count?.textContent,
+      figuresEnd: figures && rect(seen).right - rect(figures).right,
     }
   })
 
 async function checkCount(p: Page, queued: boolean) {
-  const label = queued ? '2 running · 1 waiting' : '2 running'
-  await expect.poll(async () => (await layout(p)).label).toBe(label)
+  await expect.poll(() => heardText(p.locator('.status-line .strip-count'))).toBe(queued ? '2 running 1 queued' : '2 running')
   const at = await layout(p)
   expect(at.count!.right).toBeCloseTo(at.line.end, 0)
   // Where the figures of the list it opens end.
@@ -115,7 +112,7 @@ async function checkIdle(p: Page, strip: boolean) {
 async function tapGoes(p: Page, touch: boolean) {
   const card = p.locator(`#m-${models} .job-card`)
   const count = p.locator('.status-line .strip-count')
-  const queued = (await count.innerText()).includes('waiting')
+  const queued = (await heardText(count))!.includes('queued')
   await (touch ? count.tap() : count.click())
   const jobs = p.getByRole('region', { name: 'Jobs' })
   await jobs.waitFor()

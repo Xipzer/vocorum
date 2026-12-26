@@ -3,7 +3,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { ready, startFold, type Fold, watchSockets, signedContext } from './fold-kit.ts'
-import { pairedDevice, TestDevice, NO_CHAT } from './helpers.ts'
+import { heardTexts, pairedDevice, TestDevice, NO_CHAT } from './helpers.ts'
 
 // Two real viewers of one machine: the owner sees both sessions, the member one.
 // Changing only the hidden session must leave every member count, label and detail alone.
@@ -42,7 +42,8 @@ const read = (p: Page) => p.evaluate(() => {
   const text = (n: Element | null | undefined) => n?.textContent?.replace(/\s+/g, ' ').trim() ?? null
   return {
     marks: q('.agents-button, .machines-button').map(n => [n.getAttribute('aria-label'), n.getAttribute('title'), text(n.querySelector('.count-badge'))]),
-    machines: q('.db-machine').map(n => `${n.className}: ${text(n.querySelector('.db-machine-state'))}`),
+    // A count shows a sign and figures; its words are heard.
+    machines: q('.db-machine').map(n => `${n.className}: ${[...n.querySelectorAll('.db-machine-state .visually-hidden')].map(text).join(' ') || text(n.querySelector('.db-machine-state'))}`),
     heads: q('.db-h').map(text),
     tabs: q('[role=tab]').map(text).filter(t => /Waiting|Running/.test(t ?? '')),
     services: q('.service-counts').map(n => n.getAttribute('aria-label')),
@@ -91,17 +92,17 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
   const check = async (step: string, expected: Awaited<ReturnType<typeof read>>) => {
     await settle()
     const now = await read(p)
-    records.push({ step, member: now, owner: await ownerMachine.allInnerTexts() })
+    records.push({ step, member: now, owner: await heardTexts(ownerMachine) })
     expect.soft(now, step).toEqual(expected)
   }
   try {
     await open(ownerPage)
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 waiting'])
+    await expect.poll(() => heardTexts(ownerMachine)).toEqual(['1 waiting for you'])
     await open(p)
     // Before revocation the member can read both, and the hidden-to-be session counts.
-    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting'])
+    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting for you'])
     const shared0 = await read(p)
-    records.push({ step: 'both visible', member: shared0, owner: await ownerMachine.allInnerTexts() })
+    records.push({ step: 'both visible', member: shared0, owner: await heardTexts(ownerMachine) })
 
     revokedAt = frames.length
     await owner.json(`/client/channels/${kimaki.id}/permissions/${user}`, { method: 'PUT', json: { type: 1, deny: String(P.VIEW_CHANNEL), allow: '0' } })
@@ -109,19 +110,19 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
     await prompt('Late change during revocation')
     await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine ok: Idle'])
     const restricted = await read(p)
-    records.push({ step: 'revoked', member: restricted, owner: await ownerMachine.allInnerTexts() })
+    records.push({ step: 'revoked', member: restricted, owner: await heardTexts(ownerMachine) })
     expect(restricted.marks.map(([label, , badge]) => [label, badge])).toEqual([['Agents', null], ['Machines', null]])
 
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 running'])
+    await expect.poll(() => heardTexts(ownerMachine)).toEqual(['1 running'])
     await check('hidden running', restricted)
     await answer()
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['Idle'])
+    await expect.poll(() => heardTexts(ownerMachine)).toEqual(['Idle'])
     await check('hidden done', restricted)
     await question()
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 waiting'])
+    await expect.poll(() => heardTexts(ownerMachine)).toEqual(['1 waiting for you'])
     await check('hidden waiting', restricted)
     await prompt('Running again')
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 running'])
+    await expect.poll(() => heardTexts(ownerMachine)).toEqual(['1 running'])
     await check('hidden running again', restricted)
 
     // A fresh snapshot read while the hidden session runs, answered late, after it went back to waiting.
@@ -137,7 +138,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
     await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
     await expect.poll(() => holding).toBe(true)
     await question()
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 waiting'])
+    await expect.poll(() => heardTexts(ownerMachine)).toEqual(['1 waiting for you'])
     held.resolve()
     await p.locator('.machines-button').first().click()
     await p.locator('.machines-panel .db-machine').first().waitFor()
@@ -153,11 +154,11 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
       content: '**Question:** Keep the shared change?',
       components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('commit').setLabel('Keep').setStyle(ButtonStyle.Success))],
     })
-    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting'])
+    await expect.poll(async () => (await read(p)).machines).toEqual(['db-machine warn: 1 waiting for you'])
     const live = await read(p)
-    records.push({ step: 'visible waiting', member: live, owner: await ownerMachine.allInnerTexts() })
+    records.push({ step: 'visible waiting', member: live, owner: await heardTexts(ownerMachine) })
     await prompt('Hidden running beside a visible ask')
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 running · 1 waiting'])
+    await expect.poll(() => heardTexts(ownerMachine)).toEqual(['1 running 1 waiting for you'])
     await check('hidden running beside visible ask', live)
     await answer()
     await check('hidden done beside visible ask', live)
@@ -168,9 +169,9 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
       await open(second.p)
       await expect.poll(async () => (await read(second.p)).machines).toEqual(live.machines)
       expect(await read(second.p)).toEqual(live)
-      for (const [step, change, shown] of [['fresh hidden waiting', question, '2 waiting'], ['fresh hidden running', () => prompt('Fresh window run'), '1 running · 1 waiting'], ['fresh hidden done', answer, '1 waiting']] as const) {
+      for (const [step, change, shown] of [['fresh hidden waiting', question, '2 waiting for you'], ['fresh hidden running', () => prompt('Fresh window run'), '1 running 1 waiting for you'], ['fresh hidden done', answer, '1 waiting for you']] as const) {
         await change()
-        await expect.poll(() => ownerMachine.allInnerTexts()).toEqual([shown])
+        await expect.poll(() => heardTexts(ownerMachine)).toEqual([shown])
         await check(step, live)
         expect.soft(await read(second.p), step).toEqual(live)
       }

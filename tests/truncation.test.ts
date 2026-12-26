@@ -127,7 +127,6 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
   ]],
   ['a word inside text that wraps: it stays whole and the paragraph breaks around it', [
     'styles/44-sign-in-welcome.css: .login-help code',
-    'styles/66-dashboard.css: .db-machine-state > span',
   ]],
   // Not yet right: a channel name whose first word is wider than the line runs past the message. The
   // glyph and the word can only be kept together and the word still broken with the word in an element

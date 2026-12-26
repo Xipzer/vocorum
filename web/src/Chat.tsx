@@ -26,10 +26,11 @@ import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
+import type { Ends } from './expected.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
 import { eachSecond } from './seconds.ts'
 import { duration } from '../../src/duration.ts'
-import { shownState, useInBackground } from './background.ts'
+import { shownState, useBackgroundEnds, useInBackground } from './background.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cardFiles } from './card-files.ts'
 import { cameUp, goingUp, sentPicture, upSince } from './sent-files.ts'
@@ -2579,7 +2580,7 @@ function JobHistory({ channelId, follow }: { channelId: string; follow: Followin
 // draw into a tick or a cross where they stood, and the words go (send-way.css, .line-part). Where what it left running goes
 // on, they empty in place instead: nothing has come to its end.
 const RUN_END = { done: 'M3.5 7.5 7.3 11.2 14.5 3', failed: 'M4.5 2.5 13.5 11.5M13.5 2.5 4.5 11.5' }
-function RunPart({ work, says, watch, sleep }: { work: Work; says: Says; watch: RunLine; sleep: ReturnType<typeof useSleep> }) {
+function RunPart({ work, says, watch, sleep, ends }: { work: Work; says: Says; watch: RunLine; sleep: ReturnType<typeof useSleep>; ends: Ends | null }) {
   const going = says === 'work'
   const names = useRef(work.names), also = useRef<HTMLSpanElement>(null), typed = useRef<ReactNode>(null)
   if (going) names.current = work.names
@@ -2588,7 +2589,7 @@ function RunPart({ work, says, watch, sleep }: { work: Work; says: Says; watch: 
   const drawn = useFades(typing, also)
   return <>
     <span className="run-mark"><WorkingDots />{isMark(says) && <svg className={`run-end ${says}`} viewBox="0 0 18 14"><path pathLength="1" d={RUN_END[says]} /></svg>}</span>
-    {says === 'background' ? <BackgroundWords sleep={sleep} /> : <span className="num run-words">
+    {says === 'background' ? <BackgroundWords sleep={sleep} ends={ends} /> : <span className="num run-words">
       <strong>{together(names.current)}</strong> {are(names.current)} working<WorkingFor work={work} line={watch} going={going} />
       {drawn && <span ref={also} className="fades" data-gone={!typing || undefined}> · {typed.current}</span>}
     </span>}
@@ -2609,7 +2610,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
   const sleep = useSleep(channelId, work.busy)
-  const background = useInBackground(channelId)
+  const background = useInBackground(channelId), ends = useBackgroundEnds(channelId, jobs)
   const end = useStore((d) => runEnd(d.sessions[channelId]))
   const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null })
   const machineName = useMachineName()
@@ -2631,7 +2632,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
               <Icon name="clock" size={14} />
               {scheduled} scheduled {scheduled === 1 ? 'message' : 'messages'}{next && ` · ${scheduled > 1 ? 'next ' : ''}${remindTime(next)}`}
             </button>
-          ) : <RunPart work={work} says={says} watch={watch} sleep={sleep} />}
+          ) : <RunPart work={work} says={says} watch={watch} sleep={sleep} ends={ends} />}
       </LinePart>}
     </SendStrip>
   </div>

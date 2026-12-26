@@ -196,6 +196,9 @@ html:not([data-desktop]) {
   border-radius: 50%;
   background: var(--text-faint);
 }
+.sys-row > .tally {
+  color: var(--text-muted);
+}
 .sys-row > i.ok {
   background: var(--ok);
 }

@@ -61,7 +61,8 @@
 /* Jump is a quiet word on the row, not a pill: it takes colour only under the pointer or focus. */
 .job-jump {
   border-radius: var(--r-inline);
-  padding-inline: 6px;
+  /* On the line of the words beside it. */
+  padding: 2px 6px 0;
   color: var(--text-faint);
   background: transparent;
   font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font);
@@ -84,8 +85,11 @@
   /* What can be done with it comes in the place of its words, as a queued message's actions do in its age's. */
   .job-row:hover { --acts: 1; --acts-hit: auto; --acts-words: 0; }
   .job-row:has(:focus-visible) { --acts: 1; --acts-hit: auto; --acts-words: 0; }
-  .job-target :is(.job-meter > span:not(.job-track), .job-line > .work-age) { opacity: var(--acts-words, 1); }
+  .job-target :is(.work-age, .job-meter:last-child > span:not(.job-track)) { opacity: var(--acts-words, 1); }
   .job-row:has(> .job-cancel) { --job-aside: 64px; }
+  /* As wide as Jump and Cancel together: the words beside it stay. Opened, one with no time has its name there. */
+  .job-row:has(> .job-cancel) .work-age { min-width: 92px; }
+  .job-line[aria-expanded="true"]:not(:has(> .work-age)) > .job-line-title { padding-inline-end: calc(var(--job-aside, 2px) + 42px); }
   .job-row > .job-cancel:not(:has(.job-error, :disabled)) { position: absolute; inset: 0 0 auto auto; opacity: var(--acts, 0); pointer-events: var(--acts-hit, none); transition: opacity var(--fast); }
   .job-row .job-stop { min-height: 24px; padding-inline: 8px; }
 }
@@ -96,7 +100,14 @@
   .job-row:has(.hold-row-quick) { --job-quick: 36px; }
   /* On a phone how far it is stands under its name: what can be done with it is in line with the name. */
   .wait-panel[data-phone] .job-row:has(.job-line > .job-meter) { --quick-up: -8px; & .job-jump { padding-bottom: 16px; } }
-  .job-target:has(> .job-jump):has(> .job-entry > .job-line[aria-expanded="true"]) .job-line-title { padding-inline-end: 44px; }
+  /* Open, its first line stays where it is, however long the name, and makes room for Jump at its end. */
+  .job-line > .work-age { transition: translate var(--move) var(--ease-out); }
+  .job-target:has(> .job-jump):has(> .job-entry > .job-line[aria-expanded="true"]) {
+    --job-room: 44px;
+    & .job-line { align-content: start; padding-top: calc(var(--wait-row) / 2 - 10px + var(--quick-up, 0px)); }
+    & .job-meter, & .job-line-title:not(:has(+ .job-meter)) { padding-inline-end: var(--job-room); }
+    & .work-age { translate: calc(-1 * var(--job-room)); }
+  }
   .job-jump { position: absolute; inset: 0 calc(2px + var(--job-quick, 0px)) auto auto; min-width: 44px; height: var(--wait-row); }
   .job-entry:has(> .job-line[aria-expanded="false"]) + .job-jump { display: none; }
 }
@@ -143,7 +154,7 @@
 }
 .job-line:has(> .work-line) { --line-least: 96px; }
 /* How far a job is stays in one piece, its name is cut first. */
-.job-line:has(> .job-meter) { grid-template-columns: minmax(0, 1fr) auto; }
+.job-line:has(> .job-meter) { --line-least: max-content; }
 /* An open row says the whole name. */
 .job-line[aria-expanded="true"] .job-line-title .job-label { white-space: normal; overflow-wrap: anywhere; }
 .job-line-title > :not(.job-label) { flex: none; }
@@ -156,7 +167,7 @@
   gap: 8px;
 }
 /* How far a job is runs along the foot of its row, every one from the same start to the same end. */
-.job-meter { justify-self: end; max-width: 100%; }
+.job-meter { max-width: 100%; }
 .job-meter .job-track { position: absolute; inset: auto var(--job-inset) 2px; height: 2px; margin: 0; }
 .job-line-title .job-label, .job-meter > span:last-child, .job-line > span, .job-outcome:not([open]) summary :is(.job-label, .job-error) {
   min-width: 0;
@@ -219,9 +230,11 @@
   grid-template-columns: minmax(0, 1fr) auto;
   & > .work-age { grid-area: 1 / 2; }
   & > .work-line { grid-column: 1 / -1; }
-  & > .job-meter { grid-column: 1 / -1; justify-self: start; }
+  & > .job-meter { grid-column: 1 / -1; }
+  & > .job-line-title { padding-inline-end: var(--job-room, 0px); }
   & > .job-line-title .job-label { font-size: 15px; }
 }
+.wait-panel[data-phone] .job-jump { padding-top: 4px; }
 /* Quiet for long, it steps back. */
 .work-row[data-quiet] .job-label { font-weight: var(--fw-regular); color: var(--text-muted); }
 .work-row[data-quiet] .work-age { color: var(--text-faint); }

@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { ready, shots, stage, startFold } from './fold-kit.ts'
+import { heardTexts } from './helpers.ts'
 
 // Distinct machine keys and display names. The first has an override, the second
 // only its own bot's profile, the last no picture at all.
@@ -38,7 +39,7 @@ for (const size of ['desktop', 'phone'] as const) {
       const panel = p.locator('.machines-panel')
       await panel.getByText('2 of 3 online').waitFor()
       expect(await panel.locator('.db-machine-name').allInnerTexts()).toEqual(['Studio PC', 'Workshop', 'Notebook'])
-      expect(await panel.locator('.db-machine-state').allInnerTexts()).toEqual(['4 running', 'Idle', 'Offline'])
+      expect(await heardTexts(panel.locator('.db-machine-state'))).toEqual(['4 running', 'Idle', 'Offline'])
       if (stage !== 'before') {
         const icons = panel.locator('.db-machine-icon')
         await expect.poll(() => icons.locator('img').evaluateAll(images => images.map(img => img instanceof HTMLImageElement && img.naturalWidth > 0 && img.getAttribute('src')!.split('#').at(-1)))).toEqual([

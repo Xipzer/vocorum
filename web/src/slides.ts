@@ -6,8 +6,8 @@ import { motionAt } from './motion.ts'
 type Place = { x: number; y: number }
 
 /** For the strip that holds what `of` tells: read only when that changes. A strip that came since then has not been read:
- *  whoever changes it calls the second before. */
-export function useSlides<T extends HTMLElement>(of: unknown) {
+ *  whoever changes it calls the second before. `room`: what it stands in, by whose width it knows a window resized. */
+export function useSlides<T extends HTMLElement>(of: unknown, room = (strip: T): Element => strip.parentElement!) {
   const strip = useRef<T>(null)
   const stood = useRef<{ strip: T; wide: number; at: Map<HTMLElement, Place> } | null>(null)
   const runs = useRef(new WeakMap<HTMLElement, Animation>())
@@ -15,9 +15,10 @@ export function useSlides<T extends HTMLElement>(of: unknown) {
     const el = strip.current
     if (!el) return void (stood.current = null)
     // Where they are laid out, not drawn. Across against the row, for a strip that hangs from its right end; down against
-    // the strip, which moves in its row by itself.
-    const place = (e: HTMLElement): Place => (e.offsetParent === el ? { x: el.offsetLeft + e.offsetLeft, y: e.offsetTop } : { x: e.offsetLeft, y: e.offsetTop - el.offsetTop })
-    const at = new Map(([...el.children] as HTMLElement[]).map((e) => [e, place(e)])), wide = el.parentElement!.clientWidth
+    // the strip, which moves in its row by itself, or against its foot where its lines go up.
+    const foot = getComputedStyle(el).flexWrap === 'wrap-reverse' ? el.offsetHeight : 0
+    const place = (e: HTMLElement): Place => (e.offsetParent === el ? { x: el.offsetLeft + e.offsetLeft, y: e.offsetTop - foot } : { x: e.offsetLeft, y: e.offsetTop - el.offsetTop - foot })
+    const at = new Map(([...el.children] as HTMLElement[]).map((e) => [e, place(e)])), wide = room(el).clientWidth
     return stood.current = { strip: el, wide, at }
   }
   useLayoutEffect(() => {

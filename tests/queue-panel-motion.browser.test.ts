@@ -1,4 +1,4 @@
-// The queue above the message box ("Waiting for the agent", opened from "3 waiting") on a phone,
+// The queue above the message box ("Waiting for the agent", opened from its count) on a phone,
 // as the iPhone app, filmed frame by frame (every animation frame, read in the page). It grows
 // out of the count in one motion with its rows drawn from the first frame (never an empty
 // see-through box with the rows fading in after it), its top moving one way in even steps; it

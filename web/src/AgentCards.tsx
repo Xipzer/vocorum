@@ -26,6 +26,7 @@ import { askWords, fromTime, linkless, plain, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems } from './workspace-items.ts'
 import { useSleep } from './SendWay.tsx'
+import { Tally } from './Tally.tsx'
 import { useAgentBusy } from './working.ts'
 import { waitsToRetry } from './retrying.ts'
 
@@ -61,11 +62,11 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   const last = ended ?? session.activity?.ended?.at ?? null
   const rest = last ? `Last run ${[took, `ended ${fromTime(last)}`].filter(Boolean).join(', ')}` : null
   const state = working ? 'busy' : shownState(session)
-  const [title, under]: [string, string | null] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
+  const [title, under]: [string, ReactNode] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
     : state === 'waiting' ? ['Waiting for you', words(askWords(session.ask)?.replace(/^\s*question:\s*/i, ''))]
       : state === 'failed' ? [waitsToRetry(session) ? 'Waiting to retry' : 'Failed', words(session.error)]
         : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
-          : state === 'background' ? ['In the background', `${beside} running`]
+          : state === 'background' ? ['In the background', <Tally of="running" n={beside} />]
             : ['Idle', rest]
   const wake = () => {
     const sent = send({ channelId: id, content: WAKE })

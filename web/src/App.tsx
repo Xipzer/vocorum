@@ -153,6 +153,7 @@ import { SelfCard } from './SelfCard.tsx'
 import { W } from './menu-words.ts'
 import { failureText } from './failure.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
+import { Tally } from './Tally.tsx'
 import { haptic } from './haptics.ts'
 import { useSpot, type Spot } from './notice-spot.ts'
 import { openOutside } from './outside.ts'
@@ -668,7 +669,8 @@ function SystemLight({ status }: { status: PresenceStatus }) {
             <i className={m.online === false ? 'bad' : m.online ? 'ok' : 'idle'} />
             <MarkIcon className="sys-icon" src={machineIcon(icons, m.name, 'avatar')} />
             {named(m.name)} {m.online === false ? 'offline' : m.online ? 'online' : 'unknown'}
-            {m.running + m.waiting > 0 && <span className="num muted"> · {m.running} running, {m.waiting} waiting</span>}
+            {m.running > 0 && <Tally of="running" n={m.running} />}
+            {m.waiting > 0 && <Tally of="waiting" n={m.waiting} />}
           </span>
         ))}
         <span className="sys-row">

@@ -31,8 +31,9 @@ to start working.
    interaction. `startedAt` is optional, in epoch milliseconds, only if the
    actual execution start is known. Do not substitute a message timestamp.
    `background` is optional: how many shells and subagents go on by themselves
-   ([thread-background.md](thread-background.md)). List a thread for it also when
-   nothing else runs there. Only to a hub that answered with `thread-background`.
+   ([thread-background.md](thread-background.md), also for `endsFrom` and `endsAt`
+   beside it). List a thread for it also when nothing else runs there. Only to a
+   hub that answered with `thread-background`.
 4. Use a strictly increasing safe integer `seq` per epoch. A repeated or
    older report is ignored. A malformed report is rejected as a whole. A 409
    requires a fresh hello and a complete report. A lost gateway connection

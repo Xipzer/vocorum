@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
+import { steadyEnds, type Ends } from './expected.ts'
 import { store } from './store.ts'
 
 export type JobState = 'running' | 'stalled' | 'done' | 'failed'
@@ -49,6 +50,8 @@ const pending = new Map<string, Set<string>>()
 const failed = new Set<string>()
 const denied = new Set<string>()
 const cards = new Map<string, Map<string, Job>>()
+// The end a job is said to have: its pace moves with every report.
+const held = new WeakMap<Job, Ends>()
 const listeners = new Map<string, Set<() => void>>()
 function useChanges(key: string) {
   return useCallback((notify: () => void) => {
@@ -70,6 +73,10 @@ function replace(thread: string, jobs: Job[]) {
     if (!old.run_id || !requests.has(attempt(old))) continue
     const current = jobs.find(j => j.id === old.id && j.run_id === old.run_id)
     if (!current || !live(current) || current.cancel || !current.cancellable) requests.delete(attempt(old))
+  }
+  for (const job of jobs) {
+    const old = lists.get(thread)?.find((j) => j.id === job.id), ends = jobEnds(job)
+    if (old && old !== job && ends) held.set(job, steadyEnds(ends, jobEnds(old)))
   }
   const before = cards.get(thread)
   const next = new Map<string, Job>()
@@ -327,14 +334,8 @@ async function cancel(j: Job, access: number | undefined) {
   }
 }
 
-/** "about 6 min left", the coarser the longer; null where it is not known, or late. */
-export function timeLeft(j: Job): string | null {
-  const ms = j.ends_at === undefined || j.state !== 'running' || waits(j) ? 0 : j.ends_at - Date.now()
-  if (ms <= 0) return null
-  const min = ms / 60_000
-  const said = min < 10 ? `${Math.max(1, Math.round(min))} min` : min < 57 ? `${Math.round(min / 5) * 5} min` : min < 36 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} days`
-  return `about ${said} left`
-}
+/** From when to when a job goes on at its pace; null where that is not known. */
+export const jobEnds = (j: Job): Ends | null => (j.ends_at === undefined || j.state !== 'running' || waits(j) ? null : held.get(j) ?? { from: j.started_at, to: j.ends_at })
 
 export type Progress = Pick<Job, 'label' | 'value' | 'max' | 'unit' | 'state' | 'detail'>
 
@@ -351,12 +352,12 @@ export function amount(j: Progress) {
   const said = (n: number) => n.toLocaleString()
   if (j.state === 'done' && (j.max === null || j.value === null)) return j.value ? `${said(j.value)}${j.unit ? ` ${j.unit}` : ''} · 100%` : '100%'
   if (j.value === null || (j.value === 0 && !measured(j) && j.state !== 'failed')) return ''
-  const unit = j.unit ? ` ${j.unit}` : ''
-  if (j.max === null) return `${said(j.value)}${unit}`
-  const pct = percent(j)
-  if (j.unit === '%' && j.max === 100) return `${pct}%`
-  return `${said(j.value)} of ${said(j.max)}${unit}${pct || j.state === 'failed' ? ` · ${pct}%` : ''}`
+  if (j.max === null) return `${said(j.value)}${j.unit ? ` ${j.unit}` : ''}`
+  const pct = percent(j), far = reached(j)
+  return far !== `${pct}%` && (pct || j.state === 'failed') ? `${far} · ${pct}%` : far
 }
+/** The same without its percent, of a job with a number to reach: "512 of 1,204 pictures". */
+export const reached = (j: Progress) => (j.unit === '%' && j.max === 100 ? `${percent(j)}%` : `${j.value!.toLocaleString()} of ${j.max!.toLocaleString()}${j.unit ? ` ${j.unit}` : ''}`)
 export const percent = (j: Progress) => (j.value === null || j.max === null ? null : Math.floor(part(j)!))
 /** How far of 100, not rounded: where the bar stands (the words round down to a whole percent). */
 export const part = (j: Progress) => (j.value === null || j.max === null ? null : Math.max(0, Math.min(100, (j.value / j.max) * 100)))

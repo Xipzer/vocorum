@@ -65,7 +65,7 @@ async function app(size: Size) {
   await json('**/client/overview*', () => ({
     machines: ['studio', 'laptop', 'attic'].map((name, i) => ({ name, online: i < 2, waiting: 2, running: 1, failed: 1 })),
     sessions: [session(0, 'waiting', { ask: { text: words, messageId: '101' } }), session(1, 'waiting', { ask: { text: 'Publish the preview now?', messageId: '102', choices: [{ customId: 'yes', label: 'Publish', style: 1 }, { customId: 'no', label: 'Not yet', style: 2 }] } }), session(2, 'waiting', { ask: { text: words, messageId: '103' } }),
-      session(3, 'failed', { error: 'The model stopped in the middle of its answer' }), session(4, 'failed', { error: words }), session(5, 'busy', { lastStep: 'Reads the pages' }), session(6, 'busy'), ...[7, 8, 9].map((i) => session(i, 'done', { since: iso(2 * DAY) }))],
+      session(3, 'failed', { error: 'The model stopped in the middle of its answer' }), session(4, 'failed', { error: words }), session(5, 'busy', { lastStep: 'Reads the pages' }), session(6, 'busy'), session(7, 'done', { since: iso(2 * DAY), activity: { source: 'agent', working: false, workers: false, background: 2 } }), ...[8, 9].map((i) => session(i, 'done', { since: iso(2 * DAY) }))],
   }))
   let presses = 0
   await json('**/client/interactions', () => ({ acknowledged: ++presses > 0 }))

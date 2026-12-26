@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { shownText } from './helpers.ts'
+import { heardText, shownText } from './helpers.ts'
 
 let f: Fold
 let bar: string
@@ -63,7 +63,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       expect(await card(p).innerText()).not.toMatch(/ago|updated/i)
       // The bar stands where the job is, to less than a whole percent.
       expect(await filled(p)).toBeCloseTo((33.2 / 304.5) * 100, 0)
-      await expect.poll(() => shownText(line(p))).toBe('1 running')
+      await expect.poll(() => heardText(line(p))).toBe('1 running')
       // Reduced motion paints immediately. With motion, the initial fill still starts at
       // its reported position, and later updates must not take a report interval to land.
       expect(await moveMs(p)).toBe(0)
@@ -99,7 +99,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       expect(await job.getAttribute('aria-expanded')).toBe('true')
       await p.locator('.wait-panel').getByRole('button', { name: 'Jump to job in chat' }).click()
       await expect.poll(() => card(p).evaluate((c) => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })).toBe(true)
-      await expect.poll(() => shownText(line(p))).toBe('1 running')
+      await expect.poll(() => heardText(line(p))).toBe('1 running')
       await put('models', { state: 'stalled' })
       await expect.poll(() => card(p).getAttribute('class')).toContain('stalled')
       expect(await card(p).locator('.job-fresh').innerText()).toMatch(/^No update since \d{2}:\d{2}$/)
@@ -187,7 +187,7 @@ test.skipIf(!behaviour)('a job with no number shows how long it has run; a faile
     expect(await c.getByRole('progressbar').count()).toBe(0)
     // No bar to move: its clock is its sign of life, with nothing about when it last reported.
     expect(await c.locator('.job-fresh').innerText()).toMatch(/^Running for \d+s$/)
-    await expect.poll(() => shownText(line(p))).toBe('1 running')
+    await expect.poll(() => heardText(line(p))).toBe('1 running')
     await put('build', { state: 'failed', error: 'out of disk space' })
     await expect.poll(() => c.locator('summary .job-error').innerText().catch(() => '')).toBe('out of disk space')
     await p.reload()
@@ -300,7 +300,8 @@ test.skipIf(!behaviour)('a detail that speaks of waiting is not read as the job 
     const row = p.locator('.waiting-jobs .job-line', { hasText: 'Queued build' })
     await row.waitFor()
     // A running job without a number says how long it runs, in the column of times.
-    expect((await row.innerText()).trim()).toMatch(/^Queued build\s+\d+[sm]$/)
+    expect(await row.locator('.work-age [aria-hidden]').innerText()).toMatch(/^\d+ (secs|mins?)$/)
+    expect(await heardText(row)).toMatch(/^Queued build Running for \d+ (seconds|minutes?)$/)
     expect(await row.innerText()).not.toContain('Waiting')
   } finally {
     await p.context().close()

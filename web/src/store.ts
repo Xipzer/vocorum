@@ -1284,7 +1284,7 @@ class Store {
       return
     }
     const sampleTime = this.data.online ? overview.server_time_ms : undefined
-    const sessions = Object.fromEntries(overview.sessions.map((s) => [s.id, sampleRun(activitySummary(s), sampleTime)]))
+    const sessions = Object.fromEntries(overview.sessions.map((s) => [s.id, sampleRun(activitySummary(s), sampleTime, this.data.sessions[s.id])]))
     // An end/start frame received during reconnect wins over an older response.
     for (const id of changed) {
       const current = this.data.sessions[id]
@@ -3841,7 +3841,7 @@ class Store {
         if (this.data.pendingAccess || !state) break
         // Late frames can name a thread that is no longer in the member's lists.
         if (!d.removed && state.hub_owner === false && !byId(state.threads, d.id) && !byId(state.channels, d.id)) break
-        this.updateSession(d.id, d.removed ? undefined : sampleRun(activitySummary(d as SessionSummary), this.data.online ? d.server_time_ms : undefined))
+        this.updateSession(d.id, d.removed ? undefined : sampleRun(activitySummary(d as SessionSummary), this.data.online ? d.server_time_ms : undefined, this.data.sessions[d.id]))
         break
       }
       // A form began to wait for him, or was sent, closed or dismissed (open-forms.ts).

@@ -7,7 +7,7 @@ import { chromium, type Browser, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
-import { inTurn, NO_CHAT } from './helpers.ts'
+import { heardTexts, inTurn, NO_CHAT } from './helpers.ts'
 
 const check = test.skipIf(!behaviour)
 const origin = 'http://127.0.0.1:9876'
@@ -462,7 +462,7 @@ check('Stats and Usage keep what they show through a transient failure', async (
   await s.poll(22); await s.shown(22)
   await s.poll(33, 504)
   await s.shown(22)
-  expect(await s.panel.locator('.db-machine-state').allTextContents()).toEqual(['2 running', 'Offline'])
+  expect(await heardTexts(s.panel.locator('.db-machine-state'))).toEqual(['2 running', 'Offline'])
   await s.open('Usage')
   await s.shown(33)
   await s.poll(35, 504)

@@ -151,7 +151,7 @@ for (const theme of ['vocorum', 'dark']) for (const reduced of [false, true]) {
       f.hub.events.send('SESSION_STATE', session)
       const chip = p.locator('.send-strip .strip-count'), panel = p.locator('.wait-panel')
       await chip.waitFor()
-      await p.locator('.send-strip').getByText('3 waiting', { exact: true }).waitFor()
+      await p.locator('.send-strip').getByRole('button', { name: '3 queued' }).waitFor()
       await p.locator('.send-strip').getByText(/is working/).first().waitFor()
       await p.waitForTimeout(350)
       await settle(p)

@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { SessionSummary } from './api.ts'
+import { ranFor, saysNext } from './expected.ts'
 import { elapsedRun } from './run-clock.ts'
 
 // One timer for all mounted message ages. Only the rows crossing a minute,
 // hour or day boundary need a new label. Catch up after backgrounding.
 const minute = 60_000, hour = 60 * minute, day = 24 * hour
-const rows = new Map<() => void, { at: number; due: number }>()
+const rows = new Map<() => void, { turns: (now: number) => number; due: number }>()
 let timer: number | undefined
 let next = Infinity
 
@@ -30,7 +31,7 @@ function refresh(resume?: Event) {
   let soonest = Infinity
   for (const [check, row] of rows) {
     if (resume || row.due <= now) {
-      row.due = boundary(row.at, now)
+      row.due = row.turns(now)
       check()
     }
     soonest = Math.min(soonest, row.due)
@@ -38,10 +39,10 @@ function refresh(resume?: Event) {
   schedule(soonest)
 }
 
-function watch(at: number, check: () => void) {
-  if (!Number.isFinite(at)) return () => {}
-  const due = boundary(at, Date.now())
-  rows.set(check, { at, due })
+/** `turns`: when it says something else, after a given moment. */
+function watch(turns: (now: number) => number, check: () => void) {
+  const due = turns(Date.now())
+  rows.set(check, { turns, due })
   if (rows.size === 1) {
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('pageshow', refresh)
@@ -59,8 +60,16 @@ function watch(at: number, check: () => void) {
 
 export function useMessageAge(time: number | string | undefined, format: (at: number) => string) {
   const at = typeof time === 'string' ? Date.parse(time) : time ?? NaN
-  const subscribe = useCallback((check: () => void) => watch(at, check), [at])
+  const subscribe = useCallback((check: () => void) => Number.isFinite(at) ? watch(now => boundary(at, now), check) : () => {}, [at])
   return useSyncExternalStore(subscribe, () => Number.isFinite(at) ? format(at) : '')
+}
+
+/** How long a thing has run, and of how long where `to` is known (expected.ts); empty where it is not told since when. */
+export function useRan(from: number | undefined, to = 0) {
+  const now = () => from === undefined ? { text: '', spoken: '', expected: false } : ranFor(Date.now() - from, to - from)
+  const subscribe = useCallback((check: () => void) => from === undefined ? () => {} : watch(time => from + saysNext(time - from, to - from), check), [from, to])
+  useSyncExternalStore(subscribe, () => now().text)
+  return now()
 }
 
 /** An age beside a line, in one unit: "now", "4m", "3h", "2d". */

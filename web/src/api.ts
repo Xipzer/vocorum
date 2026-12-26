@@ -349,7 +349,7 @@ export type AskedOn = { id: string; name: string; how: 'shown' | 'alerted' | 'wa
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; background?: number; source: 'agent' | 'signals' | 'stale'; /** Its computer is silent: until here the time of the run is sure (hub clock). */ quietAt?: number; /** It worked when its computer was last heard, too long ago to say more. */ outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; background?: number; /** Of what goes on in the background and says when it ends, the last: when, and since when, by its computer's clock (run-clock.ts). */ endsAt?: number; endsFrom?: number; source: 'agent' | 'signals' | 'stale'; /** Its computer is silent: until here the time of the run is sure (hub clock). */ quietAt?: number; /** It worked when its computer was last heard, too long ago to say more. */ outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null
@@ -373,7 +373,7 @@ export type ThreadModel = { id: string; provider?: string; effort?: string; agen
 // What a thread's agent is doing right now (docs/live-runs.md): an event's reasoning replaces the
 // text from `offset` on; the whole state has `offset` 0. `run: null`: no run.
 // What goes on in a thread beside its agent (docs/thread-background.md). Times by the hub's clock.
-export type BackgroundItem = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number; /** The thread's job it reports to. */ job?: string }
+export type BackgroundItem = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number; /** When it is expected to end. */ endsAt?: number; /** The thread's job it reports to. */ job?: string }
 export type ThreadBackground = { items: BackgroundItem[]; opened?: { id: string; command?: string; text: string } }
 // What an agent did in a stretch of a thread (docs/thread-steps.md).
 export type ThreadStep = { id: string; at: number; line: string; text?: string }

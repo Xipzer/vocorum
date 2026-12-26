@@ -10,7 +10,7 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { atRest, behaviour, engine, MODES, ready, shots, stage, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
-import { pairedDevice, shownText, waitFor } from './helpers.ts'
+import { heardText, pairedDevice, shownText, waitFor } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
 import { holdRow } from './hold-in-view.ts'
 
@@ -627,7 +627,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
     await field.fill(draft)
     await field.blur()
     const count = p.locator('.strip-count')
-    await count.filter({ hasText: '1 running · 19 waiting' }).tap()
+    await p.getByRole('button', { name: '1 running · 19 queued' }).tap()
     const panel = p.locator('.wait-panel[data-open]')
     const snapshot = async (step: string) => {
       if (!stage) return
@@ -644,13 +644,13 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
     await panel.getByText('Merging, waiting for the agent').waitFor()
     expect(await merge.getAttribute('aria-disabled')).toBe('true')
     expect((await fromBot(job, 'PUT', { state: 'done', value: 3 })).status).toBe(200)
-    await expect.poll(() => shownText(count)).toBe('19 waiting')
+    await expect.poll(() => heardText(count)).toBe('19 queued')
     expect(await panel.locator('.waiting-jobs').count()).toBe(0)
     expect(await panel.locator('.queue-merge-note').innerText()).toContain('Merging')
     await snapshot('pending')
     release()
     await panel.getByText('19 messages as one').waitFor()
-    await expect.poll(() => shownText(count)).toBe('1 waiting')
+    await expect.poll(() => heardText(count)).toBe('1 queued')
     await panel.getByRole('button', { name: '16 more' }).tap()
     expect(await panel.locator('.queue-part .queue-text').allTextContents()).toEqual(words)
     expect(await sideways(p)).toEqual(fitsAcross)

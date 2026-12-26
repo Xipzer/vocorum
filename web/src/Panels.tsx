@@ -82,6 +82,7 @@ import { PressesWaiting } from './Waits.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
+import { Tally } from './Tally.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
 import { fits } from './window-fits.ts'
@@ -2492,7 +2493,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                         <i className={`st ${shownState(session)}`} />
                         <b>{name}</b>
                       </span>
-                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? `${queuedOf(session)} queued` : null, (sleepOf(session)?.until ?? 0) > Date.now() ? `asleep until ${untilTime(sleepOf(session)!.until)}` : null].filter(Boolean).join(' · ')}</span>
+                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? `asleep until ${untilTime(sleepOf(session)!.until)}` : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
                       {status.text && (
                         <span className="link-status">
                           {names(status.text)}

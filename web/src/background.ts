@@ -4,6 +4,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api, type BackgroundItem, type SessionSummary, type ThreadBackground } from './api.ts'
+import { steadyEnds, type Ends } from './expected.ts'
+import { jobEnds, type Job } from './jobs.ts'
+import { sameMoment, sampledEnds } from './run-clock.ts'
 import { store, useStore } from './store.ts'
 
 const EVERY_MS = 3000
@@ -18,13 +21,19 @@ export const shownState = (session: SessionSummary | undefined) => (!session ? '
 export const useInBackground = (id: string) => useStore((d) => inBackground(d.sessions[id]))
 
 // The machine works its times out from the hub's clock anew for each answer, a moment more or less each time: a time told
-// once stands, or a row's "14m" could go back to "13m".
-const MOMENT_MS = 10_000
+// once stands, or a row's "14 mins" could go back to "13 mins".
 export function steady(item: BackgroundItem, before: readonly BackgroundItem[]): BackgroundItem {
   const was = before.find((b) => b.id === item.id)
   if (!was) return item
-  const same = (a: number | undefined, b: number | undefined) => a !== undefined && b !== undefined && Math.abs(a - b) < MOMENT_MS
-  return { ...item, ...(same(item.startedAt, was.startedAt) && { startedAt: was.startedAt }), ...(item.line === was.line && same(item.lineAt, was.lineAt) && { lineAt: was.lineAt! }) }
+  const startedAt = sameMoment(item.startedAt, was.startedAt) ? was.startedAt : item.startedAt
+  const ends = item.endsAt !== undefined && steadyEnds({ from: startedAt, to: item.endsAt }, was.endsAt === undefined ? null : { from: was.startedAt, to: was.endsAt })
+  return { ...item, startedAt, ...(ends && { endsAt: ends.to }), ...(item.line === was.line && sameMoment(item.lineAt, was.lineAt) && { lineAt: was.lineAt! }) }
+}
+
+/** Of what goes on here and says when it ends, what ends last: the open thread's jobs, and what its agent left running beside them. */
+export function useBackgroundEnds(id: string, jobs: readonly Job[]): Ends | null {
+  const told = useStore((d) => (backgroundOf(d.sessions[id]) > 0 ? sampledEnds(d.sessions[id]) : undefined))
+  return jobs.map(jobEnds).reduce<Ends | null>((last, one) => (one && !(last && last.to >= one.to) ? one : last), told ?? null)
 }
 
 /** The list while `on`, and with it the output of the one that is `open`. `items` is null until it is first told. */

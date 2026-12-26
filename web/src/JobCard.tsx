@@ -7,11 +7,13 @@ import { duration } from '../../src/duration.ts'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
-import { amount, hasCancelStatus, measured, part, timeLeft, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
+import { amount, hasCancelStatus, jobEnds, measured, part, reached, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
 import { clock } from './text.ts'
 import { historicalJobText, legacyOutcome, readMeter, type Outcome } from './job-outcome.ts'
 import type { BackgroundItem, Message } from './api.ts'
 import { mayStopBackground, stopBackground, useThreadBackground } from './background.ts'
+import { ranFor } from './expected.ts'
+import { RunTime } from './Tally.tsx'
 import { handling } from './perf.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { Waits } from './WaitRing.tsx'
@@ -173,16 +175,15 @@ export function JobOutcome(job: Outcome) {
 function JobMeter({ job, open }: { job: Job; open: boolean }) {
   const { value, max, unit } = job
   if (value === null || max === null || max <= 0) {
-    // With no number at all its age is what is known, in the column of the others'.
-    if (job.state === 'running' && clocked(job) && !waits(job)) return <span className="work-age num">{ageOf(job.started_at)}</span>
-    return <span className="job-meter num">{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span>
+    // With no number at all how long it has run is what is known, in the column of the others'.
+    if (job.state === 'running' && clocked(job) && !waits(job)) return null
+    return <span className="job-meter num"><span>{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span></span>
   }
   const left = Number(Math.max(0, max - value).toPrecision(12))
-  const time = timeLeft(job)
   return <span className="job-meter num">
     <span className="job-track" aria-hidden="true"><i style={{ width: `${part(job)}%` }} /></span>
     {/* Opened, its report says how far: here it stays for the row's spoken name. */}
-    <span className={open ? 'visually-hidden' : undefined}>{time ? `${value.toLocaleString()} of ${max.toLocaleString()} · ${time}` : `${value.toLocaleString()} done · ${left.toLocaleString()} left`}</span>
+    <span className={open ? 'visually-hidden' : undefined}>{jobEnds(job) ? reached(job) : `${value.toLocaleString()} done · ${left.toLocaleString()} left`}</span>
   </span>
 }
 
@@ -230,7 +231,7 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
   useTick(true)
   const labelId = useId()
   const name = workName(item.title)
-  const quiet = isQuiet(item), age = ageOf(item.startedAt), silent = item.lineAt === undefined ? age : ageOf(item.lineAt)
+  const quiet = isQuiet(item), silent = ranFor(Date.now() - (item.lineAt ?? item.startedAt)).text
   const [asks, setAsks] = useState<SheetSpec | null>(null)
   const [stopping, setStopping] = useState<'sent' | 'failed' | null>(null)
   const stop = async () => {
@@ -245,8 +246,8 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
       <span className="job-line-title"><span className="job-label" id={labelId} title={item.title}>{name}</span></span>
       {/* Its latest line; opened, that is the last of its output. Long silent, that line is old ("done", and it still goes
           on): how long is said, or nothing where its own time says it. */}
-      {quiet ? silent !== age && <span className="work-line">Nothing new for {silent}</span> : !open && item.line && <span className="work-line num">{item.line}</span>}
-      <span className="work-age num">{age}</span>
+      {quiet ? silent !== ranFor(Date.now() - item.startedAt).text && <span className="work-line">Nothing new for {silent}</span> : !open && item.line && <span className="work-line num">{item.line}</span>}
+      <span className="work-age"><RunTime aged from={item.startedAt} to={item.endsAt} /></span>
     </>}>
       <div className="job-report">
         <Output opened={opened} />
@@ -260,7 +261,6 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
     {asks && <Sheet spec={asks} onClose={() => setAsks(null)} />}
   </div>
 }
-const ageOf = (at: number) => duration(Date.now() - at, 'minute')
 
 // A job can outlive thousands of messages. Only an explicit Jump moves the
 // chat, whether or not its card is loaded. The row only opens and closes in place.
@@ -271,6 +271,7 @@ function JobLine({ job, onJump, open, opened, onToggle }: { job: Job; onJump?: (
   const line = <OpensInPlace state={job.state} open={open} onToggle={onToggle} labelId={labelId} head={<>
     <span className="job-line-title"><Name job={job} id={labelId} />{job.state === 'stalled' ? <span>Stalled</span> : waits(job) && job.value !== null && <span>Waiting</span>}</span>
     <JobMeter job={job} open={open} />
+    {job.state === 'running' && !waits(job) && <span className="work-age"><RunTime aged from={job.started_at} to={jobEnds(job)?.to} /></span>}
   </>}>
     <div className="job-report">
       <span className="num">{measured(job) && `${amount(job)} · `}Updated {at(job.updated_at)}</span>

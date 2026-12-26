@@ -3,12 +3,15 @@
 
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
+import { heardText } from './helpers.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
 let epoch = '', seq = 0
-type Item = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number; job?: string }
+type Item = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number; endsAt?: number; job?: string }
 let items: Item[] = []
 let at = '' // the thread it is told of
 const asked: Array<{ thread_id: string; open?: string; stop?: string }> = []
@@ -17,7 +20,8 @@ const report = async (entry: Record<string, unknown> = {}) => {
   const r = await bot('/hub/activity', 'PUT', { epoch, seq: ++seq, threads: [{ id: at, running: false, workers: false, waiting: false, ...(items.length && { background: items.length }), ...entry }] })
   expect(r.status).toBe(200)
 }
-const ago = (min: number) => Date.now() - min * 60_000
+const MIN = 60_000
+const ago = (min: number) => Date.now() - min * MIN
 const fresh = (): Item[] => [
   { id: 'sh_places', kind: 'shell', title: 'Read the place of each photo', startedAt: ago(48), line: '812 of 1204', lineAt: ago(0), job: 'places' },
   { id: 'sh_small', kind: 'shell', title: 'Make small copies for the map', startedAt: ago(21.51), line: 'beach/IMG_2231.jpg  240 kB', lineAt: ago(0) },
@@ -42,6 +46,8 @@ beforeAll(async () => {
   await f.demo.thread.send('-# *reports ⋅ main ⋅ 6m 12s ⋅ 11% ⋅ 4 bg shells ⋅ claude-opus-5-5*')
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
+// A time wherever it stands (web/src/Tally.tsx): whether its clock is there, what is seen, what is heard. One that goes is no more.
+const timeIn = (place: Locator) => place.locator('.tally:not([data-gone] *)').evaluateAll((all) => all.map((el) => [!!el.querySelector('svg'), el.querySelector('span')!.textContent, el.querySelector('.visually-hidden')!.textContent]))
 const still = async (p: Page, name: string) => { if (process.env['BACKGROUND_SHOTS']) { fs.mkdirSync(shots, { recursive: true }); await p.waitForTimeout(500); await p.screenshot({ path: `${shots}/${name}.png` }) } }
 
 for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: the line, the list, one opened, one stopped`, async () => {
@@ -72,7 +78,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await expect.poll(() => rows.count()).toBe(4)
     // Each answer works the times out anew; what a row said stands, and never goes back.
     items = items.map((i) => ({ ...i, startedAt: i.startedAt + 9_000 }))
-    const since = async () => (await list.locator('.work-age').allInnerTexts()).join()
+    const since = async () => (await list.locator('.work-row .work-age').allInnerTexts()).join()
     const said = await since(), polled = asked.length
     await expect.poll(() => asked.length, { timeout: 12_000 }).toBeGreaterThan(polled + 1)
     expect(await since()).toBe(said)
@@ -80,8 +86,8 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     expect(await list.getByText('Read the place of each photo').count()).toBe(1)
     expect(await list.locator('.queue-title').allTextContents()).toEqual(['Jobs', 'Subagents', 'Background Shells'])
     expect(await list.innerText()).toContain('812 done')
-    expect(await list.innerText()).toMatch(/Nothing new for 41m/)
-    expect(await rows.filter({ hasText: 'same beach' }).innerText()).toMatch(/12m/)
+    expect(await list.innerText()).toMatch(/Nothing new for 41 mins/)
+    expect(await rows.filter({ hasText: 'same beach' }).innerText()).toMatch(/12 mins/)
     await still(p, `${mode}-list`)
     const small = rows.filter({ hasText: 'small copies' })
     await press(small.locator('.job-line'))
@@ -105,12 +111,12 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     else await p.getByRole('menuitem', { name: 'Stop', exact: true }).click()
     await expect.poll(() => asked.slice(before).some((q) => q.stop === 'sh_small')).toBe(true)
     await expect.poll(() => rows.count()).toBe(3)
-    await expect.poll(() => p.locator('.strip-count').innerText()).toContain('3 running')
+    await expect.poll(() => heardText(p.locator('.strip-count'))).toBe('3 running')
     // A job that runs elsewhere is one more than the shells, once the list knows.
     items = items.filter((i) => i.job === undefined)
     await report()
     await expect.poll(() => rows.count()).toBe(3)
-    await expect.poll(() => p.locator('.strip-count').innerText()).toContain('3 running')
+    await expect.poll(() => heardText(p.locator('.strip-count'))).toBe('3 running')
     // Closed, it asks no more.
     if (mode === 'desktop') await p.keyboard.press('Escape')
     else await p.locator('.chat-history').tap({ position: { x: 40, y: 60 } })
@@ -161,7 +167,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     expect([heights, steps]).toEqual(mode === 'desktop' ? [[32], [32]] : mode === 'phone' ? [[48], [48]] : [[44], [44]])
     expect(ends).toHaveLength(1)
     expect(seen).toBeLessThan(17.6)
-    const said = await rows.evaluateAll((all) => all.map((el) => ({ quiet: el.hasAttribute('data-quiet'), text: (el as HTMLElement).innerText, age: el.querySelector('.work-age')!.textContent! })))
+    const said = await rows.evaluateAll((all) => all.map((el) => ({ quiet: el.hasAttribute('data-quiet'), text: (el as HTMLElement).innerText, age: el.querySelector('.work-age [aria-hidden]')!.textContent! })))
     // What works first; in each half the newest first.
     expect(said.map((r) => r.quiet)).toEqual([...said.map((r) => r.quiet)].sort())
     for (const half of [said.filter((r) => !r.quiet), said.filter((r) => r.quiet)]) expect(half.map((r) => parseInt(r.age, 10))).toEqual(half.map((r) => parseInt(r.age, 10)).sort((a, b) => a - b))
@@ -284,7 +290,53 @@ test.skipIf(!ready)('a card of the threads list has the working edge, open, and 
   }
 })
 
-test.skipIf(!ready)('a job whose pace is known says when it is through', async () => {
+/** In a report: what ends last began so long ago, and takes so long. */
+const takes = (began: number, whole: number) => ({ endsFrom: ago(began), endsAt: ago(began - whole) })
+for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: how far it is and of how long, in one form over the box and in the list, and the count beside it stands still`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Copy the pictures ${mode}` })
+  await thread.send('The copy goes on by itself.')
+  at = thread.id
+  items = [
+    { id: 'sh_copy', kind: 'shell', title: 'Copy the pictures', startedAt: ago(5.05), endsAt: ago(5.05 - 8.2), line: '512 of 1204', lineAt: ago(0) },
+    { id: 'sh_watch', kind: 'shell', title: 'Watch for new pictures', startedAt: ago(4.05), line: 'none yet', lineAt: ago(0) },
+  ]
+  await report()
+  const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch })
+  try {
+    await f.go(p, `#/c/${at}`)
+    const words = p.locator('.strip-open'), count = p.locator('.strip-count')
+    await words.waitFor()
+    // Nobody knows when it ends: no time and no clock.
+    expect(await timeIn(words)).toEqual([])
+    const stands = () => p.evaluate(() => ['.strip-open strong', '.strip-count', '.status-line'].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] }))
+    const before = await stands()
+    for (const [began, whole, seen, heard] of [[5.05, 8.2, '5 / ~8 mins', 'Running for 5 minutes, about 8 expected'], [9.05, 8, '9 / ~8 mins', 'Running for 9 minutes, about 8 were expected'], [17.05, 8, '17 mins', 'Running for 17 minutes'], [0, 8, '~8 mins', 'About 8 minutes expected']] as const) {
+      await report(takes(began, whole))
+      await expect.poll(() => timeIn(words)).toEqual([[true, seen, heard]])
+      expect(await stands()).toEqual(before)
+    }
+    await report()
+    await expect.poll(() => timeIn(words)).toEqual([])
+    expect(await stands()).toEqual(before)
+    expect([await count.getAttribute('aria-label'), await heardText(count)]).toEqual(['2 running', '2 running'])
+    if (!touch) {
+      await count.locator('.tally').hover()
+      await expect.poll(() => p.getByRole('tooltip').innerText().catch(() => '')).toBe('2 running')
+    } else {
+      // As short as it is, a finger has its 44 there.
+      const [wide, tall] = await count.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.width, Array.from({ length: 80 }, (_, i) => r.top - 28.5 + i).filter((y) => el.contains(document.elementFromPoint(r.left + r.width / 2, y))).length] })
+      expect(Math.min(wide!, tall!)).toBeGreaterThanOrEqual(44)
+    }
+    // In the list one with no end told has how long it has run, and no clock.
+    await (touch ? count.tap() : count.click())
+    const row = (title: string) => p.locator('.work-row', { hasText: title })
+    await expect.poll(() => timeIn(row('Copy the pictures'))).toEqual([[true, '5 / ~8 mins', 'Running for 5 minutes, about 8 expected']])
+    expect(await timeIn(row('Watch for new pictures'))).toEqual([[false, '4 mins', 'Running for 4 minutes']])
+    await still(p, `${mode}-times`)
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!ready)('a job whose pace is known says how long it takes, over the box too; there what ends last is said', async () => {
   items = fresh()
   at = f.demo.thread.id
   await report()
@@ -292,14 +344,25 @@ test.skipIf(!ready)('a job whose pace is known says when it is through', async (
   try {
     await p.route((url) => url.pathname.endsWith('/jobs'), async (route) => {
       const answer = await (await route.fetch()).json()
-      await route.fulfill({ json: { jobs: answer.jobs.map((j: object) => ({ ...j, ends_at: Date.now() + 6.2 * 60_000 })) } })
+      await route.fulfill({ json: { jobs: answer.jobs.map((j: object) => ({ ...j, started_at: ago(5.05), ends_at: ago(5.05 - 8.2) })) } })
     })
     await f.go(p, `#/c/${at}`)
+    const words = p.locator('.strip-open'), eight = [true, '5 / ~8 mins', 'Running for 5 minutes, about 8 expected']
+    await expect.poll(() => timeIn(words)).toEqual([eight])
+    await report(takes(12.05, 16))
+    await expect.poll(() => timeIn(words)).toEqual([[true, '12 / ~15 mins', 'Running for 12 minutes, about 15 expected']])
+    await report(takes(12.05, 14))
+    await expect.poll(() => timeIn(words)).toEqual([eight])
     await p.locator('.strip-count').tap()
     const row = p.locator('.job-line', { hasText: 'Read the place' })
-    await expect.poll(() => row.innerText()).toContain('812 of 1,204 · about 6 min left')
-    // Its bar still has room beside the words.
-    expect((await row.locator('.job-track').boundingBox())!.width).toBeGreaterThan(60)
+    await expect.poll(() => timeIn(row)).toEqual([eight])
+    expect(await row.locator('.job-meter').innerText()).toBe('812 of 1,204 photos')
+    // Its time at the end of its name's line, how far it is under its name, and its bar has room.
+    const [name, time, far, bar] = await row.evaluate((el) => ['.job-label', '.work-age', '.job-meter > :last-child', '.job-track'].map((s) => el.querySelector(s)!.getBoundingClientRect().toJSON() as DOMRect))
+    expect(Math.abs(time!.bottom - name!.bottom)).toBeLessThan(4)
+    expect(time!.left).toBeGreaterThan(name!.right)
+    expect([Math.round(far!.left - name!.left), far!.top >= name!.bottom - 1]).toEqual([0, true])
+    expect(bar!.width).toBeGreaterThan(60)
     await still(p, 'phone-time')
   } finally { await p.context().close() }
 })
@@ -363,7 +426,27 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('busy')
     expect(await half()).toEqual({ at: open.at, full: true, open: false, halo: true })
     await expect.poll(() => p.locator('.status-line').innerText()).not.toContain('In the background')
-    expect(await p.locator('.strip-count').innerText()).toContain('4 running')
+    expect(await heardText(p.locator('.strip-count'))).toBe('4 running')
+  } finally { await p.context().close() }
+})
+
+for (const mode of ['phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: in Agents its name, how many go on and where it is stand as in the other rows`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Trip to the bay ${mode}` })
+  await thread.send('The first photos are on the map.')
+  at = thread.id
+  items = fresh()
+  await report()
+  const p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${at}`)
+    if (mode === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await openDashboardTab(p, 'Running', true)
+    const row = p.locator('.agents-panel .ov-item', { hasText: thread.name })
+    await expect.poll(() => heardText(row.locator('.ov-age'))).toBe('4 running')
+    const [name, count, where] = await row.evaluate((el) => ['.ov-title', '.ov-age', '.ov-where'].map((s) => el.querySelector(s)!.getBoundingClientRect().toJSON() as DOMRect))
+    expect(count!.left).toBeGreaterThanOrEqual(name!.right)
+    expect([Math.round(where!.left - name!.left), where!.top >= name!.bottom - 1, where!.height < 24]).toEqual([0, true, true])
+    await still(p, `${mode}-agents`)
   } finally { await p.context().close() }
 })
 
@@ -371,7 +454,7 @@ test.skipIf(!ready)('desktop: a row of either list ends at the same place, wheth
   const thread = await f.demo.kimaki.threads.create({ name: 'Sort the beaches and wait' })
   await thread.send('I leave them running.')
   at = thread.id
-  // From here on this bot can hold messages back; the last test of the file, as that stays so.
+  // From here on this bot can hold messages back: these come last in the file, as that stays so.
   epoch = ((await (await bot('/hub/hello', 'POST', { features: ['live', 'activity-v1', 'thread-background', 'delivery'] })).json()) as { activityEpoch: string }).activityEpoch
   seq = 0
   await expect.poll(() => f.hub.sessions.summaryOf(thread.id)?.sendChoice).toBe(true)
@@ -382,7 +465,7 @@ test.skipIf(!ready)('desktop: a row of either list ends at the same place, wheth
       await report()
       expect((await bot(`/hub/queues/${thread.id}`, 'PUT', { seq: seq + 1, merge_auto: false, sleep: null, left: [], items: Array.from({ length: n }, (_, i) => ({ id: `q-${i}`, from: { kind: 'agent', name: 'Relay' }, text: `Check the photos ${i}`, queuedAt: ago(n - i) })) })).status).toBe(200)
       await f.go(p, `#/c/${thread.id}`)
-      await p.locator('.strip-count', { hasText: `${n} waiting` }).click()
+      await p.getByRole('button', { name: `${n} running · ${n} queued` }).click()
       const lists = p.locator('.wait-panel[data-open] .queue-rows')
       await expect.poll(() => lists.locator('.queue-row').count()).toBe(n)
       const shells = p.locator('.wait-panel').getByRole('button', { name: /^Background Shells/ })
@@ -400,3 +483,35 @@ test.skipIf(!ready)('desktop: a row of either list ends at the same place, wheth
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const width of [1440, 393, 320]) test.skipIf(!ready)(`${width}: as the time comes, changes and goes nothing beside it leaps, and with all it can say the line has room`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Wait for the copy ${width}` })
+  await thread.send('I look again when it is through.')
+  at = thread.id
+  items = fresh()
+  const touch = width < 768
+  await report()
+  const p = await f.page(touch ? { width, height: 844 } : 'desktop', {}, { touch, ios: touch, motion: true })
+  try {
+    expect((await bot(`/hub/queues/${at}`, 'PUT', { seq: 1, merge_auto: false, sleep: { until: Date.now() + 40 * MIN, reason: 'the copy' }, left: [], items: [{ id: 'q-1', from: { kind: 'agent', name: 'Relay' }, text: 'Then check it', queuedAt: ago(1) }] })).status).toBe(200)
+    await f.go(p, `#/c/${at}`)
+    const words = p.locator('.strip-open'), line = p.locator('.status-line')
+    await words.getByText('wakes at').waitFor()
+    await p.getByRole('button', { name: '4 running · 1 queued' }).waitFor()
+    await p.waitForTimeout(700)
+    // Each in one piece, none on another or on the count, all over the box.
+    const roomy = () => line.evaluate((el) => {
+      const box = document.querySelector('.app .footer')!.getBoundingClientRect(), parts = [...el.querySelectorAll('.strip-open > *, .strip-count')].map((part) => part.getBoundingClientRect())
+      return parts.every((a, i) => a.height < 23 && a.bottom <= box.top + 1 && parts.every((b, n) => n === i || a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5))
+    })
+    await watchLeaps(p, '.status-line', true)
+    for (const [entry, seen] of [[takes(5.05, 8.2), '5 / ~8 mins'], [takes(35.05, 118), '35 mins / ~2 hrs'], [takes(17.05, 8), '17 mins'], [{}, null]] as const) {
+      await report(entry)
+      await expect.poll(async () => (await timeIn(words)).map(([, text]) => text)).toEqual(seen ? [seen] : [])
+      await p.waitForTimeout(500)
+      expect(await roomy(), String(seen)).toBe(true)
+      await still(p, `line-${width}-${seen?.replace(/\W+/g, '-')}`)
+    }
+    expect((await leaps(p)).found).toEqual([])
+  } finally { await p.context().close() }
+})

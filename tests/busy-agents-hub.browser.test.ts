@@ -115,7 +115,7 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
   // The ways in the box, and what waits on the line.
   await ways.getByRole('button', { name: 'Interrupt' }).waitFor()
   expect(await ways.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Interrupt', 'Queue', 'Fork'])
-  await line.getByRole('button', { name: '1 waiting' }).waitFor()
+  await line.getByRole('button', { name: '1 queued' }).waitFor()
 
   // Queue one: the hub keeps the way on the message and hands it to the bot beside the text.
   const input = page.locator('.composer textarea')
@@ -129,8 +129,8 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
 
   // The bot's next report lists it, ahead of the routine's.
   await report([{ id: 'm-1', messageId: sent.id, queuedAt: Date.now() }, { id: 'r-1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: Date.now() }])
-  await line.getByRole('button', { name: '2 waiting' }).waitFor()
-  await line.getByRole('button', { name: '2 waiting' }).click()
+  await line.getByRole('button', { name: '2 queued' }).waitFor()
+  await line.getByRole('button', { name: '2 queued' }).click()
   const list = page.locator('.queue-list')
   await list.waitFor()
   expect(await list.locator('.queue-who').allInnerTexts()).toEqual(['You', 'Routine: Nightly tests'])
@@ -156,7 +156,7 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
     expect(await response.json()).toEqual({ custom_id: 'queue:remove:r-1', result: 'done' })
     await row.waitFor({ state: 'detached' })
     expect(clicks).toEqual(['queue:remove:r-1'])
-    await line.getByRole('button', { name: '1 waiting' }).waitFor()
+    await line.getByRole('button', { name: '1 queued' }).waitFor()
   } finally {
     bot.off('interactionCreate', onClick)
   }
@@ -400,7 +400,7 @@ test.skipIf(!ready)('Add reaches the bot as one, and what follows his message wi
     expect(footer.delivery).toBe('add')
     const items = [photo, footer].map((m, i) => ({ id: `a-${i}`, messageId: m.id, queuedAt: Date.now(), add: true }))
     await report([...items, { id: 'r-2', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: Date.now() }])
-    await page.locator('.send-strip').getByRole('button', { name: '3 waiting' }).click()
+    await page.locator('.send-strip').getByRole('button', { name: '3 queued' }).click()
     const list = page.locator('.queue-list')
     await list.waitFor()
     expect(await list.locator('.queue-text').allInnerTexts()).toEqual(['This one', 'And check the footer', 'Run the slow tests'])

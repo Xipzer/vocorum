@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { heardText } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -46,7 +47,7 @@ test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with
     await expect.poll(() => badge.innerText()).toBe('1')
     await dismiss('Review the cover')
     await openDashboardTab(p, 'Stats')
-    expect(await state(p).first().innerText()).toBe('1 running')
+    expect(await heardText(state(p).first())).toBe('1 running')
     expect(await p.locator('.machines-panel .db-machine').first().getAttribute('class')).toBe('db-machine ok')
   } finally { await p.context().close() }
 }, 60_000)
@@ -55,7 +56,7 @@ test.skipIf(!behaviour)('a machine with something running still says what waits 
   const p = await page()
   try {
     await openDashboardTab(p, 'Stats')
-    await expect.poll(() => state(p).first().innerText()).toBe('1 running · 1 waiting · 1 failed')
+    await expect.poll(() => heardText(state(p).first())).toBe('1 running 1 waiting for you 1 failed')
     expect(await state(p).nth(1).innerText()).toBe('Idle')
   } finally { await p.context().close() }
 }, 60_000)

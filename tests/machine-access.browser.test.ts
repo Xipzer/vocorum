@@ -1,7 +1,7 @@
 import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { heardTexts, rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -89,7 +89,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     const agents = p.locator('.agents-button')
     const stats = p.locator('.machines-panel .db-machine-state')
     // A machine keeps its name while it is asked again; what it says goes.
-    const said = async () => (await stats.allInnerTexts()).filter(Boolean)
+    const said = async () => (await heardTexts(stats)).filter(Boolean)
     const send = (event: string, data: object) => f.hub.events.send(event, data)
     const dashboard = async () => [await agents.getAttribute('aria-label'), await mark.getAttribute('aria-label'),
       // A tooltip that shows takes the title into data-tip.
@@ -107,7 +107,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed')
       // A failed service opens it on Services.
       await openDashboardTab(p, 'Stats')
-      await expect.poll(() => stats.allInnerTexts()).toEqual(['1 waiting'])
+      await expect.poll(said).toEqual(['1 waiting for you'])
       owner = false
       await p.route('**/client/state', async r => { await confirm.promise; await r.fallback() }, { times: 1 })
       const checking = p.waitForRequest('**/client/state')
@@ -125,7 +125,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       send('SESSION_STATE', { ...visible, state: 'waiting' })
       await expect.poll(() => agents.getAttribute('aria-label')).toBe('Agents: 1 needs you')
       release.resolve()
-      await expect.poll(said).toEqual(['1 waiting'])
+      await expect.poll(said).toEqual(['1 waiting for you'])
       // Owner-only snapshots and a revoked thread must not repopulate the
       // badges. A legitimate update from the remaining thread still works.
       late()
@@ -135,7 +135,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       send('SESSION_STATE', { ...visible, state: 'busy', activity: { working: false, workers: false, source: 'agent' } })
       await expect.poll(dashboard).toEqual([...restricted, 'Idle'])
       send('SESSION_STATE', { ...visible, state: 'failed' })
-      await expect.poll(() => stats.allInnerTexts()).toEqual(['Idle · 1 failed'])
+      await expect.poll(said).toEqual(['Idle 1 failed'])
       send('SESSION_STATE', { id: visible.id, removed: true })
       await expect.poll(dashboard).toEqual(restricted)
       send('SESSION_STATE', { ...visible, state: 'busy' })
@@ -143,7 +143,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       owner = true
       send('ACCESS_CHANGED', { guild_id: thread.guildId })
       await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed')
-      await expect.poll(() => stats.allInnerTexts()).toEqual(['1 waiting'])
+      await expect.poll(said).toEqual(['1 waiting for you'])
       send('MACHINES_UPDATE', [{ ...machines[0], online: false }])
       await expect.poll(() => stats.allInnerTexts()).toEqual(['Offline'])
     } finally { confirm.resolve(); release.resolve(); await p.context().close() }

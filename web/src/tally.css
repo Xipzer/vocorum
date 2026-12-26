@@ -1,0 +1,10 @@
+/* A count or a time beside something (Tally.tsx): in one piece, its figures on the line of the words around it. */
+.tally {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+.tally > :is(svg, .st) { flex: none; align-self: center; }

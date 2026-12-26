@@ -21,7 +21,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
+import { heardText, LOGIN, pairedDevice, rewriteState, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 import type { Route } from 'playwright-core'
 import { holdRow } from './hold-in-view.ts'
@@ -608,7 +608,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
         if (after) {
           const at = await page.evaluate(() => {
             const r = (sel: string) => document.querySelector(sel)?.getBoundingClientRect()
-            const [panel, footer, chat, line, tally, first] = [r('.user-panel')!, r('.app > .chat .footer')!, r('.app > .chat .messages')!, r('.footer > .status-line > .footer-line'), r('.send-strip .strip-count > span'), r('.footer > .status-line > .footer-line > :first-child')]
+            const [panel, footer, chat, line, tally, first] = [r('.user-panel')!, r('.app > .chat .footer')!, r('.app > .chat .messages')!, r('.footer > .status-line > .footer-line'), r('.send-strip .strip-count > .tally:last-child'), r('.footer > .status-line > .footer-line > :first-child')]
             return {
               panel: [panel.y, panel.height], footer: [footer.y, footer.height], chat: chat.height, room: r('.app > .chat .status-room')!.height,
               line: line ? { top: footer.y - line.top, bottom: line.bottom - footer.y } : null,
@@ -628,7 +628,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           // without the choice. With nothing to say there is no line.
           if (says || count) expect(at.line, name).toEqual({ top: 24, bottom: 0 })
           else expect(at.line, name).toBeNull()
-          // The count's words end as far in from the box's right edge as the text starts from its
+          // The count's figures end as far in from the box's right edge as the text starts from its
           // left, on the line's foot (the button's padding fills the rest, to the box's edge); what
           // the line says starts where the working line always has, on the box's + glyph.
           if (count) expect(at.tally, name).toEqual({ right: 17, below: 3, height: 16 })
@@ -864,7 +864,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       // The bot's next report has it: the line counts it.
       const id = await hubId(desktop, text)
       await fields.queued(ids.working, id)
-      await strip(desktop).getByRole('button', { name: '1 waiting' }).waitFor()
+      await strip(desktop).getByRole('button', { name: '1 queued' }).waitFor()
     } else {
       // The same message for the other build, as the hub keeps it.
       const m = await device.json<{ id: string }>(`/client/channels/${ids.working}/messages`, { method: 'POST', json: { content: text } })
@@ -879,7 +879,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       await still(page, `v1-queued-tag-${view}`, WORKING)
       if (!after || !phone) continue
       // With a count the line keeps to one line, at 390 and at 320.
-      await strip(page).getByRole('button', { name: '1 waiting' }).waitFor()
+      await strip(page).getByRole('button', { name: '1 queued' }).waitFor()
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 })
         await page.waitForTimeout(200)
@@ -993,7 +993,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       expect(await fits(page)).toBe(true)
 
       await go(page, 'queue')
-      expect((await strip(page).locator('.strip-count').innerText()).replace(/\s+/g, ' ').trim()).toBe('4 waiting')
+      expect(await heardText(strip(page).locator('.strip-count'))).toBe('4 queued')
       expect(await fits(page)).toBe(true)
       await openList()
       await page.waitForTimeout(350)
@@ -1098,7 +1098,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       // Fifty shown of 63: the count is all of them, and the list ends saying how many more.
       await fields.report(ids.queue, [...queueItems(), ...Array.from({ length: 46 }, (_, i): QueueItem => ({ id: `bulk-${i}`, from: { kind: i % 2 ? 'routine' : 'agent', name: i % 2 ? 'Hourly sync' : 'Laptop' }, text: `Check the import for batch ${i + 1} and report the rows it skipped`, queuedAt: NOW - (45 + i) * MIN }))], { total: 63 })
       await page.reload()
-      await strip(page).locator('.strip-count', { hasText: '63 waiting' }).waitFor()
+      await strip(page).locator('.strip-count', { hasText: '63 queued' }).waitFor()
       await types(page, ids.queue)
       await openList()
       await page.waitForTimeout(350)
@@ -1116,9 +1116,9 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       fields.mergeAuto.set(ids.queue, false)
       await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: 'offline' })
       await page.reload()
-      await strip(page).locator('.strip-count', { hasText: '4 waiting' }).waitFor()
+      await strip(page).locator('.strip-count', { hasText: '4 queued' }).waitFor()
       await types(page, ids.queue)
-      if (!phone) expect((await strip(page).locator('.strip-count').innerText()).replace(/\s+/g, ' ').trim()).toBe('4 waiting · as of 14:02')
+      if (!phone) expect(await heardText(strip(page).locator('.strip-count'))).toBe('4 queued as of 14:02')
       await openList()
       await page.waitForTimeout(350)
       expect(await shownText(list.locator('.queue-stale'))).toBe('Last reported 14:02. The machine is offline.')
@@ -1290,7 +1290,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
 // points left before the count and turns up, and one container that grows upward and wraps it.
 // With motion on: the open and close run on the container's own clock, and pressing it ten times
 // fast ends where it should with no jump on the way. WAIT_VIDEO keeps a webm of the presses.
-test.skipIf(!full)('waiting: the count is text, its chevron turns, the list grows out of it and back, ten fast presses flow', async () => {
+test.skipIf(!full)('waiting: the count has no ground, its chevron turns, the list grows out of it and back, ten fast presses flow', async () => {
   for (const view of ['desktop', 'phone'] as const) {
     const phone = view === 'phone'
     const video = process.env['WAIT_VIDEO'] ? path.join(process.env['WAIT_VIDEO'], `${stage}-${view}`) : undefined
@@ -1313,7 +1313,7 @@ test.skipIf(!full)('waiting: the count is text, its chevron turns, the list grow
         const look = await label().evaluate((el) => { const s = getComputedStyle(el), svg = getComputedStyle(el.querySelector('svg')!); return { fill: s.backgroundColor, color: s.color, turn: svg.rotate } })
         expect(look.fill).toBe('rgba(0, 0, 0, 0)')
         expect(look.turn).toBe('90deg')
-        expect((await box(label().locator('svg'))).right).toBeLessThanOrEqual((await box(label().locator('span').first())).x)
+        expect((await box(label().locator('.strip-arrow'))).right).toBeLessThanOrEqual((await box(label().locator('.tally').first())).x)
         // The count never reaches over the box.
         expect((await box(label())).bottom).toBeLessThanOrEqual((await box(page.locator(phone ? '.composer-box' : '.footer'))).y)
       }
@@ -1650,7 +1650,7 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     // The bot's next report lists both.
     const [queuedId, forkId] = [await hubId(page, 'Then run the tests'), await hubId(page, 'Why is the footer')]
     await fields.report(ids.scratch, [{ id: 'q-a', messageId: queuedId, queuedAt: NOW }, { id: 'q-b', messageId: forkId, queuedAt: NOW }])
-    await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
+    await strip(page).getByRole('button', { name: '2 queued' }).waitFor()
     expect(await shownText(queuedTag)).toBe('Queued')
     // A queued message that a report made after it does not list, with no outcome: not known.
     await input.fill('Also bump the version')
@@ -1670,7 +1670,7 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     await expect.poll(() => bodies.length).toBe(5)
     expect(bodies[4]).not.toHaveProperty('delivery')
     expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
-    await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
+    await strip(page).getByRole('button', { name: '2 queued' }).waitFor()
     await page.mouse.move(0, 0)
     await still(page, 'v2-run-ended-desktop')
     // They leave: the queued one was delivered, the fork was made. The count goes; the choice stays.
@@ -2189,7 +2189,7 @@ test.skipIf(!after)('busy at once: Queue and Fork are there in the same frame as
       // A waiting count comes; still before any summary: the ways stay, and a queued send goes queued.
       await fields.report(ids.waking, [{ id: 'w-1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: NOW }])
       await th.sendTyping()
-      await strip(page).getByRole('button', { name: '1 waiting' }).waitFor()
+      await strip(page).getByRole('button', { name: '1 queued' }).waitFor()
       expect(await state().then((s) => (view === 'desktop' ? s.ways : s.spoken))).toEqual(view === 'desktop' ? [['Interrupt', null], ['Queue', null], ['Fork', null]] : ['Send, queued until this run ends', 'Send to a fork'])
       if (view === 'desktop') {
         const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/channels/${ids.waking}/messages`))
@@ -2461,7 +2461,7 @@ test.skipIf(!after)('add: a fourth way beside the others; the line under the mes
       { id: 'a1', messageId: first, queuedAt: NOW, add: true }, { id: 'a2', messageId: second, queuedAt: NOW, add: true },
       { id: 'q1', from: { kind: 'person', name: 'Alice' }, text: 'Then the tests', queuedAt: NOW }, { id: 'q2', from: { kind: 'person', name: 'Alice' }, text: 'Then the docs', queuedAt: NOW },
     ])
-    await strip(page).getByRole('button', { name: '4 waiting' }).click()
+    await strip(page).getByRole('button', { name: '4 queued' }).click()
     const rows = page.locator('.queue-item')
     await expect.poll(() => rows.count()).toBe(4)
     expect(await rows.evaluateAll((all) => all.map((r) => [[...r.querySelectorAll('.queue-label')].map((l) => l.textContent).join(), [...r.querySelectorAll('.queue-actions button')].map((b) => b.getAttribute('aria-label')).join()]))).toEqual([
@@ -2669,10 +2669,10 @@ for (const theme of ['vocorum', 'dark']) for (const view of ['phone', 'desktop']
     const { id } = (await (await posted).json()) as { id: string }
     await page.locator(`#m-${id} .send-waiting`).waitFor()
     await fields.report(ids.spoken, [{ id: 'a1', messageId: id, queuedAt: NOW, add: true }, { id: 'q1', from: { kind: 'person', name: 'Alice' }, text: 'Then run the tests', queuedAt: NOW }, { id: 'q2', from: { kind: 'person', name: 'Alice' }, text: 'Then write the release notes', queuedAt: NOW }])
-    await strip(page).getByRole('button', { name: '3 waiting' }).waitFor()
+    await strip(page).getByRole('button', { name: '3 queued' }).waitFor()
     await page.mouse.move(0, 0)
     await still(page, `adding-waits-${view}-${theme}`)
-    await strip(page).getByRole('button', { name: '3 waiting' }).click()
+    await strip(page).getByRole('button', { name: '3 queued' }).click()
     await page.locator('.queue-item').nth(2).waitFor()
     await page.waitForTimeout(400)
     await still(page, `adding-list-${view}-${theme}`)

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { appKeyboard, atRest, MODES, ready, safeArea, shots, stage, startFold, type Fold, engine } from './fold-kit.ts'
-import { waitFor, shownText } from './helpers.ts'
+import { waitFor, heardText } from './helpers.ts'
 import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
@@ -49,7 +49,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await box.fill(draft)
       await box.blur()
       const count = p.locator('.strip-count')
-      await count.filter({ hasText: '1 running · 1 waiting' }).tap()
+      await p.getByRole('button', { name: '1 running · 1 queued' }).tap()
       const panel = p.locator('.wait-panel[data-open]')
       await panel.locator('.queue-auto').waitFor()
       const lists = panel.locator('.queue-rows')
@@ -84,10 +84,10 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).waitFor()
       await p.locator('.sheet-layer').tap({ position: { x: 20, y: 20 } })
       await confirm.waitFor({ state: 'detached' })
-      expect(await shownText(count)).toBe('1 running · 1 waiting')
+      expect(await heardText(count)).toBe('1 running 1 queued')
       for (let i = 2; i <= 16; i++) await job(i)
       await queue(16)
-      await count.filter({ hasText: '16 running · 16 waiting' }).waitFor()
+      await p.getByRole('button', { name: '16 running · 16 queued' }).waitFor()
       await atRest(p)
       await capture('many')
       for (const gutter of [false, true]) await swipe(p, sections, gutter)
@@ -104,7 +104,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await capture('switch')
       // With the keyboard still up the last job finishing leaves a usable queue.
       for (let i = 1; i <= 16; i++) await send(`jobs/${thread.id}/check-${i}`, { state: 'done' })
-      await expect.poll(() => shownText(count)).toBe('16 waiting')
+      await expect.poll(() => heardText(count)).toBe('16 queued')
       await capture('single')
       expect(await lists.count()).toBe(1)
       expect(await lists.first().evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44)

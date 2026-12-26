@@ -15,10 +15,8 @@
 .db-machine-icon::after { content: ''; position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--state); box-shadow: 0 0 0 2px var(--dashboard-card); }
 .db-machine-words { display: flex; flex-direction: column; min-width: 0; }
 .db-machine-name { font: 600 16px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.db-machine-state { font: 400 13px/18px var(--font); color: var(--text-muted); }
-/* A line breaks between two counts, never inside one. */
-.db-machine-state > span { white-space: nowrap; }
-.db-machine.bad .db-failed, .db-machine.bad .db-machine-state { color: var(--danger-text); }
+.db-machine-state { display: flex; flex-wrap: wrap; gap: 0 12px; min-height: 18px; font: 400 13px/18px var(--font); color: var(--text-muted); }
+.db-failed { color: var(--danger-text); }
 .db-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .db-meter { --state: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; align-content: space-between; gap: 4px 6px; font: 400 12px/16px var(--font); color: var(--text-muted); }
 .db-meter.warn { --state: var(--warn-text); }

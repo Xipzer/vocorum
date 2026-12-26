@@ -3,7 +3,7 @@
 // services, the Kimaki logs (Logs.tsx, read only) and the accounts and keys agents run on.
 
 import { AddComputer, useAddsComputers } from './AddComputer.tsx'
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { Service, SessionSummary } from './api.ts'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
@@ -25,6 +25,7 @@ import { useMachineName, useStore } from './store.ts'
 import { Accounts, AccountsUnread, UsageLink } from './Accounts.tsx'
 import { readFleetAgain, useFleet, useFleetFailed } from './fleet.ts'
 import { Unread } from './LoadingRows.tsx'
+import { Tally } from './Tally.tsx'
 import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
@@ -117,8 +118,6 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
           const left = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
           const waiting = left('waiting'), failed = left('failed')
           const cls = fleet !== 'read' ? 'unknown' : off ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
-          const words = off ? ['Offline'] : [m.running && `${m.running} running`, waiting && `${waiting} waiting`].filter((w) => w !== 0)
-          if (!words.length) words.push('Idle')
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
           return (
             <div key={m.name} className={`db-machine ${cls}`}>
@@ -135,8 +134,11 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                     {name}
                   </b>
                   <span className="db-machine-state">
-                    {fleet === 'unread' ? <Unread of="2 running" /> : fleet === 'failed' ? null : words.map((w, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{w}</span></Fragment>)}
-                    {failed > 0 && !off && <> · <span className="db-failed">{failed} failed</span></>}
+                    {fleet === 'unread' ? <Unread of="000" /> : fleet === 'failed' ? null : off ? 'Offline' : m.running || waiting ? <>
+                      {m.running > 0 && <Tally of="running" n={m.running} />}
+                      {waiting > 0 && <Tally of="waiting" n={waiting} />}
+                    </> : 'Idle'}
+                    {failed > 0 && !off && <span className="db-failed"><Tally of="failed" n={failed} /></span>}
                   </span>
                 </span>
                 {(logOn || terminalOn) && (
