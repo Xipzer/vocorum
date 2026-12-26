@@ -23,7 +23,9 @@ case "${1:-} $#" in
     name=${icon##*/}; rm -rf "gen/apple/$name"; cp -R "$icon" gen/apple/
     NAME=$name perl -0pi -e 's/\n(\s*)- path: Assets\.xcassets\n/\n$1- path: Assets.xcassets\n$1- path: $ENV{NAME}\n$1  type: file\n$1  buildPhase: resources\n/' gen/apple/project.yml
   done
-  (cd gen/apple && xcodegen generate --quiet)
+  # With the alert extension the project is made from a file that takes in project.yml (alerts/ios/project.py).
+  spec=project.yml; [ ! -f gen/apple/alerts.json ] || spec=alerts.json
+  (cd gen/apple && xcodegen generate --quiet --spec "$spec")
   for want in INCLUDE_ALL_APPICON_ASSETS ${layered[@]+"${layered[@]##*/}"}; do
     grep -qF "$want" gen/apple/*.xcodeproj/project.pbxproj || { echo "error: the Xcode project did not take the icons ($want)"; exit 1; }
   done
