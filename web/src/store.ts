@@ -1669,7 +1669,7 @@ class Store {
       if (thread?.thread_metadata) this.upsertChannel({ id: thread.id, type: thread.type, thread_metadata: { ...thread.thread_metadata, archived } })
     }
     await this.notificationChoice(`closed:${threadId}`, () => show(closed), () => show(was),
-      () => orNotDone(api.patchThread(threadId, { archived: closed }), closed ? 'The thread was not archived.' : 'The thread was not unarchived.'))
+      () => orNotDone(api.patchThread(threadId, { archived: closed }), closed ? 'The thread was not closed.' : 'The thread was not opened.'))
   }
 
   /** The threads he closed or opened again that the hub has not answered for. */
@@ -2772,43 +2772,50 @@ class Store {
 
   // Discord's Mark Unread: read up to just before the message, here and on every device.
   markUnread(channelId: string, messageId: string) {
-    this.cancelRead(channelId, true)
-    const before = String(BigInt(messageId) - 1n)
-    // In place of any read of this channel still on its way.
-    const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: before }), true)
-    delete this.unsentRead[channelId]
-    this.setSeen(channelId, before)
     // It stays unread while he has it before him. One he marks from a list is read as any other when he opens it.
-    if (this.readers.get(channelId)?.open()) this.set({ held: { ...this.data.held, [channelId]: messageId } })
-    else this.release(channelId)
-    // The mentions from there on are unread again: counted at once where the messages are loaded.
-    const counted = this.countMentions(channelId, before)
-    void api.markUnread(channelId, messageId, this.receiptOwner).then(
-      () => {
-        if (!this.reads.has(channelId, change)) return
-        this.reads.taken(channelId, change)
-        if (!counted) this.askMentions(channelId, before)
-      },
-      () => this.reads.drop(channelId, change),
-    )
+    const hold = () => {
+      if (this.readers.get(channelId)?.open()) this.set({ held: { ...this.data.held, [channelId]: messageId } })
+      else this.release(channelId)
+    }
+    this.moveRead(channelId, String(BigInt(messageId) - 1n), 'Not marked as unread.', hold, () => { if (this.data.held[channelId] === messageId) this.release(channelId) })
   }
 
   // A read position put back where it was (Undo on the Mentions page), here and on every device;
   // unlike Mark Unread it does not hold the chat. No position: nothing in it read.
   restoreSeen(channelId: string, messageId: string | undefined) {
+    this.moveRead(channelId, messageId, 'It was not undone.')
+  }
+
+  // Shown at once, and back where it was when the hub refuses it: else the chat says here that something is new and
+  // nowhere else.
+  private moveRead(channelId: string, to: string | undefined, notDone: string, shown?: () => void, back?: () => void) {
+    const was = this.data.seen[channelId], untold = channelId in this.pending, at = to ?? '0', viewer = this.viewerGuard()
     this.cancelRead(channelId, true)
-    const at = messageId ?? '0'
+    // In place of any read of this channel still on its way.
     const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: at }), true)
     delete this.unsentRead[channelId]
-    this.setSeen(channelId, messageId ?? null)
+    this.setSeen(channelId, to ?? null)
+    shown?.()
+    // The mentions from there on are unread again: counted at once where the messages are loaded.
     const counted = this.countMentions(channelId, at)
-    void api.markUnread(channelId, String(BigInt(at) + 1n), this.receiptOwner).then(
+    void orNotDone(api.markUnread(channelId, String(BigInt(at) + 1n), this.receiptOwner), notDone).then(
       () => {
         if (!this.reads.has(channelId, change)) return
         this.reads.taken(channelId, change)
         if (!counted) this.askMentions(channelId, at)
       },
-      () => this.reads.drop(channelId, change),
+      (error) => {
+        // Read, marked or given to somebody else meanwhile: that stands.
+        if (!this.reads.has(channelId, change)) return
+        this.reads.drop(channelId, change)
+        if (!viewer()) return
+        this.setSeen(channelId, was ?? null)
+        back?.()
+        // The hub was still to hear of that read, and this change took its place.
+        if (untold && was) this.queueRead(channelId, was), this.flushReads()
+        if (!this.countMentions(channelId, was ?? '0')) this.askMentions(channelId, was ?? '0')
+        this.failed(error)
+      },
     )
   }
 

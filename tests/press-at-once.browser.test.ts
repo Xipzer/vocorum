@@ -257,7 +257,7 @@ test.skipIf(!behaviour)('in the menu of a thread: closed, muted and a favourite 
     await thread.waitFor({ state: 'detached' })
     await closing.answer('refuse')
     await thread.waitFor()
-    await said('The thread was not archived. Refused here.')
+    await said('The thread was not closed. Refused here.')
 
     const muting = await door(p, '**/client/notifications/*')
     await menu()
@@ -276,6 +276,38 @@ test.skipIf(!behaviour)('in the menu of a thread: closed, muted and a favourite 
     await said('Not added to Favorites. Refused here.')
     await menu()
     await row(p, 'Add to Favorites').waitFor()
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('marked unread and refused: read again as it was, in the list and in the open chat, and it says so', async () => {
+  const p = await f.page('desktop')
+  try {
+    const said = () => p.getByRole('alert').filter({ hasText: 'Not marked as unread. Refused here.' })
+    const row = p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`).first(), at = () => row.evaluate((e) => e.classList.contains('unread'))
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await p.locator('.message').first().waitFor()
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.message').first().waitFor()
+    await expect.poll(at).toBe(false)
+    // What it has read by itself is told before the door is shut.
+    await p.waitForTimeout(800)
+    const door_ = await door(p, '**/client/read')
+    await row.click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Mark Unread' }).click()
+    await expect.poll(at).toBe(true)
+    await door_.answer('refuse')
+    await said().waitFor()
+    expect(await at()).toBe(false)
+    await said().getByRole('button').click()
+    await said().waitFor({ state: 'detached' })
+
+    await p.locator('.app > .chat .message').last().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Mark Unread' }).click()
+    const line = p.locator('.app > .chat .new-divider').first()
+    await line.waitFor()
+    await door_.answer('refuse')
+    await said().waitFor()
+    await line.waitFor({ state: 'detached' })
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)
 

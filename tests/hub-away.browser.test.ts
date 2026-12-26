@@ -174,7 +174,7 @@ test.skipIf(!behaviour)('Archive that met a hub away is said not to have happene
   await away()
   await p.waitForTimeout(500)
   await back()
-  await p.getByText('The thread was not archived.', { exact: false }).waitFor()
+  await p.getByText('The thread was not closed.', { exact: false }).waitFor()
   await p.waitForTimeout(500)
   expect((await f.demo.bot.channels.fetch(th.id, { force: true }) as ThreadChannel).archived).toBe(false)
   await p.context().close()
