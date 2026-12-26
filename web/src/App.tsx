@@ -708,8 +708,12 @@ function useInboxCount() {
 function useAppBadge(count: number | null) {
   useEffect(() => {
     if (count === null) return
-    const request = count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.()
-    void request?.catch(() => {})
+    const say = () => void (count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {})
+    say()
+    // An app counts the alerts of a page that stood still (hubs.rs, alerted): back again, its own number holds.
+    const back = () => { if (document.visibilityState === 'visible') say() }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
   }, [count])
 }
 

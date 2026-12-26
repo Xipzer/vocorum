@@ -458,9 +458,10 @@ pub fn several(app: &AppHandle) -> bool {
   shell(app).all().iter().filter(|h| h.hub().is_some()).count() > 1
 }
 
-/// An alert came: until its page says the number again, one more waits there.
+/// An alert came with no page to count it: until its page says the number again (waits.rs), one more waits there. A page out
+/// of a computer's window goes on counting, one out of a phone's may stand still.
 pub fn alerted(home: &Home) {
-  if !home.is_front() {
+  if home.window().is_none() || (cfg!(mobile) && !home.is_front()) {
     home.unread.fetch_add(1, Ordering::Relaxed);
     changed(&home.app);
   }

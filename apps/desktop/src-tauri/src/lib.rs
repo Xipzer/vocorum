@@ -65,6 +65,7 @@ mod stage;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod stay;
 mod voice;
+mod waits;
 mod workspace;
 #[cfg(all(feature = "dock", any(target_os = "macos", target_os = "ios")))]
 mod vault;
@@ -1522,6 +1523,7 @@ pub fn run() {
     })
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_notification::init())
+    .plugin(waits::plugin())
     // Without its click script: that script stops a link's click and calls a command this window
     // may not use, so nothing opened. Links leave through on_new_window instead.
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
@@ -1530,6 +1532,7 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       app_icons::app_icons,
       app_icons::set_app_icon,
+      waits::set_badge,
       pair,
       pair_by_code,
       pair_advanced,
