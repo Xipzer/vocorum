@@ -265,6 +265,19 @@ check('screens that do not come within a minute: it is up to date, and takes the
   expect(shell.applied).toBe(1)
 })
 
+// WebKitGTK, painting in software as it does there, draws nothing more in a window whose page was kept as a picture. No browser
+// here shows that: what counts is that none is asked for.
+for (const [kind, kept] of [['computer', true], ['linux', false]] as const)
+  check(`the page before stays as a picture over the move ${kept ? 'in the app on a computer' : 'nowhere in the app on Linux'}`, async () => {
+    const { page } = await open(kind)
+    await page.evaluate(() => addEventListener('pageswap', (e) => localStorage.setItem('test:picture', String(e.viewTransition !== null))))
+    await openUpdates(page)
+    await press('Update now')
+    await says(/^Vocorum is up to date\nUpdated just now\.$/)
+    expect(shell.applied).toBe(1)
+    expect(await shell.page.evaluate(() => localStorage.getItem('test:picture'))).toBe(String(kept))
+  })
+
 check('a hub that is away for longer is said by the update alone, and not by the connection over it as well', async () => {
   way.times.away = 13_000
   const { page } = await open('phone')

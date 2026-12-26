@@ -154,8 +154,8 @@ const BRIDGE = `(() => {
   }
 })()`
 
-export type Kind = 'phone' | 'tablet' | 'computer' | 'browser'
-const SIZES = { phone: { width: 393, height: 852 }, tablet: { width: 1180, height: 820 }, computer: { width: 1440, height: 900 }, browser: { width: 1280, height: 860 } } as const
+export type Kind = 'phone' | 'tablet' | 'computer' | 'linux' | 'browser'
+const SIZES = { phone: { width: 393, height: 852 }, tablet: { width: 1180, height: 820 }, computer: { width: 1440, height: 900 }, linux: { width: 1100, height: 700 }, browser: { width: 1280, height: 860 } } as const
 
 /** A signed-in window of this kind. In an app (all but `browser`) what the app holds outlives the page: the screens it runs,
  *  the ones that wait, and its own version. `offer`: the version of the app the hub has for a computer, once it is updated. */
@@ -203,6 +203,8 @@ export async function openWay(way: Way, kind: Kind, { fetches = 500, offer = nul
   }
   if (native) {
     await context.addInitScript(BRIDGE)
+    // What the page knows the app on Linux by. The WebKit here calls itself a Mac.
+    if (kind === 'linux') await context.addInitScript(`Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15' })`)
     await context.exposeFunction('shellSays', async (cmd: string, args?: { now?: boolean }) => {
       if (cmd === 'look') return void look()
       shell.asked.push(cmd)
@@ -235,7 +237,7 @@ export async function openWay(way: Way, kind: Kind, { fetches = 500, offer = nul
       const file = path.join(way.app[shell.running]!, pathname === '/' ? 'index.html' : pathname)
       await (fs.existsSync(file) && fs.statSync(file).isFile() ? route.fulfill({ path: file }) : route.fulfill({ status: 404, body: '' })).catch(() => {})
     })
-    await context.route('**/app/info', (route) => route.fulfill({ json: { version: shell.version, platform: handheld ? 'ios' : 'windows', paired: true, signedOut: false, origin: f.origin, device: 'Phone', pendingLink: null, update: offered(), features: handheld ? [...IOS_APP_FEATURES, ...features] : features, ...(knows && { ui: { running: shell.running, ready: shell.ready, builtin: SCREENS.built } }) } }).catch(() => {}))
+    await context.route('**/app/info', (route) => route.fulfill({ json: { version: shell.version, platform: handheld ? 'ios' : kind === 'linux' ? 'linux' : 'windows', paired: true, signedOut: false, origin: f.origin, device: 'Phone', pendingLink: null, update: offered(), features: handheld ? [...IOS_APP_FEATURES, ...features] : features, ...(knows && { ui: { running: shell.running, ready: shell.ready, builtin: SCREENS.built } }) } }).catch(() => {}))
   }
   const commitOf = (seq: number) => (seq === SCREENS.new ? NEW : OLD)
   const device = (name: string, platform: string, seq: number | null, current = false) => ({

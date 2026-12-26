@@ -3,7 +3,7 @@
 // that is closed, in a browser for the tab. public/theme.js reads it before the first paint.
 import type { DeviceInfo, HubUpdate } from './api.ts'
 import type { ChangeDay } from './changelog.ts'
-import { appVersion, native } from './native.ts'
+import { appVersion, linuxApp, native } from './native.ts'
 
 /** Where he was as the page ended for the update, for the next one to open there. */
 export type Back = {
@@ -76,9 +76,10 @@ export function placeNow(): { back: Omit<Back, 'hub' | 'devices' | 'state'>; dra
 }
 
 /** Ends this page, whose picture stays until the next one has opened where he was (theme.js): a reload showed the start of the
- *  app in between. The next one takes the mark off the address, without which this would be a reload. */
+ *  app in between. The next one takes the mark off the address, without which this would be a reload. The app on Linux does show
+ *  that start: WebKitGTK, painting in software as it does there, draws nothing more in a window that has kept a picture. */
 export function moveOn() {
-  document.head.appendChild(document.createElement('style')).textContent = '@view-transition { navigation: auto }'
+  if (!linuxApp) document.head.appendChild(document.createElement('style')).textContent = '@view-transition { navigation: auto }'
   location.replace('/?updated')
 }
 
