@@ -112,12 +112,12 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
   const stable = useStable({ jump: (a: Ask) => (a.message_id ? onJump(a.thread, a.message_id) : onOpen(a.thread)), settle: (a: Ask, state: 'done' | 'open') => void settle(a, state) })
   const go = useMemo<Go>(() => ({ ...stable, names }), [stable, names])
 
-  if (!reply) return failed ? <NotLoaded reads={again}>Couldn&apos;t load what you asked.</NotLoaded> : <div className="today"><Outlines of="ask" label="Loading what you asked" /></div>
+  if (!reply) return failed ? <NotLoaded reads={again} meanwhile={<div className="today"><Outlines of="ask" label="Loading what you asked" /></div>}>Couldn&apos;t load what you asked.</NotLoaded> : <div className="today"><Outlines of="ask" label="Loading what you asked" /></div>
   const want = query.trim().toLowerCase()
   const list = reply.asks.filter((a) => !trivial(a) && (!want || `${names(a.words)} ${a.note ?? ''} ${names(a.title)}`.toLowerCase().includes(want)))
   return (
     <div className="today asked">
-      {failed && <NotLoaded line reads={again}>Couldn&apos;t load what you asked.</NotLoaded>}
+      {failed && <NotLoaded line reads={again} meanwhile={null}>Couldn&apos;t load what you asked.</NotLoaded>}
       {reply.asks.length > SHOWN && <label className="asked-find"><Icon name="search" size={16} /><input type="search" className="settings-input" placeholder="Find what you asked" aria-label="Find what you asked" value={query} onChange={(e) => setQuery(e.target.value)} /></label>}
       <div className={earlier || away ? 'earlier' : undefined} inert={earlier}>
         {GROUPS.map(({ title, dot, of }) => {

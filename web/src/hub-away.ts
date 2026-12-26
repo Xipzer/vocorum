@@ -8,7 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError, awayBy, call, onAnswered, RESTART_MS, within } from './api.ts'
 import { alarmSaid, lineAnswers, lineHoped, onLineHoped } from './line-back.ts'
-import { store } from './store.ts'
+import { store, useStore } from './store.ts'
 import { hubIsBack, hubRestarts } from './voice.ts'
 import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
 
@@ -96,6 +96,9 @@ export const useLineHoped = () => useSyncExternalStore(onLineHoped, lineHoped)
 /** Whether it has answered since, and only its events are not there yet. */
 export const useLineAnswers = () => useSyncExternalStore(onLineHoped, lineAnswers)
 
+/** Whether the hub's events are gone: what cannot be read now has not failed, it comes as they do. */
+export const useHubGone = () => useStore((d) => !d.online)
+
 /** Runs `run` each time the hub is back after a gap. Returns the way to stop. */
 export const onReconnect = (run: () => void) => {
   const off = store.onEvent((type) => void (type === 'RESYNC' && run()))
@@ -105,15 +108,18 @@ export const onReconnect = (run: () => void) => {
 /**
  * Runs `run` each time the hub is back after a gap, and each time he comes back to the app: the page
  * is shown again, or the app says it is at the front again (`vocorum:resumed`). What failed while he
- * was away or offline is asked for again then, once each time, never in a loop while it still fails.
+ * was away or offline is asked for again then, once each time, never in a loop while it still fails. The hub's
+ * first answer counts (line-back.ts): its events can need a while more.
  */
 export const onBack = (run: () => void) => {
   const shown = () => void (document.visibilityState === 'visible' && run())
   const off = onReconnect(run)
   document.addEventListener('visibilitychange', shown)
   window.addEventListener('vocorum:resumed', run)
+  window.addEventListener('vocorum:line-heard', run)
   return () => {
     off()
+    window.removeEventListener('vocorum:line-heard', run)
     document.removeEventListener('visibilitychange', shown)
     window.removeEventListener('vocorum:resumed', run)
   }

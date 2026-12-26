@@ -145,7 +145,7 @@ function PinsCard({ channelId, close }: Ctx) {
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
   const name = (m: Message) => authorName(state?.machine_bots, m.author, machineOf(state, store.channel(channelId)))
-  if (error) return <NotLoaded line retry={retry}>{error}</NotLoaded>
+  if (error) return <NotLoaded line retry={retry} meanwhile={<Outlines of="pin line" label="Loading pinned messages" />}>{error}</NotLoaded>
   if (!pins) return <Outlines of="pin line" label="Loading pinned messages" />
   if (!pins.length) return <p className="vcard-line">Nothing is pinned here.</p>
   return (
@@ -397,7 +397,7 @@ function WorkspaceCard({ channelId, close }: Ctx) {
           {items.length > 5 && <li className="vcard-line">{`${items.length - 5} more`}</li>}
         </ul>
       ) : (
-        read.retry ? <NotLoaded line reads={read.retry}>Couldn't load the Workspace.</NotLoaded> : !read.known ? <Outlines of="paper" label="Loading the Workspace" />
+        read.retry ? <NotLoaded line reads={read.retry} meanwhile={<Outlines of="paper" label="Loading the Workspace" />}>Couldn't load the Workspace.</NotLoaded> : !read.known ? <Outlines of="paper" label="Loading the Workspace" />
           : <p className="vcard-line">Nothing is in this chat’s Workspace yet.</p>
       )}
     </>
@@ -414,7 +414,7 @@ function LinksCard({ channelId, close }: Ctx) {
     void store.loadLinks(channelId).catch(() => setLost(true))
   }, [channelId])
   useEffect(read, [read])
-  if (!links) return lost ? <NotLoaded line reads={read}>Couldn't load the linked sessions.</NotLoaded> : <Outlines of="chat" label="Loading linked sessions" />
+  if (!links) return lost ? <NotLoaded line reads={read} meanwhile={<Outlines of="chat" label="Loading linked sessions" />}>Couldn't load the linked sessions.</NotLoaded> : <Outlines of="chat" label="Loading linked sessions" />
   return (
     <>
       {links.length ? (

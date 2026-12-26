@@ -91,7 +91,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
         </>
       )}
     >
-      {error !== null ? <NotLoaded reads={read} detail={error}>Couldn't load the threads.</NotLoaded> : !touched ? <Outlines of="thread" label="Loading the threads" /> : writing ? (
+      {error !== null ? <NotLoaded reads={read} detail={error} meanwhile={<Outlines of="thread" label="Loading the threads" />}>Couldn't load the threads.</NotLoaded> : !touched ? <Outlines of="thread" label="Loading the threads" /> : writing ? (
         <label className="field">
           <span className="field-label">Message</span>
           <textarea rows={5} autoFocus value={draft.value.text} onChange={(e) => draft.change({ text: e.target.value })} />

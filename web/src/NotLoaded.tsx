@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { LitIcon } from './Empty.tsx'
 import type { ErrorAction } from './ErrorNote.tsx'
-import { useWhenBack } from './hub-away.ts'
+import { useHubGone, useWhenBack } from './hub-away.ts'
 import { errorSeen } from './load-record.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 
@@ -16,7 +16,7 @@ import { Waits, WaitsLink } from './WaitRing.tsx'
 const SEEN_MS = 500, SAME_PLACE_PX = 40
 let tried: { words: ReactNode; at: number; x: number; y: number; focused: boolean } | null = null
 
-export function NotLoaded({ children, line = false, reads, retry = reads, actions = [], detail, className = '' }: {
+export function NotLoaded({ children, line = false, reads, retry = reads, meanwhile, actions = [], detail, className = '' }: {
   /** What, in one short sentence. The button says that it can be tried again. */
   children: ReactNode
   /** Something else stands beside it: one line, in place of the middle of an empty panel. */
@@ -25,6 +25,9 @@ export function NotLoaded({ children, line = false, reads, retry = reads, action
   reads?: () => void
   /** By Retry alone, where what holds it reads it again by itself. */
   retry?: () => void
+  /** What stands here while it loads (null: nothing, where there is something beside it). With the hub out of reach it stands
+   *  here too: nothing failed, it is read by itself as the hub is back, and the note at the top says why it waits. */
+  meanwhile?: ReactNode
   /** What else can be done (Download), after Retry. */
   actions?: ErrorAction[]
   /** A raw reason, for a pointer resting on it only. */
@@ -32,6 +35,7 @@ export function NotLoaded({ children, line = false, reads, retry = reads, action
   className?: string
 }) {
   useWhenBack(Boolean(reads), () => reads?.())
+  const waits = useHubGone() && meanwhile !== undefined
   const again: ErrorAction | undefined = retry && { label: 'Retry', run: () => retry() }
   const all: ErrorAction[] = [...(again ? [again] : []), ...actions]
   const button = line ? 'link-button' : 'button'
@@ -63,6 +67,7 @@ export function NotLoaded({ children, line = false, reads, retry = reads, action
     }
     a.run(e)
   }
+  if (waits) return <>{meanwhile}</>
   const Ring = line ? WaitsLink : Waits
   return (
     <div className={`not-loaded ${line ? 'line' : 'empty'} ${className}`.trim()} role="alert" title={detail} ref={errorSeen} data-row-action="">

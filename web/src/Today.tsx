@@ -196,7 +196,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
   if (nothing && noAgents) return <NoAgents icon="robot" />
   return (
     <div className="today" onPointerEnter={(e) => e.pointerType === 'mouse' && setHolding(true)} onPointerLeave={(e) => e.pointerType === 'mouse' && setHolding(false)}>
-      {noFleet && <NotLoaded line={!nothing || noDay || loading} reads={readFleetAgain}>Couldn&apos;t load the agents.</NotLoaded>}
+      {noFleet && <NotLoaded line={!nothing || noDay || loading} reads={readFleetAgain} meanwhile={nothing && !loading && !noDay ? <div className="db-card"><Outlines of="done" label="Loading agents" rows={5} /></div> : null}>Couldn&apos;t load the agents.</NotLoaded>}
       {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today" />}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
         {waits.length > 0 && <section aria-label="Waits for you"><Head count={waits.length}>Waits for you</Head><div className="db-card">
@@ -207,7 +207,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
       </div>
       {(done.length > 0 || loading || noDay) && <section aria-label="Done today" className={earlier || away ? 'earlier' : undefined}>
         <Head count={done.length || undefined}>Done today</Head>
-        {noDay && <NotLoaded line reads={() => void read()}>Couldn&apos;t load what was done.</NotLoaded>}
+        {noDay && <NotLoaded line reads={() => void read()} meanwhile={done.length ? null : <div className="db-card"><Outlines of="done" rows={4} label="Loading what was done" /></div>}>Couldn&apos;t load what was done.</NotLoaded>}
         {loading ? <div className="db-card"><Outlines of="done" label="Loading what was done" rows={4} /></div> : done.length > 0 && <div className="db-card">{shown.map((t) => <DoneRow key={t.id} t={t} unread={unread(t.id)} go={go} />)}</div>}
         {done.length > SHOWN && <button className="link-button today-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${done.length - SHOWN} more`}</button>}
       </section>}

@@ -174,8 +174,9 @@ export function SearchPaging({ found, of }: { found: ReturnType<typeof useFinds>
     near.observe(el)
     return () => near.disconnect()
   }, [rest, busy, results])
-  if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more}>{error}</NotLoaded>
-  return rest ? <div ref={edge}><Outlines of={of} rows={of === 'tile' ? 6 : 3} label="Loading more" /></div> : null
+  const wait = <Outlines of={of} rows={of === 'tile' ? 6 : 3} label="Loading more" />
+  if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more} meanwhile={results.length ? wait : <Outlines of={of} label="Searching" />}>{error}</NotLoaded>
+  return rest ? <div ref={edge}>{wait}</div> : null
 }
 
 type Open = (r: SearchResult) => void

@@ -117,3 +117,28 @@ test.skipIf(!behaviour)('the app: with no network at all nothing is asked, and w
     await expect.poll(() => asked - was, { timeout: 1000 }).toBeGreaterThan(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a chat this device has not, opened without the hub: its outlines, no error, and its messages with the first answer', async () => {
+  const { p, hub } = await open(true)
+  try {
+    const failed = () => p.locator('.not-loaded').locator('visible=true').count()
+    await hub.away()
+    await p.locator(alarm).waitFor({ timeout: 8000 })
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.website.id)
+    const outlines = p.locator('.chat:not([data-covered]) .history-skeleton')
+    await outlines.waitFor()
+    await p.waitForTimeout(3000)
+    expect([await outlines.count(), await failed()], 'its outlines, its errors').toEqual([1, 0])
+    // Nor does another place say that something failed.
+    await p.locator('.chat-header .chat-title').click()
+    await p.getByRole('tab', { name: 'Media' }).click()
+    await p.waitForTimeout(3000)
+    expect(await failed(), 'errors on its page').toBe(0)
+    expect(await p.locator('.outlines[data-of=tile]').locator('visible=true').count()).toBe(1)
+    await p.evaluate(() => history.back())
+    // The hub answers, its events are not there yet.
+    await hub.near()
+    await p.locator('.chat:not([data-covered]) .message').first().waitFor({ timeout: 4000 })
+    expect(await failed()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

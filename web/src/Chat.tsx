@@ -137,7 +137,7 @@ import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { useWorkspaceWaiting } from './workspace-items.ts'
 import { waitsTurn } from './turns.ts'
-import { onBack, useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
+import { onBack, useAwaySaid, useFailed, orNotDone, useHubRestarting, useHubGone } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
@@ -3113,7 +3113,7 @@ export function Chat({
   // Only a visible first-page placeholder gives way to a fade. Cached rows,
   // older history, edits and reconnects keep their opacity and scroll anchor.
   // A chat known to hold nothing but its start keeps that while it is read again.
-  const placeholder = !entry || (entry.loading && !pageKnown(entry)) || veiled
+  const gone = useHubGone(), placeholder = !entry || (entry.loading && !pageKnown(entry)) || veiled
   const wasPlaceholder = useRef(false)
   useLayoutEffect(() => {
     const el = content.current
@@ -3987,12 +3987,14 @@ export function Chat({
     gapBars.set(at, [...(gapBars.get(at) ?? []), g])
   }
   // The outlines of older messages stand above the list, not only its quiet edge.
-  const earlier = history.filling || (history.state === 'loading' && Boolean(entry?.loading))
+  // So they do while the hub is out of reach: the page comes by itself as it is back.
+  const loads = history.filling || (history.state === 'loading' && Boolean(entry?.loading))
+  const earlier = loads || (gone && history.state === 'error')
   // What a gap shows until its messages are in: their outlines, as older history shows while it
   // loads (it loads by itself: useMessageHistory). A page that failed: one quiet line to try again.
   const gapBar = (gap: Gap) => (
     <div key={`gap-${gap.after}`} className="history-gap" data-gap={gap.after}>
-      {history.failed === gap.after
+      {history.failed === gap.after && !gone
         ? <PageFailed what="Couldn't load the messages." retry={history.retry} />
         : <HistoryRoom page={gap.before} label="Loading messages" />}
     </div>
@@ -4338,11 +4340,11 @@ export function Chat({
           history.scrolled(el)
         })}
       >
-        <div ref={content} className={entry?.initialFailed ? 'chat-unread' : undefined}>
+        <div ref={content} className={entry?.initialFailed && !gone ? 'chat-unread' : undefined}>
           {/* A chat opened for the first time shows its messages' outlines until they come, as
               Discord's (MES0011). */}
-          {placeholder && <HistorySkeleton label="Loading messages" />}
-          {entry?.initialFailed && <div ref={retryFirst}><NotLoaded retry={readFirst}>Couldn't load the messages.</NotLoaded></div>}
+          {(placeholder || (gone && entry?.initialFailed)) && <HistorySkeleton label="Loading messages" />}
+          {entry?.initialFailed && !gone && <div ref={retryFirst}><NotLoaded retry={readFirst}>Couldn't load the messages.</NotLoaded></div>}
           {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}

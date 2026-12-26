@@ -589,7 +589,7 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
           onKeyDown={arrow}
         >
           {!groups && (
-            lost ? <NotLoaded reads={read}>Couldn't load the emoji.</NotLoaded> : <Outlines of="emoji" label="Loading the emoji" />
+            lost ? <NotLoaded reads={read} meanwhile={<Outlines of="emoji" label="Loading the emoji" />}>Couldn't load the emoji.</NotLoaded> : <Outlines of="emoji" label="Loading the emoji" />
           )}
           <CellActions.Provider value={cellActions}>
             {!none && shown.map((g, i) => (

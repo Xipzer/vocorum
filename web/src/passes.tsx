@@ -216,7 +216,7 @@ export function FriendThread({ id }: { id: string }) {
 const WHY: Record<string, string> = { time: 'its time was over', you: 'you ended it', two: 'two Vocorums used it', left: 'your friend stopped it', gone: 'the thread is gone', off: 'passes were switched off', away: 'it could not be reached', ended: 'your friend ended it, or its time was over', old: 'it was too old' }
 export function PassesPage() {
   const all = usePasses(), failed = usePassesFailed(), feedback = useFeedback()
-  if (!all) return <Page title="Passes"><Group>{failed ? <NotLoaded line reads={() => void loadPasses()}>Couldn't load your passes.</NotLoaded> : <Outlines of="setting" label="Loading your passes" />}</Group></Page>
+  if (!all) return <Page title="Passes"><Group>{failed ? <NotLoaded line reads={() => void loadPasses()} meanwhile={<Outlines of="setting" label="Loading your passes" />}>Couldn't load your passes.</NotLoaded> : <Outlines of="setting" label="Loading your passes" />}</Group></Page>
   if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
   const used = (p: Pass) => p.kind ? `Lent to ${p.calls}. Today ${Math.ceil((p.used_ms ?? 0) / 60_000)} of ${p.minutes} minutes` : `${p.calls}’s agent, until ${untilTime(p.ends_at)}`
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>

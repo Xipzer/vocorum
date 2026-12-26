@@ -316,7 +316,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
     {undo.length > 0 && at.current && createPortal(<PanelNotice text={undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`} offer={offer}
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
-      {failed && !before && <NotLoaded line={shown.length + beside.length > 0} reads={readFleetAgain}>Couldn't load the agents.</NotLoaded>}
+      {failed && !before && <NotLoaded line={shown.length + beside.length > 0} reads={readFleetAgain} meanwhile={shown.length + beside.length ? null : <Outlines of="session" label="Loading agents" />}>Couldn't load the agents.</NotLoaded>}
       {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of="session" label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
