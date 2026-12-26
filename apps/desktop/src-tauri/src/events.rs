@@ -10,6 +10,7 @@
 // Workspace page's frame the command bridge too (workspace.rs), and taking a waiting frame is the
 // one request Tauri answers from any page; with pieces no frame ever waits to be fetched.
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,8 +25,10 @@ use tokio_tungstenite::WebSocketStream;
 
 use crate::elsewhere::{self, Known, Place};
 use crate::homes::Home;
-use crate::hub::{greeted, Hub, HubConfig, HubError, GREETING};
+use crate::hub::{greeted, Hub, HubConfig, HubError, Socket, GREETING};
+use crate::line::Heard;
 use crate::pulse::{Pulse, QUIET};
+use crate::tries::{self, SOON};
 
 #[derive(Default)]
 struct Inner {
@@ -51,7 +54,84 @@ struct Inner {
   lost: Arc<Notify>,
   /// Ends the wait before the next try for a connection.
   hurry: Arc<Notify>,
+  /// The tries under way. They outlive the task that began them where only the requests' connections are renewed.
+  tries: Arc<Mutex<Vec<Try>>>,
+  /// When he last wanted the hub, or it was last there: the tries are quick for WANTED from then.
+  wanted: Option<std::time::Instant>,
+  /// The hub refuses this device.
+  refused: bool,
 }
+
+/// One try for the stream, given up when it is dropped.
+struct Try(tokio::task::JoinHandle<Result<Opened, No>>);
+
+/// The stream with the hub's first word on it: one that was only taken may have died before that.
+type Opened = (Socket, Utf8Bytes);
+
+impl Try {
+  fn begin(opens: impl std::future::Future<Output = Result<Opened, No>> + Send + 'static) -> Try {
+    Try(tokio::spawn(opens))
+  }
+}
+
+impl Drop for Try {
+  fn drop(&mut self) {
+    self.0.abort();
+  }
+}
+
+impl std::future::Future for Try {
+  type Output = Result<Opened, No>;
+  fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
+    std::pin::Pin::new(&mut self.0).poll(cx).map(|done| done.unwrap_or_else(|error| Err(No::Nothing(error.to_string()))))
+  }
+}
+
+/// How a try for the stream ended without one.
+#[derive(Debug)]
+enum No {
+  /// Nobody answered, or not in time.
+  Nothing(String),
+  /// The hub took it and the line was cut before its first word.
+  Cut(String),
+  /// This session is over, the hub says.
+  SignedOut(String),
+  Answered(String),
+}
+
+impl No {
+  fn why(self) -> String {
+    match self {
+      No::Nothing(why) | No::Cut(why) | No::Answered(why) => why,
+      No::SignedOut(_) => "signed out, signing in again".into(),
+    }
+  }
+}
+
+/// Opens the stream and waits for the hub's first word.
+async fn opened(request: Request, to: std::net::SocketAddr, tls: Arc<rustls::ClientConfig>, token: String) -> Result<Opened, No> {
+  use tokio_tungstenite::tungstenite::Error;
+  let mut socket = match greeted(request, to, tls, GREETING).await.map_err(No::Nothing)? {
+    Ok(socket) => socket,
+    Err(Error::Http(response)) if response.status() == 401 => return Err(No::SignedOut(token)),
+    Err(error @ Error::Http(_)) => return Err(No::Answered(error.to_string())),
+    Err(error) => return Err(No::Nothing(error.to_string())),
+  };
+  let word = async {
+    loop {
+      match socket.next().await {
+        Some(Ok(Message::Text(word))) => return Ok(word),
+        Some(Ok(Message::Close(_))) | None => return Err(No::Cut("closed before the hub's first word".into())),
+        Some(Ok(_)) => {}
+        Some(Err(error)) => return Err(No::Cut(error.to_string())),
+      }
+    }
+  };
+  let word = tokio::time::timeout(GREETING, word).await.map_err(|_| No::Cut("greeting timed out".into()))??;
+  Ok((socket, word))
+}
+
+type Request = tokio_tungstenite::tungstenite::handshake::client::Request;
 
 impl Inner {
   /// The connection is over, or the try for one: whether the hub had greeted it (HELLO), and whether there was one at all.
@@ -59,6 +139,24 @@ impl Inner {
     let made = self.outbox.take().is_some();
     self.asks = None;
     (std::mem::take(&mut self.connected), made)
+  }
+
+  /// Whether he looks at the page.
+  fn seen(&self) -> bool {
+    self.focus()["visible"] != false
+  }
+
+  /// Where he is may have changed: when he comes to look at the page (`before`: he did already), the hub is tried for at once.
+  fn looks(&mut self, before: bool) {
+    if !before && self.seen() && !self.refused {
+      self.wanted = Some(std::time::Instant::now());
+      self.hurry.notify_waiters();
+    }
+  }
+
+  /// Whether the tries come quickly now: he looks, and it is not long since the hub was there or he wanted it.
+  fn quick(&self) -> bool {
+    self.seen() && self.wanted.is_some_and(|since| since.elapsed() < WANTED)
   }
 
   /// Where he is, as the hub hears it.
@@ -199,27 +297,39 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
 #[derive(Default)]
 struct Outage {
   since: Option<std::time::Instant>,
-  tries: u32,
-  unreached: u32,
-  ungreeted: u32,
+  count: Arc<Count>,
+}
+
+#[derive(Default)]
+struct Count {
+  tries: AtomicU32,
+  unreached: AtomicU32,
+  ungreeted: AtomicU32,
+}
+
+impl Count {
+  fn ended(&self, why: &str) {
+    match why {
+      why if why.starts_with("connect ") => self.unreached.fetch_add(1, Relaxed),
+      "greeting timed out" => self.ungreeted.fetch_add(1, Relaxed),
+      _ => 0,
+    };
+  }
 }
 
 impl Outage {
   /// `why`: how a connection or a try ended, None for a close by the hub.
   fn add(&mut self, why: Option<&str>) {
     self.since.get_or_insert_with(std::time::Instant::now);
-    self.tries += 1;
-    match why {
-      Some(why) if why.starts_with("connect ") => self.unreached += 1,
-      Some("greeting timed out") => self.ungreeted += 1,
-      _ => {}
-    }
+    self.count.tries.fetch_add(1, Relaxed);
+    self.count.ended(why.unwrap_or_default());
   }
 
   /// The hub was there again: the line for an outage worth telling, and a new count.
   fn over(&mut self) -> Option<String> {
     let was = std::mem::take(self);
-    (was.tries > 3).then(|| format!("{} tries in {} s; {} not reached, {} reached but not greeted", was.tries, was.since.map_or(0, |at| at.elapsed().as_secs()), was.unreached, was.ungreeted))
+    let [tries, unreached, ungreeted] = [&was.count.tries, &was.count.unreached, &was.count.ungreeted].map(|n| n.load(Relaxed));
+    (tries > 3).then(|| format!("{tries} tries in {} s; {unreached} not reached, {ungreeted} reached but not greeted", was.since.map_or(0, |at| at.elapsed().as_secs())))
   }
 }
 
@@ -233,7 +343,9 @@ impl Events {
     if inner.connected {
       let _ = channel.send(json!({ "t": "HELLO", "d": {} }));
     }
+    let before = inner.seen();
     inner.page = Some(channel);
+    inner.looks(before);
   }
 
   /// Whether the hub's stream is up now.
@@ -246,9 +358,14 @@ impl Events {
     self.0.lock().await.lost.notify_one();
   }
 
-  /// Without a connection the next try comes now. One on its way goes on: begun again, it gets nowhere on a full line.
+  /// Without a connection the next try comes now. One on its way goes on beside it: begun again, it gets nowhere on a full line.
   pub async fn hurry(&self) {
     self.0.lock().await.hurry.notify_waiters();
+  }
+
+  /// He wants the hub now: the tries for it are quick again for a while.
+  pub async fn wanted(&self) {
+    self.0.lock().await.wanted = Some(std::time::Instant::now());
   }
 
   /// Whether the hub's stream answers now: asked with a ping, and only an answer to that ping counts.
@@ -273,7 +390,9 @@ impl Events {
     let _ = home;
     // First: an alert that still waits for its picture then sees that its chat is read.
     let mut inner = self.0.lock().await;
+    let before = inner.seen();
     inner.focus = Some(focus.clone());
+    inner.looks(before);
     send_focus(&inner);
     drop(inner);
     #[cfg(any(windows, target_os = "linux"))]
@@ -360,21 +479,32 @@ impl Events {
   // The window was closed to the tray (true) or opened again.
   pub async fn set_hidden(&self, hidden: bool) {
     let mut inner = self.0.lock().await;
+    let before = inner.seen();
     inner.hidden = hidden;
     if hidden {
       inner.page = None;
     }
+    inner.looks(before);
     send_focus(&inner);
   }
 
   pub async fn set_away(&self, away: bool) {
     let mut inner = self.0.lock().await;
+    let before = inner.seen();
     if std::mem::replace(&mut inner.away, away) != away {
+      inner.looks(before);
       send_focus(&inner);
     }
   }
 
   pub async fn stop(&self) {
+    let tries = self.halt().await;
+    // Free once the task is gone.
+    tries.lock().await.clear();
+  }
+
+  /// Ends the stream or the wait for it, not the tries.
+  async fn halt(&self) -> Arc<Mutex<Vec<Try>>> {
     let mut inner = self.0.lock().await;
     if let Some(task) = inner.task.take() {
       task.abort();
@@ -382,10 +512,18 @@ impl Events {
     }
     (inner.outbox, inner.asks) = (None, None);
     inner.connected = false;
+    inner.tries.clone()
   }
 
   pub async fn start(&self, home: Home, hub: Arc<Hub>) {
     self.stop().await;
+    self.wanted().await;
+    self.go_on(home, hub).await;
+  }
+
+  /// `start` for the same hub over new connections: a try that stands goes on, as it may be the one that gets through.
+  pub async fn go_on(&self, home: Home, hub: Arc<Hub>) {
+    self.halt().await;
     let events = self.clone();
     let task = tauri::async_runtime::spawn(async move {
       tokio::select! {
@@ -441,15 +579,27 @@ impl Events {
 
   async fn run(&self, home: Home, hub: Arc<Hub>) {
     let mut delay = FIRST_RETRY;
-    let hurry = self.0.lock().await.hurry.clone();
+    let heard = &hub.line.heard;
     let paths = || hub.config.socket().map(crate::pairing::paths).unwrap_or_default();
     loop {
       let before = paths();
       // A hub that refuses this device (revoked, or its key is unknown) keeps refusing:
       // ask again every ten minutes, not every few seconds.
-      let mut refused = false;
+      let (mut refused, mut cut) = (false, false);
       let ended = match hub.token().await {
-        Ok(token) => self.session(&home, &hub, token).await,
+        Ok(token) => match self.stream(&home, &hub, token, || way_out(&paths())).await {
+          Ok(opened) => {
+            heard.set_lost(false);
+            self.session(&home, opened).await
+          }
+          Err(no) => {
+            cut = matches!(no, No::Cut(_));
+            if let No::SignedOut(token) = &no {
+              hub.invalidate(token).await;
+            }
+            Err(no.why())
+          }
+        },
         Err(error) => {
           refused = matches!(error, HubError::Removed(_) | HubError::NotAMember(_));
           // It may pass, and then this comes from the hub again: what is private does not wait for that.
@@ -459,12 +609,20 @@ impl Events {
           Err(error.message())
         }
       };
+      let mut again = heard.again();
+      // A hub that refuses is there.
+      heard.set_lost(!refused);
       if let Err(error) = &ended {
         eprintln!("[vocorum] event socket: {error}");
       }
       let (connected, made, restarting) = {
         let mut inner = self.0.lock().await;
         let (connected, made) = inner.over();
+        let made = made || cut;
+        if made {
+          inner.wanted = Some(std::time::Instant::now());
+        }
+        inner.refused = refused;
         let restarting = still_restarting(inner.restarting, std::time::Instant::now());
         if !restarting {
           inner.restarting = None;
@@ -486,18 +644,99 @@ impl Events {
         home.clone().renew_soon(hub.clone(), quiet);
       }
       let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, made || ended.is_ok()) };
-      // Another network, or one again, ends the wait. A phone's system says so itself.
-      let path = async {
-        if !cfg!(desktop) || refused {
-          std::future::pending::<()>().await;
-        }
-        other_path(before, paths, Duration::from_secs(1)).await
-      };
-      delay = rest(if refused { Duration::from_secs(600) } else { wait }, next, &hurry, path).await;
+      delay = if refused { self.pause(Duration::from_secs(600), next, std::future::pending()).await } else { self.pause_until_there(wait, next, &mut again, before, paths).await };
     }
   }
 
-  async fn session(&self, home: &Home, hub: &Hub, token: String) -> Result<(), String> {
+  async fn pause(&self, wait: Duration, next: Duration, there: impl std::future::Future<Output = ()>) -> Duration {
+    let hurry = self.0.lock().await.hurry.clone();
+    rest(wait, next, &hurry, there).await
+  }
+
+  /// The pause before the next try for a hub that did not answer. `again`: it answered something else, so the line is there.
+  /// Another network than `before`, or one again, ends it too; a phone's system says so itself.
+  async fn pause_until_there(&self, wait: Duration, next: Duration, again: &mut tokio::sync::watch::Receiver<u64>, before: Paths<4>, paths: impl Fn() -> Paths<4>) -> Duration {
+    let now = paths();
+    let out = way_out(&now);
+    let wait = match out {
+      true if self.0.lock().await.quick() => wait.min(SOON),
+      true => wait,
+      // A try would not leave this device. It is made all the same now and then, in case this is wrong.
+      false => SLOWEST_RETRY,
+    };
+    let path = async {
+      if !cfg!(desktop) {
+        std::future::pending::<()>().await;
+      }
+      other_path(if out { before } else { now }, paths, Duration::from_secs(1)).await;
+      self.wanted().await;
+    };
+    let there = async {
+      tokio::select! {
+        _ = again.changed() => {}
+        () = path => {}
+      }
+    };
+    self.pause(wait, next, there).await
+  }
+
+  /// The stream to this hub, by whichever try gets through first.
+  async fn stream(&self, home: &Home, hub: &Hub, token: String, out: impl Fn() -> bool) -> Result<Opened, No> {
+    let (request, to) = Self::request(home, hub, &token).and_then(|request| Ok((request, hub.config.socket()?))).map_err(No::Nothing)?;
+    self.first(|| Try::begin(opened(request.clone(), to, hub.tls.clone(), token.clone())), &hub.line.heard, out).await
+  }
+
+  /// A try, and another beside it as soon as the hub answers something else or he wants it now; while he looks and there is
+  /// a way `out`, also once the ones there have stood for a while.
+  async fn first(&self, begin: impl Fn() -> Try, heard: &Heard, out: impl Fn() -> bool) -> Result<Opened, No> {
+    let (tries, hurry, count) = {
+      let inner = self.0.lock().await;
+      (inner.tries.clone(), inner.hurry.clone(), inner.outage.count.clone())
+    };
+    // `Outage::add` counts one of them, and how the last one ended.
+    let one = AtomicU32::new(0);
+    let begin = || {
+      count.tries.fetch_add(one.swap(1, Relaxed), Relaxed);
+      begin()
+    };
+    let last_word = |no: &No| {
+      if let No::Nothing(why) | No::Cut(why) = no {
+        count.ended(why);
+      }
+      matches!(no, No::SignedOut(_) | No::Answered(_))
+    };
+    // The youngest was begun on an answer of the hub, so the line carried it: on a slow one the next answer comes before the greeting.
+    let answered = AtomicBool::new(false);
+    let (out, answered) = (&out, &answered);
+    let another = |standing, begun: tokio::time::Instant| {
+      let (hurry, mut again) = (hurry.notified(), heard.again());
+      let stood = async move {
+        let mut due = begun;
+        loop {
+          due += tries::stands(standing);
+          tokio::time::sleep_until(due).await;
+          // While something comes the line is there and only full: the second is on its way too.
+          if (standing < 2 || heard.silent() >= tries::stands(standing)) && self.0.lock().await.quick() && out() {
+            return;
+          }
+        }
+      };
+      async move {
+        let by_answer = tokio::select! {
+          () = hurry => false,
+          _ = again.changed(), if standing < 2 || !answered.load(Relaxed) => true,
+          () = stood => false,
+        };
+        answered.store(by_answer, Relaxed);
+        // One begun this moment is as good as another.
+        tokio::time::sleep_until(begun + JUST_BEGUN).await;
+      }
+    };
+    let mut tries = tries.lock().await;
+    tries::first(&mut tries, begin, last_word, another).await
+  }
+
+  fn request(home: &Home, hub: &Hub, token: &str) -> Result<Request, String> {
     let url = format!("wss://{}:{}/client/events", hub.config.name, hub.config.port);
     let mut request = url.into_client_request().map_err(|e| e.to_string())?;
     request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
@@ -505,14 +744,10 @@ impl Events {
     if let Ok(label) = crate::protocol::app_label(home).parse() {
       request.headers_mut().insert("x-vocorum-app", label);
     }
-    let socket = match greeted(request, hub.config.socket()?, hub.tls.clone(), GREETING).await? {
-      Ok(socket) => socket,
-      Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401 => {
-        hub.invalidate(&token).await;
-        return Err("signed out, signing in again".into());
-      }
-      Err(error) => return Err(error.to_string()),
-    };
+    Ok(request)
+  }
+
+  async fn session(&self, home: &Home, (socket, first): Opened) -> Result<(), String> {
     let (tx, rx) = mpsc::unbounded_channel::<String>();
     let (ask, asks) = mpsc::unbounded_channel();
     // First of all what this device has shown: the first focus is what makes the hub tell what it still owes.
@@ -530,6 +765,7 @@ impl Events {
       let (events, home) = (self.clone(), home.clone());
       tauri::async_runtime::spawn(async move { events.tell_address(&home).await });
     }
+    self.dispatch(home, first.as_str()).await;
     carry(socket, rx, asks, |text| async move { self.dispatch(home, text.as_str()).await }, std::time::SystemTime::now).await
   }
 
@@ -633,7 +869,7 @@ async fn rest(wait: Duration, next: Duration, hurry: &Notify, path: impl std::fu
 }
 
 /// Returns once there is a way out that was not there `before`.
-async fn other_path<const N: usize>(before: [Option<std::net::IpAddr>; N], now: impl Fn() -> [Option<std::net::IpAddr>; N], each: Duration) {
+async fn other_path<const N: usize>(before: Paths<N>, now: impl Fn() -> Paths<N>, each: Duration) {
   while !now().iter().zip(&before).any(|(now, before)| now.is_some() && now != before) {
     tokio::time::sleep(each).await;
   }
@@ -665,6 +901,19 @@ pub fn set_alerts(dir: &std::path::Path, on: bool) -> Result<(), String> {
   }
 }
 
+/// What this device would send from (pairing::paths).
+type Paths<const N: usize> = [Option<std::net::IpAddr>; N];
+
+/// Whether anything sent now leaves this device. A tailnet keeps its address without a network under it.
+fn way_out(paths: &Paths<4>) -> bool {
+  let [hub, _, internet @ ..] = paths;
+  hub.is_some_and(|ip| !crate::pairing::in_tailnet(ip)) || internet.iter().any(Option::is_some)
+}
+
+/// How long the tries stay quick with the hub not there: after that it is off, not only out of reach for a moment.
+const WANTED: Duration = Duration::from_secs(3 * 60);
+/// A try no older than this gets its moment before another is put beside it.
+const JUST_BEGUN: Duration = Duration::from_millis(250);
 const FIRST_RETRY: Duration = Duration::from_millis(500);
 const SLOWEST_RETRY: Duration = Duration::from_secs(15);
 // After the hub said it is restarting (HUB_RESTARTING), the socket is tried again every 300 ms, not
@@ -973,7 +1222,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, rest, retry, set_alerts, still_restarting, toast_place, toast_xml, Events, Inner, Message, Notify, Outage, Shown, Turns, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY, reads};
+  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, rest, retry, set_alerts, still_restarting, toast_place, toast_xml, way_out, Events, Heard, Inner, Message, Notify, Outage, Shown, Turns, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY, reads};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
@@ -1117,6 +1366,240 @@ mod tests {
     assert!(tokio::time::timeout(Duration::from_secs(20), super::other_path([None], later, each)).await.is_ok());
   }
 
+  /// A hub behind a line that can carry nothing: what was begun then stays without an answer for good, as after lost packets.
+  struct Far {
+    at: std::net::SocketAddr,
+    carries: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The connections in the order they came: when, and whether it is one for the stream.
+    came: std::sync::Arc<std::sync::Mutex<Vec<(std::time::Instant, bool)>>>,
+    /// Those the hub has greeted and that are open.
+    streams: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+  }
+
+  use std::sync::atomic::Ordering::SeqCst;
+
+  /// `late`: how long the hub's first word takes.
+  async fn far(late: Duration) -> Far {
+    let hub = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let far = Far { at: hub.local_addr().unwrap(), carries: Default::default(), came: Default::default(), streams: Default::default() };
+    let (carries, came, streams) = (far.carries.clone(), far.came.clone(), far.streams.clone());
+    tokio::spawn(async move {
+      use tokio::io::AsyncWriteExt;
+      while let Ok((mut socket, _)) = hub.accept().await {
+        let (carried, came, streams) = (carries.load(SeqCst), came.clone(), streams.clone());
+        tokio::spawn(async move {
+          let mut first = [0];
+          let stream = matches!(socket.peek(&mut first).await, Ok(1)) && first != *b"?";
+          came.lock().unwrap().push((std::time::Instant::now(), stream));
+          if !carried {
+            let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
+          } else if !stream {
+            let _ = socket.write_all(b"!").await;
+          } else {
+            tokio::time::sleep(late).await;
+            let Ok(mut socket) = tokio_tungstenite::accept_async(socket).await else { return };
+            let _ = socket.send(Message::Text(r#"{"t":"HELLO","d":{}}"#.into())).await;
+            streams.fetch_add(1, SeqCst);
+            while matches!(socket.next().await, Some(Ok(_))) {}
+            streams.fetch_sub(1, SeqCst);
+          }
+        });
+      }
+    });
+    far
+  }
+
+  impl Far {
+    fn begin(&self) -> super::Try {
+      use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+      let trust = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap();
+      let tls = std::sync::Arc::new(trust.with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth());
+      let request = format!("ws://{}/client/events", self.at).into_client_request().unwrap();
+      super::Try::begin(super::opened(request, self.at, tls, "token".into()))
+    }
+
+    /// As `run` does it with a hub that lets this device in, until the stream is there.
+    async fn reach(&self, events: &Events, heard: &Heard) -> super::Opened {
+      let mut delay = FIRST_RETRY;
+      loop {
+        match events.first(|| self.begin(), heard, || true).await {
+          Ok(opened) => return opened,
+          Err(_) => {
+            let (wait, next) = retry(delay, false);
+            delay = events.pause_until_there(wait, next, &mut heard.again(), [None, None, HERE, None], || [None, None, HERE, None]).await;
+          }
+        }
+      }
+    }
+
+    /// The page asks one small question after another, each for as long as `patience`.
+    async fn asks(&self, heard: &Heard, patience: Duration) {
+      use tokio::io::{AsyncReadExt, AsyncWriteExt};
+      loop {
+        let asked = async {
+          let mut socket = tokio::net::TcpStream::connect(self.at).await?;
+          socket.write_all(b"?").await?;
+          socket.read_u8().await
+        };
+        if tokio::time::timeout(patience, asked).await.is_ok_and(|said| said.is_ok()) {
+          heard.now();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+      }
+    }
+
+    fn tries(&self) -> usize {
+      self.came.lock().unwrap().iter().filter(|(_, stream)| *stream).count()
+    }
+  }
+
+  const HERE: Option<std::net::IpAddr> = Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)));
+
+  /// He looks at the page, and wanted the hub `ago`.
+  async fn looked_at(ago: Duration) -> Events {
+    let events = Events::default();
+    let mut inner = events.0.lock().await;
+    inner.page = Some(tauri::ipc::Channel::new(|_| Ok(())));
+    inner.wanted = std::time::Instant::now().checked_sub(ago);
+    drop(inner);
+    events
+  }
+
+  /// From "the line is there" to the hub's first word, ten times, the line gone for 3 to 8 s: from the shortest.
+  async fn back(asks: bool) -> Vec<u128> {
+    let mut all = futures_util::future::join_all((0..10).map(|n| async move {
+      let (far, heard, events) = (far(Duration::ZERO).await, Heard::new(), looked_at(Duration::ZERO).await);
+      let there = async {
+        tokio::time::sleep(Duration::from_millis(3000 + 530 * n)).await;
+        far.carries.store(true, SeqCst);
+        std::future::pending::<()>().await;
+      };
+      let began = std::time::Instant::now();
+      let page = async {
+        if asks {
+          far.asks(&heard, Duration::from_millis(300)).await;
+        }
+        std::future::pending::<()>().await;
+      };
+      tokio::select! {
+        () = there => unreachable!(),
+        () = page => unreachable!(),
+        _stream = far.reach(&events, &heard) => {}
+      }
+      began.elapsed().as_millis() - u128::from(3000 + 530 * n)
+    })).await;
+    all.sort();
+    all
+  }
+
+  #[tokio::test]
+  async fn an_answer_to_the_page_brings_the_stream_at_once() {
+    let took = back(true).await;
+    println!("ms from the line to the first word: {took:?}");
+    assert!(took[5] < 700, "{took:?}");
+    assert!(took[9] < 1500, "{took:?}");
+  }
+
+  #[tokio::test]
+  async fn without_a_word_from_the_page_a_try_that_hangs_is_not_waited_out() {
+    let took = back(false).await;
+    println!("ms from the line to the first word: {took:?}");
+    assert!(took[9] < 5000, "{took:?}");
+  }
+
+  #[tokio::test]
+  async fn on_a_full_line_the_first_try_gets_its_late_answer_and_the_hub_is_left_with_one_stream() {
+    let (far, heard, events) = (far(Duration::from_secs(6)).await, Heard::new(), looked_at(Duration::ZERO).await);
+    far.carries.store(true, SeqCst);
+    let began = std::time::Instant::now();
+    let _stream = tokio::select! {
+      stream = far.reach(&events, &heard) => stream,
+      () = far.asks(&heard, Duration::from_secs(5)) => unreachable!(),
+    };
+    assert!((5900..7500).contains(&began.elapsed().as_millis()), "{:?}", began.elapsed());
+    assert!((2..=3).contains(&far.tries()), "{}", far.tries());
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(far.streams.load(SeqCst), 1);
+  }
+
+  #[tokio::test]
+  async fn on_a_slow_line_the_answers_to_the_page_do_not_end_the_try_they_brought() {
+    let (far, heard, events) = (far(Duration::from_millis(2500)).await, Heard::new(), looked_at(Duration::ZERO).await);
+    let line = async {
+      tokio::time::sleep(Duration::from_millis(1500)).await;
+      far.carries.store(true, SeqCst);
+      loop {
+        heard.now();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+      }
+    };
+    let began = std::time::Instant::now();
+    let _stream = tokio::select! {
+      stream = far.reach(&events, &heard) => stream,
+      () = line => unreachable!(),
+    };
+    assert!(began.elapsed() < Duration::from_millis(5500), "{:?}", began.elapsed());
+  }
+
+  #[tokio::test]
+  async fn a_try_that_stands_goes_on_when_the_connections_are_renewed() {
+    let (far, heard, events) = (far(Duration::from_secs(1)).await, Heard::new(), looked_at(Duration::ZERO).await);
+    far.carries.store(true, SeqCst);
+    let began = std::time::Instant::now();
+    // The task that began it is ended, as `halt` does.
+    assert!(tokio::time::timeout(Duration::from_millis(700), far.reach(&events, &heard)).await.is_err());
+    let _stream = far.reach(&events, &heard).await;
+    assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+    // Signed out, the app holds none.
+    events.0.lock().await.tries.lock().await.push(far.begin());
+    events.stop().await;
+    assert!(events.0.lock().await.tries.lock().await.is_empty());
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_is_off_or_a_page_nobody_looks_at_gets_the_slow_tries_until_he_wants_it() {
+    let (far, heard) = (far(Duration::ZERO).await, Heard::new());
+    let long_off = looked_at(super::WANTED).await;
+    let unseen = looked_at(Duration::ZERO).await;
+    unseen.0.lock().await.focus = Some(json!({ "visible": false }));
+    for events in [&long_off, &unseen] {
+      let before = far.tries();
+      assert!(tokio::time::timeout(Duration::from_millis(4500), far.reach(events, &heard)).await.is_err());
+      assert_eq!(far.tries() - before, 1);
+      events.0.lock().await.tries.lock().await.clear();
+      let waits = || async { tokio::time::timeout(Duration::from_millis(2500), events.pause_until_there(SLOWEST_RETRY, SLOWEST_RETRY, &mut heard.again(), [None, None, HERE, None], || [None, None, HERE, None])).await.is_err() };
+      assert!(waits().await);
+      let comes = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut inner = events.0.lock().await;
+        inner.focus = Some(json!({ "visible": true }));
+        inner.looks(false);
+      };
+      let (waited, ()) = tokio::join!(waits(), comes);
+      assert!(!waited && events.0.lock().await.quick());
+    }
+    // One the hub refuses is not asked again for being looked at.
+    let mut inner = Inner { refused: true, page: Some(tauri::ipc::Channel::new(|_| Ok(()))), ..Default::default() };
+    inner.looks(false);
+    assert!(inner.wanted.is_none());
+  }
+
+  #[tokio::test]
+  async fn without_a_way_out_the_tries_wait_for_one() {
+    let ip = |last: u8| Some(std::net::IpAddr::from([192, 0, 2, last]));
+    let tailnet = Some(std::net::IpAddr::from([100, 64, 0, 1]));
+    assert!(way_out(&[ip(1), None, None, None]) && way_out(&[tailnet, tailnet, ip(1), None]));
+    assert!(!way_out(&[None; 4]) && !way_out(&[tailnet, tailnet, None, None]));
+    let (events, heard) = (looked_at(Duration::ZERO).await, Heard::new());
+    let pause = |now| {
+      let events = &events;
+      let mut again = heard.again();
+      async move { tokio::time::timeout(Duration::from_millis(2500), events.pause_until_there(FIRST_RETRY, SLOWEST_RETRY, &mut again, [ip(1); 4], || now)).await }
+    };
+    assert_eq!(pause([ip(1); 4]).await, Ok(SLOWEST_RETRY));
+    assert!(pause([tailnet, tailnet, None, None]).await.is_err());
+  }
+
   #[test]
   fn a_connection_cut_before_its_first_word_starts_the_waits_over() {
     let mut inner = super::Inner { outbox: Some(super::mpsc::unbounded_channel().0), ..Default::default() };
@@ -1138,7 +1621,9 @@ mod tests {
       outage.add(why);
     }
     outage.add(Some("connect failed: refused"));
-    assert_eq!(outage.over().unwrap(), "6 tries in 0 s; 2 not reached, 2 reached but not greeted");
+    outage.count.tries.fetch_add(2, super::Relaxed);
+    outage.count.ended("greeting timed out");
+    assert_eq!(outage.over().unwrap(), "8 tries in 0 s; 2 not reached, 3 reached but not greeted");
     assert_eq!(outage.over(), None);
   }
 

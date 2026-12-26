@@ -19,6 +19,7 @@ use tokio::sync::Mutex;
 use crate::homes::Home;
 use crate::line::{Carried, Line};
 use crate::secrets::{self, Unreadable};
+use crate::tries;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL_SAFE_NO_PAD;
 const STD64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
@@ -626,6 +627,16 @@ impl Hub {
   }
 
   async fn sign_in(&self) -> Result<Session, HubError> {
+    // Read once: the key store may ask him.
+    let key = self.signing_key()?;
+    // Everything the app asks waits behind this, so one that hangs is not waited out.
+    let another = |standing, begun| tokio::time::sleep_until(begun + tries::stands(standing));
+    let last_word = |error: &HubError| !matches!(error, HubError::Unreachable(_));
+    let session = tries::first(&mut Vec::new(), || Box::pin(self.sign_in_with(&key)), last_word, another).await;
+    session
+  }
+
+  async fn sign_in_with(&self, key: &SigningKey) -> Result<Session, HubError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Challenge {
@@ -638,7 +649,6 @@ impl Hub {
       token: String,
       expires_at: Option<i64>,
     }
-    let key = self.signing_key()?;
     let challenge: Challenge = self.post_json("/client/auth/app/challenge", &serde_json::json!({})).await?;
     let message = format!("vocorum-app-login\n{}\n{}", challenge.challenge, self.config.key_id);
     let signature = B64.encode(key.sign(message.as_bytes()).to_bytes());

@@ -4,8 +4,11 @@
 // line, and a question that waited for it was never put to the hub at all.
 
 use std::ops::Deref;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
+
+use tokio::sync::watch;
 
 /// A connection nothing was asked over for this long, and nothing came over, is let go: the network may have changed under
 /// it with nothing to say so. (Not the client's own limit, which counts from the last question also while its answer comes.)
@@ -15,23 +18,47 @@ const KEPT: Duration = Duration::from_secs(30);
 /// arrived before.
 const OLD_NEWS: Duration = Duration::from_secs(1);
 
+/// While the hub's events are not there, a connection over which nothing came for this long is not asked again.
+const TRUSTED: Duration = Duration::from_secs(2);
+
 /// When something last came.
 #[derive(Clone)]
-pub struct Heard(Arc<Mutex<Instant>>);
+pub struct Heard(Arc<Ear>);
+
+struct Ear {
+  last: Mutex<Instant>,
+  /// Goes up when something comes after a silence.
+  again: watch::Sender<u64>,
+  /// The hub's events ended and are not there again.
+  lost: AtomicBool,
+}
 
 impl Heard {
   pub fn new() -> Heard {
-    Heard(Arc::new(Mutex::new(Instant::now())))
+    Heard(Arc::new(Ear { last: Mutex::new(Instant::now()), again: watch::Sender::new(0), lost: AtomicBool::new(false) }))
   }
   pub fn now(&self) {
-    *lock(&self.0) = Instant::now();
+    let before = std::mem::replace(&mut *lock(&self.0.last), Instant::now());
+    if before.elapsed() >= OLD_NEWS {
+      self.0.again.send_modify(|times| *times += 1);
+    }
+  }
+  /// Changes when something comes after a silence: the line is there again. Not at every part of what goes on coming.
+  pub fn again(&self) -> watch::Receiver<u64> {
+    self.0.again.subscribe()
+  }
+  pub fn set_lost(&self, lost: bool) {
+    self.0.lost.store(lost, Ordering::Relaxed);
+  }
+  pub fn lost(&self) -> bool {
+    self.0.lost.load(Ordering::Relaxed)
   }
   pub fn silent(&self) -> Duration {
-    lock(&self.0).elapsed()
+    lock(&self.0.last).elapsed()
   }
   /// Whether the line has brought something since `look`, and not only what was there already.
   pub fn since(&self, look: Instant) -> bool {
-    *lock(&self.0) > look + OLD_NEWS
+    *lock(&self.0.last) > look + OLD_NEWS
   }
   /// What `of` gives, for as long as anything comes; None once nothing did for `silence`.
   pub async fn unless_silent<T>(&self, silence: Duration, of: impl std::future::Future<Output = T>) -> Option<T> {
@@ -51,6 +78,7 @@ impl Heard {
 
 struct Shared {
   client: Option<reqwest::Client>,
+  made: Instant,
   /// Questions whose answer is not here to its last byte.
   open: usize,
   used: Instant,
@@ -72,16 +100,24 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Line {
   pub fn new(make: impl Fn() -> Result<reqwest::Client, String> + Send + Sync + 'static) -> Result<Line, String> {
     let client = Some(make()?);
-    let shared = Shared { client, open: 0, used: Instant::now(), watched: false };
+    let shared = Shared { client, made: Instant::now(), open: 0, used: Instant::now(), watched: false };
     Ok(Line { make: Box::new(make), shared: Arc::new(Mutex::new(shared)), heard: Heard::new() })
   }
 
-  /// The client to ask with. Its connection stays for as long as what comes with it is held.
+  /// The client to ask with. Its connection stays for as long as what comes with it is held. While the hub's events are
+  /// lost, one made before the line was there again may have died with it: what is asked now goes over a new one, and what
+  /// already waits there goes on waiting.
   pub fn take(&self) -> Result<(reqwest::Client, Over), String> {
     let mut shared = lock(&self.shared);
+    if self.heard.lost() && shared.made.elapsed() >= TRUSTED && self.heard.silent() >= TRUSTED {
+      shared.client = None;
+    }
     let client = match &shared.client {
       Some(client) => client.clone(),
-      None => shared.client.insert((self.make)()?).clone(),
+      None => {
+        shared.made = Instant::now();
+        shared.client.insert((self.make)()?).clone()
+      }
     };
     shared.open += 1;
     Ok((client, Over { shared: self.shared.clone(), heard: self.heard.clone() }))
@@ -330,6 +366,42 @@ mod tests {
     let began = Instant::now();
     assert_eq!(heard.unless_silent(silence, std::future::pending::<()>()).await, None);
     assert!(began.elapsed() < Duration::from_secs(2));
+  }
+
+  #[test]
+  fn only_what_ends_a_silence_says_that_the_line_is_there_again() {
+    let heard = Heard::new();
+    let news = heard.again();
+    heard.now();
+    heard.now();
+    assert!(!news.has_changed().unwrap());
+    *lock(&heard.0.last) = Instant::now() - OLD_NEWS;
+    heard.now();
+    assert!(news.has_changed().unwrap());
+    assert!(!heard.again().has_changed().unwrap(), "to who looks later it is old");
+  }
+
+  #[test]
+  fn while_the_events_are_lost_a_silent_connection_is_not_asked_again() {
+    let _in_its_runtime = tauri::async_runtime::handle();
+    let line = Line::new(client).unwrap();
+    let old = Instant::now() - TRUSTED;
+    let taken = |lost: bool, silent: bool| {
+      let made = old - Duration::from_secs(1);
+      lock(&line.shared).made = made;
+      *lock(&line.heard.0.last) = if silent { old } else { Instant::now() };
+      line.heard.set_lost(lost);
+      line.take().unwrap();
+      let now = lock(&line.shared).made;
+      now != made
+    };
+    assert!(!taken(false, true), "a hub that is only slow");
+    assert!(!taken(true, false), "a full line that still brings something");
+    assert!(taken(true, true));
+    // What is asked together goes over one.
+    let made = lock(&line.shared).made;
+    line.take().unwrap();
+    assert_eq!(lock(&line.shared).made, made);
   }
 
   #[test]

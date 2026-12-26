@@ -258,7 +258,7 @@ pub fn show(home: &Home) -> Result<(), String> {
     looks(&seen).await;
     // A line that is waiting out a retry is tried now, as when the app itself comes to the front.
     if seen.signed_in().is_some() && !seen.events.connected().await {
-      let _ = seen.refresh().await;
+      let _ = seen.refresh(true).await;
     }
   });
   changed(app);

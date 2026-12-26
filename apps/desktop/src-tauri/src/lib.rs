@@ -64,6 +64,7 @@ mod stage;
 #[cfg(desktop)]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod stands;
+mod tries;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod stay;
@@ -356,7 +357,7 @@ pub fn show_main(app: &AppHandle) {
   for home in shell(app).all() {
     tauri::async_runtime::spawn(async move {
       if home.signed_in().is_some() && !home.events.connected().await {
-        let _ = home.refresh().await;
+        let _ = home.refresh(true).await;
       }
     });
   }
@@ -840,7 +841,7 @@ async fn approve_request(home: Home, id: String) -> Result<Value, String> {
 /// The page saw the network change or the app come back to the front: fresh connections to the hub.
 #[tauri::command]
 async fn hub_fresh(home: Home) -> Result<(), String> {
-  home.refresh().await.map(|_| ())
+  home.refresh(true).await.map(|_| ())
 }
 
 /// Any step-up the hub asks for, answered with this device's approval key: `route` is the hub's

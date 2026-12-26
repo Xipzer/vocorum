@@ -147,7 +147,7 @@ async fn ask(client: &reqwest::Client, host: &str, port: u16) -> Answer {
   }
 }
 
-fn in_tailnet(ip: std::net::IpAddr) -> bool {
+pub fn in_tailnet(ip: std::net::IpAddr) -> bool {
   match ip {
     std::net::IpAddr::V4(v4) => {
       let o = v4.octets();

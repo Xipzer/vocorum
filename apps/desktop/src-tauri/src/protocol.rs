@@ -281,7 +281,8 @@ fn mime(path: &str) -> &'static str {
 // "hub-socket": hub_socket_open/send/close bridge the hub's sockets on PATHS (sockets.rs).
 // "alerts-over": alerts_there names the alerts that stand on this device and alerts_over takes away those the page says are over; window event "vocorum:alert" after each one shown (events.rs). Not on a Mac yet.
 // "alerts": the alerts_on command says whether this device shows alerts (his choice, kept by the app, and the system's permission; lib.rs, events.rs).
-const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts"];
+// "line-back": while the hub's events are not there, any answer of the hub to the page has the app try for them at once (events.rs).
+const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts", "line-back"];
 // Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
 // "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
 // "app-lock": lock_state, lock_set and lock_look keep the app's own lock (lock.rs).
@@ -623,10 +624,10 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       Ok(Ok(response)) => Ok((hub.clone(), Some(response))),
       // New connections change nothing about these two.
       Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
-      Err(_) if matches!(home.refresh().await, Ok(false)) => hub.line.heard.unless_silent(Duration::from_secs(20), first).await.unwrap_or_else(|| Err(late())).map(|response| (hub.clone(), Some(response))),
+      Err(_) if matches!(home.refresh(false).await, Ok(false)) => hub.line.heard.unless_silent(Duration::from_secs(20), first).await.unwrap_or_else(|| Err(late())).map(|response| (hub.clone(), Some(response))),
       waited => {
         if waited.is_ok() {
-          let _ = home.refresh().await;
+          let _ = home.refresh(false).await;
         }
         let hub = home.hub().unwrap_or(hub.clone());
         let sent = hub.line.heard.unless_silent(Duration::from_secs(10), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await.unwrap_or_else(|| Err(late()));
@@ -736,7 +737,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "photos-video", "native-moves", "away-files", "away-left", "photos-ready", "photos-keep", "app-icon", "add-computer", "export-file", "workspace-films"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "photos-ready", "photos-keep", "app-icon", "add-computer", "export-file", "workspace-films"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));

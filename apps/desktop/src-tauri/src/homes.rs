@@ -298,10 +298,29 @@ impl Home {
   /// that did not answer in time, or a press of Retry: a line to the hub that still answers, or still brings something, stays as it is. Any other
   /// is dropped, with every kept connection, and the event stream starts again at once; a request already on its way
   /// finishes on the old ones. True: what is asked from now on goes over new connections.
-  pub async fn refresh(&self) -> Result<bool, String> {
+  /// `him`: he came back, pressed Retry or changed the network, and the tries for the stream are quick again for a while.
+  pub async fn refresh(&self, him: bool) -> Result<bool, String> {
+    if him {
+      self.events.wanted().await;
+    }
     // Over Tailscale most connections outlive a change of Wi-Fi and mobile data. On a phone that moves, each change
     // used to end them all, and what was loading began again (seven streams in 34 s on an iPhone).
     let (look, limit) = (std::time::Instant::now(), std::time::Duration::from_secs(3));
+    // Without the stream there is nothing to ask and nothing to wait for. What the line brought last says whether it is dead.
+    if !self.events.connected().await {
+      let Some(hub) = self.hub() else { return Ok(false) };
+      let brings = hub.line.in_use() && hub.line.heard.silent() < limit;
+      // While the stream is lost a silent connection is not asked again anyway (line.rs), and the tries for it go on.
+      let renews = !brings && (him || !hub.line.heard.lost());
+      if renews {
+        self.renew().await?;
+      }
+      // Not where the renewal has just begun a try of its own.
+      if him && self.hub().is_some_and(|now| Arc::ptr_eq(&now, &hub)) {
+        self.events.hurry().await;
+      }
+      return Ok(!brings);
+    }
     if self.events.answers(limit).await {
       return Ok(false);
     }
@@ -344,7 +363,7 @@ impl Home {
     let hub = Arc::new(old.fresh()?);
     // It went to another computer, or was signed out, meanwhile: that stands.
     if self.replace(&old, hub.clone(), || Ok(()))? {
-      self.events.start(self.clone(), hub).await;
+      self.events.go_on(self.clone(), hub).await;
     }
     Ok(true)
   }
