@@ -662,13 +662,18 @@ async fn check(home: &Home) -> Result<(), String> {
       if !question {
         way.turn(Duration::ZERO).await;
       }
-      let response = if hurries() { hub.send(reqwest::Method::GET, &path, Default::default(), Vec::new()).await } else { hub.behind(&path).await }.map_err(|e| e.message())?;
+      let pressed = hurries();
+      let response = if pressed { hub.send(reqwest::Method::GET, &path, Default::default(), Vec::new()).await } else { hub.behind(&path).await }.map_err(|e| e.message())?;
       if response.content_length().is_some_and(|n| n > MAX_BUNDLE) {
         return Err(format!("{path} is larger than a bundle can be"));
       }
       let status = response.status().as_u16();
       if question {
         *home.bundles.waits.lock().unwrap() = (status == 200).then_some(since);
+        // He pressed Update and there is nothing new: the next one is not what he waited for.
+        if pressed && status != 200 {
+          home.bundles.hurried.store(false, Relaxed);
+        }
       }
       if status != 200 {
         return Ok((status, Default::default()));
