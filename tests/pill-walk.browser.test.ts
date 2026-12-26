@@ -55,7 +55,11 @@ const film = (p: Page, what: string) => p.evaluate((what) => {
     for (const el of inert) el.inert = false
     const seen = drawn.map(({ el, root }): Seen => {
       const copy = root === document ? null : (root as ShadowRoot).host, over = new Set<Pane>()
-      const r = el.getBoundingClientRect(), from = (copy ?? el.parentElement!.closest('.sidebar, .chat, .side-panel, .sheet-layer, .overlay, .settings-layer'))?.getBoundingClientRect()
+      // WebKit reads what slides by the clock, not by the frame, and a busy computer stops between two readings: what it lives in
+      // is read before and after it, until that has hardly moved meanwhile.
+      const home = copy ?? el.parentElement!.closest('.sidebar, .chat, .side-panel, .sheet-layer, .overlay, .settings-layer'), stood = () => home?.getBoundingClientRect() ?? new DOMRect()
+      let from = stood(), r = el.getBoundingClientRect(), then = stood()
+      for (let i = 0; i < 20 && Math.hypot(then.left - from.left, then.top - from.top) > 0.5; i++) { from = then; r = el.getBoundingClientRect(); then = stood() }
       for (const fx of [0.06, 0.3, 0.5, 0.7, 0.94]) for (const fy of [0.15, 0.5, 0.85]) {
         const x = r.left + r.width * fx, y = r.top + r.height * fy
         if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue
@@ -64,7 +68,7 @@ const film = (p: Page, what: string) => p.evaluate((what) => {
         if (at >= 0 && !under.slice(0, at).some(solid) && !within.slice(0, Math.max(0, first)).some((one) => one !== copy && solid(one))) over.add(pane(under.slice(at)))
       }
       if (!ids.has(el)) ids.set(el, (w.__id = (w.__id ?? 0) + 1))
-      return { id: ids.get(el)!, spot: el.dataset['spot'] ?? '', over: [...over], x: r.left - (from?.left ?? 0), y: r.top - (from?.top ?? 0), o: Number(getComputedStyle(el).opacity) }
+      return { id: ids.get(el)!, spot: el.dataset['spot'] ?? '', over: [...over], x: r.left - from.left, y: r.top - from.top, o: Number(getComputedStyle(el).opacity) }
     })
     for (const el of inert) el.inert = true
     all.disabled = true
