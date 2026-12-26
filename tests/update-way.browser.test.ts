@@ -18,37 +18,51 @@ vi.mock('../src/discord/local.ts', async (original) => ({ ...(await original<obj
 const TIMES = { looks: 0, build: 500, tries: 400, leaves: 400, away: 900, watches: 600, signed: 'before' } as const
 let way: Way, shell: Shell
 beforeAll(async () => { if (behaviour) way = await startWay(TIMES) }, 180_000)
-beforeEach(async () => {
+const begin = async () => {
   if (!behaviour) return
+  frames = []
+  leapt = []
+  stood = undefined
   Object.assign(way.times, TIMES)
   await way.back()
-}, 60_000)
-afterEach(async () => {
+}
+const end = async () => {
   await shell?.page.context().close().catch(() => {})
   vi.restoreAllMocks()
-})
+}
+beforeEach(begin, 60_000)
+afterEach(end)
 afterAll(() => way?.stop())
-const check = (name: string, run: () => Promise<void>) => test.skipIf(!behaviour)(name, run, 120_000)
+const check = (name: string, run: () => Promise<void>) => test.skipIf(!behaviour)(name, () => run().catch(async (error: unknown) => {
+  // On a computer that drew nothing for half a second the parts begin to glide late, and not together: what was filmed then says
+  // nothing of the page.
+  if (!frames.some((f) => f.still > 500)) throw error
+  await end()
+  await begin()
+  await run()
+}), 120_000)
 /** A whole update with something else on its way: there are many of these, and a round takes a few (at the end of this file). */
 const turns: Array<Parameters<typeof check>> = []
 const turn = (...one: Parameters<typeof check>) => void turns.push(one)
 
 /** What stands on the page, or in the dialog, whenever it changes. `held`: the picture of the page before lies over it. */
-type Frame = { ms: number; page: number; held: boolean; shown: boolean; label: string; note: string; says: string; on: boolean; bar: number | null; /** How clearly the bar shows, 1 at its clearest. */ clear: number; news: boolean; here: string; pill: boolean; /** His own profile, a card under Settings on a phone. */ under: string; at: Record<string, number> }
-let frames: Frame[] = [], leapt: Leap[] = [], /** How it stood right before those. */ stood: Frame | undefined
+type Frame = { ms: number; /** The longest this page drew nothing by now, with the update on it (ms). */ still: number; page: number; held: boolean; shown: boolean; label: string; note: string; says: string; on: boolean; bar: number | null; /** How clearly the bar shows, 1 at its clearest. */ clear: number; news: boolean; here: string; pill: boolean; /** His own profile, a card under Settings on a phone. */ under: string; at: Record<string, number> }
+let frames: Frame[], leapt: Leap[], /** How it stood right before those. */ stood: Frame | undefined
 /** What was filmed until now is of no interest. */
 const anew = () => {
   stood = frames.at(-1)
   frames.length = leapt.length = 0
 }
 const film = () => {
-  let last = ''
+  let last = '', before = 0, still = 0
   const look = () => {
     requestAnimationFrame(look)
     const root = document.documentElement, view = document.querySelector('.update-check, .updates-page'), at: Record<string, number> = {}
     const row = view?.querySelector('.settings-item') ?? view, fill = view?.querySelector<HTMLElement>('.update-progress > i')
     const button = view?.querySelector<HTMLButtonElement>('.settings-item .button, .modal-footer .button:last-child')
     const place = (name: string, el?: Element | null) => { if (el) at[name] = Math.round(el.getBoundingClientRect().top) }
+    if (view && before) still = Math.max(still, performance.now() - before)
+    before = view ? performance.now() : 0
     const card = document.querySelector('.self-sheet')?.getBoundingClientRect()
     const label = row?.querySelector('.settings-label [role=status], .update-label')
     place('heading', label)
@@ -64,18 +78,15 @@ const film = () => {
       bar: fill ? Math.round(fill.offsetWidth / fill.parentElement!.clientWidth * 200) / 2 : null, clear: Math.round(clear * 10) / 10, news: view?.querySelector('.changelog') != null,
       here: view?.querySelector('.update-state')?.textContent ?? '', pill: document.querySelector('.offline-notice') !== null, under: card ? `${Math.round(card.left)} ${Math.round(card.top)}` : '', at,
     })
-    if (now !== last) (window as unknown as { tellFrame: (frame: string, ms: number) => void }).tellFrame(last = now, Date.now())
+    if (now !== last) (window as unknown as { tellFrame: (frame: string, ms: number, still: number) => void }).tellFrame(last = now, Date.now(), still)
   }
   requestAnimationFrame(look)
 }
 
 /** A window of this kind, filmed from its first drawing on. */
 async function open(kind: Kind, options: Parameters<typeof openWay>[2] = {}, hash = '') {
-  frames = []
-  leapt = []
-  stood = undefined
   shell = await openWay(way, kind, options)
-  await shell.page.context().exposeFunction('tellFrame', (frame: string, ms: number) => { frames.push({ ...JSON.parse(frame), ms } as Frame) })
+  await shell.page.context().exposeFunction('tellFrame', (frame: string, ms: number, still: number) => { frames.push({ ...JSON.parse(frame), ms, still } as Frame) })
   await shell.page.context().addInitScript(film)
   // Not the devices at its end: what is known of another one changes its word, and that word's own width.
   await watchPages(shell.page.context(), '.updates-page > :not(:last-child)', (leap) => leapt.push(leap))
