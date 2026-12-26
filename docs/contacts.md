@@ -11,7 +11,8 @@ code and not measured.
 |---|---|---|---|
 | The hub | `github.com` | A minute after it starts and every six hours, to look for a new version. It sends one small request. GitHub sees your hub's internet address, as every site does | `vocorum config set updates off`, then restart the hub |
 | OpenCode, which runs your agents | `models.opencode.ai` | When it starts and every five minutes, for the list of models and their prices | `OPENCODE_DISABLE_MODELS_FETCH=1` in the agent's environment. It then lists no models by itself |
-| Kimaki, which connects your agents to the hub | nobody | It can report how much it is used to its makers. Vocorum starts it with that off (`KIMAKI_STRADA_ENABLED=0`) | Off already. If you run a Kimaki that Vocorum did not set up, add that line to its environment yourself |
+| Kimaki, which connects your agents to the hub, about its own use | nobody | It can report how much it is used to its makers. Vocorum starts it with that off (`KIMAKI_STRADA_ENABLED=0`) | Off already. If you run a Kimaki that Vocorum did not set up, add that line to its environment yourself |
+| Kimaki, while an agent sleeps or waits for other agents (from the source) | The provider of that agent's model | Every 4 minutes the chat once more, with a short question of its own, so that it stays ready, for up to 45 minutes of sleep or 90 of waiting. Most of that is charged at the lower price for what is kept. When the waiting is over and the chat is large, it has it summed up, and the agent goes on from that. Both use your plan or key | No switch yet |
 | [Talk](talk.md), if you set it up | nobody | Its library ONNX Runtime can report its use to Microsoft. Vocorum starts it with that off | Off already |
 
 ## When you use it
