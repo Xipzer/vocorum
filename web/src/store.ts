@@ -3,7 +3,7 @@
 
 import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { keepSame } from './keep-same.ts'
-import { chatsFirst } from './chat-first.ts'
+import { chatsFirst, opens } from './chat-first.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError, call, lineBack, lineLost, onOutlived, resetWriting, stopWriting } from './api.ts'
@@ -2946,6 +2946,7 @@ class Store {
   /** He sees what comes there now. */
   sees = (channelId: string) => Boolean(this.readers.get(channelId)?.atEnd())
   show(channelId: string, beforePrepend?: BeforePrepend) {
+    opens(channelId)
     this.hidden.delete(channelId)
     const ready: BeforePrepend = gap => beforePrepend?.(gap)
     const panes = this.shown.get(channelId) ?? new Set<BeforePrepend>()

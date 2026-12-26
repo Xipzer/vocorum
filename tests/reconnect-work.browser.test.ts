@@ -323,7 +323,9 @@ for (const phone of [false, true]) test.skipIf(!ready)(`after a gap the open cha
     short = false
     const response = await route.fetch(), body = await response.json() as { messages: unknown[] }
     body.messages.pop()
-    await route.fulfill({ response, json: body })
+    // It is not the answer the hub's sum is of: kept under that, it would come back as "the same".
+    const { etag: _, ...headers } = response.headers()
+    await route.fulfill({ response, headers, json: body })
   })
   const gap = async (text: string) => {
     await d.sleep()
@@ -365,6 +367,35 @@ for (const phone of [false, true]) test.skipIf(!ready)(`after a gap the open cha
     await two.row.waitFor({ state: 'attached' })
     expect(asked(two.from)).toBe(2)
     expect(await p.locator('.messages .message').filter({ hasText: 'the gap' }).count()).toBe(5)
+  } finally {
+    state()
+    await p.context().close()
+  }
+}, 90_000)
+
+// An alert's press reaches no page as a press: only the address says that he is somewhere else.
+test.skipIf(!ready)('a chat an alert opens as the line comes back waits for nothing', async () => {
+  const [th, other] = await Promise.all(['Left open', 'Of the alert'].map((name) => f.demo.kimaki.threads.create({ name })))
+  await th!.send('Before the gap')
+  await other!.send('Come and look')
+  const p = await f.page('phone'), d = await device(p)
+  let hold = Promise.resolve(), state = () => {}
+  await p.route('**/client/state', async route => { const response = await route.fetch(); await hold; await route.fulfill({ response }).catch(() => {}) })
+  try {
+    await f.go(p, `#/c/${th!.id}`)
+    await p.locator('.messages .message').first().waitFor()
+    await waitFor(() => d.hellos() > 0)
+    await d.quiet()
+    await d.sleep()
+    hold = new Promise<void>(r => { state = r })
+    const from = d.now()
+    d.wake()
+    const asked = (id: string) => d.calls.some(c => c.start >= from && c.kind === 'messages' && c.path.includes(id))
+    await expect.poll(() => asked(th!.id)).toBe(true)
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, other!.id)
+    await expect.poll(() => asked(other!.id), { timeout: 4000 }).toBe(true)
+    state()
+    await p.locator('.messages .message', { hasText: 'Come and look' }).waitFor()
   } finally {
     state()
     await p.context().close()

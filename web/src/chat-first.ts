@@ -21,6 +21,9 @@ export function chatsFirst(chats: readonly string[], answers: ReadonlyArray<Prom
 }
 if (typeof document !== 'undefined') for (const press of ['pointerdown', 'keydown']) document.addEventListener(press, () => now?.end(), { capture: true, passive: true })
 
+/** He opened a chat, also by an alert or a link, which no press on the page says: it waits for none of those before it. */
+export function opens(chat: string) { if (now && !now.chats.includes(chat)) now.end() }
+
 // What stands over the message box (its run, what waits to be sent) is of the chat too, and small.
 const ofChat = (path: string, chat: string) =>
   path.startsWith(`/client/channels/${chat}/messages`) || path === `/client/threads/${chat}/live` || path === `/client/threads/${chat}/queue`

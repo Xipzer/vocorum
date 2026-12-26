@@ -508,18 +508,18 @@ const inTurn = new Map<string, Promise<unknown>>()
 export function call<T>(path: string, { limit = CHANGE_MS, once, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
   const changes = init.method && !['GET', 'HEAD'].includes(init.method)
   if (!changes) {
-    const turn = once ? undefined : itsTurn(path), asker = writer(), go = () => read<T>(path, { ...init, once }, expectedStatus)
+    const turn = once ? undefined : itsTurn(path), asker = writer(), go = () => read<T>(path, { ...init, once }, expectedStatus), key = `${asker} ${path}`
     if (!turn) return go()
     // Asked again before it went (by a part as it is drawn, and as the line greets the page): one answer is for both.
-    const plain = !Object.keys(init).length && expectedStatus === undefined, same = plain ? inTurn.get(path) : undefined
+    const plain = !Object.keys(init).length && expectedStatus === undefined, same = plain ? inTurn.get(key) : undefined
     if (same) return same as Promise<T>
     const asked = turn.then(() => {
-      if (inTurn.get(path) === asked) inTurn.delete(path)
+      if (inTurn.get(key) === asked) inTurn.delete(key)
       // Somebody else signed in while it waited: their answer is not for who asked.
       if (asker && (writer() !== asker || !currentInput())) throw new ApiError(0, LOST)
       return go()
     })
-    if (plain) inTurn.set(path, asked)
+    if (plain) inTurn.set(key, asked)
     return asked
   }
   const asked = !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
