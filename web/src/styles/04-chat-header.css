@@ -116,8 +116,10 @@ button.sub-topic {
 button.channel-page-topic {
   text-align: start;
 }
-button.sub-topic:hover, button.channel-page-topic:hover {
-  color: var(--text-strong);
+@media (hover: hover) {
+  button.sub-topic:hover, button.channel-page-topic:hover {
+    color: var(--text-strong);
+  }
 }
 .channel-topic-text {
   white-space: pre-wrap;

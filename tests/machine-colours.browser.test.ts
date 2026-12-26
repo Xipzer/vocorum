@@ -141,6 +141,8 @@ test.skipIf(!ready)('a role\'s colour is chosen as on Discord: default, custom, 
     const choice = p.getByRole('group', { name: 'Role colour' })
     await choice.waitFor()
     expect(await choice.locator('.colour-grid .colour-swatch').count()).toBe(20)
+    // The twenty stand beside the two large ones, not half the window away.
+    expect(await choice.evaluate((el) => el.querySelector('.colour-grid')!.getBoundingClientRect().left - el.querySelector('.colour-big')!.getBoundingClientRect().right)).toBe(12)
     // The bot's role is red: none of Discord's twenty, so the custom swatch is the chosen one.
     expect(await choice.getByLabel('Role colour: hex').inputValue()).toBe('ff0000')
     expect(await choice.locator('.colour-swatch.custom.on').count()).toBe(1)

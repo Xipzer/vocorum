@@ -58,6 +58,23 @@ test("no rule the app ships for :hover is left to the device's first pointer", a
   expect(left).toEqual([])
 })
 
+// A finger leaves what it tapped under :hover until it taps elsewhere: a heading of Settings, the topic, a player's speed
+// stayed bright, as if it were the one chosen. Outside a query for a pointer a rule only takes a look away, keeps the one
+// at rest, or is about what a computer alone has.
+test('no rule lights what a finger has tapped', async () => {
+  const dir = path.resolve(import.meta.dirname, '../web/src')
+  const lit: string[] = []
+  let file = ''
+  const reads = (): ReturnType<typeof lastInput> => ({ postcssPlugin: 'reads', OnceExit(root) { root.walkRules(/:hover/, (rule) => {
+    for (let at = rule.parent; at; at = at.parent as typeof at) if ('params' in at && String(at.params).split(',').every((q) => /\(hover: hover\)|\(pointer: fine\)/.test(q))) return
+    if (rule.nodes.every((d) => d.type !== 'decl' || /^(none|transparent)$/.test(d.value))) return
+    lit.push(...rule.selectors.filter((s) => /:hover/.test(s) && !/data-desktop|titlebar/.test(s) && !rule.selectors.includes(s.replace(/:hover/g, ''))).map((s) => `${file}: ${s}`))
+  }) } })
+  const source = await resolveConfig({ configFile: false, css: { postcss: { plugins: [reads()] } } }, 'build')
+  for (file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css'))) await preprocessCSS(fs.readFileSync(path.join(dir, file), 'utf8'), 'x.css', source)
+  expect(lit).toEqual([])
+})
+
 const RING = ':focus:where([data-keys] *, :read-write)'
 test('a focus ring is drawn while he moves with the keyboard, and in a field he can type in', async () => {
   expect(await built('.a:focus-visible { top: 0 }')).toBe(`.a${RING} { top: 0 }`)

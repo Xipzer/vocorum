@@ -236,12 +236,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.settings-subnav-item:hover,
 .settings-subnav-item:focus-visible,
 .settings-subnav-item[aria-current='location'] {
   color: var(--text-strong);
 }
 @media (hover: hover) {
+  .settings-subnav-item:hover {
+    color: var(--text-strong);
+  }
   .settings-nav-item.red:hover {
     background: color-mix(in srgb, var(--danger) 10%, transparent);
     color: var(--danger-text);
@@ -2372,6 +2374,7 @@ select.settings-input {
   grid-template-areas: 'big grid' 'hex hex';
   gap: 8px 12px;
   align-items: start;
+  justify-content: start;
 }
 .colour-choice .settings-feedback {
   grid-column: 1 / -1;

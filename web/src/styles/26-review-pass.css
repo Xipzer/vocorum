@@ -235,8 +235,10 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   color: var(--text-faint);
 }
 /* Under the pointer the row's fill darkens the ground: the second line steps up to stay 4.5:1. */
-.sheet-item:hover .sheet-sub-label {
-  color: var(--text-muted);
+@media (hover: hover) {
+  .sheet-item:hover .sheet-sub-label {
+    color: var(--text-muted);
+  }
 }
 .sheet-item-text {
   display: flex;
@@ -256,9 +258,13 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   border-radius: var(--r-inline);
   color: var(--text-muted);
 }
-.row-gear:hover, .row-invite:hover,
 .channel.active .row-gear {
   color: var(--text-strong);
+}
+@media (hover: hover) {
+  .row-gear:hover, .row-invite:hover {
+    color: var(--text-strong);
+  }
 }
 /* A row's gear and invite are a mouse's, on a wide layout: the open row's gear, the pressed row's,
    and both on the row hovered. A touch screen shows neither on any row, as Discord's rows have none:

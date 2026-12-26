@@ -27,7 +27,8 @@
 .inbox-server img { width: 100%; height: 100%; object-fit: cover; }
 .inbox-place .cm-where { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .inbox-place .cm-server::before { content: none; }
-.inbox-card .icon-button[aria-expanded]:not(:hover,:focus-visible,:active) { background: transparent; color: var(--text-muted); }
+.inbox-card .icon-button[aria-expanded]:not(:focus-visible, :active) { background: transparent; color: var(--text-muted); }
+@media (hover: hover) { .inbox-card .icon-button[aria-expanded]:hover:not(:active) { background: var(--fill-control-hover); color: var(--text-strong); } }
 .inbox-words { grid-column: 2/-1; min-width: 0; }
 .inbox-card .inbox-words .cm-text[data-expanded=false] { max-height: 640px; overflow: hidden; }
 .inbox-file { color: var(--text-muted); overflow-wrap: anywhere; }

@@ -75,8 +75,10 @@
   appearance: none;
   cursor: pointer;
 }
-.role-chip-add:hover {
-  color: var(--text-strong);
+@media (hover: hover) {
+  .role-chip-add:hover {
+    color: var(--text-strong);
+  }
 }
 
 /* A finger takes one role off, not what stands beside or under it. */

@@ -94,7 +94,7 @@
     min-height: calc(var(--row-pad) * 2 + 40px);
   }
   /* A gold row's edges are seen: its picture and its last button or file stand as far inside them as on a computer. */
-  .message.mentioned:not(.needs) { --row-pad: 4px; }
+  .message.mentioned:not(.needs), .pick-row:has(.message.mentioned:not(.needs)) { --row-pad: 4px; }
   .message.mentioned .markdown .mention { font-weight: var(--fw-semibold); }
 }
 

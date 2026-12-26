@@ -256,7 +256,7 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-.queue-again:hover { color: var(--text-strong); }
+@media (hover: hover) { .queue-again:hover { color: var(--text-strong); } }
 .snackbar .snackbar-action { flex: none; margin-right: 8px; font-weight: 600; color: var(--text-strong); }
 
 /* A phone gives a long one the line under the name and time. */
@@ -320,8 +320,8 @@
 .queue-actions { flex: none; display: flex; gap: 2px; margin-right: -6px; }
 .queue-actions .icon-button.danger:not([aria-disabled]) { color: var(--danger-icon); }
 .queue-actions .icon-button[aria-disabled] { opacity: var(--disabled-opacity); cursor: not-allowed; }
-.queue-actions .icon-button[aria-disabled]:hover { background: none; color: var(--text-muted); }
 @media (hover: hover) {
+  .queue-actions .icon-button[aria-disabled]:hover { background: none; color: var(--text-muted); }
   .queue-actions .icon-button.danger:not([aria-disabled]):hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger-icon); }
 }
 /* On touch its button's sign ends where the times of what runs do. */

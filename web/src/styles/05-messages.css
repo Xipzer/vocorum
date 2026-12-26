@@ -5,8 +5,12 @@
 .message.needs {
   background: var(--needs-bg, linear-gradient(90deg, color-mix(in srgb, var(--waiting) 9%, transparent), transparent 85%));
   box-shadow: inset 2px 0 0 var(--needs-bar, var(--waiting));
-  --row-pad: 8px;
   padding-block: var(--row-pad);
+}
+/* And the room over its words, which its mark in Select Messages reads too. */
+.message.needs,
+.pick-row:has(.message.needs):not(:has(.secret-ask)) {
+  --row-pad: 8px;
 }
 /* The jumped-to message: the tint is its own layer behind the words, so it moves by opacity alone.
    Measured on Discord's desktop: on at once, two pulses down to about half (each about 120 ms

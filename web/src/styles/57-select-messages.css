@@ -15,9 +15,10 @@
   text-align: start;
   touch-action: pan-y;
 }
+/* In the middle of the message's first line, however far down its words begin. */
 .pick-mark {
   position: absolute;
-  top: 4px;
+  top: calc(var(--row-pad) + (var(--lh-body) - 18px) / 2);
   left: calc(var(--gutter) / 2 - 9px);
   display: grid;
   width: 18px;
@@ -76,7 +77,7 @@
 .confirm-card p { margin: 8px 0 0; color: var(--text-muted); }
 .confirm-card > .modal-footer { padding: 20px 0 0; }
 @media (pointer: coarse) {
-  .pick-row .message { min-height: 44px; }
+  .pick-row .message { min-height: 44px; align-items: flex-start; }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .selection-dock:not(.bulk-bar) { margin: 8px var(--page-inset) max(10px, env(safe-area-inset-bottom)); border-radius: var(--float-r); }
@@ -114,7 +115,7 @@
 .send-waiting > .send-mark + span { translate: 0 1px; }
 .command-working .error-note-close { margin-left: auto; }
 .send-waiting-act { margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
-.send-waiting-act:hover { color: var(--text); }
+@media (hover: hover) { .send-waiting-act:hover { color: var(--text); } }
 /* Retry and Delete, each with a finger's whole 44. */
 @media (pointer: coarse) { .send-waiting-act + .send-waiting-act { margin-left: 8px; } }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {

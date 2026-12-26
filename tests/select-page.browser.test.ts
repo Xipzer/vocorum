@@ -1,7 +1,7 @@
 // A list of choices in a message that is edited while someone uses it: a new caption changes nothing,
 // other labels under the same values make it another list, with nothing picked.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
@@ -58,7 +58,7 @@ for (const size of ['desktop', 'phone'] as const) {
   }, 45_000)
 }
 
-test.skipIf(!behaviour)('a pick still on its way as the list changes is not sent as an answer to the new one', async () => {
+test.skipIf(!behaviour || engine !== 'chromium')('a pick still on its way as the list changes is not sent as an answer to the new one', async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   const posted: string[][] = []

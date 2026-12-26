@@ -123,9 +123,11 @@ button.pl-uses {
   text-decoration-color: var(--line-raised);
   text-underline-offset: 3px;
 }
-button.pl-uses:hover {
-  color: var(--text-strong);
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  button.pl-uses:hover {
+    color: var(--text-strong);
+    text-decoration-color: currentColor;
+  }
 }
 .pl-limits {
   grid-column: 2;

@@ -46,8 +46,10 @@
   color: var(--text-strong);
   border: 1px solid var(--pill-line, var(--line-raised));
 }
-.list-pill:hover {
-  filter: brightness(1.15);
+@media (hover: hover) {
+  .list-pill:hover {
+    filter: brightness(1.15);
+  }
 }
 
 /* Step lines: Discord's tree glyphs, coloured by what the step does. */

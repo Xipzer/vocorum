@@ -39,7 +39,7 @@
   min-height: 52px;
   padding: 8px 16px;
   color: var(--text-strong);
-  font: 500 15px/20px var(--font);
+  font: var(--settings-label-font);
   cursor: pointer;
   overflow-wrap: anywhere;
   border-radius: var(--r-card);
@@ -83,7 +83,7 @@ dl.update-detail { display: grid; grid-template-columns: max-content minmax(0, 1
   /* Every heading in one line beside the button, down to a window 320 wide. */
   .updates-page .settings-label > [role='status'] { font-size: min(20px, 5.1vw); }
   .updates-page .settings-item + .settings-note { margin-top: 12px; }
-  .updates-page summary { padding-inline: 12px; gap: 8px; font-size: 14px; }
+  .updates-page summary { padding-inline: 12px; gap: 8px; }
   .update-auto summary { grid-template-columns: 20px minmax(0, 1fr) 16px; row-gap: 2px; }
   .update-auto summary small { grid-area: 2 / 2; }
   .update-auto summary > svg { grid-row: 1 / 3; }

@@ -49,8 +49,10 @@
   color: var(--text-muted);
   padding: 4px 0;
 }
-.token:hover {
-  color: var(--accent-mark);
+@media (hover: hover) {
+  .token:hover {
+    color: var(--accent-mark);
+  }
 }
 .panel-meta {
   display: flex;
@@ -459,8 +461,12 @@ mark {
     margin: auto;
     width: min(704px, calc(100vw - 80px));
     height: min(calc(100dvh - var(--window-top, 0px) - 96px), 960px);
+    border: 0;
     border-radius: var(--r-sheet-top);
     box-shadow: var(--shadow-float);
+    overflow: hidden;
+    /* The line a column has beside the chat. */
+    &::before { content: none; }
   }
   .side-panel.form-sheet > .panel-head {
     padding: 0 12px 0 16px;

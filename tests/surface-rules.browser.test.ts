@@ -431,6 +431,37 @@ for (const screen of ['computer', 'phone'] as const) test.skipIf(!classic).concu
   expect(stuck).toEqual([40, 0])
 }, 300_000)
 
+// A computer's list of members is a column under the chat's own head, with none of its own and a line at its edge. An iPad's is a
+// sheet: it had lost its title, its width and its round corners to that, and the chat behind it the buttons of its head.
+test.skipIf(!classic).concurrent('an iPad shows the members in a sheet with its title', async () => {
+  const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
+  let read: unknown
+  await walkSurfaces(f, s, 'iPad', async (p, where) => {
+    if (where === 'Command, members') read = await p.evaluate(() => {
+      const sheet = document.querySelector<HTMLElement>('.side-panel.members-panel')!, title = sheet.querySelector<HTMLElement>('.panel-title')!, head = document.querySelector('.app > .chat > .chat-header')!, r = sheet.getBoundingClientRect()
+      const round = [r.left + 2, r.right - 2].every((x) => [r.top + 2, r.bottom - 2].every((y) => !sheet.contains(document.elementFromPoint(x, y)))) && getComputedStyle(sheet, '::before').content === 'none'
+      return { title: title.checkVisibility() && title.innerText, wide: sheet.offsetWidth, round, head: head.getBoundingClientRect().right <= innerWidth }
+    })
+  }, /^commands$/)
+  expect(read).toEqual({ title: 'Members', wide: 704, round: true, head: true })
+}, 300_000)
+
+// One that waits for an answer has more room over its words, and a line about the chat stood lower in its row than its box.
+for (const screen of ['computer', 'iPad', 'phone'] as const) test.skipIf(!classic).concurrent(`every box of Select Messages is on the first line of its message: ${screen}`, async () => {
+  const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
+  let off: Record<string, number> = {}
+  await walkSurfaces(f, s, screen, async (p, where) => {
+    if (where === 'Select messages') off = await p.locator('.pick-row').evaluateAll((rows) => Object.fromEntries(rows.map((row) => {
+      const mark = row.querySelector('.pick-mark')!.getBoundingClientRect(), words = row.querySelector('.author, .message.compact .markdown, .message.system strong')!, line = document.createRange()
+      line.selectNodeContents(words)
+      const first = line.getClientRects()[0]!
+      return [row.querySelector('.message')!.className, Math.round(Math.abs(mark.y + mark.height / 2 - first.y - first.height / 2))]
+    })))
+  }, /^message$/)
+  expect(off).toEqual({ message: expect.any(Number), 'message you': expect.any(Number), 'message needs mentioned': expect.any(Number), 'message compact': expect.any(Number), 'message system': expect.any(Number) })
+  expect(Math.max(...Object.values(off))).toBeLessThanOrEqual(1)
+}, 300_000)
+
 test.skipIf(!classic)('the window of a server\'s settings: the page\'s title stands over its sections, its opening words without a rule under them', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {

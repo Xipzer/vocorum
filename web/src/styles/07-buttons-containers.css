@@ -265,7 +265,7 @@
   height: 24px;
   color: var(--text-muted);
 }
-.voice-speed:hover, .voice-volume:hover { color: var(--text-strong); }
+@media (hover: hover) { .voice-speed:hover, .voice-volume:hover { color: var(--text-strong); } }
 /* Each part of a player is 44px to a finger and looks the same: the parts stand 12px apart, so
    the reach sideways is what they have between them. */
 @media (hover: none) {
