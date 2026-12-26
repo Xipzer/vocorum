@@ -85,7 +85,8 @@ async function kept(size: 'desktop' | 'phone' = 'desktop', itself = false) {
     await p.route(HUB, (r) => r.fulfill(status === 200 && !r.request().url().endsWith('/client/auth/status') ? { status: 401, json: { error: 'Sign in' } } : { status, json }))
     for (const line of lines) await line.close()
   }
-  return { p, refuse, lose: async () => { away = true; await p.route(HUB, (r) => r.abort()) }, back: async () => { away = false; await p.unroute(HUB) } }
+  // The line ends too: a word of the hub that comes over it is a word he was told.
+  return { p, refuse, lose: async () => { away = true; await p.route(HUB, (r) => r.abort()); for (const line of lines) await line.close() }, back: async () => { away = false; await p.unroute(HUB) } }
 }
 
 for (const size of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behaviour)(`with no hub in reach the app opens on his last chat, and what he writes goes once when it is back (${size})`, async () => {

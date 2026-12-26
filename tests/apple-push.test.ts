@@ -121,7 +121,7 @@ afterAll(async () => {
 
 test('a sleeping phone gets the alert through Apple, in words only it can read, and says so when it is back', async () => {
   await asked()
-  const id = await say(`${you()} the gate code is 4711`)
+  const id = await say(`${you()} the gate opens with lantern`)
   const [one] = taken
   expect(taken).toHaveLength(1)
   expect(one!.path).toBe(`/3/device/${token()}`)
@@ -131,9 +131,9 @@ test('a sleeping phone gets the alert through Apple, in words only it can read, 
   expect(one!.body.aps).toEqual({ alert: 'New message', 'mutable-content': 1, sound: 'default' })
   // Nothing Apple is given says who, where or what, not even an id.
   const seen = one!.text + JSON.stringify(one!.headers)
-  for (const word of ['4711', 'gate', 'writer', 'secret-plans', id, chat, t.config.guildId, t.config.ownerUserId, phone]) expect(seen).not.toContain(word)
+  for (const word of ['lantern', 'gate', 'writer', 'secret-plans', id, chat, t.config.guildId, t.config.ownerUserId, phone]) expect(seen).not.toContain(word)
   const words = unlock(one!.body.w)
-  expect(words).toMatchObject({ v: 1, kind: 'mention', title: 'writer in #secret-plans', body: '@you the gate code is 4711', channel_id: chat, message_id: id, alert_id: expect.any(String) })
+  expect(words).toMatchObject({ v: 1, kind: 'mention', title: 'writer in #secret-plans', body: '@you the gate opens with lantern', channel_id: chat, message_id: id, alert_id: expect.any(String) })
   expect(() => unlock(one!.body.w, deviceKeys())).toThrow()
   // Apple took it; whether the phone has it, only the phone can say.
   expect(await owed()).toHaveLength(1)
