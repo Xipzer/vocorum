@@ -70,7 +70,7 @@ async function give(what: ArrayBuffer, mine: number) {
     await invokeBytes('away_left', what.slice(at, at + PIECE), { 'x-version': String(version), 'x-at': String(at), 'x-size': String(what.byteLength) })
   }
 }
-let asked = false
+let asked = false, failed = 0
 /** What he sent changed, or how it stands. */
 export function leftMoved() {
   if (asked) return
@@ -98,7 +98,12 @@ function look() {
     if (!files.length || turn !== mine) return
     const bytes = await Promise.all(files.map((file) => bytesFrom(file.bytes)))
     await give(request(all, files, bytes), mine)
-  }).catch(() => { if (turn === mine) given = '' })
+  }).then(() => { failed = 0 }, () => {
+    if (turn !== mine) return
+    given = ''
+    // The app may still have one he has taken back since: not left at that.
+    if (++failed <= 3) setTimeout(leftMoved, failed * 500)
+  })
 }
 
 // Those the app had when he left, also in an earlier life of this page: the hub may have them, though it never said so here.

@@ -20,8 +20,9 @@ async function scene(name: string) {
   await thread.send('Ready')
   const p = await f.page('phone', {}, { ios: [...IOS_APP_FEATURES, 'away-files', 'away-left'] }), context = p.context()
   // The app's half (Devices): a newer version takes the place of the one before as soon as it is whole, an empty one lets go.
-  const app = { version: 0, coming: null as null | { version: number; bytes: Buffer }, body: null as Buffer | null, versions: 0 }
+  const app = { version: 0, coming: null as null | { version: number; bytes: Buffer }, body: null as Buffer | null, versions: 0, refuses: 0 }
   await context.exposeFunction('app_', async (version: number, at: number, size: number, bytes: string) => {
+    if (app.refuses) { app.refuses--; return 'not now' }
     if (version < app.version) return 'an older one'
     app.version = version
     if (!size) { app.body = null; app.coming = null; app.versions++; return '' }
@@ -135,9 +136,12 @@ test.skipIf(!behaviour)('with a line the app lets go of it as the hub has it, an
     await expect.poll(s.words).toEqual(['Taken back'])
     expect(s.app.versions).toBeGreaterThan(versions)
     s.asked.length = 0
+    s.app.refuses = 3
     await row(s.p, 'Taken back').getByRole('button', { name: /cancel/i }).first().click()
     await expect.poll(() => box(s.p).inputValue()).toBe('Taken back')
+    // The app is asked again to let go of it when it could not the first time.
     await expect.poll(() => s.app.body).toBe(null)
+    expect(s.app.refuses).toBe(0)
     await expect.poll(() => keptHere(s.p)).toBe(0)
     expect(s.asked.filter((x) => x.startsWith('DELETE'))).toEqual([])
   } finally { await s.context.close() }
