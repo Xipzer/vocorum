@@ -124,11 +124,11 @@ test.skipIf(!behaviour)('a message taken back under a finger does not leave the 
   } finally { await p.context().close() }
 }, 60_000)
 
-// He opens a chat a page behind: the arrow is offered while the messages between are loading, and once they are
-// in, the newest is less than a screen away.
+// He opens a chat with more new in it than comes with its first answer (the newest page, and the stretch where he read last):
+// the arrow is offered while the messages between are loading, and once they are in, the newest is less than a screen away.
 for (const by of ['finger', 'mouse'] as const) test.skipIf(!behaviour)(`the arrow stays under a ${by} that is on it when a page lands`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Pressed by ${by}` })
-  const post = async (n: number) => { for (let i = 0; i < n; i++) await thread.send(i % 7 !== 6 && i !== n - 1 ? `-# ┣ shell _check ${i}_` : `Record ${i}\nThe second line of record ${i}.`) }
+  const post = async (n: number, every = 7) => { for (let i = 0; i < n; i++) await thread.send(i % every !== every - 1 && i !== n - 1 ? `-# ┣ shell _check ${i}_` : `Record ${i}\nThe second line of record ${i}.`) }
   await post(55)
   const p = await f.page({ width: 440, height: 956 }, {}, { touch: by === 'finger', ios: by === 'finger' })
   let land = () => {}
@@ -141,8 +141,10 @@ for (const by of ['finger', 'mouse'] as const) test.skipIf(!behaviour)(`the arro
     await pane(p).locator(`#m-${away}`).waitFor()
     await p.waitForTimeout(1500)
     await p.goto('about:blank')
-    // A screen and a little of them: what he sees, and the rest that is still to go.
-    await post(84)
+    // Most are steps in one line: the hundred he lands among and the fifty newest are less than a screen, the outlines
+    // that stand for the ones between a little more.
+    await post(100, 15)
+    await post(50)
     await p.route((url) => url.pathname === `/client/channels/${thread.id}/messages`, async (route) => {
       const asked = new URL(route.request().url()).searchParams
       if (asked.has('before') || asked.has('after')) await landing
