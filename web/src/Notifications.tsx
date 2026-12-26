@@ -2,7 +2,7 @@
 // row each: a round avatar, one sentence (who, what they did in bold, where), how long ago at the
 // end, and what was said as a quote under it, clamped. No buttons on the row: a tap opens it, and a
 // hold opens its menu (Remove Notification first, then the row's own actions), as every row's (HoldRow).
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Mention } from './api.ts'
 import { AuthorAvatar } from './Avatar.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
@@ -11,7 +11,9 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { DM_GUILD, dmName, isDm, shownAuthor, store, THREAD_TYPES, useStore } from './store.ts'
 import { plain, summary } from './text.ts'
 import { takeReturn } from './focus-return.ts'
+import { W } from './menu-words.ts'
 import { useMessageAge } from './message-age.ts'
+import { drawn } from './perf.ts'
 export { focusWhenBack } from './focus-return.ts'
 
 /** How long ago, as Discord's list says it: 5m, 2h, 3d, then the date. */
@@ -97,17 +99,24 @@ export function Previewed({ id }: { id: string }) {
   return null
 }
 
-/** A mention as a notification row. */
-export function MentionNotification({ m, ctx, onJump, extra }: { m: Mention; ctx: MarkdownContext; onJump: () => void; extra: RowAction[] }) {
+export const readOrNot = (m: Mention, unread: boolean): RowAction => unread
+  ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+  : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) }
+
+/** A mention as a notification row. Memoised: its page draws itself again for every few rows that go in and every read
+ *  that lands, and a row that is the same keeps its words as they are. So what it is given must be steady (stable.ts). */
+export const MentionNotification = memo(function MentionNotification({ m, ctx, unread, onOpen, onRemove }: { m: Mention; ctx: MarkdownContext; unread: boolean; onOpen: (m: Mention) => void; onRemove?: (m: Mention) => void }) {
+  drawn('notification')
   const state = useStore((d) => d.state)
   const author = shownAuthor(state, m.channel.id, m.message.author)
   // On screen here, as on the Inbox's cards: its notice goes, and no notice comes for it.
   usePreviewedMessage(m.message.id)
   return (
     <NotificationItem id={m.message.id} opens={m.channel.id} avatar={<AuthorAvatar author={m.message.author} channel={store.channel(m.channel.id)} name={author} size="panel" />}
-      who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={onJump} actions={extra}>
+      who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={() => onOpen(m)}
+      actions={[...(onRemove ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => onRemove(m) } satisfies RowAction] : []), readOrNot(m, unread)]}>
       <Markdown text={m.message.content} ctx={ctx} />
       {!m.message.content && summary(m.message, ctx.userName)}
     </NotificationItem>
   )
-}
+})

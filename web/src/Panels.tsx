@@ -32,7 +32,7 @@ import { useOffer } from './offer.ts'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
-import { focusWhenBack, MentionNotification, NotificationItem, Previewed } from './Notifications.tsx'
+import { focusWhenBack, MentionNotification, NotificationItem, Previewed, readOrNot } from './Notifications.tsx'
 import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
@@ -54,7 +54,8 @@ import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
-import { askWords, clock, saidIn, dateTime, plain, sessionLine, stampWords, summary } from './text.ts'
+import { useStable } from './stable.ts'
+import { askWords, clock, saidIn, dateTime, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -736,6 +737,12 @@ store.onEvent((type, data) => {
   if (type === 'MENTIONS_RESTORED' || (type === 'MESSAGE_CREATE' && state && mentionsUser(data, state.me.id, rolesHere(state, data.channel_id)))) mentionLists.revise(() => undefined)
 })
 
+// Read again, a mention that says the same is the one he has: its row is not drawn again.
+const asHad = (had: Mention[] | null, read: Mention[]) => {
+  const old = new Map(had?.map(m => [m.message.id, m]))
+  return read.map(m => { const was = old.get(m.message.id); return was && sameThing(was, m) ? was : m })
+}
+
 function useMentions(guildId?: string, channelId?: string) {
   const access = useStore(d => d.accessVersion)
   const place = `${channelId ?? ''}/${guildId ?? ''}`
@@ -788,7 +795,7 @@ function useMentions(guildId?: string, channelId?: string) {
     setError(null)
     const current = () => live && access === store.data.accessVersion
     api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
-      if (current()) setMentions(r.mentions.filter(m => !dismissed.has(m.message.id)))
+      if (current()) setMentions(had => asHad(had, r.mentions.filter(m => !dismissed.has(m.message.id))))
     }, (e: Error) => { if (current()) setError(couldNotRead("Couldn't load your mentions.", e)) }).finally(() => {
       if (dismissedDuringRead.current === dismissed) dismissedDuringRead.current = null
     })
@@ -1362,6 +1369,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const last = useLast(channel.id)
   const state = useStore((d) => d.state)
   const lines = useUnreadLines(channel.id, seen, UNREAD_LINES, Boolean(mentions))
+  const words = useInboxWords(onJump)
   const guild = store.guilds().find((g) => g.id === store.guildOf(channel.id))
   const server = isDm(channel) ? 'Direct messages' : guild?.name
   const first = mentions?.at(-1)?.message.id ?? lines?.first ?? last ?? channel.id
@@ -1423,7 +1431,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
             {desktop && <button className="button cm-jump" onClick={() => onJump(channel.id, m.id)}>Jump</button>}
             {desktop && mentions && onDismiss && <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss([mentions[i]!])}><Icon name="close" /></button>}
             </span>
-            <InboxBody message={m} ctx={{ userName: nameOfUser, channelName: nameOfChannel, openMessage: onJump }} />
+            <InboxBody message={m} ctx={words} />
           </div>
         </div>
       ))}
@@ -1435,6 +1443,15 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       )}
     </section>
   )
+}
+
+/** What the messages in the Inbox are read with. Another only once a name it resolves can be (as App's own): each
+ *  message is read as Markdown again with it. */
+function useInboxWords(onJump: Jump): MarkdownContext {
+  const names = useStore(d => nameVersion(d.state)), users = useStore(d => d.state?.users), aliases = useStore(d => d.state?.user_aliases)
+  const timeFormat = useTimeFormat()
+  const { openMessage } = useStable({ openMessage: onJump })
+  return useMemo(() => ({ userName: nameOfUser, channelName: nameOfChannel, openMessage }), [names, users, aliases, timeFormat, openMessage])
 }
 
 function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext }) {
@@ -1793,10 +1810,19 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // A phone: Discord's Notifications page. What asks for him first (requests he answers in place,
   // reminders due), then Recent Activity, newest first: mentions and agents waiting on him or failed,
   // each a notification row (Notifications.tsx); a hold has Remove Notification and the rest.
-  const ctx: MarkdownContext = { userName: nameOfUser, channelName: nameOfChannel, openMessage: onJump }
-  const readOrNot = (m: Mention): RowAction => unread(m)
-    ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
-    : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) }
+  const ctx = useInboxWords(onJump)
+  const { openMention, removeMention } = useStable({
+    openMention: (m: Mention) => jumpFromCard(m.channel.id, m.message.id),
+    // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
+    removeMention: (m: Mention) => {
+      // Said once the hub has answered, as it is: removed (with Undo), or not.
+      const viewer = alerts.viewer
+      void dismiss([m], true)?.then(done => {
+        if (done === 'done') setFeedback({ viewer, text: 'Notification removed', undo: () => { focusWhenBack(m.message.id); setFeedback(null); source.restore([m]) } })
+        else if (done !== 'unsent') setFeedback({ viewer, text: 'Could not remove the notification', error: true })
+      })
+    },
+  })
   const remove = (identity: string, row: string, mention?: Mention): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity], row, mention), disabled: marking || !alerts.digests.has(identity) }] : []
   // An agent that asks him by name sends a message which waits for him and is a mention (its buttons may follow in one
   // of their own): one row,
@@ -1815,24 +1841,12 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       return { at: Date.parse(s.since) || 0, id: s.ask?.messageId ?? `session:${s.id}`, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} opens={m?.channel.id ?? s.id} who={who}
         avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
-        actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m)] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
+        actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m, unread(m))] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
         {m && <Previewed id={m.message.id} />}
         {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={(m && (permissionWords(m.message.content) ?? m.message.content)) || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || s.error}
       </NotificationItem> }
     }),
-    ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
-      extra={[
-        // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
-        ...(canDismiss ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => {
-          // Said once the hub has answered, as it is: removed (with Undo), or not.
-          const viewer = alerts.viewer
-          void dismiss([m], true)?.then(done => {
-            if (done === 'done') setFeedback({ viewer, text: 'Notification removed', undo: () => { focusWhenBack(m.message.id); setFeedback(null); source.restore([m]) } })
-            else if (done !== 'unsent') setFeedback({ viewer, text: 'Could not remove the notification', error: true })
-          })
-        } } satisfies RowAction] : []),
-        readOrNot(m),
-      ]} /> })),
+    ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} unread={unread(m)} onOpen={openMention} onRemove={canDismiss ? removeMention : undefined} /> })),
   ].sort((a, b) => b.at - a.at).concat(alerts.sections.flatMap(section => section.rows.map(a => ({ at: 0, id: a.identity, node: (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={a.says?.who ?? section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name={a.says ? 'key' : 'apps'} size={24} /></span>}
       did={a.says?.did ?? (a.failed ? 'flagged a failed run in' : 'flagged a question in')} where={a.says?.where ?? a.title} onOpen={() => onOpen(`x:${section.id}`)}

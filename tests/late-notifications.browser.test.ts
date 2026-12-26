@@ -53,6 +53,24 @@ for (const kind of ['phone', 'tablet'] as const) test.skipIf(!behaviour)(`${kind
   } finally { await p.context().close() }
 }, 60_000)
 
+// Each few rows that went in drew all those above them again, their words read as Markdown each time.
+test.skipIf(!behaviour)('phone: a row that is there is not drawn again as others go in, nor as the list is read again', async () => {
+  const p = await opened('phone')
+  const drawn = () => p.evaluate(() => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws['notification'] ?? 0)
+  try {
+    await close(p)
+    const before = await drawn()
+    const read = p.waitForResponse((r) => r.url().includes('/client/inbox'))
+    await film(p)
+    await read
+    await p.waitForTimeout(500)
+    expect(await p.locator('.inbox-panel .notif').count()).toBeGreaterThanOrEqual(COUNT)
+    const each = ((await drawn()) - before) / COUNT
+    expect(each).toBeGreaterThanOrEqual(1)
+    expect(each).toBeLessThan(3)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('phone: back from a message far down, its row stands where it was', async () => {
   const p = await opened('phone')
   try {
