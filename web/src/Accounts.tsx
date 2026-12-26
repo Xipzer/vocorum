@@ -140,7 +140,7 @@ export function UsageLink({ onOpen, row }: { onOpen: (id: string) => void; row?:
   const owner = useStore((d) => d.state?.hub_owner === true)
   if (!owner) return null
   return row
-    ? <div className="db-card"><button className="db-usage" onClick={() => onOpen('x:usage')}><Icon name="poll" size={18} /><span>Usage page</span><Icon name="chevron" size={18} /></button></div>
+    ? <div className="db-card"><button className="db-usage" onClick={() => onOpen('x:usage')}><Icon name="poll" size={18} /><span>Usage page</span><Icon name="chevron" size={14} /></button></div>
     : <button className="link-button" onClick={() => onOpen('x:usage')}>Usage page <Icon name="chevron" size={14} /></button>
 }
 

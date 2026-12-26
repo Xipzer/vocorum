@@ -107,7 +107,7 @@ button.db-account[data-pressing] { background: var(--fill-press); }
 .db-usage { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; text-align: left; font: 600 14px/20px var(--font); color: var(--text-strong); }
 .db-usage > span { flex: 1; min-width: 0; }
 .db-usage > svg { flex: none; color: var(--text-muted); }
-.db-usage > svg:last-child { margin-right: -2px; color: var(--text-faint); }
+.db-usage > svg:last-child { color: var(--text-faint); }
 .db-usage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-group); }
 .db-usage:not(:where([data-dragging] *, html[data-moving] *)):active { background: var(--fill-press); }
 @media (hover: hover) { .db-usage:hover { background: var(--fill-hover); } }
