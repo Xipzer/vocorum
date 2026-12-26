@@ -127,8 +127,9 @@ The app asks its hub for a newer version when it starts and every hour. When a
 signed update is ready, a green button appears in the title bar (Windows and
 macOS) and the tray menu offers **Restart to update**; either installs it and
 restarts. **Check for Updates…** in the tray menu or the Mac app menu, or
-**Check now** under Updates > This app in Settings, asks the hub now and shows
-what changed. With **Update automatically** on, an
+**Check now** in Settings > Updates, asks the hub now and installs what it
+finds: the hub's own update first when you are its owner, then the app's. With
+automatic updates on, an
 update installs while the window is closed, or once nobody has touched the app
 for five minutes (never during a call or a recording). The app comes back as it
 was: in the tray, or with its window at the same place, without taking focus.
