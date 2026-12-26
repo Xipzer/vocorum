@@ -284,10 +284,10 @@ function sentMeanwhile(key: string) {
 onTurns(() => { for (const [nonce, c] of carried) { c.tellAt = 0; look(nonce) } })
 
 // The recording of one he took back is the box's unsent voice note again, under a name of its own: the hub takes nothing
-// under the old one any more.
-async function noteBack(key: string, { fileKey, files, marks }: Going, box: string) {
+// under the old one any more. The name comes from the old one: ended in between and begun again, it is the same note.
+async function noteBack(key: string, { nonce, fileKey, files, marks }: Going, box: string) {
   const here = draftFiles.list(fileKey!).find((u) => u.key === key), kept = here ? undefined : (await loadFiles(fileKey!))?.find((k) => k.key === key)
-  const blob = here?.file ?? kept?.blob, again = outbox.nonceNow()
+  const blob = here?.file ?? kept?.blob, again = String(BigInt(nonce) + 1n)
   if (blob) await keepVoice({ key: heldKey(box.slice('draft:'.length), again), nonce: again, blob, name: blob instanceof File ? blob.name : 'voice-message.ogg', meta: here?.note ?? kept?.note, marks: marks?.flatMap(({ at, n }) => files![n] ? [{ at, key: files![n]!.key }] : []) } satisfies VoiceDraft)
   letGo(uploadId(key))
   if (here) draftFiles.remove(fileKey!, [key])

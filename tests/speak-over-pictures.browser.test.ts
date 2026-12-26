@@ -408,3 +408,33 @@ test.skipIf(!behaviour)('one from another device: the same numbers in its words 
     }
   } finally { await p.context().close() }
 })
+
+test.skipIf(!speaks)('the app is ended while one is taken back: its recording is in the box once', async () => {
+  for (const after of [0, 4, 10, 20, 40]) {
+    const p = await open('desktop', (p) => p.route('**/client/uploads**', () => new Promise(() => {})))
+    try {
+      await p.locator('.composer > input[type=file]').first().setInputFiles(pictures.slice(0, 1))
+      await expect.poll(() => p.locator('.upload-tile.busy').count()).toBe(1)
+      await speak(p)
+      await p.keyboard.press('Enter')
+      const cancel = p.locator('.message').last().getByRole('button', { name: 'Cancel' })
+      await cancel.waitFor()
+      await p.waitForTimeout(500)
+      await p.evaluate((after) => { const b = [...document.querySelectorAll<HTMLElement>('.message button')].findLast((b) => b.textContent === 'Cancel')!; b.click(); setTimeout(() => location.reload(), after) }, after).catch(() => {})
+      await p.waitForTimeout(1500)
+      await p.locator('.composer textarea').waitFor()
+      await expect.poll(() => p.locator('.voice-recovery').count()).toBe(1)
+      await p.waitForTimeout(500)
+      const held = await p.evaluate(async () => {
+        const counts: number[] = []
+        for (const { name } of await indexedDB.databases()) {
+          const db = await new Promise<IDBDatabase>((done, no) => { const r = indexedDB.open(name!); r.onsuccess = () => done(r.result); r.onerror = no })
+          if (db.objectStoreNames.contains('drafts')) counts.push(await new Promise<number>((done) => { const r = db.transaction('drafts').objectStore('drafts').getAllKeys(); r.onsuccess = () => done(r.result.filter((k) => String(k).includes(':held:')).length) }))
+          db.close()
+        }
+        return counts.reduce((a, b) => a + b, 0)
+      })
+      expect(`${after} ms: ${held}`).toBe(`${after} ms: 1`)
+    } finally { await p.context().close() }
+  }
+}, 120_000)
