@@ -118,3 +118,73 @@ test('what is read while it changes is not kept', async () => {
     expect(await names(id)).toEqual([`v${i}`, `v${i}`])
   }
 })
+
+// Prisma asked for one channel or person by its id (kept-reads.ts).
+const statements = async (work: () => Promise<unknown>) => {
+  let asked = 0
+  const all = StatementSync.prototype.all
+  vi.spyOn(StatementSync.prototype, 'all').mockImplementation(function (this: StatementSync, ...args) {
+    if (/FROM `main`.`(Channel|User)`/.test(this.sourceSQL)) asked++
+    return all.apply(this, args)
+  })
+  try { await work() } finally { vi.restoreAllMocks() }
+  return asked
+}
+
+test('one row asked for by its id is what the database has, and is not read again while it stays', async () => {
+  const id = await make(), person = t.config.ownerUserId
+  const fromDatabase = { channel: await db().channel.findFirst({ where: { id } }), user: await db().user.findFirst({ where: { id: person } }) }
+  await names(id)
+  await db().user.findUnique({ where: { id: person } })
+  expect(await statements(async () => {
+    for (let i = 0; i < 3; i++) {
+      expect(await db().channel.findUnique({ where: { id } })).toEqual(fromDatabase.channel)
+      expect(await db().channel.findUniqueOrThrow({ where: { id } })).toEqual(fromDatabase.channel)
+      expect(await db().user.findUnique({ where: { id: person } })).toEqual(fromDatabase.user)
+      expect(await db().channel.findUnique({ where: { id }, select: { name: true, type: true, topic: false } })).toEqual({ name: fromDatabase.channel!.name, type: 0 })
+    }
+  })).toBe(0)
+  // Whoever asked may write into what it got.
+  const got = (await db().channel.findUnique({ where: { id } }))!
+  got.name = 'written over'
+  expect((await db().channel.findUnique({ where: { id } }))!.name).toBe(fromDatabase.channel!.name)
+})
+
+test('a row by its id changes with every way it can be written, and one that is not there is said so', async () => {
+  const id = await make()
+  const name = async () => (await db().channel.findUnique({ where: { id }, select: { name: true } }))?.name
+  const change: Array<[string, () => unknown, string | undefined]> = [
+    ['one row', () => db().channel.update({ where: { id }, data: { name: 'one' } }), 'one'],
+    ['plain SQL', () => db().$executeRawUnsafe(`UPDATE "Channel" SET name = 'sql' WHERE id = ?`, id), 'sql'],
+    ['another program', () => outside.prepare(`UPDATE "Channel" SET name = 'outside' WHERE id = ?`).run(id), 'outside'],
+    ['removed', () => db().channel.delete({ where: { id } }), undefined],
+    ['made again', () => db().channel.create({ data: { id, type: 0, name: 'again' } }), 'again'],
+  ]
+  for (const [how, write, after] of change) {
+    await name()
+    await write()
+    expect(await name(), how).toBe(after)
+    if (after === undefined) await expect(db().channel.findUniqueOrThrow({ where: { id } }), how).rejects.toMatchObject({ code: 'P2025' })
+  }
+  const person = (await db().user.create({ data: { id: '7770001', username: 'sam' } })).id
+  expect((await db().user.findUnique({ where: { id: person } }))?.username).toBe('sam')
+  await db().user.update({ where: { id: person }, data: { username: 'robin' } })
+  expect((await db().user.findUnique({ where: { id: person } }))?.username).toBe('robin')
+  await db().user.deleteMany({ where: { id: person } })
+  expect(await db().user.findUnique({ where: { id: person } })).toBeNull()
+})
+
+test('what a row belongs to is still read with it, and a transaction reads what it has written itself', async () => {
+  const id = await make()
+  await names(id)
+  expect((await db().channel.findUnique({ where: { id }, include: { guild: true } }))?.guild?.id).toBe(t.config.guildId)
+  expect((await db().channel.findUnique({ where: { id }, select: { guild: { select: { id: true } } } }))?.guild?.id).toBe(t.config.guildId)
+  expect((await db().channel.findUnique({ where: { id } }).guild())?.id).toBe(t.config.guildId)
+  await db().$transaction(async (tx) => {
+    await tx.channel.update({ where: { id }, data: { name: 'inside' } })
+    expect((await tx.channel.findUnique({ where: { id } }))?.name).toBe('inside')
+  })
+  const [, inside] = await db().$transaction([db().channel.update({ where: { id }, data: { name: 'batch' } }), db().channel.findUnique({ where: { id } })])
+  expect(inside?.name).toBe('batch')
+  expect((await db().channel.findUnique({ where: { id } }))?.name).toBe('batch')
+})

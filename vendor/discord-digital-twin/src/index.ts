@@ -33,7 +33,8 @@ import type {
   PresenceUpdateReceiveStatus,
 } from 'discord-api-types/v10'
 import { createPrismaClient, MEMORY_URL, type PrismaClient } from './db.js'
-import type { Channel } from './generated/client.js'
+import type { Channel, User } from './generated/client.js'
+import { readByIdFromKept } from './kept-reads.js'
 import { KeptRows } from './kept-rows.js'
 import { flushTogether, watchRows } from './node-sqlite.js'
 import { generateSnowflake } from './snowflake.js'
@@ -292,8 +293,9 @@ function compareSnowflakeDesc(a: string, b: string): number {
 
 export class DigitalDiscord {
   prisma: PrismaClient
-  // Every channel and thread, kept until a write changes it.
+  // Every channel and thread, and every person, kept until a write changes it.
   readonly channels: KeptRows<Channel>
+  readonly users: KeptRows<User>
   private once: SendOnce
   botToken: string
   botUserId: string
@@ -314,8 +316,10 @@ export class DigitalDiscord {
 
   constructor(options: DigitalDiscordOptions = {}) {
     this.options = options
-    this.prisma = createPrismaClient(options.dbUrl)
-    this.channels = this.keep('Channel', (ids) => this.prisma.channel.findMany({ where: ids ? { id: { in: ids } } : {} }))
+    const prisma = createPrismaClient(options.dbUrl)
+    this.channels = this.keep('Channel', (ids) => prisma.channel.findMany({ where: ids ? { id: { in: ids } } : {} }))
+    this.users = this.keep('User', (ids) => prisma.user.findMany({ where: ids ? { id: { in: ids } } : {} }))
+    this.prisma = readByIdFromKept(prisma, this.channels, this.users)
     this.once = new SendOnce(this.prisma, options.obligations ?? null)
     this.botUserId = options.botUser?.id ?? generateSnowflake()
     // Shaped like a real bot token: the first segment is base64(application id),
@@ -333,7 +337,7 @@ export class DigitalDiscord {
 
   // Rows made from one table, kept until a write changes them (kept-rows.ts).
   // load: those of these ids as they are in the database, or all of them.
-  keep<T extends { id: string }>(table: 'Channel' | 'Message', load: (ids: string[] | null) => Promise<T[]>): KeptRows<T> {
+  keep<T extends { id: string }>(table: 'Channel' | 'Message' | 'User', load: (ids: string[] | null) => Promise<T[]>): KeptRows<T> {
     return new KeptRows(this.options.dbUrl ?? MEMORY_URL, table, load)
   }
 

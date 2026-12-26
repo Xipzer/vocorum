@@ -54,13 +54,16 @@ export class KeptRows<T extends { id: string }> {
     return found
   }
 
-  // Every row of the table, in no order.
+  // Every row of the table, as the database lists them: one that changed keeps its place, a new one comes last.
   async all(): Promise<T[]> {
     if (!this.keeping()) return this.load(null)
     if (!this.whole) return this.read(null)
     if (!this.stale.size) return [...this.rows.values()]
-    const kept = [...this.rows.values()].filter((row) => !this.stale.has(row.id))
-    return [...kept, ...(await this.read([...this.stale]))]
+    const kept = [...this.rows.values()], stale = new Set(this.stale)
+    const again = new Map((await this.read([...stale])).map((row) => [row.id, row]))
+    const all = kept.flatMap((row) => (stale.has(row.id) ? (again.get(row.id) ?? []) : row))
+    for (const row of kept) again.delete(row.id)
+    return [...all, ...again.values()]
   }
 
   // Forgets all but these: for a set that moves on, like each thread's last message.
