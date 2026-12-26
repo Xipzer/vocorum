@@ -41,6 +41,20 @@ const whole = (p: Page) => p.evaluate(() => new Promise<boolean>((done) => {
     }
   }
 }))
+/** Whether the chat's own page is kept (message-cache.ts). */
+const pageKept = (p: Page) => p.evaluate(async (id) => {
+  if (!(await indexedDB.databases()).some((d) => d.name === 'vocorum-messages')) return false
+  return new Promise<boolean>((done) => {
+    const open = indexedDB.open('vocorum-messages')
+    open.onerror = () => done(false)
+    open.onsuccess = () => {
+      const db = open.result
+      if (!db.objectStoreNames.contains('pages')) { db.close(); return done(false) }
+      const keys = db.transaction('pages').objectStore('pages').getAllKeys()
+      keys.onsuccess = () => { db.close(); done(keys.result.some((k) => String(k).endsWith(`:${id}`))) }
+    }
+  })
+}, f.demo.thread.id)
 /** Put away, over a minute after it was last kept: more often it is not. */
 const putAway = (p: Page) => p.evaluate(() => {
   const now = performance.now.bind(performance)
@@ -53,16 +67,17 @@ const chat = (p: Page) => p.getByText('The reducer skipped turns with')
 /** Written from another device of his. */
 const say = (content: string, channel = f.demo.thread.id) => pairedDevice(f.hub, 'other').then((d) => d.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content } })) as Promise<{ id: string }>
 
-/** A page that was open on the thread with the hub there, and then lost it. */
-async function kept(size: 'desktop' | 'phone' = 'desktop') {
+/** A page that was open on the thread with the hub there, and then lost it. `itself`: it keeps what it has when it does so by
+ *  itself, some seconds on; without, it is asked to at once, as when it is put away. */
+async function kept(size: 'desktop' | 'phone' = 'desktop', itself = false) {
   const p = await f.page(size)
   let away = false
   const lines = new Set<{ close: () => unknown }>()
   await p.routeWebSocket('**/client/events', (client) => { if (away) return void client.close(); client.connectToServer(); lines.add(client) })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await chat(p).waitFor()
-  await expect.poll(async () => Boolean(await start(p)), { timeout: 12_000 }).toBe(true)
-  await p.waitForTimeout(1800) // the chat's own page (message-cache.ts)
+  if (!itself) await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+  await expect.poll(async () => Boolean(await start(p)) && await pageKept(p), { timeout: 12_000 }).toBe(true)
   /** The hub ends the line and answers everything with this from then on. */
   const refuse = async (status: number, json: object) => {
     away = true
@@ -74,7 +89,7 @@ async function kept(size: 'desktop' | 'phone' = 'desktop') {
 }
 
 for (const size of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behaviour)(`with no hub in reach the app opens on his last chat, and what he writes goes once when it is back (${size})`, async () => {
-  const { p, lose, back } = await kept(size)
+  const { p, lose, back } = await kept(size, true)
   await lose()
   await p.reload()
   await chat(p).waitFor({ timeout: 6000 })
