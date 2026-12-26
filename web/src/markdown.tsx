@@ -25,6 +25,7 @@ import { listen } from './perf.ts'
 import { useFold } from './found.ts'
 import { byWords, refold } from './unfold.ts'
 import { shareOrigin } from './native.ts'
+import { chatLink } from '../../src/chat-link.ts'
 
 export type MarkdownContext = {
   userName: (id: string) => string | null
@@ -406,8 +407,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     const within = () => ({ ...ctx, before: lead(m.index), after: (rest.slice(m.index + m[0].length, m.index + m[0].length + 40) + (ctx.after ?? '')).slice(0, 40) })
     const [, ticks, code, linkText, linkUrl, angleUrl, bareUrl, user, role, channel, ts, tsStyle, emojiName, emojiId, bold, underline, italic, italic2, strike, spoiler, escaped, sessionId, command, commandId, guildNav, everyone] = m
     const url = linkUrl ?? angleUrl ?? bareUrl
-    const internalMatch = url ? /^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/\d+\/(\d+)(?:\/(\d+))?\/?$/.exec(url) : null
-    const internal = internalMatch?.[1]
+    const place = url ? chatLink(url) : null, internal = place?.channel
     const roleInfo = role ? ctx.role?.(role) : null
     const internalName = internal ? ctx.channelName(internal) : null
     const sessionChannel = sessionId ? ctx.sessionThread?.(sessionId) : null
@@ -420,7 +420,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     // but only the outer link owns navigation, long press and the link menu.
     else if (ctx.inLink && url) out.push((linkText ?? url).replace(COVERS, DOTS))
     else if (ctx.inLink && channel) out.push(<span key={k} className="mention">#{plain(ctx.channelName(channel) ?? 'unknown')}</span>)
-    else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={internalMatch?.[2]} />)
+    else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={place?.message} />)
     else if (sessionId) out.push(sessionChannel && ctx.channelName(sessionChannel) ? <ChannelChip key={k} id={sessionChannel} name={ctx.channelName(sessionChannel)!} url={`${location.origin}/#/c/${sessionChannel}`} ctx={ctx} title={sessionId} /> : <span key={k} className="sem-id">{sessionId}</span>)
     else if (linkUrl?.startsWith('/') && !validAttachmentName(linkUrl)) out.push(m[0])
     else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, { ...ctx, inLink: true, openUser: undefined, openRole: undefined, sessionThread: undefined }, k, depth + 1) : url.replace(COVERS, DOTS)}</Link>)

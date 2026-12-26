@@ -14,6 +14,7 @@ import type { Hub } from './hub.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
 import { PLAIN_MAX, plainText } from './sessions.ts'
 import { envelopeSource, RELAY_FOOTER, sourceLines, withoutLines } from './writers.ts'
+import { CHAT_LINKS } from './chat-link.ts'
 import { displayText } from './hidden-words.ts'
 import { cutText, hideSpoilers } from './spoiler-text.ts'
 
@@ -25,7 +26,7 @@ export type Link = { id: string; kind: LinkKind; count: number; last: string; me
 export type Ref = { thread?: string; session?: string; parent?: boolean }
 
 const SESSION = /\bses_[A-Za-z0-9]{24,28}\b/g
-const THREAD_REFS = [/discord\.com\/channels\/\d+\/(\d{17,20})/g, /<#(\d{17,20})>/g, /--(?:thread|session)[= ]['"]?(\d{17,20})/g, /kimaki session (?:read|wait|url|archive) ['"]?(\d{17,20})/g]
+const THREAD_REFS = [CHAT_LINKS, /<#(\d{17,20})>/g, /--(?:thread|session)[= ]['"]?(\d{17,20})/g, /kimaki session (?:read|wait|url|archive) ['"]?(\d{17,20})/g]
 const PARENT = /parentSessionId: ['"]?(ses_[A-Za-z0-9]{24,28})/g
 
 function when(value: unknown): string {
@@ -321,7 +322,7 @@ export class Links {
       const m = found.get(link.messageId)
       if (!m) continue
       const named = hideSpoilers(displayText(cutText(withoutLines(m.content), PLAIN_MAX)))
-        .replace(/https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/\d+\/(\d{17,20})(?:\/\d+)?/g, '<#$1>')
+        .replace(CHAT_LINKS, '<#$1>')
         .replace(SESSION, (id) => (this.sessionThread.get(id) ? `<#${this.sessionThread.get(id)}>` : 'another session'))
       const line = plainText(named.split('\n').find((l) => l.trim() && !/^-# /.test(l.trim())) ?? named)
       link.exchange = { messageId: m.id, channelId: m.channelId, authorId: m.authorId, at: m.timestamp.toISOString(), text: line.length > 160 ? `${line.slice(0, 159)}…` : line }

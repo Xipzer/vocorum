@@ -250,6 +250,7 @@ test('a line too short for an address shows none: a Discord link reads as the na
   expect(linkless(`See <${link('111', '222', '333')}> first`, names)).toBe('See #Voice loop and ops first')
   // A channel the client does not know, another site's address, and one cut short go, with their brackets.
   expect(linkless(`Notes (${link('111', '999')}) for later`, names)).toBe('Notes for later')
+  expect(linkless('See https://hub.example.com/#/c/222/333, then http://192.0.2.7:4100/#/c/222', names)).toBe('See #Voice loop and ops, then #Voice loop and ops')
   expect(linkless('Read https://example.com/a/b, then reply', names)).toBe('Read, then reply')
   expect(linkless(`Continuing from the previous thread (${link('2049')}`, names)).toBe('Continuing from the previous thread')
   expect(linkless('No address here', names)).toBe('No address here')

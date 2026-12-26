@@ -4,6 +4,7 @@
 import type { Component, Message } from './api.ts'
 import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
+import { CHAT_LINKS } from '../../src/chat-link.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { mediaType } from '../../src/media-type.ts'
 import { permissionWords } from '../../src/permission-ask.ts'
@@ -69,14 +70,12 @@ export function plain(text: string, userName?: Name, channelName?: Name): string
     .trim()
 }
 
-// A Discord channel or message link, bare or in <>: its channel is the first id after the server.
-const DISCORD_LINK = /<?https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/(?:\d+|@me)\/(\d+)(?:\/\d+)?\/?>?/g
-/** Plain text with no address in it, for a line too short to show one (a hover card): a Discord
- *  channel or message link becomes its channel's or thread's name when the client knows it, and
+/** Plain text with no address in it, for a line too short to show one (a hover card): a link
+ *  to a chat or a message becomes its channel's or thread's name when the client knows it, and
  *  any other link goes, with the brackets it leaves empty. */
 export function linkless(text: string, channelName: (id: string) => string | null = () => null): string {
   return text
-    .replace(DISCORD_LINK, (_, id: string) => {
+    .replace(CHAT_LINKS, (_, id: string) => {
       const name = channelName(id)
       return name ? `#${plain(name)}` : ''
     })
