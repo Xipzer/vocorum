@@ -108,7 +108,7 @@ check('an alert in a browser goes as its message is read on another device', asy
   const p = await f.page('desktop', { theme: 'dark' })
   // The kit's windows have no worker: what it would show stands in for it.
   await p.addInitScript((alerts) => {
-    const shown = ((window as any).shown = alerts.map((data) => ({ title: data.title, data, close: () => void shown.splice(shown.findIndex((a: { data: unknown }) => a.data === data), 1) })))
+    const shown = ((window as any).shown = alerts.map((data) => ({ title: data.title, tag: data.title, data, close: () => void shown.splice(shown.findIndex((a: { data: unknown }) => a.data === data), 1) })))
     Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => {}, getRegistration: async () => ({ getNotifications: async () => [...shown] }), addEventListener() {}, removeEventListener() {} } })
   }, [{ title: 'read', channel_id: thread.id, message_id: said.id, kind: 'message' }, { title: 'new', channel_id: thread.id, message_id: later.id, kind: 'message' }])
   await f.go(p, NO_CHAT)

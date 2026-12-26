@@ -107,7 +107,13 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
   }, [])
 }
 
-// An alert goes as its message is read, here or on another device, or its question is over. In an app the shell does it.
+/** An alert that stands on this device: its tag, and what the hub sent with it. */
+export type ShownAlert = { tag: string; channel_id?: string; message_id?: string | null; kind?: string }
+/** The tags of those that are over: the message was read, here or on another device, or the question is answered. */
+export const alertsOver = (shown: ShownAlert[], d = store.data) => shown.filter(({ channel_id: id, message_id: at, kind }) =>
+  id && ((at && d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting'))).map((a) => a.tag)
+
+// Such an alert goes. In an app the shell does it.
 export function useAlertsOver() {
   useEffect(() => {
     if (native || !('serviceWorker' in navigator)) return
@@ -115,11 +121,8 @@ export function useAlertsOver() {
     const look = async () => {
       timer = 0
       const there = await navigator.serviceWorker.getRegistration().then((reg) => reg?.getNotifications()).catch(() => null)
-      for (const alert of there ?? []) {
-        const { channel_id: id, message_id: at, kind } = (alert.data ?? {}) as { channel_id?: string; message_id?: string | null; kind?: string }
-        const d = store.data
-        if (id && ((at && d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting'))) alert.close()
-      }
+      const over = new Set(alertsOver((there ?? []).map((alert) => ({ ...alert.data, tag: alert.tag }))))
+      for (const alert of there ?? []) if (over.has(alert.tag)) alert.close()
     }
     const changed = () => {
       if (seen === store.data.seen && sessions === store.data.sessions) return
