@@ -80,6 +80,8 @@ const RETRY_MS = [2000, 30_000] as const
 const KEEP_HIDDEN = 100
 // Where he left it reading further up, it keeps the rows from there on as well, with a few above them, up to this many.
 const KEEP_LEFT = 300, KEEP_ABOVE = 20
+// Stretches read for chats that nobody has open.
+const KEEP_AHEAD = 12
 // Discord's IS_VOICE_MESSAGE flag.
 const IS_VOICE = 1 << 13
 
@@ -1678,10 +1680,13 @@ class Store {
     return access === now || (this.start !== undefined && this.start.to === now && this.start.from === access)
   }
 
+  /** When the line to the hub last came up. */
+  onlineAt = 0
   setOnline(online: boolean) {
     this.connection++
     if (online) {
       this.first = this.first === undefined && !this.data.eventsClosed
+      this.onlineAt = performance.now()
       this.set({ online, presencePending: true })
       return lineBack()
     }
@@ -2726,6 +2731,22 @@ class Store {
       if (!moving.length) return
       await Promise.all(moving)
     }
+  }
+
+  /** The newest page of a chat he may open next (next-chats.ts), and the stretch round the message he read last in it
+   *  where that lies further up: opened, it begins there. In memory it counts as one he has closed. Settles once the page
+   *  is there; what it returns, once the stretch is too. */
+  async chatAhead(channelId: string) {
+    if (!this.data.online || this.data.pendingAccess || !this.channel(channelId) || this.shown.has(channelId)) return
+    await this.loadMessages(channelId)
+    const page = this.data.messages[channelId], read = this.data.seen[channelId]
+    if (this.shown.has(channelId) || !page) return
+    this.rememberClosed(channelId)
+    if (!read || page.loading || page.staleFrom || !firstPageIn(page) || reaches(page, read)) return
+    this.windowAhead(channelId, read)
+    const spare = [...this.ahead.keys()].filter((id) => !this.shown.has(id))
+    for (const id of spare.slice(0, -KEEP_AHEAD)) this.dropAhead(id)
+    return { stretch: this.ahead.get(channelId)?.both.then(() => {}, () => {}) }
   }
 
   // Bound closed histories by recency of use, not by the arrival of new messages.

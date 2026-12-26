@@ -113,6 +113,7 @@ import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop,
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
 import { lift, lower, navSlide, navSliding, pageCovered, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
+import { readNearest } from './next-chats.ts'
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
@@ -3258,6 +3259,8 @@ function Main() {
     document.addEventListener('pointerdown', down, { capture: true, passive: true })
     return () => document.removeEventListener('pointerdown', down, { capture: true })
   }, [])
+  // The list before him (a phone's lies under the chat) or a chat he has just opened: the unread ones next to it.
+  useEffect(() => (current && /^\d+$/.test(current) ? readNearest(current) : undefined), [current, drawer])
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-chat-stacked', !drawer && chatStack.size() > 0)
   }, [current, drawer, state, opened])
