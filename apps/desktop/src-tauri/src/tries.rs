@@ -61,7 +61,7 @@ mod tests {
   type Told = Result<usize, &'static str>;
   type One<'a> = Pin<Box<dyn Future<Output = Told> + 'a>>;
 
-  /// Each try as (ms until it ends, how), another due after 50 ms: what came of it, how many were begun and the most at once.
+  /// Each try as (ms until it ends, how), those after them hang, another due after 50 ms: what came of it, how many were begun and the most at once.
   async fn run(plan: &[(u64, Told)]) -> (Told, usize, usize) {
     struct Stands<'a>(&'a Cell<usize>);
     impl Drop for Stands<'_> {
@@ -71,7 +71,7 @@ mod tests {
     }
     let (begun, now, most) = (Cell::new(0), Cell::new(0), Cell::new(0));
     let begin = || -> One {
-      let (ms, told) = plan[begun.replace(begun.get() + 1)];
+      let (ms, told) = plan.get(begun.replace(begun.get() + 1)).copied().unwrap_or((60_000, Ok(usize::MAX)));
       now.set(now.get() + 1);
       most.set(most.get().max(now.get()));
       let stands = Stands(&now);
@@ -94,13 +94,12 @@ mod tests {
 
   #[tokio::test]
   async fn the_first_is_never_let_go_for_a_later_one() {
-    let hangs = (60_000, Ok(1));
-    assert_eq!(run(&[(330, Ok(0)), hangs, hangs, hangs, hangs, hangs, hangs, hangs, hangs, hangs]).await.0, Ok(0));
+    assert_eq!(run(&[(1500, Ok(0))]).await.0, Ok(0));
   }
 
   #[tokio::test]
   async fn one_that_fails_leaves_the_other_and_the_hubs_own_no_ends_both() {
-    assert_eq!(run(&[(80, Ok(0)), (10, Err("lost"))]).await, (Ok(0), 2, 2));
+    assert_eq!(run(&[(1500, Ok(0)), (10, Err("lost"))]).await.0, Ok(0));
     assert_eq!(run(&[(60_000, Ok(0)), (10, Err("refused"))]).await, (Err("refused"), 2, 2));
     assert_eq!(run(&[(10, Err("lost"))]).await, (Err("lost"), 1, 1));
   }

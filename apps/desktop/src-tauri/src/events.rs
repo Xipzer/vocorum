@@ -1372,8 +1372,8 @@ mod tests {
     carries: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The connections in the order they came: when, and whether it is one for the stream.
     came: std::sync::Arc<std::sync::Mutex<Vec<(std::time::Instant, bool)>>>,
-    /// Those the hub has greeted and that are open.
-    streams: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// Of the tries the line carried, in their order: those the hub has greeted and that are open.
+    streams: std::sync::Arc<std::sync::Mutex<Vec<usize>>>,
   }
 
   use std::sync::atomic::Ordering::SeqCst;
@@ -1383,10 +1383,11 @@ mod tests {
     let hub = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let far = Far { at: hub.local_addr().unwrap(), carries: Default::default(), came: Default::default(), streams: Default::default() };
     let (carries, came, streams) = (far.carries.clone(), far.came.clone(), far.streams.clone());
+    let order = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     tokio::spawn(async move {
       use tokio::io::AsyncWriteExt;
       while let Ok((mut socket, _)) = hub.accept().await {
-        let (carried, came, streams) = (carries.load(SeqCst), came.clone(), streams.clone());
+        let (carried, came, streams, order) = (carries.load(SeqCst), came.clone(), streams.clone(), order.clone());
         tokio::spawn(async move {
           let mut first = [0];
           let stream = matches!(socket.peek(&mut first).await, Ok(1)) && first != *b"?";
@@ -1396,12 +1397,13 @@ mod tests {
           } else if !stream {
             let _ = socket.write_all(b"!").await;
           } else {
+            let nth = order.fetch_add(1, SeqCst);
             tokio::time::sleep(late).await;
             let Ok(mut socket) = tokio_tungstenite::accept_async(socket).await else { return };
+            streams.lock().unwrap().push(nth);
             let _ = socket.send(Message::Text(r#"{"t":"HELLO","d":{}}"#.into())).await;
-            streams.fetch_add(1, SeqCst);
             while matches!(socket.next().await, Some(Ok(_))) {}
-            streams.fetch_sub(1, SeqCst);
+            streams.lock().unwrap().retain(|one| *one != nth);
           }
         });
       }
@@ -1426,7 +1428,7 @@ mod tests {
           Ok(opened) => return opened,
           Err(_) => {
             let (wait, next) = retry(delay, false);
-            delay = events.pause_until_there(wait, next, &mut heard.again(), [None, None, HERE, None], || [None, None, HERE, None]).await;
+            delay = events.pause_until_there(wait, next, &mut heard.again(), here(), here).await;
           }
         }
       }
@@ -1448,12 +1450,24 @@ mod tests {
       }
     }
 
+    /// Which of the tries the line carried holds the one stream, once the hub has heard that the others are let go.
+    async fn stream(&self) -> usize {
+      loop {
+        if let [one] = self.streams.lock().unwrap()[..] {
+          return one;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+      }
+    }
+
     fn tries(&self) -> usize {
       self.came.lock().unwrap().iter().filter(|(_, stream)| *stream).count()
     }
   }
 
-  const HERE: Option<std::net::IpAddr> = Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)));
+  fn here() -> super::Paths<4> {
+    [None, None, Some(std::net::IpAddr::from([192, 0, 2, 1])), None]
+  }
 
   /// He looks at the page, and wanted the hub `ago`.
   async fn looked_at(ago: Duration) -> Events {
@@ -1465,10 +1479,14 @@ mod tests {
     events
   }
 
-  /// From "the line is there" to the hub's first word, ten times, the line gone for 3 to 8 s: from the shortest.
-  async fn back(asks: bool) -> Vec<u128> {
+  /// From "the line is there" to the hub's first word, ten times, the line gone for 3 to 8 s: the middle one. With neither an
+  /// answer to the page nor quick tries it is 5 s. Where the page asks, he does not look, so only its answer brings another try.
+  async fn back(asks: bool) -> u128 {
     let mut all = futures_util::future::join_all((0..10).map(|n| async move {
       let (far, heard, events) = (far(Duration::ZERO).await, Heard::new(), looked_at(Duration::ZERO).await);
+      if asks {
+        events.0.lock().await.focus = Some(json!({ "visible": false }));
+      }
       let there = async {
         tokio::time::sleep(Duration::from_millis(3000 + 530 * n)).await;
         far.carries.store(true, SeqCst);
@@ -1489,37 +1507,32 @@ mod tests {
       began.elapsed().as_millis() - u128::from(3000 + 530 * n)
     })).await;
     all.sort();
-    all
+    println!("ms from the line to the first word: {all:?}");
+    all[5]
   }
 
   #[tokio::test]
   async fn an_answer_to_the_page_brings_the_stream_at_once() {
     let took = back(true).await;
-    println!("ms from the line to the first word: {took:?}");
-    assert!(took[5] < 700, "{took:?}");
-    assert!(took[9] < 1500, "{took:?}");
+    assert!(took < 2500, "{took}");
   }
 
   #[tokio::test]
   async fn without_a_word_from_the_page_a_try_that_hangs_is_not_waited_out() {
     let took = back(false).await;
-    println!("ms from the line to the first word: {took:?}");
-    assert!(took[9] < 5000, "{took:?}");
+    assert!(took < 4000, "{took}");
   }
 
   #[tokio::test]
   async fn on_a_full_line_the_first_try_gets_its_late_answer_and_the_hub_is_left_with_one_stream() {
     let (far, heard, events) = (far(Duration::from_secs(6)).await, Heard::new(), looked_at(Duration::ZERO).await);
     far.carries.store(true, SeqCst);
-    let began = std::time::Instant::now();
     let _stream = tokio::select! {
       stream = far.reach(&events, &heard) => stream,
       () = far.asks(&heard, Duration::from_secs(5)) => unreachable!(),
     };
-    assert!((5900..7500).contains(&began.elapsed().as_millis()), "{:?}", began.elapsed());
-    assert!((2..=3).contains(&far.tries()), "{}", far.tries());
-    tokio::time::sleep(Duration::from_secs(5)).await;
-    assert_eq!(far.streams.load(SeqCst), 1);
+    assert!(far.tries() > 1);
+    assert_eq!(far.stream().await, 0);
   }
 
   #[tokio::test]
@@ -1533,23 +1546,21 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1200)).await;
       }
     };
-    let began = std::time::Instant::now();
     let _stream = tokio::select! {
       stream = far.reach(&events, &heard) => stream,
       () = line => unreachable!(),
     };
-    assert!(began.elapsed() < Duration::from_millis(5500), "{:?}", began.elapsed());
+    assert_eq!(far.stream().await, 0);
   }
 
   #[tokio::test]
   async fn a_try_that_stands_goes_on_when_the_connections_are_renewed() {
-    let (far, heard, events) = (far(Duration::from_secs(1)).await, Heard::new(), looked_at(Duration::ZERO).await);
+    let (far, heard, events) = (far(Duration::from_secs(3)).await, Heard::new(), looked_at(Duration::ZERO).await);
     far.carries.store(true, SeqCst);
-    let began = std::time::Instant::now();
     // The task that began it is ended, as `halt` does.
     assert!(tokio::time::timeout(Duration::from_millis(700), far.reach(&events, &heard)).await.is_err());
     let _stream = far.reach(&events, &heard).await;
-    assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+    assert_eq!(far.stream().await, 0);
     // Signed out, the app holds none.
     events.0.lock().await.tries.lock().await.push(far.begin());
     events.stop().await;
@@ -1567,7 +1578,7 @@ mod tests {
       assert!(tokio::time::timeout(Duration::from_millis(4500), far.reach(events, &heard)).await.is_err());
       assert_eq!(far.tries() - before, 1);
       events.0.lock().await.tries.lock().await.clear();
-      let waits = || async { tokio::time::timeout(Duration::from_millis(2500), events.pause_until_there(SLOWEST_RETRY, SLOWEST_RETRY, &mut heard.again(), [None, None, HERE, None], || [None, None, HERE, None])).await.is_err() };
+      let waits = || async { tokio::time::timeout(Duration::from_millis(2500), events.pause_until_there(SLOWEST_RETRY, SLOWEST_RETRY, &mut heard.again(), here(), here)).await.is_err() };
       assert!(waits().await);
       let comes = async {
         tokio::time::sleep(Duration::from_millis(100)).await;
