@@ -17,23 +17,36 @@ export async function watchPages(context: BrowserContext, within: string, tell: 
   await context.addInitScript(recorder, { within, kept: false })
 }
 
+/** `work`, or an error that says what gave no answer: a page that hangs keeps an evaluate, a press and even its closing waiting for ever. */
+export async function answers<T>(what: string, ms: number, work: Promise<T>): Promise<T> {
+  let late: ReturnType<typeof setTimeout>
+  try {
+    return await Promise.race([work, new Promise<never>((_, fail) => { late = setTimeout(() => fail(new Error(`${what}: no answer in ${ms / 1000} s`)), ms) })])
+  } finally {
+    clearTimeout(late!)
+    work.catch(() => {})
+  }
+}
+
 /** What leapt since. The eye is tried at the end of every watch, in the same page: a leap of the kit's own must be found, or
  *  this fails. An eye that never opened finds nothing, and that looked like a page in which all is well. */
 export async function leaps(page: Page) {
-  const { found, frames, open } = await page.evaluate(async () => {
+  const { found, frames, open } = await answers('The eye for leaps was shut, the page hangs', 20_000, page.evaluate(async () => {
     const s = (window as unknown as { leaps: State }).leaps, planted = document.createElement('i'), frames = s.frames
     planted.dataset['planted'] = ''
     planted.style.cssText = 'background: rgb(1 1 1); position: fixed; left: 8px; top: 8px; width: 8px; height: 8px; z-index: 2147483647; pointer-events: none; transition: none; animation: none'
     document.body.append(planted)
-    const frame = () => new Promise((done) => requestAnimationFrame(done))
-    for (let n = 0; n < 60 && !s.open; n++) {
+    // A page that is hidden draws none.
+    let blind = false
+    const frame = () => new Promise<void>((done) => { const none = setTimeout(() => { blind = true; done() }, 3000); requestAnimationFrame(() => { clearTimeout(none); done() }) })
+    for (let n = 0; n < 60 && !s.open && !blind; n++) {
       planted.style.top = `${n % 2 ? 8 : 48}px`
-      for (let i = 0; i < 5 && !s.open; i++) await frame()
+      for (let i = 0; i < 5 && !s.open && !blind; i++) await frame()
     }
     planted.remove()
     s.stop()
     return { found: s.found, frames, open: s.open }
-  })
+  }))
   if (!frames || !open) throw new Error(`The eye for leaps was shut: ${frames ? 'it did not find the leap planted for it' : 'it looked at no frame'}. What it did not find proves nothing.`)
   return { found, frames }
 }

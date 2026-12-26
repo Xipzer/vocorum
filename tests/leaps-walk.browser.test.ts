@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { engine, ready, type Fold } from './fold-kit.ts'
-import { leaps, watchLeaps, watchOpening, type Leap } from './leaps-kit.ts'
+import { answers, leaps, watchLeaps, watchOpening, type Leap } from './leaps-kit.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
 
 const filter = (name: string) => (process.env[name] ? new RegExp(process.env[name]!) : null)
@@ -16,15 +16,24 @@ const [onlyScenes, onlySizes] = [filter('SCENES') ?? new RegExp(`^(${Object.keys
 const boxOf = (scene: Scene) => (process.env['SCENES'] ? 'body' : PLAIN[scene.name]!)
 const out = process.env['LEAPS_OUT']
 const LATE = 450
+// A plain run stands in the way of every release: both its sizes have this long together. Each surface has its share of
+// what is left, so all are opened, and on a busy computer fewer of their buttons are pressed.
+const ALL = Boolean(process.env['SCENES']), WALK = ALL ? 3_600_000 : 180_000
+let began = 0
+/** One press with its answer takes 2 s, a surface that opens 3 to 10. */
+const PRESS = ALL ? 25_000 : 15_000, OPENS = ALL ? 60_000 : 20_000
+const shut = (p: Page | null | undefined) => (p ? answers('Closing the page', 10_000, p.context().close()).catch(() => {}) : undefined)
 // These end the window, ask for what a test has none of, or open another server, whose list and header are another view.
 const LEFT = /^rail |log out|sign out|revoke|forget|reload|restart|refresh the app|upload|choose a file|attach/i
+// The browser's own window for a passkey takes every press until somebody answers it: the page is opened anew after it.
+const HOLDS = /passkey/i
 
 let fold: { f: Fold; s: Seed } | undefined
 beforeAll(async () => {
   if (ready) fold = (await foldsWithScenes(1))[0]
-}, 600_000)
+}, ALL ? 600_000 : 90_000)
 afterAll(async () => {
-  await fold?.f.stop()
+  if (fold) await answers('Ending the hub', 30_000, fold.f.stop()).catch(() => {})
   vi.useRealTimers()
 })
 
@@ -44,7 +53,7 @@ const MEANT: Array<{ press: RegExp; only: RegExp }> = [
 const meant = (press: string | null, l: Leap) => press !== null && MEANT.some((m) => m.press.test(press) && l.what.split(' | ').every((x) => m.only.test(x)))
 
 type Found = { size: string; scene: string; press: string | null } & Leap
-const found: Found[] = [], missed: string[] = []
+const found: Found[] = [], missed: string[] = [], stuck: string[] = []
 const pressed = new Set<string>(), said = new Set<string>()
 
 async function opened(scene: Scene, size: Size, watch: boolean) {
@@ -98,7 +107,7 @@ async function drawn(p: Page) {
   await rest(p)
 }
 
-async function walk(scene: Scene, size: Size) {
+async function walk(scene: Scene, size: Size, until: number) {
   const say = (press: string | null, list: Leap[]) => { for (const l of list.filter((x) => !meant(press, x))) {
     const key = `${size.id} ${l.what} ${l.x} ${l.y}`
     if (!press && said.has(key)) continue
@@ -107,46 +116,55 @@ async function walk(scene: Scene, size: Size) {
   } }
   let p: Page | null = null
   try {
-    p = await opened(scene, size, true)
-    await drawn(p)
+    p = await answers('Opening it', OPENS, opened(scene, size, true))
+    await answers('Its first frames', OPENS, drawn(p))
     say(null, (await leaps(p)).found)
     for (let n = 0; n < 60; n++) {
+      if (performance.now() > until) {
+        missed.push(`${size.id} ${scene.name} more buttons: the time was over`)
+        break
+      }
       if (!p) {
         // Opened and looked at once, and answered since: it does not come again.
-        p = await opened(scene, size, false).catch(() => null)
+        p = await answers('Opening it again', OPENS, opened(scene, size, false)).catch(() => null)
         if (!p) {
           missed.push(`${size.id} ${scene.name} again: it did not open`)
           break
         }
         await rest(p)
       }
-      const next = (await buttons(p, boxOf(scene))).find((b) => !pressed.has(`${size.kind} ${b.key}`) && !LEFT.test(b.key))
+      const on: Page = p
+      const next = (await answers('Its buttons', PRESS, buttons(on, boxOf(scene)))).find((b) => !pressed.has(`${size.kind} ${b.key}`) && !LEFT.test(b.key))
       if (!next) break
       pressed.add(`${size.kind} ${next.key}`)
-      const before = await surface(p), button = p.locator(`[data-leap-at="${next.at}"]`).first()
-      try {
-        await watchLeaps(p, boxOf(scene))
+      const press = async () => {
+        const before = await surface(on)
+        await watchLeaps(on, boxOf(scene))
         // Where a hand would: the locator's own press first scrolls what is half covered all into view, and the chat with it.
-        const at = await button.evaluate((el) => {
+        const at = await on.locator(`[data-leap-at="${next.at}"]`).first().evaluate((el) => {
           const r = el.getBoundingClientRect(), [x, y] = [r.left + r.width / 2, r.top + r.height / 2]
           return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null
         }, undefined, { timeout: 3000 })
         if (!at) throw new Error('covered by now')
-        await (size.touch ? p.touchscreen.tap(at.x, at.y) : p.mouse.click(at.x, at.y))
+        await (size.touch ? on.touchscreen.tap(at.x, at.y) : on.mouse.click(at.x, at.y))
         // The press, the late answer, and what that asks for in its turn.
-        await p.waitForTimeout(LATE * 2 + 600)
-        say(next.key, (await leaps(p)).found)
-        if ((await surface(p)) !== before) { await p.context().close(); p = null }
+        await on.waitForTimeout(LATE * 2 + 600)
+        say(next.key, (await leaps(on)).found)
+        return (await surface(on)) === before && !HOLDS.test(next.key)
+      }
+      try {
+        if (!(await answers('The press', PRESS, press()))) { await shut(on); p = null }
       } catch (e) {
-        missed.push(`${size.id} ${scene.name} ${next.key}: ${String(e).split('\n')[0]}`)
-        await p?.context().close().catch(() => {})
+        const line = `${size.id} ${scene.name} ${next.key}: ${String(e).split('\n')[0]}`
+        ;(line.includes(': no answer in ') ? stuck : missed).push(line)
+        await shut(on)
         p = null
       }
     }
   } catch (e) {
     missed.push(`${size.id} ${scene.name}: ${String(e).split('\n')[0]}`)
   } finally {
-    await p?.context().close().catch(() => {})
+    await shut(p)
   }
 }
 
@@ -203,6 +221,15 @@ test.skipIf(!ready)('an eye that is shut says so, and is never taken for a page 
     await held.waitForTimeout(300)
     expect((await leaps(held)).frames).toBeGreaterThan(5)
     await held.context().close()
+    // A page that draws nothing more, and one that hangs at the press: neither keeps a run waiting.
+    const still = await fold!.f.page('desktop')
+    await still.setContent('<main>Words</main>')
+    await watchLeaps(still)
+    await still.evaluate(() => { window.requestAnimationFrame = () => 0 })
+    await expect(leaps(still)).rejects.toThrow('The eye for leaps was shut')
+    await still.setContent('<button style="width: 90px; height: 40px" onclick="for (;;);">Hang</button>')
+    await expect(answers('The press', 1500, still.mouse.click(30, 30).then(() => still.evaluate(() => 1)))).rejects.toThrow('The press: no answer in 1.5 s')
+    await shut(still)
   } finally {
     await p.context().close()
   }
@@ -214,19 +241,24 @@ for (const size of walked)
   test.skipIf(!ready)(`nothing leaps at a press or an answer: ${size.id}`, async () => {
     // What is pressed is used up (an answer given, an approval), for the next size too: each has a hub of its own, and those
     // that wait for an answer come first.
+    if (ALL || !began) began = performance.now()
+    const mine = (s: Size) => [...SCENES].filter((x) => onlyScenes.test(x.name) && (!x.on || x.on(s)) && !(x.signedOut && engine === 'webkit'))
+    let left = walked.slice(walked.indexOf(size)).reduce((n, s) => n + mine(s).length, 0)
     if (size !== walked[0]) {
-      await fold!.f.stop()
+      await answers('Ending the hub', 30_000, fold!.f.stop()).catch(() => {})
       fold = (await foldsWithScenes(1))[0]
     }
     // (In WebKit the kit's page is signed in on every request, so there is no sign-in to see.)
-    for (const scene of [...SCENES].sort((a, b) => wait(a) - wait(b))) if (onlyScenes.test(scene.name) && (!scene.on || scene.on(size)) && !(scene.signedOut && engine === 'webkit')) {
-      await walk(scene, size)
+    for (const scene of mine(size).sort((a, b) => wait(a) - wait(b))) {
+      const now = performance.now()
+      await walk(scene, size, ALL ? Infinity : now + (began + WALK - now) / left--)
       if (out) {
         fs.mkdirSync(out, { recursive: true })
         fs.writeFileSync(path.join(out, `${size.id}.json`), JSON.stringify({ pressed: [...pressed], missed, found: found.filter((x) => x.size === size.id) }, null, 1))
       }
     }
     // A view that did not open, or that the eye was shut at, is no proof.
+    expect(stuck.filter((x) => x.startsWith(`${size.id} `)), 'no answer to a press').toEqual([])
     expect(missed.filter((x) => x.startsWith(`${size.id} `) && (x.includes('The eye for leaps was shut') || /^\S+ \S+: /.test(x)))).toEqual([])
     expect(found.filter((x) => x.size === size.id)).toEqual([])
-  }, 3_600_000)
+  }, WALK + 20_000)
