@@ -555,6 +555,11 @@ fn closed(_: reqwest::Error) -> HubError {
   HubError::Unreachable("The hub closed the connection.".into())
 }
 
+/// The page's own look whether the hub is there.
+fn looks<T>(request: &Request<T>) -> bool {
+  request.method() == "HEAD" && request.uri().path() == "/client/auth/status"
+}
+
 async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
   let path = request.uri().path().to_string();
   let path_and_query = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or(path.clone());
@@ -569,6 +574,12 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       return reply(StatusCode::OK, "application/json", &br#"{"signedIn":false,"device":null}"#[..]);
     }
     return json_error(StatusCode::UNAUTHORIZED, "Not signed in");
+  }
+  if looks(&request) {
+    return match hub.there().await {
+      Ok(status) => Response::builder().status(status).header(header::CACHE_CONTROL, "no-store").body(Cow::Borrowed(&b""[..])).unwrap(),
+      Err(error) => unreached(home, error),
+    };
   }
   // Log Out: this device leaves the hub (revoked there, its keys gone); it pairs again with a code.
   if path == "/client/auth/logout" {
@@ -672,24 +683,26 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       eprintln!("[vocorum] sign-in refused: {message}");
       return json_error(StatusCode::UNAUTHORIZED, "This device was signed out of the hub. Pair it again.");
     }
-    Err(error) => {
-      if matches!(error, HubError::Certificate(_)) {
-        home.other_cert.store(true, std::sync::atomic::Ordering::Relaxed);
-      }
-      let body = serde_json::json!({ "error": error.message(), "reason": error.reason() });
-      let status = if matches!(error, HubError::NotAMember(_)) { StatusCode::FORBIDDEN } else { StatusCode::BAD_GATEWAY };
-      let mut answer = reply(status, "application/json", body.to_string().into_bytes());
-      if matches!(error, HubError::Unreachable(_)) {
-        not_the_hubs(&mut answer);
-      }
-      return answer;
-    }
+    Err(error) => return unreached(home, error),
   };
   // Also what a hub says that is not in charge any more, on a line that holds.
   if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
     home.events.in_doubt().await;
   }
   passed(status, &said).body(Cow::Owned(bytes)).unwrap()
+}
+
+fn unreached(home: &Home, error: HubError) -> Response<Cow<'static, [u8]>> {
+  if matches!(error, HubError::Certificate(_)) {
+    home.other_cert.store(true, std::sync::atomic::Ordering::Relaxed);
+  }
+  let body = serde_json::json!({ "error": error.message(), "reason": error.reason() });
+  let status = if matches!(error, HubError::NotAMember(_)) { StatusCode::FORBIDDEN } else { StatusCode::BAD_GATEWAY };
+  let mut answer = reply(status, "application/json", body.to_string().into_bytes());
+  if matches!(error, HubError::Unreachable(_)) {
+    not_the_hubs(&mut answer);
+  }
+  answer
 }
 
 /// The page's name for an upload that begins, where the hub looks for it (its src/client-api.ts).

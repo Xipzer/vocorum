@@ -676,6 +676,14 @@ impl Hub {
     Self::over_line(&self.line, ask).await
   }
 
+  /// Whether the hub is there: any answer of it. Without a session, so that it does not wait behind a sign-in that hangs, and a
+  /// device the hub has removed hears it too.
+  pub async fn there(&self) -> Result<reqwest::StatusCode, HubError> {
+    // The page gives each up after 4 s, which does not end it here.
+    let asked = self.asked(|http| http.head(self.url("/client/auth/status")).header(KEY_HEADER, &self.config.key_id).timeout(Duration::from_secs(8)));
+    asked.await.map(|answer| answer.status())
+  }
+
   async fn over_line(line: &Line, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
     loop {
       let (http, over) = line.take().map_err(HubError::Other)?;
@@ -1365,5 +1373,17 @@ mod tests {
     assert_eq!(hub.fresh().unwrap().forget_token().await.as_deref(), Some("held"));
     let _signing_in = hub.token.lock().await;
     assert!(hub.fresh().unwrap().forget_token().await.is_none(), "it signs in for itself");
+  }
+
+  #[tokio::test]
+  async fn whether_the_hub_is_there_is_asked_without_a_session() {
+    let there = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hub = Hub::new(HubConfig { port: there.local_addr().unwrap().port(), ..a_hub() }, std::path::Path::new("/nonexistent")).unwrap();
+    let _signing_in = hub.token.lock().await;
+    tokio::select! {
+      asked = there.accept() => assert!(asked.is_ok()),
+      _ = hub.there() => panic!("not asked"),
+      () = tokio::time::sleep(std::time::Duration::from_secs(20)) => panic!("it waits for the sign-in"),
+    }
   }
 }
