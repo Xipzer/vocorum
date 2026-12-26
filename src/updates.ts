@@ -951,6 +951,8 @@ export class Updates {
     // its own to outlive it. A hub run in the background is started again by the updater itself.
     await detach(this.paths, 'update', ['update', '--yes'], { cli: path.join(this.repo, 'bin/vocorum.js'), unit: backgroundPid(this.paths) === null }).catch((error) => {
       this.ended()
+      // Refused, and said why (a hub on a copy of the data): that is the answer.
+      if (error instanceof HttpError) throw error
       console.error('[updates] the updater did not start:', failureOutput(error))
       throw new HttpError(500, `The update did not start. ${updateSaid(whyFailed(error, 'start'))}`)
     })
