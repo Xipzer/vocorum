@@ -62,7 +62,7 @@ export function TalkSetup() {
   const setup = useTalkSetup()
   return setup && (
     <>
-      <Group title="Talk" note={setup.line}><TalkChoice setup={setup} /></Group>
+      <Group title="Talk" note={setup.line}>{!setup.now.by_hand && <TalkChoice setup={setup} />}</Group>
       {setup.now.voice && <Group title="Talk voice"><VoiceChoice now={setup.now.voice} choose={setup.chooseVoice} /></Group>}
     </>
   )
@@ -158,7 +158,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
       <Radios<Choice>
         name="talk-setup"
         label="Talk"
-        value={asked ?? sent ?? now.strength ?? (now.by_hand ? null : 'none')}
+        value={asked ?? sent ?? now.strength ?? 'none'}
         saving={sent !== null}
         onChange={(to) => (to === 'none' ? void pick(to) : ask(to))}
         options={[
@@ -166,7 +166,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
             const { recommended, off, download_gb, memory_gb, card_gb } = of(id)
             return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${card_gb ? `${card_gb} GB on the NVIDIA card and ` : ''}${memory_gb} GB of memory while you talk.` }
           }),
-          { id: 'none' as const, label: 'Off', off: now.by_hand ? of('light').off : null },
+          { id: 'none' as const, label: 'Off', off: null },
         ]}
       />
       {again && (

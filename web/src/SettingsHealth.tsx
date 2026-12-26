@@ -192,7 +192,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       {failed && (failed.unread && !health
         ? <NotLoaded line retry={failed.retry}>{failed.text}</NotLoaded>
         : <FormError retry={failed.retry}>{failed.text}</FormError>)}
-      {!health && checking && <Outlines of="setting" rows={5} label="Checking setup and health" />}
+      {!health && checking && <Group><Outlines of="setting" rows={5} label="Checking setup and health" /></Group>}
       {health &&
         GROUPS.map((g) => {
           // Rows that need him first; the Discord comparison stays above the servers it found.

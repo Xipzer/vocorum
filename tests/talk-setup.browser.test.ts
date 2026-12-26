@@ -45,7 +45,7 @@ async function page(size: 'desktop' | 'phone', first: object, before: (p: Page) 
   })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await health(p, size)
-  const group = p.getByRole('radiogroup', { name: 'Talk', exact: true })
+  const group = 'by_hand' in first ? p.locator('.settings-group', { has: p.getByRole('heading', { name: 'Talk', exact: true }) }) : p.getByRole('radiogroup', { name: 'Talk', exact: true })
   await p.locator('.settings-health-row').last().waitFor()
   await p.waitForTimeout(700)
   await group.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -212,13 +212,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what he h
   await stopped.p.context().close()
 }, 60_000)
 
-test.skipIf(!ready || !behaviour)('set up by hand: nothing is ticked, and Off cannot be chosen either', async () => {
+test.skipIf(!ready || !behaviour)('set up by hand: it says so once, and offers no choice that cannot be made', async () => {
   const off = 'Talk was set up by hand on this hub, and is changed there.'
-  const { p, chosen, group } = await page('desktop', { state: 'on', strength: null, by_hand: true, why: `On. ${off}`, options: [{ ...best, recommended: false, off }, { ...light, off }] })
-  expect(await group.getByRole('radio', { checked: true }).count()).toBe(0)
-  await group.getByText('Off', { exact: true }).dispatchEvent('click')
-  expect(chosen).toEqual([])
-  expect(await group.getByText(off).count()).toBe(3)
+  const { p, group } = await page('desktop', { state: 'on', strength: null, by_hand: true, why: `On. ${off}`, options: [{ ...best, recommended: false, off }, { ...light, off }] })
+  expect(await group.getByText(off).count()).toBe(1)
+  expect(await group.getByRole('radio').count()).toBe(0)
   await p.close()
 })
 
@@ -274,4 +272,27 @@ test.skipIf(!behaviour)('no answer as the page opens: Talk comes by itself once 
   await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
   await group.waitFor()
   await p.context().close()
+}, 60_000)
+
+// The rows' shapes stood bare on the page, and "Talk" close under the last of them until the checks came.
+test.skipIf(!ready || !behaviour)('while the checks are read, Talk stands as far under them as after', async () => {
+  let go = () => {}
+  const held = new Promise<void>((r) => { go = r })
+  const p = await f.page('desktop')
+  try {
+    await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'none', strength: null, options: [best, light] } }))
+    await p.route('**/client/setup/health*', async (r) => { await held; await r.fallback().catch(() => {}) })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await health(p, 'desktop')
+    const gap = () => p.getByRole('heading', { name: 'Talk', exact: true }).evaluate((el) => {
+      const above = el.closest('.settings-group')!.previousElementSibling!.lastElementChild ?? el.closest('.settings-group')!.previousElementSibling!
+      return Math.round(el.getBoundingClientRect().top - above.getBoundingClientRect().bottom)
+    })
+    await p.locator('.settings-layer').getByRole('status', { name: 'Checking setup and health' }).or(p.locator('.settings-layer [aria-label="Checking setup and health"]')).first().waitFor()
+    const before = await gap()
+    go()
+    await p.locator('.settings-health-row').first().waitFor()
+    await p.waitForTimeout(700)
+    expect(await gap()).toBe(before)
+  } finally { go(); await p.context().close() }
 }, 60_000)
