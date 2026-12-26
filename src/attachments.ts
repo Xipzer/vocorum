@@ -34,6 +34,23 @@ const sharp = (await import(sharpUrl)).default
 sharp.cache(false)
 sharp.concurrency(1)
 await sharp(input, { limitInputPixels: 100_000_000, failOn: 'error' }).rotate().resize({ width: Number(width), withoutEnlargement: true }).webp({ quality: 80 }).toFile(output)`
+// A picture as an agent is shown it (?agent=1). OpenCode makes every picture smaller that is over 2000 either way, and a
+// PNG of more than these bytes a JPEG, while the prompt waits, a second or two for each. Made here from the upload on, it
+// takes a tenth of that and nobody waits for it. No worse than OpenCode's own: the same size and way of shrinking, a finer
+// JPEG with whole colours for small writing, and upright, which OpenCode does not do. One that can be seen through is left
+// to OpenCode, by its own rule.
+const AGENT_SIDE = 2000
+const AGENT_PNG = 294_912
+const AGENT = `const [sharpUrl, input, output] = process.argv.slice(1)
+const sharp = (await import(sharpUrl)).default
+sharp.cache(false)
+sharp.concurrency(1)
+const { data, info } = await sharp(input, { limitInputPixels: 100_000_000, failOn: 'error' }).rotate().resize({ width: ${AGENT_SIDE}, height: ${AGENT_SIDE}, fit: 'inside', withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true })
+const { width, height, channels } = info
+let clear = 0
+if (channels % 2 === 0) for (let i = channels - 1; i < data.length; i += channels) if (data[i] < 250) clear++
+if (clear > width * height * 0.05) throw new Error('see-through')
+await sharp(data, { raw: { width, height, channels } }).removeAlpha().jpeg({ quality: 85, chromaSubsampling: '4:4:4' }).toFile(output)`
 // A picture's colours, sent with its message and drawn in its place until it is there (Media.tsx).
 // Made from a sized copy already on the disk, of all the pictures asked for in the last half second in
 // one process, after them and one batch at a time. A picture no wider than it is drawn has no copy, and
@@ -158,16 +175,19 @@ export class AttachmentStore {
 
   // The preview file for this width, made if needed; null: serve the original. `always`: made even
   // when the picture is no wider (then at its own width), so what is served is never the original.
-  async preview(row: AttachmentRow, width: number | 'poster' | 'waves', { always = false } = {}): Promise<string | null> {
+  async preview(row: AttachmentRow, width: number | 'poster' | 'waves' | 'agent', { always = false } = {}): Promise<string | null> {
     const type = row.contentType.split(';')[0]!.trim().toLowerCase()
     if (width === 'poster') {
       if (!Object.hasOwn(VIDEO_FORMATS, type)) return null
     } else if (width === 'waves') {
       if (!soundFormat(type)) return null
+    } else if (width === 'agent') {
+      if (!PREVIEW_TYPES.has(type) || type === 'image/gif' || !row.width || !row.height) return null
+      if (Math.max(row.width, row.height) <= AGENT_SIDE && !(type === 'image/png' && row.size > AGENT_PNG)) return null
     } else if (!PREVIEW_TYPES.has(type) || (!always && row.width !== null && row.width <= width)) return null
     const key = `${row.id}/${width}`
     if (this.failedPreviews.has(key)) return null
-    const file = path.join(this.dir, row.id, '.previews', width === 'poster' ? 'poster.jpg' : width === 'waves' ? 'waves' : `${width}.webp`)
+    const file = path.join(this.dir, row.id, '.previews', width === 'poster' ? 'poster.jpg' : width === 'waves' ? 'waves' : width === 'agent' ? 'agent.jpg' : `${width}.webp`)
     if (fs.existsSync(file)) {
       if (typeof width === 'number') this.wantTint(row, file)
       return file
@@ -182,8 +202,8 @@ export class AttachmentStore {
     return job
   }
 
-  private async makePreview(row: AttachmentRow, width: number | 'poster' | 'waves', file: string): Promise<string | null> {
-    const tool = typeof width === 'string' ? await findFfmpeg() : findSharp()
+  private async makePreview(row: AttachmentRow, width: number | 'poster' | 'waves' | 'agent', file: string): Promise<string | null> {
+    const tool = width === 'poster' || width === 'waves' ? await findFfmpeg() : findSharp()
     if (!tool) return null
     if (this.previewSlots === 0) await new Promise<void>((resolve) => this.previewQueue.push(resolve))
     else this.previewSlots--
@@ -205,7 +225,7 @@ export class AttachmentStore {
       } else if (width === 'waves') {
         await fs.promises.writeFile(temp, await soundWaves(tool, input, soundFormat(row.contentType)!))
       } else {
-        await promisify(execFile)(process.execPath, ['--input-type=module', '-e', RESIZE, tool, input, temp, String(width)], { timeout: 30_000 })
+        await promisify(execFile)(process.execPath, ['--input-type=module', '-e', width === 'agent' ? AGENT : RESIZE, tool, input, temp, String(width)], { timeout: 30_000 })
       }
       await fs.promises.chmod(temp, 0o600)
       await fs.promises.rename(temp, file)
@@ -310,6 +330,7 @@ export class AttachmentStore {
         uploadedBy: input.uploadedBy,
       }
       await this.store.addAttachment(row)
+      this.forAgent(row)
       return { ...row, url: this.url(row.id, row.filename) }
     } finally {
       await fs.promises.rm(temp, { force: true })
@@ -336,6 +357,11 @@ export class AttachmentStore {
     return path.join(this.dir, row.id, row.filename)
   }
 
+  // What a person uploads is most often for an agent: its smaller copy is there before the message is.
+  private forAgent(row: AttachmentRow) {
+    if (row.uploadedBy.startsWith('device:')) void this.preview(row, 'agent')
+  }
+
   private async enter(input: NewFile, file: string, size: number) {
     const row: AttachmentRow = {
       id: input.id,
@@ -348,6 +374,7 @@ export class AttachmentStore {
       uploadedBy: input.uploadedBy,
     }
     await this.store.addAttachment(row)
+    this.forAgent(row)
     return { ...row, url: this.url(row.id, row.filename) }
   }
 
@@ -398,6 +425,7 @@ export class AttachmentStore {
   // packing of its own in HTTP, and a page's megabyte of words crossed a weak line whole. It is the whole answer at its own
   // address, so it is no 206, and a browser may keep it; asked for by a header as well it may not, for it would cut a range of the
   // file out of what is packed.
+  // `?agent=1` on the named address: a large picture as an agent is shown it, or 404 where the picture itself will do.
   // `?waves=1` on the named address: a sound's loudness bytes (sound-waves.ts), or 404, never the sound.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -406,7 +434,8 @@ export class AttachmentStore {
     const filename = decodeURIComponent(rawName ?? '')
     const row = /^\d+$/.test(id) ? await this.store.getAttachment(id) : null
     const waves = !byId && url.searchParams.get('waves') === '1'
-    const width = waves ? 'waves' : url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
+    const agent = !byId && url.searchParams.get('agent') === '1'
+    const width = waves ? 'waves' : agent ? 'agent' : url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
     const allowed = byId ? authorized && width !== null : row?.filename === filename && authorized
     if (!row || !allowed) {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
@@ -465,13 +494,15 @@ export class AttachmentStore {
     }
     res.writeHead(byHeader ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' || width === 'agent' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       'accept-ranges': 'bytes',
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; sandbox",
       'cache-control': keep,
+      // A hub that knows no such copy answers with the file itself: this says which of the two came.
+      ...(agent && { 'x-vocorum-copy': 'agent' }),
       'content-disposition': byId ? 'inline' : `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
     })
     if (req.method === 'HEAD') {

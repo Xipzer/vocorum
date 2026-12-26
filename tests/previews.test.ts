@@ -197,3 +197,30 @@ test('a picture seen once carries its colours with its message, for the app only
   const author = await t.hub.twin.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
   expect(JSON.stringify(messageToAPI(row, author, undefined))).not.toContain('tint')
 })
+
+test('a large picture as an agent is shown it: made with the upload, 2000 at most, upright, and marked as such', async () => {
+  const shot = await sharp({ create: { width: 1320, height: 2868, channels: 4, background: '#3a7' } }).png().toBuffer()
+  const up = await upload('shot.png', 'image/png', shot)
+  const made = path.join(t.paths.attachments, up.id, '.previews', 'agent.jpg')
+  await waitFor(() => fs.existsSync(made))
+  const res = await phone.fetch(`${up.url}&agent=1`)
+  expect([res.status, res.headers.get('content-type'), res.headers.get('x-vocorum-copy')]).toEqual([200, 'image/jpeg', 'agent'])
+  const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata()
+  expect([meta.format, meta.width, meta.height, meta.chromaSubsampling]).toEqual(['jpeg', 921, 2000, '4:4:4'])
+  // Held sideways, as a phone keeps its photos.
+  const photo = await sharp({ create: { width: 4032, height: 3024, channels: 3, background: '#3a7' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer()
+  const upright = await sharp(Buffer.from(await (await phone.fetch(`${(await upload('photo.jpg', 'image/jpeg', photo)).url}&agent=1`)).arrayBuffer())).metadata()
+  expect([upright.width, upright.height, upright.orientation]).toEqual([1500, 2000, undefined])
+  // The file itself is as it was sent.
+  expect(Buffer.from(await (await phone.fetch(up.url)).arrayBuffer()).equals(shot)).toBe(true)
+})
+
+test('no copy for the agent of what will do as it is, or can be seen through; and no way past the signature', async () => {
+  const none = async (name: string, type: string, data: Buffer) => (await phone.fetch(`${(await upload(name, type, data)).url}&agent=1`)).status
+  expect(await none('fits.jpg', 'image/jpeg', await sharp({ create: { width: 2000, height: 1000, channels: 3, background: '#3a7' } }).jpeg().toBuffer())).toBe(404)
+  expect(await none('clear.png', 'image/png', await sharp({ create: { width: 3000, height: 1000, channels: 4, background: '#0000' } }).png().toBuffer())).toBe(404)
+  expect(await none('notes.txt', 'text/plain', Buffer.from('words'))).toBe(404)
+  expect(await none('broken.png', 'image/png', Buffer.from('not a picture'))).toBe(404)
+  const up = await upload('shot.jpg', 'image/jpeg', await sharp({ create: { width: 3000, height: 1000, channels: 3, background: '#3a7' } }).jpeg().toBuffer())
+  expect((await fetch(`${t.hub.localUrl}${up.url.split('?')[0]}?agent=1`, { headers: { 'tailscale-user-login': LOGIN } })).status).toBe(404)
+})
