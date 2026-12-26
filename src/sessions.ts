@@ -486,8 +486,9 @@ export class Sessions {
     return {
       summaries: [...this.summaries.values()],
       viaDiscord: [...this.viaDiscord],
-      // Looked up in all a chat said for a month, for each agent that works: not again after every update.
-      older: [...this.older].filter(([id]) => this.summaries.has(id)),
+      // Looked up in all a chat said for a month, for each agent that works: not again after every update. Only what
+      // was found: an empty one may be a search still on its way, and nobody would look again.
+      older: [...this.older].flatMap(([id, model]): Array<[string, ThreadModel]> => (model && this.summaries.has(id) ? [[id, model]] : [])),
       typing: [...this.typing].flatMap(([id, until]): Array<[string, number]> => (until > now ? [[id, until - now]] : [])),
       machines: this.lastMachines ? (JSON.parse(this.lastMachines) as MachineSummary[]) : [],
     }

@@ -205,6 +205,19 @@ test('a hub that stops in order leaves the names of its answers to the next: a d
   } finally { await t.cleanup() }
 }, 60_000)
 
+test('the model found for a thread is left to the next hub; one that is still looked for is looked for again there', async () => {
+  const t = await startTestHub({ extensions: [] })
+  try {
+    type Inner = { older: Map<string, unknown>; summaries: Map<string, unknown> }
+    const sessions = t.hub.sessions, inner = sessions as unknown as Inner, model = { id: 'model-a', provider: 'maker' }
+    for (const id of ['1', '2']) inner.summaries.set(id, { id })
+    inner.older = new Map<string, unknown>([['1', model], ['2', null], ['3', model]])
+    const left = JSON.parse(JSON.stringify(sessions.leave())) as ReturnType<typeof sessions.leave>
+    sessions.hold({ ...left, summaries: [] })
+    expect([...inner.older]).toEqual([['1', model]])
+  } finally { await t.cleanup() }
+}, 60_000)
+
 test('a right taken while the app was closed: the chat is in no list, and in no piece kept afterwards; a role that changes permissions alone is told', async () => {
   const t = await startTestHub({ extensions: [] })
   try {
