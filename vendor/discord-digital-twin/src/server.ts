@@ -66,7 +66,7 @@ import {
   roleToAPI,
   memberToAPI,
 } from './serializers.js'
-import { generateSnowflake } from './snowflake.js'
+import { generateSnowflake, snowflakeDate } from './snowflake.js'
 import { setRolePositions } from './role-order.js'
 import { FORUM_TYPES, parseTags, readAppliedTags, readAvailableTags, type ForumTag } from './forum-tags.js'
 import { PrivateReplies, type PrivateEvent } from './private-replies.js'
@@ -1282,46 +1282,38 @@ export function createServer({
           )
         }
         const url = new URL(request.url, 'http://localhost')
-        const before = url.searchParams.get('before')
-        const after = url.searchParams.get('after')
+        const before = url.searchParams.get('before') || null
+        const after = url.searchParams.get('after') || null
         const parsedLimit = parseInt(url.searchParams.get('limit') ?? '50', 10)
         const limit = Math.min(
           Number.isNaN(parsedLimit) ? 50 : parsedLimit,
           100,
         )
 
-        let messages = await prisma.message.findMany({
-          where: { channelId: params.channel_id },
+        // Only the page itself is read: all of a long chat was, for the last five messages too, and kept
+        // everyone else waiting for more than a second. It is cut at the cursor's time, then its id (ids
+        // are never compared as text alone, see snowflake.ts). Discord returns the newest first, and the
+        // oldest first when `after` is given.
+        const at = async (id: string) => (await prisma.message.findFirst({ where: { id, channelId: channel.id }, select: { timestamp: true } }))?.timestamp ?? snowflakeDate(id)
+        const [until, since] = [before && (await at(before)), after && (await at(after))]
+        const order = after ? 'asc' : 'desc'
+        const messages = await prisma.message.findMany({
+          where: {
+            channelId: channel.id,
+            AND: [
+              ...(before && until ? [{ timestamp: { lte: until }, NOT: { timestamp: until, id: { gte: before } } }] : []),
+              ...(after && since ? [{ timestamp: { gte: since }, NOT: { timestamp: since, id: { lte: after } } }] : []),
+            ],
+          },
+          orderBy: [{ timestamp: order }, { id: order }],
+          take: Math.max(limit, 0),
         })
-        if (before) {
-          const beforeBigInt = BigInt(before)
-          messages = messages.filter((m) => BigInt(m.id) < beforeBigInt)
-        }
-        if (after) {
-          const afterBigInt = BigInt(after)
-          messages = messages.filter((m) => BigInt(m.id) > afterBigInt)
-        }
-        // Discord returns desc by default, asc when `after` is specified
-        messages.sort((a, b) => {
-          const cmp = Number(BigInt(a.id) - BigInt(b.id))
-          return after ? cmp : -cmp
-        })
-        messages = messages.slice(0, limit)
 
         const guildId = channel.guildId ?? undefined
-        const result: APIMessage[] = []
-        for (const msg of messages) {
-          const author = await prisma.user.findUniqueOrThrow({
-            where: { id: msg.authorId },
-          })
-          const member = guildId
-            ? await prisma.guildMember.findUnique({
-                where: { guildId_userId: { guildId, userId: msg.authorId } },
-                include: { user: true },
-              })
-            : null
-          result.push(messageToAPI(msg, author, guildId, member ?? undefined))
-        }
+        const people = [...new Set(messages.map((m) => m.authorId))]
+        const authors = new Map(await Promise.all(people.map(async (id) => [id, await prisma.user.findUniqueOrThrow({ where: { id } })] as const)))
+        const members = new Map(guildId && people.length ? (await prisma.guildMember.findMany({ where: { guildId, userId: { in: people } }, include: { user: true } })).map((m) => [m.userId, m] as const) : [])
+        const result: APIMessage[] = messages.map((msg) => messageToAPI(msg, authors.get(msg.authorId)!, guildId, members.get(msg.authorId)))
         return new Response(JSON.stringify(await withThreads(prisma, result)), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
