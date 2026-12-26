@@ -130,10 +130,14 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   await group(p, 'Watcher alert').getByRole('button', { name: 'Dismiss all here' }).click()
   await expect.poll(() => rows(p).count()).toBe(3)
   await expect.poll(() => sent[3]?.ids.length).toBe(2)
+  // What was done is said at the foot, however short the list has become.
+  const foot = () => toast.evaluate(async (el) => { await Promise.all(el.getAnimations().map((a) => a.finished)); return Math.round(el.parentElement!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom) })
+  expect(await foot()).toBeLessThanOrEqual(14)
   // Everything else: what asks him something stays.
   await p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
   await expect.poll(said).toEqual([expect.stringContaining('Shall I rerun the flaky test before tagging?')])
   await expect.poll(() => sent[4]?.ids.length).toBe(2)
+  expect(await foot()).toBeLessThanOrEqual(14)
   await expect.poll(() => badge(p)).toBe('1 unread mention')
   // The hub has them gone for good: a fresh window of his lists the question alone.
   expect(await listed(p)).toBe(1)

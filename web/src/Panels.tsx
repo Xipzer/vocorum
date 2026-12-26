@@ -1058,6 +1058,9 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
   const channel = group.newest.channel
   const server = showServer ? (isDm(channel) ? 'Direct messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name) : null
   const fresh = group.folds.some((f) => [f.latest, ...f.rest].some(unread))
+  // Its tick leaves an empty place while the chat stands here: Dismiss all would slide under a second press.
+  const [ticked, setTicked] = useState(fresh)
+  if (fresh && !ticked) setTicked(true)
   const items = mentionsOf(group.folds)
   const desktop = useDesktop()
   const dismiss = desktop && onDismiss && (
@@ -1082,6 +1085,7 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
               <Icon name="check" />
             </button>
           )}
+          {!fresh && ticked && dismiss && <span className="icon-button" aria-hidden="true" style={{ visibility: 'hidden' }} />}
         </NotificationRow>
       </header>
       {group.folds.map((f) => (
