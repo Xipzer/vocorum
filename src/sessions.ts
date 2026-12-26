@@ -457,10 +457,11 @@ export class Sessions {
   }
 
   // The machine a bot's message is from: its machine's Discord bot, or the hub bot (which every
-  // hub-minted machine posts as) in a guild where only one does. The one rule for session
-  // threads and services.
+  // hub-minted machine posts as) in a guild where only one does. Where none does, the only one there: the hub's admin in
+  // its own server, or one that got a user of its own later and whose older posts are the hub bot's. The one rule for
+  // session threads and services.
   machineOfAuthor(authorId: string, guildId: string | null | undefined): string | null {
-    const machine = this.byDiscordBot.get(authorId) ?? (authorId === this.hub.options.config.botUserId && guildId ? this.asHubBot.get(guildId) : undefined)
+    const machine = this.byDiscordBot.get(authorId) ?? (authorId === this.hub.options.config.botUserId && guildId ? (this.asHubBot.get(guildId) ?? this.byGuild.get(guildId)) : undefined)
     return machine && this.routesTo(machine, guildId) ? machine : null
   }
 
