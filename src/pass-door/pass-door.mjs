@@ -16,7 +16,7 @@ const tell = (o) => frame(0, bytes(o))
 
 let begin
 const begun = new Promise((r) => (begin = r)), heard = { say: () => {}, ask: () => {} }, sockets = new Map()
-let buffer = Buffer.alloc(0)
+let buffer = Buffer.alloc(0), came = 0
 // Each in a turn of its own, in order, as in a browser: the road begins to listen for messages only once it has heard that the line is
 // open, and the relay's first one may have come in the same piece.
 const on = (s, what) => setImmediate(() => { const line = sockets.get(s); if (line) what(line) })
@@ -25,7 +25,7 @@ process.stdin.on('data', (chunk) => {
   while (buffer.length >= 4 && buffer.length >= 4 + buffer.readUInt32BE(0)) {
     const end = 4 + buffer.readUInt32BE(0), kind = buffer[4], body = buffer.subarray(5, end)
     buffer = buffer.subarray(end)
-    if (kind === 1) { on(body.readUInt32BE(0), (line) => line.take(body.subarray(4))); continue }
+    if (kind === 1) { came = Date.now(); on(body.readUInt32BE(0), (line) => line.take(body.subarray(4))); continue }
     const m = JSON.parse(text(body))
     if (m.t === 'begin') begin(m)
     else if (m.t === 'open') on(m.s, (line) => line.opened(m.protocol))
@@ -129,7 +129,8 @@ if (begins.role === 'owner') {
         for (;;) {
           await new Promise((r) => setTimeout(r, SILENT).unref())
           if (!w.out) { w.dead = null; return new Promise(() => {}) }
-          await within(SILENT, l.ask(bytes({ op: 'there' }), FIRST), 'dead')
+          // On a slow line it waits behind a long answer: as long as that comes in, somebody is there.
+          for (const there = l.ask(bytes({ op: 'there' }), FIRST); ; ) try { await within(SILENT, there, 'dead'); break } catch (e) { if (e.message !== 'dead' || Date.now() - came > SILENT) throw e }
         }
       })()
       w.dead.catch(() => {})

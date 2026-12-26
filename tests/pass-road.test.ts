@@ -2,12 +2,13 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import { afterAll, afterEach, expect, test, vi } from 'vitest'
 import { endLeft, endLocked, judge, keysForAll, macProfile, proveLock, startLocked, SYSTEM } from '../src/pass-lock.ts'
 import { PassRoad, type Answer, type RoadOptions, type RoadState } from '../src/pass-road.ts'
 import { waitFor } from './helpers.ts'
-import { fakeRelay, passFolders } from './pass-kit.ts'
+import { fakeRelay, passFolders, REAL } from './pass-kit.ts'
 
 const folders = passFolders(), roads: PassRoad[] = []
 let relay = await fakeRelay()
@@ -254,6 +255,25 @@ test.skipIf(!linux)('a hub that takes long is waited for: the line answers for i
   const all = await Promise.all([mia.ask({ op: 'read', text: 'slow one' }), ...[0, 1, 2, 3].map((n) => mia.ask({ op: 'give', text: `piece ${n}` }))].map((a) => a.then((x) => x['said'], (e: Error) => e.message)))
   expect(all).toEqual(['slow one', 'piece 0', 'piece 1', 'piece 2', 'piece 3'])
   expect(heard).toHaveLength(5)
+})
+
+// Only the real road sends a long answer in pieces.
+test.runIf(REAL.relay)('a slow line that is full of an answer is not one that is gone', { timeout: 90_000 }, async () => {
+  const words = crypto.randomBytes(250_000).toString('hex'), heard: string[] = []
+  const slow = net.createServer((c) => {
+    const on = net.connect(relay.port, '127.0.0.1')
+    c.on('error', () => {}).on('close', () => on.destroy()).pipe(on)
+    on.on('error', () => {}).on('close', () => c.destroy()).on('data', (d) => { on.pause(); c.write(d); setTimeout(() => on.resume(), d.length / 40) })
+  })
+  await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r))
+  try {
+    const sam = road({ ask: async (_by, q) => { if (q['op'] === 'read') heard.push('read'); return { ok: true, ...(q['op'] === 'read' && { words }) } } })
+    const mia = road({ relay: `http://127.0.0.1:${(slow.address() as net.AddressInfo).port}`, to: { id: await up(sam), secret: SECRET, calls: 'Mia' } }), at = Date.now()
+    await up(mia)
+    expect((await mia.ask({ op: 'read' }))['words'] === words).toBe(true)
+    expect(Date.now() - at).toBeGreaterThan(9_000)
+    expect(heard).toHaveLength(1)
+  } finally { slow.close() }
 })
 
 test('the relay goes and comes back', { timeout: 90_000 }, async () => {
