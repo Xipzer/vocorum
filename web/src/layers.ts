@@ -668,10 +668,31 @@ function whenSteady(run: () => void) {
 export function goTo(hash: string, then?: () => void) {
   whenSteady(() => {
     gone = hash
+    const from = location.href
     location.hash = hash
+    if (location.href !== from) tellNow(from)
     then?.()
   })
 }
+// The browser tells of a new address in a task of its own, and under load that came after his next step: a row tapped, Back
+// to the list, and the row's own event closed the list again. An address of the app's own is told at once, with what the
+// same press changes, and the browser's word for it is not heard any more.
+const OWN_MS = 5000
+const told: Array<{ url: string; at: number }> = []
+let telling = false
+function tellNow(oldURL: string) {
+  told.push({ url: location.href, at: performance.now() })
+  telling = true
+  try { window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href })) } finally { telling = false }
+}
+if (typeof window !== 'undefined') window.addEventListener('hashchange', (e) => {
+  if (telling) return
+  while (told[0] && performance.now() - told[0].at > OWN_MS) told.shift()
+  const own = told.findIndex((one) => one.url === e.newURL)
+  if (own < 0) return
+  told.splice(own, 1)
+  e.stopImmediatePropagation()
+}, true)
 /** The app's other writes of its own address with a state of its own (the Workspace's item), in place
  *  or as a new entry, wait as goTo's pages do, and are decided when they run. A new entry keeps only the
  *  layers still open of those it names: an entry naming a closed layer is that layer's, stepped over. */
