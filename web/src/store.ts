@@ -1089,6 +1089,7 @@ class Store {
       // first greeting must be its own, not the former viewer's.
       if (previous && (switched || previous.device.id !== state.device.id)) {
         this.connection++
+        this.first = undefined
         this.set({ online: false, eventsClosed: false, presencePending: true, quiet: false })
       } else if (connection === this.connection && this.data.online) {
         this.settled = { connection, snapshot: this.snapshots }
@@ -1288,7 +1289,7 @@ class Store {
     this.loadingOverview = null
     // Lost, or overtaken by a change of access: without it the app shows no machine and no session, so it is
     // asked for again. Out of reach it is not: the next connection reads all of it.
-    if (!overview || this.data.accessVersion !== access) {
+    if (!overview || !this.stands(access)) {
       if (!overview) this.set({ sessionsFailed: true })
       this.overviewRetry = window.setTimeout(() => { if (this.data.online) void this.loadOverview(Math.min(delay * 2, 30_000)) }, delay)
       return
@@ -1664,9 +1665,23 @@ class Store {
     if (lost.some(([now, s]) => now !== s)) this.set({ sessions })
   }
 
+  // The first greeting of this viewer's connection, with no try before it that failed. Undefined until it comes; true until
+  // resync has it.
+  private first?: boolean
+  // The version of access the app started with, and the one its first greeting made of it.
+  private start?: { from?: number; to: number }
+  /** Whether what was asked for at this version of access counts. What the app asked for as it started does so past the
+   *  first greeting too: no line was lost, and all of it is asked for again (resync). Put away, what he waits for came
+   *  a whole answer later. A change of access after that greeting ends it. */
+  private stands(access: number | undefined) {
+    const now = this.data.accessVersion
+    return access === now || (this.start !== undefined && this.start.to === now && this.start.from === access)
+  }
+
   setOnline(online: boolean) {
     this.connection++
     if (online) {
+      this.first = this.first === undefined && !this.data.eventsClosed
       this.set({ online, presencePending: true })
       return lineBack()
     }
@@ -1711,12 +1726,13 @@ class Store {
     this.readingHistory.add(read)
     return {
       changed: read.changed,
-      valid: () => {
+      // `start`: one from before the app's first greeting may land (stands).
+      valid: (start = false) => {
         const now = this.channel(channel)
         // Every access change raises the version, so a read begun before one never counts. A read
         // begun while a check is under way was allowed by the hub after that change: the check's
         // own answer may bring new permissions, and the read stands while they allow history.
-        return accessVersion === this.data.accessVersion && (!this.data.pendingAccess || pendingAccess === this.data.pendingAccess) &&
+        return (start ? this.stands(accessVersion) : accessVersion === this.data.accessVersion) && (!this.data.pendingAccess || pendingAccess === this.data.pendingAccess) &&
           (!scope || (scope.type === now?.type && scope.guild_id === now.guild_id &&
             scope.parent_id === now.parent_id && (scope.permissions === now.permissions || (!!pendingAccess && readable(now)))))
       },
@@ -1958,7 +1974,7 @@ class Store {
     if (reading) this.currentReads.set(channelId, reading)
     const above = older && current?.list[0] ? this.pageBefore(channelId, current.list[0].id) : undefined
     const history = above?.history ?? this.beginHistory(channelId)
-    const gap = this.gaps, connection = this.connection
+    const gap = this.gaps, connection = this.connection, access = this.data.accessVersion
     // A second HELLO can land on either side of this response. Keep the
     // loading flag for its direct or queued replacement, even on rejection.
     const retired = (failed = false) => {
@@ -1970,7 +1986,7 @@ class Store {
         earlier.waiting = true
         return true
       }
-      if ((!owns || eligible) && history.valid()) return false
+      if ((!owns || eligible) && history.valid(!older)) return false
       const now = this.data.messages[channelId]
       // A separate deletion can invalidate the newest page while it is
       // in flight. Discard it and let one fresh page establish the cursor.
@@ -2010,6 +2026,8 @@ class Store {
       // in flight. Older history outside a bounded response is still valid.
       const first = page.messages[0]?.id, end = page.messages.at(-1)?.id
       const { rows, latest } = this.acceptHistory(channelId, page.messages, now, history.changed)
+      // From before the greeting (stands): messages can be missed after its last, until the read that follows.
+      const staleFrom = access === this.data.accessVersion ? undefined : end ?? '0'
       if (older) {
         const list = end && !snowflakeGt(latest[0]?.id, end) ? mergeById(latest, rows) : [...rows, ...latest]
         this.setMessages(channelId, { ...now, list, hasMore: page.hasMore, loading: false })
@@ -2047,7 +2065,7 @@ class Store {
           reconcileKeptPage(`${account.bot.id}:${account.me.id}`, channelId, untouched, page.messages, valid)
         }
       }
-      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, readAt, through }, save)
+      if (!keep || !first) this.setMessages(channelId, { list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, staleFrom, readAt, through }, save)
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
         // After a sleep only what was loaded when the socket closed is known to be whole:
@@ -2061,7 +2079,7 @@ class Store {
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
         const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (!kept.length || (now?.hasMore ?? true)), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt, through }, save)
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (!kept.length || (now?.hasMore ?? true)), loading: false, gaps: openGaps(list, gaps), staleFrom, waiting: undefined, overdue: undefined, kept: undefined, readAt, through }, save)
         // What this device kept of before that page may have been edited or deleted while the app was closed.
         const old = now?.kept ? kept.filter((m) => m.channel_id === channelId) : []
         if (old.length) void this.readKeptAgain(channelId, old, epoch).catch(() => {})
@@ -4360,7 +4378,7 @@ class Store {
     this.linkReads.set(channelId, read)
     try {
       const { links } = await api.links(channelId)
-      if (this.data.accessVersion !== access || this.linkReads.get(channelId) !== read) return
+      if (!this.stands(access) || this.linkReads.get(channelId) !== read) return
       const counts = { ...this.data.links, [channelId]: links.length }
       this.set({ linked: { ...this.data.linked, [channelId]: links }, links: counts })
     } finally {
@@ -4406,12 +4424,16 @@ class Store {
 
   /** After a reconnect (`focus`: a new hub connection, whose focus reply carries the live runs) or a missed frame. */
   async resync(focus = false) {
+    const start = this.first
+    this.first = false
     this.gaps++
     // HELLO can invalidate the first link read before a row has ever been
     // cached. Its mounted view won't run its channel-change effect again.
     const links = new Set(this.linkReads.keys())
     for (const id of this.shown.keys()) if (this.data.linked[id] || this.data.links[id]) links.add(id)
-    this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, opened: {}, privateReplies: {} })
+    const from = this.data.accessVersion, to = (from ?? 0) + 1
+    if (start) this.start = { from, to }
+    this.set({ accessVersion: to, opened: {}, privateReplies: {} })
     forgetMissingImages()
     this.emit('RESYNC', { focus })
     const previous = this.data.state, answered = this.stateReadAfterNow()
@@ -4437,6 +4459,8 @@ class Store {
         !this.data.privateReplies[id]?.length && page.readAt && page.readAt === historyVersion(next, id))) rest.push(id)
     }
     const refresh = async (id: string) => {
+      // Its first page is still on the way: it shows, and then the page is read again.
+      if (this.stands(from) && (this.initialPages.has(id) || this.catchUpReads.has(id))) return void this.refreshAfter.add(id)
       try { await this.loadMessages(id, { refresh: true, inPlace: this.shown.has(id) }) }
       catch { /* The chat owns its retry. */ }
     }

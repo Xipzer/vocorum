@@ -66,6 +66,8 @@ check('every mark stays through a theme switch, and is drawn in every theme', as
   await busy.send('-# ┣ shell _pnpm test_')
   const marks = () => p.locator('.channel-list [data-thread-activity]').evaluateAll((els) => els.map((el) => [el.getAttribute('data-nav'), el.getAttribute('data-thread-activity'), getComputedStyle(el, '::after').backgroundColor]))
   await expect.poll(async () => (await marks()).some(([id, a]) => id === busy.id && a === 'busy')).toBe(true)
+  // Who waits for him is only known with the overview, which may still be on its way: the list of marks is whole then.
+  await expect.poll(async () => (await marks()).some(([, a]) => a === 'waiting')).toBe(true)
   const before = (await marks()).map(([id, a]) => `${id}:${a}`)
   for (const theme of ['Dark', 'Ash', 'Onyx', 'Light', 'Vocorum']) {
     const box = p.locator('.footer [contenteditable], .footer textarea').first()
