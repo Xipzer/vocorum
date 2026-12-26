@@ -617,7 +617,7 @@ export class Hub {
       await step()
       if (process.env['VOCORUM_DEBUG'] === '1') console.log(`[start] ${name} ${Math.round(performance.now() - began)} ms, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`)
     }
-    this.privateListener?.readAhead()
+    this.privateListener?.prepareAhead()
     await timed('store', async () => {
       await this.store.migrate()
       await this.store.migrateOwnerData(this.options.config.ownerUserId)
@@ -663,7 +663,7 @@ export class Hub {
     // Counts stored before their writes and removals kept them exact are set from rows, once each.
     void this.counts.recount().then((fixed) => { if (fixed.length) console.log(`[thread counts] recounted ${fixed.length} thread(s)`) })
       .catch((error) => console.error('[thread counts] recount', error))
-    this.voice.start()
+    await timed('voice', () => this.voice.start())
     // During an update's switch, said on the disk first (switch-fence.ts): until a hub opens its
     // port nothing can have been taken in, and a failed switch may then be undone. If it cannot be
     // said, the port stays closed and the start fails.

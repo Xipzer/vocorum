@@ -182,7 +182,7 @@ export class VoiceRooms {
     const voice = this.hub.twin.voice
     if (voice) {
       // A bot on this machine trusts exactly this certificate (it changes on every start).
-      writeWhole(this.hub.options.paths.voiceCert, voice.certificate)
+      writeWhole(this.hub.options.paths.voiceCert, voice.certificate, { made: true })
       voice.record = false
       voice.onAudio = (frame) => this.relay(frame.userId, frame.guildId, frame.channelId, frame.opus, { fromBot: true })
       // Into a talk room comes the Talk bot only, and only while its person is in it; the Talk bot

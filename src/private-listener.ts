@@ -20,7 +20,7 @@ import { tool, WINDOWS } from './platform.ts'
 import type { Download } from './app-releases.ts'
 import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
-import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, permittedNames, signableIps, type CaFiles } from './ca.ts'
+import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
 import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
 
@@ -457,10 +457,14 @@ export class PrivateListener {
     })
   }
 
-  // What start() will want to know of the CA, asked at the top of the hub's start: openssl then runs
-  // beside the rest, and not between the rest and the devices that wait for this address.
-  readAhead() {
-    void permittedNames(this.files.caCert).catch(() => {})
+  // The certificates looked through, at the top of the hub's start, beside the rest. It is many short waits, and each gives
+  // way to all that comes back to the hub in its first second: asked for in start(), they kept this address closed for a
+  // second and more after the loopback was open.
+  private ready: ReturnType<PrivateListener['prepare']> | null = null
+  prepareAhead() {
+    this.ready = this.prepare()
+    // Told in start(), as always.
+    this.ready.catch(() => {})
   }
 
   async prepare({ reissueBroad = false } = {}) {
@@ -473,7 +477,8 @@ export class PrivateListener {
   }
 
   async start() {
-    await this.prepare()
+    await (this.ready ?? this.prepare())
+    this.ready = null
     const current = { key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert) }
     // After a CA change the old certificate still answers for its other names and
     // for connections without a name, so devices that trust only the old CA keep

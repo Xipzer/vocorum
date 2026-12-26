@@ -14,7 +14,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { caFiles, ensureCa, permittedNames } from '../src/ca.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { answerDns, assertSpecificAddress, enrolPage, inCidr, TICKS_CSP } from '../src/private-listener.ts'
+import { answerDns, assertSpecificAddress, enrolPage, inCidr, PrivateListener, TICKS_CSP } from '../src/private-listener.ts'
 import { SoftAuthenticator } from './authenticator.ts'
 import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
 
@@ -63,6 +63,37 @@ test('what a CA allows is read once for each certificate, not once for each plac
   await expect(permittedNames(one!)).rejects.toThrow()
   await expect(permittedNames(one!)).rejects.toThrow()
 })
+
+test('prepared ahead, the private address opens at once, however much else a start has to do; what is wrong is told as it starts', async () => {
+  const config = { address: '127.0.0.1', port: 0, httpPort: 0, names: ['ahead.example.test'], allowedCidrs: ['127.0.0.0/8'] }
+  const listener = (dir: string) => new PrivateListener(config, dir, { attach: () => {}, tailscaleLogins: () => new Map() })
+  const dir = fs.mkdtempSync(`${t.paths.root}/ahead-`)
+  await listener(dir).prepare()
+  // Every wait gives way to what else is to do: a start that waits for its files one after the other waits for all of that as often.
+  const turns = async (it: PrivateListener) => {
+    let n = 0, more = setImmediate(function turn() {
+      const until = performance.now() + 5
+      while (performance.now() < until);
+      n++
+      more = setImmediate(turn)
+    })
+    await it.start()
+    clearImmediate(more)
+    await it.pause(0)
+    return n
+  }
+  const ahead = listener(dir)
+  ahead.prepareAhead()
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  const [now, before] = [await turns(ahead), await turns(listener(dir))]
+  expect(now).toBeLessThan(2)
+  expect(before).toBeGreaterThan(now + 1)
+  fs.writeFileSync(caFiles(dir).caCert, 'no certificate')
+  const broken = listener(dir)
+  broken.prepareAhead()
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  await expect(broken.start()).rejects.toThrow()
+}, 30_000)
 
 test('addresses: never a wildcard; CIDR matching', () => {
   expect(() => assertSpecificAddress('0.0.0.0')).toThrow()
