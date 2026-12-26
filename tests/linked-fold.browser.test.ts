@@ -13,6 +13,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import sharp from 'sharp'
+import { ownClock } from './clock-kit.ts'
 import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -87,7 +88,7 @@ beforeAll(async () => {
   const apps = await channel('desktop-app')
 
   // Threads are seeded oldest first with the clock set back, so order and times are real.
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   let age = 58 * MIN
   const thread = async (parent: TextChannel, title: string, prompt: string, reply = `Done.\n${FOOTER}`) => {
     vi.setSystemTime(base - (age -= 3 * MIN))

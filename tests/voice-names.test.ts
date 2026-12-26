@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { MessageFlags } from 'discord-api-types/v10'
 import { saveConfig } from '../src/config.ts'
 import { namesFor, spelledFor } from '../src/voice-names.ts'
+import { ownClock } from './clock-kit.ts'
 import { TestDevice, memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -27,7 +28,7 @@ beforeAll(async () => {
   asking = await start(garden, 'Quillo planner')
   await start(garden, 'Beside it')
   await start(cellar, 'Marvenna notes')
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
 }, 60_000)
 afterAll(async () => { vi.useRealTimers(); await t?.cleanup() })
 

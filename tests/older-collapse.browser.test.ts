@@ -1,6 +1,7 @@
 // A long unfolded channel can be folded from the middle, without finding the last thread.
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Locator } from 'playwright-core'
+import { ownClock } from './clock-kit.ts'
 import { rewriteState } from './helpers.ts'
 import { MODES, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 
@@ -9,7 +10,7 @@ beforeAll(async () => {
   if (!ready) return
   f = await startFold()
   // One genuine old thread supplies the metadata for the long list below.
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   try {
     vi.setSystemTime(Date.now() - 30 * 3_600_000)
     const t = await f.demo.website.threads.create({ name: 'Release notes' })

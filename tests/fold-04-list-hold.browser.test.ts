@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
+import { ownClock } from './clock-kit.ts'
 import { behaviour, places, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 
@@ -28,7 +29,7 @@ beforeAll(async () => {
     working.push(t.id)
   }
   // Read a day and more ago: past the day a thread stays listed after its last message.
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   vi.setSystemTime(Date.now() - 30 * 3_600_000)
   quiet = await f.demo.kimaki.threads.create({ name: 'Read the crash reports' })
   await quiet.send('Read them all.')

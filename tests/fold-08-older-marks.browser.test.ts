@@ -5,6 +5,7 @@
 
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Page } from 'playwright-core'
+import { ownClock } from './clock-kit.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -15,7 +16,7 @@ beforeAll(async () => {
   f = await startFold()
   // Two hours ago: one asked him a question he has not answered, one is only unread, one failed.
   const now = Date.now()
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   vi.setSystemTime(now - 2 * HOUR)
   const asked = await f.demo.website.threads.create({ name: 'Pick the docs theme', autoArchiveDuration: 60 })
   await f.hub.twin.simulateUserMessage({ channelId: asked.id, userId: f.owner, content: 'Choose a docs theme' })

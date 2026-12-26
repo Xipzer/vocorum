@@ -11,6 +11,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, Gate
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
+import { ownClock } from './clock-kit.ts'
 import { LOGIN, startTestHub, waitFor, visit, vocorumLook } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -84,7 +85,7 @@ beforeAll(async () => {
 
   // Threads are seeded oldest first with the clock set back, so ages and order are real.
   const now = Date.now()
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   const thread = async (channel: TextChannel, key: keyof typeof ids, age: number, userId: string, title: string, prompt: string, reply: (thread: ThreadChannel) => Promise<unknown>) => {
     vi.setSystemTime(now - age)
     const starter = await hub.twin.simulateUserMessage({ channelId: channel.id, userId, content: prompt })

@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
+import { ownClock } from './clock-kit.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 
@@ -24,7 +25,7 @@ beforeAll(async () => {
   if (!ready) return
   f = await startFold()
   const now = Date.now()
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   vi.setSystemTime(now - 30 * HOUR)
   t[OLD] = await f.demo.website.threads.create({ name: OLD })
   await t[OLD]!.send('Done: the release notes are up.')
@@ -115,7 +116,7 @@ for (const size of SIZES) {
 // Its window passing is a change like any other: under a resting pointer the list holds still, and
 // the thread leaves when the pointer does.
 test.skipIf(!behaviour)('desktop: a thread whose window passes under the resting pointer leaves only when the pointer leaves', async () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   vi.setSystemTime(Date.now() - HOUR + 8_000)
   const name = 'Quiet within the hour'
   t[name] = await f.demo.website.threads.create({ name, autoArchiveDuration: 60 })

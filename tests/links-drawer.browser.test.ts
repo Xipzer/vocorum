@@ -11,6 +11,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
+import { ownClock } from './clock-kit.ts'
 import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -78,7 +79,7 @@ beforeAll(async () => {
   const kimaki = await channel('kimaki')
   const website = await channel('website')
 
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   const at = (minutes: number) => vi.setSystemTime(base - minutes * MIN)
   const made: Record<string, ThreadChannel> = {}
   const thread = async (parent: TextChannel, title: string, minutes: number, reply: string) => {

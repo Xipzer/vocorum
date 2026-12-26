@@ -9,6 +9,7 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
+import { ownClock } from './clock-kit.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 
@@ -39,7 +40,7 @@ async function reset() {
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  vi.useFakeTimers({ toFake: ['Date'] })
+  ownClock()
   vi.setSystemTime(Date.now() - 30 * 3_600_000)
   for (const name of NAMES) {
     t[name] = await f.demo.website.threads.create({ name })
