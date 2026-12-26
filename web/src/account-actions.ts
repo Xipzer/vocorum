@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
 import { failureText } from './failure.ts'
+import { signInAt } from './login.tsx'
 import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
 import { activeOn, makerOfAccount, onMachine, signedOutOn, type PlanAccount, type Slot } from './plans.ts'
 import { machineName, store, useStore } from './store.ts'
@@ -227,6 +228,15 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
 // The expired login of one machine by itself: the account stays signed in on the others.
 const loginOn = (a: PlanAccount, m: string): PlanAccount => ({ ...onMachine(a, m), name: `${a.name} on ${machineName(m)}`, hint: undefined, machines: [m], active: activeOn(a).includes(m), threads: [] })
 
+/** Signing in again, on each machine it can be started from here; for the others, what to do there. */
+export function signIns(machines: string[], otherwise = 'Sign in again'): SheetAction[] {
+  const here = machines.flatMap((m) => { const run = signInAt(m); return run ? [{ m, run }] : [] }), rest = machines.filter((m) => !here.some((h) => h.m === m))
+  return [
+    ...here.map(({ m, run }): SheetAction => ({ label: `Sign in again on ${machineName(m)}`, icon: 'key', run })),
+    ...(rest.length ? [{ label: otherwise, icon: 'key' as const, sub: `Run kimaki login on ${listed(rest, ' or ')}`, disabled: true, run: () => {} }] : []),
+  ]
+}
+
 // What can be done with an account besides choosing it for a machine: make it active where it is saved and not in
 // use, sign it out or remove it. Where only some machines are signed out of it, what is left to do there is said for
 // those alone. `begin` gives the controls when one is picked.
@@ -240,9 +250,9 @@ export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: ()
   }
   return ([
     off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : onMachine(a, m).status === 'unreachable' ? 'Not reachable' : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
-    a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${listed(a.machines, ' or ')}`, disabled: true, run: () => {} }] : [],
+    a.status === 'login' ? signIns(a.machines) : [],
     away.length ? [
-      { label: `Signed out on ${listed(away)}`, icon: 'key', sub: `Run kimaki login on ${listed(away, ' or ')}`, disabled: true, run: () => {} },
+      ...signIns(away, `Signed out on ${listed(away)}`),
       ...away.map((m) => ({ label: `Remove login on ${machineName(m)}`, icon: 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(loginOn(a, m), at, controls))) })),
     ] : [],
     limit ? [limit] : [],

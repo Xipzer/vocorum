@@ -7,14 +7,15 @@
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
 import { actionNeeded, capped, endLines, limitMoney, NoPlan, savedOn, spendText } from '../Accounts.tsx'
-import { listed } from '../account-actions.ts'
+import { listed, signIns } from '../account-actions.ts'
+import { signInAt } from '../login.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
 import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
-import { store, useMachineName } from '../store.ts'
+import { store, useMachineName, useStore } from '../store.ts'
 import { asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
 
 type Answer = { accounts: PlanAccount[] }
@@ -94,6 +95,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
   const state = stateOf(account)
   const n = account.threads.length, spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
   const on = account.machines.map(machineName).join(', '), away = signedOutOn(account), saved = account.machines.filter((m) => !away.includes(m))
+  const again = useStore(() => (account.status === 'login' ? account.machines : away).filter((m) => signInAt(m)).join('\n')).split('\n').filter(Boolean)
   return (
     <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
       <div className="pl-head">
@@ -121,6 +123,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
         {saved.length > 0 && <span className="pl-where">{savedOn(saved)}</span>}
         {away.length > 0 && <span className="pl-where">Signed out on {listed(away)}</span>}
+        {again.length > 0 && <span className="pl-where"><button type="button" className="pl-uses" aria-haspopup={again.length > 1 ? 'menu' : undefined} onClick={(e) => (again.length > 1 ? setMenu({ title: name, at: below(e.currentTarget, 'start'), groups: [signIns(again)] }) : signInAt(again[0])?.())}>Sign in again</button></span>}
         {endLines(account, all, now).map((line) => <span key={line} className="pl-where">{line}</span>)}
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>

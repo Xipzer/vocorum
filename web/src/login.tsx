@@ -21,20 +21,22 @@ const hears = new Set<() => void>()
 const listen = (hear: () => void) => { hears.add(hear); return () => { hears.delete(hear) } }
 const ask = (channel: string | null) => { asked = channel; for (const hear of hears) hear() }
 
+const channelFor = (d: typeof store.data, machine?: string): string | null => {
+  const home = onlineHome(d), takes = (id: string) => {
+    const at = store.channel(id)
+    return Boolean(at && can(P.ADMINISTRATOR, at) && store.commandsFor(id).some((c) => c.name === 'login'))
+  }
+  if (home && (!machine || machine === home.machine) && takes(home.channel_id)) return home.channel_id
+  if (!machine || !liveFleet(d) || !d.machines.some((m) => m.name === machine && m.online)) return null
+  return d.state?.channels.find((c) => c.type === 0 && machineOf(d.state, c) === machine && takes(c.id))?.id ?? null
+}
+const goes = (channel: string | null) => (channel ? () => goTo(`#/c/${channel}`, () => ask(channel)) : undefined)
+
 /** Opens a channel whose agent runs on that computer (Home's without one) and runs the agent's /login there; undefined where
  *  he may not, or the agent is away or has no such command. */
-export function useSignInAt(machine?: string): (() => void) | undefined {
-  const channel = useStore((d) => {
-    const home = onlineHome(d), takes = (id: string) => {
-      const at = store.channel(id)
-      return Boolean(at && can(P.ADMINISTRATOR, at) && store.commandsFor(id).some((c) => c.name === 'login'))
-    }
-    if (home && (!machine || machine === home.machine) && takes(home.channel_id)) return home.channel_id
-    if (!machine || !liveFleet(d) || !d.machines.some((m) => m.name === machine && m.online)) return null
-    return d.state?.channels.find((c) => c.type === 0 && machineOf(d.state, c) === machine && takes(c.id))?.id ?? null
-  })
-  return channel ? () => goTo(`#/c/${channel}`, () => ask(channel)) : undefined
-}
+export const useSignInAt = (machine?: string) => goes(useStore((d) => channelFor(d, machine)))
+/** The same outside a component, as things stand now. */
+export const signInAt = (machine?: string) => goes(channelFor(store.data, machine))
 
 /** In a chat: runs `login` when it was asked for here. He has gone on to another chat: it is forgotten. */
 export function useAskedLogin(channelId: string, login: (() => void) | undefined) {

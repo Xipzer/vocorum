@@ -9,6 +9,7 @@ import { Avatar, machinePicture } from './Avatar.tsx'
 import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit } from './KeyLimit.tsx'
+import { useSignInAt } from './login.tsx'
 import { activeOn, byUse, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
@@ -161,7 +162,8 @@ export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | 
 
 /** In place of the accounts where no machine has one to report. */
 export function NoPlan({ children }: { children?: ReactNode }) {
-  return <Empty icon="key" title="No AI plan connected">Your agents need one to answer.{children}</Empty>
+  const connect = useSignInAt()
+  return <Empty icon="key" title="No AI plan connected" action={connect && <button type="button" className="button success" onClick={connect}>Connect a plan</button>}>Your agents need one to answer.{children}</Empty>
 }
 
 /** The accounts on their way, each line where it will be. */

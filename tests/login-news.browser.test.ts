@@ -1,13 +1,14 @@
 // A login that ends, on the pages (Accounts.tsx, usage/plans-view.tsx, inbox-alerts.ts): when, what its machine goes on
 // with, and a row in the Inbox only where nothing is left to go on with. The hub is the real one, the bots are stand-ins.
 import { once } from 'node:events'
-import { Client, GatewayIntentBits } from 'discord.js'
+import { ChannelType, Client, GatewayIntentBits } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
-import { NO_CHAT } from './helpers.ts'
+import { NO_CHAT, rewriteState } from './helpers.ts'
 const H = 3_600_000, NOW = Date.now()
-let f: Fold
+let f: Fold, attic = ''
+const ran: string[] = []
 const bots: Client[] = [], reports = new Map<string, (accounts: unknown[]) => Promise<void>>()
 const login = (provider: string, who: string, active: boolean, used: number, hours: number, more = {}) => ({ id: `${provider.toLowerCase()}:${who}`, provider, kind: 'plan', name: provider === 'Claude' ? 'Max' : 'Pro', account: `${who}@example.com`, status: 'ok', active, limits: [{ id: 'seven_day', label: 'Weekly limit', used, window: 168 * H, resets_at: NOW + hours * H }], threads: [], read_at: NOW - 60_000, ...more })
 const day = 24 * H
@@ -25,6 +26,11 @@ beforeAll(async () => {
     const c = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${f.hub.localUrl}/api` } }), ready = once(c, 'clientReady'); bots.push(c)
     await c.login(`${bot.clientId}:${bot.secret}`); await ready
     await call('/hub/hello', 'POST', { features: ['plan-account'] }); reports.set(m, (accounts) => call('/hub/usage/plans', 'PUT', { accounts })); await reports.get(m)!(data[m]!)
+    if (m !== 'Attic') continue
+    const guild = c.guilds.cache.first()!, category = await guild.channels.create({ name: 'Kimaki Attic', type: ChannelType.GuildCategory })
+    attic = (await guild.channels.create({ name: 'harbour-log', type: ChannelType.GuildText, parent: category.id })).id
+    await guild.commands.set([{ name: 'login', description: 'Sign in', defaultMemberPermissions: '8' }])
+    c.on('interactionCreate', (i) => { if (i.isChatInputCommand()) ran.push(`${i.commandName} in ${i.channelId}`) })
   }
 }, 180_000)
 afterAll(async () => { for (const b of bots) await b.destroy(); await f?.stop() })
@@ -53,5 +59,31 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     // Signed in again there: it is gone by itself.
     await reports.get('Attic')!([login('Claude', 'lantern', true, 12, 152)])
     await told.waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 120_000)
+
+// It said "Run kimaki login on Attic", a word for a terminal, and could not be pressed.
+for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test.skipIf(!behaviour)(`${size}: signing in again starts with one press, at the computer it is for; with no account at all, at Home`, async () => {
+  const p = await f.page(size, {}, { ios: touch }), press = (l: ReturnType<Page['locator']>) => (touch ? l.tap() : l.click())
+  const started = async (what: string) => { await expect.poll(() => ran, { message: what }).toEqual([`login in ${attic}`]); expect(p.url()).toContain(attic); await p.waitForTimeout(500); expect(ran.splice(0)).toHaveLength(1) }
+  try {
+    await reports.get('Attic')!(data['Attic']!)
+    await rewriteState(p, (state) => ({ ...state, general_agent: { machine: 'Attic', channel_id: attic } }))
+    await f.go(p, touch ? `#/c/${f.demo.kimaki.id}` : NO_CHAT)
+    if (touch) { await p.locator('.chat-header .menu').first().tap(); await p.waitForTimeout(700) }
+    await press(p.locator('.machines-button:visible').first()); await press(p.getByRole('tab', { name: 'Usage' }))
+    await press(p.getByRole('group', { name: 'Attic', exact: true }).locator('.db-account-row').getByRole('button').first())
+    await press(p.getByRole('menuitem', { name: 'Sign in again on Attic' }))
+    await started('from its menu')
+    // The panel beside the page would lie over it.
+    if (!touch) await press(p.locator('.machines-button:visible').first())
+    await f.go(p, '#/x/usage')
+    const card = p.locator('.pl-account', { hasText: 'lantern@' })
+    await press(card.getByRole('button', { name: 'Sign in again' }))
+    await started('from the Usage page')
+    await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [] } }))
+    await f.go(p, '#/x/usage')
+    await press(p.getByRole('button', { name: 'Connect a plan' }))
+    await started('with no account')
   } finally { await p.context().close() }
 }, 120_000)

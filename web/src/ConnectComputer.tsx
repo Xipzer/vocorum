@@ -147,7 +147,7 @@ export function NoAgents({ icon, title = 'No agents yet', children }: { icon: Ic
   const owner = useStore((d) => d.state?.hub_owner === true)
   return (
     <>
-      <Empty icon={icon} title={title}>{connect?.way || (!owner && 'The owner of this hub can connect one.')}{connect?.button}{children}</Empty>
+      <Empty icon={icon} title={title} action={connect?.button}>{connect?.way || (!owner && 'The owner of this hub can connect one.')}{children}</Empty>
       {connect?.question}
     </>
   )

@@ -64,6 +64,9 @@
 .empty > span {
   text-wrap: balance;
 }
+.empty > .empty-action {
+  margin-top: 12px;
+}
 .empty {
   max-width: 280px;
 }

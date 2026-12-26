@@ -13,13 +13,14 @@ export function LitIcon({ icon, done, quiet }: { icon: IconName; done?: boolean;
   )
 }
 
-// An empty panel: its sign, a short title, one line. No paragraphs.
-export function Empty({ icon, title, done, children }: { icon: IconName; title: string; done?: boolean; children?: ReactNode }) {
+// An empty panel: its sign, a short title, one line. No paragraphs. `action`: its button, under them.
+export function Empty({ icon, title, done, action, children }: { icon: IconName; title: string; done?: boolean; action?: ReactNode; children?: ReactNode }) {
   return (
     <div className="empty">
       <LitIcon icon={icon} done={done} />
       <b>{title}</b>
       {children && <span>{children}</span>}
+      {action && <div className="empty-action">{action}</div>}
     </div>
   )
 }
