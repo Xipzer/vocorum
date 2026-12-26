@@ -170,7 +170,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     } finally { await d.close() }
   }, 120_000)
 
-  test.skipIf(!ready)(`${viewport.width}px: at the bottom when it slept, the reader stays put, what came loads under him and the jump control shows; opened again it stands there still`, async () => {
+  test.skipIf(!ready)(`${viewport.width}px: at the bottom when it slept, the reader stays put, what came loads under him and the jump control shows; opened again it stands at what is new`, async () => {
     const { th, sent } = await thread(55)
     const other = await thread(3)
     const d = await device(viewport, th.id)
@@ -204,8 +204,13 @@ for (const viewport of [DESKTOP, PHONE]) {
       await page.evaluate(id => { location.hash = `#/c/${id}` }, th.id)
       await page.locator(`#m-${later.at(-1)!.id}`).waitFor()
       await page.waitForTimeout(300)
-      // At his place. What lies between it and the newest is read as he comes near, with nothing to press.
-      expect(Math.abs(await top(page, sent.at(-1)!.id) - held)).toBeLessThanOrEqual(2)
+      // He had read to the end: at what is new since, no more at his old place. What lies between it and the newest is read
+      // as he comes near, with nothing to press.
+      const all = [...sent, ...away, ...later], read = await readTo(th.id), next = all[all.findIndex((m) => m.id === read) + 1]!
+      expect(away).toContain(next)
+      const line = await page.locator(`#m-${next.id}`).evaluate((el) => { const list = el.closest('.messages')!.getBoundingClientRect(); return (el.getBoundingClientRect().top - list.top) / list.height })
+      expect(line, 'the first new message, as a share of the list').toBeGreaterThanOrEqual(0)
+      expect(line).toBeLessThan(0.6)
       expect(await button(page).count()).toBe(0)
       expect(await hole(page).evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().top < innerHeight).length)).toBe(0)
       await scrollTo(page, away.at(-1)!.id, 'end')
