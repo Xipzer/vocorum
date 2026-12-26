@@ -119,7 +119,8 @@ for (const action of actions) {
       }
       if (press && !action.endsWith('refresh')) await p.mouse.up()
       else if (!press) await p.keyboard.press('Enter')
-      const opens = action.endsWith('rename') || action === 'key reorder'
+      // The row he pressed opens, also where another has come up under the pointer meanwhile.
+      const opens = action.endsWith('rename') || action.endsWith('reorder')
       if (opens) {
         await expect.poll(() => route() === `#/c/${target.id}`).toBe(true)
         return
@@ -129,11 +130,9 @@ for (const action of actions) {
       expect.soft(sends).toBe(0)
       expect.soft(await draft.inputValue()).toBe('Notes for the garden')
       if (action.endsWith('withdraw')) await p.keyboard.type(' north')
-      if (action !== 'press reorder') {
-        expect(await field.inputValue()).toBe(action === 'reopen' ? query : `${query} north`)
-        expect(await cards.count()).toBe(1)
-        expect(await picked.count()).toBe(0)
-      }
+      expect(await field.inputValue()).toBe(action === 'reopen' ? query : `${query} north`)
+      expect(await cards.count()).toBe(1)
+      expect(await picked.count()).toBe(0)
       if (action === 'reopen') {
         expect(await sessions.inputValue()).toBe(query)
         expect(await p.locator(`.sidebar [data-nav="${target.id}"]`).count()).toBe(0)
