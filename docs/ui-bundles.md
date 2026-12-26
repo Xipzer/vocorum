@@ -68,7 +68,8 @@ process cannot read it: a hub that can sign can push code to every device.
   left until he comes back to the app), `process-failed` (Windows: another process of the web view failed,
   for example the GPU process, which WebView2 starts again by itself), `memory-warning` (iOS: the app's
   footprint and what is still available, in MB), `reconnected` (the hub is there again after more than three tries; the reason says how many, over how
-  long, and how far they came) and `update-waits` (an unattended app update has waited a day
+  long, and how far they came), `sent-on` (iOS: what became of a request iOS was given for what he had sent when he left
+  the app: status, bytes and seconds) and `update-waits` (an unattended app update has waited a day
   because the device key cannot be read; the reason says for how long and which update). A report that could not be sent waits on the device and
   says how long ago it happened (`ago`, seconds). A `reason` is kept as plain words and numbers
   (`a-z A-Z 0-9 . , : ; ( ) -` and spaces, 200 characters); everything but `loaded` is written to the hub's log

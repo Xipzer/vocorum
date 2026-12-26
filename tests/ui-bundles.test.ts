@@ -176,6 +176,9 @@ test('the shell reports an app update that waits on the device key: kept with th
     expect((await tablet.json('/client/devices')).devices.find((d: { name: string }) => d.name === 'tablet').loaded).toBeUndefined()
     expect((await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'reconnected', reason: '61 tries in 1043 s; 2 not reached, 58 reached but not greeted' } })).status).toBe(200)
     expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] tablet: reconnected: 61 tries in 1043 s; 2 not reached, 58 reached but not greeted')
+    // What became of what he sent once he had left the app.
+    expect((await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'sent-on', reason: 'status 200, no error; made in front 12 ms; 26000000 bytes' } })).status).toBe(200)
+    expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] tablet: sent-on: status 200, no error; made in front 12 ms; 26000000 bytes')
     // A word the hub does not know is still refused, and the refusal names this one among those it takes.
     const unknown = await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'update-sleeps' } })
     expect(unknown.status).toBe(400)
