@@ -1517,8 +1517,10 @@ export class ClientApi {
     const read = await this.hub.store.readState(v.userId)
     const mentions = await this.hub.search.mentions(v.userId, channels, read)
     const found = await this.withChannels(v, mentions.map((m) => m.messageId))
+    // Of one chat also what its red number counts, which in a direct chat is every message.
+    const counted = channelId ? (await this.hub.search.unread(v.userId, read, channels)).map((m) => m.message) : undefined
     const final = await this.hub.access.view(v.userId)
-    return { mentions: found.filter(e => channels.has(e.channel.id) && ((final.channels.get(e.channel.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n).map((entry) => ({ ...entry, read: compareSnowflakes(entry.message.id, read[entry.channel.id] ?? '') <= 0 })) }
+    return { ...(counted && { counted }), mentions: found.filter(e => channels.has(e.channel.id) && ((final.channels.get(e.channel.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n).map((entry) => ({ ...entry, read: compareSnowflakes(entry.message.id, read[entry.channel.id] ?? '') <= 0 })) }
   }
 
   // Newest first. A bookmark the person cannot read now is left out but kept, so it comes back

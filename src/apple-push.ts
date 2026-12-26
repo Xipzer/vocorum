@@ -1,7 +1,8 @@
 // Alerts for an iPhone or iPad whose app is asleep, sent from this hub to Apple's push service with
 // the owner's own key. Nobody is in between.
 //
-// Apple sees which device, when, how urgent, how long to keep it, and the words "New message". What
+// Apple sees which device, when, how urgent, how long to keep it, and the words "New message". Where
+// the owner allows it (config openNumber) also the red number alone, when that changes with nothing to tell. What
 // the alert says is locked for that one device with the encryption browser alerts have (push.ts) and
 // opened on it by the app's extension; it is filled up to one length, so its size says nothing.
 //
@@ -26,6 +27,7 @@ const ANSWER_MS = 10_000
 // A key Apple refused is tried again after this long: with a wrong clock (after a power cut) a good key is refused too.
 const REFUSED_MS = 60 * 60_000
 const IDLE_MS = 5 * 60_000
+const NUMBER_MS = 24 * 3600_000
 // All of an alert is at most 4096 bytes at Apple. This leaves room for the wrapping around it.
 const LOCKED_BYTES = 2048
 
@@ -52,15 +54,22 @@ export class ApplePush {
     return this.key(service).state
   }
 
-  async send(target: PushTarget, payload: Record<string, unknown>, lifeMs: number): Promise<AppleResult> {
+  send(target: PushTarget, payload: Record<string, unknown>, lifeMs: number): Promise<AppleResult> {
+    return this.post(target, { aps: { alert: 'New message', 'mutable-content': 1, sound: 'default' }, w: lock(payload, target).toString('base64') }, lifeMs)
+  }
+
+  // The number on the app's icon and nothing else: no banner, no sound. Only the newest matters, and it can wait for the
+  // device to wake.
+  number(target: PushTarget, badge: number): Promise<AppleResult> {
+    return this.post(target, { aps: { badge } }, NUMBER_MS, { 'apns-priority': '5', 'apns-collapse-id': 'number' })
+  }
+
+  private async post(target: PushTarget, body: object, lifeMs: number, headers: http2.OutgoingHttpHeaders = {}): Promise<AppleResult> {
     const service = this.serviceOf(target.endpoint)
     if (!service) return 'gone'
     const key = this.key(service)
     if (key.state === 'refused' ? Math.abs(Date.now() - key.refusedAt) < REFUSED_MS : key.state !== 'ready') return key.state === 'refused' ? 'refused' : 'later'
-    const answer = await this.request(service, target.endpoint, this.token(key), lifeMs, JSON.stringify({
-      aps: { alert: 'New message', 'mutable-content': 1, sound: 'default' },
-      w: lock(payload, target).toString('base64'),
-    }))
+    const answer = await this.request(service, target.endpoint, this.token(key), lifeMs, JSON.stringify(body), headers)
     if (!answer) return 'later'
     if (answer.status === 200) {
       key.state = 'ready'
@@ -132,14 +141,14 @@ export class ApplePush {
   }
 
   // null: no answer.
-  private request(service: AppleService, endpoint: string, token: string, lifeMs: number, body: string) {
+  private request(service: AppleService, endpoint: string, token: string, lifeMs: number, body: string, headers: http2.OutgoingHttpHeaders) {
     return new Promise<{ status: number; reason: string } | null>((resolve) => {
       let stream: http2.ClientHttp2Stream
       const line = this.line(service)
       try {
         stream = line.request({
           ':method': 'POST', ':path': new URL(endpoint).pathname, authorization: `bearer ${token}`,
-          'apns-topic': APP, 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': String(Math.floor((Date.now() + lifeMs) / 1000)),
+          'apns-topic': APP, 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': String(Math.floor((Date.now() + lifeMs) / 1000)), ...headers,
         })
       } catch {
         return resolve(null)

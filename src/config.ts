@@ -71,6 +71,9 @@ export type HubConfig = {
   updatesWhileBusy?: true | null
   // With updates 'auto': how many hours lie between two installs by itself (updates.ts keptUntil); 0: none. Absent: three.
   updatesApart?: number | null
+  // The red number of an iPhone or iPad whose app is asleep may go to Apple by itself when it changes with nothing to tell
+  // (icon-number.ts). Apple can read that number. Absent: it goes only with an alert, inside its locked words.
+  openNumber?: true | null
   // The thread that is told when a copy of this hub on another computer has stopped (copy-alarm.ts).
   // Absent: only Machines, Copies shows it.
   copyAlerts?: string | null

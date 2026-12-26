@@ -15,6 +15,7 @@ import type { Hub } from './hub.ts'
 import { appleAddress, ApplePush, APPLE_HOSTS, type AppleKeyState, type AppleResult, type AppleService } from './apple-push.ts'
 import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKeys } from './push.ts'
+import { mentionsUser, mutedNow } from './red-number.ts'
 import { rehearsal } from './rehearsal.ts'
 import { PLAIN_MAX, plainText, type SessionSummary } from './sessions.ts'
 import { askWords } from './ask-words.ts'
@@ -62,7 +63,7 @@ type News = { kind: PushKind; title: string; body: string; message_id: string | 
 // The first level set along thread, channel, category, guild; muted if any is.
 export function effectiveSetting(chain: string[], settings: Record<string, NotificationSetting>, now = Date.now()) {
   const level = chain.map((id) => settings[id]?.level).find((l) => l) ?? DEFAULT_LEVEL
-  const muted = chain.some((id) => (settings[id]?.muted_until ?? 0) > now)
+  const muted = chain.some((id) => mutedNow(settings[id], now))
   return { level, muted }
 }
 
@@ -375,7 +376,6 @@ export class Notifications {
 
   // What a message is to a person, if it is news to them at all.
   private async news(message: MessageData, where: Where): Promise<(userId: string) => Promise<News | null>> {
-    const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
     // Who is told goes by the message itself; what is told, for a run that stopped, by its cause.
     const words = runWords(message.components, getMessageVisibleText({ content: withoutLines(message.content ?? ''), components: coverBoxes(message.components ?? []) }))
     const worded = await this.worded(words)
@@ -388,8 +388,7 @@ export class Notifications {
       // A call's line is news once the call is over, to whoever was not in it. Its ringing is `calling`.
       const face = () => writerFace(this.hub, userId, message.author?.id, message.author?.writer, where.machine)
       if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${author}`, body: '', message_id: message.id, face } : null
-      const you = new RegExp(`<@!?${userId}>`, 'g')
-      const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
+      const mention = direct || byRole.has(userId) || mentionsUser(message, userId)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
       const body = clip((await worded(userId)) || '(attachment)', 180)
       return { kind: mention ? 'mention' : 'message', title: direct ? author : `${(await speaks(userId)) ?? author} in #${where.name}`, body, message_id: message.id, face }
@@ -619,7 +618,7 @@ export class Notifications {
   // inherit it; an app that connects again meanwhile is the same device and does.
   private async routes(only: { userId?: string; deviceId?: string }) {
     const devices = await this.owed.devices(only)
-    return { devices, subscriptions: await this.hub.store.pushSubscriptions() }
+    return { devices, subscriptions: await this.hub.store.pushSubscriptions(), numbers: only.userId ? await this.hub.iconNumbers.beside(only.userId) : new Map<string, number>() }
   }
 
   private async handoff(payload: PushPayload, only: { userId?: string; deviceId?: string; about?: string }, routes: Awaited<ReturnType<Notifications['routes']>>,
@@ -640,7 +639,7 @@ export class Notifications {
       // The read above can be old by now: a revoked, re-paired or re-subscribed browser does not
       // inherit it. Checked with no await before the handoff.
       this.hub.store.currentSubscription(t))
-    const results = await Promise.all(targets.map((t) => this.pushOne(t, payload)))
+    const results = await Promise.all(targets.map((t) => this.pushOne(t, payload, routes.numbers.get(t.deviceId))))
     if (owed) targets.forEach((t, i) => { if (results[i] === 'later') this.owed.throughApple(t.deviceId, owed) })
     return { sent: results.filter((r) => r === 'sent').length + apps.size, failed: results.filter((r) => r !== 'sent').length }
   }
@@ -653,13 +652,16 @@ export class Notifications {
     return excerpt && !(granted & P.READ_MESSAGE_HISTORY) ? { ...payload, body: 'Reminder' } : payload
   }
 
-  // What an app says about its alerts. alerts.hello, before its first focus message, and
+  // What an app says about its alerts. alerts.hello, before its first focus message (`badge: 1`: it shows the red number
+  // it is told, icon-number.ts), and
   // alerts.shown: the ids it has shown, also those that came through Apple. alerts.address: where
   // Apple reaches it and the key its alerts are locked to, or null to take that back.
   async fromApp(c: DeviceConnection, op: string, d: unknown) {
-    const said = (d ?? {}) as { shown?: unknown; token?: unknown; service?: unknown; p256dh?: unknown; auth?: unknown }
+    const said = (d ?? {}) as { shown?: unknown; badge?: unknown; token?: unknown; service?: unknown; p256dh?: unknown; auth?: unknown }
     if (op === 'alerts.hello' || op === 'alerts.shown') {
       const ids = Array.isArray(said.shown) ? said.shown.filter((id): id is string => typeof id === 'string').slice(0, 200) : []
+      // What it has shown is taken in whatever becomes of its number.
+      if (op === 'alerts.hello') void this.hub.iconNumbers.here(c, said.badge === 1).catch((error) => console.error('[icon number]', error))
       return this.owed.given(c.deviceId, ids)
     }
     if (op !== 'alerts.address') return
@@ -684,7 +686,9 @@ export class Notifications {
     if (rehearsal()) return 'gone'
     const target = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === deviceId && this.apple.serviceOf(t.endpoint))
     if (!target) return 'gone'
-    const result = await this.apple.send(target, this.asGiven(target, payload), lifeMs)
+    const badge = (await this.hub.iconNumbers.beside(target.userId ?? this.owner)).get(deviceId)
+    const result = await this.apple.send(target, { ...this.asGiven(target, payload), ...(badge !== undefined && { badge }) }, lifeMs)
+    if (result === 'sent') this.hub.iconNumbers.took(deviceId, badge)
     if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
     return result
   }
@@ -694,11 +698,12 @@ export class Notifications {
     return target.userId && this.hub.guests.is(target.userId) ? this.hub.guests.alert(payload) : payload
   }
 
-  private async pushOne(target: PushSubscription, payload: PushPayload) {
+  private async pushOne(target: PushSubscription, payload: PushPayload, badge?: number) {
     if (rehearsal()) return 'failed' as const
     payload = this.asGiven(target, payload)
     if (this.apple.serviceOf(target.endpoint)) {
-      const result = await this.apple.send(target, payload, ALERT_LIFE_MS[payload.kind])
+      const result = await this.apple.send(target, { ...payload, ...(badge !== undefined && { badge }) }, ALERT_LIFE_MS[payload.kind])
+      if (result === 'sent') this.hub.iconNumbers.took(target.deviceId, badge)
       if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
       return result
     }

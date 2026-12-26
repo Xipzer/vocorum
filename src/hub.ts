@@ -51,6 +51,7 @@ import { hasCopy } from './mirror-files.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { Presence } from './presence.ts'
 import type { AppleService } from './apple-push.ts'
+import { IconNumbers } from './icon-number.ts'
 import { Notifications } from './notifications.ts'
 import { Settings } from './settings.ts'
 import { Access, botMayPermit, decidesAgents, P } from './access.ts'
@@ -226,6 +227,7 @@ export class Hub {
   readonly search: SearchIndex
   readonly sessions: Sessions
   readonly presence: Presence
+  readonly iconNumbers: IconNumbers
   readonly notifications: Notifications
   private unobserveForwards: (() => void) | undefined
   readonly settings: Settings
@@ -471,6 +473,7 @@ export class Hub {
       this.notifications.hubEvent(event, data)
     })
     this.presence = new Presence(this)
+    this.iconNumbers = new IconNumbers(this)
     this.notifications = new Notifications(this, paths.vapid, { ...options.push, appleDir: paths.applePush })
     this.settings = new Settings(this)
     this.access = new Access(this)
@@ -698,6 +701,7 @@ export class Hub {
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
     await this.notifications.start()
+    await this.iconNumbers.start()
     await timed('link previews', () => this.linkPreviews.start())
     await timed('telemetry', () => this.telemetry.start())
     this.unobserveForwards = this.twin.observeDispatches((event, data) => {
@@ -804,6 +808,7 @@ export class Hub {
     await this.privateListener?.stop()
     await this.search.stop()
     this.notifications.stop()
+    this.iconNumbers.stop()
     this.unobserveForwards?.()
     this.linkPreviews.stop()
     this.updates.close()

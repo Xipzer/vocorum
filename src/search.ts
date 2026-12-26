@@ -7,9 +7,11 @@ import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { mediaType } from './media-type.ts'
 import { MENTIONS_AT_MOST } from './mention-limit.ts'
+import { callOf } from './dm-calls.ts'
 import { componentText } from './message-words.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './hidden-words.ts'
+import { counts as raises, mutedNow, named } from './red-number.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { instantAt } from './schedule-contract.ts'
 import { SPOILER_WORD, coverBoxes, hideSpoilers } from './spoiler-text.ts'
@@ -47,6 +49,8 @@ const INDEX_VERSION = '6'
 const NOT_CARRIER = 'message_id NOT IN (SELECT message FROM panels)'
 
 const DISMISSALS = 'CREATE TABLE IF NOT EXISTS mention_dismissals (user_id TEXT NOT NULL, message_id TEXT NOT NULL, channel_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, message_id)) WITHOUT ROWID'
+
+const DIRECT_AT_MOST = 1000
 const NOT_DISMISSED = 'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.user_id = message_mentions.user_id AND d.message_id = message_mentions.message_id)'
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 const TOTAL_CAP = 5000
@@ -423,7 +427,7 @@ export class SearchIndex {
 
   private statements(row: Row, bot: boolean, everyone: string[]): InStatement[] {
     const { components, embeds, attachments, visible, body } = bodyOf(row)
-    const mentioned = [...new Set([...[...`${row.content}\n${visible}`.matchAll(/<@!?(\d{5,20})>/g)].map((m) => m[1]!), ...listedMentions(row.mentions), ...everyone])].filter((id) => id !== row.authorId)
+    const mentioned = [...new Set([...named({ content: row.content, components, mentions: listedMentions(row.mentions).map((id) => ({ id })) }), ...everyone])].filter((id) => id !== row.authorId)
     const media = JSON.stringify(components)
     const kinds = attachments.map(fileKind)
     const voice = isVoice(row.flags)
@@ -566,20 +570,33 @@ export class SearchIndex {
   }
 
   async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>, upTo?: ReadonlyMap<string, string | null>, just?: string[]): Promise<Record<string, number>> {
-    if (upTo) for (const [id, { told }] of this.fresh) if (!told) this.pending.add(id)
-    await this.settle()
-
-    const { rows } = await this.db.execute({ sql: `SELECT json_group_array(message_id) AS messages, json_group_array(channel_id) AS channels FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER} AND ${NOT_DISMISSED}`, args: [userId] })
-    const messages = JSON.parse(String(rows[0]!['messages'])) as string[], where = JSON.parse(String(rows[0]!['channels'])) as string[]
     const counts: Record<string, number> = {}
-    for (const [i, message] of messages.entries()) {
-      const channel = where[i]!
-      if (upTo ? compareSnowflakes(message, upTo.get(channel) ?? '') > 0 : this.fresh.get(message)?.told === false) continue
-      if (!channels.has(channel) || compareSnowflakes(message, read[channel] ?? '') <= 0) continue
+    for (const { message, channel } of await this.unread(userId, read, channels, upTo)) {
       counts[channel] = (counts[channel] ?? 0) + 1
       if (this.fresh.has(message)) just?.push(message)
     }
     return counts
+  }
+
+  async unread(userId: string, read: Record<string, string>, channels: Set<string>, upTo?: ReadonlyMap<string, string | null>) {
+    if (upTo) for (const [id, { told }] of this.fresh) if (!told) this.pending.add(id)
+    await this.settle()
+    const waits = (message: string, channel: string) => channels.has(channel) && compareSnowflakes(message, read[channel] ?? '') > 0
+      && (upTo ? compareSnowflakes(message, upTo.get(channel) ?? '') <= 0 : this.fresh.get(message)?.told !== false)
+
+    const { rows } = await this.db.execute({ sql: `SELECT json_group_array(message_id) AS messages, json_group_array(channel_id) AS channels FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER} AND ${NOT_DISMISSED}`, args: [userId] })
+    const messages = JSON.parse(String(rows[0]!['messages'])) as string[], where = JSON.parse(String(rows[0]!['channels'])) as string[]
+    const direct = this.hub.dms.of(userId).filter((dm) => channels.has(dm.id)), own = new Set(direct.map((dm) => dm.id))
+    const found = messages.map((message, i) => ({ message, channel: where[i]! })).filter(({ message, channel }) => !own.has(channel) && waits(message, channel))
+    if (!direct.length) return found
+    const settings = this.hub.store.notificationSettingsNow(userId)
+    for (const { id } of direct) {
+      const muted = mutedNow(settings[id])
+      const lines = muted ? [] : await this.hub.twin.prisma.message.findMany({ where: { channelId: id, authorId: { not: userId }, id: { gt: read[id] ?? '0' } }, orderBy: { id: 'desc' }, take: DIRECT_AT_MOST, select: { id: true, authorId: true, extra: true } })
+      const carriers = this.hub.boards.carriers(lines.map((line) => line.id))
+      for (const line of lines) if (waits(line.id, id) && raises({ author: { id: line.authorId }, board_carrier: carriers.has(line.id), call: callOf(line.extra) }, userId, [], { muted })) found.push({ message: line.id, channel: id })
+    }
+    return found
   }
 
   async dismissMentions(userId: string, channels: Set<string>, pick: { messageIds?: string[]; channelId?: string; before?: string; guildChannels?: Set<string> }, restore = false): Promise<string[]> {

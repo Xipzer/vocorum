@@ -359,3 +359,63 @@ test('the test alert of a phone with its app closed goes through Apple too', asy
   expect(unlock(taken[0]!.body.w)).toMatchObject({ v: 1, alert_id: expect.stringMatching(/./), kind: 'mention', body: 'Notifications work on phone.', sound: 'default' })
   expect(await owed()).toEqual([])
 })
+
+test('the red number goes locked with each alert, and alone only where the owner allows it; an app that does not show it hears none', async () => {
+  const says = async (badge?: number) => {
+    const app = await appSocket(t.hub, phone)
+    open.push(app)
+    app.say('alerts.hello', { v: 1, shown: [], badge })
+    app.say('alerts.address', address())
+    app.focus(null, true, { id: `page-${badge}`, beside: 1, threads: [] })
+    await waitFor(async () => (await t.hub.store.pushSubscriptions()).some((s) => s.deviceId === phone))
+    await app.end()
+    taken.length = 0
+  }
+  const silent = async () => {
+    await t.hub.store.setNotificationSetting(t.config.ownerUserId, chat, { level: 'nothing', muted_until: null })
+    await say(`${you()} look`)
+    await t.hub.store.setNotificationSetting(t.config.ownerUserId, chat, { level: null, muted_until: null })
+  }
+  await says()
+  await silent()
+  await new Promise((r) => setTimeout(r, 700))
+  expect(taken).toHaveLength(0)
+  await says(1)
+  await silent()
+  await new Promise((r) => setTimeout(r, 700))
+  expect(taken).toHaveLength(0)
+  t.config.openNumber = true
+  await silent()
+  await waitFor(() => taken.length === 1)
+  // The other tests' stand unread too, and one thing of the page's own.
+  const { access, search, store } = t.hub, me = t.config.ownerUserId
+  const waits = 1 + (await search.unread(me, await store.readState(me), new Set((await access.view(me)).listed.keys()))).length
+  expect(taken[0]!.body).toEqual({ aps: { badge: waits } })
+  expect(taken[0]!.headers).toMatchObject({ 'apns-priority': '5', 'apns-collapse-id': 'number' })
+  await say(`${you()} and this`)
+  await waitFor(() => taken.length === 2)
+  expect(unlock(taken[1]!.body.w)).toMatchObject({ kind: 'mention', badge: waits + 1 })
+  t.config.openNumber = null
+})
+
+test('an alert waits for no number that is slow or cannot be told, and what an app has shown is taken in without one', async () => {
+  await asked()
+  const { iconNumbers, notifications } = t.hub
+  for (const slow of [() => new Promise<never>(() => {}), async () => { throw new Error('no room') }]) {
+    const of = vi.spyOn(iconNumbers, 'of').mockImplementation(slow)
+    // Each in a chat of its own: a second alert of one chat right after the first is held back.
+    const room = (await t.hub.twin.simulateChannelCreate({ name: 'room', guildId: t.config.guildId })).id
+    t.hub.access.invalidate()
+    const began = performance.now()
+    await say(`${you()} look`, room)
+    await waitFor(() => taken.length === 1)
+    expect(performance.now() - began).toBeLessThan(3000)
+    expect(unlock(taken.splice(0)[0]!.body.w)).not.toHaveProperty('badge')
+    of.mockRestore()
+  }
+  const here = vi.spyOn(iconNumbers, 'here').mockRejectedValue(new Error('no room')), given = vi.spyOn(notifications.owed, 'given')
+  await notifications.fromApp({ deviceId: phone, userId: t.config.ownerUserId } as never, 'alerts.hello', { v: 1, badge: 1, shown: ['one'] })
+  expect(given).toHaveBeenCalledWith(phone, ['one'])
+  here.mockRestore()
+  given.mockRestore()
+})

@@ -495,6 +495,14 @@ export class ClientEvents {
     return notified
   }
 
+  /** A frame for the app itself, not its page. False when it is not connected. */
+  toApp(deviceId: string, userId: string, event: string, data: unknown): boolean {
+    const [ws, c] = [...this.sockets].reverse().find(([ws, c]) => c.kind === 'app' && c.deviceId === deviceId && c.userId === userId && ws.readyState === WebSocket.OPEN) ?? []
+    if (!ws || !c || !this.hub.store.currentAppSession(deviceId, userId, this.hub.options.config.ownerUserId, c.session)) return false
+    this.aside(ws, c, event, data)
+    return true
+  }
+
   // Counts up each time a window says something: the highest is the one used last.
   private uses = 0
   private used = new WeakMap<WebSocket, number>()
@@ -560,6 +568,7 @@ export class ClientEvents {
 
   // Hub-made events (session state, machine health, settings).
   send(event: string, data: unknown, audience: Audience = {}) {
+    this.hub.iconNumbers.heard(event, data, audience.userId)
     // Queue outcomes, previews and rebuilt waveforms bypass the twin. Count
     // them even with no sockets. Private replies and agent receipts change
     // only the author's page, and read acknowledgements change no history.
@@ -963,9 +972,9 @@ export class ClientEvents {
       this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
       this.hub.presence.changed()
     })
-    // {op: 'focus', d: {channel_id: string | null, visible: boolean, front?: boolean, away?: 'locked', hand?: number | null, recording?: true, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
+    // {op: 'focus', d: {channel_id: string | null, visible: boolean, front?: boolean, away?: 'locked', hand?: number | null, recording?: true, live?: string[], typing?: string[], waits?: {id, beside, threads}, app?: {version, build?, platform?}}}
     ws.on('message', (raw) => {
-      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; front?: unknown; away?: unknown; hand?: unknown; recording?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
+      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; front?: unknown; away?: unknown; hand?: unknown; recording?: unknown; live?: unknown; typing?: unknown; writing?: unknown; waits?: unknown; app?: unknown; takes?: unknown } }
       try {
         message = JSON.parse(String(raw))
       } catch {
@@ -1005,6 +1014,7 @@ export class ClientEvents {
         for (const channel of connection.typing) if (!before?.has(channel)) void this.sendTyping(ws, connection, channel).catch(() => {})
       }
       if (!guest) this.writing.focus(connection, message.d.writing)
+      if (!guest && connection.kind === 'app') void this.hub.iconNumbers.page(connection, message.d.waits).catch((error) => console.error('[icon number]', error))
       if (!guest && connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
       this.hub.presence.changed()
       if (back) this.tellOwed(ws, connection)

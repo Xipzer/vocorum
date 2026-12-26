@@ -336,6 +336,10 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
     if (!/^\d{1,2}$/.test(v) || hours > 24) throw new Error('updatesApart: the hours between two automatic updates, 0 (each as soon as it is ready) to 24 (3 is the default)')
     return hours === 3 ? null : hours
   },
+  openNumber: (v) => {
+    if (v !== 'on' && v !== 'off') throw new Error('openNumber: on (the red number on the app of a sleeping iPhone or iPad changes at once, and Apple can read that number) or off (it changes with the next notification, locked, the default)')
+    return v === 'on' ? true : null
+  },
   localAccess: (v) => {
     if (v !== 'open' && v !== 'off') throw new Error('localAccess: open (no code or passkey at http://localhost on this computer) or off (every browser pairs)')
     return v === 'open' ? 'open' : null

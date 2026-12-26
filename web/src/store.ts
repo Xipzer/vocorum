@@ -26,6 +26,7 @@ import { because, failureText } from './failure.ts'
 import { notDoneFor, orNotDone } from './writes.ts'
 import { categoryMachine } from '../../src/category-machine.ts'
 import { previewText } from '../../src/preview-text.ts'
+import { counts, mentionsUser, mutedNow } from '../../src/red-number.ts'
 import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
@@ -2829,8 +2830,7 @@ class Store {
     const reachesBack = !page.hasMore || rows.some((m) => !snowflakeGt(m.id, after))
     const reachesEnd = !snowflakeGt(this.last(channelId), rows.at(-1)?.id)
     if (!reachesBack || !reachesEnd || page.gaps?.some((g) => snowflakeGt(g.before, after))) return false
-    const roles = rolesHere(this.data.state, channelId)
-    this.setMentions(channelId, rows.filter((m) => snowflakeGt(m.id, after) && mentionsUser(m, me, roles)).length)
+    this.setMentions(channelId, rows.filter((m) => snowflakeGt(m.id, after) && raises(m, this.data.state)).length)
     return true
   }
 
@@ -2843,14 +2843,15 @@ class Store {
     const read = { after }
     this.asking.set(channelId, read)
     void api.inbox({ channelId }).then(
-      ({ mentions }) => {
+      ({ mentions, counted }) => {
         if (this.asking.get(channelId) !== read) return
         this.asking.delete(channelId)
         // Not if the position moved again meanwhile: that move counted for itself.
         if (grant !== this.data.accessVersion || (this.data.seen[channelId] ?? '0') !== after) return
         // A newer mention may already have landed while the count was in flight.
         if (before !== this.data.mentions[channelId]) return this.askMentions(channelId, after)
-        const unread = mentions.filter((m) => !m.read).map((m) => m.message.id)
+        // A hub from before direct chats counted says only which mentions are unread.
+        const unread = counted ?? mentions.filter((m) => !m.read).map((m) => m.message.id)
         this.setMentions(channelId, unread.length)
         // One of them may still be on its way over the event line: it is in this count.
         this.justCounted = new Set([...this.justCounted, ...unread])
@@ -2872,7 +2873,7 @@ class Store {
   private named(m: Message, edited: boolean) {
     const me = this.data.state?.me.id
     if (!me || !m.author || typeof m.content !== 'string' || !snowflakeGt(m.id, this.data.seen[m.channel_id])) return
-    const now = mentionsUser(m, me, rolesHere(this.data.state, m.channel_id)), before = this.naming.get(m.id)
+    const now = raises(m, this.data.state), before = this.naming.get(m.id)
     this.naming.set(m.id, now)
     if (this.naming.size > 500) this.naming.delete(this.naming.keys().next().value!)
     if (edited && now !== before) this.mentionsChanged(m.channel_id, now)
@@ -3764,7 +3765,7 @@ class Store {
         // Only fresh ones: a message older than a minute is history arriving late, not news.
         if (news && !message.replaces && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
         const me = this.data.state?.me.id
-        const mention = Boolean(me && mentionsUser(message, me, rolesHere(this.data.state, message.channel_id)))
+        const mention = raises(message, this.data.state)
         const channel = news && this.channel(message.channel_id)
         const preview = channel && hasPreview(channel) && snowflakeGt(message.id, this.preview(channel.id)?.id)
           ? replyPreview(message) : undefined
@@ -4110,6 +4111,8 @@ class Store {
         const state = this.data.state
         const n = state?.notifications
         if (state && n) this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings, [d.scope_id]: { level: d.level, muted_until: d.muted_until } } } } })
+        // A direct chat counts only while it is not muted.
+        if (isDm(this.channel(d.scope_id))) this.askMentions(d.scope_id, this.data.seen[d.scope_id] ?? '0', true)
         break
       }
       case 'THREAD_MEMBER_UPDATE':
@@ -4713,11 +4716,12 @@ const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at
 const waiting = (s: Schedule) => s.kind === 'message' && (s.status === 'pending' || s.status === 'failed')
 const sortScheduled = (list: Schedule[]) => [...list].sort((a, b) => (a.next_at ?? Infinity) - (b.next_at ?? Infinity))
 
-// A message that mentions this person, as the hub counts it: it mentions everyone or a role of
-// theirs, or names them in the text or lists them; not their own, and not the carrier of a board.
-// The one rule for the live count, the Mark unread recount and the in-app notice.
-export const mentionsUser = (m: Message, me: string, roles: string[] = []) =>
-  !m.board_carrier && m.author.id !== me && (Boolean(m.mention_everyone) || Boolean(m.mention_roles?.some((id) => roles.includes(id))) || (m.content ?? '').includes(`<@${me}>`) || (m.content ?? '').includes(`<@!${me}>`) || Boolean(m.mentions?.some((u) => u.id === me)))
+export { mentionsUser }
+// Whether a message raises the red number (src/red-number.ts), for the live count and the Mark unread recount.
+function raises(m: Message, state: HubState | null | undefined) {
+  const chat = byId(state?.channels ?? [], m.channel_id)
+  return Boolean(state && counts(m, state.me.id, rolesHere(state, m.channel_id), isDm(chat) ? { muted: mutedNow(state.notifications?.settings[m.channel_id]) } : null))
+}
 
 // The roles this person holds in the server a chat is in.
 const NO_ROLES: string[] = []
@@ -4966,6 +4970,8 @@ function iconMoved(before: Data, now: Data) {
   return false
 }
 const mentionCounted = new WeakMap<Record<string, number>, number>()
+/** Of those, what stands in direct chats. */
+export const directTotal = (d: Data) => Object.keys(d.mentions).reduce((n, id) => (isDm(byId(d.state?.channels ?? [], id)) ? n + d.mentions[id]! : n), 0)
 export function mentionTotal(mentions: Record<string, number>): number {
   let n = mentionCounted.get(mentions)
   if (n === undefined) {

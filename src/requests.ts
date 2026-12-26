@@ -74,6 +74,12 @@ export class Requests {
     return (await this.db.execute({ sql: `SELECT * FROM change_requests WHERE ${where} ORDER BY created_at DESC LIMIT 200`, args })).rows as unknown as RequestRow[]
   }
 
+  /** Those that wait for the owner now, by their ids. */
+  async waiting(): Promise<string[]> {
+    await this.migrate()
+    return (await this.db.execute({ sql: "SELECT id FROM change_requests WHERE status = 'pending' AND expires_at > ?", args: [Date.now()] })).rows.map((row) => String(row['id']))
+  }
+
   private owner(): Viewer {
     return { userId: this.hub.options.config.ownerUserId, device: { id: 'request', name: 'request', userId: null, kind: 'web', createdAt: 0, lastSeenAt: null, revokedAt: null, local: false } }
   }

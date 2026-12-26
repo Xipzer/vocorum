@@ -968,7 +968,7 @@ export const api = {
   machineServices: (machine: string) => call<{ services: MachineService[] }>(`/client/machines/${encodeURIComponent(machine)}/services`),
   serviceLog: (unit: string) => call<{ lines: LogLine[] }>(`/client/services/${encodeURIComponent(unit)}/log`),
   serviceControl: (unit: string, verb: ServiceVerb) => call<{ services: Service[]; outcome?: ServiceOutcome }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
-  inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
+  inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[]; /** Of one chat: the messages its red number counts. */ counted?: string[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
   // Mentions he dismissed leave his list and counts for good, on every device; restore brings them
   // back (Undo). The answer has the ids touched and the unread mention counts as they are now.
   dismissMentions: (messageIds: string[], restore = false) => repeated<{ message_ids: string[]; mentions: Record<string, number> }>(`/client/mentions/${restore ? 'restore' : 'dismiss'}`, { method: 'POST', json: { message_ids: messageIds } }, { thing: '/client/mentions' }),
@@ -1146,7 +1146,7 @@ export const onTryFailed = (tell: () => void) => {
 // away: 'locked' while the computer's screen is locked, else not there.
 // hand: how many seconds ago the last touch, press, wheel or key in this window was, null before the first (src/hand.ts).
 // recording: true while a voice message is recorded, which is a hand too and goes on in a window nobody sees.
-let focus: { channel_id: string | null; visible: boolean; front: boolean; away?: 'locked'; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, front: true, live: [], typing: [], takes: native ? ['open-here', 'confirm-here', 'services-delta', 'services-still', 'writing'] : ['open-here', 'confirm-here', 'services-delta', 'services-still', 'pulse', 'writing'] }
+let focus: { channel_id: string | null; visible: boolean; front: boolean; away?: 'locked'; live: string[]; typing: string[]; takes: string[]; waits?: { id: string; beside: number; threads: string[] } } = { channel_id: null, visible: true, front: true, live: [], typing: [], takes: native ? ['open-here', 'confirm-here', 'services-delta', 'services-still', 'writing'] : ['open-here', 'confirm-here', 'services-delta', 'services-still', 'pulse', 'writing'] }
 const writing = new WritingOut(() => sendFocus())
 // When that last one was, and what the hub was told last: the time of one, and whether something was recorded.
 let touched = -Infinity, told = -Infinity, toldRecording = false
@@ -1204,6 +1204,12 @@ export function reportFocus(next: { channel_id: string | null; visible: boolean;
 export function reportLive(threads: string[]) {
   if (threads.length === focus.live.length && threads.every((id, i) => id === focus.live[i])) return
   focus = { ...focus, live: threads }
+  sendFocus()
+}
+/** What this page counts in its red number beside his chats (src/icon-number.ts). `id` is another each time: an app says the
+ *  last one again whenever it connects, also long after the page is gone. */
+export function reportWaits(beside: number, threads: string[]) {
+  focus = { ...focus, waits: { id: crypto.randomUUID(), beside, threads } }
   sendFocus()
 }
 // The channels whose typing notices this window shows, in the same way: a notice arrives every

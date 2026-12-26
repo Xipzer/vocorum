@@ -16,7 +16,7 @@ import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
-import { api, ApiError, connectEvents, onTryFailed, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { api, ApiError, connectEvents, onTryFailed, reconnectNow, reportWaits, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
 import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
@@ -75,7 +75,7 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
-import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById, writerMachine } from './store.ts'
+import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -698,17 +698,20 @@ function SystemLight({ status }: { status: PresenceStatus }) {
 
 // Everything waiting on you across every server. Each waiting thing is counted on one badge, where it
 // belongs (lesser point 2): an agent waiting on you (a question, an approval, a form) on the robot
-// (useWaits, as its badge counts it), and on the bell what people sent you, requests, reminders due
-// and failed runs. `all`, the app's icon and the tab's title, is the two badges' sum, from the same
-// counts the badges show, so it says what they say even after the Inbox or Agents lets one go.
+// (useWaits, as its badge counts it), on the bell what people sent you in the servers, requests, reminders
+// due and failed runs, and on its own row and the rail what stands in a direct chat. `all`, the app's icon
+// and the tab's title, is their sum, from the same counts the badges show, so it says what they say even
+// after the Inbox or Agents lets one go. The hub counts the same for a window that is closed (icon-number.ts):
+// `beside`, `threads` are what it cannot know, his dismissals here and an edition's own.
 function useInboxCount() {
   const mentions = useStore((d) => mentionTotal(d.mentions))
+  const direct = useStore((d) => directTotal(d))
   const alerts = useInboxAlerts()
   const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length)
   const due = useStore((d) => (d.reminders ?? []).filter((r) => r.due).length)
-  const robot = useWaits().rows.length
-  const bell = mentions + alerts.count - alerts.waits + requests + due
-  return { all: bell + robot, bell }
+  const { rows } = useWaits()
+  const beside = alerts.count - alerts.waits + requests + due
+  return { all: mentions + beside + rows.length, bell: mentions - direct + beside, beside, rows }
 }
 
 // The same count on the installed app's icon, where the platform has app badges.
@@ -723,6 +726,18 @@ function useAppBadge(count: number | null) {
     return () => document.removeEventListener('visibilitychange', back)
   }, [count])
 }
+
+// What the page counts beside his chats, for the hub, which goes on with it when this window is closed (icon-number.ts).
+function useWaitsTold({ beside, rows }: ReturnType<typeof useInboxCount>) {
+  const known = useCountKnown(), threads = rows.map((r) => r.id).join(' ')
+  useEffect(() => { if (known) reportWaits(beside, threads ? threads.split(' ') : []) }, [known, beside, threads])
+}
+
+// Everything the count is made of has been read.
+const useCountKnown = () => useStore((d) => {
+  const read = (list: 'requests' | 'reminders') => !!d.inboxReads?.[list] && d.inboxReads[list] !== 'loading'
+  return d.online && !d.pendingAccess && d.sessionsRead && read('reminders') && (d.state?.hub_owner === false || read('requests'))
+})
 
 // The three marks of the user panel say what their counts count, the same three ways: a mouse's
 // hover and a keyboard's focus (Tooltips reads the title), and a hold on a touch screen (explain).
@@ -743,10 +758,7 @@ function PanelMark({ kind, label, icon, onOpen, at, children }: { kind: string; 
 function useSwell(count: number) {
   const button = useRef<HTMLButtonElement>(null), was = useRef<number | null>(null)
   const desktop = useDesktop()
-  const known = useStore((d) => {
-    const read = (list: 'requests' | 'reminders') => !!d.inboxReads?.[list] && d.inboxReads[list] !== 'loading'
-    return d.online && !d.pendingAccess && d.sessionsRead && read('reminders') && (d.state?.hub_owner === false || read('requests'))
-  })
+  const known = useCountKnown()
   useEffect(() => {
     if (!known) return
     const more = was.current !== null && count > was.current
@@ -3979,8 +3991,9 @@ function Main() {
   }
   const chatId = channel && ![2, 4, 15].includes(channel.type) ? channel.id : null
 
-  const inboxCount = useInboxCount().all
+  const inboxWaits = useInboxCount(), inboxCount = inboxWaits.all
   useAppBadge(inboxCount)
+  useWaitsTold(inboxWaits)
   useLeftShells()
   useNamedFaces()
 
