@@ -12,6 +12,7 @@ import { store, useAccessScope, useStore } from './store.ts'
 import { can, P } from './perms.ts'
 import { Dialog } from './Dialog.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
+import { Frame } from './Frame.tsx'
 import { Icon } from './icons.tsx'
 import { useFocusKept, useModal } from './layers.ts'
 import { displayText } from '../../src/hidden-words.ts'
@@ -1811,7 +1812,7 @@ function EmbedVideo({ e, onOpen }: { e: Embed; onOpen: () => void }) {
     return (
       <div className="embed-video playing" style={style}>
         {iframe ? (
-          <iframe src={`${raw}${raw.includes('?') ? '&' : '?'}autoplay=1&auto_play=1`} title={e.title ?? 'Video'} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+          <Frame src={`${raw}${raw.includes('?') ? '&' : '?'}autoplay=1&auto_play=1`} title={e.title ?? 'Video'} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
         ) : (
           <InlineVideo src={src} controls autoPlay playsInline />
         )}

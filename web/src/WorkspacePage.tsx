@@ -27,6 +27,7 @@ import { Coming, Outlines } from './LoadingRows.tsx'
 import { usePageArrival } from './page-arrival.ts'
 import { TextWait, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
+import { Frame } from './Frame.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
 import { openOutside } from './outside.ts'
 
@@ -320,6 +321,8 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
     return () => window.removeEventListener('message', onMessage)
   }, [])
 
+  const arrival = usePageArrival(frame, { key: identity, thread, id: attachment ?? version.at, url: version.url, src, on: Boolean(src) && frames && !source })
+
   // The page hears when the size it is shown at, its display mode or the app's theme changes.
   useEffect(() => {
     const el = frame.current
@@ -340,10 +343,9 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       size.disconnect()
       look.disconnect()
     }
-  }, [source, display, identity, item.v, tips])
+  }, [source, display, identity, arrival.src, item.v, tips])
 
   const again = () => setReloads((r) => r + 1)
-  const arrival = usePageArrival(frame, { key: identity, thread, id: attachment ?? version.at, url: version.url, src, on: Boolean(src) && frames && !source })
   const n = item.versions.length
   const target = (at: number) => {
     const file = item.versions[at]
@@ -422,7 +424,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         <div className="wsp-arriving" data-waiting={arrival.here ? undefined : ''}>
           {arrival.problem ? <TextWait problem={arrival.problem} retry={arrival.retry} /> : (
             <>
-              <iframe key={identity} ref={frame} className="wsp-frame" src={arrival.src!} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} onLoad={arrival.onLoad} />
+              <Frame key={identity} ref={frame} className="wsp-frame" src={arrival.src!} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} onLoad={arrival.onLoad} />
               {!arrival.here && <Outlines of="page" label="Loading the page" />}
               {arrival.coming && <Coming {...arrival.coming} />}
             </>

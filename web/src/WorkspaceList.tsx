@@ -4,6 +4,7 @@
 
 import { wholeFile } from './api.ts'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Frame } from './Frame.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { formAsks } from './open-forms.ts'
 import { openPdf } from './pdf.ts'
@@ -135,7 +136,7 @@ function Look({ row }: { row: ListRow }) {
         : !failed && kind === 'waves' && made ? <span style={{ gap: PITCH - BAR }}>{made.split(' ').map((height, i) => <i key={i} style={{ width: BAR, height: `${height}px` }} />)}</span>
         : <Icon name={row.icon} size={20} />}
       {/* The page itself, as its viewer frames it, out of reach of a finger, the keyboard and the reader. */}
-      {near && kind === 'page' && <iframe src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" title="" tabIndex={-1} inert style={{ width: PAGE, transform: `scale(${LOOK / PAGE})` }} />}
+      {near && kind === 'page' && <Frame src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" title="" tabIndex={-1} inert style={{ width: PAGE, transform: `scale(${LOOK / PAGE})` }} />}
       {row.kind === 'video' && picture && !failed && <i><Icon name="play" size={16} /></i>}
     </span>
   )

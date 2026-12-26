@@ -6,6 +6,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { LitIcon } from './Empty.tsx'
+import { Frame } from './Frame.tsx'
 import { Icon } from './icons.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native, siteFrame } from './native.ts'
@@ -205,7 +206,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       </div>
     ) : (
       <div ref={stage} className={`wss-stage wsp-arriving${px ? ' sized' : ''}`} data-waiting={came === key ? undefined : ''}>
-        <iframe
+        <Frame
           key={key}
           onLoad={() => setCame(key)}
           ref={frame}

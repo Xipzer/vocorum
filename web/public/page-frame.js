@@ -46,6 +46,59 @@
       if (tries < 6) setTimeout(() => broken(el) && again(el), 500 * 2 ** tries)
     }
 
+    // A step a frame takes in the history is one of the whole app: his next Back went to where the page had been, not to what
+    // was before it. So the page keeps its steps here, under the names a browser has for them, and its first is the end of them.
+    const ownSteps = () => {
+      const { replaceState } = History.prototype
+      const put = (state, url) => (replaceState.call(history, state, '', url), { state, url: location.href })
+      const steps = [{ state: null, url: location.href }]
+      let at = 0
+      const add = (step) => steps.splice(++at, steps.length, step)
+      const leave = () => Object.assign(steps[at], { x: scrollX, y: scrollY })
+      history.pushState = (state, _, url) => { leave(); add(put(state, url)) }
+      history.replaceState = (state, _, url) => { steps[at] = put(state, url) }
+      history.go = (by) => {
+        if (!Number(by)) return location.reload()
+        setTimeout(() => {
+          const to = steps[at + Math.trunc(by)], from = location.href
+          if (!to) return
+          leave()
+          at = steps.indexOf(to)
+          put(to.state, to.url)
+          dispatchEvent(new PopStateEvent('popstate', { state: to.state }))
+          if (from.split('#')[1] !== to.url.split('#')[1]) dispatchEvent(new HashChangeEvent('hashchange', { oldURL: from, newURL: to.url }))
+          scrollTo({ left: to.x ?? 0, top: to.y ?? 0, behavior: 'instant' })
+        })
+      }
+      history.back = () => history.go(-1)
+      history.forward = () => history.go(1)
+
+      const here = (url) => url.split('#')[0] === location.href.split('#')[0]
+      addEventListener('click', (e) => {
+        const link = e.composedPath().find((el) => el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement)
+        if (!link?.href || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || link.hasAttribute('download')) return
+        if (link.href.includes('#') && here(link.href) && /^(_self)?$/i.test(link.target)) {
+          e.preventDefault()
+          if (link.href === location.href) return location.replace(link.href)
+          leave()
+          location.replace(link.href)
+          add({ state: null, url: location.href })
+        } else if (/^https?:/.test(link.href)) {
+          // No page but this one is shown here: the app asks him whether to open it.
+          e.preventDefault()
+          parent.postMessage({ jsonrpc: '2.0', id: 'link', method: 'ui/open-link', params: { url: link.href } }, '*')
+        }
+      })
+
+      // `location.hash = …` is the one way a browser lets nobody change: that step is the app's too, and is only followed.
+      addEventListener('hashchange', (e) => {
+        const url = location.href
+        if (!e.isTrusted || url === steps[at].url) return
+        if (steps[at - 1]?.url === url) at--
+        else add({ state: null, url })
+      }, true)
+    }
+
     // Films handed over. The element says the address it was given; it plays the Blob made of what came.
     const files = new Map()
     const waits = new Map()
@@ -141,6 +194,7 @@
           // An element's own load never reaches the window.
           document.addEventListener('load', (e) => { if (e.target instanceof HTMLLinkElement) look() }, true)
           addEventListener('load', show)
+          ownSteps()
           if (hands) hand()
         }
         document.write(hands ? quiet(data.words) : data.words)

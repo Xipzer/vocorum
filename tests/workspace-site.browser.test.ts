@@ -35,14 +35,40 @@ const pop = (p: Page) => p.locator('.workspace-pop')
 const inSite = (p: Page) => p.frameLocator('.wss-frame')
 
 /** The thread with the given items, its site answering at SITE: the paths it was asked for, in order. */
-// What the relay adds to a site's pages (Fork): it says where it is, and goes back or forward when asked.
-const RELAY_SCRIPT = `<script>
-const tell = () => parent.postMessage({ type: 'vocorum/site-location', href: location.href }, '*')
-addEventListener('load', tell); addEventListener('popstate', tell); addEventListener('hashchange', tell)
-addEventListener('message', (e) => { if (e.source === parent && e.data?.type === 'vocorum/site-history') history.go(e.data.go) })
-</script>`
+// What the machine's bot adds to a site's pages (the Kimaki fork, workspace-relay.ts NAV_SCRIPT, word for word): it says where
+// it is, goes back or forward when asked, and keeps its steps itself, so none is one of the app's.
+const RELAY_SCRIPT = `<script>(()=>{
+let KEY="vocorum/site-steps";const doc=Math.random(),put=History.prototype.replaceState;
+for(let w=window;w!==w.parent;w=w.parent){try{if(w.parent.location.origin!==location.origin)break}catch{break}for(let i=0;i<w.parent.length;i++)if(w.parent[i]===w)KEY+="/"+i}
+const tell=()=>{try{parent.postMessage({type:"vocorum/site-location",href:location.href},"*")}catch{}};
+let steps=[{url:location.href,state:history.state,doc}],at=0;
+const keep=(going)=>{try{sessionStorage.setItem(KEY,JSON.stringify({steps,at,going}))}catch{}};
+try{const was=JSON.parse(sessionStorage.getItem(KEY)),here=was&&was.steps[was.at];
+if(here&&(was.going||here.url===location.href)){steps=was.steps;at=was.at;Object.assign(here,{url:location.href,doc});if(here.state!=null)put.call(history,here.state,"")}}catch{}
+keep();
+const write=(state,url)=>{put.call(history,state,"",url);return{state,url:location.href,doc}};
+const add=(step,going)=>{Object.assign(steps[at],{x:scrollX,y:scrollY});steps.splice(++at,steps.length,step);keep(going)};
+const follow=(url)=>{if(url===location.href)return location.replace(url);const same=url.includes("#")&&url.split("#")[0]===location.href.split("#")[0];
+if(!same){add({url,state:null},true);return location.replace(url)}
+const from={x:scrollX,y:scrollY};location.replace(url);Object.assign(steps[at],from);steps.splice(++at,steps.length,{url:location.href,state:null,doc});keep();tell()};
+history.pushState=(state,_,url)=>{add(write(state,url));tell()};
+history.replaceState=(state,_,url)=>{steps[at]=write(state,url);keep();tell()};
+history.go=(by)=>{by=Math.trunc(by)||0;if(!by)return location.reload();setTimeout(()=>{const to=steps[at+by],from=location.href;if(!to)return;
+Object.assign(steps[at],{x:scrollX,y:scrollY});at+=by;if(to.doc!==doc){keep(true);return location.replace(to.url)}
+write(to.state,to.url);keep();dispatchEvent(new PopStateEvent("popstate",{state:to.state}));
+if(from.split("#")[1]!==to.url.split("#")[1])dispatchEvent(new HashChangeEvent("hashchange",{oldURL:from,newURL:to.url}));
+scrollTo({left:to.x||0,top:to.y||0,behavior:"instant"})})};
+history.back=()=>history.go(-1);history.forward=()=>history.go(1);
+const ours=(url)=>{try{return new URL(url).origin===location.origin}catch{return false}};
+if(window.navigation)navigation.addEventListener("navigate",(e)=>{if(e.navigationType!=="push"||!e.cancelable||e.formData||e.downloadRequest!=null||!ours(e.destination.url))return;
+e.preventDefault();const{url}=e.destination;setTimeout(()=>follow(url))});
+else addEventListener("click",(e)=>{const a=e.composedPath().find((el)=>el instanceof HTMLAnchorElement||el instanceof HTMLAreaElement);
+if(!a||!a.href||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.hasAttribute("download")||!/^(_self)?$/i.test(a.target)||!ours(a.href))return;e.preventDefault();follow(a.href)});
+addEventListener("load",tell);addEventListener("popstate",tell);addEventListener("hashchange",tell);
+addEventListener("message",(e)=>{if(e.source===parent&&e.data&&e.data.type==="vocorum/site-history")history.go(e.data.go)})
+})()</script>`
 
-async function open(p: Page, items: unknown[], id: string, { relay = false, answered = undefined as Promise<void> | undefined } = {}) {
+async function open(p: Page, items: unknown[], id: string, { relay = false, nested = false, answered = undefined as Promise<void> | undefined } = {}) {
   const asked: string[] = []
   // The hub lets the app frame its site addresses (asked of it with the rest; stand-in here).
   await p.route(`${f.origin}/`, async (r) => {
@@ -65,7 +91,7 @@ document.getElementById('where').textContent = location.pathname
 const wide = () => { document.getElementById('wide').textContent = innerWidth }
 wide()
 addEventListener('resize', wide)
-</script>${relay ? RELAY_SCRIPT : ''}<script>
+</script>${relay ? RELAY_SCRIPT : ''}${nested && r.request().frame().parentFrame() === p.mainFrame() ? '<iframe id="in" src="/in"></iframe>' : ''}<script>
 localStorage.setItem('visits', String(Number(localStorage.getItem('visits') || 0) + 1))
 document.getElementById('kept').textContent = localStorage.getItem('visits')
 </script>`,
@@ -164,11 +190,32 @@ test.skipIf(!behaviour && !stills)('a phone: the site fills the sheet under its 
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour)('a site with a frame of its own keeps its steps over a reload, and the frame keeps its own', async () => {
+  const p = await f.page('desktop')
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { relay: true, nested: true })
+  const path = pop(p).getByRole('textbox', { name: 'Path' }), back = pop(p).getByRole('button', { name: 'Back', exact: true })
+  const inner = inSite(p).frameLocator('#in')
+  await inner.getByRole('link', { name: 'Runs' }).waitFor()
+  const before = await p.evaluate(() => history.length)
+  await inSite(p).locator('main').first().getByRole('link', { name: 'Runs' }).click()
+  await expect.poll(() => path.inputValue()).toBe('/runs')
+  await inner.getByRole('link', { name: 'Sources' }).click()
+  await expect.poll(() => inner.locator('#where').innerText()).toBe('/sources')
+  await inSite(p).locator('body').evaluate(() => setTimeout(() => location.reload()))
+  await p.waitForTimeout(500)
+  await inner.getByRole('link', { name: 'Runs' }).waitFor()
+  await back.click()
+  await expect.poll(() => path.inputValue()).toBe('/')
+  expect(await p.evaluate(() => history.length)).toBe(before)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('with the relay\'s script, the path follows the site as he clicks in it, and Back and Forward step through it', async () => {
   const p = await f.page('desktop')
   await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/?cap=four`)], 'importer', { relay: true })
   const path = pop(p).getByRole('textbox', { name: 'Path' })
   await expect.poll(() => path.inputValue()).toBe('/?cap=four')
+  const before = await p.evaluate(() => history.length)
   const back = pop(p).getByRole('button', { name: 'Back', exact: true })
   const forward = pop(p).getByRole('button', { name: 'Forward', exact: true })
   expect([await back.isDisabled(), await forward.isDisabled()]).toEqual([true, true])
@@ -183,6 +230,22 @@ test.skipIf(!behaviour)('with the relay\'s script, the path follows the site as 
   await forward.click()
   await expect.poll(() => path.inputValue()).toBe('/sources')
   await expect.poll(() => forward.isDisabled()).toBe(true)
+  // However the site goes on, none of it is a step of the app's.
+  const go = (what: string) => inSite(p).locator('body').evaluate((_, js) => { setTimeout(js) }, what)
+  await go("location.href = '/settings'")
+  await expect.poll(() => path.inputValue()).toBe('/settings')
+  await go("history.pushState({ row: 7 }, '', '/settings/7'); addEventListener('popstate', (e) => { document.getElementById('wide').textContent = JSON.stringify(e.state) })")
+  await expect.poll(() => path.inputValue()).toBe('/settings/7')
+  await go("location.hash = 'keys'")
+  await expect.poll(() => path.inputValue()).toBe('/settings/7#keys')
+  await back.click()
+  await expect.poll(() => path.inputValue()).toBe('/settings/7')
+  expect(await inSite(p).locator('#wide').innerText()).toBe('{"row":7}')
+  for (const to of ['/settings', '/sources', '/runs', '/?cap=four']) {
+    await back.click()
+    await expect.poll(() => path.inputValue()).toBe(to)
+  }
+  expect([await back.isDisabled(), await p.evaluate(() => history.length)]).toEqual([true, before])
   await still(p, 'site-1440-relay')
   // A site without the script (its policy forbids it) has no Back or Forward: the path is what he typed.
   await p.context().close()
