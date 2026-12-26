@@ -374,9 +374,10 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`from 
     expect(moves.length).toBeLessThanOrEqual(1)
     await expect.poll(() => under.innerText()).toContain('Your message is answered once an agent is connected.')
     expect(await during(() => press(under, 'Connect this computer'))).toEqual([])
-    for (const now of [{ stage: 'start' }, { stage: 'failed', failed: 'start' }]) expect(await during(next(now), 3000)).toEqual([])
+    // Where his own OpenCode is too old for it, that is said, with the way out.
+    for (const now of [{ stage: 'start' }, { stage: 'failed', failed: 'start', old: { version: '2.0.10', needs: '2.0.29' } }]) expect(await during(next(now), 3000)).toEqual([])
     // The card says the same as the line, though it was the line that was pressed; and the button that came stands whole above the box.
-    expect(await card.innerText()).toContain('Your agent did not finish its first start.')
+    expect(await card.innerText()).toMatch(/OpenCode 2\.0\.10 is running on .+, and your agent needs 2\.0\.29 or newer\. Run "opencode upgrade"/)
     const again = (await under.getByRole('button', { name: 'Try again' }).boundingBox())!, box = (await p.locator('.composer').boundingBox())!
     expect(again.y + again.height).toBeLessThanOrEqual(box.y)
   } finally { await p.context().close() }

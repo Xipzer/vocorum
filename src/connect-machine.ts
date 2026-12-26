@@ -15,6 +15,7 @@ import type { AgentState, Computers } from './computers.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
 import { ADMIN_MACHINE, machineName, TALK_MACHINE } from './machine-names.ts'
 import { writeWhole } from './whole-file.ts'
+import { oldOpencodeWords, type OldOpencode } from './opencode-old.ts'
 
 export const MACHINE_SETUP_FEATURE = 'machine-setup'
 // The systems where a real first start has worked, from the installer to the agent's first answer. On
@@ -23,9 +24,9 @@ const WORKED: NodeJS.Platform[] = ['linux', 'win32', 'darwin']
 export const setsUpHere = (platform = process.platform) => WORKED.includes(platform)
 export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
-type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; /** When this try was started. */ began?: string; pid?: number }
+type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; old?: OldOpencode | null; at: string; /** When this try was started. */ began?: string; pid?: number }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; /** Its disk has not the room for that. */ short: { freeMb: number; needMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; /** Its disk has not the room for that. */ short: { freeMb: number; needMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; /** It failed because of this OpenCode, which runs here already. */ old: OldOpencode | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -133,6 +134,7 @@ export async function awayHere(config: HubConfig, paths: HubPaths, machines: str
 export async function connectMachine(config: HubConfig, paths: HubPaths, options: { machine?: string; log?: (line: string) => void } = {}) {
   const { hasPrograms, installPrograms, keptKimaki, kimakiSetup } = await import('./kimaki-setup.ts')
   const { readJson, writeJson } = await import('./discord/local.ts')
+  const { logSize, oldOpencode } = await import('./opencode-free-port.ts')
   const log = options.log ?? (() => {})
   const before = await known(paths)
   if (before.byHand) throw refuseByHand(before.here!)
@@ -140,7 +142,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   let machine = before.here ?? options.machine ?? before.free
   // Pressed again for one that is set up: with what it ran, which somebody may have chosen.
   const kept = before.here ? keptKimaki(paths, before.here) : null
-  let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install'
+  let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install', logged = 0
   const say = (next: Partial<Progress> & { stage: ConnectStage }) => {
     writeJson(progressFile(paths), { machine, at: new Date().toISOString(), began, pid: process.pid, ...next } satisfies Progress)
   }
@@ -160,6 +162,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     stage = 'setup'
     say({ stage })
     const logFile = path.join(paths.root, 'kimaki.log')
+    logged = logSize(paths)
     const already = before.here !== null && await runs(config, paths, machine)
     // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
     const general = before.first && (config.generalAgent ? config.generalAgent.machine === machine && !already : true)
@@ -177,7 +180,8 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
       const stopped = async () => {
         const moved = await otherPort(config, paths)
         if (moved) log(`Port ${moved.from} is held by another program, so OpenCode uses ${moved.to}.`)
-        return !already && fs.existsSync(pid) && runningPid(pid) === null
+        // A service manager starts it again and again, which it would not say here.
+        return !already && (oldOpencode(paths, logged) !== null || (fs.existsSync(pid) && runningPid(pid) === null))
       }
       // Its channel can be there before it is (first-start.ts), so that alone does not say that it answers.
       for (const until = Date.now() + 300_000; !(await runs(config, paths, machine)); await new Promise((resolve) => setTimeout(resolve, 1000))) {
@@ -194,8 +198,9 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
       fs.rmSync(progressFile(paths), { force: true })
       throw new Error('Cancelled. What was downloaded is removed.')
     }
-    say({ stage: 'failed', failed: stage })
-    throw error
+    const old = stage === 'start' ? oldOpencode(paths, logged) : null
+    say({ stage: 'failed', failed: stage, old })
+    throw old ? new Error(oldOpencodeWords(old)) : error
   } finally {
     fs.rmSync(cancelFile(paths), { force: true })
   }
@@ -224,6 +229,7 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     byHand,
     general,
     stage: byHand ? null : stopped ? 'failed' : (progress?.stage ?? null),
+    old: (!byHand && progress?.stage === 'failed' && progress.old) || null,
     failed: byHand ? null : stopped ? (progress.stage as Exclude<ConnectStage, 'ready' | 'failed'>) : (progress?.failed ?? null),
   }
 }

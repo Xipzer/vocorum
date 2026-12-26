@@ -19,7 +19,8 @@ import { botEnv, notCounted, websiteLine, type HubPaths } from './config.ts'
 import { firstStart } from './first-start.ts'
 import { agentEnv, findKimaki, hasPrograms, installPrograms, kimakiArgs, kimakiCommand, kimakiService, ownPrograms, PROGRAMS, PROGRAMS_SIZE, runBy, startKimaki, tooLittleRoom } from './kimaki-setup.ts'
 import { NAME } from './machine-names.ts'
-import { portTaken, takeOtherPort } from './opencode-free-port.ts'
+import { logSize, oldOpencode, portTaken, takeOtherPort } from './opencode-free-port.ts'
+import { oldOpencodeWords } from './opencode-old.ts'
 import { ownCommand } from './own-command.ts'
 import { runningPid } from './folder-owner.ts'
 import { readEnv, serviceManager, stopAgent } from './platform.ts'
@@ -180,9 +181,10 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   // A hub from before this does not name its server: the agent then greets as it always did.
   const { guild } = (await call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']).catch(() => ({ body: {} as Record<string, unknown> }))).body
   if (typeof guild === 'string') await firstStart(paths, { machine, command: await kimaki(paths), ca: caFile(paths), guild })
+  const logged = logSize(paths)
   await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths), ca: caFile(paths), keep: false })
   log('Waiting for its first start (this can take a few minutes)...')
-  return { machine, online: await comesOnline(paths, () => call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']), log) }
+  return { machine, online: await comesOnline(paths, () => call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']), log, logged) }
 }
 
 const at = ({ address, port }: { address: string; port: number }) => `https://${address.includes(':') ? `[${address}]` : address}:${port}`
@@ -222,11 +224,13 @@ async function patient(work: () => Promise<Answer>, log: (line: string) => void)
   }
 }
 
-async function comesOnline(paths: HubPaths, look: () => Promise<Answer>, log: (line: string) => void) {
+async function comesOnline(paths: HubPaths, look: () => Promise<Answer>, log: (line: string) => void, logged: number) {
   const until = Date.now() + ONLINE_MS, pid = path.join(paths.root, 'kimaki.pid')
   const managed = (await serviceManager()) !== null
   while (Date.now() < until) {
     if (await look().then(({ body }) => body['online'] === true, () => false)) return true
+    const old = oldOpencode(paths, logged)
+    if (old) throw new Error(oldOpencodeWords(old, undefined, 'run the line again; it needs no code'))
     const taken = await portTaken(paths)
     const moved = taken && await takeOtherPort(paths, taken)
     if (moved) log(`Port ${moved.from} is held by another program, so OpenCode uses ${moved.to}.`)

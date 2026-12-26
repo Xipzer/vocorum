@@ -27,6 +27,7 @@ import { DatabaseSync } from 'node:sqlite'
 const data = process.argv[process.argv.indexOf('--data-dir') + 1]
 fs.appendFileSync(path.join(data, '..', 'starts'), process.env.KIMAKI_LOCK_PORT + (process.env.KIMAKI_DATA_DIR ? ' leaked' : '') + '\\n')
 if (fs.existsSync(path.join(data, '..', 'break'))) process.exit(1)
+if (fs.existsSync(path.join(data, '..', 'old'))) { console.log('OpenCode 2.0.10 is older than the minimum 2.0.29. Run: opencode upgrade'); process.exit(1) }
 const settings = path.join(process.env.HOME, '.config/opencode/service.json')
 const { port } = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, 'utf8')) : { port: 0 }
 await new Promise((resolve) => net.createServer().once('error', () => {
@@ -188,6 +189,16 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   expect(await local()).toMatchObject({ machine: 'desk', stage: 'failed', failed: 'start' })
   fs.rmSync(path.join(t.paths.root, 'break'))
 
+  // His own OpenCode runs here and is too old for it: that is said, with what to do, and not again once it has gone.
+  fs.writeFileSync(path.join(t.paths.root, 'old'), '')
+  await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow(/OpenCode 2\.0\.10 is running on this computer, and your agent needs 2\.0\.29 or newer\. Run "opencode upgrade"/)
+  expect(await local()).toMatchObject({ failed: 'start', old: { version: '2.0.10', needs: '2.0.29' } })
+  fs.rmSync(path.join(t.paths.root, 'old'))
+  fs.writeFileSync(path.join(t.paths.root, 'break'), '')
+  await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow(/stopped/)
+  expect(await local()).toMatchObject({ failed: 'start', old: null })
+  fs.rmSync(path.join(t.paths.root, 'break'))
+
   // Another program holds the port of its OpenCode, which gets another one within this same try.
   const holder = net.createServer().listen(0, '127.0.0.1')
   await new Promise((resolve) => holder.once('listening', resolve))
@@ -211,7 +222,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   await expect(promise(owner, elsewhere.id)).rejects.toThrow(/404/)
   const given: string[] = []
   const give = vi.spyOn(t.hub.twin, 'giveMessage').mockImplementation(async (id) => (given.push(id), 1))
-  await comes(connectMachine(config(), t.paths, { machine: 'desk' }), 3)
+  await comes(connectMachine(config(), t.paths, { machine: 'desk' }), 5)
   await expect.poll(() => given).toEqual([asked.id])
   give.mockRestore()
   // It has one now: nothing more is promised.
@@ -219,8 +230,8 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   await expect.poll(() => local(false)).toMatchObject({ machine: 'desk', state: 'away', stage: 'ready', failed: null, here: false })
   const pid = runningPid(path.join(t.paths.root, 'kimaki.pid'))
   expect(pid).toBeGreaterThan(0)
-  // One that broke, one whose port was held, and this one.
-  expect(starts()).toHaveLength(3)
+  // Two that broke, one beside an old OpenCode, one whose port was held, and this one.
+  expect(starts()).toHaveLength(5)
   const { port } = JSON.parse(fs.readFileSync(settings, 'utf8')) as { port: number }
   expect(port).not.toBe(held)
   expect(port).toBeGreaterThanOrEqual(20_000)
@@ -234,7 +245,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   expect(await t.hub.twin.prisma.channel.count({ where: { name: 'kimaki' } })).toBe(0)
 
   // Again: the same machine, the same bot, the same process.
-  await comes(connectMachine(config(), t.paths), 3)
+  await comes(connectMachine(config(), t.paths), 5)
   expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBe(pid)
   expect((await t.hub.store.listBots()).filter((b) => !b.revokedAt && b.machine !== 'talk')).toHaveLength(1)
   await expect(connectMachine(config(), t.paths, { machine: 'other' })).rejects.toThrow(/already connected as desk/)
@@ -250,7 +261,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   fs.renameSync(ours, aside)
   fs.writeFileSync(env, fs.readFileSync(env, 'utf8').replace(/^# kimaki: .*$/m, `# kimaki: ${process.execPath} ${his}`))
   expect(await local()).toMatchObject({ needs: null })
-  await comes(connectMachine(config(), t.paths), 5)
+  await comes(connectMachine(config(), t.paths), 7)
   expect(fs.existsSync(ours)).toBe(false)
   expect(fs.readFileSync(env, 'utf8')).toContain(`# kimaki: ${process.execPath} ${his}\n`)
   fs.renameSync(aside, ours)
@@ -265,7 +276,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
     expect(await local()).toMatchObject({ machine: 'desk', state: 'connected' })
     await connectMachine(config(), t.paths)
     expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
-    expect(starts()).toHaveLength(5)
+    expect(starts()).toHaveLength(7)
   } finally { await bot.destroy() }
 }, 60_000)
 

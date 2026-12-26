@@ -4,6 +4,7 @@
 // computer, starts it, and he is asked first.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { oldOpencodeWords } from '../../src/opencode-old.ts'
 import { api, type LocalMachine } from './api.ts'
 import { useGrows } from './card-grows.ts'
 import { Confirm } from './Confirm.tsx'
@@ -110,6 +111,7 @@ export function useConnectComputer(): Connecting | null {
       : working && local.saved != null ? `Kimaki is downloaded. Saving it on this computer: ${Math.floor(100 * local.saved)}%.`
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
       : local.short && !stopped && (!again || local.failed === 'install') ? `There is not enough space on ${named}: your agent needs ${local.short.needMb} MB, and ${local.short.freeMb} MB are free.`
+      : again && local.old ? oldOpencodeWords(local.old, named)
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
       : `${stopped ? `The agent on ${named} is not running.` : 'No agent is connected yet.'}${there}`
   return {

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { HubPaths } from './config.ts'
 import { opencodeCommand, portFree } from './kimaki-setup.ts'
+import { oldInLog, type OldOpencode } from './opencode-old.ts'
 import { startAgentsAgain } from './platform.ts'
 
 const CONNECTED = 'connected to OpenCode'
@@ -15,11 +16,11 @@ const TAIL = 64 * 1024
 // A Kimaki that cannot start tries again every 10 s, or has just ended.
 const RECENT_MS = 2 * 60_000
 
-function tail(file: string): string {
+function tail(file: string, from = 0): string {
   const fd = fs.openSync(file, 'r')
   try {
     const size = fs.fstatSync(fd).size
-    const text = Buffer.alloc(Math.min(size, TAIL))
+    const text = Buffer.alloc(Math.min(size - from, TAIL))
     return text.toString('utf8', 0, fs.readSync(fd, text, 0, text.length, size - text.length))
   } finally {
     fs.closeSync(fd)
@@ -37,11 +38,22 @@ function chosenPort(): number | null {
   }
 }
 
+function lately(paths: HubPaths): string {
+  const log = path.join(paths.root, 'kimaki.log')
+  return !fs.existsSync(log) || Date.now() - fs.statSync(log).mtimeMs > RECENT_MS ? '' : tail(log)
+}
+
+export const logSize = (paths: HubPaths): number => fs.statSync(path.join(paths.root, 'kimaki.log'), { throwIfNoEntry: false })?.size ?? 0
+
+/** Null: that is not why this computer's agent did not start. `from`: how long the log was before this try, as the last one may have ended so too. */
+export function oldOpencode(paths: HubPaths, from: number): OldOpencode | null {
+  const size = logSize(paths)
+  return size === 0 ? null : oldInLog(tail(path.join(paths.root, 'kimaki.log'), size >= from ? from : 0), CONNECTED)
+}
+
 /** The port that keeps this computer's agent from starting now. */
 export async function portTaken(paths: HubPaths): Promise<number | null> {
-  const log = path.join(paths.root, 'kimaki.log')
-  if (!fs.existsSync(log) || Date.now() - fs.statSync(log).mtimeMs > RECENT_MS) return null
-  const from = portInTheWay(tail(log))
+  const from = portInTheWay(lately(paths))
   // Another one is set already, and Kimaki has not started with it yet.
   return !from || (chosenPort() ?? from) !== from || (await portFree(from)) ? null : from
 }
