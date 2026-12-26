@@ -8,6 +8,7 @@ import type { SecretAsk } from '../../src/secret-ask-types.ts'
 import { view } from './guests/view.ts'
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
+import type { Release } from '../../src/release-types.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
 import type { ServerOrder, ServerStep } from '../../src/server-order.ts'
 import type { OpenForm } from '../../src/form-types.ts'
@@ -408,7 +409,6 @@ export async function botAnswered(asked: Promise<InteractionResult>): Promise<In
   return result
 }
 
-export type HubRelease = { commit: string; date: string; title: string; notes: string[] }
 export type HubUpdate = {
   mode: 'off' | 'notify' | 'auto'
   // With mode auto: a version is installed as soon as it is ready, also while agents are working.
@@ -417,7 +417,7 @@ export type HubUpdate = {
   kept_until?: number | null
   // His press waits there: until a call is over (a restart cuts it), or the update before it. A hub from before this refuses it.
   waits?: 'call' | 'update' | null
-  checked: { supported: false; reason: string } | { supported: true; current: HubRelease; target?: string | null; checked_at: number; available: HubRelease[]; blocked: string | null } | null
+  checked: { supported: false; reason: string } | { supported: true; current: Release; target?: string | null; checked_at: number; available: Release[]; blocked: string | null } | null
   run: { to?: string; status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
   // The agent on the hub's computer still runs the programs of the version before; null or absent: it does not.
   // since: they are downloaded and wait until the agent works on nothing (wall time, ms).

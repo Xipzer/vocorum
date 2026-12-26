@@ -33,6 +33,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { deviceListener, hubPaths, initHub, loadConfig, type HubConfig } from './config.ts'
+import type { Release } from './release-types.ts'
 
 const paths = hubPaths()
 const repo = path.resolve(import.meta.dirname, '..')
@@ -651,8 +652,12 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     requireConfig()
     const updates = await import('./updates.ts')
     const when = (iso: string) => iso.slice(0, 10)
-    const show = (releases: Array<{ date: string; title: string; notes: string[] }>) => {
+    const show = (releases: Release[]) => {
       for (const r of releases) {
+        if (r.news) {
+          for (const { text } of r.news) console.log(`\n${when(r.date)}  ${text}`)
+          continue
+        }
         console.log(`\n${when(r.date)}  ${r.title}`)
         for (const note of r.notes) console.log(`  - ${note}`)
       }

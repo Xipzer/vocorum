@@ -1,12 +1,14 @@
 // Running git and the build tools for the updater, and reading commits as releases: every
-// published commit is one, and its title and "- " lines are the change log people read.
+// published commit is one. The change log people read is its "News: " lines (newsIn); where nobody wrote any, its title
+// and "- " lines.
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { News, Release } from './release-types.ts'
 
-export type Release = { commit: string; date: string; title: string; notes: string[] }
+export type { Release } from './release-types.ts'
 
 // A failed command's whole output, for the update log.
 export class CommandError extends Error {
@@ -64,10 +66,22 @@ export async function history(repo: string, ...range: string[]): Promise<Release
     if (!changed) return []
   }
   const log = await git(repo, ['log', '--format=%H%x1f%cI%x1f%s%x1f%b%x1e', ...range])
+  let told = false
   return log.split('\x1e').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
     const [commit = '', date = '', title = '', body = ''] = entry.split('\x1f')
-    return { commit, date, title, notes: bullets(body) }
+    const news = newsIn(body) ?? (told ? [] : undefined)
+    told ||= news !== undefined
+    return { commit, date, title, notes: bullets(body), ...(news && { news }) }
   })
+}
+
+// What somebody who uses the hub gets, a line for each thing: "News: …", or "Top news: …" for what matters most. Written on
+// the last commit of a piece of work, for all of it: the commits before it say nothing by themselves. "News: none" for
+// work with nothing in it to see.
+function newsIn(body: string): News[] | undefined {
+  const lines = [...body.matchAll(/^(Top news|News): *(\S.*)$/gm)]
+  if (!lines.length) return undefined
+  return lines.filter(([, , text]) => text!.trim() !== 'none').map(([, kind, text]) => ({ text: text!.trim(), ...(kind === 'Top news' && { top: true as const }) }))
 }
 
 // Commits that change nothing a person using the hub sees, named by the area before the
@@ -80,6 +94,9 @@ export function backstage(title: string) {
   const colon = title.indexOf(': ')
   return colon > 0 && colon <= 40 && BACKSTAGE.test(title.slice(0, colon))
 }
+
+/** The releases worth an update: with news, or not backstage by their title. */
+export const listed = (releases: Release[]) => releases.filter((r) => r.news?.length || !backstage(r.title))
 
 // The "- " lines of a commit message, each with the indented lines it wraps onto.
 function bullets(body: string): string[] {

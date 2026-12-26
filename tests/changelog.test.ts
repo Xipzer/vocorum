@@ -1,6 +1,6 @@
 // The hub's new versions as a change log: grouped per day, newest first, a release's own notes before its title.
 import { expect, test } from 'vitest'
-import { changeDays, firstLines } from '../web/src/changelog.ts'
+import { changeDays, topLines } from '../web/src/changelog.ts'
 
 const r = (commit: string, date: string, title: string, notes: string[] = []) => ({ commit, date, title, notes })
 
@@ -18,7 +18,6 @@ test('one entry per day, newest first, with each release\'s notes or else its ti
     ['2026-11-28', ['Links open in the browser']],
   ])
   expect(new Set(days.flatMap((d) => d.lines.map((l) => l.id))).size).toBe(5)
-  // The first lines keep their days as headings; a day cut short keeps its newest lines.
-  expect(firstLines(days, 4).map((d) => d.lines.length)).toEqual([3, 1])
-  expect(firstLines(days, 2).map((d) => d.lines.length)).toEqual([2])
+  // On top, with nothing marked as mattering most: the newest.
+  expect(topLines(days, 4).map((l) => l.text)).toEqual(['Messages: link previews turned off show none', 'Right click opens the menu.', 'The icon follows the system theme.', 'Voice: faster'])
 })

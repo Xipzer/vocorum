@@ -2,8 +2,8 @@
 //
 // A hub is a git checkout. Its updates come from the place it was cloned from
 // (the checkout's own remote and branch), so a mirror or a fork keeps updating
-// from its own source. Every published commit is a release: its title and its
-// "- " lines are the change log people read.
+// from its own source. Every published commit is a release, and git.ts reads from
+// it the change log people see.
 //
 // Checking asks the remote for one commit id. Only when that differs is the
 // new history fetched. Installing takes a backup, builds the new version in a
@@ -24,7 +24,7 @@ import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { diskFull, freeMb, FULL, LEAST_MB } from './disk-room.ts'
 import { updateSources } from './extensions.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
-import { backstage, CommandError, fetchFor, git, history, run, type Release } from './git.ts'
+import { backstage, CommandError, fetchFor, git, history, run, type Release, listed } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { PutOff } from './put-off.ts'
@@ -387,7 +387,7 @@ export async function check(paths: HubPaths, repo: string): Promise<Checked> {
   const { run } = load(paths)
   if (from === gitCheckout && run && run.status !== 'failed' && (await git(repo, ['rev-parse', 'HEAD']).catch(() => '')) === run.to) await noteInstalled(repo, run.to)
   const found = await from.look(repo)
-  const shown = typeof found === 'string' ? [] : found.available.filter((r) => !backstage(r.title))
+  const shown = typeof found === 'string' ? [] : listed(found.available)
   const checked: Checked = typeof found === 'string' ? { supported: false, reason: found } : { supported: true, checked_at: Date.now(), ...found, available: shown, target: shown.length ? found.target : null }
   save(paths, { checked })
   return checked

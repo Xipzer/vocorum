@@ -161,6 +161,25 @@ async function actionsAre(p: Page, want: string[], { timeout }: { timeout?: numb
 const calls = (p: Page, name: string) => p.evaluate(name => (window as any).calls.filter((c: string) => c === name).length, name)
 const check = test.skipIf(!ready)
 
+check('the news of a version, what matters most on top, and only that is counted', async () => {
+  const said = (n: number, date: string, ...news: Array<{ text: string; top?: true }>) => ({ ...release(n, date, `Inner work ${n}`), news })
+  const p = await open({ checked: checked([
+    said(1, '2026-11-30T12:00:00Z', { text: 'The clock shows seconds' }), said(2, '2026-11-30T11:00:00Z'),
+    said(3, '2026-11-29T12:00:00Z', { text: 'You can search in pictures', top: true }, { text: 'A chat opens at once' }), said(4, '2026-11-28T12:00:00Z'), said(5, '2026-11-27T12:00:00Z', { text: 'Pins keep their place' }),
+  ]) })
+  const lines = p.locator('.changelog-lines li')
+  await expect.poll(() => lines.allInnerTexts()).toEqual(['You can search in pictures', 'The clock shows seconds', 'A chat opens at once'])
+  await p.getByRole('button', { name: 'Show all 4 changes' }).click()
+  expect(await lines.allInnerTexts()).toEqual(['The clock shows seconds', 'You can search in pictures', 'A chat opens at once', 'Pins keep their place'])
+  expect(await p.locator('.changelog-date').allInnerTexts()).toEqual(['30 NOVEMBER 2026', '29 NOVEMBER 2026', '27 NOVEMBER 2026'])
+  await p.context().close()
+  // Work with nothing in it to see is still an update, with no list.
+  const q = await open({ checked: checked([said(1, '2026-11-30T12:00:00Z')]) })
+  await actionsAre(q, ['Update now'])
+  expect(await q.locator('.changelog').count()).toBe(0)
+  await q.context().close()
+})
+
 check('one status for current, offered, running, failed, blocked and manually updated hubs', async () => {
   let p = await open({ checked: checked([]) })
   await expect.poll(() => status(p)).toBe('Vocorum is up to date\nChecked 4 min ago.')

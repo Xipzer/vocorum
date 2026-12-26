@@ -12,7 +12,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { knownDevices, useKnown } from './known.ts'
 import { Outlines, Unread } from './LoadingRows.tsx'
 import { motionAt } from './motion.ts'
-import { changesOf, firstLines, type ChangeDay } from './changelog.ts'
+import { changesOf, topLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows, type DeviceState } from './device-ui.ts'
 import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -45,7 +45,7 @@ function ChangeList({ days }: { days: ChangeDay[] }) {
   const [all, setAll] = useState(cameBack?.all ?? false)
   const total = days.reduce((n, d) => n + d.lines.length, 0)
   if (!total) return null
-  const shown = all ? days : [{ key: 'preview', label: "What's new", lines: firstLines(days, 3).flatMap(day => day.lines) }]
+  const shown = all ? days : [{ key: 'preview', label: "What's new", lines: topLines(days, 3) }]
   return (
     <section className="changelog" data-all={all || undefined} aria-label="What's new">
       {shown.map(d => (
