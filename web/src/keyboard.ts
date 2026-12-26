@@ -103,6 +103,8 @@ const covered = (chat: Element, height: number) => chat === standFor ? Math.max(
 // with zero keyboard height. Use the reported cover for placement only.
 const overlayCover = (height = px('--kb-height')) =>
   Math.max(height, parseFloat(document.documentElement.style.getPropertyValue('--kb-cover')) || 0)
+/** Where the window ends for what floats over a page: at the keyboard's top while that lies over the page. */
+export const clearFoot = () => window.innerHeight - (keyboardOverlay() && document.documentElement.dataset['kb'] === 'open' ? overlayCover() : 0)
 export function keyboardLift(inside: Element) {
   const chat = inside.closest('.chat')
   return chat && keyboardOverlay() ? liftFor(footOf(chat), covered(chat, overlayCover())) : 0

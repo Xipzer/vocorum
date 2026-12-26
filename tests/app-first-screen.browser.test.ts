@@ -8,6 +8,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { Hub } from '../src/hub.ts'
+import { appKeyboard, overlayOn } from './fold-kit.ts'
 import { LOGIN, startTestHub } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -31,10 +32,10 @@ afterAll(async () => {
 })
 
 // The words the app rejects pair_by_code with, as a Tauri command does: a plain string.
-async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = { width: 390, height: 844 }) {
+async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = { width: 390, height: 844 }, keyboard = 0) {
   const ctx = await browser.newContext({ viewport: size, reducedMotion: 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
   await ctx.addInitScript(`window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') throw ${JSON.stringify(said)}; return null } }`)
-  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'ios', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['scan', 'pair-code', 'pair-advanced'] } }))
+  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'ios', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['scan', 'pair-code', 'pair-advanced', ...(keyboard ? ['keyboard', 'keyboard-overlay'] : [])] } }))
   await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
   const p = await ctx.newPage()
   p.setDefaultTimeout(10_000)
@@ -42,6 +43,12 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = {
   await p.getByRole('button', { name: by === 'code' ? 'Enter code' : 'Advanced setup' }).click()
   await p.getByLabel('Code').fill('ABC123')
   if (by === 'advanced') await p.getByLabel('Hub address').fill('192.0.2.7')
+  if (keyboard) {
+    await overlayOn(p)
+    await p.getByLabel('Code').focus()
+    await appKeyboard(p, keyboard)
+    await p.waitForTimeout(300)
+  }
   await p.getByRole('button', { name: 'Add this device' }).click()
   const alert = p.getByRole('alert')
   await alert.waitFor()
@@ -51,7 +58,7 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = {
     const words = el.querySelector('[data-words]')!, act = el.querySelector('button')
     return { pill: box(el), words: box(words), lines: Math.round(words.getBoundingClientRect().height / parseFloat(getComputedStyle(words).lineHeight)), act: act && box(act), go: box(document.querySelector('.button.success')!) }
   })
-  if (process.env['PILL_SHOTS']) await p.screenshot({ path: `${process.env['PILL_SHOTS']}/${said.split(':')[0]}-${size.width}.png` })
+  if (process.env['PILL_SHOTS']) await p.screenshot({ path: `${process.env['PILL_SHOTS']}/${said.split(':')[0]}-${size.width}${keyboard ? '-keys' : ''}.png` })
   const act = p.locator('.error-pill').getByRole('button', { name: 'Open Advanced setup' })
   const out = { text: await alert.innerText(), advanced: await act.count(), drawn, head: '' }
   if (out.advanced) await act.click()
@@ -85,6 +92,15 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }])
       if (act) expect(act.top >= words.bottom || act.left >= words.right, word).toBe(true)
     }
   }, 90_000)
+
+// The app's keyboard lies over the page: at the window's foot the pill stood behind it, and a wrong code said nothing.
+for (const [size, keyboard] of [[{ width: 402, height: 874 }, 336], [{ width: 375, height: 667 }, 260]] as const)
+  check(`${size.width} wide with the keyboard up: the reason stands above it and covers neither the field nor the button`, async () => {
+    const { drawn: { pill, go } } = await typeCode('BAD_CODE: Unknown pairing code', 'code', size, keyboard)
+    expect(pill.top).toBeGreaterThanOrEqual(0)
+    expect(pill.bottom).toBeLessThanOrEqual(size.height - keyboard)
+    expect(pill.bottom <= go.top || pill.top >= go.bottom).toBe(true)
+  })
 
 check('a certificate that is not the right one says on Advanced setup what that can mean, and nothing else does', async () => {
   for (const by of ['code', 'advanced'] as const) expect((await typeCode('CERT_MISMATCH: x', by)).head, by).toContain('Someone may be in between.')

@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createPortal } from 'react-dom'
 import { useAwaySaid } from './hub-away.ts'
 import { Icon } from './icons.tsx'
+import { clearFoot } from './keyboard.ts'
 import { restsAt } from './layers.ts'
 import { useFades } from './LineParts.tsx'
 import { Waits } from './WaitRing.tsx'
@@ -112,11 +113,11 @@ export function ErrorPills() {
       most(over.right - over.left - 24)
       el.toggleAttribute('data-head', Boolean(layer))
       if (!layer) {
-        // At the foot, clear of the bar that the page keeps there.
+        // At the foot, clear of the bar that the page keeps there and of a keyboard over it.
         const found = [...page.querySelectorAll<HTMLElement>(BARS)]
         for (const bar of found) sizes.observe(bar)
         const bars = found.filter((bar) => bar.offsetHeight).map(restsAt).filter((bar) => Math.abs((bar.left + bar.right) / 2 - middle) < (bar.right - bar.left + el.offsetWidth) / 2)
-        say('--pill-foot', whole.bottom - Math.min(over.bottom - 16, ...bars.map((bar) => bar.top - 8)))
+        say('--pill-foot', whole.bottom - Math.min(over.bottom - 16, clearFoot() - 12, ...bars.map((bar) => bar.top - 8)))
         say('--pill-up', all.bottom - whole.bottom)
         // Over the field that has his words, or the button the page is about: then at the page's head.
         const spot = restsAt(el), typing = document.activeElement?.matches('input, textarea, [contenteditable]') ? [document.activeElement] : []
