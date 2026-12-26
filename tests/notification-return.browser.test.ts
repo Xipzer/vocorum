@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, wholeAnswer, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let target: string
@@ -32,7 +32,7 @@ async function start(destination: Destination, filtered = false, via: 'more' | '
     refresh = () => socket.send(JSON.stringify({ t: 'MENTIONS_RESTORED', d: { message_ids: [target] } }))
   })
   if (filtered) await p.route('**/client/inbox', async route => {
-    const response = await route.fetch(), json = await response.json()
+    const response = await wholeAnswer(route), json = await response.json()
     const item = json.mentions[0]
     json.mentions.unshift({ ...item, message: { ...item.message, id: '1103', content: 'Role notification', mentions: [], mention_roles: ['1102'] } })
     await route.fulfill({ response, json })

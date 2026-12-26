@@ -127,6 +127,9 @@ export async function screenBars(p: Page, { top, bottom }: { top: number; bottom
     await route.fulfill({ response: res, body: css })
   })
 }
+/** The hub's answer to a page's question, for a test that reads it: whole, also where the page holds the same one already
+ *  and would only be told so (web/src/held-answers.ts). */
+export const wholeAnswer = (route: Route) => route.fetch({ headers: { ...route.request().headers(), 'x-vocorum-had': '' } })
 /** Resolves once a page opened as the app runs with the keyboard lying over it (html[data-kb-overlay]), as on his devices. */
 export const overlayOn = (p: Page) => p.waitForFunction("'kbOverlay' in document.documentElement.dataset")
 

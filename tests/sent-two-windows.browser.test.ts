@@ -20,7 +20,8 @@ test.skipIf(!behaviour).each([1, 2])('what he sent stays in the window that sent
       const hub = ws.connectToServer()
       hub.onMessage((m) => { if (!String(m).includes('"MESSAGE_CREATE"')) ws.send(m) })
     })
-    await p.route(/\/messages\?limit=50$/, async (r) => {
+    // The first is asked beside the state, the second as the line greets the page.
+    await p.route(/\/messages\?limit=50(&read=\d+)?$/, async (r) => {
       if (++asked !== nth) return r.fallback()
       const response = await r.fetch()
       held = true
