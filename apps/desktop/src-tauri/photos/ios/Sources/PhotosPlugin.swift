@@ -36,6 +36,12 @@ struct ThumbArgs: Decodable {
 struct ExportArgs: Decodable {
   let id: String
   let token: String
+  /// Only what is on the phone: nothing is fetched from iCloud.
+  let here: Bool?
+}
+
+struct OneArgs: Decodable {
+  let id: String
 }
 
 struct TokenArgs: Decodable {
@@ -464,7 +470,10 @@ class PhotosPlugin: Plugin {
   // phone) and says where. The Rust side streams that file to the hub and deletes it.
   @objc public func export(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(ExportArgs.self)
+    let fetches = args.here != true
     if let one = pickedItem(args.id) {
+      // iOS does not say whether it would have to fetch this one.
+      guard fetches else { return invoke.reject(gone) }
       exportPicked(one, token: args.token, invoke: invoke)
       return
     }
@@ -479,7 +488,7 @@ class PhotosPlugin: Plugin {
       let options = PHImageRequestOptions()
       options.version = .current
       options.deliveryMode = .highQualityFormat
-      options.isNetworkAccessAllowed = true
+      options.isNetworkAccessAllowed = fetches
       let request = PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, _ in
         self.work.async {
           if self.finish(args.token) {
@@ -517,7 +526,7 @@ class PhotosPlugin: Plugin {
       } else if self.finish(args.token) {
         invoke.reject("cancelled")
       } else {
-        self.written(sent, to: file, name: name, token: args.token, invoke: invoke)
+        self.written(sent, to: file, name: name, token: args.token, fetches: fetches, invoke: invoke)
       }
     }
   }
@@ -559,14 +568,14 @@ class PhotosPlugin: Plugin {
     lock.unlock()
   }
 
-  private func written(_ sent: PHAssetResource, to file: URL, name: String, token: String, invoke: Invoke) {
+  private func written(_ sent: PHAssetResource, to file: URL, name: String, token: String, fetches: Bool, invoke: Invoke) {
     FileManager.default.createFile(atPath: file.path, contents: nil)
     guard let handle = try? FileHandle(forWritingTo: file) else {
       invoke.reject("This video could not be read.")
       return
     }
     let options = PHAssetResourceRequestOptions()
-    options.isNetworkAccessAllowed = true
+    options.isNetworkAccessAllowed = fetches
     var written = 0
     var failed = false
     let request = PHAssetResourceManager.default().requestData(for: sent, options: options, dataReceivedHandler: { data in
@@ -589,6 +598,12 @@ class PhotosPlugin: Plugin {
     lock.lock()
     requests[token] = request
     lock.unlock()
+  }
+
+  // When the photo was changed last; no text for one that is gone, or of the picker's own.
+  @objc public func stamp(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(OneArgs.self)
+    invoke.resolve(ScanResult(text: asset(args.id).map { "\($0.modificationDate?.timeIntervalSince1970 ?? 0)" }))
   }
 
   // MARK: the full picker (Picker.swift)

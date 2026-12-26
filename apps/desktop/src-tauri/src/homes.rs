@@ -422,6 +422,8 @@ impl Home {
     #[cfg(desktop)]
     crate::films::forget(self);
     crate::away::empty(self);
+    #[cfg(target_os = "ios")]
+    crate::photos::ready(self, Vec::new());
     self.pieces.forget();
     self.kept.empty();
   }

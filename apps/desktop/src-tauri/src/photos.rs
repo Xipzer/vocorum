@@ -151,6 +151,68 @@ mod ios {
 
   // Deleted when the upload ends, however it ends.
   struct Temporary(String);
+
+  /// A photo or film as a file that can go: written out of the library, or cloned.
+  struct Prepared {
+    export: Export,
+    _file: Temporary,
+    /// Of one that was prepared when he picked it, and which state of the photo it is.
+    hash: Option<sha2::Sha256>,
+    stamp: Option<String>,
+  }
+
+  impl Prepared {
+    fn new(export: Export) -> Prepared {
+      Prepared { _file: Temporary(export.path.clone()), export, hash: None, stamp: None }
+    }
+  }
+
+  fn picked() -> &'static crate::ready::Ready<Prepared> {
+    static PICKED: OnceLock<crate::ready::Ready<Prepared>> = OnceLock::new();
+    PICKED.get_or_init(Default::default)
+  }
+
+  #[derive(Deserialize)]
+  struct Stamp {
+    text: Option<String>,
+  }
+
+  /// When it was changed last: he may edit it in Photos after he picked it.
+  async fn stamp(app: &AppHandle, id: &str) -> Option<String> {
+    call::<Stamp>(app, "stamp", json!({ "id": id })).await.ok()?.text
+  }
+
+  /// All that lie in the message boxes of this page (ready.rs). Nothing is fetched from iCloud for that.
+  pub fn ready(home: &Home, ids: Vec<String>) {
+    picked().want(&home.label, &ids);
+    let app = home.app.clone();
+    tauri::async_runtime::spawn(async move {
+      picked()
+        .work(|id| {
+          let app = app.clone();
+          async move {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let token = format!("ready-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            let stamp = stamp(&app, &id).await?;
+            let mut one = Prepared::new(call(&app, "export", json!({ "id": id, "token": token, "here": true })).await.ok()?);
+            let path = one.export.path.clone();
+            one.hash = Some(tokio::task::spawn_blocking(move || crate::parts::hash(path.as_ref())).await.ok()?.ok()?);
+            one.stamp = Some(stamp);
+            Some((one.export.size, one))
+          }
+        })
+        .await;
+    });
+  }
+
+  async fn prepared(home: &Home, id: &str) -> Option<Arc<Prepared>> {
+    let one = picked().take(&home.label, id).await?;
+    if stamp(&home.app, id).await == one.stamp {
+      return Some(one);
+    }
+    picked().drop_one(&home.label, id);
+    None
+  }
   impl Drop for Temporary {
     fn drop(&mut self) {
       let _ = std::fs::remove_file(&self.0);
@@ -241,18 +303,25 @@ mod ios {
   async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Stop) -> Result<Value, UploadFailure> {
     let app = &home.app;
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
-    let export: Export = tokio::select! {
-      export = call(app, "export", json!({ "id": id, "token": token })) => export?,
+    let ready = tokio::select! {
+      ready = prepared(home, id) => ready,
       _ = stop.ended() => return Err(CANCELLED.into()),
     };
-    let file = Temporary(export.path.clone());
+    let file = match ready {
+      Some(ready) => ready,
+      None => tokio::select! {
+        export = call(app, "export", json!({ "id": id, "token": token })) => Arc::new(Prepared::new(export?)),
+        _ = stop.ended() => return Err(CANCELLED.into()),
+      },
+    };
+    let export = &file.export;
     let total = export.size;
     let _ = progress.send(json!({ "sent": 0, "total": total }));
-    let name = urlencoding(&filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name));
+    let name = urlencoding(&filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name.clone()));
     if let Some(key) = parts {
       let report = progress.clone();
-      let file = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key };
-      return crate::parts::send(home, file, move |upload, sent| drop(report.send(json!({ "sent": sent, "total": total, "upload": upload }))), stop).await;
+      let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone() };
+      return crate::parts::send(home, part, move |upload, sent| drop(report.send(json!({ "sent": sent, "total": total, "upload": upload }))), stop).await;
     }
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
     let bearer = hub.proved_token().await?;
@@ -299,7 +368,7 @@ mod ios {
       .transfers
       .post(hub.url("/client/uploads"))
       .bearer_auth(bearer)
-      .header("content-type", export.content_type)
+      .header("content-type", &export.content_type)
       .header("content-length", total)
       .header("x-filename", name)
       .body(reqwest::Body::wrap_stream(body))
@@ -566,7 +635,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_read, alerts_shown, memory_warnings};
+pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_read, alerts_shown, memory_warnings, ready};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]
@@ -646,6 +715,16 @@ pub async fn photos_get(app: AppHandle, ids: Vec<String>) -> Result<Vec<serde_js
   return ios::items(&app, "get", serde_json::json!({ "ids": ids })).await;
   #[cfg(not(target_os = "ios"))]
   Err((app, ids, ELSEWHERE).2.into())
+}
+
+/// All library photos and films that lie in the page's message boxes, the newest pick last, as `photos_upload` gets them
+/// (feature "photos-ready"): each is prepared, so that at Send it goes at once. An empty list lets go of all.
+#[tauri::command]
+pub fn photos_ready(home: Home, ids: Vec<String>) {
+  #[cfg(target_os = "ios")]
+  ios::ready(&home, ids);
+  #[cfg(not(target_os = "ios"))]
+  drop((home, ids));
 }
 
 #[tauri::command]

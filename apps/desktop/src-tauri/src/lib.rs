@@ -40,6 +40,7 @@ mod outside;
 mod place;
 mod protocol;
 mod pulse;
+mod ready;
 mod reports;
 #[cfg(desktop)]
 mod screen;
@@ -1593,6 +1594,7 @@ pub fn run() {
       photos::photos_get,
       photos::photos_pick,
       photos::photos_upload,
+      photos::photos_ready,
       photos::photos_upload_cancel,
       photos::haptic,
       photos::haptic_prepare,

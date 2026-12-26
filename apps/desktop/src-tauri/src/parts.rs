@@ -40,6 +40,8 @@ pub struct File<'a> {
   pub name: &'a str,
   /// The page's name for this upload.
   pub key: &'a str,
+  /// Of what it holds, where that is known already.
+  pub hash: Option<Sha256>,
 }
 
 /// Ends an upload on its way.
@@ -66,8 +68,14 @@ impl Stop {
 
 /// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has.
 pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &Stop) -> Result<Value, UploadFailure> {
-  let (path, name) = (file.path.to_path_buf(), file.key.to_string());
-  let key = tokio::task::spawn_blocking(move || hash(&path, &name)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+  let hash = match file.hash.clone() {
+    Some(hash) => hash,
+    None => {
+      let path = file.path.to_path_buf();
+      tokio::task::spawn_blocking(move || hash(&path)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?
+    }
+  };
+  let key = called(hash, file.key);
   let mut headers = HeaderMap::new();
   for (name, value) in [("content-type", file.content_type), ("x-filename", file.name), ("x-size", &file.size.to_string()), ("x-upload-key", &format!("sha256-{key}"))] {
     headers.insert(name, HeaderValue::from_str(value).map_err(|e| e.to_string())?);
@@ -198,13 +206,17 @@ fn read(path: PathBuf, from: u64, size: usize) -> std::io::Result<Vec<u8>> {
   Ok(part)
 }
 
-fn hash(path: &Path, key: &str) -> std::io::Result<String> {
+fn called(mut hash: Sha256, key: &str) -> String {
+  hash.update(key);
+  hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn hash(path: &Path) -> std::io::Result<Sha256> {
   let (mut file, mut hash, mut piece) = (std::fs::File::open(path)?, Sha256::new(), vec![0u8; LARGEST]);
   loop {
     let n = file.read(&mut piece)?;
     if n == 0 {
-      hash.update(key);
-      return Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect());
+      return Ok(hash);
     }
     hash.update(&piece[..n]);
   }
@@ -240,8 +252,9 @@ mod tests {
     std::fs::write(&path, b"abcdefgh").unwrap();
     assert_eq!((read(path.clone(), 0, 3).unwrap(), read(path.clone(), 6, 3).unwrap()), (b"abc".to_vec(), b"gh".to_vec()));
     assert!(read(path.clone(), 8, 3).is_err());
-    assert_eq!(hash(&path, "").unwrap(), "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab");
-    assert_ne!(hash(&path, "another message").unwrap(), hash(&path, "").unwrap());
+    let hash = |key| called(hash(&path).unwrap(), key);
+    assert_eq!(hash(""), "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab");
+    assert_ne!(hash("another message"), hash(""));
     std::fs::remove_file(path).unwrap();
   }
 
@@ -283,7 +296,7 @@ mod tests {
     let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
     let path = std::env::temp_dir().join(format!("vocorum-parts-whole-{}", std::process::id()));
     std::fs::write(&path, &whole).unwrap();
-    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k" };
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None };
     let (hub, told) = (Hub::default(), std::cell::RefCell::new(Vec::new()));
     let sent = |n| told.borrow_mut().push(n);
     let cut = rest(&file, "/up", 0, &sent, |m, to, body| hub.ask(m, to, body, 3, 0)).await;
@@ -340,7 +353,7 @@ mod tests {
     let whole: Vec<u8> = (0..2_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
     let path = std::env::temp_dir().join(format!("vocorum-parts-line-{}", std::process::id()));
     std::fs::write(&path, &whole).unwrap();
-    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k" };
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None };
     let kept = Arc::new(Mutex::new(Vec::new()));
     let (old, new) = (hub_on_a_line(kept.clone(), 1_000_000).await, hub_on_a_line(kept.clone(), usize::MAX).await);
     // The network changed as the line went silent, and the app has a new one.
@@ -379,7 +392,7 @@ mod tests {
   async fn a_hub_that_never_agrees_where_it_is_ends_the_upload() {
     let path = std::env::temp_dir().join(format!("vocorum-parts-never-{}", std::process::id()));
     std::fs::write(&path, b"abc").unwrap();
-    let file = File { path: &path, size: 3, content_type: "image/jpeg", name: "a.jpg", key: "k" };
+    let file = File { path: &path, size: 3, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None };
     let never = rest(&file, "/up", 0, &|_| (), |_, _, _| std::future::ready(Err(UploadFailure { status: Some(409), message: "{\"have\":0}".into() }))).await;
     assert_eq!(never.unwrap_err().status, Some(409));
     std::fs::remove_file(path).unwrap();
