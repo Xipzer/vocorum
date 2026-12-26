@@ -34,6 +34,8 @@ const MEANT: Array<{ press: RegExp; only: RegExp }> = [
   { press: /^composer .*\.send Send/, only: /^svg / },
   // A covered picture is drawn a tenth larger, so that its blur has no edge.
   { press: /Show spoiler/, only: /^img / },
+  // An older bot is asked in the thread itself, in the first moment that its chat is open.
+  { press: /sheet-item Change model/, only: /./ },
   // From this press on all is at once.
   { press: /Reduce motion/, only: /./ },
   // The chat of another server, whose header begins with another sign.
@@ -124,7 +126,13 @@ async function walk(scene: Scene, size: Size) {
       const before = await surface(p), button = p.locator(`[data-leap-at="${next.at}"]`).first()
       try {
         await watchLeaps(p, boxOf(scene))
-        await (size.touch ? button.tap({ timeout: 3000 }) : button.click({ timeout: 3000 }))
+        // Where a hand would: the locator's own press first scrolls what is half covered all into view, and the chat with it.
+        const at = await button.evaluate((el) => {
+          const r = el.getBoundingClientRect(), [x, y] = [r.left + r.width / 2, r.top + r.height / 2]
+          return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+        }, undefined, { timeout: 3000 })
+        if (!at) throw new Error('covered by now')
+        await (size.touch ? p.touchscreen.tap(at.x, at.y) : p.mouse.click(at.x, at.y))
         // The press, the late answer, and what that asks for in its turn.
         await p.waitForTimeout(LATE * 2 + 600)
         say(next.key, (await leaps(p)).found)
