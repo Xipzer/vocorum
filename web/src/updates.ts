@@ -123,7 +123,8 @@ function receive(hub: HubUpdate) {
   const commit = hub.checked?.supported ? hub.checked.current.commit : ''
   if (commit !== version.commit) version = { commit, at: heard }
   const running = hub.run?.status === 'running'
-  const completed = !running && ((hubRunning(state) && hub.run?.status === 'done') || (pending(state.hub).length > 0 && !pending(hub).length))
+  // One that is put off takes its run back: what the hub tells then is the run before it.
+  const completed = !running && ((hubRunning(state) && hub.run?.status === 'done' && hub.run.started_at >= state.hub!.run!.started_at) || (pending(state.hub).length > 0 && !pending(hub).length))
   if (completed) appKnown = false
   set({ hub, hubError: null,
     // The old offer is from the previous hub. Never let it become the next action.

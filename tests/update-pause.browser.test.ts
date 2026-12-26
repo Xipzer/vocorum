@@ -1,11 +1,20 @@
 // What a window tells the hub of a hand on it (a touch, a press, the wheel or a key), for which an update that restarts the hub
 // waits (update-pause.test.ts): at once after a pause, every twenty seconds while it stays on, and nothing in between.
 // A recording is one too. The page's clock stands still and is run by hand. Both engines (FOLD_ENGINE=webkit).
+import fs from 'node:fs'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { waitsForHand } from '../src/updates.ts'
+import { updateSources } from '../src/extensions.ts'
+import { PutOff } from '../src/put-off.ts'
+import { apply, waitsForHand } from '../src/updates.ts'
 import { engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { finger, FLICK, stroke } from './touch-kit.ts'
+
+// The updater is a process of its own. Here it runs in this one, on the test hub's own folder.
+vi.mock('../src/discord/local.ts', async (original) => {
+  const real = await original<typeof import('../src/discord/local.ts')>()
+  return { ...real, detach: async (paths: Parameters<typeof apply>[0]) => void apply(paths, paths.root).catch(() => {}) }
+})
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 120_000)
@@ -248,4 +257,58 @@ test.skipIf(!ready)('the app sends the last message again after a reconnect: an 
       await p.clock.runFor(60_000)
     }
   } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!ready)('somebody takes the app in hand while an update is prepared: the page says that it is there and no more that it goes in, until it does at the next pause', async () => {
+  const p = await f.page('desktop', { theme: 'dark' }), { config, paths } = f.hub.options
+  const version = (letter: string) => ({ commit: letter.repeat(40), date: '2026-12-01T11:00:00+00:00', title: `Version ${letter}`, notes: [] })
+  let prepared = () => {}, went = 0, ahead = 0
+  updateSources.push({
+    runs: () => true, ownBackup: true,
+    look: async () => ({ current: version('b'), source: 'test', target: version('c').commit, available: [version('c')], blocked: null }),
+    install: async (_paths, _repo, _found, step) => {
+      step('restart', 'Switching the hub to it')
+      await new Promise<void>((resolve) => { prepared = resolve })
+      if ((await f.hub.lastCall(undefined, true)).calls) throw new PutOff()
+      went++
+    },
+  })
+  const now = performance.now.bind(performance), clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + ahead)
+  const says = async () => (await p.locator('.updates-page .settings-item-text').first().innerText()).trim()
+  const bar = () => p.evaluate(() => (window as any).bar as number[])
+  try {
+    // The one before went in an hour ago.
+    const at = Date.now() - 3_600_000
+    fs.writeFileSync(`${paths.root}/update.json`, JSON.stringify({ run: { from: version('a').commit, to: version('b').commit, started_at: at, finished_at: at + 60_000, status: 'done', step: 'restart', error: null } }))
+    Object.assign(config, { updates: 'auto', updatesWhileBusy: true })
+    await f.go(p, '#/channels')
+    // Opened with no hand on it: such a click comes from no finger, button or key.
+    for (const way of [p.locator('.user-panel-me'), p.locator('.profile-dock button').or(p.getByRole('button', { name: 'User settings' })), p.getByRole('button', { name: 'Updates', exact: true })]) await way.first().dispatchEvent('click')
+    await p.locator('.updates-page').waitFor()
+    await p.evaluate(() => {
+      const bar: number[] = (window as any).bar = []
+      new MutationObserver(() => bar.push(...[...document.querySelectorAll('.update-progress')].map((el) => Number(el.getAttribute('aria-valuenow'))))).observe(document.body, { subtree: true, childList: true, attributes: true })
+    })
+    await f.hub.updates.check()
+    await expect.poll(says).toBe('Updating Vocorum\nRestarting.')
+    await p.keyboard.press('Tab')
+    await expect.poll(() => f.hub.events.untouched()).toBeLessThan(0)
+    prepared()
+    await expect.poll(says).toMatch(/^Update available\nChecked /)
+    await expect.poll(() => p.locator('.update-progress').count()).toBe(0)
+    expect(went).toBe(0)
+    expect(Math.max(...await bar()), 'the bar never got to the end').toBeLessThan(100)
+
+    ahead += 81_000
+    await f.hub.updates.check()
+    await expect.poll(says).toBe('Updating Vocorum\nRestarting.')
+    prepared()
+    await expect.poll(says).toMatch(/^Vocorum is up to date\nUpdated /)
+    expect([went, (await bar()).at(-1)]).toEqual([1, 100])
+  } finally {
+    clock.mockRestore()
+    updateSources.pop()
+    Object.assign(config, { updates: null, updatesWhileBusy: null })
+    await p.context().close()
+  }
 }, 120_000)

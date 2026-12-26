@@ -104,8 +104,8 @@ function Bar({ says, at, to }: Under) {
   </div>
 }
 
-// As an update ends the words change at once. Its bar is seen to get there, or stands where it went wrong, and so long the
-// list of what was new stays: then both go in one move.
+// As an update ends the words change at once. Its bar is seen to get there, or stands where it went wrong or was put off, and
+// so long the list of what was new stays: then both go in one move.
 const STANDS = 400
 
 /** What an update says and shows, and its one button. */
@@ -152,7 +152,7 @@ export function useUpdateView() {
   if (was.current !== on) {
     was.current = on
     setStands(!on)
-    if (!on && !wrong && !failed && !press && run?.status !== 'running') bar.current = { ...bar.current!, at: 100, to: 100 }
+    if (!on && !wrong && !failed && !press && run?.status !== 'running' && (!waiting || Date.now() - done < 60_000)) bar.current = { ...bar.current!, at: 100, to: 100 }
   }
   useEffect(() => {
     if (!stands) return

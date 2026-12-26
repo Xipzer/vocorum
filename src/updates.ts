@@ -622,7 +622,7 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
     if (error instanceof PutOff) {
       clearInterval(beat)
       save(paths, { run: before })
-      log(error.message)
+      log('Put off: somebody is in a call or uses the app. The update goes in by itself when that is over.')
       return { ...state, status: 'failed', error: error.message, finished_at: Date.now() }
     }
     const details = path.join(paths.root, 'update.log')
@@ -938,16 +938,25 @@ export class Updates {
       this.handSince = null
       return this.again(HELD_EVERY, onlyApp)
     }
-    if (this.pressed === null && !onlyApp) {
-      const { events } = this.hub, now = performance.now()
-      const ms = await waitsForHand(from, this.repo, checked.target!, events.untouched(), events.untouched('recorded'), now - (this.handSince ?? now))
-      if (ms) {
-        this.handSince ??= now
-        return this.again(ms)
-      }
-    }
+    const ms = this.pressed === null && !onlyApp ? await this.handHolds(checked.target!) : 0
+    if (ms) return this.again(ms)
     // Looking takes a moment: he may have switched it off meanwhile.
     if (this.next(this.saved())) await this.begin()
+  }
+
+  // How long an install by itself still waits for a hand on the app (waitsForHand).
+  private async handHolds(target: string) {
+    const { events } = this.hub, now = performance.now()
+    const ms = await waitsForHand(source(this.repo), this.repo, target, events.untouched(), events.untouched('recorded'), now - (this.handSince ?? now))
+    if (ms) this.handSince ??= now
+    return ms
+  }
+
+  // Asked right before the hub goes down (Hub.lastCall), some time after the install was decided: whether somebody has the app
+  // in hand again. One that this hub began by itself is put off then, and goes in at the next pause within the same time.
+  async handCame() {
+    const { run } = this.saved()
+    return run !== undefined && this.pressed === null && this.begunTick > -Infinity && (await this.handHolds(run.to)) > 0
   }
 
   // Looks again in so long, or as soon as what holds it up (`held`: for a version in which only the app is new) is over.

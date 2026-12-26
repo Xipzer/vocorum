@@ -1,10 +1,19 @@
 // An update the hub installs by itself restarts it, and for some seconds the app answers nothing. So it waits until nobody has
 // touched the app for a minute, and no longer than twenty. The hub's clock stands still here and is set forward by hand.
+import fs from 'node:fs'
 import { afterAll, afterEach, beforeAll, expect, test, vi, type Mock } from 'vitest'
 import WebSocket from 'ws'
 import { updateSources } from '../src/extensions.ts'
-import { waitsForHand } from '../src/updates.ts'
+import { PutOff } from '../src/put-off.ts'
+import { lastCall } from '../src/setup.ts'
+import { apply, waitsForHand } from '../src/updates.ts'
 import { memberDevice, pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
+
+// The updater is a process of its own. Where a test lets it begin (last look) it runs in this one, on the hub's own folder.
+vi.mock('../src/discord/local.ts', async (original) => {
+  const real = await original<typeof import('../src/discord/local.ts')>()
+  return { ...real, detach: async (paths: Parameters<typeof apply>[0]) => void apply(paths, paths.root).catch(() => {}) }
+})
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice, guest: TestDevice, pass = ''
@@ -15,10 +24,13 @@ const forward = (seconds: number) => { clock += seconds * 1000 }
 const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
 const version = (letter: string) => letter.repeat(40)
 let target = version('b'), urgent = false, onlyApp = false
-type Inside = { begin(): Promise<void>; again(ms: number): void; ended(): void; handSince: number | null }
+type Inside = { begin(): Promise<void>; again(ms: number): void; ended(): void; handSince: number | null; following: unknown }
 const inside = () => t.hub.updates as unknown as Inside
 // What a look ends with: the updater is a process of its own, and the next look comes when a test says so.
-let begin: Mock<Inside['begin']>, again: Mock<Inside['again']>
+let begin: Mock<Inside['begin']>, again: Mock<Inside['again']>, begins: Inside['begin']
+// What happens while a version is prepared, and which ones went in.
+let meanwhile: () => Promise<unknown> = async () => {}
+const went: string[] = []
 
 beforeAll(async () => {
   t = await startTestHub()
@@ -34,9 +46,18 @@ beforeAll(async () => {
   await guest.pair(person.code)
   pass = (await post(`/client/people/${person.id}/view`, {})).pass
   updateSources.push({
-    runs: () => true, commit: async () => version('a'), urgent: async () => urgent, appOf: async () => (onlyApp ? '/next' : null),
-    look: async () => ({ current: release(version('a'), 'Old'), source: 'test', target, available: [release(target, 'New')], blocked: null }), install: async () => {},
+    runs: () => true, commit: async () => version('a'), urgent: async () => urgent, appOf: async () => (onlyApp ? '/next' : null), ownBackup: true,
+    look: async () => ({ current: release(version('a'), 'Old'), source: 'test', target, available: [release(target, 'New')], blocked: null }),
+    install: async (_paths, _repo, found, step) => {
+      step('restart', 'Switching the hub to it')
+      // The hub looks four times a second whether it has begun.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await meanwhile()
+      if ((await lastLook()).calls) throw new PutOff()
+      went.push(found.target[0]!)
+    },
   })
+  begins = inside().begin
   begin = vi.spyOn(inside(), 'begin').mockResolvedValue()
   again = vi.spyOn(inside(), 'again').mockReturnValue()
   vi.spyOn(performance, 'now').mockImplementation(() => clock)
@@ -44,9 +65,13 @@ beforeAll(async () => {
 const open: WebSocket[] = []
 afterEach(async () => {
   for (const ws of open.splice(0)) ws.terminate()
-  await waitFor(() => sockets().length === 0)
+  await waitFor(() => sockets().length === 0 && inside().following === null)
   inside().handSince = null
-  ;[target, urgent, onlyApp] = [version('b'), false, false]
+  ;[target, urgent, onlyApp, meanwhile] = [version('b'), false, false, async () => {}]
+  went.length = 0
+  begin.mockResolvedValue()
+  // Nor does an update that ended a moment ago stand for the next one.
+  fs.rmSync(`${t.paths.root}/update.json`, { force: true })
 })
 afterAll(async () => {
   vi.restoreAllMocks()
@@ -274,4 +299,123 @@ test('it looks again no sooner than five seconds, and never later than the twent
   // A source that cannot say is not urgent, and one that knows of no such mark neither.
   expect(await waitsForHand({ urgent: () => Promise.reject(new Error('unreadable')) }, '.', target, 0, Infinity, 0)).toBe(60_000)
   expect(await waitsForHand({}, '.', target, 0, Infinity, 0)).toBe(60_000)
+})
+
+// What an installer asks right before it stops the hub, as it asks for a call that goes on.
+const lastLook = async (): Promise<{ calls: number; hand: boolean }> => {
+  const headers = { authorization: `Bearer ${fs.readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }
+  const res = await fetch(`${t.hub.localUrl}/admin/last-call`, { method: 'POST', headers, body: '{"within_ms":60000,"calls":true}' })
+  return await res.json() as { calls: number; hand: boolean }
+}
+/** One look, and the update it begins if it does: in how many seconds the hub looks again, or which version went in. */
+async function round() {
+  const had = went.length
+  begin.mockImplementation(() => begins.call(t.hub.updates))
+  again.mockClear()
+  await t.hub.updates.check()
+  // The clock may be set forward meanwhile, and waitFor goes by it too.
+  await waitFor(() => again.mock.calls.length > 0 || (went.length > had && inside().following === null), { timeout: Infinity })
+  return again.mock.calls.length ? again.mock.calls[0]![0] / 1000 : `${went.at(-1)} goes in`
+}
+const running = () => t.hub.updates.summary().run?.status === 'running'
+
+test('the last look: a hand that came while the version was prepared puts it off, the hub is as it was, and it goes in at the next pause', async () => {
+  const w = await window(owner)
+  await w.say({ hand: 61 })
+  let prepared = 0
+  meanwhile = async () => {
+    expect(running()).toBe(true)
+    if (!prepared++) await w.say({ hand: 0 })
+  }
+  expect(await round()).toBe(80)
+  expect([prepared, went, running()]).toEqual([1, [], false])
+  forward(50)
+  expect(await round()).toBe(30)
+  expect(prepared, 'not begun again before').toBe(1)
+  forward(30)
+  expect(await round()).toBe('b goes in')
+  expect(prepared).toBe(2)
+})
+
+test('the last look goes by the same twenty minutes, and a voice message that is recorded then may finish', async () => {
+  const w = await window(owner), began = clock, minutes = () => (clock - began) / 60_000
+  const preparing = (says: object) => async () => { forward(20); await w.say(says) }
+  const tillItGoesIn = async () => { for (let next = await round(); typeof next === 'number'; next = await round()) forward(next) }
+  await w.say({ hand: 0 })
+  expect(await round()).toBe(80)
+  forward(15 * 60)
+  meanwhile = preparing({ hand: 0 })
+  await tillItGoesIn()
+  // The last one was begun as they ended.
+  expect(minutes()).toBeCloseTo(20 + 20 / 60)
+
+  // Nothing went down here: the same twenty minutes are over for the next version as well.
+  target = version('c')
+  meanwhile = preparing({ hand: 0, recording: true })
+  expect(await round()).toBe(80)
+  await tillItGoesIn()
+  expect(minutes()).toBeGreaterThan(25)
+  expect(minutes()).toBeLessThan(26)
+  expect(went).toEqual(['b', 'c'])
+}, 60_000)
+
+test('the last look holds back no press, no urgent version and none that this hub did not begin, nor for a guest', async () => {
+  const w = await window(owner), his = await window(guest)
+  const press = () => owner.json('/client/hub/update', { method: 'POST', json: {} })
+  await w.say({ hand: 61 })
+  meanwhile = () => his.say({ hand: 0 })
+  expect(await round(), 'a guest').toBe('b goes in')
+
+  meanwhile = () => w.say({ hand: 0 })
+  begin.mockImplementation(() => begins.call(t.hub.updates))
+  await press()
+  await waitFor(() => went.length === 2 && inside().following === null)
+  forward(80)
+  // Pressed while it is prepared.
+  meanwhile = async () => { await w.say({ hand: 0 }); await press() }
+  expect(await round()).toBe('b goes in')
+
+  urgent = true
+  meanwhile = () => w.say({ hand: 0 })
+  expect(await round()).toBe('b goes in')
+  urgent = false
+
+  await w.say({ hand: 0 })
+  expect(await apply(t.paths, t.paths.root), 'begun in a terminal').toMatchObject({ status: 'done' })
+  expect(went).toHaveLength(5)
+  expect(await lastLook(), 'and with no update under way').toMatchObject({ calls: 0, hand: false })
+})
+
+test('put off at the last look, a newer version takes its place, and automatic updates switched off end it', async () => {
+  const w = await window(owner)
+  meanwhile = () => w.say({ hand: 0 })
+  expect(await round()).toBe(80)
+  target = version('c')
+  forward(80)
+  meanwhile = async () => {}
+  expect(await round()).toBe('c goes in')
+
+  meanwhile = () => w.say({ hand: 0 })
+  expect(await round()).toBe(80)
+  t.hub.options.config.updates = null
+  forward(80)
+  again.mockClear()
+  begin.mockClear()
+  await t.hub.updates.check()
+  expect([went, begin.mock.calls.length, again.mock.calls.length]).toEqual([['c'], 0, 0])
+  t.hub.options.config.updates = 'auto'
+})
+
+test('the last look tells a call from a hand; an update from git, which would build all of it again, goes on for a hand', async () => {
+  const w = await window(owner), config = { ...t.config, port: t.hub.port }, said: unknown[] = []
+  meanwhile = async () => {
+    await w.say({ hand: 0 })
+    // It goes on for the minute that a call is waited for.
+    const holding = vi.spyOn(t.hub.voice, 'holding').mockReturnValue(2).mockImplementationOnce(() => { forward(60); return 2 })
+    said.push(await lastLook())
+    holding.mockRestore()
+    said.push(await lastLook(), await lastCall(t.paths, config, undefined, true), await t.hub.lastCall())
+  }
+  expect(await round()).toBe(20)
+  expect(said).toMatchObject([{ calls: 2, hand: false }, { calls: 1, hand: true }, { calls: 0 }, { calls: 0, hand: false }])
 })

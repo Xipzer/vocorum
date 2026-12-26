@@ -49,7 +49,7 @@ export async function stopBackground(paths: HubPaths) {
 // Before the hub is stopped for a restart: the uploads it is receiving get to finish, while it
 // goes on serving (hub.ts lastCall; at most LAST_CALL_MS there). null: no hub answers (asked first,
 // so one that hangs costs seconds, not the whole wait), or one from before the last call (404);
-// the restart goes on either way.
+// the restart goes on either way. A hand on the app is no call here: an update from git would build all of it again for that.
 export async function lastCall(paths: HubPaths, config: HubConfig, withinMs = 60_000, calls = false): Promise<{ waited_ms: number; left: number; calls: number } | null> {
   if (typeof (await hubLatency(config, paths)) !== 'number') return null
   try {
@@ -59,9 +59,9 @@ export async function lastCall(paths: HubPaths, config: HubConfig, withinMs = 60
       body: JSON.stringify({ within_ms: withinMs, ...(calls && { calls }) }),
       signal: AbortSignal.timeout(withinMs + 5_000),
     })
-    const answer = res.ok ? ((await res.json()) as { waited_ms?: unknown; left?: unknown; calls?: unknown }) : null
+    const answer = res.ok ? ((await res.json()) as { waited_ms?: unknown; left?: unknown; calls?: unknown; hand?: unknown }) : null
     await (answer ? null : res.arrayBuffer())
-    return answer && typeof answer.waited_ms === 'number' && typeof answer.left === 'number' ? { waited_ms: answer.waited_ms, left: answer.left, calls: Number(answer.calls) || 0 } : null
+    return answer && typeof answer.waited_ms === 'number' && typeof answer.left === 'number' ? { waited_ms: answer.waited_ms, left: answer.left, calls: answer.hand === true ? 0 : Number(answer.calls) || 0 } : null
   } catch {
     return null
   }

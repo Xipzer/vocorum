@@ -264,6 +264,18 @@ check('Check now checks both, and what is new in the app alone goes in at once; 
   await p.context().close()
 })
 
+// The hub puts off one that it began by itself when somebody takes the app in hand again, and tells the run before it then.
+check('an update that is put off at the last moment is no update that is done: it is offered as before, and the app is not asked again for its own', async () => {
+  let last: object = run('running', 'restart')
+  const p = await open(() => ({ mode: 'auto', checked: checked(), run: last }), { app: APP })
+  await expect.poll(() => status(p)).toBe('Updating Vocorum\nRestarting.')
+  const asked = await calls(p, 'check_app_update')
+  last = { ...run('done', 'restart'), started_at: NOW - 7_200_000, finished_at: NOW - 7_140_000 }
+  await expect.poll(() => status(p), { timeout: 8000 }).toBe('Update available\nChecked 4 min ago.')
+  expect(await calls(p, 'check_app_update')).toBe(asked)
+  await p.context().close()
+})
+
 for (const next of [null, '0.2.25']) check(`one press with both new: the hub first, then ${next ? 'the app the hub that came back has' : 'nothing, where the hub that came back has no app'}`, async () => {
   let answer: object = { checked: checked() }
   const p = await open(() => answer, { app: APP })

@@ -752,8 +752,9 @@ export class Hub {
   // cuts a request after two seconds, which is enough for an answer and not for a video from a
   // phone. Bounded: an upload that takes longer is cut by the stop, and its sender sends again.
   // `calls`: an update asks whether anyone is in a call, a voice room or a talk (VoiceRooms.holding), which a
-  // restart cuts; that is waited for as well, and whoever is still in one is told in the answer.
-  async lastCall(withinMs = LAST_CALL_MS, calls = false): Promise<{ waited_ms: number; left: number; calls: number }> {
+  // restart cuts; that is waited for as well, and whoever is still in one is told in the answer. `hand`: nobody is, but
+  // somebody has the app in hand again (Updates.handCame). That counts as one of them, and is not waited for here.
+  async lastCall(withinMs = LAST_CALL_MS, calls = false): Promise<{ waited_ms: number; left: number; calls: number; hand: boolean }> {
     const started = performance.now()
     const ms = Math.max(0, Math.min(withinMs, LAST_CALL_MS))
     // Both waits share the one time: who asks waits no longer, and takes no answer for "no calls".
@@ -761,7 +762,8 @@ export class Hub {
     while (calls && this.voice.holding() && rest() > 0) await new Promise((r) => setTimeout(r, 500))
     const last = rest()
     const left = (await Promise.all([this.twin.uploadsDone(last), this.privateListener?.uploadsDone(last) ?? 0])).reduce((sum, n) => sum + n, 0)
-    return { waited_ms: Math.round(performance.now() - started), left, calls: calls ? this.voice.holding() : 0 }
+    const inCall = calls ? this.voice.holding() : 0, hand = calls && !inCall && (await this.updates.handCame())
+    return { waited_ms: Math.round(performance.now() - started), left, calls: hand ? 1 : inCall, hand }
   }
 
   async stop() {
