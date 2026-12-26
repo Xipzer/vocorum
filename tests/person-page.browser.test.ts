@@ -71,7 +71,7 @@ const names = (page: Locator) => page.locator('.person-shares > li > .person-row
 
 for (const size of ['desktop', 'phone'] as const) check(`one list of all that is shared, whatever its size, and who he is (${size})`, async () => {
   const { p, page, asked } = await open(size, sam())
-  await page.getByText(/^Guest · signed in on 1 device · last here \d/).waitFor()
+  await page.getByText(/^Guest · signed in on 1 device · last here\s\d/).waitFor()
   expect(await names(page)).toEqual(['Garden', 'lanterns', 'Wick orders', '3 threads'])
   expect(await row(page, 'Garden').locator('small').innerText()).toBe('2 of 3 channels · from today on · no files')
   expect(await row(page, 'lanterns').locator('small').innerText()).toMatch(/^From \d+ \w+ on · no files$|^From \w+ \d+ on · no files$/)
