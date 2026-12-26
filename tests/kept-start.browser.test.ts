@@ -90,11 +90,15 @@ async function kept(size: 'desktop' | 'phone' = 'desktop', itself = false) {
 
 for (const size of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behaviour)(`with no hub in reach the app opens on his last chat, and what he writes goes once when it is back (${size})`, async () => {
   const { p, lose, back } = await kept(size, true)
+  const top = () => p.locator('.rail-home').count()
+  expect(await top()).toBe(1)
   await lose()
   await p.reload()
   await chat(p).waitFor({ timeout: 6000 })
   await note(p).filter({ hasText: /Couldn’t connect to the hub\. Last updated \d/ }).waitFor()
   expect(await card(p).count()).toBe(0)
+  // The servers stand where they stood: the button above them is there without the hub too.
+  expect(await top()).toBe(1)
   const words = `Written with no hub ${size}`
   await p.locator('.footer textarea').fill(words)
   if (size === 'desktop') await p.locator('.footer textarea').press('Enter')

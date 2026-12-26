@@ -913,8 +913,8 @@ class Store {
       rows: (list, from, to) => (list === 'users' ? users.slice(from, to) : list === 'threads' ? threads.slice(from, to).map(brief) : channels.slice(from, to).map(whole)),
       rest: {
         ...rest,
-        // Direct messages stand among the channels already (loadState). Who is in a call is not kept: it is over by then.
-        private_channels: undefined, voice_states: [], dm_calls: [], talk: null,
+        // Direct messages stand among the channels already (loadState): only that there are any is said here. Who is in a call is not kept: it is over by then.
+        private_channels: state.private_channels && [], voice_states: [], dm_calls: [], talk: null,
         // Only what the hub confirmed: a read it has not had yet is still to be told.
         read: { ...this.remote }, mentions, links, output, favourites, closed_dms: closedDms, server_order: serverOrder?.kept,
       },
