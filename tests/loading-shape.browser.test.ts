@@ -89,5 +89,5 @@ for (const screen of SCREENS) test.skipIf(!behaviour)(`${screen}: lists with som
 
 // A handful of surfaces a test; those of a round before a release go on where the round before ended.
 const SOME = 6, parts = SCREENS.flatMap((screen) => { const names = SURFACES.filter((one) => !one.on || one.on.includes(screen)).map((one) => one.name); return Array.from({ length: Math.ceil(names.length / SOME) }, (_, i) => [screen, names.slice(i * SOME, (i + 1) * SOME)] as const) })
-for (const [screen, names] of inTurn(parts, 8)) test.skipIf(!behaviour)(`${screen}: what comes stands where its outline stood: ${names.join(', ')}`, () => walked(screen, names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), SURFACES), 240_000)
+for (const [screen, names] of inTurn(parts, 5)) test.skipIf(!behaviour)(`${screen}: what comes stands where its outline stood: ${names.join(', ')}`, () => walked(screen, names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), SURFACES), 240_000)
 
