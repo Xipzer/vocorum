@@ -91,6 +91,6 @@ export async function acknowledge(viewer: string, keys: string[], undo?: number)
     store.receiveInboxAlerts(receipt)
     if (store.data.state?.inbox_alerts?.revision === receipt.revision) return { revision: receipt.revision }
   } catch {
-    if (valid()) return { error: undo ? 'Could not undo this dismissal.' : 'Could not dismiss the alert. Check your Inbox and try again.' }
+    if (valid()) return { error: keys.length > 1 ? undo ? 'The alerts did not come back.' : 'The alerts were not dismissed.' : undo ? 'The alert did not come back.' : 'The alert was not dismissed.' }
   }
 }
