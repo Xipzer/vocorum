@@ -30,6 +30,7 @@ import { useSleep } from './SendWay.tsx'
 import { Beside, Wakes } from './Tally.tsx'
 import { useAgentBusy } from './working.ts'
 import { waitsToRetry } from './retrying.ts'
+import { every } from './seconds.ts'
 
 const LINKED = 4, PAGES = 3
 const WAKE = 'Wake up and go on.'
@@ -57,8 +58,7 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   const [, tick] = useState(0)
   useEffect(() => {
     if (!working) return
-    const timer = window.setInterval(() => tick((n) => n + 1), 30_000)
-    return () => window.clearInterval(timer)
+    return every(30_000, () => tick((n) => n + 1))
   }, [working])
   const run = elapsedRun(session)
   const last = ended ?? session.activity?.ended?.at ?? null

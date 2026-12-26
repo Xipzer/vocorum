@@ -25,6 +25,7 @@ import { UnderHeader } from './panes.tsx'
 import { Outlines, Unread } from './LoadingRows.tsx'
 import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
+import { every } from './seconds.ts'
 
 type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string; /** This device's own, waiting for it. */ left?: boolean } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'note' | 'close'; text: string | null; device: string; at: number }
@@ -157,10 +158,7 @@ function Record({ machines }: { machines: string[] }) {
 
 function Left({ shell }: { shell: Shell }) {
   const [, turn] = useState(0)
-  useEffect(() => {
-    const timer = window.setInterval(() => turn((n) => n + 1), 10_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  useEffect(() => every(10_000, () => turn((n) => n + 1)), [])
   return <span className="tm-left num">{shell.away ? 'Reconnecting' : shellLeft(shell)}</span>
 }
 

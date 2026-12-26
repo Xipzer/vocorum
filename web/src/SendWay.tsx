@@ -43,6 +43,7 @@ import { WaitSection, WaitUnread } from './WaitSection.tsx'
 import { pressable } from './pressable.ts'
 import { useRan } from './message-age.ts'
 import { fits } from './window-fits.ts'
+import { every } from './seconds.ts'
 
 // The third way. `false` leaves Interrupt and Queue.
 export const FORK = true
@@ -96,8 +97,7 @@ function useSecond(on: boolean) {
   const [, tick] = useState(0)
   useEffect(() => {
     if (!on) return
-    const id = window.setInterval(() => tick((n) => n + 1), 1000)
-    return () => window.clearInterval(id)
+    return every(1000, () => tick((n) => n + 1))
   }, [on])
 }
 

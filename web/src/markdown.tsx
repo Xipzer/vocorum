@@ -26,6 +26,7 @@ import { useFold } from './found.ts'
 import { byWords, refold } from './unfold.ts'
 import { shareOrigin } from './native.ts'
 import { chatLink } from '../../src/chat-link.ts'
+import { every } from './seconds.ts'
 
 export type MarkdownContext = {
   userName: (id: string) => string | null
@@ -88,8 +89,7 @@ function TimeMention({ date, style }: { date: Date; style: string | undefined })
   const [, tick] = useState(0)
   useEffect(() => {
     if (style !== 'R') return
-    const id = setInterval(() => tick((n) => n + 1), 30_000)
-    return () => clearInterval(id)
+    return every(30_000, () => tick((n) => n + 1))
   }, [style])
   return (
     <time className="timestamp-mention" dateTime={date.toISOString()} title={formatTimestamp(date, 'F')}>

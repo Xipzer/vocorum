@@ -21,6 +21,7 @@ import { Waits } from './WaitRing.tsx'
 import { Fold } from './Fold.tsx'
 import { Unread } from './LoadingRows.tsx'
 import { workName } from './work-names.ts'
+import { every } from './seconds.ts'
 export { legacyOutcome } from './job-outcome.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
@@ -30,8 +31,7 @@ function useTick(on: boolean) {
   const [, tick] = useState(0)
   useEffect(() => {
     if (!on) return
-    const id = window.setInterval(() => tick((n) => n + 1), 1000)
-    return () => window.clearInterval(id)
+    return every(1000, () => tick((n) => n + 1))
   }, [on])
 }
 const at = (ms: number) => clock(new Date(ms).toISOString())

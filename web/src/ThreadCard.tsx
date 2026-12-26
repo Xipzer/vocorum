@@ -23,6 +23,7 @@ import { BackgroundSign } from './BackgroundSign.tsx'
 import { inBackground } from './background.ts'
 import { Beside } from './Tally.tsx'
 import { selectedModel } from './models.ts'
+import { every } from './seconds.ts'
 
 // As the sidebar's tooltips: rows wait, so running the pointer down the list stays quiet, and
 // moving to the next row soon after keeps the card up without waiting again.
@@ -177,8 +178,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
   const running = state === 'busy'
   useEffect(() => {
     if (!running) return
-    const t = window.setInterval(() => tick((n) => n + 1), 30_000)
-    return () => window.clearInterval(t)
+    return every(30_000, () => tick((n) => n + 1))
   }, [running])
   const age = running ? elapsedRun(session) : null
   const beside = useStore((d) => { const now = d.sessions[session?.id ?? '']; return state !== 'busy' && state !== 'waiting' && state !== 'failed' && inBackground(now) ? now : undefined })

@@ -13,6 +13,7 @@ import { errorText, explain, isWaiting, resumeCause, resumeControl, retryReason,
 import { useStore } from './store.ts'
 import { dayTime } from './text.ts'
 import { unfold } from './unfold.ts'
+import { every } from './seconds.ts'
 
 /** Without the agent's button that only says how to sign in: here the sign-in itself is one press. */
 const withoutHow = (controls: Component[]) => controls.filter((c) => resumeControl(c['custom_id'])?.cause !== 'login')
@@ -156,8 +157,7 @@ function useWhen(wait: WaitLine) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (wait.at === null) return
-    const id = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(id)
+    return every(30_000, () => setNow(Date.now()))
   }, [wait.at])
   if (wait.at === null) return { relative: wait.relative, when: wait.when }
   return { relative: waitFor(wait.at - now), when: dayTime(new Date(wait.at)) }

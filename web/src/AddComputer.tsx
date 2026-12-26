@@ -19,6 +19,7 @@ import { store, useStore } from './store.ts'
 import { clock, dateTime } from './text.ts'
 import { isMobile } from './viewport.ts'
 import { Waits, WaitLine } from './WaitRing.tsx'
+import { every } from './seconds.ts'
 
 export const ADD_COMPUTER_FEATURE = 'add-computer-v1'
 const NONE = { line: null, added: [] }
@@ -77,8 +78,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
   useEffect(read, [])
   useEffect(() => {
     if (!line) return
-    const timer = window.setInterval(() => setTime(Date.now()), 1000)
-    return () => window.clearInterval(timer)
+    return every(1000, () => setTime(Date.now()))
   }, [line])
   // The one that came by this line: his state hears it.
   const came = line && now.line?.id !== line.id ? now.added.find((c) => !had.includes(c.name)) : undefined

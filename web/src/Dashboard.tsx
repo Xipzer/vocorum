@@ -31,6 +31,7 @@ import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
+import { every } from './seconds.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
@@ -238,10 +239,7 @@ function AddsComputer() {
 function Usage({ onOpen }: { onOpen: Open }) {
   const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = useFrom(usePlansEarlier())
   const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  useEffect(() => every(30_000, () => setNow(Date.now())), [])
   if (!accounts && failed) return <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
   if (!accounts?.length) return <NoPlan><UsageLink onOpen={onOpen} /></NoPlan>
