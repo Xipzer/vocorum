@@ -785,6 +785,7 @@ export function useSlashCommand({
       // (`recovery`) does not show while a command is in the box.
       error={error ?? (back && !busy && pending.some((f) => f.id === command.id && f.name === command.name) ? MAY_HAVE_RUN : null)}
       onPill={tapPill}
+      onCancel={desktop ? cancel : undefined}
       choices={
         focused && listed.length > 0 ? (
           <div key={focused.name} className="palette slash-choices" role="listbox" id={listId} aria-label={focused.name}>
@@ -814,7 +815,7 @@ export function useSlashCommand({
     />
   )
   const backdrop = command || /^\/[\w-]+(?:\s|$)/.test(text)
-    ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} segments={segments} miss={wanting?.name ?? null} />
+    ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} segments={segments} on={focused?.name} miss={wanting?.name ?? null} />
     : /```|https?:\/\//i.test(text) && <DraftInk textarea={textarea}>{draftText(text)}</DraftInk>
   const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} run={run} />
   // What is kept of it with the words in the box (Composer.tsx). Not while it runs, nor as it ran: that is a kept run
@@ -904,7 +905,7 @@ function RunCommand({ desktop, disabled, run }: { desktop: boolean; disabled: bo
   )
 }
 
-function SlashHeader({ command, app, options, focused, inBox, miss, uploading, error, onPill, choices, files }: {
+function SlashHeader({ command, app, options, focused, inBox, miss, uploading, error, onPill, onCancel, choices, files }: {
   command: Listed
   app: CommandApp
   options: CommandOption[]
@@ -914,6 +915,8 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
   uploading?: string
   error: string | null
   onPill: (o: CommandOption) => void
+  /** The x at the strip's end, on a computer: on a phone Backspace at the name is the way out, as in Discord's app. */
+  onCancel?: () => void
   choices: ReactNode
   files: ReactNode
 }) {
@@ -960,6 +963,7 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
               {optional.map(pill)}
             </div>
           )}
+          {onCancel && <button type="button" className="icon-button slash-head-x" aria-label="Remove command" onMouseDown={(e) => e.preventDefault()} onClick={onCancel}><Icon name="clear" /></button>}
         </div>
         {line && <div className={`slash-head-line${miss ? ' missing' : ''}`} role={miss ? 'alert' : 'status'}>{line}</div>}
         {error && <ErrorNote className="in-full slash-error">{error}</ErrorNote>}
@@ -1030,12 +1034,12 @@ function DraftInk({ textarea, children }: { textarea: RefObject<HTMLTextAreaElem
   )
 }
 
-function Chips({ textarea, text, segments, miss }: { textarea: RefObject<HTMLTextAreaElement | null>; text: string; segments: Segment[]; miss: string | null }) {
+function Chips({ textarea, text, segments, on, miss }: { textarea: RefObject<HTMLTextAreaElement | null>; text: string; segments: Segment[]; on: string | undefined; miss: string | null }) {
   const parts: ReactNode[] = []
   let from = 0
   for (const s of segments) {
     const end = Math.max(s.valueEnd, s.after + (text[s.after] === ' ' ? 1 : 0))
-    parts.push(<Fragment key={`prefix-${s.start}`}>{highlight('sh', text.slice(from, s.start))}</Fragment>, <mark key={s.option.name} className={`slash-ink${miss === s.option.name ? ' missing' : ''}`}><span className="tk-attr">{text.slice(s.start, s.after)}</span>{highlight('sh', text.slice(s.after, end))}</mark>)
+    parts.push(<Fragment key={`prefix-${s.start}`}>{highlight('sh', text.slice(from, s.start))}</Fragment>, <mark key={s.option.name} className={`slash-ink${on === s.option.name ? ' on' : ''}${miss === s.option.name ? ' missing' : ''}`}><span className="tk-attr">{text.slice(s.start, s.after)}</span><span className="slash-ink-value">{highlight('sh', text.slice(s.after, end))}</span></mark>)
     from = end
   }
   parts.push(<Fragment key="tail">{highlight('sh', text.slice(from))}</Fragment>)

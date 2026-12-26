@@ -141,6 +141,26 @@
   }
 }
 
+/* A computer and an iPad, as Discord's desktop app has it: the list and a command's choices are one
+   card, a shade over the box with a faint line, and the marked row is a shade over the card. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .palette.commands,
+  .palette.slash-choices {
+    background: var(--float-bg, var(--bg-4));
+    border-radius: var(--dock-r);
+    box-shadow: inset 0 0 0 1px var(--composer-rule, var(--line-raised)), var(--shadow-float);
+  }
+  .commands-tabs {
+    border-right-color: var(--composer-rule, var(--line-raised));
+  }
+  .palette:is(.commands, .slash-choices) .slash-item {
+    border-radius: var(--r-inline);
+  }
+  .palette:is(.commands, .slash-choices) .slash-item.on {
+    background: var(--hover);
+  }
+}
+
 /* A command's choices over its header: each reads to its end. What tells two apart is often the
    last word (a model's version), so a choice longer than its row wraps onto a second line, never
    cut, and the list never scrolls sideways. */
@@ -181,6 +201,10 @@
   gap: 8px;
   min-width: 0;
   min-height: 28px;
+}
+/* The pills run closer to the end than the words begin; the note that a run did not go has the same room at both. */
+.slash-head > .error-note {
+  margin-right: calc(16px - var(--head-end));
 }
 .slash-head-row > .avatar.inline,
 .slash-head-row > .command-mark {
@@ -264,6 +288,29 @@
 .slash-head-line.missing {
   color: var(--danger-text);
 }
+/* A computer and an iPad: the head is the box's strip, as the reply bar is (08-composer.css): from rule to rule, a shade
+   over the box, "/name" in one word, what it does in the quieter tone, and the x the reply bar has. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .slash-head {
+    --head-end: 12px;
+    margin: -4px -4px 0;
+    padding: 8px var(--head-end) 9px 16px;
+    row-gap: 6px;
+    border-bottom-color: rgb(var(--tint-rgb) / 0.055);
+    border-radius: calc(var(--dock-r) - 1px) calc(var(--dock-r) - 1px) 0 0;
+    background: rgb(var(--tint-rgb) / 0.037);
+  }
+  .slash-head-name > .slash-mark {
+    margin-right: 0;
+  }
+  .slash-head-line:not(.missing) {
+    color: var(--text-muted);
+  }
+  .slash-head-x {
+    margin-left: auto;
+    color: var(--text-muted);
+  }
+}
 /* The chip of a Vocorum command's card (vocorum-commands.tsx). */
 .slash-chip {
   display: inline-flex;
@@ -312,6 +359,36 @@
 }
 .slash-ink.missing {
   box-shadow: 0 0 0 2px var(--fill-control-hover), 0 0 0 3px var(--danger);
+}
+/* A computer and an iPad: a chip is a line round two cells, the name's and the value's a shade over it, and the line is
+   the accent while the caret is in it. The room at its ends is taken back by its margins and a wrapped one has none
+   there, so every letter stands where the box itself sets it. The line is four shadows of the whole shape, so it goes
+   round all the rows of a long value as one (an outline goes round each row in Safari). */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .slash-ink {
+    margin-inline: -2px;
+    padding: 2px 0 2px 2px;
+    --chip-line: var(--backdrop, var(--bg-1));
+    background: var(--composer-fill);
+    filter: drop-shadow(1px 0 0 var(--chip-line)) drop-shadow(-1px 0 0 var(--chip-line)) drop-shadow(0 1px 0 var(--chip-line)) drop-shadow(0 -1px 0 var(--chip-line));
+    -webkit-box-decoration-break: slice;
+    box-decoration-break: slice;
+  }
+  .slash-ink,
+  .slash-ink.missing {
+    box-shadow: none;
+  }
+  .slash-ink.on {
+    --chip-line: var(--accent-mark);
+  }
+  .slash-ink.missing {
+    --chip-line: var(--danger);
+  }
+  .slash-ink-value {
+    padding: 2px 2px 2px 0;
+    border-radius: 0 var(--r-inline) var(--r-inline) 0;
+    background: rgb(var(--tint-rgb) / 0.086);
+  }
 }
 /* With a command in the box its own Send runs it: the box's Send, voice note and ways stand aside. */
 .composer:has(> .slash-send) > :is(.send:not(.slash-send), .mic, .inline-ways) {
@@ -390,8 +467,9 @@
   }
   /* 9 over 36 pills, the 16/22 line 12 under them, 8 under it: 87 with one line. */
   .slash-head {
+    --head-end: 8px;
     margin-bottom: 8px;
-    padding: 9px 8px 8px 16px;
+    padding: 9px var(--head-end) 8px 16px;
     border-bottom: 0;
     border-radius: var(--float-r);
     background: var(--composer-fill);
