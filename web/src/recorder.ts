@@ -187,6 +187,8 @@ export class Recorder {
       this.unbusy?.()
       this.unbusy = was ? null : hold('recording')
     }
+    // It is use of the app though nobody touches it: each second of it, and its end (notify.ts).
+    if (was || this.view.phase !== 'idle') window.dispatchEvent(new Event('vocorum:recording'))
     for (const listener of this.listeners) listener()
   }
 

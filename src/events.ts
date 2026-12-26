@@ -17,6 +17,7 @@ import { snowflakeTime } from './discord/rest.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceRow, DeviceUi } from './store.ts'
 import { VIEW_HELLO_MS } from './guest-view.ts'
+import { handUntil } from './hand.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
 import { messagePreview } from './preview-text.ts'
@@ -107,12 +108,14 @@ const ACCESS = new Set(['GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DE
 // whether it can be seen. The client reports the last two with {op: 'focus'}.
 // `front`: it has the keyboard too, so its chat is being read; one beside another program's window is seen and not read.
 // A window that does not say counts as in front, as older apps do.
+// `hand`: until when a person's hand may have been on it (hand.ts, performance.now()); a guest's window has none, and one out
+// of view only while a voice message is recorded in it. `recorded`: the same of such a recording alone.
 // `live`: the threads whose live run the window shows (docs/live-runs.md); null for a window
 // that has not said, which is sent every thread's.
 // `typing`: the channels whose typing notices it shows, in the same way.
 // `takes`: the smaller forms of events the window said it reads (its focus message's `takes`), e.g.
 // 'services-delta'; a window that did not say gets the whole form, as older apps expect.
-export type DeviceConnection = { deviceId: string; userId: string; name: string; kind: 'web' | 'app'; channelId: string | null; visible: boolean; front: boolean; live: Set<string> | null; typing: Set<string> | null; takes: Set<string>; session?: { token: string; kind: 'bearer' | 'cookie' };
+export type DeviceConnection = { deviceId: string; userId: string; name: string; kind: 'web' | 'app'; channelId: string | null; visible: boolean; front: boolean; hand?: number; recorded?: number; live: Set<string> | null; typing: Set<string> | null; takes: Set<string>; session?: { token: string; kind: 'bearer' | 'cookie' };
   // The owner looking as a guest (guest-view.ts): it hears what the guest hears and stands for nobody's presence.
   view?: { pass: string; deviceId: string } }
 // What an app was asked to answer for: the number its ping held, and the alerts sent before it.
@@ -543,6 +546,13 @@ export class ClientEvents {
     }).catch((error) => console.error('[owed]', error))
   }
 
+  /** For how long no hand has been on any open window, or nothing was recorded in one, in ms; below 0: it may still be so. */
+  untouched(by: 'hand' | 'recorded' = 'hand'): number {
+    let last = -Infinity
+    for (const [ws, c] of this.sockets) if (ws.readyState === WebSocket.OPEN) last = Math.max(last, c[by] ?? last)
+    return performance.now() - last
+  }
+
   /** The open windows of people here. One that only looks as a guest is nobody's. */
   connections(): DeviceConnection[] {
     return [...this.sockets.values()].filter((c) => !c.view)
@@ -953,9 +963,9 @@ export class ClientEvents {
       this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
       this.hub.presence.changed()
     })
-    // {op: 'focus', d: {channel_id: string | null, visible: boolean, front?: boolean, away?: 'locked', live?: string[], typing?: string[], app?: {version, build?, platform?}}}
+    // {op: 'focus', d: {channel_id: string | null, visible: boolean, front?: boolean, away?: 'locked', hand?: number | null, recording?: true, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
     ws.on('message', (raw) => {
-      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; front?: unknown; away?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
+      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; front?: unknown; away?: unknown; hand?: unknown; recording?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
       try {
         message = JSON.parse(String(raw))
       } catch {
@@ -976,6 +986,11 @@ export class ClientEvents {
       const away = message.d.away === 'locked'
       connection.visible = message.d.visible !== false && !away
       connection.front = message.d.front !== false && !away
+      if (!guest) {
+        const until = handUntil(message.d.hand, performance.now()), recording = message.d.recording === true
+        connection.hand = connection.visible || recording ? until : -Infinity
+        if (recording) connection.recorded = until
+      }
       if (connection.visible && connection.takes.has('confirm-here')) void this.hub.settings.elsewhere.showWaiting(connection.deviceId).catch((error) => console.error('[confirm]', error))
       if (Array.isArray(message.d.live)) {
         const before = connection.live

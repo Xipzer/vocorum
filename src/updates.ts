@@ -102,7 +102,7 @@ export type UpdateSource = {
   // When the version in this folder was put there (wall time, ms), by whatever means, going back
   // included. An install by itself keeps its distance from it (AUTO_APART).
   installedAt?(repo: string): Promise<number | null>
-  // Whether what is newer holds a change marked as urgent: that install does not keep the distance.
+  // Whether what is newer holds a change marked as urgent: that install keeps no distance and waits for no hand.
   urgent?(repo: string, target: string): Promise<boolean>
   // What runs now and what is newer, or a sentence saying why this hub does not update itself.
   look(repo: string): Promise<Found | string>
@@ -692,7 +692,8 @@ export const modeOf = (config: { updates?: string | null } | null): UpdateMode =
 // Automatic mode waits for a moment when nobody's agent is in the middle of a turn, unless the owner
 // chose not to wait (config updatesWhileBusy). The wait is for bots that drop what they send while
 // the hub restarts; ones that send again lose nothing, and a hub whose agents never rest would
-// otherwise never update by itself.
+// otherwise never update by itself. A hand on the app is waited for either way (waitsForHand): in the seconds a
+// restart takes, the next touch meets an app that does not answer, and a minute without one comes soon.
 export const installsNow = (config: { updatesWhileBusy?: true | null } | null, sessions: readonly { state: string }[]) => config?.updatesWhileBusy === true || sessions.every((s) => s.state !== 'busy')
 
 const HOUR = 3_600_000
@@ -718,6 +719,21 @@ export async function waitsFor(config: { updatesWhileBusy?: true | null } | null
   if (kept !== null && kept > Date.now()) return Math.min(kept - Date.now(), 5 * 60_000)
   if (!installsNow(config, sessions)) return 5 * 60_000
   return (await from.holdOff?.(repo).catch(() => null)) ? 60_000 : 0
+}
+
+// An install by itself that restarts the hub waits until nobody has touched the app for PAUSE, and PATIENCE at most. A voice
+// message that is recorded as that ends may finish and has its pause, for FINISH at most.
+const PAUSE = 60_000
+const PATIENCE = 20 * 60_000
+const FINISH = 5 * 60_000
+const HAND_LOOK = 5000
+
+// How long it still waits for that when nothing else holds it up, in milliseconds; 0: install now. untouched, recorded: what
+// ClientEvents.untouched says of both. waited: since a hand alone holds it up.
+export async function waitsForHand(from: Pick<UpdateSource, 'urgent'>, repo: string, target: string, untouched: number, recorded: number, waited: number): Promise<number> {
+  const [still, most] = waited < PATIENCE ? [untouched, PATIENCE] : [Math.max(untouched, recorded), PATIENCE + FINISH]
+  if (still >= PAUSE || waited >= most || (await from.urgent?.(repo, target).catch(() => false))) return 0
+  return Math.min(Math.max(PAUSE - still, HAND_LOOK), most - waited)
 }
 
 // A refused install, with what the hub knows now, so the page shows that instead of what it had.
@@ -753,6 +769,9 @@ export class Updates {
   private following: NodeJS.Timeout | null = null
   // The earliest an install by itself may start, for the page (keptUntil at the last look).
   private kept: number | null = null
+  // Since when nothing but a hand on the app holds an install by itself up (performance.now()). A call begins it anew, for its
+  // end is a hand; a newer version does not: on a day with many, none would ever go in.
+  private handSince: number | null = null
   // What this hub runs, and since when (wall time, ms).
   private commit: string | null = null
   private since = 0
@@ -895,12 +914,13 @@ export class Updates {
 
   // Automatic mode: installs what the last check found as soon as it may (waitsFor: three hours after
   // the last install, when nobody's agent is in the middle of a turn, and when its source no longer
-  // asks to hold off).
+  // asks to hold off), in a pause of whoever uses the app (waitsForHand).
   private installWhenQuiet() {
     if (this.quiet) clearTimeout(this.quiet)
     this.quiet = null
     const checked = this.next(this.saved())
     if (checked) return void this.installSoon(checked).catch(() => {})
+    this.handSince = null
     // Nothing is left of what he pressed for (taken back, or blocked meanwhile): his press does not lie in wait for another day's.
     if (this.pressed === null || this.installing()) return
     this.pressed = this.waits = null
@@ -914,7 +934,18 @@ export class Updates {
       const ms = onlyApp ? ((await from.holdOff?.(this.repo, true).catch(() => null)) ? 60_000 : 0) : await waitsFor(this.hub.options.config, this.hub.sessions.list(), from, this.repo, this.kept)
       if (ms) return this.again(ms)
     }
-    if (this.held(onlyApp)) return this.again(HELD_EVERY, onlyApp)
+    if (this.held(onlyApp)) {
+      this.handSince = null
+      return this.again(HELD_EVERY, onlyApp)
+    }
+    if (this.pressed === null && !onlyApp) {
+      const { events } = this.hub, now = performance.now()
+      const ms = await waitsForHand(from, this.repo, checked.target!, events.untouched(), events.untouched('recorded'), now - (this.handSince ?? now))
+      if (ms) {
+        this.handSince ??= now
+        return this.again(ms)
+      }
+    }
     // Looking takes a moment: he may have switched it off meanwhile.
     if (this.next(this.saved())) await this.begin()
   }

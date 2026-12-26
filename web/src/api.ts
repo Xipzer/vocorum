@@ -13,6 +13,8 @@ import type { ReplicaReports } from '../../src/replica-health.ts'
 import type { ServerOrder, ServerStep } from '../../src/server-order.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { OldOpencode } from '../../src/opencode-old.ts'
+import { HAND_EVERY_MS } from '../../src/hand.ts'
+import { busy } from './busy.ts'
 import type { LogLine } from './log-lines.ts'
 import { keptAnswer } from './kept-answer.ts'
 import { StateReader } from './state-reader.ts'
@@ -1119,12 +1121,27 @@ export const reconnectNow = () => new Promise<boolean>((end) => {
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
 // pulse: a browser's page wants to hear every 15 seconds that the hub is there; the apps ask for themselves (events.rs).
 // away: 'locked' while the computer's screen is locked, else not there.
+// hand: how many seconds ago the last touch, press, wheel or key in this window was, null before the first (src/hand.ts).
+// recording: true while a voice message is recorded, which is a hand too and goes on in a window nobody sees.
 let focus: { channel_id: string | null; visible: boolean; front: boolean; away?: 'locked'; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, front: true, live: [], typing: [], takes: native ? ['open-here', 'confirm-here', 'services-delta', 'services-still', 'writing'] : ['open-here', 'confirm-here', 'services-delta', 'services-still', 'pulse', 'writing'] }
 const writing = new WritingOut(() => sendFocus())
+// When that last one was, and what the hub was told last: the time of one, and whether something was recorded.
+let touched = -Infinity, told = -Infinity, toldRecording = false
 const sendFocus = () => {
-  const d = { ...focus, writing: writing.signal() }
-  if (native) return sendNativeFocus(d)
-  if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send(JSON.stringify({ op: 'focus', d }))
+  const ago = performance.now() - touched, recording = busy.has('recording')
+  const d = { ...focus, hand: ago === Infinity ? null : Math.floor(ago / 1000), recording: recording || undefined, writing: writing.signal() }
+  if (native) sendNativeFocus(d)
+  else if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send(JSON.stringify({ op: 'focus', d }))
+  else return
+  told = touched
+  toldRecording = recording
+}
+/** A hand is on this window (notify.ts): the hub hears of it at once after a pause, and seldom while it stays on; of a
+ *  recording as it begins and ends too. */
+export function reportHand() {
+  touched = performance.now()
+  const recording = busy.has('recording')
+  if (recording !== toldRecording || (touched - told >= HAND_EVERY_MS && (recording || (focus.visible && focus.front)))) sendFocus()
 }
 // He pressed keys in this chat's message box (writing.ts), and he stopped: sent, emptied or left it.
 export function reportWriting(channel: string, user: string) {
@@ -1208,9 +1225,13 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     return () => clearInterval(again)
   }
   if (native) {
-    sendNativeFocus(focus)
+    sendFocus()
     openNow = freshHub
-    const close = connectNativeEvents(receive, onOpen, status)
+    // The app sends its last focus again by itself, with a hand as old as it was then: this page says it anew.
+    const close = connectNativeEvents(receive, onOpen, (online) => {
+      status(online)
+      if (online && told > -Infinity) sendFocus()
+    })
     return () => { openNow = null; resetWriting(); close() }
   }
   let socket: WebSocket | null = null
@@ -1241,7 +1262,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
         restarting = 0
         if (!d?.pulse) heard = null
         liveSocket = ws
-        ws.send(JSON.stringify({ op: 'focus', d: focus }))
+        sendFocus()
         status(true)
         onOpen(frame.s === 0)
         return

@@ -3,7 +3,7 @@
 import { goTo } from './layers.ts'
 import { pressedOutside } from './chat-open.ts'
 import { useEffect } from 'react'
-import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from './api.ts'
+import { api, reportFocus, reportHand, type Channel, type HubState, type NotifyLevel } from './api.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 import { sessionActions } from './session-actions.ts'
 import { isGuest } from './guests/frames.ts'
@@ -65,8 +65,14 @@ export function useFocusReporting(channelId: string | null) {
         send()
       }, IDLE_MS)
     }
-    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
-    for (const e of events) window.addEventListener(e, active, { passive: true })
+    const input = () => {
+      reportHand()
+      active()
+    }
+    // On its way down: a dialog keeps what is done in it from the window. A recording that runs tells of itself (recorder.ts).
+    const how = { capture: true, passive: true }
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'vocorum:recording'] as const
+    for (const e of events) window.addEventListener(e, input, how)
     document.addEventListener('visibilitychange', send)
     window.addEventListener('focus', send)
     window.addEventListener('blur', send)
@@ -76,7 +82,7 @@ export function useFocusReporting(channelId: string | null) {
     send()
     return () => {
       clearTimeout(idle)
-      for (const e of events) window.removeEventListener(e, active)
+      for (const e of events) window.removeEventListener(e, input, how)
       document.removeEventListener('visibilitychange', send)
       window.removeEventListener('focus', send)
       window.removeEventListener('blur', send)
