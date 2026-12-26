@@ -132,6 +132,22 @@ test.skipIf(!behaviour)('sent while it is on its way it goes on from there, and 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('taken out without a line, it goes at the hub once there is one', async () => {
+  const { p } = await open('phone', 'No line')
+  try {
+    const before = await atHub()
+    await pick(p, 8)
+    await expect.poll(atHub).toEqual({ files: before.files + 1, notes: before.notes + 1 })
+    await expect.poll(() => p.evaluate(() => document.querySelectorAll('.upload-thumb').length)).toBe(1)
+    await p.context().setOffline(true)
+    await p.getByRole('button', { name: 'Remove IMG_8.jpg' }).evaluate((e: HTMLElement) => e.click())
+    await p.waitForTimeout(1000)
+    expect((await atHub()).files).toBe(before.files + 1)
+    await p.context().setOffline(false)
+    await expect.poll(atHub, { timeout: 30_000 }).toEqual(before)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('on a weak line it stops while a chat loads, and goes on from where it was', async () => {
   const { p } = await open('phone', 'Weak line')
   try {

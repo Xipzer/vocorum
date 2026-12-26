@@ -28,6 +28,12 @@ import { freed, letGo as hubLetGo, letGoAgain, lettingGo, stillUp, VOICE_IN_PART
 // The hub deletes a file that is taken out of the box again.
 const LET_GO = 'upload-let-go'
 const letsGo = () => Boolean(store.data.state?.features?.includes(LET_GO) && store.data.state.features.includes(PARTS))
+// Taken out while there was no line: said again when there is one. What is never said goes at the hub within a day.
+const owed = new Set<Parameters<typeof api.letGo>[0]>()
+const takenOut = (what: Parameters<typeof api.letGo>[0]) => {
+  owed.add(what)
+  void api.letGo(what).then(() => owed.delete(what), (e) => { if (!outbox.unreached(e)) owed.delete(what) })
+}
 // Bytes in a second. Below it, or not known yet, a photo that lies in the box goes only while he waits for nothing else.
 const WEAK = 1_000_000
 let line: number | undefined
@@ -85,7 +91,7 @@ export const draftFiles = createDraftFiles({
   // The app hears first what lies in the boxes, and prepares it (`tellReady`).
   later: (run) => void window.setTimeout(run, SETTLED_AFTER),
   ahead: () => readies && letsGo() && store.data.online && !(waitedFor() && (line ?? 0) < WEAK),
-  letGo: (what) => { if (letsGo()) void api.letGo(what).catch(() => {}) },
+  letGo: (what) => { if (letsGo()) takenOut(what) },
   stale: (a) => Date.now() - snowflakeTime(a.id) > STALE_AFTER,
   // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
   room: async () => {
@@ -424,6 +430,7 @@ if (typeof window !== 'undefined') {
     const here = outbox.uploadingNow()
     letGoAgain(outbox.sender(), (nonce) => here.some((o) => o.nonce === nonce))
     draftFiles.resume()
+    owed.forEach((what) => takenOut(what))
     scan()
   })
   window.addEventListener('storage', (e) => { if (e.newValue && e.key?.startsWith('outbox:send:')) scan() })
