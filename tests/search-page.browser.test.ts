@@ -209,8 +209,9 @@ test.skipIf(!behaviour)('scope: a server search asks only that server; Ctrl+F th
   await p.keyboard.press('Escape')
   await p.keyboard.press('Control+Shift+F')
   await field(p).fill('flamingo')
-  await p.locator('.result').first().waitFor()
-  expect(asked.at(-1)?.get('q')).toBe('flamingo')
+  // The outlines of what loads stand in the boxes of results, so a box alone says nothing yet.
+  await expect.poll(() => asked.at(-1)?.get('q')).toBe('flamingo')
+  await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
   expect(asked.at(-1)?.has('guild_id')).toBe(false)
   expect(asked.at(-1)?.has('channel_id')).toBe(false)
   await p.keyboard.press('Escape')

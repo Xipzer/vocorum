@@ -312,10 +312,11 @@ test.skipIf(!ready)('settings: user settings are a centred dialog, server settin
 })
 
 test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the foot of full-screen settings, clear of the page's title", async () => {
-  // A window of the same device whose events socket never holds.
+  // A window of the same device whose events socket never holds, nor its questions whether the hub is there (line-back.ts).
   const q = await context.newPage()
   try {
     await q.routeWebSocket(/client\/events/, (ws) => ws.close())
+    await q.route('**/client/auth/status', (r) => (r.request().method() === 'HEAD' ? r.abort() : r.fallback()))
     await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
     await q.locator('.message').last().waitFor()
     const pill = q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' })
