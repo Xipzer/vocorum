@@ -2737,6 +2737,8 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   )
   const rows = useRef<HTMLDivElement>(null)
   usePlaceBack(list, rows, threads.length > 0)
+  // A card's line comes once its thread is read, and those under it make room.
+  useRowsGlide(rows, `${q}:${mask}:${threads.length > 0}`)
   const openFrom = (id: string) => {
     const card = rows.current?.querySelector(`[data-place="${CSS.escape(id)}"]`)
     if (card) keepFrom(list, card, id, query)
