@@ -90,7 +90,7 @@ export class Inbox {
     const relay = author.bot && message.authorId === this.hub.options.config.botUserId && envelopeSource(message.embeds) !== null
     if (author.bot && !relay) return null
     const { machine: named, guildId } = await this.machineIn(message.channelId)
-    const machine = named ?? await this.projectOf(message.channelId, relay ? null : message.authorId)
+    const machine = named ?? await this.projectOf(message.channelId, guildId, relay ? null : message.authorId)
     if (!machine || !guildId || !this.machines.has(machine.toLowerCase()) || !(await this.hub.machineInGuild(machine, guildId))) return null
     return !relay || (this.relayed.has(machine.toLowerCase()) && this.full(machine)) ? machine : null
   }
@@ -117,10 +117,14 @@ export class Inbox {
   }
 
   // Two machines with a project in one channel both take what is written there: neither owes it. And who may not see a
-  // machine talks with the others in that channel, not with its agent.
-  private async projectOf(channelId: string, author: string | null): Promise<string | null> {
-    const known = new Map([...this.hub.botTokens.values()].map((m) => [m.toLowerCase(), m]))
-    const [machine, other] = [...(this.projects.get(channelId) ?? [])].filter((m) => known.has(m))
+  // machine talks with the others in that channel, not with its agent. A machine may name any channel: one it does not
+  // work in counts for nothing, so it takes no other machine's messages out of the inbox either.
+  private async projectOf(channelId: string, guildId: string | null, author: string | null): Promise<string | null> {
+    const said = this.projects.get(channelId)
+    if (!said || !guildId) return null
+    const known = new Map([...this.hub.botTokens.values()].map((m) => [m.toLowerCase(), m])), there: string[] = []
+    for (const m of said) if (known.has(m) && await this.hub.machineInGuild(known.get(m)!, guildId)) there.push(m)
+    const [machine, other] = there
     if (!machine || other || (author && !(await this.hub.visibleMachines(author)).has(machine))) return null
     return known.get(machine)!
   }
@@ -141,7 +145,7 @@ export class Inbox {
       ...gone.map((id) => ({ sql: 'DELETE FROM project_channels WHERE channel = ? AND machine = ?', args: [id, m] })),
       ...come.map((id) => ({ sql: 'INSERT OR IGNORE INTO project_channels(channel, machine) VALUES (?, ?)', args: [id, m] })),
     ], 'write')
-    for (const id of gone) if (this.projects.get(id)!.delete(m) && !this.projects.get(id)!.size) this.projects.delete(id)
+    for (const id of gone) if (this.projects.get(id)?.delete(m) && !this.projects.get(id)!.size) this.projects.delete(id)
     for (const id of come) this.addProject(id, m)
   }
 

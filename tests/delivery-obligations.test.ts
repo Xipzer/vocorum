@@ -556,6 +556,9 @@ test('a question in a channel under no category waits for the machine with a pro
   const other = await connect(OTHER, null)
   await waitFor(async () => (await say([general.id], OTHER)).status === 200)
   expect((await send('lobby', 'to both')).inbox).toBeUndefined()
+  // One that may not work in this server can name the channel all the same: it takes nothing from the one that does.
+  t.config.semiTrusted = [OTHER]
+  try { expect((await send('lobby', 'to the one that is here')).inbox).toMatchObject({ machine: V1 }) } finally { delete t.config.semiTrusted }
   // Its project is gone from there, or an older bot that says nothing of it.
   expect((await say([], OTHER)).status).toBe(200)
   expect((await send('lobby', 'to the one')).inbox).toMatchObject({ machine: V1 })
