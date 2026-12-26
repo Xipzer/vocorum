@@ -71,7 +71,21 @@ export class Asks {
     // Where it is not known who runs it every one is asked; so they are where that machine does not tell it now, and it is named.
     const told = on && saying.includes(on) ? [on] : saying, missing: string[] = on && !saying.includes(on) ? [on] : []
     let more = false as boolean
-    const all = await Promise.all(told.map((m) => this.machines.ask(m, { now, since: Math.max(since, now - LONGEST), ...whose }).then((said) => { more ||= said.more; if (said.partial) missing.push(m); return shown(m, said.asks) }).catch(() => (missing.push(m), null))))
+    const all = await Promise.all(told.map(async (m) => {
+      try {
+        const said = await this.machines.ask(m, { now, since: Math.max(since, now - LONGEST), ...whose })
+        if (said.partial) missing.push(m)
+        if (!said.more) return shown(m, said.asks)
+        // It tells the newest alone then, and what has been open for long is what must not be lost: asked for by itself.
+        more = true
+        const open = await this.machines.ask(m, { now, since: now, ...whose }).catch(() => null)
+        if (!open && !missing.includes(m)) missing.push(m)
+        return shown(m, [...new Map([...said.asks, ...(open?.asks ?? [])].map((a) => [a.id, a])).values()])
+      } catch {
+        missing.push(m)
+        return null
+      }
+    }))
     if (told.length && all.every((a) => a === null)) throw new HttpError(503, 'No machine answered')
     return { asks: all.flatMap((a) => a ?? []).filter((a) => !thread || a.thread === thread).sort((a, b) => b.at - a.at), missing, ...(more && { more: true as const }) } satisfies AsksReply
   }

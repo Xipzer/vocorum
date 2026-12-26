@@ -51,6 +51,7 @@ test('every machine is asked; the newest first, secrets out, and nothing of a ch
   expect([a, b].map((d) => [d['users'], d['unnamed']])).toEqual([[[t.config.ownerUserId, '100000000000000001'], true], [[t.config.ownerUserId, '100000000000000001'], true]])
   expect((await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:2', { words: 'The gate, password: harbour22fence9931', state: 'done', note: 'It closes', updated_at: '2026-01-02T12:00:00Z' }), ask('s2:1', { thread_id: '99' })] }, shed)).status).toBe(404)
   await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:2', { words: 'The gate, password: harbour22fence9931', state: 'done', note: 'It closes', updated_at: '2026-01-02T12:00:00Z' }), ask('s2:1', { thread_id: '99' }), ask('s1:4', { state: 'reading', created_at: '2026-01-01T10:00:00Z' })], partial: true, more: true }, yard)
+  await hub(`/hub/asks/${(await waitFor(() => yard.asked[1]))!['request']}`, 'PUT', { asks: [] }, yard)
   await hub(`/hub/asks/${b['request']}`, 'PUT', { asks: [ask('s9:1', { words: null, created_at: '2026-01-03T10:00:00Z' })] }, shed)
   const got = await (await reply).json() as { asks: Array<Record<string, unknown>>; missing: string[] }
   expect(got.asks.map((x) => [x['machine'], x['id'], x['title'], x['state'], x['note']])).toEqual([['shed', 's9:1', 'The fence', 'open', undefined], ['yard', 's1:1', 'The fence', 'open', undefined], ['yard', 's1:2', 'The fence', 'done', 'It closes'], ['yard', 's1:4', 'The fence', 'doing', undefined]])
@@ -90,6 +91,20 @@ test('of one thread: only what was asked there, and only the machine that runs i
   expect(((await (await reply).json()) as { asks: Array<{ id: string }> }).asks.map((x) => x.id)).toEqual(['s1:1'])
   expect(shed.asked.length).toBe(before[1])
   expect((await owner.fetch(`/client/asks?since=${since}&thread=../x`)).status).toBe(400)
+})
+
+test('a machine that has more than it tells is asked for the open ones by themselves: an old one is never lost', async () => {
+  const n = yard.asked.length, m = shed.asked.length, reply = list()
+  await hub(`/hub/asks/${(await waitFor(() => shed.asked[m]))!['request']}`, 'PUT', { asks: [] }, shed)
+  await hub(`/hub/asks/${(await waitFor(() => yard.asked[n]))!['request']}`, 'PUT', { more: true, asks: [ask('s1:9', { state: 'done', note: 'It stands' }), ask('s1:8')] }, yard)
+  const again = (await waitFor(() => yard.asked[n + 1]))!
+  expect(again['since']).toBe(again['now'])
+  expect(again).toMatchObject({ users: [t.config.ownerUserId, '100000000000000001'], unnamed: true })
+  await hub(`/hub/asks/${again['request']}`, 'PUT', { asks: [ask('s1:8'), ask('s1:1', { state: 'waiting-you', created_at: '2026-01-01T10:00:00Z' })] }, yard)
+  const got = (await (await reply).json()) as { asks: Array<{ id: string }>; missing: string[]; more?: true }
+  expect(got.asks.map((x) => x.id)).toEqual(['s1:9', 's1:8', 's1:1'])
+  expect(got).toMatchObject({ missing: [], more: true })
+  expect(shed.asked.length).toBe(m + 1)
 })
 
 test('of a thread whose machine is off: it is named as missing, so that an empty list does not read as nothing asked', async () => {

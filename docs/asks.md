@@ -31,7 +31,8 @@ A bot that says `asks` in its hello, to a hub that answers with it, gets this on
 ```
 
 - It answers with `PUT /hub/asks/{request}` and `{"asks": [{"id", "thread_id", "message_id", "words", "state", "note", "created_at", "updated_at"}]}`:
-  every open one and those closed since `since`, the newest first. The first 500 are read. `id` is the bot's own (letters,
+  every open one and those closed since `since`, the newest first. The first 500 are read. After `more` the hub asks once again
+  with `since` equal to `now`, for the open ones alone, so that an old one is never lost behind what is done. `id` is the bot's own (letters,
   digits and `_:.-`, 128 at most) and stays the same. A message that was split into several is left out; its parts are told.
 - `users` are the ids of the one person who asks: the hub's own, and those on Discord. Only what was written by one of them is
   told, and `set` counts for nothing else (`"gone"`). `unnamed`: also those where it is not known who wrote them.
