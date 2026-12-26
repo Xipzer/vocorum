@@ -179,13 +179,14 @@ button.pl-uses {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* No clip: his own limit on it stands over both edges. */
 .pl-track {
+  position: relative;
   display: block;
   height: 6px;
   margin-top: 7px;
   border-radius: 3px;
   background: var(--fill-selected);
-  overflow: hidden;
 }
 .pl-track > i {
   display: block;

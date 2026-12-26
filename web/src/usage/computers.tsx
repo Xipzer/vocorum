@@ -2,8 +2,9 @@
 // that sign-in does there. A line under "Signed out" has them side by side.
 
 import { useRef, useState } from 'react'
-import { endThere, MachineFace } from '../Accounts.tsx'
+import { endThere } from '../Accounts.tsx'
 import { Icon } from '../icons.tsx'
+import { MachineFace } from '../MachineFace.tsx'
 import { activeOn, type PlanAccount } from '../plans.ts'
 import { useRowsGlide } from '../rows-glide.ts'
 import { signInAt } from '../login.tsx'

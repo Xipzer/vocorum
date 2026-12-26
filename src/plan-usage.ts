@@ -15,17 +15,21 @@ import type { Hub } from './hub.ts'
 import { limitWindow, limitWords } from './limit-window.ts'
 import { endOn, LoginAlarm, type Login } from './login-news.ts'
 import { maskSecrets } from './mask-secrets.ts'
+import { EVERY_MODEL, ownLimitOn, theWeek, type OwnLimit } from './own-limit.ts'
 
 export const PLAN_USAGE_FEATURE = 'plan-usage'
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
 export const KEY_LIMIT_FEATURE = 'key-limit'
+/** A machine whose bot goes on with another login at the share of the week the owner set (OWN_LIMITS). */
+export const OWN_LIMIT_FEATURE = 'own-limit'
 const ACTIONS = ['activate', 'remove'] as const
 // What a page from before the app asked first shows when it tries its one-tap switch to a key.
 const PAID_UNCONFIRMED = 'Reload or reopen the app to switch to an API key'
 type Action = (typeof ACTIONS)[number]
 // One deadline for every machine asked: a bot that has not answered by then is "timeout".
 const ACTION_MS = 15_000
-export type ActionResult = { machine: string; ok: boolean; error?: string }
+/** `moved_to`: made active over its own limit, the machine went on at once with this account (a line's id). */
+export type ActionResult = { machine: string; ok: boolean; error?: string; moved_to?: string }
 const STATUSES = ['ok', 'limited', 'credit', 'login', 'unreachable'] as const
 // What a machine says of its own sign-in, not of the account. The one that can work again by itself first.
 const OUT = ['unreachable', 'login'] as const
@@ -59,6 +63,11 @@ export type PlanAccount = {
   spend?: { today: number; month: number; counter?: string }
   /** What the owner wants to spend on this key in a month. It is only shown: nothing stops at it. */
   spend_limit?: { month: number }
+  /** How much of its week (per cent) the owner lets agents use: on every machine, and on one by its name. */
+  own_limit?: OwnLimit
+  /** The machines that go by it, and those where it is reached. */
+  own_limit_on?: string[]
+  at_own_limit?: string[]
   /** Credit a provider reports for the login (not for API keys: no provider gives a key's balance). */
   balance?: { amount: number; unit?: string }
   /** Paid use beyond the plan: on or off, and this month's use against its cap. */
@@ -69,7 +78,7 @@ export type PlanAccount = {
   read_at: number
 }
 // What a machine reports: its own accounts, threads by id.
-type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit' | 'out' | 'ends'> & { ends_at?: number; ends_about?: true; threads: Array<{ id: string; working?: boolean }> }
+type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit' | 'own_limit' | 'own_limit_on' | 'at_own_limit' | 'out' | 'ends'> & { ends_at?: number; ends_about?: true; threads: Array<{ id: string; working?: boolean }> }
 // What a machine (by its own spelling) has of an account: the key, or a sign-in, of which an expired one
 // can stand beside the new one. `at`: when it said so. `out`: that sign-in does not work now.
 type Held = { machine: string; at: number; a: Reported; out?: Out }
@@ -206,8 +215,6 @@ function spendNow(counts: Array<{ spend: NonNullable<Reported['spend']>; at: num
   return { today: cents(sum.today), month: cents(sum.month) }
 }
 
-// Limits over every model of an account; any other one the provider names caps one model family.
-const EVERY_MODEL = /^(five_hour|seven_day|\d+_hour|overage)$/
 // Just after a refusal a provider can still read 98 or 99%, a little behind; a reset drops it well below.
 // The machines' rotation uses the same number.
 const ROOM_BELOW = 95
@@ -225,11 +232,17 @@ function lifted(a: Reported, readings: ReadonlyMap<string, Reading>) {
   return same.length > 0 && same.every((r) => r !== undefined && r.room && r.at > at)
 }
 
+type Answer = { ok: boolean; error?: string; movedTo?: string }
+
 export class PlanUsage {
   // `at`: when the machine sent it, by the hub's clock.
   private reports = new Map<string, { accounts: Reported[]; at: number }>()
   private keyLimits = new Map<string, number>()
-  private actions = new Map<string, { machine: string; done: (answer: { ok: boolean; error?: string }) => void }>()
+  // By the login's line; a machine's own number under its name in lower case.
+  private ownLimits = new Map<string, OwnLimit>()
+  // What each machine was last told of them.
+  private told = new Map<string, string>()
+  private actions = new Map<string, { machine: string; done: (answer: Answer) => void }>()
 
   readonly logins: LoginAlarm
 
@@ -252,7 +265,24 @@ export class PlanUsage {
     for (const row of (await this.hub.store.db.execute('SELECT machine, accounts, at FROM plan_usage')).rows) this.reports.set(String(row['machine']), { accounts: JSON.parse(String(row['accounts'])) as Reported[], at: Number(row['at']) })
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS key_limits (key TEXT PRIMARY KEY, month REAL NOT NULL)')
     for (const row of (await this.hub.store.db.execute('SELECT key, month FROM key_limits')).rows) this.keyLimits.set(String(row['key']), Number(row['month']))
+    await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS own_limits (login TEXT PRIMARY KEY, limits TEXT NOT NULL)')
+    for (const row of (await this.hub.store.db.execute('SELECT login, limits FROM own_limits')).rows) this.ownLimits.set(String(row['login']), JSON.parse(String(row['limits'])) as OwnLimit)
     await this.logins.start()
+  }
+
+  // A machine's bot is told what holds for the logins it has, by its own ids for them: all of it as it connects, on
+  // a change, and once it reports a login it was not told about. It keeps that, and goes by it without the hub.
+  tellOwnLimits(machine: string, always = false) {
+    const key = machine.toLowerCase()
+    if (!this.hub.queues.hasFeature(key, OWN_LIMIT_FEATURE)) return
+    const limits = Object.fromEntries((this.reports.get(key)?.accounts ?? []).map(withAccount).flatMap((a) => {
+      const most = a.kind === 'plan' ? ownLimitOn(this.ownLimits.get(limitKey(a)), key) : undefined
+      return most === undefined ? [] : [[a.id, most]]
+    }))
+    const said = JSON.stringify(limits)
+    if (!always && this.told.get(key) === said) return
+    this.told.set(key, said)
+    this.hub.queues.dispatch(key, 'OWN_LIMITS', { limits }, OWN_LIMIT_FEATURE)
   }
 
   // PUT /hub/usage/plans {accounts}: everything this machine runs on now. It replaces the
@@ -265,7 +295,8 @@ export class PlanUsage {
       const body = await readJson(req)
       if (typeof body['ok'] !== 'boolean') bad('ok must be true or false')
       const error = body['ok'] ? undefined : optional(body['error'], (x) => text(x, 'error').slice(0, 200)) ?? 'failed'
-      waiting.done({ ok: body['ok'] as boolean, ...(error && { error }) })
+      const movedTo = body['ok'] ? optional(body['moved_to'], (x) => (typeof x === 'string' && ID.test(x) ? x : bad('moved_to must be an account id'))) : undefined
+      waiting.done({ ok: body['ok'] as boolean, ...(error && { error }), ...(movedTo && { movedTo }) })
       return {}
     }
     if (pathname !== '/hub/usage/plans' || req.method !== 'PUT') throw new HttpError(404, 'Not found')
@@ -276,6 +307,7 @@ export class PlanUsage {
     const at = Date.now()
     this.reports.set(key, { accounts, at })
     await this.hub.store.db.execute({ sql: 'INSERT INTO plan_usage (machine, accounts, at) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET accounts = excluded.accounts, at = excluded.at', args: [key, JSON.stringify(accounts), at] })
+    this.tellOwnLimits(key)
     this.hub.events.send('USAGE_PLANS', { at }, { hubOwner: true })
     void this.logins.check()
     return { accounts: accounts.length }
@@ -307,7 +339,8 @@ export class PlanUsage {
   // numbers from the machine that read them last. Only machines that still have a bot are counted.
   async read(): Promise<{ accounts: PlanAccount[] }> {
     const now = Date.now()
-    const lines = this.lines(await this.machines(), now).map((held) => {
+    const active = await this.machines()
+    const lines = this.lines(active, now).map((held) => {
       const readings = new Map<string, Reading>(), threads = new Map<string, { machine: string; working?: boolean }>()
       // The newest report last: a thread that went to another machine is on that one.
       for (const { a, machine } of [...held].sort((x, y) => x.at - y.at)) {
@@ -337,6 +370,10 @@ export class PlanUsage {
         const end = endOn(lineOf(last), on.get(machine)!, now)
         return end ? [{ machine, ...end, ...(end.then && { then: idOf.get(end.then)! }) }] : []
       }) : []
+      const own = last.kind === 'plan' ? this.ownLimits.get(limitKey(last)) : undefined, week = theWeek(last.limits)
+      const goBy = last.kind === 'plan' && week ? spelled(held).filter((m) => this.hub.queues.shows(m.toLowerCase(), OWN_LIMIT_FEATURE)) : []
+      const past = week?.resets_at && week.resets_at <= now
+      const at = goBy.filter((m) => week && !past && (week.used / (week.limit || 100)) * 100 >= (ownLimitOn(own, m) ?? Infinity))
       const spent = held.flatMap(({ a, at }) => (a.spend ? [{ spend: a.spend, at }] : []))
       return {
         ...rest,
@@ -346,6 +383,9 @@ export class PlanUsage {
         ...(state.limited_by && { limited_by: state.limited_by }),
         ...(spent.length > 0 && { spend: spendNow(spent, now) }),
         ...(month !== undefined && { spend_limit: { month } }),
+        ...(own && goBy.length > 0 && { own_limit: { ...own, ...(own.on && { on: Object.fromEntries(Object.entries(own.on).map(([m, most]) => [active.get(m) ?? m, most])) }) } }),
+        ...(goBy.length > 0 && { own_limit_on: goBy }),
+        ...(at.length > 0 && { at_own_limit: at }),
         ...((using.length > 0 || last.active !== undefined) && { active: using.length > 0 }),
         machines: spelled(held),
         ...((using.length > 0 || last.active !== undefined) && { active_on: spelled(using) }),
@@ -365,7 +405,7 @@ export class PlanUsage {
   // A key is billed by use, so making one active also needs `confirmed_paid: true`: the app sends it
   // only from the question it asks first. Held here and not only in the app, because a page from
   // before the app asked still has its one-tap switch; it is refused, and shows the reason.
-  async handleClient(req: http.IncomingMessage, pathname: string, userId: string): Promise<{ results: ActionResult[] } | { spend_limit: PlanAccount['spend_limit'] | null } | undefined> {
+  async handleClient(req: http.IncomingMessage, pathname: string, userId: string): Promise<{ results: ActionResult[] } | { spend_limit: PlanAccount['spend_limit'] | null } | { own_limit: OwnLimit | null } | undefined> {
     const activate = match('/client/usage/plans/:id/activate', pathname)
     const remove = match('/client/usage/plans/:id', pathname)
     const limit = match('/client/usage/plans/:id/limit', pathname)
@@ -374,9 +414,14 @@ export class PlanUsage {
     const id = decodeURIComponent((limit ?? activate ?? remove)!['id']!)
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>)
     const active = await this.machines()
-    const held = this.lines(active, Date.now()).find((held) => newest(held).id === id)
+    const lines = this.lines(active, Date.now())
+    // A line's id is that of the machine that read it last: what was opened to type a limit in may still have another
+    // machine's. Only for that, and only where no second line has it.
+    const by = action === 'limit' ? lines.filter((held) => held.some((h) => h.a.id === id)) : []
+    const held = lines.find((held) => newest(held).id === id) ?? (by.length === 1 ? by[0] : undefined)
     if (!held) throw new HttpError(404, 'No account has that id')
     const line = newest(held), holders = onEach(held)
+    if (action === 'limit' && line.kind === 'plan') return { own_limit: await this.setOwnLimit(line, body['week'], active, userId) }
     if (action === 'limit') return { spend_limit: await this.setKeyLimit(line, body['month'], userId) }
     if (action === 'activate' && line.kind === 'key' && body['confirmed_paid'] !== true) throw new HttpError(409, PAID_UNCONFIRMED)
     const asked = body['machines'] === undefined || body['machines'] === null ? [...holders.keys()]
@@ -384,7 +429,11 @@ export class PlanUsage {
       : bad('machines must be a list of machine names')
     const strangers = asked.filter((m) => !holders.has(m))
     if (strangers.length) bad(`${strangers.map((m) => active.get(m) ?? m).join(', ')} does not have this account`)
-    const results = await Promise.all(asked.sort().map((machine) => this.askAbout(machine, holders.get(machine)!, action).then((answer): ActionResult => ({ machine: active.get(machine) ?? machine, ...answer }))))
+    const results = await Promise.all(asked.sort().map((machine) => this.askAbout(machine, holders.get(machine)!, action).then(({ movedTo, ...answer }): ActionResult => {
+      const to = movedTo && this.reports.get(machine)?.accounts.find((a) => a.id === movedTo)
+      const now = to && this.lines(active, Date.now()).find((held) => lineOf(newest(held)) === lineOf(withAccount(to)))
+      return { machine: active.get(machine) ?? machine, ...answer, ...(now && { moved_to: newest(now).id }) }
+    })))
     console.log(`[usage] ${userId} ${action} ${id} on ${results.map((r) => `${r.machine}: ${r.ok ? 'ok' : r.error}`).join(', ')}`)
     return { results }
   }
@@ -403,8 +452,32 @@ export class PlanUsage {
     return next === null ? null : { month: next }
   }
 
+  // PUT /client/usage/plans/<id>/limit {week: {all?, on?: {<machine>: n | null}} | null}: whole per cents of the week.
+  // Without `all` there is none for every machine; a machine that is not named keeps its own (it may be away).
+  private async setOwnLimit(a: Reported, week: unknown, active: ReadonlyMap<string, string>, userId: string) {
+    const share = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 100 ? v : bad('A limit is a whole per cent, from 1 to 100'))
+    if (week !== null && !isObj(week)) bad('week must be {all?, on?} or null')
+    const asked = (week ?? {}) as Record<string, unknown>
+    const all = optional(asked['all'], share), key = limitKey(a), kept = new Map(week === null ? [] : Object.entries(this.ownLimits.get(key)?.on ?? {}))
+    for (const [m, v] of Object.entries(optional(asked['on'], (x) => (isObj(x) ? x : bad('on must be an object'))) ?? {})) {
+      const machine = active.has(m.toLowerCase()) ? m.toLowerCase() : bad('No machine has that name')
+      if (v === null) kept.delete(machine)
+      else kept.set(machine, share(v))
+    }
+    const on = [...kept]
+    const next: OwnLimit | null = all === undefined && !on.length ? null : { ...(all !== undefined && { all }), ...(on.length > 0 && { on: Object.fromEntries(on) }) }
+    if (!next) await this.hub.store.db.execute({ sql: 'DELETE FROM own_limits WHERE login = ?', args: [key] })
+    else await this.hub.store.db.execute({ sql: 'INSERT INTO own_limits (login, limits) VALUES (?, ?) ON CONFLICT(login) DO UPDATE SET limits = excluded.limits', args: [key, JSON.stringify(next)] })
+    if (!next) this.ownLimits.delete(key)
+    else this.ownLimits.set(key, next)
+    console.log(`[usage] ${userId} ${next ? 'set a limit of their own on' : 'took their own limit off'} ${a.id}`)
+    for (const machine of active.keys()) this.tellOwnLimits(machine)
+    this.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
+    return next
+  }
+
   // Agents put on an expired sign-in stop, so no machine is asked for that.
-  private async askAbout(machine: string, own: Held[], action: Action): Promise<{ ok: boolean; error?: string }> {
+  private async askAbout(machine: string, own: Held[], action: Action): Promise<Answer> {
     if (action === 'remove') {
       const answers = await Promise.all(own.map((h) => this.ask(machine, h.a.id, action)))
       return answers.find((answer) => !answer.ok) ?? { ok: true }
@@ -413,7 +486,7 @@ export class PlanUsage {
     return out === 'login' ? { ok: false, error: 'signed-out' } : this.ask(machine, a.id, action)
   }
 
-  private ask(machine: string, account: string, action: Action): Promise<{ ok: boolean; error?: string }> {
+  private ask(machine: string, account: string, action: Action): Promise<Answer> {
     if (!this.hub.queues.hasFeature(machine, PLAN_ACCOUNT_FEATURE)) {
       return Promise.resolve({ ok: false, error: this.hub.queues.connected(machine) ? 'unsupported' : 'offline' })
     }

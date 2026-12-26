@@ -9,7 +9,7 @@ import { call } from './api.ts'
 import { failureText } from './failure.ts'
 import { signInAt } from './login.tsx'
 import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
-import { activeOn, makerOfAccount, onMachine, signedOutOn, type PlanAccount, type Slot } from './plans.ts'
+import { activeOn, makerOfAccount, onMachine, shortName, signedOutOn, type PlanAccount, type Slot } from './plans.ts'
 import { machineName, store, useStore } from './store.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 
@@ -18,7 +18,8 @@ import { openOutside } from './outside.ts'
 
 export const listed = (machines: string[], word = ', ') => machines.map(machineName).join(word)
 
-type Result = { machine: string; ok: boolean; error?: string }
+/** `moved_to`: over his own limit there, so that machine went on at once with this one. */
+type Result = { machine: string; ok: boolean; error?: string; moved_to?: string }
 type Action = 'activate' | 'remove'
 
 // Where a provider's keys are revoked, by the names the bots report.
@@ -56,7 +57,8 @@ export async function accountAction(a: PlanAccount, action: Action, machines: st
 
 // One line for what happened: done, or which machines did not do it and why.
 function outcome(a: PlanAccount, action: Action, results: Result[]): string {
-  const failed = results.filter((r) => !r.ok)
+  const failed = results.filter((r) => !r.ok), moved = results.length === 1 ? actionAccounts()?.find((b) => b.id === results[0]!.moved_to) : undefined
+  if (moved) return `${shortName(a)} is at your limit. ${machineName(results[0]!.machine)} uses ${shortName(moved)}`
   const done = action === 'activate' ? `${a.name} is now active on ${listed(results.filter((r) => r.ok).map((r) => r.machine))}` : a.kind === 'key' ? `${a.name} removed` : `Signed out of ${a.name}`
   if (!failed.length) return action !== 'activate' && results.length > 1 ? `${done} on ${results.length} machines` : done
   // What a machine's bot says in a sentence of its own is said as it came, and by its machine where several were asked.

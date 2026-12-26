@@ -1,12 +1,15 @@
-// A key's monthly limit (docs/plan-usage.md): one amount, typed once. It is only shown beside what was spent.
+// His own limits (docs/plan-usage.md). A key's: one amount a month, only shown beside what was spent. A login's: a share
+// of its week, on every computer or one, past which agents go on with another login.
 
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { call } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
-import type { PlanAccount } from './plans.ts'
-import { store } from './store.ts'
+import { MachineFace } from './MachineFace.tsx'
+import { ownLimit, share, week, type PlanAccount } from './plans.ts'
+import { store, useMachineName } from './store.ts'
+import { UsageBar } from './UsageBar.tsx'
 import { Waits } from './WaitRing.tsx'
 
 export const canLimitKeys = () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes('key-limit')
@@ -21,21 +24,21 @@ export function dollars(typed: string): number | null {
   return n > 0 && n <= MOST ? n : null
 }
 
-export function KeyLimit({ account, name, limit, onClose }: { account: PlanAccount; name: string; limit?: number; onClose: () => void }) {
-  const [typed, setTyped] = useState(limit === undefined ? '' : String(limit))
+/** What both have: one thing saved at a time, or taken off, and shut once the hub has it. */
+function LimitDialog({ account, title, name, set, amount, children, onClose }: { account: PlanAccount; title: string; name: string; /** What is set now; undefined: none. */ set: object | undefined; /** What is typed; null: not to be saved. */ amount: object | null; children: ReactNode; onClose: () => void }) {
   const [saving, setSaving] = useState<'save' | 'remove' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const out = useRef(false)
-  const amount = dollars(typed)
+  const off = Object.fromEntries(Object.keys(amount ?? set ?? {}).map((k) => [k, null]))
 
-  const put = async (month: number | null, close: () => void) => {
+  const put = async (json: object, close: () => void) => {
     if (out.current) return
-    if (month === (limit ?? null)) return close()
+    if (JSON.stringify(json) === JSON.stringify(set ?? off)) return close()
     out.current = true
-    setSaving(month === null ? 'remove' : 'save')
+    setSaving(json === off ? 'remove' : 'save')
     setError(null)
     try {
-      await call(`/client/usage/plans/${encodeURIComponent(account.id)}/limit`, { method: 'PUT', json: { month } })
+      await call(`/client/usage/plans/${encodeURIComponent(account.id)}/limit`, { method: 'PUT', json })
       close()
     } catch (e) {
       setError(failureText(e, 'The limit was not saved.'))
@@ -47,25 +50,71 @@ export function KeyLimit({ account, name, limit, onClose }: { account: PlanAccou
 
   return (
     <Dialog
-      title="Monthly limit"
+      title={title}
       sub={name}
       className="key-limit"
       onClose={onClose}
-      onSubmit={(close) => { if (amount !== null) void put(amount, close) }}
+      onSubmit={(close) => { if (amount) void put(amount, close) }}
       footer={(close) => (
         <>
-          {limit !== undefined && <button type="button" className="button key-limit-off" disabled={!!saving} onClick={() => void put(null, close)}><Waits on={saving === 'remove'} failed={!!error}>Remove limit</Waits></button>}
+          {set && <button type="button" className="button key-limit-off" disabled={!!saving} onClick={() => void put(off, close)}><Waits on={saving === 'remove'} failed={!!error}>Remove limit</Waits></button>}
           <button type="button" className="button" onClick={close}>Cancel</button>
-          <button type="submit" className="button success" disabled={!!saving || amount === null}><Waits on={saving === 'save'} failed={!!error}>Save</Waits></button>
+          <button type="submit" className="button success" disabled={!!saving || !amount}><Waits on={saving === 'save'} failed={!!error}>Save</Waits></button>
         </>
       )}
     >
+      {children}
+      <FormError>{error}</FormError>
+    </Dialog>
+  )
+}
+
+export function KeyLimit({ account, name, limit, onClose }: { account: PlanAccount; name: string; limit?: number; onClose: () => void }) {
+  const [typed, setTyped] = useState(limit === undefined ? '' : String(limit))
+  const month = dollars(typed)
+  return (
+    <LimitDialog account={account} title="Monthly limit" name={name} set={limit === undefined ? undefined : { month: limit }} amount={month === null ? null : { month }} onClose={onClose}>
       <label className="field">
         <span className="field-label">US dollars a month</span>
         <input className="num" aria-label="US dollars a month" inputMode="decimal" enterKeyHint="done" autoComplete="off" autoFocus placeholder="25" maxLength={12} value={typed} onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value)} />
         <span className="field-description">Shown beside what your agents spend on this key. Nothing stops when it is reached.</span>
       </label>
-      <FormError>{error}</FormError>
-    </Dialog>
+    </LimitDialog>
+  )
+}
+
+/** A whole per cent as a person types it: "70", "70%". Null when it is none; undefined when nothing is typed. */
+const percent = (typed: string) => {
+  const text = typed.replace(/[\s%]/g, '')
+  if (!text) return undefined
+  return /^\d{1,3}$/.test(text) && Number(text) >= 1 && Number(text) <= 100 ? Number(text) : null
+}
+
+/** How much of a login's week agents may use before they go on with another: on every computer, and on one of its own. */
+export function UsageLimit({ account, name, onClose }: { account: PlanAccount; name: string; onClose: () => void }) {
+  const nameOf = useMachineName(), machines = account.own_limit_on ?? [], several = machines.length > 1
+  const [all, setAll] = useState(String(account.own_limit?.all ?? (several ? '' : ownLimit(account, machines[0]) ?? '')))
+  const [own, setOwn] = useState<Record<string, string>>(() => Object.fromEntries(machines.map((m) => [m, String(account.own_limit?.on?.[m] ?? '')])))
+  const each = several ? machines.map((m) => [m, percent(own[m]!)] as const) : machines.map((m) => [m, undefined] as const)
+  const every = percent(all), some = every !== undefined || each.some(([, v]) => v !== undefined)
+  const amount = every === null || each.some(([, v]) => v === null) || !some ? null : { week: { ...(every !== undefined && { all: every }), on: Object.fromEntries(each.map(([m, v]) => [m, v ?? null])) } }
+  const now = week(account), used = now ? share(now) : null
+  const field = (label: string, value: string, set: (typed: string) => void, placeholder: string, first?: boolean) => (
+    <span className="usage-limit-field"><input className="num" aria-label={`${label}, per cent of the week`} inputMode="numeric" enterKeyHint="done" autoComplete="off" autoFocus={first} placeholder={placeholder} maxLength={4} value={value} onFocus={(e) => e.target.select()} onChange={(e) => set(e.target.value)} /><span aria-hidden="true">%</span></span>
+  )
+  return (
+    <LimitDialog account={account} title="Usage limit" name={name} set={account.own_limit && { week: account.own_limit }} amount={amount} onClose={onClose}>
+      <div className="field usage-limit">
+        <div className="usage-limit-now">
+          <span>Used this week</span><b className="num">{used === null ? '' : `${Math.round(used)}%`}</b>
+          <UsageBar value={used} tone="ok" marks={[...new Set(each.length > 1 ? each.flatMap(([, v]) => v ?? every ?? []) : every ? [every] : [])]} label="Used this week" />
+        </div>
+        <label className="usage-limit-row"><span>{several ? 'All computers' : 'Use up to'}</span>{field(several ? 'All computers' : 'Use up to', all, setAll, several ? 'None' : '70', true)}</label>
+        {several && machines.map((m) => (
+          <label key={m} className="usage-limit-row"><MachineFace machine={m} named /><span>{nameOf(m)}</span>{field(nameOf(m), own[m]!, (typed) => setOwn((was) => ({ ...was, [m]: typed })), every ? String(every) : 'None')}</label>
+        ))}
+        <span className="field-description">Past it, agents go on with another login until the week starts again.</span>
+      </div>
+    </LimitDialog>
   )
 }

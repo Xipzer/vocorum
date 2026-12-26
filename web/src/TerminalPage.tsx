@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { ApiError, call } from './api.ts'
-import { MachineFace } from './Accounts.tsx'
+import { MachineFace } from './MachineFace.tsx'
 import { useAskAgent } from './AskAgent.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { CommandLine } from './CommandLine.tsx'

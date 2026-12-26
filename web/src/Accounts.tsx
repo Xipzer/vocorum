@@ -6,20 +6,17 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { accountGroups, accountScope, activate, listed, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
 import { useFleetOrder } from './dashboard-reports.ts'
-import { Avatar, machinePicture } from './Avatar.tsx'
 import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
-import { canLimitKeys, KeyLimit } from './KeyLimit.tsx'
+import { canLimitKeys, KeyLimit, UsageLimit } from './KeyLimit.tsx'
 import { useSignInAt } from './login.tsx'
-import { activeOn, byUse, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { MachineFace } from './MachineFace.tsx'
+import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
-import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
-import { machineName, useMachineName, useStore } from './store.ts'
-import { explain } from './Tooltip.tsx'
+import { machineName, useStore } from './store.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
-import { fits } from './window-fits.ts'
 
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 || !Number.isInteger(n) ? 2 : 0 })}` : `${n} ${unit}`)
 /** An amount that was typed: cents only where there are some. */
@@ -45,6 +42,7 @@ function whenOf(a: PlanAccount, now: number, machine?: string): { text: string; 
   if (a.status === 'credit') return { text: 'Out of credit' }
   if (a.status === 'login') return { text: actionNeeded(a) ? 'Sign in again' : 'Signed out' }
   if (a.status === 'unreachable') return { text: 'Not reachable' }
+  if (a.status === 'ok' && atOwnLimit(a, machine)) return { text: AT_OWN_LIMIT }
   if (partly(a)) return { text: `${modelWord(a.limited_by!.model!)} limited` }
   if (a.status === 'limited') return a.until && a.until > now ? { text: shortMoment(a.until, now), back: true } : { text: 'Limited' }
   if (a.kind === 'key') return { text: a.spend_limit ? `${a.spend?.month === undefined ? 'limit' : 'of'} ${limitMoney(a.spend_limit.month)}` : a.spend?.month === undefined ? '' : 'this month' }
@@ -62,12 +60,14 @@ const limitText = (l: PlanLimit, now: number) => {
 }
 /** What a key's agents have spent, by each machine's own count of its runs. */
 export const spendText = (a: PlanAccount) => (a.spend?.month === undefined ? (a.spend_limit ? `Monthly limit ${limitMoney(a.spend_limit.month)}` : '') : `${money(a.spend.month)}${a.spend_limit ? ` of ${limitMoney(a.spend_limit.month)}` : ''} this month${a.spend.today === undefined ? '' : `, ${money(a.spend.today)} today`}`)
-const stateWords = (a: PlanAccount, now: number) => (a.status === 'ok' ? '' : stateText(a, now))
+const stateWords = (a: PlanAccount, now: number, machine?: string) => (a.status !== 'ok' ? stateText(a, now) : atOwnLimit(a, machine) ? AT_OWN_LIMIT : !machine && a.at_own_limit?.length ? `${AT_OWN_LIMIT} on ${listed(a.at_own_limit)}` : '')
+/** What he set, for a menu: "70%", "70%, Studio 50%". */
+export const ownLimitText = ({ own_limit: own }: PlanAccount) => [own?.all !== undefined && `${own.all}%`, ...Object.entries(own?.on ?? {}).map(([m, most]) => `${machineName(m)} ${most}%`)].filter(Boolean).join(', ')
 
 /** For a choice: what it is, its state, and its room or spend. */
-function brief(a: PlanAccount, now: number) {
+function brief(a: PlanAccount, now: number, machine?: string) {
   const l = tightest(a)
-  return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), a.kind === 'key' ? spendText(a) : l && limitText(l, now)].filter(Boolean).join(' · ')
+  return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now, machine), a.kind === 'key' ? spendText(a) : l && limitText(l, now)].filter(Boolean).join(' · ')
 }
 /** Where a login or key is, in words. */
 export const savedOn = (machines: string[], how = 'Saved') => `${how} on ${listed(machines)}`
@@ -92,19 +92,7 @@ function endLines(a: PlanAccount, all: PlanAccount[], now: number, machine?: str
 /** In its menu: all there is to know that its line leaves out, on `machine` with its state there. */
 function details(a: PlanAccount, all: PlanAccount[], now: number, machine?: string) {
   const away = signedOutOn(a), also = a.machines.filter((m) => m !== machine && !away.includes(m))
-  return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now), ...endLines(a, all, now, machine), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && savedOn(also, machine ? 'Also saved' : 'Saved')].filter(Boolean).join(' · ')
-}
-
-/** A machine by its picture; its name on hover, and on a tap where nothing hovers. `named`: its name stands beside it. */
-export function MachineFace({ machine, taps, named }: { machine: string; taps?: boolean; named?: boolean }) {
-  const state = useStore((d) => d.state)
-  const name = useMachineName()(machine)
-  const bot = state && machineBotId(state, machine), picture = machinePicture(state, machine)
-  return (
-    <span className="db-face" {...(named ? { 'aria-hidden': true } : { role: 'img', 'aria-label': name, title: name, 'data-tip-wide': '' })} onClick={taps ? (e) => { if (fits('(hover: none)')) explain(e.currentTarget) } : undefined}>
-      {bot || picture ? <Avatar id={bot ?? `machine:${machine}`} name={name} size="inline" src={picture} /> : <span className="avatar inline" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>}
-    </span>
-  )
+  return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now, machine), ...endLines(a, all, now, machine), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && savedOn(also, machine ? 'Also saved' : 'Saved')].filter(Boolean).join(' · ')
 }
 
 const FACES = 5
@@ -135,7 +123,7 @@ export function AccountLine({ a, name, label, now, open, machine, on, said, onOp
       <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>
       <span className="db-account-name">{name}</span>
       {on && <MachineFaces machines={on} />}
-      <UsageBar value={used} tone={toneOf(a)} className="db-account-track" />
+      <UsageBar value={used} tone={toneOf(a)} marks={l && l === week(a) ? (machine ? [ownLimit(a, machine) ?? []].flat() : ownLimits(a)) : undefined} className="db-account-track" />
       {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
       <span className={`db-account-when num${amount ? '' : ' wide'}`}>{when.back && <span className="db-account-back">Back </span>}{when.text}</span>
       {onOpen && <Icon name={open} size={14} className="db-account-open" />}
@@ -145,8 +133,8 @@ export function AccountLine({ a, name, label, now, open, machine, on, said, onOp
   return (
     <div className="db-account-row" data-said={said ? '' : undefined}>
       {onOpen
-        ? <button className={row} aria-label={label} aria-description={[on && savedOn(on), brief(a, now)].filter(Boolean).join(' · ')} aria-haspopup="menu" onClick={(e) => onOpen(below(e.currentTarget, 'start'))} {...press}>{inner}</button>
-        : <div className={row} role="group" aria-label={label} title={brief(a, now)}>{inner}</div>}
+        ? <button className={row} aria-label={label} aria-description={[on && savedOn(on), brief(a, now, machine)].filter(Boolean).join(' · ')} aria-haspopup="menu" onClick={(e) => onOpen(below(e.currentTarget, 'start'))} {...press}>{inner}</button>
+        : <div className={row} role="group" aria-label={label} title={brief(a, now, machine)}>{inner}</div>}
       {/* What a pick did takes the line's place for a moment, so nothing below it moves. */}
       {said && <span className="db-account-said" role="status">{said}</span>}
     </div>
@@ -218,7 +206,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
   // Each ask has its own number: one that begins as the last dialog goes is a new dialog, not that one kept.
   const asks = useRef(0)
   const [limiting, setLimiting] = useState<{ a: PlanAccount; name: string; ask: number } | null>(null)
-  const limit = (a: PlanAccount) => (limits && a.kind === 'key' ? { label: 'Monthly limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : undefined)
+  const limit = (a: PlanAccount) => (a.kind === 'plan' ? a.own_limit_on && { label: 'Usage limit', icon: 'pencil' as const, sub: ownLimitText(a) || undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : limits ? { label: 'Monthly limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : undefined)
   const act = (a: PlanAccount, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)), limit(a))
   // A key asks first (account-actions.ts activate); a login is made active at once.
   const use = (row: string, a: PlanAccount, machine: string, at?: SheetAt) => {
@@ -238,7 +226,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
           checked: s.using.includes(c),
           art: <ProviderMark model={{ id: c.provider.toLowerCase(), provider: c.provider.toLowerCase() }} size={18} />,
           // All there is to know of the one in use; of the others, what the choice needs.
-          sub: c === a ? details(whole, accounts, now, machine) : brief(c, now),
+          sub: c === a ? details(whole, accounts, now, machine) : brief(c, now, machine),
           disabled: c.status === 'login',
           run: () => { if (!s.using.includes(c)) use(row, c, machine, at) },
         })),
@@ -251,10 +239,11 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
     const name = named(a, accounts)
     controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a)) })
   }
-  const room = accounts.filter(hasRoom).length
+  const room = accounts.filter(hasRoom).length, past = pastOwnLimits(accounts)
   return (
     <section className="db-accounts" aria-label="Accounts">
       <AccountsHead name="Accounts" count={accounts.length}>{room} with room</AccountsHead>
+      {past && <p className="db-accounts-past">{past}</p>}
       {machines.length > 0 && <div className="db-card">
         {machines.map(({ machine, slots }) => (
           <div key={machine} className="db-runs" role="group" aria-label={machineName(machine)}>
@@ -287,7 +276,8 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
       </>}
       <UsageLink row onOpen={onOpen} />
       {menu && <Sheet spec={menu} onClose={close} />}
-      {limiting && <KeyLimit key={limiting.ask} account={limiting.a} name={limiting.name} limit={limiting.a.spend_limit?.month} onClose={() => setLimiting((now) => (now === limiting ? null : now))} />}
+      {limiting?.a.kind === 'plan' && <UsageLimit key={limiting.ask} account={limiting.a} name={limiting.name} onClose={() => setLimiting((now) => (now === limiting ? null : now))} />}
+      {limiting?.a.kind === 'key' && <KeyLimit key={limiting.ask} account={limiting.a} name={limiting.name} limit={limiting.a.spend_limit?.month} onClose={() => setLimiting((now) => (now === limiting ? null : now))} />}
     </section>
   )
 }

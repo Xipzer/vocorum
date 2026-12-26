@@ -49,6 +49,11 @@ export type PlanAccount = {
   /** What a key's agents spent, by each machine's own count of its runs, and the amount set for the month. */
   spend?: { today?: number; month?: number; unit?: string }
   spend_limit?: { month: number; unit?: string }
+  /** How much of its week agents may use before they go on with another login: on every machine, and on one by its name. */
+  own_limit?: OwnLimit
+  /** The machines that go by it, and those where it is reached. */
+  own_limit_on?: string[]
+  at_own_limit?: string[]
   /** Credit a provider reports for a login. No provider gives an API key's balance or spend. */
   balance?: { amount: number; unit?: string }
   /** Paid use beyond the plan: on or off, and this month's use against its cap. */
@@ -66,6 +71,7 @@ export type PlanAccount = {
 import { duration } from '../../src/duration.ts'
 import { limitWords } from '../../src/limit-window.ts'
 import { clock, dayMonth, formatted } from './time-format.ts'
+import { ownLimitOn, theWeek, type OwnLimit } from '../../src/own-limit.ts'
 import { makerName, makerOf, type Maker } from './makers.ts'
 
 export type PlanState = 'stopped' | 'close' | 'ok'
@@ -116,6 +122,7 @@ export const partly = (a: PlanAccount) => a.status === 'limited' && Boolean(a.li
 export function stateOf(a: PlanAccount): PlanState {
   if (partly(a)) return 'close'
   if (a.status !== 'ok') return 'stopped'
+  if (atOwnLimit(a)) return 'ok'
   const t = tightest(a)
   return t && share(t) >= CLOSE ? 'close' : 'ok'
 }
@@ -124,8 +131,25 @@ export function stateOf(a: PlanAccount): PlanState {
 export const capShare = (a: PlanAccount) => (a.kind === 'key' && a.spend?.month !== undefined && a.spend_limit ? (a.spend.month / a.spend_limit.month) * 100 : null)
 const overCap = (a: PlanAccount) => (capShare(a) ?? 0) >= 100
 
-/** Known to have room: not at a limit when last read, whatever has reset since, nor past the amount set for the month. */
-export const hasRoom = (a: PlanAccount) => stateOf(a) !== 'stopped' && !a.reset_since && !overCap(a)
+/** The one limit his own is counted on. */
+export const week = (a: PlanAccount) => theWeek(a.limits)
+/** The per cent that holds for a login on a machine; without one, where it is the same on all it is saved on. */
+export function ownLimit(a: PlanAccount, machine?: string): number | undefined {
+  if (machine) return ownLimitOn(a.own_limit, machine)
+  const each = new Set((a.own_limit_on ?? []).map((m) => ownLimitOn(a.own_limit, m)))
+  return each.size === 1 ? [...each][0] : undefined
+}
+/** Every per cent that holds for it on some machine, for the marks on its bar. */
+export const ownLimits = (a: PlanAccount) => [...new Set((a.own_limit_on ?? []).flatMap((m) => ownLimitOn(a.own_limit, m) ?? []))]
+/** At his own limit there; without a machine, on every one it is saved on. Agents pass it over, nothing is wrong with it.
+ *  Not once the week has started again since it was read. */
+export function atOwnLimit(a: PlanAccount, machine?: string): boolean {
+  const at = week(a)?.last_read === undefined ? a.at_own_limit ?? [] : []
+  return machine ? at.includes(machine) : at.length > 0 && a.machines.every((m) => at.includes(m))
+}
+
+/** Known to have room: not at a limit when last read, whatever has reset since, nor past an amount or a share he set. */
+export const hasRoom = (a: PlanAccount) => stateOf(a) !== 'stopped' && !a.reset_since && !overCap(a) && !atOwnLimit(a)
 
 /** Computers in the order the app lists them everywhere (`fleet`); one that is not in it comes after them, by name. */
 export function inFleetOrder(machines: string[], fleet: readonly string[]): string[] {
@@ -231,6 +255,7 @@ export function usedLeft(l: PlanLimit): { used: string; left: string } {
 
 const limitName = (name: string) => limitWords(name) ?? name.replace(/^seven_day\b(?=_|$)|^seven_day_/i, 'Weekly ').replace(/^five_hour/i, '5-hour').replaceAll('_', ' ').trim()
 
+export const AT_OWN_LIMIT = 'At your limit'
 /** An account's state in a word or two; when it cannot be used, why and until or since when. */
 export function stateText(a: PlanAccount, now: number): string {
   if (a.status === 'limited') {
@@ -242,6 +267,7 @@ export function stateText(a: PlanAccount, now: number): string {
   if (a.status === 'credit') return a.since ? `Out of credit since ${moment(a.since, now)}` : 'Out of credit'
   if (a.status === 'login') return a.since ? `Signed out since ${moment(a.since, now)}` : 'Signed out'
   if (a.status === 'unreachable') return a.since ? `Not reachable since ${moment(a.since, now)}` : 'Not reachable'
+  if (atOwnLimit(a)) return AT_OWN_LIMIT
   // Nothing reported, or not since a limit reset: nothing is claimed.
   const ends = endsText(a, now)
   if (ends) return ends
@@ -326,7 +352,7 @@ export function slots(accounts: PlanAccount[], fleet: readonly string[] = []): A
         const choices = byUse(here.filter((a) => makerOfAccount(a) === maker), machine)
         const using = choices.filter((a) => activeOn(a).includes(machine))
         const stuck = using.length > 0 && !using.some(usable)
-        return { maker, active: using[0] ?? null, using, choices, switchTo: stuck ? (choices.find((a) => a.kind === 'plan' && usable(a) && !using.includes(a)) ?? null) : null }
+        return { maker, active: using[0] ?? null, using, choices, switchTo: stuck ? (choices.find((a) => a.kind === 'plan' && usable(a) && !atOwnLimit(a, machine) && !using.includes(a)) ?? null) : null }
       }),
     }
   })
@@ -359,13 +385,22 @@ export function lineName(a: PlanAccount, all: PlanAccount[]) {
 /** Under the name: what kind of account it is. */
 export const kindLine = (a: PlanAccount) => (a.kind === 'key' ? `${a.provider} API key${a.hint ? ` · ${a.hint}` : ''}` : (a.account ?? a.hint) ? `${plain(a)} login` : 'Login')
 
+/** With all of a maker's logins at his limit, agents go on with the one that has most left: which, said once a maker. */
+export function pastOwnLimits(accounts: PlanAccount[]): string {
+  const using = new Map<string, Set<string>>()
+  // One just reached is still in use for a moment, while another has room.
+  const allOn = (provider: string, m: string) => accounts.every((b) => b.kind !== 'plan' || b.provider !== provider || !b.machines.includes(m) || !usable(onMachine(b, m)) || atOwnLimit(b, m))
+  for (const a of accounts) if (a.kind === 'plan' && activeOn(a).some((m) => atOwnLimit(a, m) && allOn(a.provider, m))) using.set(a.provider, (using.get(a.provider) ?? new Set()).add(lineName(a, accounts)))
+  return [...using].map(([provider, names]) => `All ${provider} logins are at your limit. Agents go on with ${[...names].join(' and ')}.`).join(' ')
+}
+
 /** The sentence at the top: who has room, and when the next tight limit frees up. */
 export function headline(accounts: PlanAccount[], now: number): string {
   const total = accounts.length
   if (!total) return ''
   const room = accounts.filter(hasRoom).length
   const since = accounts.some((a) => a.reset_since), over = accounts.some((a) => overCap(a) && usable(a))
-  const first = total === 1 ? (room ? 'Your account has room.' : over ? 'Your key is past its monthly limit.' : since ? 'Your account has reset since it was last read.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? (over ? `None of your ${total} accounts has room.` : since ? `None of your ${total} accounts is known to have room.` : `None of your ${total} accounts can be used now.`) : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`
+  const first = total === 1 ? (room ? 'Your account has room.' : over ? 'Your key is past its monthly limit.' : atOwnLimit(accounts[0]!) ? 'Your account is at your limit.' : since ? 'Your account has reset since it was last read.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? (over ? `None of your ${total} accounts has room.` : since ? `None of your ${total} accounts is known to have room.` : `None of your ${total} accounts can be used now.`) : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`
   // What is spent or close, and comes back by itself: the soonest of those.
   const waits: Array<{ at: number; what: string; whole?: true }> = []
   for (const a of accounts) {

@@ -121,6 +121,27 @@ PUT /client/usage/plans/<id>/limit         {"month": 25}
 key's line, beside what its `spend` adds up to: nothing stops when it is reached. It belongs to the key
 on every machine, and holds when the key was away for a while. The answer is `{"spend_limit": {"month": 25}}`.
 
+A login takes a limit of its owner's own, on a hub that lists `own-limit` (once the bot of a machine says it): how
+much of its week, in whole per cents, agents use before they go on with another login. The week is the login's longest
+window over every model.
+
+```http
+PUT /client/usage/plans/<id>/limit         {"week": {"all": 70, "on": {"laptop": 50, "desk": null}}}
+```
+
+`all` holds on every machine, one under `on` goes before it there. Without `all` there is none for every machine; a
+machine under `on` with `null` has none of its own, one that is not named keeps it. `"week": null` takes all of it off.
+The answer is `{"own_limit": {"all": 70, "on": {"laptop": 50}}}`, or `null`. The login's line has the same as
+`own_limit`, with `own_limit_on`, the machines that go by it, and `at_own_limit`, those where it is reached. Such a
+login keeps `status: ok`: nothing is wrong with it, agents pass it over until its week starts again or the limit is
+raised.
+
+A bot that says `own-limit` in its hello gets the event `OWN_LIMITS {"limits": {"<its own id>": 50}}`: the whole set
+for its logins, as it connects, on a change, and once it reports a login that has one. It keeps the set and goes by it
+without the hub. A login at its limit is not failed over to, and one in use there is left at once for one with room;
+with every login at its limit the one with most left is used. Where `activate` put one in use that is over its limit,
+the bot's answer names the account it went on with, and the result has it as `moved_to`, a line's id.
+
 For `activate` and `remove` the answer is one result per machine, by name:
 
 ```json

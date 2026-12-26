@@ -6,9 +6,10 @@
 
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
-import { actionNeeded, capped, limitMoney, NoPlan, spendText } from '../Accounts.tsx'
+import { actionNeeded, capped, limitMoney, NoPlan, ownLimitText, spendText } from '../Accounts.tsx'
 import { signIns } from '../account-actions.ts'
 import { useFleetOrder } from '../dashboard-reports.ts'
+import { UsageLimit } from '../KeyLimit.tsx'
 import { signInAt } from '../login.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
@@ -17,14 +18,14 @@ import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
 import { store, useMachineName, useStore } from '../store.ts'
-import { activeOn, asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
+import { activeOn, asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, ownLimits, pastOwnLimits, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, week, type PlanAccount, type PlanLimit } from '../plans.ts'
 import { InRows, SideBySide, threadCount } from './computers.tsx'
 
 type Answer = { accounts: PlanAccount[] }
 
 const kept = known<PlanAccount[]>()
 
-function Limit({ limit, now, runs }: { limit: PlanLimit; now: number; runs: boolean }) {
+function Limit({ limit, own, now, runs }: { limit: PlanLimit; /** His own limits on it, in per cent. */ own?: number[]; now: number; runs: boolean }) {
   const used = share(limit)
   const state = limitState(limit)
   const text = usedLeft(limit)
@@ -41,6 +42,7 @@ function Limit({ limit, now, runs }: { limit: PlanLimit; now: number; runs: bool
       </span>
       <span className="pl-track" title={pace} role="meter" aria-label={`${limit.label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)} aria-valuetext={`${text.used}, ${text.left}`}>
         <i style={{ width: `${used}%` }} />
+        {own?.map((at) => <b key={at} style={{ left: `${at}%` }} />)}
       </span>
       <span className="pl-numbers num">
         <b>{text.used}</b>
@@ -94,6 +96,8 @@ function Month({ label, limit, used, left, title, past }: { label: string; limit
 // `away`: opened under "Signed out", where its line has said its name and its computers.
 function Account({ account, all, now, away, onOpen }: { account: PlanAccount; all: PlanAccount[]; now: number; away?: boolean; onOpen: (id: string) => void }) {
   const [menu, setMenu] = useState<SheetSpec | null>(null)
+  // The login as it was when asked: what is being typed stays while new numbers come in.
+  const [limiting, setLimiting] = useState<PlanAccount | null>(null)
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
   const state = stateOf(account)
   const spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
@@ -127,13 +131,14 @@ function Account({ account, all, now, away, onOpen }: { account: PlanAccount; al
         ) : (
           away && <span className="pl-uses none">{account.active ? 'in use' : 'not in use'}</span>
         )}
+        {account.own_limit_on && <button className="pl-uses" onClick={() => setLimiting(account)}>{account.own_limit ? `Limit ${ownLimitText(account)}` : 'Set limit'}</button>}
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
         {!away && <InRows account={account} all={all} now={now} onThreads={list} />}
         {again.length > 0 && <span className="pl-where"><button type="button" className="pl-uses" aria-haspopup={again.length > 1 ? 'menu' : undefined} onClick={(e) => (again.length > 1 ? setMenu({ title: name, at: below(e.currentTarget, 'start'), groups: [signIns(again)] }) : signInAt(again[0])?.())}>Sign in again</button></span>}
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (
-          <Limit key={l.id} limit={l} now={now} runs={account.threads.length > 0 || account.active === true || activeOn(account).length > 0} />
+          <Limit key={l.id} limit={l} own={l === week(account) ? ownLimits(account) : undefined} now={now} runs={account.threads.length > 0 || account.active === true || activeOn(account).length > 0} />
         ))}
         {account.extra && <Extra extra={account.extra} />}
         {account.balance && (
@@ -163,6 +168,7 @@ function Account({ account, all, now, away, onOpen }: { account: PlanAccount; al
         )}
         {account.limits.length === 0 && !account.extra && !account.balance && !spent && !account.spend_limit && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits' : 'No limits reported'}</p>}
       </div>
+      {limiting && <UsageLimit account={limiting} name={name} onClose={() => setLimiting(null)} />}
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
     </li>
   )
@@ -224,7 +230,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
     <div className="pl">
       {failed}
       <p className="pl-headline" role="status">
-        {headline(accounts, now)}
+        {headline(accounts, now)} {pastOwnLimits(accounts)}
       </p>
       <ul className="pl-list" aria-label="Limits">
         {ordered.filter((a) => !signedOut.includes(a)).map((a) => (
