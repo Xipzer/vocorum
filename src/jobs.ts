@@ -5,6 +5,7 @@
 // stale_after_s, or for a job that sets none, three of its own recent intervals: a dead script or a
 // dead machine cannot say so.
 
+import { REMOVED } from './computer-gone.ts'
 import type { TodayReply } from './today-types.ts'
 import type http from 'node:http'
 import { randomUUID } from 'node:crypto'
@@ -195,6 +196,22 @@ export class Jobs {
         await this.save(stalled)
         this.open.set(k, stalled)
         this.tell(stalled.job)
+      })
+    }
+  }
+
+  async computerGone(name: string) {
+    for (const [k, { job }] of this.open) {
+      if (job.machine.toLowerCase() !== name) continue
+      await this.serial(job.thread_id, async () => {
+        const entry = this.open.get(k)
+        if (!entry || entry.job.machine.toLowerCase() !== name) return
+        const now = Date.now(), { ends_at: _, waiting: __, cancel: ___, ...rest } = entry.job
+        const over: Job = { ...rest, state: 'failed', error: REMOVED, updated_at: now, ended_at: now, ...(rest.cancellable && { cancellable: false }) }
+        await this.save({ ...entry, job: over })
+        this.open.delete(k)
+        this.syncWatch()
+        this.tell(over, true)
       })
     }
   }

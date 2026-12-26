@@ -618,6 +618,19 @@ export class Sessions {
     return this.summaries.get(id)
   }
 
+  // Threads whose place names a removed computer: after a restart of the hub that is all that says whose they were.
+  private left = new Set<string>()
+
+  /** Its computer was removed, or one of that name was added. */
+  computerChanged(name: string) {
+    if (this.hub.gone.has(name)) {
+      this.activity.forget(name)
+      this.activity.forget(name, true)
+    }
+    for (const s of this.summaries.values()) if (s.machine?.toLowerCase() === name) this.publish(s)
+    else if (this.left.has(s.id)) void this.recompute(s.id)
+  }
+
   /** By its computer's own word: no run and no subagent of it goes on, and none waits for him. False while that computer is silent. */
   atRest(id: string): boolean {
     const machine = this.summaries.get(id)?.machine ?? null, now = this.activity.get(machine, id)
@@ -633,6 +646,8 @@ export class Sessions {
   // Never use a bot-supplied id to pick an audience. Bind the report to this
   // thread's independently resolved machine, then use normal session delivery.
   private project(summary: SessionSummary): SessionSummary {
+    // Nobody is there to take his answer, or to try again.
+    if (this.hub.gone.has(summary.machine) || this.left.has(summary.id)) return { ...summary, state: 'idle', runStartedAt: null, activity: { working: false, workers: false, source: 'signals' } }
     const owner = this.activity.get(summary.machine, summary.id)
     if (this.activity.isStale(summary.machine)) {
       return { ...summary, state: summary.state === 'busy' ? 'idle' : summary.state, runStartedAt: null,
@@ -815,6 +830,8 @@ export class Sessions {
     const derived = deriveState(messages, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
     const model = this.modelOf(channelId, messages)
     const machine = this.behind(thread, messages, category?.name)
+    if (!machine && category?.name && this.hub.gone.has(machineName(category.name, [...this.hub.gone.names], this.aliases))) this.left.add(channelId)
+    else this.left.delete(channelId)
     // Opening a thread, editing a tool line and reconnecting can all change `since`.
     // None can create a clock. A bound source can also report a run before any text arrives.
     const readClock = (quiet || derived.state === 'busy' || this.journal.cached(channelId)) && this.usesJournal(machine, channelId)

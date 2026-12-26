@@ -29,6 +29,7 @@ import { reopenOnMessage } from './thread-touched.ts'
 import { ThreadCounts } from './thread-counts.ts'
 import { WaitingSends } from './waiting-sends.ts'
 import { ClientEvents, type Audience } from './events.ts'
+import { GoneComputers } from './computer-gone.ts'
 import { RESUME, Sessions, withoutWords, type SessionSummary } from './sessions.ts'
 import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { promised, promisesKept } from './connect-machine.ts'
@@ -265,6 +266,7 @@ export class Hub {
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
+  readonly gone = new GoneComputers(this)
   readonly carried: Carried
   readonly copyAlarm = new CopyAlarm(this)
   readonly stepUp: StepUp
@@ -689,6 +691,7 @@ export class Hub {
     void timed('read ahead', () => this.api.readAhead()).catch(() => {})
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
+    await this.gone.end()
     await this.threadReading.start()
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
@@ -919,6 +922,7 @@ export class Hub {
     for (const guild of created) this.events.send('GUILD_CREATE', { id: guild.id, name: guild.name, icon: guild.icon }, { guildId: guild.id })
     await this.syncBots()
     await this.sessions.reloadBots()
+    await this.gone.end()
     await this.presence.reload()
     await this.refreshLogins()
     await this.sweepDock().catch((error: unknown) => console.warn(`vocorum: dock sweep (${String((error as Error).message)})`))
@@ -1057,6 +1061,7 @@ export class Hub {
     }
     for (const token of this.activeBotTokens.keys()) if (!active.has(token)) this.twin.revokeGatewayClient({ token })
     this.activeBotTokens = active
+    this.gone.know(bots)
     this.machineProjects.registrationsChanged()
     // The Talk bot (voice.ts talk rooms): the own user of the machine named "talk", while its bot is live.
     this.voice.talkBot = bots.some((b) => b.machine === 'talk' && !b.revokedAt) ? ownUsers.get('talk')?.userId ?? null : null

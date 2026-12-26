@@ -63,6 +63,14 @@ export class Routines {
     return { machine, routines: routines.length }
   }
 
+  async computerGone(name: string) {
+    const { rows } = await this.hub.store.db.execute({ sql: 'DELETE FROM machine_routines WHERE lower(machine) = ? RETURNING machine', args: [name] })
+    for (const row of rows) {
+      const machine = String(row['machine'])
+      this.hub.events.send('ROUTINES_UPDATE', { machine }, { shape: async (userId) => ((await this.hub.visibleMachines(userId)).has(name) || this.hub.access.isHubOwner(userId) ? { machine, routines: [] } : null) })
+    }
+  }
+
   private async visible(userId: string, routines: Routine[]) {
     const out: Routine[] = []
     const threads = new Set((await this.hub.twin.prisma.channel.findMany({ where: { id: { in: routines.flatMap((r) => (r.thread_id ? [r.thread_id] : [])) } }, select: { id: true } })).map((c) => c.id))

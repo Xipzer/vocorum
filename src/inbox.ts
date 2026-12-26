@@ -20,6 +20,7 @@
 // asks where it stands (GET /hub/relays/<message>). Its bot starts one only after its answer was
 // taken here, so one that is over or taken back is never started too.
 
+import { REMOVED } from './computer-gone.ts'
 import type http from 'node:http'
 import type { Obligation } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
@@ -197,6 +198,16 @@ export class Inbox {
       // An older bot from now on: nothing new is owed to it. What it owed already stays waiting.
       await this.db.execute({ sql: 'DELETE FROM delivery_machines WHERE machine = ?', args: [m] })
       this.machines.delete(m)
+    }
+  }
+
+  async computerGone(name: string) {
+    for (const table of ['delivery_machines', 'relay_machines']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE machine = ?`, args: [name] })
+    this.machines.delete(name)
+    this.relayed.delete(name)
+    const { obligations } = this.hub.twin
+    for (let owed = await obligations.owedBy(name, 200); owed.length; owed = await obligations.owedBy(name, 200)) {
+      for (const o of owed) if (await obligations.settle(o.id, o.revision, 'failed', REMOVED, null)) this.tell((await obligations.byId(o.id)) ?? o)
     }
   }
 
