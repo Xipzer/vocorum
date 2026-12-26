@@ -44,7 +44,7 @@ function accents(file: string, text: string) {
     return out
   }
   const visit = (node: ts.Node) => {
-    if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) && /\bprimary\b/.test(node.text)) {
+    if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) && /(?<!\.)\bprimary\b/.test(node.text)) { // Given to a button; `.primary` only looks for one.
       let button: ts.JsxOpeningLikeElement | undefined, name = ''
       for (let up = node.parent; up && !name; up = up.parent) {
         if (ts.isJsxOpeningLikeElement(up)) button ??= up
