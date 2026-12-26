@@ -638,6 +638,10 @@ function blocks(source: string, document = false): Block[] {
   const flush = () => {
     let blanks = 0
     while (text.length && !text.at(-1)!.trim()) text.pop(), blanks++
+    // Words that go on inside a list's item are written under its words: that is their place in the source, not on the screen,
+    // where only their first line would stand in.
+    const inItem = text.length && !whole && out.findLast((b) => b.kind !== 'gap')?.kind === 'list' ? /^ {2,}/.exec(text[0]!)?.[0].length ?? 0 : 0
+    if (inItem) text = text.map((line) => line.slice(Math.min(inItem, line.search(/[^ ]|$/))))
     if (text.length) out.push((whole ? null : metaLine(text) ?? keyValues(text)) ?? { kind: 'text', text: text.join('\n') })
     for (let b = 0; b < blanks; b++) out.push({ kind: 'gap' })
     text = []

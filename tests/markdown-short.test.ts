@@ -24,3 +24,12 @@ test('every message of one to three marks is drawn', () => {
 test('a mark alone at a line start, inside other text and at its end', () => {
   for (const m of MARKS) for (const text of [`before\n${m}`, `${m}x\nafter`, `- item\n${m}x`, `> quoted\n${m}`, '```\n' + m, `| a | b |\n|---|---|\n${m}x`]) expect(typeof draw(text), JSON.stringify(text)).toBe('string')
 })
+
+test('words that go on inside a list item start on their own edge, not two spaces in', () => {
+  const after = (text: string) => [...draw(text).matchAll(/class="paragraph">([^<]*)/g)].map((m) => m[1])
+  expect(after('- one\n  - under it\n\n  goes on\n  and on\n- two')).toEqual(['goes on\nand on'])
+  expect(after('1. one\n\n   goes on\n     deeper\n\nout again')).toEqual(['goes on\n  deeper\n\nout again'])
+  // Spaces that belong to no list are his own.
+  expect(after('  set in')).toEqual(['  set in'])
+  expect(after('- one\n\nwords\n  set in')).toEqual(['words\n  set in'])
+})
