@@ -17,6 +17,7 @@ export type ReadRecord =
   | { k: 'read-held'; at: number; s: (typeof HELD_AT)[number]; c: number }
 
 const HAND_MS = 500
+const LONG_MS = 8000
 // The keyboard, and what the page does as it has come or gone.
 const KEYS_MS = 1000
 // A move is told whole, with all that goes on from it.
@@ -62,6 +63,7 @@ export class ReadWatch {
   private from = 0
   private timer = 0
   private last = -1e9
+  private waits = HAND_MS
   private more = 0
   private count = { read: 0, newest: 0 }
   private readonly pane: HTMLElement
@@ -79,17 +81,21 @@ export class ReadWatch {
     this.placing = placing
     pane.addEventListener('load', this.loaded, true)
     // Before the record is sent off with it (telemetry.ts).
-    document.addEventListener('visibilitychange', this.put, true)
+    document.addEventListener('visibilitychange', this.hides, true)
   }
   private loaded = () => { this.pictured = performance.now() }
   private put = () => {
     this.forget()
     this.flush()
   }
+  private hides = () => {
+    this.put()
+    if (!document.hidden) this.again()
+  }
   stop() {
     this.put()
     this.pane.removeEventListener('load', this.loaded, true)
-    document.removeEventListener('visibilitychange', this.put, true)
+    document.removeEventListener('visibilitychange', this.hides, true)
   }
   private flush() {
     for (const s of HELD_AT) if (this.count[s]) tell({ k: 'read-held', at: performance.now(), s, c: this.count[s] })
@@ -109,7 +115,14 @@ export class ReadWatch {
     this.list = list
     if (!listeners.size) return
     const { pane, follow } = this, { state } = follow, now = performance.now()
-    if (typeof state === 'object' || !pane.clientWidth || this.placing()) return this.forget()
+    if (typeof state === 'object' || !pane.clientWidth || this.placing()) {
+      this.forget()
+      // Put in his place, he may read there a long time before anything comes in: that is to be judged from there. One
+      // that is not on the screen is not asked after, and one whose hub is away ever less often.
+      if (!document.hidden && pane.clientWidth && !pane.closest('[aria-hidden="true"]')) this.again(this.waits)
+      return
+    }
+    this.waits = HAND_MS
     if (now - hand < HAND_MS || follow.moves || follow.reading(pane)) {
       // How far it had gone by itself is told; whether it would have come to its end nobody knows now.
       if (!this.moving || this.at === 'end') this.forget()
@@ -137,13 +150,14 @@ export class ReadWatch {
     if (by) this.count[this.at === 'end' ? 'newest' : 'read']++
     if (this.at !== state) this.stands(state)
   }
-  // Looks once more when his hand has been away for long enough.
-  private again() {
+  // Looks once more when his hand has been away for long enough, or the chat may have come to its place.
+  private again(ms = 0) {
     if (this.timer) return
     this.timer = window.setTimeout(() => {
       this.timer = 0
+      this.waits = Math.min(this.waits * 2, LONG_MS)
       if (this.pane.isConnected) this.seen(this.list, true)
-    }, Math.max(hand + HAND_MS, this.from) - performance.now() + 20)
+    }, Math.max(hand + HAND_MS - performance.now(), this.from - performance.now(), ms) + 20)
   }
   private stands(state: 'end' | 'free') {
     this.at = state
