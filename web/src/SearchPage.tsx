@@ -99,7 +99,7 @@ function active(iso: number) {
 
 type ResultPlace = { id: string; y: number; top: number; focused: boolean; parked?: boolean; restored?: number; through?: number; loaded?: number }
 // A phone jump unmounts Search. Keep only the intent and coordinates for
-// one return to this route and grant. Re-read the results, never the excerpt.
+// one return to this route and grant. The results stand as they were (Finds.tsx kept) while they are read anew.
 // One row for each author: a bot with more than one machine row becomes the bot itself.
 function byAuthor(rows: MemberRow[]): MemberRow[] {
   const count = new Map<string, number>()
@@ -256,7 +256,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const words = searchWords(text)
   const query = searching ? scoped(words) : ''
   const cards = desktop && (tab === 'messages' || tab === 'pins')
-  const found = useFinds(query, order, 250, within, cards && tools, undefined, tab)
+  const found = useFinds(query, order, 250, within, cards && tools, true, tab)
   const { busy, error } = found
   const access = useStore(d => d.accessVersion)
   // The search response can predate a deletion, move or change of access.
@@ -376,7 +376,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const el = body.current, at = resultPlace.current
     if (!at || !el) return
     const row = el.querySelector<HTMLElement>(`[data-result="${CSS.escape(at.id)}"]`)
-    if (busy || (!row && checking)) {
+    if (!row && (busy || checking)) {
       // Results are absent while permissions settle. Typing must still go
       // to Search. A change to the query cancels this saved place above.
       if (at.focused && document.activeElement === document.body) {
@@ -400,9 +400,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     if (!row) { el.scrollTop = at.top; return }
     if (at.restored !== undefined && el.scrollTop !== at.restored) return
     el.scrollTop += restTop(row) - el.getBoundingClientRect().top - at.y
-    // Fresh results can arrive before the directory supplies full labels.
-    // Recheck their geometry once, unless the reader has moved in between.
-    if (checking) resultPlace.current = { ...at, restored: el.scrollTop }
+    // What it held last stands before it is read anew, and fresh results can arrive before the directory supplies
+    // full labels. Recheck their geometry once, unless the reader has moved in between.
+    if (busy || checking) resultPlace.current = { ...at, restored: el.scrollTop }
   }, [results, busy, checking])
   const [counted, setCounted] = useState<{ query: string; within?: SearchWithin; access?: number; n: string } | null>(null)
   const messagesQuery = text ? scoped(words, 'messages') : ''

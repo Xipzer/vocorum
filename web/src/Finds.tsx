@@ -65,14 +65,19 @@ store.onEvent((type, data) => {
   if (gone.length) kept.revise(page => page.results.some(r => gone.includes(r.message.id)) ? undefined : page)
 })
 
-/** `keep`: the chat this is a list of; opened again it starts from what it held last, while it is read anew. */
-export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep?: string, hold?: string) {
+// What was found is of the chats its messages are in.
+const chatsOf = (page: Page) => [...new Set(page.results.map((r) => r.channel.id))]
+
+/** `keep`: the chat this is a list of, or `true` for a search over several; opened again it starts from what it held
+ *  last, while it is read anew. */
+export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep?: string | true, hold?: string) {
+  const key = JSON.stringify([query, order, within, context])
   const access = useStore(d => d.accessVersion)
   const [view, setView] = useState<{ access?: number; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string; before?: boolean }>()
   const seq = useRef(0)
   const load = useCallback(async (previous?: Page, offset = 0) => {
     const id = ++seq.current
-    const last = keep && !previous && !offset ? kept.get(query) : undefined
+    const last = keep && !previous && !offset ? kept.get(key) : undefined
     setView({ access, query, order, within, offset, page: previous ?? last, before: Boolean(last), busy: true })
     try {
       const next = await api.search(query, offset + (previous?.results.length ?? 0), order, within, context)
@@ -87,24 +92,28 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
         page = { ...more, results: [...page.results, ...more.results] }
       }
       setView({ access, query, order, within, offset, page, busy: false })
-      if (keep && !offset) kept.set(query, page, keep)
+      if (keep && !offset) kept.set(key, page, keep === true ? chatsOf(page) : keep)
     } catch (e) {
       const denied = refused(e)
-      if (denied) kept.drop(query)
+      if (denied) kept.drop(key)
       if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: couldNotRead("Couldn't load the results.", e) })
     }
-  }, [query, order, within, context, access, keep])
+  }, [key, within, access, keep])
+  // `delay` is for words being typed: those it opens with are looked up at once.
+  const open = useRef(false)
   useEffect(() => {
+    const wait = open.current ? delay : 0
+    open.current = true
     setView(undefined)
     if (!query) return
-    const timer = window.setTimeout(() => void load(), delay)
+    const timer = window.setTimeout(() => void load(), wait)
     return () => {
       window.clearTimeout(timer)
       seq.current++
     }
   }, [query, delay, load])
   const current = view?.query === query && view.access === access && view.order === order && view.within === within ? view : undefined
-  const page = current ? current.page : keep ? kept.get(query) : undefined
+  const page = current ? current.page : keep ? kept.get(key) : undefined
   // `hold`: while other words are looked up, what the last ones found stays until the answer is there, in a list of the
   // same kind (`hold`) and under the same access: each letter typed took the results away for grey lines.
   const last = useRef<{ page: Page; query: string; access?: number; hold: string } | null>(null)
