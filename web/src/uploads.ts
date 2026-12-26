@@ -90,7 +90,7 @@ export const draftFiles = createDraftFiles({
   rests: () => keeps,
   // The app hears first what lies in the boxes, and prepares it (`tellReady`).
   later: (run) => void window.setTimeout(run, SETTLED_AFTER),
-  ahead: () => readies && letsGo() && store.data.online && !(waitedFor() && (line ?? 0) < WEAK),
+  ahead: () => readies && letsGo() && store.data.online && !document.hidden && !(waitedFor() && (line ?? 0) < WEAK),
   letGo: (what) => { if (letsGo()) takenOut(what) },
   stale: (a) => Date.now() - snowflakeTime(a.id) > STALE_AFTER,
   // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
@@ -139,6 +139,7 @@ onWaitedFor(() => {
   if (!waitedFor()) again = window.setTimeout(draftFiles.ahead, AGAIN_AFTER)
   else if ((line ?? 0) < WEAK) draftFiles.rest()
 })
+document.addEventListener('visibilitychange', () => (document.hidden ? draftFiles.leave() : draftFiles.ahead()))
 onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
 store.onViewerChange(forgetSent)
 outbox.onRelease((key) => {

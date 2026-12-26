@@ -707,6 +707,15 @@ export function createDraftFiles(deps: {
         if (files?.find((u) => u.key === key)?.library?.kind === 'video') refused.add(key)
       }
     },
+    /** He has left without sending: none of it goes on unseen. Where one cannot go on later, a photo well under way goes to
+     *  its end, and a film goes at Send. */
+    leave() {
+      if (deps.rests?.()) return api.rest()
+      for (const key of [...ahead.keys()]) if ([...drafts.values()].flat().find((u) => u.key === key)?.library?.kind === 'video') {
+        halt(key)
+        refused.add(key)
+      }
+    },
     /** Sent, or cancelled: files go from one draft to another, ahead of what is there, their uploads going on. */
     move(from: string, to: string, files: readonly DraftFile[]) {
       const keys = files.map((u) => u.key), had = new Set(keys)

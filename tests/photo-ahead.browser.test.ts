@@ -172,6 +172,29 @@ test.skipIf(!behaviour)('on a weak line it stops while a chat loads, and goes on
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('he leaves the app without sending: it stops, and goes on from there when he is back', async () => {
+  const { p } = await open('phone', 'Left')
+  const front = (state: string) => p.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    Object.defineProperty(document, 'hidden', { value: state === 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, state)
+  try {
+    const before = await atHub()
+    await set(p, { pace: 400, size: 1_500_000 })
+    await pick(p, 9, 10)
+    await expect.poll(async () => (await told(p)).asked).toHaveLength(1)
+    await expect.poll(async () => (await atHub()).notes).toBe(before.notes + 1)
+    await front('hidden')
+    await expect.poll(async () => (await told(p)).ended.map(([, keep]) => keep)).toEqual([true])
+    await p.waitForTimeout(1500)
+    expect((await told(p)).asked).toHaveLength(1)
+    await front('visible')
+    await expect.poll(async () => (await atHub()).files, { timeout: 20_000 }).toBe(before.files + 2)
+    expect((await told(p)).asked).toHaveLength(3)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('three at once on a weak line: at Send the app has all three at once, so they go on with the phone put away', async () => {
   const { p, thread } = await open('phone', 'Three at once')
   try {

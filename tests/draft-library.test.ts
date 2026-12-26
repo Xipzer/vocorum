@@ -455,6 +455,42 @@ test('an app that cannot go on later: it is never stopped to make room, and only
   expect(s.going[0]).toMatchObject({ cancelled: true, kept: false })
 })
 
+test('he leaves without sending: what lies there makes room, and goes on when he is back', async () => {
+  const s = lying()
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.files.leave()
+  await s.settle()
+  expect(s.going[0]).toMatchObject({ cancelled: true, kept: true })
+  s.files.ahead()
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'a'])
+  // What he has sent goes on.
+  void s.files.move(BOX, 'send:1', s.files.list(BOX))
+  s.files.begin('send:1')
+  s.files.leave()
+  expect(s.going[1]!.cancelled).toBe(false)
+})
+
+test('he leaves an app that cannot go on later: a photo goes to its end, a film goes at Send', async () => {
+  const s = lying({ ahead: { may: true, rests: false } })
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.files.leave()
+  expect(s.going[0]!.cancelled).toBe(false)
+  s.files.remove(BOX, s.files.list(BOX).map((u) => u.key))
+  s.files.addLibrary(BOX, { ...photo('b', 'b.mov'), kind: 'video' }, 'x')
+  await s.settle()
+  s.files.leave()
+  expect(s.going[1]).toMatchObject({ id: 'b', cancelled: true, kept: false })
+  s.files.ahead()
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'b'])
+  s.files.begin(BOX)
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'b', 'b'])
+})
+
 test('while the app is not through with a try, neither the next one of that file begins nor does the hub let go of it', async () => {
   const s = lying()
   s.slow.on = true
