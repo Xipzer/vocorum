@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Component, Message } from '../web/src/api.ts'
-import { errorText, rowMore, explain, isFailure, isRetryOnly, isWaiting, planCause, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine, waitOver } from '../web/src/resume.ts'
+import { tryWords } from '../src/run-words.ts'
+import { errorText, rowMore, explain, isFailure, isRetryOnly, isWaiting, planCause, resumeCause, resumeControl, resumeParts, retryReason, triesOver, tryingSince, waitFor, waitLine, waitOver } from '../web/src/resume.ts'
 
 const button = (custom_id: string, label = 'Resume'): Component => ({ type: 2, style: 1, label, custom_id })
 const select = (custom_id: string): Component => ({ type: 3, custom_id, options: [{ label: 'GPT-5.2', value: 'openai/gpt-5.2' }] })
@@ -126,4 +127,41 @@ test('a run that ended because of the AI plan is known by its own words, from a 
   expect(said('-# ✗ User not found. in guild')).toBeNull()
   expect(said('It said "Free usage limit reached" before.')).toBeNull()
   expect(said('-# ✗ Free usage limit reached', false)).toBeNull()
+})
+
+test('a failed try says in plain words why, and that the next one comes; the rest stays in the message', () => {
+  const says = (why: string) => tryWords(`-# retrying in 4s (attempt 2): ${why}`)
+  for (const why of ['ECONNREFUSED: Unable to connect. Is the computer able to access the url?', "Can't reach api.example.com. Check the network connection. (getaddrinfo EAI\\_AGAIN api.example.com)", 'ECONNRESET: The socket connection was closed unexpectedly.', 'WebSocket closed with code 1006'])
+    expect(says(why), why).toBe('No connection to the AI. Trying again')
+  for (const why of ["This request would exceed your account's rate limit. Please try again later.", 'Provider request failed with HTTP 529', 'Tokens per minute limit exceeded for model', 'server\\_is\\_overloaded: Our servers are currently overloaded.'])
+    expect(says(why), why).toBe('The AI is busy. Trying again')
+  for (const why of ['Timed out waiting for response headers', 'Provider request failed with HTTP 500', 'stopped after 1,503 characters'])
+    expect(says(why), why).toBe('The AI did not answer. Trying again')
+  expect(tryWords('⬦ Overloaded - retrying in 4s (attempt #3)')).toBe('The AI is busy. Trying again')
+  expect(tryWords('-# retrying in 2s (attempt #3)')).toBe('The AI did not answer. Trying again')
+  for (const other of ['-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): Rate limited', 'It is retrying in 4s (attempt 2): x', 'Done.\n-# retrying in 4s (attempt 2): x', '']) expect(tryWords(other), other).toBeNull()
+})
+
+test('a failed try is over once the agent went on or its run ended; before a failure it stays with it', () => {
+  let n = 0
+  const from = (id: string, content: string) => ({ id: String(++n), author: { id, bot: id !== 'me' }, content, attachments: [], embeds: [] }) as unknown as Message
+  const again = (id = 'a') => from(id, '-# retrying in 4s (attempt 2): ECONNREFUSED')
+  const left = (list: Message[], working: boolean) => { const over = triesOver(list, working, (a, b) => a.author.id === b.author.id, (m) => m.content.startsWith('»')); return list.flatMap((m, i) => over.has(m.id) ? [] : [i]) }
+  const live = [from('me', 'q'), again(), again()]
+  expect(left(live, true)).toEqual([0, 1, 2])
+  expect(left(live, false)).toEqual([0])
+  expect(left([...live, from('a', 'The answer')], true)).toEqual([0, 3])
+  // Something he or another agent said comes between: the newest try alone speaks for the wait.
+  expect(left([...live, from('me', 'and this')], true)).toEqual([0, 1, 2, 3])
+  expect(left([...live, from('a', '» another agent')], true)).toEqual([0, 1, 2, 3])
+  expect(left([...live, from('me', 'and this'), again()], true)).toEqual([0, 3, 4])
+  expect(left([...live, from('b', 'another')], true)).toEqual([0, 1, 2, 3])
+  // The wait began with the first of them, whatever others say meanwhile.
+  const since = (list: Message[]) => tryingSince(list.map((m, i) => ({ ...m, timestamp: new Date(i * 1000).toISOString() })), (a, b) => a.author.id === b.author.id, (m) => m.content.startsWith('»'))
+  expect(since([...live, from('me', 'and this'), from('a', '» another agent'), again()])).toBe(1000)
+  expect(since([...live, from('a', 'The answer')])).toBeNull()
+  expect(since([...live, from('a', 'The answer'), again()])).toBe(4000)
+  const failed = [...live, from('a', '-# ✗ ECONNREFUSED')]
+  expect(left(failed, false)).toEqual([0, 1, 2, 3])
+  expect(left([again(), from('a', '-# ┣ shell'), ...failed, from('a', 'Went on')], true)).toEqual([1, 2, 3, 4, 5, 6])
 })

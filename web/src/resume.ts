@@ -5,7 +5,7 @@
 
 import type { Component, Message } from './api.ts'
 import { duration } from '../../src/duration.ts'
-import { perMessage } from './per-message.ts'
+import { perMessage, sentAt } from './per-message.ts'
 import { CAUSES, resumeControl, type ResumeCause } from '../../src/run-words.ts'
 export { resumeControl, type ResumeCause, type ResumeControl } from '../../src/run-words.ts'
 
@@ -108,6 +108,43 @@ export const isRetryOnly = perMessage((m) => {
   if (!m.author.bot || m.attachments.length || m.components?.length || m.embeds.length || !m.content) return false
   return m.content.split('\n').every((l) => !l.trim() || RETRY.test(l.trim()))
 })
+
+// Tries that failed with the next one seconds away. A long wait has a row of its own (SettledWait).
+const isTry = perMessage((m) => isRetryOnly(m) && !m.content.split('\n').some((l) => waitLine(l)))
+
+/** The failed tries that nothing is to be said of any more, by id: the agent went on, or its run is over. Those right
+ *  before the failure they led to stay with it, and while the run is `working` so do the newest, for the one line that
+ *  says it is trying. `aside`: a line that is not the agent's own going on. */
+export function triesOver(list: Message[], working: boolean, same: (a: Message, b: Message) => boolean, aside: (m: Message) => boolean): ReadonlySet<string> {
+  const over = new Set<string>()
+  if (!list.some(isTry)) return over
+  const spoke: Message[] = []
+  let led: boolean = false, tries: boolean = false
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]!, next = list[i + 1]
+    const joined = Boolean(next && same(next, m))
+    led = joined && isRetryOnly(m) && (led || Boolean(isFailure(next!)))
+    if (isTry(m)) {
+      tries = !led && ((joined && tries) || (working && !spoke.some((s) => same(s, m))))
+      if (!led && !tries) over.add(m.id)
+    } else tries = false
+    if (m.author.bot && !aside(m) && !spoke.some((s) => same(s, m))) spoke.push(m)
+  }
+  return over
+}
+
+/** When the tries that the run is still at began to fail; null when its agent has gone on since. */
+export function tryingSince(list: Message[], same: (a: Message, b: Message) => boolean, aside: (m: Message) => boolean): number | null {
+  const last = list.findLast(isTry)
+  let since: number | null = null
+  for (let i = list.length - 1; last && i >= 0; i--) {
+    const m = list[i]!
+    if (!same(m, last) || aside(m)) continue
+    if (!isTry(m)) break
+    since = sentAt(m)
+  }
+  return since
+}
 
 export const isFailure = (m: Message) => m.author.bot && FAILURE.test(m.content)
 

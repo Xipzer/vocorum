@@ -131,7 +131,7 @@ async function view(width: number, height: number, scene: string): Promise<Page>
     pages.set(width, p)
   }
   await visit(p, rooms[scene]!.url)
-  await p.locator(`#m-${rooms[scene]!.last.id}`).waitFor()
+  await p.locator(`#m-${scene === 'retrying' ? rooms[scene]!.ids[0] : rooms[scene]!.last.id}`).waitFor()
   await p.evaluate(() => document.fonts.ready)
   return p
 }
@@ -212,8 +212,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           expect(await fold.innerText()).toMatch(/^Retried 10 times\s+ECONNREFUSED: Unable to connect/)
           expect(await p.locator('.message', { hasText: '(attempt 3)' }).count()).toBe(0)
         }
-        // Retries still under way, with no failure after them, stay as they are.
-        if (scene === 'retrying') expect(await p.locator('button.retries').count()).toBe(0)
+        // Nothing works here any more: tries that led to no failure say nothing (while a run is at them: trying-line).
+        if (scene === 'retrying') expect(await p.locator('button.retries, .message:has-text("(attempt")').count()).toBe(0)
       }
       // A long error shows its first line (two on a phone) and opens in full on a click.
       if (scene === 'long' && !other) {

@@ -39,7 +39,8 @@ import { cardFiles } from './card-files.ts'
 import { cameUp, goingUp, sentPicture, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useGoingUp, useSendingFiles } from './uploads.ts'
-import { useWork, type Work } from './working.ts'
+import { useAgentBusy, useWork, type Work } from './working.ts'
+import { tryWords } from '../../src/run-words.ts'
 import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSendAgain, useSentAgain, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
@@ -117,7 +118,7 @@ import { sentAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
 import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
-import { errorText, isFailure, isRetryOnly, planCause, resumeParts, rowMore, unheard, waitLine, waitOver, wentOn } from './resume.ts'
+import { errorText, isFailure, isRetryOnly, planCause, resumeParts, rowMore, triesOver, tryingSince, unheard, waitLine, waitOver, wentOn } from './resume.ts'
 import { VoiceNoteRow } from './VoiceNotesHere.tsx'
 import { LoginContext, useAskedLogin } from './login.tsx'
 import { PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
@@ -2353,7 +2354,20 @@ const when = (iso: string) => {
   return label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : `on ${label}`
 }
 
-type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean; after?: string; before?: string } | { kind: 'retries'; id: string; messages: Message[]; head: boolean } | { kind: 'day'; id: string; label: string; count?: number }
+// A try that comes through at once is not told of: a line that comes and goes in a moment says nothing.
+const TRIES_MS = 2000
+/** Whether what began at `since` has gone on for `ms`; never longer than that from when it is first seen here. */
+function useLasts(since: number | null, ms: number) {
+  const [lasted, setLasted] = useState<number | null>(null)
+  useEffect(() => {
+    if (since === null) return
+    const id = window.setTimeout(() => setLasted(since), Math.min(ms, Math.max(0, since + ms - Date.now())))
+    return () => window.clearTimeout(id)
+  }, [since, ms])
+  return since !== null && (lasted === since || Date.now() - since >= ms)
+}
+
+type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean; after?: string; before?: string } | { kind: 'retries'; id: string; messages: Message[]; head: boolean; trying: boolean } | { kind: 'day'; id: string; label: string; count?: number }
 
 /** What a press on a forwarded message's source opens: that message where it is named, else its chat. */
 function sourceOf({ message_reference: from }: Message, ctx: MarkdownContext) {
@@ -2369,7 +2383,7 @@ const follows = (prev: Message | undefined, message: Message) => Boolean(prev &&
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
-function items(list: Message[], gaps?: Gap[], reveal?: string, thread = false): Item[] {
+function items(list: Message[], over: ReadonlySet<string>, gaps?: Gap[], reveal?: string, thread = false): Item[] {
   const out: Item[] = []
   let prev: Message | undefined
   let before: Message | undefined
@@ -2383,7 +2397,8 @@ function items(list: Message[], gaps?: Gap[], reveal?: string, thread = false): 
     nextDay = new Date(day).setDate(new Date(day).getDate() + 1)
   }
   for (const [at, message] of list.entries()) {
-    if (at < skip) continue
+    // A try that is over is no row, unless a link leads to it.
+    if (at < skip || (over.has(message.id) && message.id !== reveal)) continue
     const sent = sentAt(message)
     if (sent < day || sent >= nextDay) {
       enter(sent)
@@ -2416,13 +2431,13 @@ function items(list: Message[], gaps?: Gap[], reveal?: string, thread = false): 
     }
     if (fold) fold.before = message.id
     fold = undefined
-    // Two or more retry lines right before the failure they led to fold into one line.
+    // The retry lines right before the failure they led to are one line, as are those of a run that is still trying.
     if (isRetryOnly(message)) {
       let end = at
       while (end < list.length && list[end]!.id !== reveal && isRetryOnly(list[end]!) && sameWriter(list[end]!, message)) end++
-      const next = list[end]
-      if (end - at >= 2 && next && sameWriter(next, message) && isFailure(next)) {
-        out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end), head: !follows(prev, message) })
+      const next = list[end], trying = !next || !sameWriter(next, message) || !isFailure(next)
+      if (!trying || !(reveal && next?.id === reveal) && tryWords(message.content)) {
+        out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end), head: !follows(prev, message), trying })
         prev = before = list[end - 1]
         enter(sentAt(before!))
         skip = end
@@ -3954,10 +3969,14 @@ export function Chat({
   const threadStart = isThread && !entry?.hasMore && !split?.headless
   // The starter may belong to the parent channel and have a different author.
   const owner = threadStart && channel.owner_id ? userById(state.users, channel.owner_id) : undefined
+  const tried = useMemo(() => list.some(isRetryOnly), [list])
+  const working = useAgentBusy(tried ? channel.id : '')
+  const trying = useLasts(useMemo(() => tried ? tryingSince(list, sameWriter, folds) : null, [list, tried]), TRIES_MS) && working
+  const over = useMemo(() => triesOver(list, trying, sameWriter, folds), [list, trying])
   const rows: FeedItem[] = useMemo(
-    () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps, reveal?.id, isThread)),
+    () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, over, entry?.gaps, reveal?.id, isThread)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [output, list, panel?.id, entry?.gaps, today, reveal],
+    [output, list, over, panel?.id, entry?.gaps, today, reveal],
   )
   // A gap's place is under the last row at or before the gap. The message the gap was recorded
   // after may have no row of its own: a board's carrier, a line folded into the row above, a
@@ -3981,7 +4000,7 @@ export function Chat({
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.
   const following = follow.state === 'end' && document.visibilityState === 'visible' && document.hasFocus()
   const unread = entry?.list.filter((m) => {
-    if (m.channel_id !== channel.id || m.private_reply || m.board_carrier) return false
+    if (m.channel_id !== channel.id || m.private_reply || m.board_carrier || over.has(m.id)) return false
     if (heldAt) return !snowflakeGt(heldAt, m.id)
     if (m.author.id === state.me.id || calledBy(m, state.me.id)) return false
     const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(m.id, onEntry.after) && !snowflakeGt(m.id, onEntry.through)
@@ -4367,7 +4386,7 @@ export function Chat({
             if (unseen.on && at === unseen.start) return <div key="held" ref={unseen.box} aria-hidden="true" style={{ height: unseen.height }} />
             const render = () => {
               const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, writerMachine(item.messages[0]!.author, botName))} /> : undefined
-              if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />
+              if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} trying={item.trying} />
               if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} after={item.after} before={item.before} ctx={ctx} render={selection.picked ? message : NO_ROWS} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={Boolean(item.head)} botName={botName} onSheet={setSheet} channelId={channel.id} />
               if (item.kind === 'day')
                 return (

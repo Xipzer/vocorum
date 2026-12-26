@@ -3,6 +3,7 @@
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { displayText } from '../../src/hidden-words.ts'
+import { tryWords } from '../../src/run-words.ts'
 import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
@@ -85,19 +86,20 @@ export function PlanRow({ cause, said, went, machine, controls = [], interact }:
   )
 }
 
-// The retries right before a failure, folded into one line: "Retried 10 times  ECONNREFUSED: …".
+// The retries right before a failure, folded into one line: "Retried 10 times  ECONNREFUSED: …". `trying`: the run is
+// still at it, and the line says why in plain words; each new try only takes the place of the last one.
 // `head`: the retries start their author's group and carry its head.
-export function Retries({ messages, ctx, render, picked, head }: { messages: Message[]; ctx: MarkdownContext; render: (m: Message, compact: boolean) => React.ReactNode; picked: Set<string> | null; head?: React.ReactNode }) {
+export function Retries({ messages, ctx, render, picked, head, trying }: { messages: Message[]; ctx: MarkdownContext; render: (m: Message, compact: boolean) => React.ReactNode; picked: Set<string> | null; head?: React.ReactNode; trying?: boolean }) {
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
   const lines = messages.flatMap((m) => m.content.split('\n').filter((l) => l.trim()))
-  const reason = retryReason(lines.at(-1)!)
+  const words = trying ? tryWords(lines.at(-1)!) : null, reason = words ? null : retryReason(lines.at(-1)!)
   return (
     <div className={head ? 'message' : 'message compact'}>
       {head}
       <button className={`steps retries${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))} aria-expanded={open || holdsPick}>
         <Icon name="chevron" size={14} />
-        <b>Retried {lines.length} times</b>
+        <b>{words ?? (lines.length === 1 ? 'Retried once' : `Retried ${lines.length} times`)}</b>
         {reason && <span className="what">{reason}</span>}
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (

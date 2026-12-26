@@ -1,6 +1,7 @@
 // A run that stopped, or waits to try again, as a line elsewhere says it: a list, an alert, a reminder, Agents.
 // The chat keeps the provider's own words. Read from Kimaki's Resume controls alone, ordinary components whose
-// custom_id is `run-resume:<attempt>:<cause>`, a model button adding `:<providerID/modelID>`; never from the error text.
+// custom_id is `run-resume:<attempt>:<cause>`, a model button adding `:<providerID/modelID>`; never from the error text
+// (only a try that failed on its way has no control: tryWords).
 import { messageWords } from './message-words.ts'
 import { modelWords } from './thread-model.ts'
 
@@ -30,9 +31,25 @@ export function resumeControl(customId: unknown): ResumeControl | null {
 // "-# retrying in 2m (attempt 3): …", its time written out or as <t:…> markup.
 const RETRY = /^\s*(?:-#\s+)?retrying\s+(in \d+[dhms](?: \d+[hms])?)[^(]*\(attempt #?(\d+)\)/
 
+// A try that failed, with the next one seconds away: "-# retrying in 4s (attempt 2): <the provider's words>", formerly
+// "⬦ <the provider's words> - retrying in 4s (attempt #2)". A longer wait has its time after "at" or as <t:…> markup.
+const TRY = /^\s*(?:-#\s+)?(?:retrying in [\dhms. ]+ \(attempt #?\d+\)(?::\s*(.*))?|⬦ (.*?) - retrying in \S+ \(attempt #?\d+\))\s*$/
+const BUSY = /(?<![\d.,])(?:429|503|529)(?![\d]|[.,]\d)|rate.?limit|per minute limit|too many requests|overloaded|temporarily unavailable|waiting for admission/i
+const NO_WAY = /\bE(?:CONN|HOST|NET)[A-Z]+|ETIMEDOUT|ENOTFOUND|EAI\\?_AGAIN|EPIPE|can.t reach|unable to connect|connection (?:lost|error|refused|reset|closed)|(?:socket|websocket)[\w ]* closed|fetch failed|network error/i
+
+/** Why the last try failed, in words anybody knows, and that the next one comes; null for a message that says anything
+ *  else. The provider's own words, the seconds and the number of tries stay in the message. */
+export function tryWords(content: string): string | null {
+  if (!content.includes('retrying in')) return null
+  const tries = content.split('\n').filter((l) => l.trim()).map((l) => TRY.exec(l)), m = tries.at(-1)
+  if (!m || tries.includes(null)) return null
+  const said = m[1] ?? m[2] ?? ''
+  return `${BUSY.test(said) ? 'The AI is busy' : NO_WAY.test(said) ? 'No connection to the AI' : 'The AI did not answer'}. Trying again`
+}
+
 /** `content` as a line elsewhere says it: `components` are the message's, parsed or as stored. Only a bot's message has any,
  *  and one that has no text of its own says theirs. */
-export const runWords = (components: unknown, content: string) => stopWords(components, content) ?? modelWords(messageWords({ content, components }))
+export const runWords = (components: unknown, content: string) => stopWords(components, content) ?? tryWords(content) ?? modelWords(messageWords({ content, components }))
 
 function stopWords(components: unknown, content: string): string | null {
   if (typeof components === 'string') {
