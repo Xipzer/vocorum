@@ -145,7 +145,12 @@ test.skipIf(!ready)('a chat keeps its whole name; its project and server give wa
   const row = page.getByRole('dialog', { name: 'Share to' }).getByRole('radio', { name: /Harbour Timetables Specialist/ })
   await row.waitFor()
   expect(await row.innerText()).toMatch(/kimaki-studio-desk[\s\S]*Studio Desk Playground/)
-  expect(await row.locator('.forward-label').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  // Not by scrollWidth, which is rounded: a name short of a hundredth of a pixel ends in dots all the same.
+  expect(await row.locator('.forward-label').evaluate((el) => {
+    const words = document.createRange()
+    words.selectNodeContents(el)
+    return words.getBoundingClientRect().width - el.getBoundingClientRect().width
+  })).toBeLessThan(0.02)
   await page.screenshot({ path: path.join(shots, 'share-names.png') })
   await page.getByRole('button', { name: 'Cancel' }).click()
   await page.close()

@@ -153,6 +153,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
   ]],
   ['gives way down to a floor of its own, not to nothing', [
     'styles/19-header-crumbs-search.css: .crumb-parent', // 48
+    'styles/09-dialogs.css: .forward-sub', // 30 % of its row: which of two chats of one name it is
     'logs.css: .log-picked-words > small', // 40, and under that it goes whole, to a second line nobody sees
   ]],
 ]

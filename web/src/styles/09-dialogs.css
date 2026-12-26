@@ -281,15 +281,16 @@
   min-width: 0;
 }
 .forward-sub {
-  /* Beside a long name it stays whole: which of two threads of one name it is. */
-  flex: 1 0 auto;
+  /* It gives way before the name does, down to what still says which of two threads of one name it is. So steeply, because
+     a name that gives a hundredth of a pixel ends in dots. */
+  flex: 1 99999 auto;
   max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-faint);
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
-  min-width: 0;
+  min-width: 30%;
 }
 .forward-check {
   display: grid;
