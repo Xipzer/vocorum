@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js'
-import { behaviour, ready, shots, stage, startFold, still, stills, wholeAnswer, type Fold, type Size } from './fold-kit.ts'
+import { behaviour, ready, shots, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
@@ -341,7 +341,7 @@ for (const size of ['desktop', 'tablet', 'phone'] as const) for (const theme of 
     const captured = Promise.withResolvers<string>()
     try {
       await p.route('**/client/inbox', async route => {
-        const response = await wholeAnswer(route)
+        const response = await route.fetch()
         const { mentions } = await response.json()
         captured.resolve(mentions.find((m: { message: { content: string } }) => m.message.content.includes('are you around tonight?')).message.id)
         await gate.promise

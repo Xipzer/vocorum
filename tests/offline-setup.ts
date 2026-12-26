@@ -1,6 +1,6 @@
 // Every browser test file: Chromium cut off from the internet, and a test that asked for an outside
 // address fails, naming it (keepBrowsersOffline in helpers.ts). Its hubs are reached as Tailscale
-// Serve puts them, and a call whose microphone could not start (its worklet script refused) fails
+// Serve puts them, one that asks in a page's place is answered whole (answersWhole), and a call whose microphone could not start (its worklet script refused) fails
 // the test (serveLikeTailscale). SLOW_PAGE=8 slows its pages, to prove a fix for a failure that
 // comes with load (slowPages in helpers.ts). It begins when it has a place (browser-place.ts). Every test file, of any kind,
 // is ended when it stands still (hang-watch.ts).
@@ -41,6 +41,7 @@ beforeAll(async () => {
   await helpers.keepBrowsersOffline()
   browsers = () => helpers.launched
   await helpers.slowPages()
+  await helpers.answersWhole()
   take = helpers.takeOutside
   await helpers.serveLikeTailscale()
   refusedWorklets = helpers.takeRefusedWorklets

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { hubPaths, initHub } from '../src/config.ts'
 import { Hub, type HubOptions } from '../src/hub.ts'
 import { SoftAuthenticator } from './authenticator.ts'
-import type { BrowserContext, Locator, Page, Route } from 'playwright-core'
+import type { Browser, BrowserContext, BrowserType, Locator, Page, Route } from 'playwright-core'
 
 /** The tests were written on the Vocorum look, the default before Discord's Dark: a device of `context` shows it
  * until a theme is saved there. A test of the default look leaves this out. */
@@ -296,6 +296,65 @@ export async function slowPages(rate = Number(process.env['SLOW_PAGE'])) {
       return context
     }
     return browser
+  }
+}
+
+// A page names the answer it has (web/src/held-answers.ts), and the hub then says "same" in one word. A test that asks in
+// the page's place (route.fetch) wants what the hub would say to one that has nothing: it reads it, and hands on its own.
+// What the page asks for itself goes on as it is. For every page of either engine, whoever makes it.
+type Routed = { route: BrowserContext['route']; unroute: BrowserContext['unroute']; whole?: true }
+type Handler = Parameters<BrowserContext['route']>[1]
+const handlers = new WeakMap<Handler, Handler>()
+const askWhole = (route: Route) => {
+  const proto = Object.getPrototypeOf(route) as { fetch: Route['fetch']; whole?: true }
+  if (proto.whole) return
+  proto.whole = true
+  const { fetch } = proto
+  proto.fetch = function (this: Route, options: Parameters<Route['fetch']>[0] = {}) {
+    const headers = options.headers ?? this.request().headers()
+    return fetch.call(this, 'x-vocorum-had' in headers ? { ...options, headers: { ...headers, 'x-vocorum-had': '' } } : options)
+  } as Route['fetch']
+}
+const routesWhole = (of: BrowserContext | Page) => {
+  const proto = Object.getPrototypeOf(of) as Routed
+  if (proto.whole) return
+  proto.whole = true
+  const { route, unroute } = proto
+  proto.route = function (this: BrowserContext, url, handler, options) {
+    const own = handlers.get(handler) ?? ((at, request) => (askWhole(at), handler(at, request)))
+    handlers.set(handler, own)
+    return route.call(this, url, own, options)
+  }
+  proto.unroute = function (this: BrowserContext, url, handler) {
+    return unroute.call(this, url, handler && (handlers.get(handler) ?? handler))
+  }
+}
+export async function answersWhole() {
+  const { chromium } = await import('playwright-core'), { webkit } = await import('playwright-webkit')
+  for (const type of [chromium, webkit as unknown as BrowserType]) {
+    const proto = Object.getPrototypeOf(type) as Pick<BrowserType, 'launch' | 'launchPersistentContext'> & { whole?: true }
+    if (proto.whole) continue
+    proto.whole = true
+    const { launch, launchPersistentContext } = proto
+    const watched = (context: BrowserContext) => {
+      routesWhole(context)
+      context.pages().forEach(routesWhole)
+      context.on('page', routesWhole)
+      return context
+    }
+    proto.launch = async function (this: BrowserType, options) {
+      const browser = await launch.call(this, options), made = Object.getPrototypeOf(browser) as { newContext: Browser['newContext']; whole?: true }
+      if (made.whole) return browser
+      made.whole = true
+      const { newContext } = made
+      made.newContext = async function (this: Browser, options) {
+        return watched(await newContext.call(this, options))
+      }
+      return browser
+    }
+    proto.launchPersistentContext = async function (this: BrowserType, folder, options) {
+      return watched(await launchPersistentContext.call(this, folder, options))
+    }
   }
 }
 
