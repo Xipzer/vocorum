@@ -1139,8 +1139,8 @@ fn over(which: &str, status: u16, sent: u64, waited: u64) {
     if again {
       ask_again(up);
     } else if up.spare.get().is_some() {
-      ups().remove(which);
-      turned();
+      // Another try may stand in its place by now.
+      up.done();
     }
   }
 }
@@ -2357,8 +2357,8 @@ mod tests {
     assert!(leave_behind("l1", 2, &answers).await.is_err());
     assert_eq!((behind_files("l1"), counted("own")), (vec![vec![3; 10]], 0));
     leaves();
-    gone();
     long_ago();
+    gone();
     // No answer: iOS has it beside the app, and tries. It gives up, and the app goes on; and one that passes: the same again.
     within(2, || has("go l1")).await;
     assert_eq!(counted("own"), 1);
