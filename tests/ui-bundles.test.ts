@@ -236,6 +236,17 @@ test('the shell reports a lost page and a memory warning; the reason is kept as 
   const member = await memberDevice()
   expect((await member.fetch('/client/ui/report', { method: 'POST', json: { status: 'memory-warning', reason: 'footprint 2 MB, available 3 MB' } })).status).toBe(200)
   expect((await member.fetch('/client/ui/reports')).status).toBe(403)
+  // How long he had the app open is his own: neither the log nor the owner gets the numbers of his day, nor the owner's own while nothing is recorded.
+  const days = async () => [warned.mock.calls.filter((c) => String(c[0]).includes(': day')).length, (await owner.json('/client/ui/reports')).reports.filter((r: { status: string }) => r.status === 'day').length]
+  const day = { method: 'POST', json: { status: 'day', reason: '0.2.111; front 4021 s' } }, had = await days()
+  expect((await member.fetch('/client/ui/report', day)).status).toBe(200)
+  await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: false } })
+  try {
+    expect((await phone.fetch('/client/ui/report', day)).status).toBe(200)
+  } finally {
+    await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: true } })
+  }
+  expect(await days()).toEqual(had)
   warned.mockRestore()
 })
 
