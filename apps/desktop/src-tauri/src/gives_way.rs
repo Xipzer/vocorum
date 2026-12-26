@@ -36,15 +36,17 @@ impl<'a> GivesWay<'a> {
 
   /// Until the line is free for the next part; `took`: how long the last one was waited for.
   pub async fn turn(&self, took: Duration) {
+    let (began, slow) = (Instant::now(), took * SLOWLY);
     while !(self.hurries)() {
       let idle = (self.idle)();
       if idle >= self.quiet {
         return;
       }
-      if Instant::now() >= self.until {
-        return tokio::time::sleep(took * SLOWLY).await;
+      let left = if Instant::now() >= self.until { slow.saturating_sub(began.elapsed()) } else { self.quiet - idle };
+      if left.is_zero() {
+        return;
       }
-      tokio::time::sleep((self.quiet - idle).min(LOOK)).await;
+      tokio::time::sleep(left.min(LOOK)).await;
     }
   }
 
@@ -121,5 +123,13 @@ mod tests {
       pressed.store(true, Relaxed);
     });
     assert!(times[0] >= 100 * MS && times[9] < 1000 * MS, "{times:?}");
+    // Also in the middle of a slow one, after a part that took long to come.
+    pressed.store(false, Relaxed);
+    let (began, way) = (Instant::now(), GivesWay::new(|| Duration::ZERO, || pressed.load(Relaxed), 200 * MS, Instant::now()));
+    tokio::join!(way.turn(20_000 * MS), async {
+      tokio::time::sleep(100 * MS).await;
+      pressed.store(true, Relaxed);
+    });
+    assert!(began.elapsed() < 5_000 * MS);
   }
 }
