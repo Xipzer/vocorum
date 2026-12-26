@@ -402,6 +402,8 @@ test.skipIf(!behaviour)('one from another device: the same numbers in its words 
       expect(await row.locator('.voice-unavailable').count()).toBe(broken ? 1 : 0)
       await channel.send({ content: '-# » **owner:** This one [picture 2] is cut off.', reply: { messageReference: id } })
       await expect.poll(async () => (await row.locator('.voice-transcript').allTextContents())[0]).toBe('This one 2 is cut off.')
+      // Side by side they stand within the message, a broken one too.
+      expect(await row.evaluate((m) => Math.max(...[...m.querySelectorAll('.media-cell')].map((c) => c.getBoundingClientRect().right)) - m.querySelector('.mosaic')!.getBoundingClientRect().right)).toBeLessThanOrEqual(0.5)
       await shot(p, `other-device-${engine}${broken ? '-broken' : ''}`)
     }
   } finally { await p.context().close() }
