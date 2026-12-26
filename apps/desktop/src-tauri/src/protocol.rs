@@ -630,6 +630,10 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   } else {
     Ok((hub.clone(), None))
   };
+  let begins = (method == reqwest::Method::POST && path == "/client/uploads/parts").then(|| upload_key(&path_and_query, &headers)).flatten();
+  if let Some(key) = &begins {
+    crate::away::may_begin(&home.label, key).await;
+  }
   let answered = match begun {
     Err(error) => Err(error),
     Ok((line, begun)) if twice(&method, &path) => {
@@ -650,6 +654,11 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       crate::away::before_sleep(send).await.unwrap_or_else(|| Err(HubError::Unreachable("Vocorum was closed before the hub answered.".into())))
     }
   };
+  if let (Some(key), Ok((status, _, bytes))) = (&begins, &answered) {
+    if let Some(id) = serde_json::from_slice::<serde_json::Value>(bytes).ok().filter(|_| status.is_success()).and_then(|said| said["id"].as_str().map(String::from)) {
+      crate::away::named(&home.label, key, &id);
+    }
+  }
   let (status, said, bytes) = match answered {
     Ok(answer) => answer,
     Err(HubError::Removed(message)) => {
@@ -674,6 +683,13 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
     home.events.in_doubt().await;
   }
   passed(status, &said).body(Cow::Owned(bytes)).unwrap()
+}
+
+/// The page's name for an upload that begins, where the hub looks for it (its src/client-api.ts).
+fn upload_key(path_and_query: &str, headers: &reqwest::header::HeaderMap) -> Option<String> {
+  let asked = reqwest::Url::parse(&format!("http://hub{path_and_query}")).ok()?;
+  let key = asked.query_pairs().find(|(name, _)| name == "key").map(|(_, key)| key.into_owned());
+  key.or_else(|| headers.get("x-upload-key")?.to_str().ok().map(String::from))
 }
 
 #[cfg(test)]

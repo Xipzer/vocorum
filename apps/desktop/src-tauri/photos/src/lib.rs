@@ -123,8 +123,8 @@ pub mod away {
     Front,
     /// He can use it, and iOS lets go of every request.
     Back,
-    /// iOS has a request of this from an earlier start of the app.
-    Earlier(String),
+    /// iOS has a request of this from an earlier start of the app, and the key it began with.
+    Earlier(String, String),
     /// iOS sends this without having asked.
     Began(String),
     /// iOS is done with this, however it ended: the hub's answer or 0, the bytes sent, the seconds it was made to wait, and a
@@ -190,9 +190,9 @@ pub mod away {
   }
 
   #[no_mangle]
-  unsafe extern "C" fn vocorum_away_earlier(which: *const c_char) {
-    if let (Some(told), Ok(which)) = (TOLD.get(), CStr::from_ptr(which).to_str()) {
-      told(News::Earlier(which.into()));
+  unsafe extern "C" fn vocorum_away_earlier(which: *const c_char, key: *const c_char) {
+    if let (Some(told), Ok(which), Ok(key)) = (TOLD.get(), CStr::from_ptr(which).to_str(), CStr::from_ptr(key).to_str()) {
+      told(News::Earlier(which.into(), key.into()));
     }
   }
 

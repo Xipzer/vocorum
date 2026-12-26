@@ -83,11 +83,17 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, u64), sto
     headers.insert(name, HeaderValue::from_str(value).map_err(|e| e.to_string())?);
   }
   named(&mut headers, file.key);
+  let key = format!("sha256-{key}");
+  tokio::select! {
+    _ = away::may_begin(&home.label, &key) => {}
+    _ = stop.ended() => return Err(CANCELLED.into()),
+  }
   let begun = ask(home, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
   let id = begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).ok_or("The hub answered with no upload.")?.to_string();
   let at = format!("/client/uploads/parts/{id}");
   let binary = HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"))]);
   let had = have(&begun, 0);
+  away::named(&home.label, &key, &id);
   let going = away::Going::new(home, &id, file.path, file.size, had);
   drop(file.begins.take());
   let told = |has| {

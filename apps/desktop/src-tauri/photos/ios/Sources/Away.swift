@@ -32,6 +32,8 @@ private struct AwayJob: Codable {
   let headers: [String: String]
   /// Not before so many seconds.
   let later: Double?
+  /// Under which the upload began at the hub.
+  let key: String?
 }
 
 /// What a request carries with it, for this app started anew: no key in it.
@@ -46,6 +48,7 @@ private struct AwayMark: Codable {
   var front: Bool?
   /// How many seconds iOS was to wait with it.
   var later: Double?
+  var key: String?
 }
 
 final class Away: NSObject, URLSessionDataDelegate {
@@ -100,7 +103,8 @@ final class Away: NSObject, URLSessionDataDelegate {
     session.getAllTasks { tasks in
       DispatchQueue.main.async { [self] in
         for task in tasks where task.state == .running && !ours.contains(task.taskIdentifier) {
-          Away.mark(task)?.upload.withCString { vocorumAwayEarlier($0) }
+          guard let mark = Away.mark(task) else { continue }
+          mark.upload.withCString { name in (mark.key ?? "").withCString { vocorumAwayEarlier(name, $0) } }
         }
       }
     }
@@ -224,7 +228,7 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   private func send(_ job: AwayJob) {
     let isFront = UIApplication.shared.applicationState != .background, now = Date()
-    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later)
+    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later, key: job.key)
     guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, 0, 0, 0, "") }
     var request = URLRequest(url: url)
     request.httpMethod = job.method
@@ -354,7 +358,7 @@ final class Away: NSObject, URLSessionDataDelegate {
 @_silgen_name("vocorum_away")
 private func vocorumAway(_ news: UInt8)
 @_silgen_name("vocorum_away_earlier")
-private func vocorumAwayEarlier(_ which: UnsafePointer<CChar>)
+private func vocorumAwayEarlier(_ which: UnsafePointer<CChar>, _ key: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_began")
 private func vocorumAwayBegan(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_over")

@@ -64,6 +64,8 @@ struct Up {
   /// Of what the page left behind: the app sends that itself while he is away, once at a time.
   own: Option<Own>,
   brings: AtomicBool,
+  /// The app's own try of it is over (`Going::leave`): only iOS has it, and this name for its bytes.
+  spare: OnceLock<PathBuf>,
 }
 
 impl Up {
@@ -78,7 +80,11 @@ impl Up {
 
   #[allow(clippy::too_many_arguments)]
   fn of(name: String, file: &Path, from: u64, size: u64, have: u64, ask: Ask, rest: (PathBuf, String), own: Option<Own>) -> Arc<Up> {
-    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into() })
+    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into(), spare: OnceLock::new() })
+  }
+
+  fn bytes(&self) -> &Path {
+    self.spare.get().unwrap_or(&self.file)
   }
 
   fn hand(&self, to_ios: bool) {
@@ -114,6 +120,9 @@ impl Up {
 
 impl Drop for Up {
   fn drop(&mut self) {
+    if let Some(spare) = self.spare.get() {
+      let _ = std::fs::remove_file(spare);
+    }
     if let Some((_, file)) = self.written.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
       let _ = std::fs::remove_file(file);
     }
@@ -151,12 +160,39 @@ fn turned() {
   turns().send_replace(());
 }
 
-/// By `name`, what iOS still sends for an earlier start of the app, or an earlier try. It ended the app and started it again from behind, to ask
+/// By `name`, what iOS still sends for an earlier start of the app. It ended the app and started it again from behind, to ask
 /// about the hub's certificate: the page then begins its files anew, and at the hub a newer part ends the one before it. So the
 /// app leaves these to iOS until it is done with them, or he is back.
 fn earlier_ones() -> std::sync::MutexGuard<'static, HashSet<String>> {
   static EARLIER: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
   EARLIER.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// By `name`, the key under which each upload begins at the hub.
+fn keys() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+  static KEYS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+  KEYS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The hub calls the upload with this key `upload`. `label`: the hub's, here (homes.rs).
+pub fn named(label: &str, key: &str, upload: &str) {
+  keys().insert(format!("{label} {upload}"), key.into());
+}
+
+/// Before a new try of an upload begins at the hub: that alone ends the request before it there, and the page tries again each
+/// time iOS wakes the app. So it waits for as long as iOS has the upload, or until he is back.
+pub async fn may_begin(label: &str, key: &str) {
+  let with_ios = || {
+    let named: Vec<_> = keys().iter().filter(|(name, of)| *of == key && name.split_once(' ').is_some_and(|(of, _)| of == label)).map(|(name, _)| name.clone()).collect();
+    AWAY.load(Ordering::SeqCst) && named.iter().any(|name| earlier_ones().contains(name) || ups().get(name).is_some_and(|up| up.handed.load(Ordering::SeqCst) || (sleeping() && up.given.load(Ordering::SeqCst))))
+  };
+  let mut turn = turns().subscribe();
+  if with_ios() {
+    let _still = Counted::new(&STILL);
+    while with_ios() {
+      let _ = turn.changed().await;
+    }
+  }
 }
 
 /// By `name`: two hubs may call an upload alike.
@@ -191,20 +227,34 @@ fn is_id(upload: &str) -> bool {
   (1..=80).contains(&upload.len()) && upload.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-/// An upload of the app's own, for as long as it runs. And whether it goes again, on from what the hub has.
-pub struct Going(Arc<Up>, AtomicBool);
+/// An upload of the app's own, for as long as it runs.
+pub struct Going(Arc<Up>);
 
 impl Going {
   fn stands(up: Arc<Up>) -> Going {
-    ups().insert(up.name.clone(), up.clone());
+    let before = ups().insert(up.name.clone(), up.clone());
+    // Another try of it: what iOS has of the one before is the same file.
+    if let Some(before) = before.filter(|before| before.given.load(Ordering::SeqCst)) {
+      up.given.store(true, Ordering::SeqCst);
+      up.tried.store(before.tried.load(Ordering::SeqCst), Ordering::SeqCst);
+      up.handed.store(before.handed.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
     stands(&up);
-    Going(up, false.into())
+    Going(up)
   }
 
   /// This try is over, not the upload: what iOS has of it goes on. The page ends a try that stands still, by a clock that does
   /// not know that the app slept.
   pub fn leave(&self) {
-    self.1.store(true, Ordering::SeqCst);
+    let up = &self.0;
+    if !AWAY.load(Ordering::SeqCst) || !up.given.load(Ordering::SeqCst) {
+      return;
+    }
+    let spare = rest_of(&up.rest.0, &up.rest.1).with_extension("kept");
+    match same(&up.file, &spare) {
+      Ok(()) => drop(up.spare.set(spare)),
+      Err(e) => eprintln!("[vocorum] away: no name for a file that goes on: {e}"),
+    }
   }
 
   pub fn new(home: &Home, upload: &str, file: &Path, size: u64, have: u64) -> Going {
@@ -224,15 +274,9 @@ impl Going {
 
 impl Drop for Going {
   fn drop(&mut self) {
-    if self.1.load(Ordering::SeqCst) && AWAY.load(Ordering::SeqCst) && self.0.given.load(Ordering::SeqCst) {
-      let mut ups = ups();
-      if ups.get(&self.0.name).is_some_and(|now| Arc::ptr_eq(now, &self.0)) {
-        ups.remove(&self.0.name);
-        earlier_ones().insert(self.0.name.clone());
-      }
-      return;
+    if self.0.spare.get().is_none() {
+      self.0.done();
     }
-    self.0.done();
   }
 }
 
@@ -555,25 +599,28 @@ fn rest_of(folder: &Path, upload: &str) -> PathBuf {
 fn rest_for(up: &Up, have: u64) -> std::io::Result<(u64, PathBuf)> {
   let to = rest_of(&up.rest.0, &up.rest.1);
   std::fs::create_dir_all(&up.rest.0)?;
-  // Another name for the same bytes, or a copy, which on the iPhone's disk is a clone.
-  let same = |file: &Path| std::fs::hard_link(file, &to).or_else(|_| std::fs::copy(file, &to).map(drop));
   let mut written = up.written.lock().unwrap_or_else(|e| e.into_inner());
-  let mut here = vec![(up.from, up.file.clone())];
+  let mut here = vec![(up.from, up.bytes().to_path_buf())];
   here.extend(written.clone());
   here.retain(|(at, _)| *at <= have && have - at <= (up.size - have) / 16);
   if let Some((at, file)) = here.into_iter().max_by_key(|(at, _)| *at) {
-    return same(&file).map(|()| (at, to.clone()));
+    return same(&file, &to).map(|()| (at, to));
   }
   if let Some((_, old)) = written.take() {
     let _ = std::fs::remove_file(old);
   }
   let rest = to.with_extension("kept");
-  if let Err(e) = cut(&up.file, have - up.from, &rest).and_then(|()| same(&rest)) {
+  if let Err(e) = cut(up.bytes(), have - up.from, &rest).and_then(|()| same(&rest, &to)) {
     let _ = std::fs::remove_file(rest);
     return Err(e);
   }
   *written = Some((have, rest));
   Ok((have, to))
+}
+
+/// Another name for the same bytes, or a copy, which on the iPhone's disk is a clone.
+fn same(file: &Path, to: &Path) -> std::io::Result<()> {
+  std::fs::hard_link(file, to).or_else(|_| std::fs::copy(file, to).map(drop))
 }
 
 /// `file` from `at` on, into `rest`.
@@ -788,6 +835,9 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option
   if let (Ok(job), true) = (&mut job, later) {
     job["later"] = json!(waits().get(&up.name).unwrap_or(LATER.start()));
   }
+  if let (Ok(job), Some(key)) = (&mut job, keys().get(&up.name)) {
+    job["key"] = json!(key);
+  }
   let asked = given_to_ios(up, leaving, job);
   if asked.is_err() {
     let _ = std::fs::remove_file(rest);
@@ -858,6 +908,7 @@ fn front() {
 fn back() {
   AWAY.store(false, Ordering::SeqCst);
   earlier_ones().clear();
+  ups().retain(|_, up| up.spare.get().is_none());
   front();
   // iOS says of each request that it has let go of it (`over`). Should it not, the app does not wait for ever.
   tauri::async_runtime::spawn(async {
@@ -869,7 +920,8 @@ fn back() {
 }
 
 /// iOS has a request of it from an earlier start of the app. Not of what was left behind: a new one takes its place.
-fn earlier(which: &str) {
+fn earlier(which: &str, key: &str) {
+  keys().insert(which.into(), key.into());
   if AWAY.load(Ordering::SeqCst) && !which.ends_with(BEHIND) {
     earlier_ones().insert(which.into());
     turned();
@@ -916,6 +968,9 @@ fn over(which: &str, status: u16, sent: u64, waited: u64) {
     up.hand(again && sleeping());
     if again {
       ask_again(up);
+    } else if up.spare.get().is_some() {
+      ups().remove(which);
+      turned();
     }
   }
 }
@@ -953,7 +1008,7 @@ mod system {
       News::Ends => super::ends(),
       News::Front => super::front(),
       News::Back => super::back(),
-      News::Earlier(which) => super::earlier(&which),
+      News::Earlier(which, key) => super::earlier(&which, &key),
       News::Began(which) => super::began(&which),
       News::Over(which, status, sent, waited, line) => {
         super::over(&which, status, sent, waited);
@@ -1160,6 +1215,56 @@ mod tests {
     assert!(has("stop p"));
   }
 
+  /// Whether a new try of the upload with this key may begin at the hub, where it ends the request before it.
+  async fn begins_now(key: &str) -> bool {
+    tokio::time::timeout(Duration::from_millis(150), may_begin("own", key)).await.is_ok()
+  }
+
+  #[tokio::test]
+  async fn a_new_try_does_not_begin_over_what_ios_sends() {
+    let _one = alone().await;
+    let going = film("own s");
+    named("own", "key-s", "s");
+    leaves();
+    gone();
+    assert!(begins_now("key-s").await, "the app sends it itself, and iOS stands by");
+    ends();
+    assert!(!begins_now("key-s").await && begins_now("key-other").await);
+    // The try the page has given up is gone, and with it the file: iOS has the bytes all the same, also when it is asked again.
+    going.leave();
+    let file = going.0.file.clone();
+    drop(going);
+    std::fs::remove_file(file).unwrap();
+    assert!(!begins_now("key-s").await);
+    over("own s", 0);
+    within(1, || has("send own s later 15")).await;
+    assert!(!begins_now("key-s").await);
+    let waits = tokio::spawn(may_begin("own", "key-s"));
+    over("own s", 200);
+    done(waits).await;
+    assert!(ups().is_empty());
+    // iOS has started the app anew, and says what it has.
+    back();
+    gone();
+    earlier("own s", "key-s2");
+    assert!(!begins_now("key-s2").await);
+    back();
+    assert!(begins_now("key-s2").await);
+  }
+
+  #[tokio::test]
+  async fn what_a_try_leaves_to_ios_is_gone_once_he_is_back() {
+    let _one = alone().await;
+    let going = film("own v");
+    leaves();
+    gone();
+    going.leave();
+    drop(going);
+    assert!(!has("stop own v") && ups().contains_key("own v"));
+    back();
+    assert!(ups().is_empty());
+  }
+
   #[tokio::test]
   async fn what_begins_while_the_app_is_only_woken_goes_to_ios_at_once() {
     let _one = alone().await;
@@ -1248,7 +1353,7 @@ mod tests {
     let _one = alone().await;
     // iOS ended the app, and starts it to ask about the certificate of what it has. The page begins its films again.
     gone();
-    earlier("e");
+    earlier("e", "");
     let (kept, new, there) = (Arc::new(film("e")), Arc::new(film("n")), Arc::new(AtomicBool::new(true)));
     let ((runs, made), (others, _)) = (sends(&kept, &there, false), sends(&new, &there, false));
     done(others).await;
@@ -1264,7 +1369,7 @@ mod tests {
   async fn what_ios_had_from_an_earlier_start_and_gave_up_as_the_app_sleeps_it_is_asked_for_again() {
     let _one = alone().await;
     gone();
-    earlier("h");
+    earlier("h", "");
     let (going, there) = (Arc::new(film("h")), Arc::new(AtomicBool::new(false)));
     let (runs, made) = sends(&going, &there, false);
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1280,7 +1385,7 @@ mod tests {
   async fn in_front_the_app_goes_on_with_what_ios_had_from_an_earlier_start() {
     let _one = alone().await;
     gone();
-    earlier("f");
+    earlier("f", "");
     let (going, there) = (Arc::new(film("f")), Arc::new(AtomicBool::new(true)));
     let (runs, _) = sends(&going, &there, false);
     front();
