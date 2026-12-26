@@ -237,7 +237,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
                 return (
                   <li key={row}>
                     <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(s.maker)} on ${machineName(machine)}: ${title(a)}`} now={now} open="down" said={answer(row, a)} onOpen={acts ? (at) => pick(row, machine, s, a, at) : undefined} />
-                    {offer && <button className="button success db-switch" onClick={() => use(row, offer, machine)}>Switch {machineName(machine)} to {title(offer)}</button>}
+                    {offer && <button className="button success db-switch" onClick={() => use(row, offer, machine)}><span className="button-words">Switch {machineName(machine)} to {title(offer)}</span></button>}
                   </li>
                 )
               }))}

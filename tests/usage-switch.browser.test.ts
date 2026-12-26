@@ -164,6 +164,12 @@ test.skipIf(!ready)('phone: when the one in use runs out, a usable one saved the
     const offer = panel(p).getByRole('button', { name: 'Switch Beta to blake@example.test' })
     await offer.waitFor()
     expect(await panel(p).locator('.db-switch').count()).toBe(1)
+    // On the narrowest phone the address ends in dots: the button stays in its card, as tall as every other.
+    const fits = () => offer.evaluate((el) => { const b = el.getBoundingClientRect(), words = el.querySelector('.button-words')!; return [Math.round(el.closest('.db-card')!.getBoundingClientRect().right - b.right) >= 12, words.scrollWidth <= words.clientWidth, b.height] })
+    expect(await fits()).toEqual([true, true, 32])
+    await p.setViewportSize({ width: 300, height: 844 })
+    await expect.poll(fits).toEqual([true, false, 32])
+    await p.setViewportSize({ width: 390, height: 844 })
     await offer.tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])
   } finally {
