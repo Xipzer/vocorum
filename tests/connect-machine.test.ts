@@ -165,6 +165,8 @@ test.skipIf(process.platform !== 'linux')('a name another computer has: the next
     expect(await comes(connecting, 1, `${name}-3`)).toMatchObject({ machine: `${name}-3` })
     expect(await local()).toMatchObject({ machine: `${name}-3`, stage: 'ready' })
     expect(await itsLogin()).toBe(200)
+    // The agent says that it runs a moment after it was started.
+    await expect.poll(() => fs.existsSync(path.join(t.paths.root, 'starts')), { timeout: 15_000 }).toBe(true)
     // Home is not taken from a hub that has a computer already.
     expect(loadConfig(t.paths)!.generalAgent ?? null).toBeNull()
   } finally {

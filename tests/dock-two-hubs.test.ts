@@ -641,6 +641,8 @@ describe.skipIf(!canBuild)('dock between two hubs', () => {
   it('a sequencer restored from a backup takes no commit until the epoch lists agree', async () => {
     const id = await dock()
     await send(homeDevice, id, env(id, { kind: 'commit', epoch: 1, body: framed('one') }))
+    // His hub has it a moment later; its list is what lets the restored one go on.
+    await expect.poll(() => friend.hub.dock!.epochList(id), { timeout: 15_000 }).toEqual(await home.hub.dock!.epochList(id))
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-dock-restored-'))
     const restored = await DockStore.open(path.join(dir, 'dock.db'))
     try {
