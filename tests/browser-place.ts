@@ -1,6 +1,7 @@
 // One line for every browser test file on this computer, whoever started its run: as many run at once as half of the
 // cores, a quarter when it is overloaded, and the others wait their turn, first come, first served. A run started beside ten others otherwise fails on
-// waits, and slows them all. VOCORUM_TEST_PLACES sets the number, 0 is no line.
+// waits, and slows them all. VOCORUM_TEST_PLACES sets the number, 0 is no line. A run that has to be done by a time (the
+// night's) names with VOCORUM_TEST_FIRST how many of its files go to the front: their tickets begin with "-", which sorts first.
 // A file's ticket stands in one folder and is named by when it came; it has a place while fewer than that many
 // living ones came before it. A process that was killed leaves its ticket: the next to look removes it.
 import fs from 'node:fs'
@@ -22,7 +23,7 @@ function ahead(folder: string, mine: string, most: number) {
   const before: string[] = []
   for (const name of fs.readdirSync(folder).sort()) {
     if (name >= mine || before.length >= most) break
-    const m = /^(\d+)-(\d+)-(\d+)-(\d+)$/.exec(name)
+    const m = /^-?(\d+)-(\d+)-(\d+)-(\d+)$/.exec(name)
     if (!m) continue
     const here = m[2] === space(), age = Date.now() - Number(m[1])
     if (age < (here ? HUNG : OTHER) && (!here || alive(Number(m[3]), m[4]!))) before.push(m[3]!)
@@ -32,13 +33,16 @@ function ahead(folder: string, mine: string, most: number) {
 }
 
 /** Waits for a place and returns what gives it back. A folder that cannot be used stops no test. */
-export async function browserPlace({ folder = FOLDER, places = process.env['VOCORUM_TEST_PLACES'], wait = (_oldest: string) => {} }: { folder?: string; places?: number | string; wait?: (oldest: string) => void } = {}) {
+export async function browserPlace({ folder = FOLDER, places = process.env['VOCORUM_TEST_PLACES'], first = process.env['VOCORUM_TEST_FIRST'], wait = (_oldest: string) => {} }: { folder?: string; places?: number | string; first?: number | string; wait?: (oldest: string) => void } = {}) {
   if (places !== undefined && !(Number(places) > 0)) return () => {}
-  const mine = `${String(Date.now()).padStart(15, '0')}-${space()}-${process.pid}-${startOf(process.pid)}`, ticket = path.join(folder, mine)
+  const name = `${String(Date.now()).padStart(15, '0')}-${space()}-${process.pid}-${startOf(process.pid)}`
+  let ticket = ''
   const back = () => { try { fs.rmSync(ticket, { force: true }) } catch { /* The next to look removes it. */ } }
   try {
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(ticket, '')
+    // Before an ordinary ticket come the living ones that go first: while there are too many, this one is ordinary too.
+    const most = Number(first) || 0, mine = most > 0 && ahead(folder, '.', most).length < most ? `-${name}` : name
+    fs.writeFileSync(ticket = path.join(folder, mine), '')
     process.once('exit', back)
     for (let told = false; ; told = true) {
       const now = places === undefined ? placesAt(os.loadavg()[0]!) : Number(places), before = ahead(folder, mine, now)

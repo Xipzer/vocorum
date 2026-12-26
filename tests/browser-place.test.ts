@@ -7,8 +7,8 @@ import { browserPlace, placesAt } from './browser-place.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 // A test file as its worker begins one: it says when it waits and when it has its place, then lives on.
-const file = (folder: string) => {
-  const code = `import { browserPlace } from './tests/browser-place.ts'; const say = (w) => process.stdout.write(w + '\\n'); setInterval(() => {}, 1000); const back = await browserPlace({ folder: ${JSON.stringify(folder)}, places: 2, wait: (oldest) => say('waits for ' + oldest) }); say('has'); process.stdin.once('data', back)`
+const file = (folder: string, first = 0) => {
+  const code = `import { browserPlace } from './tests/browser-place.ts'; const say = (w) => process.stdout.write(w + '\\n'); setInterval(() => {}, 1000); const back = await browserPlace({ folder: ${JSON.stringify(folder)}, places: 2, first: ${first}, wait: (oldest) => say('waits for ' + oldest) }); say('has'); process.stdin.once('data', back)`
   const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] })
   const said: string[] = []
   child.stdout.on('data', (d) => said.push(...String(d).trim().split('\n')))
@@ -28,6 +28,30 @@ test('two places: the third waits, and has one when a file is over or its proces
     second.child.kill('SIGKILL')
     await fourth.is([behind(), 'has'])
     expect(fs.readdirSync(folder)).toHaveLength(2)
+  } finally { for (const f of files) f.child.kill('SIGKILL') }
+})
+
+test('one file of a run that goes first is put before those that wait; its next one stands in line as any other', async () => {
+  const folder = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'places-')), 'line')
+  const files: Array<ReturnType<typeof file>> = []
+  const next = async (first: number, waits: boolean) => {
+    const f = file(folder, first)
+    files.push(f)
+    await expect.poll(() => f.said.length).toBe(1)
+    expect(f.said[0]!.startsWith('waits for ')).toBe(waits)
+    return f
+  }
+  try {
+    const [running, , waiting] = [await next(0, false), await next(0, false), await next(0, true)]
+    // Two are still at work when it comes: it goes before the one that waits, and counts among the places.
+    const night = await next(1, false), more = await next(1, true)
+    running.child.stdin.write('over\n')
+    await expect.poll(() => fs.readdirSync(folder)).toHaveLength(4)
+    await new Promise((r) => setTimeout(r, 1200))
+    expect([waiting.said.length, more.said.length]).toEqual([1, 1])
+    night.child.stdin.write('over\n')
+    await waiting.is([waiting.said[0]!, 'has'])
+    expect(more.said).toHaveLength(1)
   } finally { for (const f of files) f.child.kill('SIGKILL') }
 })
 
