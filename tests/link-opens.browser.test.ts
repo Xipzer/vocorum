@@ -6,7 +6,16 @@ import type { Page } from 'playwright-core'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 120_000)
+const others: string[] = []
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold({ motion: true })
+  for (let i = 0; i < 42; i++) {
+    const c = await f.demo.kimaki.threads.create({ name: `Row ${i}` })
+    await c.send(`Post ${i}.`)
+    others.push(c.id)
+  }
+}, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
 async function chat(name: string) {
@@ -67,3 +76,38 @@ test.skipIf(!ready)('a message that cannot be had leaves him at the chat\'s newe
     await p.locator(`#m-${c.ids.at(-1)}`).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!ready)(`a chat let go of since he read further up in it opens at his place (${size})`, async () => {
+    const c = await chat(`Hedge ${size}`), p = await f.page(size, {}, size === 'phone' ? { touch: true, ios: true } : {})
+    try {
+      const go = (h: string) => p.evaluate((h) => { location.hash = h }, h)
+      const place = () => p.evaluate(() => {
+        const list = document.querySelector('.app > .chat .chat-history')!, top = list.getBoundingClientRect().top
+        const row = [...list.querySelectorAll('.message')].find((m) => m.getBoundingClientRect().top >= top)!
+        return [row.id, Math.round(row.getBoundingClientRect().top - top)]
+      })
+      await f.go(p, `#/c/${c.id}/${c.ids[20]}`)
+      await p.locator(`#m-${c.ids[20]}.highlight`).waitFor()
+      await p.waitForTimeout(1200)
+      const was = await place()
+      for (const id of others) {
+        await go(`#/c/${id}`)
+        await p.locator(`.app > .chat .message:has-text("Post ${others.indexOf(id)}.")`).waitFor()
+      }
+      const asked: string[] = []
+      await p.route(`**/client/channels/${c.id}/messages?*`, async (r) => {
+        const ask = new URL(r.request().url()).searchParams
+        asked.push([...ask.keys()].filter((k) => k !== 'limit').join() || 'newest')
+        await new Promise((ok) => setTimeout(ok, asked.at(-1) === 'newest' ? 200 : 600))
+        await r.continue().catch(() => {})
+      })
+      await watch(p)
+      await go(`#/c/${c.id}`)
+      await p.locator(`#m-${c.ids[20]}`).waitFor()
+      await p.waitForTimeout(1200)
+      expect(await place()).toEqual(was)
+      expect((await seen(p)).filter((s) => c.ids.some((id) => s.startsWith(`m-${id} `)))).toHaveLength(1)
+      expect(asked.slice(0, 3).sort()).toEqual(['after', 'before', 'newest'])
+    } finally { await p.context().close() }
+  }, 120_000)

@@ -424,6 +424,9 @@ const EARLIER: OutlineRow[] = [
 type ReadingRow = { id: string; y: number }
 const places = new Map<string, ReadingRow[]>()
 const BOUND_MS = 4000
+/** Whether the message may be one the chat has not loaded: older than what is here, or in one of its holes. */
+const beyond = (page: ChannelMessages, id: string) => Boolean(page.hasMore && page.list.length && snowflakeGt(page.list[0]!.id, id)) ||
+  Boolean(page.gaps?.some((g) => snowflakeGt(id, g.after) && snowflakeGt(g.before, id)))
 store.onViewerChange(() => places.clear())
 
 // Where a page of the chat could not be read.
@@ -2805,16 +2808,17 @@ export function Chat({
   // On a hash change the channel can commit before the message request
   // arrives as a prop. The cached tail must not be read during that commit.
   const hasDestination = Boolean(jumpTo || /^#\/c\/(\d+)\/\d+/.exec(location.hash)?.[1] === channel.id)
-  // A link or a search result opens the chat at a message that is not here yet: until it is, or cannot be had, or the
-  // hub takes too long, the outlines stand. (The newest page came first: he was shown the end, and taken away from it.)
-  const [bound, setBound] = useState(() => hasDestination ? jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1] : undefined)
+  // A link or a search result opens the chat at a message that is not here yet, and so can the place he left it at, in a
+  // chat let go of since: until it is here, or cannot be had, or the hub takes too long, the outlines stand. (The newest
+  // page came first: he was shown the end, and taken away from it.)
+  const [bound, setBound] = useState(() => hasDestination ? jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1] : places.get(channel.id)?.[0]?.id)
   useEffect(() => {
     if (!bound) return
     const late = window.setTimeout(() => setBound(undefined), BOUND_MS)
     return () => window.clearTimeout(late)
   }, [bound])
   const place = useRef(hasDestination ? undefined : places.get(channel.id))
-  const restoring = useRef({ pages: 0, oldest: '' })
+  const restoring = useRef(false)
   // He opens the chat at a place that is not its end, and is not there yet: `hub` while its messages are asked for.
   const opensAt = useRef<'place' | 'hub' | null>(hasDestination || place.current ? 'place' : null)
   const opens = useRef(() => {})
@@ -2960,7 +2964,7 @@ export function Chat({
   awaited.current = (page) => isWaiting(page) || (entering.current && !told) || Boolean(alone.current && page && !reaches(page, onEntry.after!))
   const left = () => { entering.current = alone.current = false }
   const drawn = useRef(false)
-  const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && !entry.list.some((m) => m.id === bound)))
+  const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && beyond(entry, bound) && !entry.list.some((m) => m.id === bound)))
   // Nothing older or missing is asked for until he is at his place.
   const late = useLateRows(scroller, follow, output || hasDestination || Boolean(reveal || selection.picked))
   // Where he reads (reading-place.ts), unless the chat is still putting him somewhere (a jump, the New line, a place put
@@ -3234,6 +3238,7 @@ export function Chat({
     // as he flings up to read): that is his, and he is followed again once back at the end.
     if (((entry?.sent && entry.sent !== lastSent.current) || (answer && !atNewest)) && !follow.reading(el)) {
       place.current = undefined
+      setBound(undefined)
       left()
       follow.stop(el)
       follow.settle(el, 'end')
@@ -3281,16 +3286,19 @@ export function Chat({
     if (entry && !entry.loading && !entry.staleFrom) listOpened(el)
     // staleFrom, through: the newest page came and changed no message, and he has read what it vouches for.
   }, [list, entry?.list, entry?.sent, entry?.staleFrom, entry?.through, entry?.loading, startedCount, readVisibleEnd, onEntry, told])
-  // Closed histories are trimmed, so the saved row can be just beyond the
-  // cache after a burst. Page back only while this view still owns its place.
+  // Closed histories are trimmed and let go of, so the saved row can be beyond what is here.
   useLayoutEffect(() => {
     const saved = place.current, el = scroller.current
-    if (!saved?.length || !el || !entry) return
-    const settled = !entry.loading && !history.filling
+    if (!saved?.length || !el) return
+    if (!store.data.pendingAccess && (!entry || (entry.initialPending && !entry.initialFailed))) store.windowAhead(channel.id, saved[0]!.id)
+    if (!entry) return
+    // Behind the outlines no pane is filled.
+    const settled = !entry.loading && (veiled || !history.filling)
     // The leading row can be deleted while away. Keep the next surviving
     // row at its own offset, including when the chat has a split pane.
     let restored = false
-    for (const at of saved) {
+    const after = entry.list.find((m) => snowflakeGt(m.id, saved[0]!.id))
+    for (const at of after && settled && !beyond(entry, saved[0]!.id) ? [...saved, { id: after.id, y: saved[0]!.y }] : saved) {
       const row = el.querySelector<HTMLElement>(`#m-${CSS.escape(at.id)}`)
       if (!row) continue
       follow.scroll(el, el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y)
@@ -3299,19 +3307,27 @@ export function Chat({
       restored = true
       break
     }
-    if (!restored && settled && entry.hasMore && !entry.staleFrom && snowflakeGt(entry.list[0]?.id, saved[0]!.id)) {
-      const attempt = restoring.current, oldest = entry.list[0]!.id
-      // Stop at a failed or non-advancing page. Bound work on a long absence.
-      if (attempt.oldest !== oldest && attempt.pages < 4) {
-        attempt.oldest = oldest
-        attempt.pages++
+    if (!restored && settled && !entry.staleFrom && !store.data.pendingAccess && beyond(entry, saved[0]!.id)) {
+      // The stretch round it, in one question; the history between is not read. Without an answer he is at the newest.
+      if (!restoring.current) {
+        restoring.current = true
         opensAt.current = 'hub'
-        void store.loadMessages(channel.id, { older: true }).catch(() => {})
-        return
+        const mine = () => place.current === saved && scroller.current === el
+        void store.loadJumpWindow(channel.id, saved[0]!.id, mine, knownDeletions(), history.landing, true).catch(() => false).then((landed) => {
+          if (landed || !mine()) return
+          place.current = undefined
+          setBound(undefined)
+          opens.current()
+          follow.settle(el, 'end')
+          follow.keep(el)
+        })
       }
+      return
     }
     if (restored || settled) opensAt.current = null
-    if (settled) place.current = undefined
+    if (!settled) return
+    place.current = undefined
+    store.dropAhead(channel.id, saved[0]!.id)
   }, [entry, history.filling])
   // How long he waited for it (chat-open.ts): after what places the list, so that it stands where he opens it.
   const stands = () => {

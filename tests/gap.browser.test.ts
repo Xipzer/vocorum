@@ -170,7 +170,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     } finally { await d.close() }
   }, 120_000)
 
-  test.skipIf(!ready)(`${viewport.width}px: at the bottom when it slept, the reader stays put, what came loads under him and the jump control shows; opening the thread again has no gap`, async () => {
+  test.skipIf(!ready)(`${viewport.width}px: at the bottom when it slept, the reader stays put, what came loads under him and the jump control shows; opened again it stands there still`, async () => {
     const { th, sent } = await thread(55)
     const other = await thread(3)
     const d = await device(viewport, th.id)
@@ -204,6 +204,12 @@ for (const viewport of [DESKTOP, PHONE]) {
       await page.evaluate(id => { location.hash = `#/c/${id}` }, th.id)
       await page.locator(`#m-${later.at(-1)!.id}`).waitFor()
       await page.waitForTimeout(300)
+      // At his place. What lies between it and the newest is read as he comes near, with nothing to press.
+      expect(Math.abs(await top(page, sent.at(-1)!.id) - held)).toBeLessThanOrEqual(2)
+      expect(await button(page).count()).toBe(0)
+      expect(await hole(page).evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().top < innerHeight).length)).toBe(0)
+      await scrollTo(page, away.at(-1)!.id, 'end')
+      await expect.poll(() => inOrder(page, [...away, ...later])).toBe(true)
       expect(await hole(page).count()).toBe(0)
     } finally { await d.close() }
   }, 120_000)
