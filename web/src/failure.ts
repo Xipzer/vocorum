@@ -8,6 +8,7 @@
 const KNOWN: [RegExp, string][] = [
   [/failed to fetch|\bload failed\b|network ?error|network connection was lost|internet connection appears to be offline|not connected to the internet|\b(ssl|tls)\b|secure connection|certificate|ECONN\w*|ETIMEDOUT|timed? ?out|could not connect|can['’]t reach the hub|couldn’t connect to the hub/i, 'Couldn’t connect to the hub.'],
   [/missing permissions|cannot send( messages)? here|don['’]t have permission|no permission|not permitted/i, 'You can’t post here.'],
+  [/disk of the hub.s computer is full/i, 'The disk of the hub’s computer is full.'],
   [/too large|payload too big|file size/i, 'The file is too large.'],
   [/rate ?limit|too many requests|slow ?mode/i, 'Too many at once. Wait a moment.'],
   [/microphone stopped/i, 'The microphone stopped.'],

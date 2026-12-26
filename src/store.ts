@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openSqlite, type InStatement, type InValue, type ResultSet, type Row, type SqliteDb } from './sqlite.ts'
 import { loadConfig, snowflake, type HubPaths } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust, type TrustConfig } from './machine-trust.ts'
+import { diskFull } from './disk-room.ts'
 import { outsideWriter } from './switch-fence.ts'
 import type { Share } from './guests.ts'
 import { readItems, without, type ServerItem, type ServerOrder } from './server-order.ts'
@@ -1576,7 +1577,8 @@ export class HubStore {
     const device = this.sessionDeviceNow(token, kind)
     if (!device) return null
     if (!device.lastSeenAt || Date.now() - device.lastSeenAt > 60_000) {
-      await this.db.executeHere({ sql: 'UPDATE devices SET last_seen_at = ? WHERE id = ?', args: [Date.now(), device.id] })
+      // No reason to refuse him: with a full disk he still reads.
+      await this.db.executeHere({ sql: 'UPDATE devices SET last_seen_at = ? WHERE id = ?', args: [Date.now(), device.id] }).catch((error) => { if (!diskFull(error)) throw error })
     }
     return device
   }

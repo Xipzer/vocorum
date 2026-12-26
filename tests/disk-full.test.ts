@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { SqliteDb } from '../src/sqlite.ts'
 import { diskFull } from '../src/disk-room.ts'
-import { reasonOf } from '../web/src/failure.ts'
+import { reasonFor, reasonOf } from '../web/src/failure.ts'
 import { localMachine } from '../src/connect-machine.ts'
 import { fetchPrograms, ownPrograms } from '../src/kimaki-setup.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
@@ -31,8 +31,17 @@ test('a message that finds the disk full says so, and goes once there is room', 
   expect(reason).toBe('disk_full')
   // What the app reads out of it is the sentence itself.
   expect(reasonOf(Object.assign(new Error(error), { status: 507 }))).toBe('The disk of the hub’s computer is full. Free some space there, then try again.')
+  // And what the sheet of the unsent message says under "Message failed to send".
+  expect(reasonFor(error)).toBe('The disk of the hub’s computer is full.')
   await db.$queryRawUnsafe('PRAGMA max_page_count = 1000000')
   expect((await say('there is room')).ok).toBe(true)
+})
+
+test('who only reads is let in with a full disk, also when his last visit cannot be noted', async () => {
+  const db = (t.hub.store as unknown as { db: SqliteDb }).db
+  await db.execute('UPDATE devices SET last_seen_at = 1')
+  const write = vi.spyOn(db, 'executeHere').mockRejectedValue(Object.assign(new Error('database or disk is full'), { errcode: 13 }))
+  try { expect((await phone.fetch('/client/state')).status).toBe(200) } finally { write.mockRestore() }
 })
 
 test('what SQLite and the file system say of a full disk is known, and nothing else is taken for it', async () => {
