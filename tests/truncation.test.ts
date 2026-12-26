@@ -194,6 +194,7 @@ const CONTENT_WIDE: Record<string, string> = {
   'profile.css: .self-sheet .profile-dock': 'the profile sheet\'s own buttons',
   'calm-lists.css: .cm-toast': 'capped at the page less its insets; the app\'s own words',
   'settings.css: .settings-phone-row[data-icon=\'palette\'][aria-description] > span': 'the row\'s own label, Appearance; the theme name after it gives way (::after)',
+  'voice-note.css: .numbered-file': 'a file of a voice note with its number at the corner, capped at the message (max-width: 100%); the file inside gives way as it does without one',
   'voice-note.css: .voice-words summary': 'the app\'s own word, Transcript; the transcript below wraps',
 }
 

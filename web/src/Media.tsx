@@ -90,7 +90,7 @@ export { isSpoiler }
 /** `url`: empty while the picture is still being made (a PDF's page). `small`: what else there is of it. `alt`: the description
  *  the sender gave the picture (Discord's alt text). `file`: what Download saves when the picture is a view of a file (a PDF's
  *  page): the file itself, not the picture. */
-export type Viewable = { fileId?: string; url: string; small?: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
+export type Viewable = { fileId?: string; /** Its number in the words of a voice note. */ n?: number; url: string; small?: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
 /** A picture to draw on. `seen`: the address of what the page shows of it. */
 export type ToDraw = Pick<Viewable, 'url' | 'name' | 'width' | 'height'> & { seen?: string }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
@@ -1244,7 +1244,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
   const actions = image.open && <button type="button" className="icon-button image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" /></button>
   if (failed && shown)
     return (
-      <div ref={errorSeen} className="media-cell failed" style={style}>
+      <div ref={errorSeen} data-n={item.n || undefined} className="media-cell failed" style={style}>
         <a href={item.url} target="_blank" rel="noreferrer noopener" title={item.name} aria-description={description} {...image.press}>
           <Icon name="image" size={28} />
           <span>{item.name}</span>
@@ -1256,7 +1256,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
       </div>
     )
   return (
-    <div ref={cell} className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
+    <div ref={cell} data-n={item.n || undefined} className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
         {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
         {item.video ? shown ? kept.still && !kept.film ? <img src={kept.still} alt="" onError={kept.lose} /> : <InlineVideo src={kept.film ?? item.url} poster={kept.still} onLoadedData={kept.shown} onError={kept.film ? kept.lose : undefined} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}
@@ -1640,7 +1640,7 @@ function MissingFile({ a, caption = a.description, spoiler }: { a: Attachment; c
   )
 }
 
-type AttachmentProps = { attachments: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext; /** The box a lone picture fits, where the chat's is too large (a popout). */ single?: { maxW: number; maxH: number }; /** In a chat row: who posted these and when, for the viewer. */ posted?: Posted }
+type AttachmentProps = { attachments: Attachment[]; /** The files the numbers in a voice note's words are of, in order: each carries its own. */ numbered?: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext; /** The box a lone picture fits, where the chat's is too large (a popout). */ single?: { maxW: number; maxH: number }; /** In a chat row: who posted these and when, for the viewer. */ posted?: Posted }
 
 export function Attachments(props: AttachmentProps) {
   if (!props.attachments.length) return null
@@ -1672,30 +1672,32 @@ function AttachmentScope(props: AttachmentProps & { missing: ReactNode }) {
   return <AttachmentSet key={`${scope} ${files}`} {...props} />
 }
 
+const Numbered = ({ n, children }: { n?: number; children: ReactNode }) => (n ? <div className="numbered-file" data-n={n}>{children}</div> : children)
 const PICTURED = new Set<string>(['image', 'video'])
-function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, missing }: AttachmentProps & { missing: ReactNode }) {
+function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, missing, numbered }: AttachmentProps & { missing: ReactNode }) {
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
   const tiles = useRef<HTMLDivElement>(null)
   const voice = ((flags ?? 0) & IS_VOICE) !== 0
+  const numberOf = (a: Attachment) => numbered && numbered.indexOf(a) + 1
   const kinds = attachments.map((a) => (uploadKey(a.id) && (!a.url || !PICTURED.has(kindOf(a))) ? 'upload' : kindOf(a)))
   // Pictures and videos share Discord's mosaic in upload order; a lone video keeps its player.
   const media = attachments.filter((_, i) => kinds[i] === 'image' || kinds[i] === 'video')
-  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, tint: a.tint, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video', fileId: a.id, ...(uploadKey(a.id) && { upload: a.id }) }))
+  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, tint: a.tint, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video', fileId: a.id, ...(uploadKey(a.id) && { upload: a.id }), n: numberOf(a) }))
   const ticking = useJustUp(media.length === 1 ? media[0]!.id : undefined)
   const lone = media.length === 1 && gallery[0]!.video && !gallery[0]!.upload && ticking === undefined ? media[0]! : null
   return (
     <div className="attachments" ref={tiles}>
-      {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => (gallery[index]!.upload ? undefined : workspaceRun(media[index]!))} onDraw={posted?.draw} {...(single && { single })} />}
+      {lone ? <Numbered n={numberOf(lone)}><VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /></Numbered> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => (gallery[index]!.upload ? undefined : workspaceRun(media[index]!))} onDraw={posted?.draw} {...(single && { single })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
-        if (kind === 'upload') return <UploadRow key={a.id} a={a} />
+        if (kind === 'upload') return <Numbered key={a.id} n={numberOf(a)}><UploadRow a={a} /></Numbered>
         if (kind === 'audio' && voice && Voice) return <div key={a.id}>{Voice(a)}</div>
         const file = kind === 'audio' ? <AudioAttachment a={a} /> : kind === 'text' ? <TextAttachment key={a.size} a={a} ctx={ctx} /> : kind === 'file' ? (
           <div className="file-box">
             <FileRow a={a} />
           </div>
         ) : null
-        return file && <SpoilerCover key={a.id} spoiler={isSpoiler(a)}>{file}</SpoilerCover>
+        return file && <Numbered key={a.id} n={numberOf(a)}><SpoilerCover spoiler={isSpoiler(a)}>{file}</SpoilerCover></Numbered>
       })}
       {missing}
       {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} posted={posted} />}

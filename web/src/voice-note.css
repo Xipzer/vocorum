@@ -9,3 +9,12 @@
 @media (pointer: coarse) { .voice-words summary { padding-block: 14px; } }
 .voice-track { flex: 1; height: 2px; background: var(--text-faint); }
 .voice-track > i { display: block; height: 100%; background: var(--text-strong); }
+/* Which of the files under it he tapped at that word, and the same number on that file (R249). */
+.said-number,
+[data-n]:is(.media-cell, .numbered-file)::after { display: grid; place-items: center; border-radius: 50%; background: #fff; color: #111; font: 700 14px/1 var(--font); }
+.said-number { display: inline-grid; width: 18px; height: 18px; margin: -2px 2px; vertical-align: middle; font-size: 11px; }
+.numbered-file { position: relative; width: fit-content; max-width: 100%; }
+[data-n]:is(.media-cell, .numbered-file)::after { content: attr(data-n); position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; box-shadow: 0 1px 4px rgb(0 0 0 / 35%); pointer-events: none; }
+.numbered-file[data-n]::after { top: -8px; right: -8px; }
+/* The buttons a pointer brings up stand beside it. */
+[data-n] > :is(.open-in-workspace, .image-actions) { translate: -36px 0; }

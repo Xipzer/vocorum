@@ -72,6 +72,9 @@ export type Outgoing = Going & {
   /** The files it was sent with, in order, kept under `fileKey`. Until all are at the hub (`attachments`) it
    *  goes nowhere, and its row says how far they are. */
   files?: SentFile[]
+  /** A voice note with files: the first of them is the recording. `marks`: when he tapped which of the others, from 1. */
+  spoken?: boolean
+  marks?: VoiceMark[]
   /** One of them failed and waits for his Retry: what he sent after it goes meanwhile. */
   stalled?: boolean
   /** The hub was told of it before its files were up, and sends it itself once it has them (when-uploaded.ts): what it
@@ -83,11 +86,14 @@ export type Outgoing = Going & {
   /** The words as he typed them, where `content` differs. */
   typed?: string
 }
-export type SentFile = { key: string; filename: string; size: number; content_type?: string; description?: string; spoiler?: boolean; width?: number; height?: number }
+/** `at`: seconds into the recording. */
+export type VoiceMark = { at: number; n: number }
+export type SentFile = { key: string; filename: string; size: number; content_type?: string; description?: string; spoiler?: boolean; width?: number; height?: number; duration_secs?: number; waveform?: string }
 const goingUp = (o: Outgoing) => Boolean(o.files && !o.attachments && !o.back)
 /** Its files as its row shows them: the hub's, or until then its own (sent-files.ts). */
 const shownFiles = (o: Pick<Outgoing, 'attachments' | 'files'>): Attachment[] | undefined => o.attachments ?? o.files?.map(({ key, ...f }) => ({ id: uploadId(key), url: keptPicture(uploadId(key)) ?? '', ...f }))
-const shownRow = (o: Outgoing) => ({ ...o, attachments: shownFiles(o) })
+const IS_VOICE = 1 << 13
+const shownRow = (o: Outgoing) => ({ ...o, attachments: shownFiles(o), ...(o.spoken && { flags: (o.flags ?? 0) | IS_VOICE, voice_marks: o.marks }) })
 
 const LEGACY = 'outbox'
 const PREFIX = 'outbox:send:'
@@ -116,7 +122,8 @@ function complete(o: Outgoing | null): o is Outgoing {
   if (!goingOk(o)) return false
   if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
   if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
-  if ([o.final, o.secretOk, o.tried, o.held, o.stalled, o.back].some(v => v !== undefined && typeof v !== 'boolean')) return false
+  if (o.marks !== undefined && !(Array.isArray(o.marks) && o.marks.every((m) => Number.isFinite(m?.at) && Number.isInteger(m.n)))) return false
+  if ([o.final, o.secretOk, o.tried, o.held, o.stalled, o.back, o.spoken].some(v => v !== undefined && typeof v !== 'boolean')) return false
   if (o.final && !o.failed || o.failed !== undefined && (typeof o.failed !== 'string' || !o.failed)) return false
   const files = o.attachments
   if (files !== undefined && (!Array.isArray(files) || files.some(a => !id(a?.id) || typeof a.filename !== 'string' || !a.filename || !Number.isFinite(a.size) || typeof a.url !== 'string'))) return false
@@ -628,12 +635,17 @@ export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   } catch {
     return { saved: false, error: NO_ROOM }
   }
-  store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, shownFiles(o))
+  // A voice note's row is there since he let go (uploads.ts showNote).
+  if (o.spoken) store.redrawNonce(o.channelId, shownRow(entry), () => true)
+  else store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, shownFiles(o))
   const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { intent: entry, sent, refused }))
   sendFeedback(entry.nonce, 'sending')
   void drain()
   return { saved: true, answer }
 }
+
+/** The row of a voice note that is on the list in a moment. */
+export const showSoon = (o: Pick<Outgoing, 'nonce' | 'channelId' | 'content' | 'reply' | 'delivery' | 'files' | 'marks'>) => store.showNonce(o.channelId, shownRow({ ...o, spoken: true } as Outgoing))
 
 /** Who sends the files up (uploads.ts): it lets go of a message's files before their copies here go. */
 let releases: (key: string) => Promise<void> | undefined = () => undefined
@@ -678,11 +690,17 @@ export async function sendWithFiles(o: Intent, files: DraftFile[], replyTo?: Mes
   return result
 }
 
+/** The recording among a message's files. */
+export const noteKey = (nonce: string) => `note-${nonce}`
+export const isNote = (key: string) => key.startsWith('note-')
+/** Where the files of the message are that a recording went with, while it is on its way. */
+export const spokenFiles = (nonce: string) => read().find((o) => o.nonce === nonce && o.spoken)?.fileKey
+
 /** The messages of his whose files are still going up. */
 export const uploadingNow = () => read().filter((o) => goingUp(o) && o.author === store.data.state?.me.id)
 /** Those of a draft that the page may have ended before they were moved: sent with a message, or taken back. */
 export const strayFiles = (draft: string) => read().filter((o) => o.files && !o.attachments && (o.fileKey === draft || draftOf(o.channelId) === draft)).map((o) => {
-  const box = draftOf(o.channelId), keys = o.files!.map((f) => f.key)
+  const box = draftOf(o.channelId), keys = o.files!.map((f) => f.key).filter((key) => !o.back || !isNote(key))
   return o.back ? { from: o.fileKey!, to: box, keys } : { from: box, to: o.fileKey!, keys }
 })
 // The hub has its files: their pictures in the row are drawn from the ones he sent, and each ring has its tick.
@@ -694,19 +712,20 @@ const picturesAre = (o: Outgoing, now: Attachment[]) => {
     cameUp([here, there], upSince(here))
   })
 }
+const ofNote = (f?: Pick<SentFile, 'duration_secs' | 'waveform'>) => ({ ...(f?.duration_secs && { duration_secs: f.duration_secs }), ...(f?.waveform && { waveform: f.waveform }) })
 /** A message whose files are all at the hub now: it takes its turn. */
 export function filesUp(nonce: string, attachments: Attachment[]) {
   let up: Outgoing | undefined
   update(nonce, ({ stalled: _, ...o }) => {
     if (!goingUp(o) || attachments.length !== o.files!.length) return
-    const about = attachments.map((a, i) => ({ ...a, ...(o.files![i]!.description && { description: o.files![i]!.description }), ...(o.files![i]!.spoiler && { spoiler: true }) }))
+    const about = attachments.map((a, i) => ({ ...a, ...(o.files![i]!.description && { description: o.files![i]!.description }), ...(o.files![i]!.spoiler && { spoiler: true }), ...ofNote(o.files![i]!) }))
     return up = { ...o, attachments: about, descriptions: Object.fromEntries(about.flatMap((a) => (a.description ? [[a.id, a.description]] : []))) }
   })
   if (!up) return
   const answer = answers.get(nonce)
   if (answer) answer.intent = up
   picturesAre(up, attachments)
-  store.redrawNonce(up.channelId, up, () => true)
+  store.redrawNonce(up.channelId, shownRow(up), () => true)
   void drain()
 }
 /** Tells the hub of it before its files are up: once it has them whole it sends the message by itself, whatever has
@@ -785,8 +804,8 @@ export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Pro
   update(nonce, (row) => {
     if (!goingUp(row)) return
     o = row
-    const { owner, author, channelId, fileKey } = row
-    return { owner, nonce, author, channelId, content: row.typed ?? row.content, fileKey, files: row.files!.map(({ key }) => ({ key }) as SentFile), back: true }
+    const { owner, author, channelId, fileKey, marks } = row
+    return { owner, nonce, author, channelId, content: row.typed ?? row.content, fileKey, ...(marks && { marks }), files: row.files!.map(({ key }) => ({ key }) as SentFile), back: true }
   })
   if (!o) return
   const was = o
@@ -836,7 +855,7 @@ export const waitingIn = (channelId: string) => read().filter((o) => o.channelId
 
 /** The hub's copy of a message shown sending has come (live, or in a page). */
 export function arrived(nonce: string, m: Message) {
-  if (m.author.id !== store.data.state?.me.id || ((m.flags ?? 0) & (1 << 13))) return
+  if (m.author.id !== store.data.state?.me.id) return
   const flight = inFlight?.nonce === nonce ? inFlight : undefined
   const caller = answers.get(nonce)?.intent
   // A repeat of an already answered request is not a receipt for whatever
@@ -844,6 +863,8 @@ export function arrived(nonce: string, m: Message) {
   if (!flight && !caller && claimed().includes(m.id)) return
   const original = flight ?? caller ?? selected(nonce)
   if (!original || original.owner !== sender() || original.author !== m.author.id || original.channelId !== m.channel_id) return
+  // Of a voice note alone voice-outbox.ts hears.
+  if ((m.flags ?? 0) & IS_VOICE && !original.spoken) return
   if (flight) {
     inFlight = undefined
     received?.()
@@ -1045,6 +1066,7 @@ const bodyOf = (o: Outgoing, attachmentIds = o.attachments?.map((a) => a.id)) =>
   ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
   ...deliveryFields(o),
   ...(o.secretOk && { secret_ok: true }),
+  ...(o.spoken && { voice: true, ...(o.marks?.length && { marks: o.marks }) }),
 })
 const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(ANSWER_WAIT + o.content.length / 2, (signal) => api.send(o.channelId, bodyOf(o), signal), (asked = { page: performance.now(), device: Date.now() }, asking = new AbortController()))])
 
@@ -1084,12 +1106,12 @@ async function postWithRecovery(o: Outgoing, generation: number) {
       const before = o.attachments[i]!
       const library = file.library && await photoLibrary()
       if (!owned()) return
-      const upload = file.blob ? await api.upload(file.blob, before.filename) :
+      const upload = file.blob ? await api.upload(file.blob, before.filename, file.note) :
         file.library && library ? await library.upload(file.library.id, before.filename).done : null
       if (!upload) throw new Error('The original attachment is no longer available.')
       const description = o.descriptions?.[before.id]
       if (description) descriptions[upload.id] = description
-      attachments.push({ ...upload, description, spoiler: before.spoiler })
+      attachments.push({ ...upload, description, spoiler: before.spoiler, ...(file.note && ofNote(before)) })
     }
     if (!owned()) return
     // Persist the replacement on the exact live intent, retaining the tried marker on old
@@ -1155,7 +1177,7 @@ async function recoverAttachments(o: Outgoing): Promise<DraftFile[]> {
 const sameIntent = (row: Outgoing, o: Outgoing) => row.nonce === o.nonce && row.channelId === o.channelId &&
   row.author === o.author && row.owner === o.owner && row.fileKey === o.fileKey &&
   row.delivery === o.delivery && row.content === o.content && row.flags === o.flags && row.secretOk === o.secretOk &&
-  row.reply?.id === o.reply?.id && row.reply?.ping === o.reply?.ping &&
+  row.reply?.id === o.reply?.id && row.reply?.ping === o.reply?.ping && row.spoken === o.spoken && JSON.stringify(row.marks) === JSON.stringify(o.marks) &&
   row.attachments?.length === o.attachments?.length && !row.attachments?.some((a, i) =>
     a.id !== o.attachments?.[i]?.id || row.descriptions?.[a.id] !== o.descriptions?.[a.id])
 const sameAttempt = (row: Outgoing, o: Outgoing) => !row.failed && sameIntent(row, o)
@@ -1198,7 +1220,8 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   const generation = inputGeneration()
   // A held send needs its original files back before the guard can offer
   // Cancel. Without a receiving box, keep the recoverable row for Retry.
-  const restore = confirmedDenial || heldSpans(error)
+  // A voice note stays in the chat, as one without files does.
+  const restore = !o.spoken && (confirmedDenial || heldSpans(error))
   if (restore && !answers.has(o.nonce) && await handedBack(o, error, confirmedDenial)) return store.dropNonce(o.channelId, o.nonce)
   const files = restore && o.attachments?.length ? await recoverAttachments(o).catch(() => []) : []
   if (!activeWriter(o.owner, generation) || o.author !== store.data.state?.me.id) return

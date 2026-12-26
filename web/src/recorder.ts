@@ -184,6 +184,8 @@ export class Recorder {
     return () => void this.listeners.delete(listener)
   }
   read = () => this.view
+  /** Seconds into the recording now; undefined while there is none. */
+  at = () => (this.take && !this.take.end ? (clock() - this.take.started) / 1000 : undefined)
   private show(next: Partial<RecorderView>) {
     const was = this.view.phase !== 'idle'
     this.view = { ...this.view, ...next }

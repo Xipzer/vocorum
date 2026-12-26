@@ -11,21 +11,23 @@ import { hold } from './busy.ts'
 import { onBytesLost } from './device-db.ts'
 import { createDraftFiles, uploadName, type DraftFile, type Fetched } from './draft.ts'
 import { haptic } from './haptics.ts'
+import { holdPlace, ended, keepVoice } from './voice-outbox.ts'
 import * as outbox from './outbox.ts'
 import { photoLibrary, THUMB } from './photos.ts'
 import { cameUp, forgetSent, goingUp, keepPicture, letGo, seenSize, uploadId, uploadKey } from './sent-files.ts'
 import { store } from './store.ts'
+import type { Delivery } from './busy-contract.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { onTurns } from './turns.ts'
-import { PARTS, partsKey } from './upload-parts.ts'
-import { loadFiles, moveFiles, onFilesGone, saveFiles, tellFilesGone } from './voiceDraft.ts'
-import { freed, letGo as hubLetGo, letGoAgain, lettingGo, stillUp, WHEN_UPLOADED } from './when-uploaded.ts'
+import { PARTS, partsKey, type Spoken } from './upload-parts.ts'
+import { heldKey, loadFiles, moveFiles, onFilesGone, saveFiles, tellFilesGone, type VoiceDraft } from './voiceDraft.ts'
+import { freed, letGo as hubLetGo, letGoAgain, lettingGo, stillUp, VOICE_IN_PARTS, WHEN_UPLOADED } from './when-uploaded.ts'
 
 const inParts = (key: string, name: string) => (store.data.state?.features?.includes(PARTS) ? partsKey(key, name) : undefined)
 
 export const draftFiles = createDraftFiles({
   uploaded: () => haptic('soft'),
-  upload: (file, filename, progress, stop, key, begun) => api.upload(file, filename, undefined, progress, stop, inParts(key, filename), (upload, have) => {
+  upload: (file, filename, progress, stop, key, begun, note) => api.upload(file, filename, note, progress, stop, note && !store.data.state?.features?.includes(VOICE_IN_PARTS) ? undefined : inParts(key, filename), (upload, have) => {
     hubReached(upload, have)
     begun(upload)
   }),
@@ -86,7 +88,7 @@ const sent = (u: DraftFile): outbox.SentFile => ({
   key: u.key, filename: uploadName(u), size: u.file?.size ?? u.there?.at.size ?? 0,
   ...((u.file?.type || u.there?.file.type || u.library) && { content_type: u.file?.type || u.there?.file.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
   ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }),
-  ...sizeOf(u),
+  ...sizeOf(u), ...(u.note && { duration_secs: u.note.durationSecs, waveform: u.note.waveform }),
 })
 const picture = (u: DraftFile) => {
   const from = u.file ?? u.preview
@@ -95,25 +97,53 @@ const picture = (u: DraftFile) => {
 
 /** Sends a message with files out of the box `draft`: it is in the chat from now on, and the box is free. Not kept:
  *  everything is still in the box. */
-export function sendFiles(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft: string, replyTo?: Message) {
-  const owner = outbox.sender(), nonce = outbox.nonceNow(), fileKey = `send:${owner}:${nonce}`
+export const sendFiles = (o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft: string, replyTo?: Message) => sendAll(o, files, draft, replyTo)
+
+/** A voice note with the files in the box (R249): the note first, its nonce the message's. `stored`: whether this device
+ *  has the recording with the message now. */
+export type SpokenNote = { nonce: string; file: File; meta: Spoken }
+export function sendNote(o: Omit<Parameters<typeof outbox.send>[0], 'spoken'>, note: SpokenNote, files: DraftFile[], draft: string, replyTo?: Message) {
+  let stored!: (is: boolean) => void
+  const kept = new Promise<boolean>((resolve) => { stored = resolve })
+  const result = sendAll({ ...o, spoken: true }, files, draft, replyTo, note, stored)
+  ended(note.nonce)
+  return result.saved ? { ...result, stored: kept } : result
+}
+const noteFile = ({ nonce, file, meta }: SpokenNote): DraftFile => ({ key: outbox.noteKey(nonce), file, name: file.name, description: '', spoiler: false, note: meta })
+/** Its row from the moment he lets go: the recording, which is still being closed, and the files. */
+export function showNote(o: { nonce: string; channelId: string; reply?: { id: string; ping: boolean }; delivery?: Delivery; marks?: outbox.VoiceMark[] }, seconds: number, files: DraftFile[]) {
   files.forEach(picture)
-  carry({ nonce, fileKey, files: files.map(sent) }, true)
-  const result = outbox.send({ ...o, fileKey, files: files.map(sent) }, replyTo, nonce)
+  holdPlace(o.nonce, o.channelId)
+  outbox.showSoon({ ...o, content: '', files: [{ key: outbox.noteKey(o.nonce), filename: 'voice-message.ogg', size: 0, content_type: 'audio/ogg', duration_secs: seconds }, ...files.map(sent)] })
+}
+
+function sendAll(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft: string, replyTo?: Message, note?: SpokenNote, stored?: (is: boolean) => void) {
+  const owner = outbox.sender(), nonce = note?.nonce ?? outbox.nonceNow(), fileKey = `send:${owner}:${nonce}`
+  const all = note ? [noteFile(note), ...files] : files
+  all.forEach(picture)
+  carry({ nonce, fileKey, files: all.map(sent) }, true)
+  const result = outbox.send({ ...o, fileKey, files: all.map(sent) }, replyTo, nonce)
   if (!result.saved) {
     drop(nonce)
-    for (const u of files) letGo(uploadId(u.key))
+    for (const u of all) letGo(uploadId(u.key))
     return result
   }
   const going = carried.get(nonce)!, left = () => { going.leaving = false; look(nonce) }
   going.leaving = true
-  void draftFiles.move(draft, fileKey, files).then(left)
+  const moved = draftFiles.move(draft, fileKey, files)
+  if (note) {
+    draftFiles.addNote(fileKey, outbox.noteKey(nonce), note.file, note.meta)
+    void moved.then(() => draftFiles.flushed()).then(() => {
+      stored?.(!draftFiles.find(outbox.noteKey(nonce))?.unsaved)
+      left()
+    })
+  } else void moved.then(left)
   window.setTimeout(left, LEAVE_WAIT)
   draftFiles.begin(fileKey)
   return result
 }
 
-type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[] }
+type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[]; marks?: outbox.VoiceMark[] }
 // The messages whose files this window sends up, or would if the window that does were gone (`here`: it does).
 // `leaving`: on the device its files are still in the box. It does not go before they have left it: a page ended in
 // between would find them there again, sent already. Storage that does not answer holds it no longer than LEAVE_WAIT.
@@ -253,8 +283,21 @@ function sentMeanwhile(key: string) {
 // The one before it is out: this one is the next.
 onTurns(() => { for (const [nonce, c] of carried) { c.tellAt = 0; look(nonce) } })
 
-const goBack = async ({ nonce, fileKey, files }: Going, box: string) => {
-  const keys = files!.map((f) => f.key), here = draftFiles.list(fileKey!)
+// The recording of one he took back is the box's unsent voice note again, under a name of its own: the hub takes nothing
+// under the old one any more.
+async function noteBack(key: string, { fileKey, files, marks }: Going, box: string) {
+  const here = draftFiles.list(fileKey!).find((u) => u.key === key), kept = here ? undefined : (await loadFiles(fileKey!))?.find((k) => k.key === key)
+  const blob = here?.file ?? kept?.blob, again = outbox.nonceNow()
+  if (blob) await keepVoice({ key: heldKey(box.slice('draft:'.length), again), nonce: again, blob, name: blob instanceof File ? blob.name : 'voice-message.ogg', meta: here?.note ?? kept?.note, marks: marks?.flatMap(({ at, n }) => files![n] ? [{ at, key: files![n]!.key }] : []) } satisfies VoiceDraft)
+  letGo(uploadId(key))
+  if (here) draftFiles.remove(fileKey!, [key])
+  else await saveFiles(fileKey!, [], undefined, (k) => k === key)
+}
+const goBack = async (o: Going, box: string) => {
+  const { nonce, fileKey, files } = o
+  const note = files!.find((f) => outbox.isNote(f.key))
+  if (note) await noteBack(note.key, o, box)
+  const keys = files!.map((f) => f.key).filter((key) => !outbox.isNote(key)), here = draftFiles.list(fileKey!)
   for (const key of keys) letGo(uploadId(key))
   if (!here.length) return moveFiles(fileKey!, box, keys)
   draftFiles.unbegin(fileKey!, keys)

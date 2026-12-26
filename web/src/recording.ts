@@ -7,9 +7,9 @@ export const isVoiceNote = (m: Pick<Message, 'flags'>) => Boolean((m.flags ?? 0)
 
 export function noteAttachment(m: Pick<Message, 'attachments' | 'voice_note'>) {
   const id = m.voice_note?.attachment_id
-  // Older hubs did not emit voice_note. Only their sole attachment is
-  // unambiguous. Never substitute another track for a transcript-only note.
-  const files = id ? m.attachments?.filter(a => a.id === id) : !m.voice_note ? m.attachments : []
+  // A note recorded here says no attachment: it is the first, and files he sent with it stand after it.
+  // Never substitute another track for a transcript-only note.
+  const files = id ? m.attachments?.filter(a => a.id === id) : !m.voice_note ? m.attachments?.slice(0, 1) : []
   const a = files?.length === 1 ? files[0] : undefined
   if (a && /^(audio\/[\w.+-]+|application\/ogg)$/i.test(a.content_type?.split(';')[0]?.trim() ?? '')) return a
 }

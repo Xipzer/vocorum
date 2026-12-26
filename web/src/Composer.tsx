@@ -16,10 +16,10 @@ import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
-import { heldKey, recordVoice, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
+import { heldKey, readable, recordVoice, STORED, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, wholeTake, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
 import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
-import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
+import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { keepCommand, keptCommand } from './command-draft.ts'
 import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
@@ -46,12 +46,12 @@ import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, ty
 import { DESK, HoldTip, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays, wayOf } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
-import { draftFiles, sendFiles } from './uploads.ts'
+import { draftFiles, sendFiles, sendNote as sendSpoken, showNote } from './uploads.ts'
 import { sizeSeen } from './sent-files.ts'
 import { pressSend } from './join.ts'
 import { matchesSchedule, scheduledFiles, type ScheduleRequest } from './schedule-receipt.ts'
 import { neverSent } from './writes.ts'
-import { deliveryFields, joiningOffered, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
+import { deliveryFields, joiningOffered, speaksWithFiles, threadTakesAdd, threadTakesDelivery, threadTakesMarks, type Delivery, type Going } from './busy-contract.ts'
 import { keepCaret, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
 import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
@@ -143,14 +143,37 @@ function attachmentWheel(row: HTMLUListElement | null) {
   }, { passive: false })
 }
 
-function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: Upload; onSpoiler: () => void; onEdit: () => void; onRemove: () => void; onRetry: () => void }) {
+// While he speaks over his files (R249) each carries its number, and a tap on it marks that moment of the recording.
+type Marking = { n: number; lit: boolean; at: () => number | undefined; mark: (at: number) => void }
+// The moment is the finger's coming down, counted once it has gone up in place: a drag scrolls the row. An iPhone gives no
+// click for a second finger, and the first may be holding the recording.
+function useMarking(marking: Marking | undefined) {
+  const down = useRef<{ id: number; x: number; y: number; at?: number } | null>(null)
+  if (!marking) return undefined
+  return {
+    onPointerDown: (e: React.PointerEvent) => { if (e.button === 0) down.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: marking.at() } },
+    onPointerUp: (e: React.PointerEvent) => {
+      const d = down.current
+      if (d?.id !== e.pointerId) return
+      down.current = null
+      if (d.at !== undefined && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10) marking.mark(d.at)
+    },
+    onPointerCancel: () => { down.current = null },
+    onMouseDown: keepCaret,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onClick: (e: React.MouseEvent) => { const at = marking.at(); if (!e.detail && at !== undefined) marking.mark(at) },
+  }
+}
+
+function UploadTile({ upload, marking, onSpoiler, onEdit, onRemove, onRetry }: { upload: Upload; marking?: Marking; onSpoiler: () => void; onEdit: () => void; onRemove: () => void; onRetry: () => void }) {
+  const press = useMarking(marking)
   const busy = uploading(upload)
   const up = useJustUp(busy, Boolean(upload.attachment))
   const restarting = useHubRestarting()
   // A library item's picture is the library's thumbnail, a still for a video too.
   const kind = upload.library ? 'image' : fileKind(upload)
   return (
-    <li className={`upload-tile${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
+    <li className={`upload-tile${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}${marking?.lit ? ' lit' : ''}`} aria-label={uploadName(upload)}>
       <div className="upload-preview">
         {upload.waiting ? (
           // Not failed: the hub could not be reached, and it goes up by itself when it can.
@@ -195,17 +218,19 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
       <span className="upload-tile-name" title={upload.name}>
         {upload.name}
       </span>
-      <div className="upload-actions" data-row-action="" role="toolbar" aria-label="Attachment actions">
-        <button className="icon-button" aria-pressed={upload.spoiler} aria-label={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} title={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} onClick={onSpoiler}>
-          <Icon name={upload.spoiler ? 'eyeOff' : 'eye'} />
-        </button>
-        <button className="icon-button" aria-label="Modify Attachment" title="Modify Attachment" onClick={onEdit}>
-          <Icon name="pencil" />
-        </button>
-        <button className="icon-button danger" aria-label="Remove Attachment" title="Remove Attachment" onClick={onRemove}>
-          <Icon name="trash" />
-        </button>
-      </div>
+      {marking ? <button className="upload-mark" aria-label={`Point at ${marking.n}, ${upload.name}`} aria-pressed={marking.lit} {...press}><span className="upload-number num">{marking.n}</span></button> : (
+        <div className="upload-actions" data-row-action="" role="toolbar" aria-label="Attachment actions">
+          <button className="icon-button" aria-pressed={upload.spoiler} aria-label={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} title={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} onClick={onSpoiler}>
+            <Icon name={upload.spoiler ? 'eyeOff' : 'eye'} />
+          </button>
+          <button className="icon-button" aria-label="Modify Attachment" title="Modify Attachment" onClick={onEdit}>
+            <Icon name="pencil" />
+          </button>
+          <button className="icon-button danger" aria-label="Remove Attachment" title="Remove Attachment" onClick={onRemove}>
+            <Icon name="trash" />
+          </button>
+        </div>
+      )}
     </li>
   )
 }
@@ -239,6 +264,9 @@ function useJustUp(busy: boolean, complete: boolean) {
 // The thumbnails in the row, and for a moment those just removed, so they can shrink away.
 const thumbOut = () => motionAt(document.documentElement, '--move', '--ease-out')
 const NO_UPLOADS: Upload[] = []
+const NONE_TAKEN: ReadonlySet<string> = new Set()
+// The second tap of a quick double one is the same mark.
+const SAME_MARK = 0.4
 function useLeaving(uploads: Upload[], revoked: ReadonlySet<string>) {
   const [gone, setGone] = useState<Array<{ u: Upload; at: number }>>([])
   // Worked out while rendering, so a thumbnail on its way out is never taken off the page and
@@ -262,7 +290,7 @@ function useLeaving(uploads: Upload[], revoked: ReadonlySet<string>) {
 
 // Phones: Discord's thumbnail above the box. A tap opens the file's options; the round mark removes it.
 // One that failed to upload is marked, and a tap tries again; why it failed is written under the row.
-function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: Upload; leaving?: boolean; onOpen: (from: DOMRect) => void; onRetry: () => void; onRemove: () => void }) {
+function UploadThumb({ upload, leaving, marking, onOpen, onRetry, onRemove }: { upload: Upload; leaving?: boolean; marking?: Marking; onOpen: (from: DOMRect) => void; onRetry: () => void; onRemove: () => void }) {
   const busy = uploading(upload)
   const up = useJustUp(busy, Boolean(upload.attachment))
   const restarting = useHubRestarting()
@@ -272,9 +300,10 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
   const seen = picture && (kind === 'image' || kind === 'video')
   // A library item's picture is the library's thumbnail, a still for a video too.
   const still = picture && (kind === 'image' || upload.library)
+  const press = useMarking(marking)
   return (
-    <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
-      <button className="upload-thumb-open" aria-label={upload.error && again ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for ${restarting ? 'the hub, which is restarting' : 'connection'}. Retry now` : `${upload.name}: attachment options`} aria-haspopup={again ? undefined : 'menu'} onClick={again ? onRetry : (e) => onOpen(e.currentTarget.getBoundingClientRect())} onContextMenu={(e) => { e.preventDefault(); onOpen(e.currentTarget.getBoundingClientRect()) }}>
+    <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}${marking?.lit ? ' lit' : ''}`} aria-label={uploadName(upload)}>
+      <button className="upload-thumb-open" inert={!!marking} aria-label={upload.error && again ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for ${restarting ? 'the hub, which is restarting' : 'connection'}. Retry now` : `${upload.name}: attachment options`} aria-haspopup={again ? undefined : 'menu'} onClick={again ? onRetry : (e) => onOpen(e.currentTarget.getBoundingClientRect())} onContextMenu={(e) => { e.preventDefault(); onOpen(e.currentTarget.getBoundingClientRect()) }}>
         {still ? (
           <img src={upload.preview} alt={upload.description || upload.name} draggable={false} onLoad={(e) => pictureSize(upload, e.currentTarget)} />
         ) : seen ? (
@@ -309,11 +338,13 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
         )}
         {(busy || up) && <UploadProgress upload={upload} up={!busy} />}
       </button>
-      <button className="upload-thumb-remove" data-row-action="" aria-label={`Remove ${upload.name}`} onMouseDown={keepCaret} onClick={onRemove}>
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <path d="m6 6 8 8M14 6l-8 8" />
-        </svg>
-      </button>
+      {marking ? <button className="upload-mark" aria-label={`Point at ${marking.n}, ${upload.name}`} aria-pressed={marking.lit} {...press}><span className="upload-number num">{marking.n}</span></button> : (
+        <button className="upload-thumb-remove" data-row-action="" aria-label={`Remove ${upload.name}`} onMouseDown={keepCaret} onClick={onRemove}>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="m6 6 8 8M14 6l-8 8" />
+          </svg>
+        </button>
+      )}
     </li>
   )
 }
@@ -788,7 +819,10 @@ export function Composer({
       el.setSelectionRange(selectionStart + before.length, selectionEnd + before.length, selectionDirection)
     })
   }
-  const uploads = useDraftFiles(draftFiles, draftKey)
+  const files = useDraftFiles(draftFiles, draftKey)
+  // Those a voice note has taken along, whose recording is still being closed: in the chat already, and out of the box.
+  const [taken, setTaken] = useState<ReadonlySet<string>>(NONE_TAKEN)
+  const uploads = useMemo(() => (taken.size ? files.filter((u) => !taken.has(u.key)) : files), [files, taken])
   useEffect(() => void draftFiles.restore(draftKey), [draftKey])
   const [command, setCommand] = useState<Listed | null>(null)
   // A Vocorum command's card over the box (vocorum-commands.tsx).
@@ -1005,6 +1039,56 @@ export function Composer({
     const id = window.setTimeout(() => setTapped(false), 2000)
     return () => window.clearTimeout(id)
   }, [tapped])
+  // A voice note takes the files in the box with it (R249), and says at which word he tapped which of them.
+  const speaksWith = useStore((d) => speaksWithFiles(d.state)) && !target
+  const takesMarks = useStore((d) => { const machine = d.sessions[channelId]?.machine ?? machineOf(d.state, store.channel(channelId)); return threadTakesMarks(d.state, d.sessions[channelId], d.machines.find((m) => m.name === machine)) }) && speaksWith
+  type Marked = NonNullable<VoiceDraft['marks']>
+  const marks = useRef<Marked>([])
+  const [lit, setLit] = useState<string | null>(null)
+  const markAt = (key: string, at: number) => {
+    const last = marks.current.at(-1)
+    haptic('light')
+    setLit(key)
+    if (last?.key === key && at - last.at < SAME_MARK) return
+    marks.current = [...marks.current, { at: Math.round(at * 100) / 100, key }]
+  }
+  const numbered = (made: Marked, keys: string[]) => made.flatMap(({ at, key }) => (keys.includes(key) ? [{ at, n: keys.indexOf(key) + 1 }] : []))
+  // The files each note took as he let go, until its recording is closed.
+  const takenBy = useRef(new Map<string, { files: Upload[]; marks: Marked }>())
+  const putBack = (gone: Upload[]) => setTaken((t) => new Set([...t].filter((key) => !gone.some((u) => u.key === key))))
+  // Its row is in the chat already. What it cannot take goes back to the box: the files, and the recording as an unsent note.
+  const deliverWith = async (d: VoiceDraft & { nonce: string }, gone: Upload[], going: Going) => {
+    const keep = (why?: unknown) => {
+      store.dropNonce(channelId, d.nonce)
+      putBack(gone)
+      if (why) onError(why)
+      return keepVoice({ ...d, reason: d.reason ?? (why instanceof Error ? why.message : typeof why === 'string' ? why : 'Recording kept.') })
+    }
+    let take = d
+    try { take = { ...d, ...await wholeTake(await readable(d)) } } catch (e) { return keep(e) }
+    if (take.reason && !d.reason) { d = take; return keep() }
+    const meta = take.meta ?? await analyse(take.blob).catch(() => ({ durationSecs: 0, waveform: '' }))
+    if (!targetCurrent()) return keep('Account changed. Recording kept.')
+    const keys = gone.map((u) => u.key), now = draftFiles.list(draftKey).filter((u) => keys.includes(u.key))
+    const result = sendSpoken({
+      channelId, content: '', marks: numbered(d.marks ?? [], now.map((u) => u.key)),
+      ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...going,
+    }, { nonce: d.nonce, file: new File([take.blob], take.name, { type: take.blob.type }), meta }, now, draftKey, replyTo ?? undefined)
+    if (!result.saved) return keep(result.error)
+    putBack(gone)
+    void result.answer.then((posted) => { if (going.delivery === 'fork') followFork(channelId, posted.id) }, () => {})
+    // Its pieces go once the message has the recording on this device, or the hub has the message.
+    if (!await result.stored) await result.answer
+    return STORED
+  }
+  const letBack = (nonce: string) => {
+    putBack(takenBy.current.get(nonce)?.files ?? [])
+    takenBy.current.delete(nonce)
+  }
+  const showWith = (nonce: string, gone: Upload[], made: Marked, seconds: number, delivery?: Delivery) => {
+    setTaken((t) => new Set([...t, ...gone.map((u) => u.key)]))
+    showNote({ nonce, channelId, delivery, marks: numbered(made, gone.map((u) => u.key)), ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }) }, seconds, gone)
+  }
   // As he presses Send. With no way of its own the hub may join it to his last message (join.ts);
   // Interrupt picked while the agent works is a way of its own.
   const goingNow = (way?: Way): Going => {
@@ -1018,7 +1102,10 @@ export function Composer({
     journal: () => recordVoice(voiceKey, outbox.nonceNow(), () => onError('Could not save this recording on this device. Keep this window open.')),
     // The reply and its @, and the way it goes, are whatever the box shows now, as the note is sent.
     onNote: (audio, nonce, going) => {
-      const sent = deliverVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...going })
+      const along = takenBy.current.get(nonce)
+      takenBy.current.delete(nonce)
+      if (along) setSaid('Sending the voice message.')
+      const sent = along ? deliverWith({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, marks: along.marks }, along.files, going) : deliverVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...going })
       // As with words: the note has its reply with it, however long it waits, and what he sends next is no answer to the same.
       if (replyTo) onCancelReply()
       return sent
@@ -1027,16 +1114,23 @@ export function Composer({
     onLost: (audio, reason, nonce) => {
       setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
       retireSending(heldKey(voiceKey, nonce), nonce)
-      return keepVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reason })
+      const along = takenBy.current.get(nonce)
+      if (along) letBack(nonce)
+      return keepVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reason, ...((along || speaksWith && uploads.length) && { marks: along?.marks ?? marks.current }) })
     },
     onDiscard: () => setSaid('Recording discarded.'),
     // Through the hub's own send the note is a row in the chat from the moment it is sent, as
     // Discord's "Sending" one; an agent's page posts its own way, and shows none.
     onSending: (nonce, { delivery }, seconds) => {
+      if (speaksWith && uploads.length) {
+        takenBy.current.set(nonce, { files: uploads, marks: marks.current })
+        return showWith(nonce, uploads, marks.current, seconds, delivery)
+      }
       if (!target?.send) showSending({ key: heldKey(voiceKey, nonce), nonce, reply: replyTo?.id, ping: replyPing, delivery, durationSecs: seconds })
     },
     onEmpty: (nonce) => {
       if (nonce) retireSending(heldKey(voiceKey, nonce), nonce)
+      if (nonce) letBack(nonce)
       setSaid('Nothing recorded.')
     },
     onTap: () => {
@@ -1057,6 +1151,7 @@ export function Composer({
   const recording = rec.phase === 'starting' || rec.phase === 'holding' || rec.phase === 'locked'
   const heldNow = rec.held && rec.seconds >= 1
   useEffect(() => { if (heldNow) store.countTip('record', true) }, [heldNow])
+  const markingOf = (u: Upload) => (recording && takesMarks ? { n: uploads.indexOf(u) + 1, lit: lit === u.key, at: recorder.at, mark: (at: number) => markAt(u.key, at) } : undefined)
   // The box's parts fade back in once a recording has ended (composer.css .rec-back), and only then.
   const [recorded, setRecorded] = useState(false)
   if (recording && !recorded) setRecorded(true)
@@ -1084,6 +1179,10 @@ export function Composer({
     if (!takesVoice) return false
     if (retained && !voiceBusy) onError('Retry or discard the unsent voice note first.')
     if (retained || voiceBusy) return false
+    if (speaksWith && uploads.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.'), false
+    if (speaksWith && checkingPhotos.current && uploads.some((u) => u.library)) return onError('Checking photo access. Try again.'), false
+    marks.current = []
+    setLit(null)
     voiceSelection.current = keepSelection(textarea.current)
     setTapped(false)
     return true
@@ -1824,7 +1923,10 @@ export function Composer({
   // A touch can generate a compatibility click on the replacement button.
   // It belongs to the input visible when the finger first went down.
   const pressedLocal = useRef(false)
-  const ready = Boolean(text.trim() || uploads.length) && !posting
+  const filled = Boolean(text.trim() || uploads.length)
+  const ready = filled && !posting
+  // Files alone leave the mic beside Send: he can say what they are about. A computer has it beside words too.
+  const micBeside = takesVoice && (desktop && !(desk && choice) || speaksWith && uploads.length > 0 && (desktop || !text.trim()))
   // A way clicked with nothing to send is picked for this thread, on this device: every Enter goes
   // that way, across leaving and coming back, until a click on it unpicks it.
   // While it cannot be used (Queue with no run to wait behind) Enter is a plain send.
@@ -2335,6 +2437,19 @@ export function Composer({
     risen.current?.removeAttribute('data-rising')
     if (trash.current) trash.current.style.scale = ''
   }, [holding])
+  // One recorded over files takes those still in the box along, once.
+  const resending = useRef<string | undefined>(undefined)
+  const sendRetained = (d: VoiceDraft) => {
+    if (resending.current === d.key) return
+    // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
+    const { nonce, reason } = d, given = reason ? { key: d.key, blob: d.blob, name: d.name, nonce, ...(d.words && { words: d.words }), reply: replyTo?.id, ping: replyPing, ...(d.delivery && { delivery: d.delivery }) } : d
+    if (!speaksWith || !d.marks || !nonce || !uploads.length) return void deliverVoice(given)
+    if (uploads.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
+    resending.current = d.key
+    const gone = uploads, delivery = d.delivery && { delivery: d.delivery }
+    showWith(nonce, gone, d.marks, d.meta?.durationSecs ?? 0, d.delivery)
+    void deliverWith({ ...given, nonce, marks: d.marks }, gone, delivery ?? {}).then((is) => is === STORED ? noteTaken(d) : undefined).catch(() => {}).finally(() => { resending.current = undefined })
+  }
   const discardVoice = (at: SheetAt) =>
     setSheet({
       at,
@@ -2351,7 +2466,7 @@ export function Composer({
         // A sideways drag here is the row's own, never the way back to the list.
         <ul ref={rowEnd} className={`upload-row${thumbs.every((t) => t.leaving) ? ' going' : ''}`} aria-label="Attachments" {...liveRows} data-swipe="off" onPointerDownCapture={thumbPress}>
           {thumbs.map(({ u, leaving }) => (
-            <UploadThumb key={u.key} upload={u} leaving={leaving} onOpen={(from) => previewFile(u, from)} onRetry={() => draftFiles.retry(draftKey, u.key)} onRemove={() => removeUpload(u)} />
+            <UploadThumb key={u.key} upload={u} leaving={leaving} marking={leaving ? undefined : markingOf(u)} onOpen={(from) => previewFile(u, from)} onRetry={() => draftFiles.retry(draftKey, u.key)} onRemove={() => removeUpload(u)} />
           ))}
         </ul>
       )}
@@ -2396,9 +2511,8 @@ export function Composer({
           <div className="footer-line voice-recovery" data-row-action="" role="group" aria-label="Voice recording">
             {voiceBusy ? <div className="voice-recovery-copy"><span><WaitLine>Sending voice note</WaitLine></span></div> : (
               // The shared error (ErrorNote): what failed in a few words, its reason for a pointer resting on it.
-              // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
               <ErrorNote className="voice-recovery-note" detail={retained.reason}
-                retry={retained.final ? undefined : () => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, ...(retained.words && { words: retained.words }), reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}
+                retry={retained.final ? undefined : () => sendRetained(retained)}
                 actions={[...(saveUrl && (!retained.final || retained.reason) ? [{ label: 'Save audio', run: (e: ReactMouseEvent<HTMLElement>) => { if (exportOwn(retained.blob, retained.name, e.currentTarget)) e.preventDefault() }, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
                 {reasonFor(retained.reason) ? `Voice note not sent: ${reasonFor(retained.reason)}` : 'Voice note not sent.'}
               </ErrorNote>
@@ -2470,6 +2584,7 @@ export function Composer({
               <UploadTile
                 key={u.key}
                 upload={u}
+                marking={markingOf(u)}
                 onSpoiler={() => changeUpload(u, { spoiler: !u.spoiler })}
                 onEdit={() => setEditing(u.key)}
                 onRemove={() => removeUpload(u)}
@@ -2767,7 +2882,15 @@ export function Composer({
               }} onContextMenu={(e) => e.preventDefault()} onClick={(e) => (sendHold.swallow() ? recorder.heldSend() : recorder.click(e.detail))} data-holding={sendHold.open || undefined} aria-label="Send voice message" title={rec.phase === 'locked' && sendHold.props ? 'Send (hold for more ways)' : 'Send (Enter)'}>
                 <Icon name="sendKey" />
               </button>
-            ) : desk && choice && (text.trim() || uploads.length) ? null : !desktop && (text.trim() || uploads.length) ? (
+            ) : filled && !micBeside ? null : !takesVoice ? (
+              // No voice notes here: a phone keeps its Send square, waiting for words.
+              desktop ? null : <button className="icon-button send" disabled aria-label="Send"><Icon name="sendKey" /></button>
+            ) : (
+              <button className="icon-button mic" onContextMenu={(e) => e.preventDefault()} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
+                <Icon name="mic" />
+              </button>
+            )}
+            {!recording && !desktop && filled && !(desk && choice) && (
               // A phone's and an iPad's Send square, as Discord's apps. A desktop (viewport.ts) has none,
               // as Discord's: Enter sends, and what to send later is in the + menu.
               placeSend(posting ? (
@@ -2788,13 +2911,6 @@ export function Composer({
                 <Icon name="sendKey" />
               </button>
               ))
-            ) : !takesVoice ? (
-              // No voice notes here: a phone keeps its Send square, waiting for words.
-              desktop ? null : <button className="icon-button send" disabled aria-label="Send"><Icon name="sendKey" /></button>
-            ) : (
-              <button className="icon-button mic" onContextMenu={(e) => e.preventDefault()} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
-                <Icon name="mic" />
-              </button>
             )}
             {rec.held && (
               <>

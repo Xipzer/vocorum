@@ -57,6 +57,8 @@ in the search box to clear the search.
 
   The microphone can stay open for 2.5 seconds between notes so you can start
   another recording quickly. Hiding the page closes the idle microphone.
+- Speak over pictures: add them, then record. While you speak each has its number, and a tap on one tells your
+  agent which you mean at that word. Voice and pictures go as one message.
 
 ## Watching and steering an agent
 

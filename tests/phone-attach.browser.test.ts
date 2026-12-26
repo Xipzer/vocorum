@@ -211,7 +211,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 1280]) {
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }]) {
   const at = `${viewport.width}x${viewport.height}`
-  test.skipIf(!ready)(`a phone at ${at}: files are a row of thumbnails above the box, Send takes the microphone's place, and a tap opens a file's options`, async () => {
+  test.skipIf(!ready)(`a phone at ${at}: files are a row of thumbnails above the box, Send stands beside the microphone, and a tap opens a file's options`, async () => {
     const id = await thread(`Row ${viewport.width}`)
     const page = await open(viewport, id, `Row ${viewport.width}`)
     try {
@@ -254,7 +254,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect(last.y).toBeGreaterThan(0)
 
       // Send is there with a file alone: Discord's 36pt square, 11pt inside the box's edge, in the go green.
-      expect(await page.locator('.composer .mic').count()).toBe(0)
+      // The microphone is beside it (R249): he can say what the files are about.
+      expect(await page.locator('.composer .mic').count()).toBe(1)
       const send = await rect(page, '.composer .send')
       expect([send.w, send.h, box.right - send.right, send.y - box.y, box.bottom - send.bottom]).toEqual([36, 36, 11, 11, 11])
       expect(await page.locator('.composer .send').evaluate((el) => {

@@ -1207,3 +1207,45 @@ html[data-kb-overlay] .sidebar.open > .side-main:has(> .bulk-bar) > .channel-lis
 .edit-notes:empty {
   display: none;
 }
+
+/* He speaks over his files (R249): each has its number where its X was, and a tap anywhere on it points at it. */
+.upload-mark {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 16px;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color var(--t-fast);
+}
+.upload-number {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #111;
+  font: 700 12px/1 var(--font);
+  position: absolute;
+  top: -6px;
+  right: -2px;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+  transition: background-color var(--t-fast), color var(--t-fast);
+  animation: number-in var(--t-fast) ease-out;
+}
+@keyframes number-in {
+  from { opacity: 0; }
+}
+.lit > .upload-mark { outline-color: var(--accent); }
+.lit .upload-number { background: var(--accent); color: var(--accent-glyph); }
+/* Held over them, the hint stands above their row, not in it. */
+.footer:has(> .upload-row:not(.going)) .rec-tip { bottom: calc(100% + var(--stack-h, 77px)); }
+/* As much room to a finger as the X had. */
+.upload-thumb > .upload-mark::before {
+  content: '';
+  position: absolute;
+  inset: -18px -2px 0;
+}
+.upload-tile > .upload-mark { border-radius: var(--r-control); cursor: pointer; }
+.upload-tile .upload-number { top: 14px; right: 14px; width: 26px; height: 26px; font-size: 14px; }

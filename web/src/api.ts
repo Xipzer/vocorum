@@ -61,6 +61,10 @@ export type Message = {
   origin?: string
   discord_echo?: string
   voice_note?: { duration_secs?: number; attachment_id?: string }
+  /** Of a voice note that came with files: which of those after it he tapped while he spoke, from 1, and when. */
+  voice_marks?: Array<{ at: number; n: number }>
+  /** Its words, which its agent's bot wrote out (spoken-words.tsx): only as it is drawn. */
+  heard?: string
   // Said aloud in a thread's talk and posted by the hub as its person's message (the Talk bot heard it).
   talk?: boolean
   // It took the place of this one: he went on after a pause, and the hub joined the two.

@@ -85,6 +85,8 @@ const IS_VOICE = 1 << 13
 
 export const KEEP_AT_BOTTOM = 200
 
+// A voice note: alone (voice-outbox.ts), or with files (outbox.ts).
+const spoken = (m: { flags?: number; voice?: unknown }) => Boolean(m.voice || (m.flags ?? 0) & IS_VOICE)
 const unfinished = (m: Message) => m.local || m.pending || m.local_voice
 const laterEdit = (a: Message, b: Message) => !!a.edited_timestamp &&
   Date.parse(a.edited_timestamp) > (b.edited_timestamp ? Date.parse(b.edited_timestamp) : 0)
@@ -1753,14 +1755,14 @@ class Store {
     for (const m of latest) {
       if (!m.local || !m.nonce || m.author.id !== viewer || m.channel_id !== channelId) continue
       const row = received.get(m.nonce)
-      if (row && Boolean((row.flags ?? 0) & IS_VOICE) === Boolean(m.local_voice)) confirmed.add(m.nonce)
+      if (row && spoken(row) === spoken(m)) confirmed.add(m.nonce)
     }
     for (const sender of this.senders) {
       for (const nonce of confirmed) if (sender.arrived(nonce, received.get(nonce)!) === false) confirmed.delete(nonce)
       if (confirmed.size === received.size) continue
       for (const pending of sender.waitingIn(channelId)) {
         const row = received.get(pending.nonce)
-        if (row && !confirmed.has(pending.nonce) && Boolean((row.flags ?? 0) & IS_VOICE) === Boolean(pending.voice)) sender.arrived(pending.nonce, row)
+        if (row && !confirmed.has(pending.nonce) && spoken(row) === spoken(pending)) sender.arrived(pending.nonce, row)
       }
     }
     for (const m of latest) if (m.local && m.nonce && confirmed.has(m.nonce)) takesPlace(m.id, received.get(m.nonce)!.id)
@@ -2414,29 +2416,29 @@ class Store {
   // A voice note (`voice`: its recording here, its length and waveform) shows the same way.
   // `nonce`: a typed message on its way through the outbox (outbox.ts), which the hub's copy is matched by.
   // `attachments`: a message's files, already at the hub, shown in its row while it waits.
-  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string, attachments: Message['attachments'] = []) {
+  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string, attachments: Message['attachments'] = [], marks?: Message['voice_marks']) {
     const page = this.data.messages[channelId]
     if (!page) return undefined
     const now = (BigInt(Date.now()) - 1420070400000n) << 22n
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
-    const m = this.localRow(channelId, id, new Date().toISOString(), content, replyTo, ping, flags, delivery, voice, nonce, attachments)
+    const m = this.localRow(channelId, id, new Date().toISOString(), content, replyTo, ping, flags, delivery, voice, nonce, attachments, marks)
     if (!m) return undefined
     this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
   }
-  private localRow(channelId: string, id: string, timestamp: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string, attachments: Message['attachments'] = []) {
+  private localRow(channelId: string, id: string, timestamp: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string, attachments: Message['attachments'] = [], marks?: Message['voice_marks']) {
     const page = this.data.messages[channelId], state = this.data.state
     // The owner's name and picture come from their own last message here, else the user list.
     const me = state && (page?.list.findLast((m) => m.author.id === state.me.id && !m.local)?.author ?? state.users.find((u) => u.id === state.me.id))
     if (!me) return undefined
-    return withDelivery({ id, channel_id: channelId, author: me, content, timestamp, edited_timestamp: null, type: replyTo ? 19 : 0, attachments, embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...((flags || voice) && { flags: (flags ?? 0) | (voice ? IS_VOICE : 0) }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true, ...(voice && { local_voice: voice }), ...(nonce && { nonce }) } as Message, delivery)
+    return withDelivery({ id, channel_id: channelId, author: me, content, timestamp, edited_timestamp: null, type: replyTo ? 19 : 0, attachments, embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...((flags || voice) && { flags: (flags ?? 0) | (voice ? IS_VOICE : 0) }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true, ...(voice && { local_voice: voice }), ...(marks && { voice_marks: marks }), ...(nonce && { nonce }) } as Message, delivery)
   }
 
   // Who sends (outbox.ts for typed messages, voice-outbox.ts for voice notes) says what still waits
   // to go in a chat, and hears that the hub has one.
   senders: Array<{
-    waitingIn: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery; attachments?: Message['attachments']; voice?: Message['local_voice']; failed?: string; final?: boolean; waiting?: boolean }>
+    waitingIn: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery; attachments?: Message['attachments']; voice?: Message['local_voice']; voice_marks?: Message['voice_marks']; failed?: string; final?: boolean; waiting?: boolean }>
     // false: the local row under this nonce is a different send of the sender's (the slot was
     // reused, as after a handoff). The row stays and the hub's copy shows beside it.
     arrived: (nonce: string, m: Message) => boolean | void
@@ -2483,9 +2485,9 @@ class Store {
     const page = this.data.messages[channelId]
     const viewer = this.data.state?.me.id
     if (!page || page.list.some(r => r.nonce === o.nonce && r.channel_id === channelId && r.author.id === viewer &&
-      !r.private_reply && Boolean((r.flags ?? 0) & IS_VOICE) === Boolean(o.voice))) return
+      !r.private_reply && spoken(r) === spoken(o))) return
     const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
-    this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments)
+    this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments, o.voice_marks)
     this.inTurn(channelId, o.nonce)
     if (o.failed) this.failNonce(channelId, o.nonce, o.failed, o.final)
     if (o.waiting) this.waitNonce(channelId, o.nonce, true)
@@ -2510,7 +2512,7 @@ class Store {
     const row = page?.list.find((r) => r.local && r.nonce === o.nonce && own(r))
     if (!page || !row) return this.showNonce(channelId, o)
     const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
-    const m = this.localRow(channelId, row.id, row.timestamp, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments)
+    const m = this.localRow(channelId, row.id, row.timestamp, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments, o.voice_marks)
     if (!m) return
     this.setMessages(channelId, { ...page, list: page.list.map((r) => (r === row ? { ...m, ...(o.failed !== undefined && { local_failed: o.failed, local_final: o.final || undefined }), ...(o.waiting && { local_waiting: true }) } : r)) })
   }

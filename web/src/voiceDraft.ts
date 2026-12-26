@@ -15,7 +15,7 @@ import { damagedHere } from './unreadable-file.ts'
  *  `into`: how the thread stood at his press, archived or left by him: his send opens or joins it, a resend by itself too.
  *  `handed`: the hub was told of its message ahead of its bytes, which go up under this name there (when-uploaded.ts).
  *  `posted`: the uploads this take was actually posted with. Another take can later reuse the slot, so a receipt names its take by these. */
-export type VoiceDraft = Going & { key: string; blob: Blob; name: string; /** What is written beside it, in the same message. */ words?: string; reply?: string; ping?: boolean; attachment?: string; handed?: string; reason?: string; nonce?: string; wanted?: boolean; into?: { archived?: boolean; left?: boolean }; failed?: string; final?: boolean; meta?: { durationSecs: number; waveform: string }; revision?: { id: string; blob: Blob; size?: number; type?: string }; posted?: string[] }
+export type VoiceDraft = Going & { key: string; blob: Blob; name: string; /** What is written beside it, in the same message. */ words?: string; reply?: string; ping?: boolean; attachment?: string; handed?: string; /** The files in the box he tapped while he spoke, and when. */ marks?: { at: number; key: string }[]; reason?: string; nonce?: string; wanted?: boolean; into?: { archived?: boolean; left?: boolean }; failed?: string; final?: boolean; meta?: { durationSecs: number; waveform: string }; revision?: { id: string; blob: Blob; size?: number; type?: string }; posted?: string[] }
 /** A chat, a person and a hub. Older builds stored one unsent note at this key. */
 export const voiceKey = (guildId: string | undefined, userId: string | undefined, channelId: string) => `${guildId}:${userId}:${channelId}`
 // An extension box has a two-part channel (x:<id>). Keep both parts for
@@ -342,6 +342,8 @@ const recorded = new Map<string, (ArrayBuffer | Blob)[]>()
 const beside = (nonce: string) => `vocorum.voice-words:${nonce}`
 const keepBeside = (nonce: string, words?: string) => { try { if (words) localStorage.setItem(beside(nonce), words); else localStorage.removeItem(beside(nonce)) } catch { /* The recording itself is kept. */ } }
 const wordsBeside = (nonce: string) => { try { return localStorage.getItem(beside(nonce)) || undefined } catch { return undefined } }
+/** What sent it has it on the device by itself (uploads.ts): its pieces here can go. */
+export const STORED = Symbol()
 export function recordVoice(box: string, nonce: string, warn: () => void, words?: string) {
   keepBeside(nonce, words)
   const session = generation, name = lockName(box, nonce)
@@ -396,7 +398,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void, words?
       try {
         await pending
         if (session !== generation) return
-        if (save) return void await save()
+        if (save && await save() !== STORED) return
         await write()
         keepBeside(nonce)
         recorded.delete(nonce)

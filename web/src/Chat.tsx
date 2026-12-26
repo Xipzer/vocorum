@@ -39,6 +39,7 @@ import { useWork, type Work } from './working.ts'
 import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
+import { isWords, SpokenWords, standsIn, withWords } from './spoken-words.tsx'
 import { AgentWords, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -473,14 +474,15 @@ const foldTheirs = (e: React.MouseEvent<HTMLElement>) => {
 }
 
 // A voice note's words, folded under it while they are long.
-function VoiceWords({ words }: { words: string }) {
+const HEARD_WHOLE = 600
+function VoiceWords({ words, files = 0 }: { words: string; files?: number }) {
   const found = useContext(Found)
   const details = useRef<HTMLDetailsElement>(null)
   useLayoutEffect(() => { if (found !== undefined) details.current!.open = true }, [found])
   return (
     <details ref={details} className="voice-words">
       <summary className="steps" onClick={foldTheirs}><Icon name="chevron" size={14} />Transcript</summary>
-      <div className="unfolds"><div className="voice-transcript"><PlainWords text={words} /></div></div>
+      <div className="unfolds"><div className="voice-transcript"><SpokenWords text={words} files={files} /></div></div>
     </details>
   )
 }
@@ -1451,7 +1453,9 @@ const MessageItem = memo(function MessageItem({
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
   const recording = recordingOf(message)
-  const player = recording ?? (spoken && message.local ? message.local_voice : undefined)
+  // One of his with files is played from the first of them, which this device has.
+  const player = recording ?? (spoken && message.local ? message.local_voice ?? files[0] : undefined)
+  const withNote = spoken && !message.voice_note && files.length > 1 ? files.slice(1) : null
   // Retire the captured waveform and its audio together, even if the next row reuses the file.
   const listed = useStore(() => !!store.channel(channelId))
   const playback = useAccessScope(() => listed)
@@ -1855,7 +1859,8 @@ const MessageItem = memo(function MessageItem({
           <div className="voice-unavailable" role="status">Recording unavailable</div>
         )}
         {message.not_shared?.length ? <NotShared what={message.not_shared} /> : null}
-        <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} posted={posted} />
+        {message.heard && (message.heard.length > HEARD_WHOLE ? <VoiceWords words={message.heard} files={withNote?.length} /> : <div className="voice-transcript"><SpokenWords text={message.heard} files={withNote?.length ?? 0} /></div>)}
+        <Attachments numbered={(message.voice_marks?.length && withNote) || undefined} attachments={withNote ?? (spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments)} ctx={ctx} posted={posted} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
         {message.poll && <PollCard key={message.id} initial={message.poll} channel={message.channel_id} message={message.id} readOnly={reads || !!message.origin || !!message.discord_echo} />}
         {linked.length > 0 && (
@@ -2977,7 +2982,7 @@ export function Chat({
   // message a thread began with (type 21) has no words of its own, and that message stands above it.
   const list = useMemo(() => {
     const all = privateReplies?.length ? [...entry?.list ?? [], ...privateReplies].sort((a, b) => snowflakeGt(a.id, b.id) ? 1 : -1) : entry?.list ?? []
-    return all.some(undrawn) ? all.filter((m) => !undrawn(m)) : all
+    return withWords(all.some(undrawn) ? all.filter((m) => !undrawn(m)) : all)
   }, [entry?.list, privateReplies])
   useEffect(() => {
     if (!receipts.length) return
@@ -3892,7 +3897,7 @@ export function Chat({
     for (let from = after, tries = 0; tries < 5; tries++) {
       const page = store.data.messages[channel.id]
       if (!page || !current()) return
-      const first = page.list.find(m => m.channel_id === channel.id && !m.private_reply && !undrawn(m) &&
+      const first = page.list.find(m => m.channel_id === channel.id && !m.private_reply && !undrawn(m) && !isWords(m, page.list) &&
         (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, after))
       const hole = page.hasMore && snowflakeGt(page.list[0]?.id, after) ? after
         : page.gaps?.find(g => snowflakeGt(g.before, after) && !(first && snowflakeGt(g.before, first.id)))?.after
@@ -3954,6 +3959,8 @@ export function Chat({
     while (current() && waits < 10) {
       if (scroller.current?.querySelector(`#m-${id}`)) break
       const loaded = store.data.messages[channel.id]
+      const note = standsIn(loaded?.list, id)
+      if (note) { id = note; continue }
       // Another page being fetched does not prevent revealing a loaded job.
       if (loaded?.list.some(m => m.id === id && m.channel_id === channel.id)) {
         if (!revealing) setReveal({ id })

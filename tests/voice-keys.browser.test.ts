@@ -33,7 +33,7 @@ test.skipIf(!behaviour)('Ctrl+Shift+M and Ctrl+Shift+D are the bar\'s microphone
   } finally { await p.context().close() }
 }, 60_000)
 
-for (const key of ['Enter', 'Escape']) test.skipIf(!behaviour || engine !== 'chromium')(`${key} under a recording leaves what is half written in the box`, async () => {
+for (const key of ['Enter', 'Escape']) test.skipIf(!behaviour || engine !== 'chromium')(`${key} under a recording leaves what is half written in the box${key === 'Enter' ? ', and takes the files along' : ' and the files'}`, async () => {
   const th = await f.demo.kimaki.threads.create({ name: `Spoken beside words, ${key}` }), p = await f.page('desktop')
   try {
     await f.go(p, `#/c/${th.id}`)
@@ -47,11 +47,11 @@ for (const key of ['Enter', 'Escape']) test.skipIf(!behaviour || engine !== 'chr
     await p.waitForTimeout(1200)
     await p.keyboard.press(key)
     await p.locator('.recording-label').waitFor({ state: 'detached' })
-    const mine = async () => (await f.hub.twin.prisma.message.findMany({ where: { channelId: th.id, NOT: { authorId: f.demo.kimaki.client.user!.id } } })).map((m) => [m.content, (m.flags & 8192) > 0])
-    if (key === 'Enter') await expect.poll(mine, { timeout: 15_000 }).toEqual([['', true]])
+    const mine = async () => (await f.hub.twin.prisma.message.findMany({ where: { channelId: th.id, NOT: { authorId: f.demo.kimaki.client.user!.id } } })).map((m) => [m.content, (m.flags & 8192) > 0, (JSON.parse(m.attachments) as unknown[]).length])
+    if (key === 'Enter') await expect.poll(mine, { timeout: 15_000 }).toEqual([['', true, 2]])
     await p.waitForTimeout(500)
-    expect(await mine()).toEqual(key === 'Enter' ? [['', true]] : [])
+    expect(await mine()).toEqual(key === 'Enter' ? [['', true, 2]] : [])
     expect(await box.inputValue()).toBe('Half a sentence')
-    expect(await file.count()).toBe(1)
+    expect(await file.count()).toBe(key === 'Enter' ? 0 : 1)
   } finally { await p.context().close() }
 }, 60_000)

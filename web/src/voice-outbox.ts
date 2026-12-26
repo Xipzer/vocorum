@@ -24,7 +24,7 @@ import { inputHub, writer } from './input-owner.ts'
 import { view } from './guests/view.ts'
 import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
-import { drain, RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
+import { drain, isNote, spokenFiles, RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
 import { can, canSend, P } from './perms.ts'
 import { keepPicture, keptPicture } from './sent-files.ts'
@@ -37,7 +37,7 @@ import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './
 import { hubTook, onTurns, placeAtHub, takesTurns, turnsMoved, UNREAD, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile, unread } from './unreadable-file.ts'
 import { onBytesLost } from './device-db.ts'
-import { fromApp, heldKey, listVoice, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, wholeTake, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
+import { fromApp, heldKey, listVoice, loadFiles, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, wholeTake, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { exportOwn } from './media-export.tsx'
 import { waveformOf } from './waveform.ts'
 
@@ -67,13 +67,20 @@ const tell = (key: string, o: VoiceOutcome) => {
   for (const l of heard.get(voiceChannel(key)) ?? []) l(o)
 }
 
+const hasRecording = async (nonce: string) => {
+  const from = spokenFiles(nonce)
+  return Boolean(from && (await loadFiles(from))?.some((k) => isNote(k.key) && k.blob))
+}
+
 /** The message box's kept recording (`key`: voiceKey), read from the device when the box opens, and every change to it since. */
 export function useVoiceNote(key: string): VoiceNote {
   useEffect(() => {
     const current = voiceOwner(key)
     void loadVoice(key).then((draft) => { if (current() && draft && !notes.has(key)) set(key, { ...NONE, draft }) }, () => {})
-    void recoverVoice(key).then((drafts) => {
-      if (current()) for (const draft of drafts) if (!notes.has(draft.key)) set(draft.key, { ...NONE, draft })
+    void recoverVoice(key).then(async (drafts) => {
+      // The app ended as its message, with files, had just taken it: it goes with that.
+      const left = await Promise.all(drafts.map(async (d) => (await hasRecording(d.nonce!) ? void noteTaken(d) : d)))
+      if (current()) for (const draft of left) if (draft && !notes.has(draft.key)) set(draft.key, { ...NONE, draft })
     }, () => { if (current()) store.fail('Could not check this device for interrupted recordings.') })
   }, [key])
   // Concurrent windows can leave more than one take. Show each in turn.
@@ -92,8 +99,7 @@ export function onVoiceOutcome(channelId: string, listener: (o: VoiceOutcome) =>
  *  at once, sending, under the nonce it goes with, with its reply and the way it goes, and without
  *  its recording until that is kept here (deliverVoice puts it in). Nothing is stored or sent by this. */
 export function showSending(d: { key: string; nonce: string; words?: string; reply?: string; ping?: boolean; delivery?: Delivery; durationSecs: number }) {
-  ending.set(d.nonce, voiceChannel(d.key))
-  window.setTimeout(() => ended(d.nonce), 5_000)
+  holdPlace(d.nonce, voiceChannel(d.key))
   store.showNonce(voiceChannel(d.key), { nonce: d.nonce, content: d.words ?? '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: { url: '', duration_secs: d.durationSecs } })
 }
 // The hub replaces the temporary row with a new id. Carry just the confirmation
@@ -125,6 +131,11 @@ export async function keepVoice(d: VoiceDraft) {
   const take = await wholeTake(await readable(d))
   if (take !== d && notes.get(d.key)?.draft === d) set(d.key, { ...NONE, draft: take })
   await saveVoice(d.key, take, undefined, ownFragments(d))
+}
+/** A note kept in the box went with the files there: the message has it now. */
+export async function noteTaken(d: VoiceDraft) {
+  await saveVoice(d.key, undefined, undefined, ownFragments(d))
+  set(d.key, NONE)
 }
 export async function discardVoice(key: string, reviewed?: () => boolean) {
   const d = notes.get(key)?.draft
@@ -256,7 +267,7 @@ const mark = (d: VoiceDraft) => {
 }
 
 // Discord voice message waveform: up to 256 loudness bytes, base64 (waveform.ts).
-async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: string }> {
+export async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: string }> {
   const context = new AudioContext()
   try {
     const audio = await context.decodeAudioData(await blob.arrayBuffer())
@@ -272,7 +283,12 @@ async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: st
 // `passed`: the hub was in reach and did not take it: it goes again later, and what he sent after it need not wait.
 // `reading`: what the device keeps is not known yet after a start or a lost connection.
 const ending = new Map<string, string>()
-const ended = (nonce: string) => { if (ending.delete(nonce)) turnsMoved() }
+/** The note's place among what he sends here, from the moment he let go until it is on the list (uploads.ts). */
+export const holdPlace = (nonce: string, channelId: string) => {
+  ending.set(nonce, channelId)
+  window.setTimeout(() => ended(nonce), 5_000)
+}
+export const ended = (nonce: string) => { if (ending.delete(nonce)) turnsMoved() }
 const passed = new Set<string>()
 // Which time the hub is in reach. A try begun before that is no word of the hub's: it fails as the connection comes back.
 let reached = 0

@@ -80,6 +80,11 @@ export const joiningOffered = (state: HubState | null | undefined) => offers(sta
 export const threadTakesDelivery = (state: HubState | null | undefined, session: SessionSummary | undefined) => deliveryOffered(state) && raw(session)[ACCEPTS] === true
 /** This thread's agent can be handed a message without being stopped. */
 export const threadTakesAdd = (state: HubState | null | undefined, session: SessionSummary | undefined) => threadTakesDelivery(state, session) && raw(session)[ADDS] === true
+/** A voice note can go in one message with the files in the box. */
+export const speaksWithFiles = (state: HubState | null | undefined) => offers(state, 'voice-with-files')
+/** This chat's agent is told which of those files he tapped while he spoke, and at which word. */
+export const threadTakesMarks = (state: HubState | null | undefined, session: SessionSummary | undefined, machine: { features?: string[] } | undefined) =>
+  speaksWithFiles(state) && (!session || threadTakesDelivery(state, session)) && Boolean(machine?.features?.includes('voice-marks'))
 /** How many items wait in the thread's queue (sent only while the hub vouches for it). */
 export const queuedOf = (session: SessionSummary | undefined) => {
   const n = raw(session)[QUEUED]
