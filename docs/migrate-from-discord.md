@@ -7,28 +7,21 @@ Do the [install](install.md) first, or [try it on this computer](try-it.md): thi
 same on an open hub. The commands use `vocorum`, which setup adds; from the clone,
 `node bin/vocorum.js` does the same.
 
-
 Bringing your history in does not send anything back. Copying new conversations to Discord is a
-separate choice, off on a new hub: **Copy conversations to Discord** in Server settings, once a
+separate choice, off on a new hub: **Copy conversations to Discord** in **Server Settings**, once a
 machine is connected. Off, your messages stay on your own machines; on, every message in a copied
 channel, pasted passwords included, is also stored by Discord. See [The Discord copy](discord-copy.md).
 
 ## 1. Point your bots at Vocorum
 
-Each machine gets its own bot token.
+**Kimaki on the hub's computer:** it is there already. The install gave the hub a Kimaki of its own, with
+its own data folder, so it does not mix with one that still talks to Discord. Pick your usual model with
+`/model`, and tell it where your projects are. No agent there yet? `vocorum kimaki connect` makes one.
 
-**Kimaki on the hub machine:** install [Kimaki](https://kimaki.dev) if this computer does
-not have it (`npm install -g kimaki@latest`). Then one command makes its token and sets it up as a
-service, with its own data folder so it does not mix with a Kimaki that still
-talks to Discord:
+**Kimaki on another computer of yours:** **Machines, Add a computer** gives it one of the same kind
+([how it works](install.md#on-another-computer-of-yours)).
 
-```bash
-vocorum kimaki setup <machine>
-```
-
-Then pick your usual model with `/model` in the app.
-
-**Any other bot or machine:** make a token on the hub:
+**Any other bot:** each computer gets its own token. Make one on the hub:
 
 ```bash
 vocorum bots add <machine> --out ~/.vocorum/<machine>.env
@@ -36,7 +29,7 @@ vocorum bots add <machine> --out ~/.vocorum/<machine>.env
 
 The file holds the token. It is shown once and only you can read the file.
 
-**Other discord.js bots:** log in with the token from the file and set the REST
+**A discord.js bot:** log in with the token from the file and set the REST
 address to the hub:
 
 ```js

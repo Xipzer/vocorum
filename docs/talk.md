@@ -48,7 +48,7 @@ minutes. AMD and Intel cards are not used yet, and there is no Best on a Mac yet
 
 ## Turn it on
 
-In the app: **Settings, User settings, Setup and health, Talk**. It has looked at your hub's computer, suggests a strength,
+In the app: **Settings, Setup and health, Talk**. It has looked at your hub's computer, suggests a strength,
 and says why one cannot run there. You can change it there at any time. Or on the hub's computer, `--best` for Best:
 
 ```
@@ -79,14 +79,13 @@ the name here of its voice af_heart.
 
 - **Speak normally.** A short pause to think does not end your turn. If you go on before you hear the
   answer, both parts become one message, unless the agent has already shown some work.
-- **Speak over the answer** to stop it. It gets quieter as you begin. "Yes" or "mhm" while it speaks does not.
-- **Speak while the agent still works** and it stops for your new message. With an older Kimaki you hear the answer
-  to that one only when it is complete: until then nothing says that it is not the old answer.
-- **How fast it speaks** is the button with a number on the call screen: each press is the next speed, from 1× to 2×;
+- **To stop the answer,** speak over it. It gets quieter as you begin. "Yes" or "mhm" does not stop it.
+- **Speak while the agent still works,** and it stops for your new message.
+- **How fast it speaks:** press the button with a number on the call screen. Each press is the next speed, from 1× to 2×;
   hold it to hear this part faster. Your speed is kept for next time, on every device.
 - **Code is not read out.** It says "Code omitted"; the thread has it.
-- **While the agent works** the call shows it. If the agent cannot go on, you hear why.
-- **Use headphones** if the answer stops by itself: a loud speaker can sound like you.
+- **While the agent works,** the call shows it. If the agent cannot go on, you hear why.
+- **Does the answer stop by itself?** Use headphones: a loud speaker can sound like you.
 
 The words are typed out by a program and it mishears now and then. What was posted is in the thread.
 

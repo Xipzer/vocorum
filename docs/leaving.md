@@ -58,8 +58,8 @@ Your data stays in the hub folder (`~/.vocorum`) unless you also pass `--delete-
   - Mac: Keychain Access, System.
   - Android: Settings, Security, Encryption & credentials, User credentials.
   - Windows: certmgr.msc, Trusted Root Certification Authorities.
-- **Delete the hub's passkey** in your password manager.
-- **Uninstall the Vocorum app** where you installed it.
+- **Delete the hub's passkey,** in your password manager.
+- **Uninstall the Vocorum app,** where you installed it.
 - **Tailscale:** revoke any computer shares you made for friends.
 - **The code, without `--delete-data`:** delete the vocorum folder you cloned (`~/vocorum`
   if you used the install script) and what it fetched: `~/.vocorum-node` and `~/.vocorum-git`, or on

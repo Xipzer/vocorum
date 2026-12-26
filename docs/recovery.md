@@ -8,7 +8,7 @@ phone and laptop still signed in.
 ## Back up
 
 ```
-vocorum backup ~/vocorum-backup-2026-11-25
+vocorum backup ~/vocorum-backup
 ```
 
 This makes a consistent copy while the hub runs. It holds:
@@ -23,7 +23,7 @@ It takes about a second for a small hub. On the same disk, stored files are link
 A backup on the hub's own disk does not survive that disk dying. Copy it to another computer or drive:
 
 ```
-tar -C ~ -cf /media/usb/vocorum-backup.tar vocorum-backup-2026-11-25
+tar -C ~ -cf /media/usb/vocorum-backup.tar vocorum-backup
 ```
 
 The backup holds the hub's keys: keep it as private as the hub itself.
@@ -39,9 +39,9 @@ If you run something that copies the hub's folder to another computer all the ti
 - `cutAt`: the moment the copy shows, in Unix milliseconds. Write it only once the other computer has confirmed all of it.
 - `stopped`: why none is made now, if you know: `off` (on purpose), `away` (it does not answer), `disk` (its disk is full), `limit` (your own size limit, with `"limit": <bytes>` beside it) or `failed`.
 - `verify`: the last test restore, if you make them.
-- `unit`: the systemd service that makes the copies, if there is one. Ask agent on that line then goes to the thread that looks after it.
+- `unit`: the systemd service that makes the copies, if there is one. **Ask agent** on that line then goes to the thread that looks after it.
 
-The app shows each copy and its age on the card of its computer, under Machines, Stats. To be told when one stops, name a thread, then restart the hub:
+The app shows each copy and its age on the card of its computer, under **Machines, Stats**. To be told when one stops, name a thread, then restart the hub:
 
 ```bash
 vocorum config set copyAlerts <thread id or link>
@@ -52,16 +52,16 @@ The hub then says there when the newest copy is six hours old, once more each da
 
 ## Recover on another computer
 
-1. **Install Vocorum there** with the one command from the [README](../README.md#get-started). A hub with nothing in it starts; the next steps put yours in its place. If your devices reach the hub over Tailscale, install that too.
-2. **Give it the old hub's network identity**, if other devices use your hub. It is what keeps every device trusting it:
+1. **Install Vocorum there.** Use the one command from the [README](../README.md#get-started). A hub with nothing in it starts; the next steps put yours in its place. If your devices reach the hub over Tailscale, install that too.
+2. **Give it the old hub's network identity,** if other devices use your hub. It is what keeps every device trusting it:
    - In the Tailscale admin console, remove the old computer.
    - Rename the new one to the old one's name.
    - Set its IPv4 address to the old one's (Machines, the computer's menu, Edit machine IPv4).
-3. **Stop the hub on the old computer**, if it still runs: `vocorum uninstall --yes` there keeps its data. Two hubs with the same agent would run each routine twice.
+3. **Stop the hub on the old computer,** if it still runs: `vocorum uninstall --yes` there keeps its data. Two hubs with the same agent would run each routine twice.
 4. **Copy the backup here and restore it.** Give `restore` the full path of the unpacked folder:
    ```
    tar -C ~ -xf vocorum-backup.tar
-   vocorum restore ~/vocorum-backup-2026-11-25 --replace
+   vocorum restore ~/vocorum-backup --replace
    ```
    - It stops the hub that runs here, moves its folder aside (nothing is deleted), and puts yours into `~/.vocorum`. To use another folder, set `VOCORUM_DIR` for every command.
    - It checks the copy against the backup's list of contents and says what it restored.
@@ -77,8 +77,8 @@ That's all. Every device keeps working without anything to redo: the same addres
 ### If the new computer cannot have the old address
 
 Run `vocorum setup --address <its Tailscale address>` after step 4. The hub keeps its CA and its name, so:
-- **Browsers** keep their certificate, passkey and sign-in once the hub's name points at the new address. On Tailscale, rename the new computer to the old one's name. With `hub.home.arpa`, update the DNS profile or the hosts line on each device.
-- **Desktop and iPhone apps** need a new link: run `vocorum pair <name> --app` and open it on the device.
+- **Browsers:** they keep their certificate, passkey and sign-in once the hub's name points at the new address. On Tailscale, rename the new computer to the old one's name. With `hub.home.arpa`, update the DNS profile or the hosts line on each device.
+- **Desktop and iPhone apps:** they need a new link: run `vocorum pair <name> --app` and open it on the device.
 
 Bots on other computers also need the new address (`vocorum bots add` again, or edit their env file).
 

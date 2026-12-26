@@ -72,9 +72,9 @@ setup: a hub set up without `--open` always asks every browser to pair.
 Each step adds to what you have. Your messages stay.
 
 - **Your Discord history:** see [Move from Discord](migrate-from-discord.md). It works the same on an open hub.
-- **Your phone or another computer:** in the browser on this computer, open Settings, Devices, Add a device. It leads you to Tailscale if you have no private network yet, then lets your devices in with one press and shows the code for the first. In a terminal, `vocorum setup` does the same: it shows which private address it will open and asks before it does. Then it prints a pairing link. Either way each device installs the hub's certificate once and makes its own passkey, as in [Install](install.md). This computer stays open at http://localhost. If this computer is on Tailscale, setup uses its Tailscale address, and your devices must be signed in to the same Tailscale account; the plan says so.
-- **An agent on another computer of yours:** Machines, Add a computer ([how it works](install.md#on-another-computer-of-yours)).
-- **The Vocorum desktop app on this computer:** the app connects the way other devices do, so in the browser on this computer open Settings, Devices, Add a device, download it there and press Open in app. The browser needs none of this.
+- **Your phone or another computer:** **Settings, Devices, Add a device** in the browser on this computer. It leads you to Tailscale if you have no private network yet, lets your devices in with one press and shows the code for the first ([more](install.md#2-let-your-devices-in)). This computer stays open at http://localhost.
+- **An agent on another computer of yours:** **Machines, Add a computer** ([how it works](install.md#on-another-computer-of-yours)).
+- **The Vocorum desktop app on this computer:** the same **Add a device** has the download. Open it, then press **Open in app** in the browser.
 - **Pairing on this computer too:** run `vocorum config set localAccess off`, then `vocorum restart`. From then on this computer pairs like any other device, at the hub's own address. Add a device with `vocorum setup` and finish pairing it first: until then the command refuses, because no browser could get in.
 - **Open again:** `vocorum config set localAccess open`, then `vocorum restart`.
 

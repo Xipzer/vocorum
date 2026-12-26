@@ -1,185 +1,78 @@
 # Daily use
 
-Vocorum works like Discord. This page covers what is different, and the
-commands you will use on the hub.
+Vocorum is laid out like Discord. This page covers what is different.
 
 ## Agents, Machines and the Inbox
 
-These cover every server and open over what you are reading: from the title bar on
-a computer, from the bar under the channel list on a phone.
+These open over what you are reading: from the title bar on a computer, from the bar under the
+channel list on a phone.
 
-- **Agents** opens on **Today**: what waits for you, what failed, what is being worked on
-  and what got done since midnight, a line for each thread. A script reads it off the chats, no
-  model writes it: a finished run is told in the first sentence its agent ended with. Press a
-  line to go to those words, its arrow for the rest of the thread's day. **Running** and
-  **Failed** have the runs with their controls. **Waiting** has
-  those that need an answer, such as a question with buttons, and you can answer them
-  there. **Scheduled** lists your reminders and scheduled messages.
-- **Machines** shows each machine with its load and log, and on Linux and Mac its services.
-  **Usage** there is for the accounts and keys the agents run on. The agent that Vocorum sets
-  up for you does not report those yet, so it stays empty.
-- **Inbox** lists what is for you, what is unread and the messages that mention you.
+- **Agents** says what your agents did. **Today** has a line for each thread: what waits for you, what
+  failed, what is being worked on, what got done. **Running** and **Failed** have the controls,
+  **Waiting** has the questions, to answer there, and **Scheduled** what starts later by itself.
+- **Machines** shows each computer, its load and its log, and on Linux and Mac the services your agents
+  run there. The agent that Vocorum sets up does not report to **Usage** yet, so that page stays empty.
+- **Inbox** lists what is for you, what is unread, where you are mentioned, your bookmarks and your
+  reminders.
 
-## Preview an image and check delivery
+## Channels and threads
 
-Before sending, select the image thumbnail in the message box to open a larger
-preview. Zoom in to check the details, then close the preview to return to your
-draft. Opening the preview does not send the image.
+- Each computer has its own category, with a channel for each project.
+- Write in a project's channel to give its agent a job. It answers in a thread of its own.
+- Quiet threads fold away under a line such as "12 older", and come back with the next message.
+- Type `/` to see what else the agent can do.
+- To search only what people wrote, add `author:user`; `author:bot` for the agents, `from:me` for
+  yourself.
 
-The ring on an attachment shows upload progress. A tick on the attachment
-means the upload finished. Agent delivery has its own status below the message:
-**Waiting for** means the agent has not acknowledged it yet. **Received by**
-means the agent has accepted it. The agent may still be working on your request.
+## Voice notes
 
-## Search by author
-
-Add `author:user` to a search to find messages from people, or `author:bot`
-to find messages from bots. For example, `timetable author:bot` finds bot
-messages about the timetable. Use `timetable from:me` to find your own.
-
-## Sessions and channels
-
-If a sidebar search finds no visible channels or threads, the list tells you
-there are no matches. If a status filter is active, choose **Show all statuses**
-to search across every status without losing the words you typed. Press Escape
-in the search box to clear the search.
-
-- Each machine's bot gets its own category, with a channel per project.
-- Write in a project channel to start a session. The bot answers in a thread.
-- Threads stay in creation order, newest first. A reply can bring a quiet thread back to its place. After its inactivity timer runs out, find it under "older". The thread you have open stays put.
-- Type `/` to see the bot's commands.
-- Voice notes: on a phone, hold the microphone and let go to send. With a mouse or
-  the keyboard, a click starts recording; send it with Send or Enter.
-  On a phone, the recording controls appear as soon as you press. A quick tap
-  shows how to record. If you release before the microphone is ready, no empty
-  note is sent. When you send a recording, it appears in the chat straight away
-  while it uploads.
-
-  The microphone can stay open for 2.5 seconds between notes so you can start
-  another recording quickly. Hiding the page closes the idle microphone.
-- Speak over pictures: add them, then record. While you speak each has its number, and a tap on one tells your
-  agent which you mean at that word. Voice and pictures go as one message.
+- On a phone, hold the microphone and let go to send. On a computer a click starts it, and Enter sends.
+- To speak about pictures, add them first. While you speak, tap the one you mean.
+- Your AI plan turns the note into text, if it can listen: ChatGPT, or an OpenAI or Gemini key.
+  Without one, press **Do it on this computer** under the note. From then on your hub does it, with
+  NVIDIA's [Nemotron](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b): 0.8 GB, 32
+  languages, on Linux, Windows or a Mac with Apple silicon. **Settings, Setup and health** takes it away again.
 
 ## Watching and steering an agent
 
-- While an agent works, its reasoning and the tools it runs show in the thread as
-  they happen. When the run ends, its usual messages stay.
-- Writing to an agent that is working gives you four ways, in the message box (on a
-  phone, hold Send):
-  - **Interrupt** (the default): the agent stops and reads your message now.
-  - **Add**: the agent reads it after the step it is on, and keeps working.
-    Alt+Shift+Enter adds one message.
-  - **Queue**: sent when this run ends. Alt+Enter queues one message without
-    changing the choice.
-  - **Fork**: a new thread answers while this run keeps going.
+- While an agent works, you see its thoughts and each step it takes.
+- Writing to an agent at work gives you four ways, in the message box (on a phone, hold Send):
 
-  When the agent is not working, there are **Send** and **Fork**. Voice notes go the
-  same way.
-- A voice note is turned into text by an AI plan that can listen (ChatGPT, or an OpenAI or Gemini key). Without one,
-  **Do it on this computer** under the note does it on the hub's computer from then on (Linux, Windows and a Mac with Apple silicon, 0.8 GB): with NVIDIA's
-  [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) and its
-  [Nemotron](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) model, which knows 32 languages. Settings,
-  Setup and health takes it away again, and so does `vocorum voice-notes remove`.
-- A message sent within 15 seconds of your last one adds to it, so a photo sent just
-  after its text does not stop the run. Settings > Advanced turns this off.
-- Messages that wait are listed on the line above the message box. Move one first, remove it, or retry one
-  that could not be delivered.
-- A run that failed shows one row with the error and the agent's **Resume**
-  controls. Tries that failed again fold into "Retried N times".
-- **Workspace**: an agent can put a page, a document or a site beside the chat. Open
-  it with the Workspace button in the thread's header; a dot on the button means the
-  agent asked you to look. For bot authors: [Workspace items](workspace-items.md).
+  | | | Keys |
+  |---|---|---|
+  | **Interrupt** | It stops and reads your message now | Enter |
+  | **Add** | It reads it after the step it is on, and works on | Alt+Shift+Enter |
+  | **Queue** | It waits until this job is done | Alt+Enter |
+  | **Fork** | A second thread answers, and this one goes on | Ctrl+Shift+Enter |
 
-## When two windows act on the same item
-
-If another window is already changing a thread’s queue, wait for the agent to
-answer before trying again. If the list has changed, check the current order
-before you retry.
-
-A job can reuse its card for a new run. Once the hub records the replacement,
-a late update from the previous run cannot bring that run back. A stop request
-for the old run cannot stop the replacement.
-
-An approval applies to one pending request. If another window denies it or the
-request expires while you are confirming, the old confirmation cannot approve
-it. Repeating Undo while a reversal is pending returns that same request.
-
-## Looks
-
-On phones, each line of a message fits as many words as the space allows.
-The margins stay the same. On a computer, the app can move a word to the
-last line to avoid leaving a single word there.
-
-On a computer, scroll the server icons or press Tab to move through them.
-The last icon stays within reach above the account panel, even during a call.
-
-Settings > Appearance has the themes: **Vocorum** (ours), then Discord's own by their
-names, and Discord's colour themes. A new device starts in Discord's **Dark**. The accent
-colour is its own choice: a row of presets or a colour of your own. The chat can have a
-dot pattern, a gradient or a wallpaper picture from your device. **App icon** offers the
-logo in several colourways, for the Direct Messages button (**In app**) and for the app
-itself (**On device**; in a browser that is the tab's icon). All of this is kept on that
-device.
-
-## Updates
-
-The hub tells its owner when a new version is out: an update button at the bottom
-left opens Settings > Updates, with what changed and **Update now**, or a switch to
-update by itself. See [Install, Update](install.md#update).
+- What waits stands on the line above the message box. There you can move one first or take it back.
+- To send a photo right after its text without stopping the agent, turn on **Join messages sent within
+  seconds** in **Settings, Advanced**.
+- An agent can put a page, a document or a site beside the chat: the **Workspace** button in the
+  thread's header. A dot on it means the agent asked you to look.
+- [Talk](talk.md): say it aloud and hear the answer.
 
 ## Notifications
 
-- By default you are only notified when mentioned, or when a session needs you.
-- Change it per server, category, channel or thread: all messages, mentions only,
-  or nothing.
-- Phones only get notifications from the app on the home screen. Turn them on in
-  the app's settings.
-- Nothing is sent while the app is open on any of your devices.
+- You are notified when somebody mentions you, and when an agent needs you.
+- **Notification Settings** in the menu of a server, a channel or a thread changes that there.
+- On a phone they come only from the app on the Home Screen. Turn them on in **Settings, Notifications**.
+- Nothing is sent while you have Vocorum open in front of you on any device.
 
-## Ask your admin agent
+## Your devices
 
-If you use Kimaki, `vocorum admin setup` gives you a private Admin server with
-one channel, #admin. Write there in plain words, for example "is everything
-ok?", "invite sam" or "undo that", and your own agent runs the hub for you.
+**Settings, Devices** lists every device that is signed in. Rename one there or sign it out. **Add a
+device** shows a code to scan or type on the new one.
 
-- Checks and lists run straight away.
-- Any change shows you the command first, to accept or deny.
-- Anything that gives someone more access waits in your Inbox for your passkey.
+## More computers
 
-Only you and the admin bot are in that server, and the agent can only run
-`vocorum` commands, so other people's messages cannot steer it.
-`vocorum admin status` checks those guard rails.
+**Machines, Add a computer** gives another computer of yours an agent: [how it
+works](install.md#on-another-computer-of-yours).
 
-## Devices
+> Only for your own computers. The agents of every computer you add can run commands on the others.
 
-In the app, Settings, Devices lists every signed-in device. Rename one or sign it
-out there. **Add a device** shows a QR code and a short code: on the new device, open
-the Vocorum app and scan it or type the code, or scan it with the camera to use a
-browser. It names itself, and the panel says when it is in. The same from the hub:
-
-```bash
-vocorum pair <name>              # pairing link and code, 30 minutes
-vocorum pair <name> --app        # the same for the Vocorum desktop or iPhone app
-vocorum pair <name> --here       # the Vocorum app on the hub computer itself
-vocorum devices list
-vocorum devices revoke <name>
-```
-
-## Machines and bots
-
-Each machine gets its own bot token. You can sign one machine out without
-touching the others.
-
-```bash
-vocorum bots add <machine> --out ~/.vocorum/<machine>.env
-vocorum bots list
-vocorum bots revoke <machine>
-vocorum machines icon <machine> avatar picture.png
-```
-
-Only for your own computers. The agents of every computer you add can run commands on the others.
-
-A friend's computer, or one you cannot look after, gets a server of its own and sees nothing else:
+A friend's computer, or one you cannot look after, gets a server of its own and sees nothing else. On
+the hub's computer:
 
 ```bash
 vocorum guilds add 'Robin'
@@ -187,55 +80,35 @@ vocorum bots trust <machine> semi
 vocorum bots add <machine> --guild 'Robin' --out ~/.vocorum/<machine>.env
 ```
 
-## Servers
-
-Keep projects apart the way you would with several Discord servers.
-
-```bash
-vocorum guilds add 'Side Projects'
-vocorum bots guilds <machine> 'Home,Side Projects'
-vocorum guilds list
-```
-
 ## Invite a friend
 
-On the hub:
+A person you invite sees only the servers you put them in. Your agents work in Home, so make another
+server for friends: **Add a Server**, under the server icons. Then, in its **Server Settings, Members**, press
+**Invite**. That makes a code and a link to send.
 
-```bash
-vocorum invite sam --name "Sam"
-```
+Your friend also needs a way to your private network. With Tailscale, share the hub's computer with
+them: in its admin console, the computer's menu, Share.
 
-- Sam gets the Friends server. Your machines and agent sessions stay in Home,
-  which Sam cannot see. Use `--server` to pick another server.
-- It prints a message to send Sam, and your part: share this computer with Sam
-  in Tailscale (admin console, the machine's menu, Share).
-- You never need Sam's Tailscale email. The hub learns Sam's account when they
-  pair, and after that only that account works for Sam.
-- `vocorum welcome sam` makes a fresh link, for a new device or an expired code.
-- `vocorum access sam` shows exactly what Sam can see and do.
-- `vocorum people remove sam` signs out all of Sam's devices. Then remove the
-  share in Tailscale.
+From a terminal on the hub, `vocorum invite sam --name "Sam"` does all of it at once: a server called
+Friends, the link, and the steps for Tailscale. `vocorum access sam` shows what Sam can see, and
+`vocorum people remove sam` signs all of Sam's devices out.
 
-Without Tailscale, Sam has to reach your private network some other way, such
-as WireGuard. Vocorum is never put on the internet.
+> Whoever can talk to an agent can run commands on its computer. It answers admins and people with the
+> role `kimaki`, and only you can give that role.
 
-> Anyone who can talk to an agent bot can run commands on that machine. Kimaki
-> answers admins and people with the `kimaki` role. Only you can give that role.
+## Ask an agent to run Vocorum
 
-## Changing channel permissions
+`vocorum admin setup` on the hub's computer makes a private server called Admin. Write there in plain
+words, for example "is everything ok?", "invite sam" or "undo that".
 
-If you remove someone's access while the hub is checking it, the hub
-discards the outdated result and checks the new rules. This also applies
-to threads in that channel. If the rules change on all three attempts,
-the request stops. Try again once the changes have settled.
+- It looks things up straight away, and shows you every change first, to accept or deny.
+- What gives somebody more access waits in your Inbox for your passkey.
+- Only you and that agent are in there, and all it can run is `vocorum`.
 
-## Disk space
+## Updates and backups
 
-Search adds about 150 MB to `hub.db` for every 400,000 messages, and a search
-answers in about 20 ms.
+When a new version is out, a button at the bottom left opens **Settings, Updates**: what changed, and
+**Update now**. A switch there lets it update by itself ([more](install.md#update)).
 
-## Backups
-
-`vocorum backup` makes a full copy while the hub runs. See
-[Back up and recover](recovery.md) for keeping it safe and bringing the hub
-back, and [Leaving Vocorum](leaving.md) to export your messages.
+`vocorum backup` makes a full copy while the hub runs. [Back up and recover](recovery.md) says how to
+keep it safe and bring the hub back, [Leaving Vocorum](leaving.md) how to take your messages with you.

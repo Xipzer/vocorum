@@ -18,9 +18,8 @@ person what they have. Every step below ends with a check: do not go on until it
 - **Plain `vocorum setup` (other devices) needs their yes** to the plan it prints. Show them the
   plan from `--dry-run`, then run it with `--yes`. Never pass `--yes` before they said yes.
 - Never print secrets: tokens, keys, `~/.vocorum/admin-token`. Never edit `config.json` by hand.
-- Never install a system package without saying what and why. The install script needs git,
-  and curl with access to nodejs.org when this computer has no recent Node.js: it fetches one
-  into its own folder.
+- Never install a system package without saying what and why. The install script needs none: it
+  fetches Node.js and git into folders of its own when this computer has none it can use.
 
 ## 1. Install
 
@@ -102,12 +101,12 @@ passkey. For more locked-down levels follow `.agents/skills/vocorum-security/SKI
 
 - **Their Discord history:** `docs/migrate-from-discord.md` (ask before every step that
   reads or changes their Discord).
-- **Agents that post here (Kimaki):** `vocorum kimaki setup <machine>` on each machine that
-  runs one. On a Linux hub computer the app does it too: **Connect this computer** on the
-  welcome page.
+- **An agent on this computer:** the install script sets one up. After `setup --open` alone, press
+  **Connect this computer** in #general, or run `vocorum kimaki connect`.
+- **An agent on another computer of theirs:** **Machines, Add a computer** in the app.
 - **The desktop app on this computer:** after step 3 (the app connects the way other devices
   do), `vocorum pair <name> --here`.
-- **Updates:** the hub tells its owner in the app (Settings > Updates); `vocorum update`
+- **Updates:** the hub tells its owner in the app (**Settings, Updates**); `vocorum update`
   does the same from the terminal.
 
 The full guide for agents setting up a hub with bots and Discord is `AGENTS.md`.

@@ -62,8 +62,8 @@ reaches the forward counts as this computer.
 
 ## 4. Not available
 
-Say so plainly if asked: end-to-end encryption, a PIN or Face ID lock on the app, and running
-the hub as its own system user do not exist yet. Do not improvise them.
+Say so plainly if asked: end-to-end encryption, and running the hub as its own system user, do not
+exist yet. Do not improvise them.
 
 ## 5. Report
 

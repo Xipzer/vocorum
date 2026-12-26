@@ -108,8 +108,8 @@ XWIN_ACCEPT_LICENSE=1 cargo tauri build --runner cargo-xwin --target x86_64-pc-w
 
 - **iPhone alerts:** iOS suspends an app's connection soon after it leaves the
   screen, and the hub holds alerts while any of your windows is in front, so
-  the iPhone app alone shows none yet. Use the PWA's Web Push on the phone
-  until the hub can send through Apple's push service.
+  the iPhone app alone shows none. Use the web app on the Home Screen for alerts, or give the hub
+  a key of your own for Apple's push service (`vocorum apple-key`).
 - **Approvals on Linux:** there is no OS check before a key is used, so Linux
   apps approve with a passkey in a browser.
 - **Unsigned installers:** releases are not code signed by a public

@@ -3,11 +3,11 @@
 Vocorum can also copy a channel's conversation to Discord, so the same threads work in both. Whatever
 is said there, a pasted password included, is then on Discord's servers too.
 
-- **One switch for the hub**, and an override for any channel or thread. A thread with no setting of
+- **One switch for the hub,** and an override for any channel or thread. A thread with no setting of
   its own follows its channel; a channel follows the hub.
 - **New hubs start with the copy off.** A hub that already copies Discord starts with it on, so
   nothing changes until its owner says so.
-- **Only the hub's owner** turns it on or off (Server settings, once a machine is connected): the copy goes through the owner's
+- **Only the hub's owner turns it on or off,** in **Server Settings**, once a machine is connected: the copy goes through the owner's
   own Discord bots.
 - With the copy off, the machines' Kimaki posts nothing to Discord there, and the hub takes nothing
   mirrored from Discord into it.

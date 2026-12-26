@@ -9,16 +9,17 @@ in the middle.
 An agent is an AI that does the work itself: it writes code, handles files, researches and
 runs programs on your computer. Vocorum is where you run many of them at once.
 
-> **Early preview.** Expect rough edges and breaking changes. See [Known issues](#known-issues).
+> **Alpha.** Expect rough edges, and changes that break things. See [Known issues](#known-issues).
 
 ## You are in command
 
 - **See everything.** Which agents are working, which are done, which failed and which need
   you, across every computer, on one screen.
-- **Direct any of them.** Stop one and send it another way, queue its next job, or fork it to
-  try something else. Switch its model whenever you like. Type, or leave a voice note.
-- **Watch them work.** Their thinking and every step, live. If a run fails, one press picks
-  it up where it stopped.
+- **Direct any of them.** Stop one and send it another way, line up its next job, or let a second
+  one go on from the same point. Change the AI model behind it whenever you like. Type, or leave
+  a voice note.
+- **Watch them work.** Their thinking and every step, live. If the work breaks off, one press
+  picks it up where it stopped.
 - **Decide in seconds.** An agent that needs you asks with buttons, or lays out its plan,
   charts and questions on one page. Tap your answers and it carries on.
 
@@ -32,38 +33,41 @@ any moment. On your phone the conversation comes along in a bubble as you move t
 
 - **They message each other,** on the same computer or across all of yours. They ask
   questions, hand over work and report back, without you in the middle.
-- **They start other agents** for parts of a job, and pick up the results.
+- **They start other agents,** each for a part of the job, and pick up the results.
 - **They work while you are away,** on a schedule or until the job is done.
-- **You can read every word** they say to each other, and step in at any time.
+- **You can read every word.** Step in whenever you like.
 
 ## It is all yours
 
-- It runs on your own computers: Windows, Mac or Linux. Your chats stay there. There is no
-  Vocorum server.
-- Bring your own AI: your Claude or ChatGPT plan, an API key, or a model on your own computer.
+- It runs on your own computers: Windows, Mac or Linux. One of them, your hub, keeps the chats and
+  shows them to your other devices. There is no Vocorum server.
+- Bring your own AI: your Claude or ChatGPT plan, a key from an AI provider, or a model that runs on
+  your own computer.
 - It is laid out like Discord, so you already know your way around: a channel for each
   project, a thread for each job.
 
-**What leaves your computer?** What your agents send to their model goes to that model's
-provider, unless the model runs on your own computer. Until you choose one, that is OpenCode's
-free model. Notifications pass through Apple's, Google's or your browser maker's service,
-encrypted. Your hub asks GitHub for new versions, OpenCode fetches its list of models, and a
-link you post is opened once for its preview. Nothing on your hub reports how you use it.
+**What leaves your computer?** What you and your agents write goes to the company whose AI model
+you use, unless the model runs on your own computer. Until you choose one, that is a free model of
+OpenCode, the program your agents work in. Notifications pass through Apple's, Google's or your
+browser maker's service, encrypted. Your hub asks GitHub for new versions, OpenCode fetches its list
+of models, and a link you post is opened once for its preview. Which screens you use is noted on your
+hub and never leaves it; **Settings, Privacy** turns that off.
 [Every address, why, and how to switch it off](docs/contacts.md).
 
-**What is between your phone and your computer?** Your own private network. With Tailscale, that
-company sets up the connection but cannot read what passes. With WireGuard you run it yourself.
+**What is between your phone and your computer?** A private network that only your own devices are
+in. [Tailscale](https://tailscale.com) makes one for you: that company sets up the connection but
+cannot read what passes. If you know [WireGuard](https://www.wireguard.com), you can run your own.
 
 ## Also in it
 
-- The agents run on [Kimaki](https://github.com/remorses/kimaki), in
-  [an edition with changes for Vocorum](https://github.com/Xipzer/vocorum-kimaki). Other bots written for Discord,
-  for example with discord.js, connect unchanged too.
-- Buttons, menus, slash commands and files, direct messages, reminders and scheduled messages.
-- An Admin server where you ask your own agent to run Vocorum, and approve each change.
-- A passkey for each device, and Vocorum's own look or a Discord-style one.
+- [Kimaki](https://github.com/remorses/kimaki) connects the agents to the chats, in
+  [an edition with changes for Vocorum](https://github.com/Xipzer/vocorum-kimaki). Bots written for
+  Discord can connect too.
+- Files, buttons, commands you type with `/`, direct messages, reminders and scheduled messages.
+- A private Admin server where you ask an agent of your own to run Vocorum, and approve each change.
+- No passwords: each device signs in with a passkey, such as your face or finger.
 - Updates in the app: what changed, then one click, or automatic.
-- One small program with its data in one folder. No Docker, no database server.
+- One small program with its data in one folder.
 
 <p>
   <img src="docs/images/flow.gif" width="100%" alt="Asking an agent, answering its question with one click, and seeing it finish">
@@ -105,7 +109,7 @@ company sets up the connection but cannot read what passes. With WireGuard you r
 ## Two looks
 
 The same window in Discord's Dark theme and in Vocorum's own. Pick one in
-Settings, under Appearance.
+**Settings, Appearance**.
 
 <p align="center">
   <img src="docs/images/theme-discord-dark.png" width="400" alt="Discord Dark: the same session in Discord's Dark theme">
@@ -122,29 +126,28 @@ Settings, under Appearance.
 
 ## Get started
 
-One command installs it and opens the app in your browser. It asks for no
-administrator, and gets Node.js and git by itself if this computer has none.
+Copy one line into a terminal. It installs Vocorum and opens it in your browser. It needs no
+administrator password, and brings the programs it builds on (Node.js and git) if they are missing.
 
-**Linux and macOS**
+**Linux and macOS:**
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 ```
 
-**Windows** (PowerShell)
+**Windows** (PowerShell):
 
 ```powershell
 irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The first run takes a few minutes (about 290 MB of packages). You start on this
-computer only, with nothing to sign in to. Your first agent (Kimaki and OpenCode, 190 MB
-more) is set up while the app is open already.
-[Try it on this computer](docs/try-it.md) says exactly what the script does
+The first run takes a few minutes and downloads about 290 MB. You start on this
+computer only, with nothing to sign in to. Your first agent (190 MB more) is set up while the
+app is open already. [Try it on this computer](docs/try-it.md) says exactly what the script does
 and how to do the same by hand.
 
-**With an AI agent.** Paste this into a coding agent on the computer that should run
-the hub:
+**With an AI agent.** If you have one that works on this computer, such as Claude Code or Codex,
+paste this to it:
 
 > Install Vocorum from https://github.com/Xipzer/vocorum on this computer. Follow
 > .agents/skills/vocorum-install/SKILL.md from that repository step by step, run
@@ -152,10 +155,10 @@ the hub:
 
 Then, when you want them:
 
-- [Install for your phone and other computers](docs/install.md): a private network, your devices, passkeys.
+- [Your phone and other computers](docs/install.md): a private network, your devices, an agent on each computer.
 - [Security levels](docs/security-levels.md): start open and add protection when you need it.
 - [Move from Discord](docs/migrate-from-discord.md): bring your bots and history over.
-- [Daily use](docs/daily-use.md): sessions, busy agents, notifications, people and machines.
+- [Daily use](docs/daily-use.md): agents at work, voice notes, notifications, friends and more computers.
 - [Back up and recover](docs/recovery.md): keep a copy and bring the hub back.
 - [Leaving Vocorum](docs/leaving.md): export your messages and uninstall.
 - Setting up a hub with bots and Discord through an agent: [AGENTS.md](AGENTS.md).
@@ -164,22 +167,18 @@ Then, when you want them:
 
 ![The Vocorum desktop app](docs/images/desktop-app.png)
 
-Small native apps for Windows, macOS and Linux, and an iPhone build, wrap the
-same UI. The UI is built into the app, the app trusts only your hub's own
-certificate, and it signs in with a device key kept in the system keychain.
-Closing the window leaves a tray icon that still gets alerts. Updates come from
-your own hub and install only if they carry the publisher's signature. See
-[apps/desktop/README.md](apps/desktop/README.md).
+Small apps for Windows, macOS and Linux, with the same screens as the browser. Close the
+window and the app stays beside the clock and still alerts you. It talks to your hub alone, and
+installs only updates that its publisher signed.
 
-Get an app from your hub: run `vocorum pair <device> --app` and open the link
-on that device. Or build it with `apps/desktop/scripts/release.sh`. The first
-download comes over the hub's plain setup page, so do it over Tailscale or
-WireGuard, not an open network.
+To get it, open **Settings, Devices, Add a device** in the browser: it has the download, and
+signs the app in. On an iPhone or iPad, add the page to your Home Screen from Safari. There is an
+iPhone app too, but not in the App Store: you [build it yourself](apps/desktop/README.md#building) on a Mac.
 
-> The apps are not signed by Apple or Microsoft yet. Windows shows "unknown
-> publisher" on first install, and the Mac build is not notarised. The apps
-> README explains the one-time warning. On Linux, both the `.deb` and the
-> AppImage update themselves from your hub (the `.deb` asks for your password).
+> Apple and Microsoft have not checked these apps yet, so Windows shows "unknown publisher" and
+> macOS blocks the first start. [What to press then](apps/desktop/README.md#known-limits).
+> On Linux, both the `.deb` and the AppImage update themselves from your hub (the `.deb` asks for
+> your password).
 
 Downloads of version 0.2.109: Windows 10.8 MB, macOS 26.0 MB, Linux `.deb` 13.1 MB, Linux AppImage 97.2 MB.
 
@@ -196,21 +195,18 @@ Compared with Discord's desktop app on the same machines:
 | Linux (Ubuntu 24.04): idle, window open | 309 to 334 MB, 2.3% CPU | 630 MB, 0.3% CPU (login screen only) |
 | Window closed, tray only | 5 to 44 MB, 0% CPU | no equivalent |
 
-Vocorum's installed sizes are of version 0.2.97, 23 December 2026. The Windows memory and CPU
-were measured on 25 December 2026, version 0.2.107 and Discord side by side on one PC, twice two
-minutes each: the memory only that app uses, all its processes together. Vocorum was signed in to
-a large hub with many agents at work, which sent it changes several times a second; little went on
-in Discord, so Vocorum had more to do. The other memory and CPU figures and Discord's sizes are
-from November 2026 with an early version of the app and a small test hub. The Mac screen was
-locked, so neither app was drawing. On Linux, Discord was never logged in, and the numbers come
-from WSL2, where WebKitGTK has no GPU.
+Vocorum's installed sizes are of version 0.2.97. The Windows memory and CPU are of version 0.2.107
+and Discord, side by side on one PC, twice for two minutes: the memory only that app uses, all its
+processes together. Vocorum was signed in to a busy hub and Discord had little to do, so Vocorum had
+more work. The other memory and CPU figures and Discord's sizes are from an early version of the app
+with a small test hub. The Mac's screen was locked, so neither app was drawing. The Linux figures
+come from a Linux inside Windows (WSL2) without a graphics card, with Discord never signed in.
 
 ## Privacy and security
 
-Vocorum only listens on your own machine, or on one private network address you
-choose. It is never meant to be on the public internet. Every device signs in
-with its own passkey, and you can sign any device out. See
-[SECURITY.md](SECURITY.md) for the details and how to report a problem.
+At first only the computer it runs on can open Vocorum. When you add other devices, they reach
+it over your private network, never over the open internet. Each signs in for itself, and you can
+sign any of them out. See [SECURITY.md](SECURITY.md) for the details and how to report a problem.
 
 ## Development
 

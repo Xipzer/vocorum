@@ -7,7 +7,7 @@ categories, forums, private threads, pins, reactions and custom emoji.
 ## Before you start
 
 1. **A bot in the server.** Create a bot in the Discord developer portal and add it to the server with the Administrator permission (or at least View Channels and Read Message History everywhere).
-2. **Turn on two intents** in the portal, under your app, Bot, Privileged Gateway Intents:
+2. **Two intents.** Turn them on in the portal, under your app, Bot, Privileged Gateway Intents:
    - **Message Content.** Without it, other people's messages arrive empty.
    - **Server Members.** Without it there is no member list. Only people who wrote messages come across, and without their roles. Nobody but admins can see private threads either.
 3. **Say which Discord account is yours,** so your messages show as you:
@@ -51,7 +51,7 @@ To try it on a few channels first, add `--channels <id>,<id>`. Roles and members
 | Reactions | The same, with who reacted |
 | Custom emoji | Stored on the hub, so they keep working after you leave Discord |
 
-**Not imported** (the import's report says which of these your server has):
+**Not imported.** The import's report says which of these your server has:
 - stage channels, and the text chat inside voice channels;
 - slow mode and the age-restricted mark;
 - role icons;
