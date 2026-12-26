@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { Client, GatewayIntentBits, MessageFlags, type TextChannel, type ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { Hub } from '../src/hub.ts'
+import type { SessionSummary } from '../src/sessions.ts'
 import { pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -45,6 +46,27 @@ test('a question nobody answered for a week stops standing as open, also while n
   await vi.waitFor(() => expect(Date.now() - Date.parse(asked()!.since)).toBeGreaterThan(6 * 86_400_000), { timeout: 5_000 })
   expect(asked()!.state).toBe('waiting')
   await vi.waitFor(() => expect(asked()!.state).toBe('idle'), { timeout: 20_000, interval: 200 })
+}, 40_000)
+
+test('after a restart the threads that stand as they were are looked at last, when whoever comes back has been answered', async () => {
+  const general = [...bot.channels.cache.values()].find((c) => 'name' in c && c.name === 'general') as TextChannel
+  const names = ['stands', 'written in', 'at work', 'asks', 'new'], ids = new Map<string, string>()
+  for (const name of names) {
+    const thread = (await general.threads.create({ name })) as ThreadChannel
+    await thread.send('The kiln is warm.')
+    ids.set(name, thread.id)
+  }
+  const { sessions } = hub, { summaries } = sessions as unknown as { summaries: Map<string, SessionSummary> }
+  await waitFor(() => [...ids.values()].every((id) => summaries.get(id)?.lastMessageId))
+  const as = (name: string, change: Partial<SessionSummary> = {}): SessionSummary => ({ ...summaries.get(ids.get(name)!)!, state: 'done', ...change })
+  const left = { ...sessions.leave(), summaries: [as('stands'), as('written in', { lastMessageId: '1' }), as('at work', { state: 'busy' }), as('asks', { state: 'waiting' })] }
+  summaries.clear()
+  sessions.hold(left)
+  const looked = vi.spyOn(sessions, 'recompute'), seen = () => names.filter((name) => looked.mock.calls.some(([id]) => id === ids.get(name)))
+  await sessions.warm(300)
+  expect(seen()).toEqual(['written in', 'at work', 'asks', 'new'])
+  await vi.waitFor(() => expect(seen()).toEqual(names))
+  looked.mockRestore()
 }, 40_000)
 
 test('relayed prompts mark no thread and alert nobody, before and after a restart of the hub; a real question does', async () => {

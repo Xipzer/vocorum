@@ -3,6 +3,7 @@
 // messages agent bots already send. Deterministic and event-driven: it runs
 // only when a message, edit, typing event or thread change arrives.
 
+import { setTimeout as pause } from 'node:timers/promises'
 import { askWords } from './ask-words.ts'
 import { categoryMachine } from './category-machine.ts'
 import { PROJECTS_FEATURE, projectRegistrationId } from './machine-projects.ts'
@@ -324,6 +325,10 @@ const READ = { id: true, authorId: true, type: true, content: true, components: 
 // How far back an opened thread is searched for its model's provider (lookOlder).
 const OLDER_DAYS = 30
 const WARM_DAYS = 30
+// After a restart all devices and bots come back within these first seconds, and each asks for much.
+const COMING_BACK_MS = 10_000
+// Between two looks nobody waits for: the hub answers meanwhile.
+const UNHURRIED_MS = 20
 const TYPING_MS = 12_000
 
 export class Sessions {
@@ -524,16 +529,28 @@ export class Sessions {
   // Every open thread's state, worked out once the hub is up: with a large
   // imported history this takes tens of seconds and keeps the database busy,
   // so nothing at start (remote machines connecting) waits for it.
-  async warm() {
+  async warm(comingBackMs = COMING_BACK_MS) {
     // Threads active in the last 30 days; an older one joins when something happens in it.
     const since = String((BigInt(Date.now() - WARM_DAYS * 86_400_000) - 1420070400000n) << 22n)
     const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, OR: [{ type: { in: [...THREAD_TYPES] } }, { id: { in: this.hub.agentChats.all() } }], archived: false }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && compareSnowflakes(t.lastMessageId, since) >= 0).sort((a, b) => compareSnowflakes(b.lastMessageId!, a.lastMessageId!))
-    const ids = new Set([...threads.map((t) => t.id), ...this.summaries.keys()])
-    for (const id of ids) {
-      if (this.stopped) return
-      await this.recompute(id, { quiet: true }).catch((error) => console.error('[sessions]', error))
-      await new Promise((resolve) => setImmediate(resolve))
-    }
+    // Most were left by the last hub, with nobody at work and nothing said since: those stand. An update may
+    // read them otherwise, so they are looked at too, once whoever comes back has been answered.
+    const later = new Set(threads.filter((t) => this.stands(t.id, t.lastMessageId)).map((t) => t.id))
+    for (const id of new Set([...threads.map((t) => t.id), ...this.summaries.keys()])) if (!later.has(id)) await this.look(id)
+    void pause(comingBackMs, undefined, { ref: false }).then(async () => {
+      for (const id of later) await this.look(id, UNHURRIED_MS)
+    })
+  }
+
+  private async look(id: string, rest = 0) {
+    if (this.stopped) return
+    await this.recompute(id, { quiet: true }).catch((error) => console.error('[sessions]', error))
+    await (rest ? pause(rest, undefined, { ref: false }) : new Promise((resolve) => setImmediate(resolve)))
+  }
+
+  private stands(id: string, lastMessageId: string | null) {
+    const kept = this.summaries.get(id)
+    return !!kept && kept.lastMessageId === lastMessageId && (kept.state === 'idle' || kept.state === 'done') && kept.runStartedAt == null && !this.published.get(id)?.activity?.working
   }
 
   stop() {
