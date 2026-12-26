@@ -35,7 +35,7 @@ type Take = { box: string; bytes: number }
 type App = {
   calls: string[]; asked: number
   /** What the next take does: goes as it should; gives no answer; is refused; or loses pieces on the way. */
-  way: { silent?: true; asking?: number; ended?: string; live?: number; lost?: number[]; deaf?: true; full?: number; slow?: number; broken?: string; took?: Record<string, number> }
+  way: { silent?: true; asking?: number; ended?: string; live?: number; lost?: number[]; deaf?: true; full?: number; slow?: number; broken?: string; took?: Record<string, number>; untold?: number }
   end: (why: string) => void
   takes: () => Record<string, Take>
 }
@@ -79,7 +79,7 @@ const APP = (sound: string, pieces: number[]) => `(() => {
         take.from = performance.now()
         keep(take.nonce, { box: take.box, bytes: 0 })
         take.pieces = setInterval(take.due, 250)
-        take.levels = setInterval(() => say({ t: 'level', v: 0.2 }), 100)
+        take.levels = setInterval(() => { take.told = (take.told ?? 0) + 1; say({ t: 'level', v: 0.2 }) }, 100)
       }, way.asking ?? way.live ?? 60)
       return
     }
@@ -88,7 +88,9 @@ const APP = (sound: string, pieces: number[]) => `(() => {
       if (take?.nonce !== args.nonce) throw 'No such recording.'
       take.due()
       piece()
-      return { bytes: close().bytes }
+      const t = close()
+      // The length of its file: every tenth of a second told as a level but the untold, and a bit.
+      return { bytes: t.bytes, ...(app.way.untold !== undefined && { seconds: ((t.told ?? 0) + app.way.untold) / 10 + .04 }) }
     }
     if (cmd === 'mic_cancel') { if (take?.nonce === args.nonce) close(); return keep(args.nonce) }
     if (cmd === 'mic_have') { if (take?.nonce !== args.nonce) keep(args.nonce); return }
@@ -186,6 +188,32 @@ test.skipIf(!runs)('a note let go of at 2.2 s says 0:03 from then on', async () 
     expect(await s.p.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['0:03'])
   } finally { await s.p.context().close() }
 }, 60_000)
+
+// Its file need not be read back for its length and waveform: on an iPhone that took half a second of a note of 98 s.
+for (const [name, untold, decoded] of [['every tenth of a second was heard: the note goes up without being read back', 0, 0], ['a tenth of a second was not heard: its waveform is read from the sound', 1, 1]] as const)
+  test.skipIf(!runs)(name, async () => {
+    const s = await scene({ untold })
+    try {
+      const said: URLSearchParams[] = []
+      s.p.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/client/uploads/parts?')) said.push(new URL(r.url()).searchParams) })
+      await s.p.evaluate(() => {
+        const read = BaseAudioContext.prototype.decodeAudioData
+        Object.assign(window, { read: 0 })
+        BaseAudioContext.prototype.decodeAudioData = function (...a) { (window as unknown as { read: number }).read++; return read.apply(this, a) }
+      })
+      await s.hold()
+      await live(s.p)
+      await s.p.waitForTimeout(1200)
+      await s.let()
+      await expect.poll(() => s.posts.length, { timeout: 10_000 }).toBe(1)
+      expect(await s.p.evaluate(() => (window as unknown as { read: number }).read)).toBe(decoded)
+      const bytes = [...Buffer.from(said[0]!.get('waveform')!, 'base64')], secs = Number(said[0]!.get('durationSecs'))
+      if (decoded) return expect(bytes.length).toBeGreaterThan(5)
+      // 0.2 is 174 on the scale; the length is the file's.
+      expect(new Set(bytes)).toEqual(new Set([174]))
+      expect(secs).toBeCloseTo(bytes.length / 10 + .04, 5)
+    } finally { await s.p.context().close() }
+  }, 60_000)
 
 test.skipIf(!runs)('pieces that did not come are read from the app: the note has no gap', async () => {
   const s = await scene({ lost: [1, 2, 5] })

@@ -18,7 +18,7 @@
 // he records while the hub is away. Only a recording that was never sent (the microphone cut it
 // short) or one for an agent's page waits in the message box, one a chat.
 import { useEffect, useSyncExternalStore } from 'react'
-import { appLetGo } from './app-mic.ts'
+import { appLetGo, heardAs } from './app-mic.ts'
 import { hubReached, letGoAside, putAside } from './away-files.ts'
 import { inputHub, writer } from './input-owner.ts'
 import { view } from './guests/view.ts'
@@ -276,6 +276,8 @@ const mark = (d: VoiceDraft) => {
 
 // Discord voice message waveform: up to 256 loudness bytes, base64 (waveform.ts).
 export async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: string }> {
+  const heard = heardAs.get(blob)
+  if (heard) return heard
   const context = new AudioContext()
   try {
     const audio = await context.decodeAudioData(await blob.arrayBuffer())

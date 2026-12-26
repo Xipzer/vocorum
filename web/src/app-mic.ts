@@ -7,6 +7,11 @@
 import type { Packed } from './idb-blobs.ts'
 import { appCan, appReady, invoke, invokeNews } from './native.ts'
 import { timed } from './perf.ts'
+import type { Spoken } from './upload-parts.ts'
+import { fewer, LEVEL_SECS, levelByte } from './waveform.ts'
+
+/** Of a recording whose loudness was heard as it was made: its length and waveform (voice-outbox.ts `analyse`). */
+export const heardAs = new WeakMap<Blob, Spoken>()
 
 /** A press on the microphone (`at`, performance.now), and when it recorded: `ms` later. `s`: whether the page had it open still. `took`: where the
  *  app's part of that went, by step (Mic.swift: ms; `haptics` 1 or 0, whether iOS plays taps meanwhile), none where its
@@ -27,6 +32,9 @@ export type AppTake = {
   level: () => number
   /** Ends it, and answers once what the app has of it is here: whether all of it is. Nothing comes after that. */
   stop: () => Promise<boolean>
+  /** Its length and waveform, once it has ended: the loudness the app told is that of the sound in the file. Nothing where a
+   *  tenth of a second of it did not come. */
+  heard: () => Spoken | undefined
   /** Ends it, and the app's copy goes. */
   cancel: () => void
 }
@@ -50,7 +58,8 @@ export const appHasMore = (nonce: string) => more.has(nonce)
 /** Records under `nonce`. `box`: the message box it is for, kept with it by the app. A piece is handed on as its bytes:
  *  a Blob made while storage's process is away (device-db.ts) is empty from the start, and nothing says so. */
 export function appTake(nonce: string, box: string, on: { live: (took?: Record<string, number>) => void; piece: (sound: Packed) => void; ended: (why: Ended) => void }): AppTake {
-  let level = 0, have = 0, over = false, closed = false, filling: Promise<boolean> | undefined
+  let seconds = 0, have = 0, over = false, closed = false, filling: Promise<boolean> | undefined
+  const levels: number[] = []
   const put = (at: number, bytes: Uint8Array) => {
     const known = have - at
     // A piece before this one did not come.
@@ -80,7 +89,7 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
   const started = invokeNews<News>('mic_start', { nonce, box }, (n) => {
     if (n.t === 'data') return put(n.at, bytesOf(n.bytes))
     if (n.t === 'ended') return end(n.why)
-    if (n.t === 'level') level = n.v
+    if (n.t === 'level') levels.push(n.v)
     if (over) return
     window.clearTimeout(silence)
     if (n.t !== 'live') return
@@ -96,10 +105,10 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
     void then('mic_cancel').catch(() => {})
   }
   return {
-    level: () => level,
+    level: () => levels.at(-1) ?? 0,
     async stop() {
       const last = async () => {
-        const all = over ? undefined : await then<{ bytes: number }>('mic_stop').then((r) => r.bytes, () => undefined)
+        const all = over ? undefined : await then<{ bytes: number; seconds?: number }>('mic_stop').then((r) => (seconds = r.seconds ?? 0, r.bytes), () => undefined)
         over = true
         await filling
         // The app's own copy can be short too (a full disk): what it says it sent counts.
@@ -110,6 +119,8 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
       ;(ok ? whole : more).add(nonce)
       return ok
     },
+    heard: () => levels.length && Math.floor(seconds / LEVEL_SECS + 1e-6) === levels.length
+      ? { durationSecs: Math.round(seconds * 100) / 100, waveform: btoa(String.fromCharCode(...fewer(levels.map(levelByte)))) } : undefined,
     cancel,
   }
 }

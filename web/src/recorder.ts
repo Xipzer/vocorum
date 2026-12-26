@@ -29,7 +29,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import type { Packed } from './idb-blobs.ts'
-import { appRecords, appTake, micLive, type AppTake, type Ended } from './app-mic.ts'
+import { appRecords, appTake, heardAs, micLive, type AppTake, type Ended } from './app-mic.ts'
 import { layerOpen } from './layers.ts'
 import { listen, mark, timed } from './perf.ts'
 import { chosenInput, holdsMicrophone, noMicrophone } from './voice.ts'
@@ -489,6 +489,8 @@ export class Recorder {
     this.show(IDLE)
     const { events, journal } = take
     const audio = new Blob([...journal?.pieces ?? take.chunks], { type: take.media?.mimeType || take.mime || 'audio/webm' })
+    const heard = take.whole && take.mic.app?.rec.heard()
+    if (heard) heardAs.set(audio, heard)
     // The app has more of it than came here: it is not sent without its end. With next to nothing here, the
     // app's copy brings it back at the next start.
     if (take.mic.app && !take.whole) {
