@@ -542,6 +542,9 @@ check('a device shows the UI a page loaded and when, apart from what its shell w
     expect(await tones(p)).toEqual(['info', 'info', 'ok'])
     // One that has been away for days says since when; one that is open does not.
     expect(await p.locator('.update-devices summary small').allInnerTexts()).toEqual(['Last open 26 Nov 2026'])
+    // It stands under the name, however much room there is beside it.
+    const [name, last] = await p.locator('.update-name').first().evaluate((el) => { const r = document.createRange(); r.selectNode(el.firstChild!); return [r, el.querySelector('small')!].map((x) => x.getBoundingClientRect()).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })) })
+    expect([last!.left, last!.top >= name!.bottom]).toEqual([name!.left, true])
     const detail = async (i: number) => {
       const row = p.locator('.update-devices details').nth(i)
       await row.locator('summary').click()
