@@ -118,7 +118,4 @@
   .us-table.wide th:nth-last-child(2) {
     padding-right: 0;
   }
-  .us-controls .settings-item {
-    align-items: flex-start;
-  }
 }
