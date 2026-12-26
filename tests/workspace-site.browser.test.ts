@@ -44,13 +44,15 @@ const tell=()=>{try{parent.postMessage({type:"vocorum/site-location",href:locati
 let steps=[{url:location.href,state:history.state,doc}],at=0;
 const keep=(going)=>{try{sessionStorage.setItem(KEY,JSON.stringify({steps,at,going}))}catch{}};
 try{const was=JSON.parse(sessionStorage.getItem(KEY)),here=was&&was.steps[was.at];
-if(here&&(was.going||here.url===location.href)){steps=was.steps;at=was.at;Object.assign(here,{url:location.href,doc});if(here.state!=null)put.call(history,here.state,"")}}catch{}
+const sent=here&&!was.going&&here.url!==location.href&&was.left>performance.timeOrigin;
+if(sent)was.steps.splice(++was.at,was.steps.length,{});
+if(here&&(sent||was.going||here.url===location.href)){steps=was.steps;at=was.at;Object.assign(steps[at],{url:location.href,doc});if(!sent&&here.state!=null)put.call(history,here.state,"")}}catch{}
 keep();
 const write=(state,url)=>{put.call(history,state,"",url);return{state,url:location.href,doc}};
 const add=(step,going)=>{Object.assign(steps[at],{x:scrollX,y:scrollY});steps.splice(++at,steps.length,step);keep(going)};
 const follow=(url)=>{if(url===location.href)return location.replace(url);const same=url.includes("#")&&url.split("#")[0]===location.href.split("#")[0];
 if(!same){add({url,state:null},true);return location.replace(url)}
-const from={x:scrollX,y:scrollY};location.replace(url);Object.assign(steps[at],from);steps.splice(++at,steps.length,{url:location.href,state:null,doc});keep();tell()};
+add({url,state:null,doc});location.replace(url);tell()};
 history.pushState=(state,_,url)=>{add(write(state,url));tell()};
 history.replaceState=(state,_,url)=>{steps[at]=write(state,url);keep();tell()};
 history.go=(by)=>{by=Math.trunc(by)||0;if(!by)return location.reload();setTimeout(()=>{const to=steps[at+by],from=location.href;if(!to)return;
@@ -61,9 +63,10 @@ scrollTo({left:to.x||0,top:to.y||0,behavior:"instant"})})};
 history.back=()=>history.go(-1);history.forward=()=>history.go(1);
 const ours=(url)=>{try{return new URL(url).origin===location.origin}catch{return false}};
 if(window.navigation)navigation.addEventListener("navigate",(e)=>{if(e.navigationType!=="push"||!e.cancelable||e.formData||e.downloadRequest!=null||!ours(e.destination.url))return;
-e.preventDefault();const{url}=e.destination;setTimeout(()=>follow(url))});
+e.preventDefault();const{url}=e.destination;setTimeout(()=>follow(url))}),navigation.addEventListener("navigatesuccess",()=>{steps[at].url=location.href;keep();tell()});
 else addEventListener("click",(e)=>{const a=e.composedPath().find((el)=>el instanceof HTMLAnchorElement||el instanceof HTMLAreaElement);
 if(!a||!a.href||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.hasAttribute("download")||!/^(_self)?$/i.test(a.target)||!ours(a.href))return;e.preventDefault();follow(a.href)});
+addEventListener("pagehide",()=>{try{sessionStorage.setItem(KEY,JSON.stringify({...JSON.parse(sessionStorage.getItem(KEY)),left:Date.now()}))}catch{}});
 addEventListener("load",tell);addEventListener("popstate",tell);addEventListener("hashchange",tell);
 addEventListener("message",(e)=>{if(e.source===parent&&e.data&&e.data.type==="vocorum/site-history")history.go(e.data.go)})
 })()</script>`
@@ -189,6 +192,45 @@ test.skipIf(!behaviour && !stills)('a phone: the site fills the sheet under its 
   await still(p, 'site-phone-full')
   await p.context().close()
 }, 90_000)
+
+test.skipIf(!behaviour)('a form that is sent and a site that finds its pages itself keep the steps before them', async () => {
+  const p = await f.page('desktop')
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { relay: true })
+  const path = pop(p).getByRole('textbox', { name: 'Path' }), back = pop(p).getByRole('button', { name: 'Back', exact: true })
+  const at = async (to: string) => {
+    await expect.poll(() => path.inputValue()).toBe(to)
+    await expect.poll(() => inSite(p).locator('#where').innerText()).toBe(to)
+  }
+  await inSite(p).getByRole('link', { name: 'Runs' }).click()
+  await at('/runs')
+  await inSite(p).locator('body').evaluate((body) => { body.insertAdjacentHTML('beforeend', '<form method="post" action="/saved"><button>Save</button></form>') })
+  await inSite(p).getByRole('button', { name: 'Save' }).click()
+  await at('/saved')
+  await back.click()
+  await at('/runs')
+  const routes = await inSite(p).locator('body').evaluate(() => {
+    const own = (window as any).navigation
+    own?.addEventListener('navigate', (e: any) => e.intercept({ handler: async () => { document.getElementById('where')!.textContent = new URL(e.destination.url).pathname } }))
+    document.getElementById('kept')!.textContent = 'the same page'
+    return Boolean(own)
+  })
+  await inSite(p).getByRole('link', { name: 'Sources' }).click()
+  await at('/sources')
+  if (routes) expect(await inSite(p).locator('#kept').innerText()).toBe('the same page')
+  await back.click()
+  await at('/runs')
+  await back.click()
+  await at('/')
+  // Closed and opened again it begins anew: what was before is no step of it.
+  await inSite(p).getByRole('link', { name: 'Runs' }).click()
+  await at('/runs')
+  await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}`)
+  await expect.poll(() => p.locator('.wss-frame').count()).toBe(0)
+  await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}?w=importer`)
+  await at('/')
+  expect(await inSite(p).locator('body').evaluate(() => JSON.parse(sessionStorage.getItem('vocorum/site-steps')!).steps.length)).toBe(1)
+  await p.context().close()
+}, 60_000)
 
 test.skipIf(!behaviour)('a site with a frame of its own keeps its steps over a reload, and the frame keeps its own', async () => {
   const p = await f.page('desktop')
