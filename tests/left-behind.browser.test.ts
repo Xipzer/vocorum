@@ -20,7 +20,7 @@ async function scene(name: string) {
   await thread.send('Ready')
   const p = await f.page('phone', {}, { ios: [...IOS_APP_FEATURES, 'away-files', 'away-left'] }), context = p.context()
   // The app's half (Devices): a newer version takes the place of the one before as soon as it is whole, an empty one lets go.
-  const app = { version: 0, coming: null as null | { version: number; bytes: Buffer }, body: null as Buffer | null, versions: 0, refuses: 0 }
+  const app = { version: 0, coming: null as null | { version: number; bytes: Buffer }, body: null as Buffer | null, versions: 0, refuses: 0, files: [] as number[] }
   await context.exposeFunction('app_', async (version: number, at: number, size: number, bytes: string) => {
     if (app.refuses) { app.refuses--; return 'not now' }
     if (version < app.version) return 'an older one'
@@ -29,7 +29,7 @@ async function scene(name: string) {
     const piece = Buffer.from(bytes, 'base64'), before = at === 0 ? Buffer.alloc(0) : app.coming?.version === version ? app.coming.bytes : null
     if (!before || before.length !== at || piece.length > 1024 * 1024) return 'a piece is missing'
     app.coming = { version, bytes: Buffer.concat([before, piece]) }
-    if (app.coming.bytes.length === size) { app.body = app.coming.bytes; app.versions++ }
+    if (app.coming.bytes.length === size) { app.body = app.coming.bytes; app.versions++; app.files.push(head()!.files.length) }
     return ''
   })
   await context.addInitScript(() => {
@@ -121,6 +121,39 @@ test.skipIf(!behaviour)('a file whose upload was never begun goes along with its
     await expect.poll(s.hub, { timeout: 20_000 }).toEqual([['The plan', 'plan.bin'], ['The film', 'film.bin'], ['And a word after']])
     await expect.poll(() => keptHere(p)).toBe(0)
     for (const words of ['The plan', 'The film', 'And a word after']) await expect.poll(() => row(p, words).count()).toBe(1)
+  } finally { await s.context.close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('he says more after a file the app has: at no moment is it without the bytes of that file', async () => {
+  const s = await scene('Left and more')
+  try {
+    s.line.there = false
+    await s.add(['kept.bin', 1_500_000])
+    await s.say('With a file')
+    await expect.poll(s.whole).toBe(true)
+    s.app.files.length = 0
+    for (const words of ['And one', 'And two', 'And three']) await s.say(words)
+    await expect.poll(s.words).toEqual(['With a file', 'And one', 'And two', 'And three'])
+    await expect.poll(s.whole).toBe(true)
+    expect(s.app.files).not.toContain(0)
+    await s.p.close()
+    await s.brings()
+    await expect.poll(s.hub).toEqual([['With a file', 'kept.bin'], ['And one'], ['And two'], ['And three']])
+  } finally { await s.context.close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('he takes one back while no file of the page can be read: the app lets go of that one all the same', async () => {
+  const s = await scene('Left unread')
+  try {
+    s.line.there = false
+    await s.add(['stays.bin', 300_000])
+    await s.say('This one stays')
+    await s.add(['goes.bin', 1_000])
+    await s.say('This one not')
+    await expect.poll(() => s.whole() && s.head()!.files.length).toBe(2)
+    await s.p.evaluate(() => { Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException('The I/O read operation failed.', 'NotReadableError')) })
+    await row(s.p, 'This one not').getByRole('button', { name: /cancel|delete/i }).first().click()
+    await expect.poll(s.words).toEqual(['This one stays'])
   } finally { await s.context.close() }
 }, 60_000)
 

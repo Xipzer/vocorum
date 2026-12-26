@@ -60,15 +60,18 @@ function request(messages: Left[], files: LeftFile[], bytes: ArrayBuffer[]) {
 }
 
 let version = 0
+// The files whose bytes the app has.
+let whole = new Set<string>()
 let given = '', turn = 0
 let line = Promise.resolve()
 // One the app has not taken whole it does not send, and a newer one takes its place.
-async function give(what: ArrayBuffer, mine: number) {
+async function give(what: ArrayBuffer, mine: number, files: LeftFile[] = []) {
   version = Math.max(version + 1, Date.now())
   for (let at = 0; at === 0 || at < what.byteLength; at += PIECE) {
     if (turn !== mine) return
     await invokeBytes('away_left', what.slice(at, at + PIECE), { 'x-version': String(version), 'x-at': String(at), 'x-size': String(what.byteLength) })
   }
+  whole = new Set(files.map((file) => file.key))
 }
 let asked = false, failed = 0
 /** What he sent changed, or how it stands. */
@@ -92,12 +95,17 @@ function look() {
   remember(all)
   line = line.then(async () => {
     if (turn !== mine) return
-    if (!all.length) return give(new ArrayBuffer(0), mine)
-    // The words first: a file is still to be read.
-    await give(request(all, [], []), mine)
+    // The words first: a file is still to be read. But not in place of one whose bytes the app has: he can leave in between,
+    // and that file would wait here, with all he said after it.
+    const words = () => give(all.length ? request(all, [], []) : new ArrayBuffer(0), mine), later = files.some((file) => whole.has(file.key))
+    if (!later) await words()
     if (!files.length || turn !== mine) return
-    const bytes = await Promise.all(files.map((file) => bytesFrom(file.bytes)))
-    await give(request(all, files, bytes), mine)
+    const bytes = await Promise.all(files.map((file) => bytesFrom(file.bytes))).catch(async (e: unknown) => {
+      // It may still have one he has taken back.
+      if (later) await words()
+      throw e
+    })
+    await give(request(all, files, bytes), mine, files)
   }).then(() => { failed = 0 }, () => {
     if (turn !== mine) return
     given = ''
