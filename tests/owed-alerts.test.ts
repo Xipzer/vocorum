@@ -203,6 +203,7 @@ test('past fifty in one chat the line says so', async () => {
   await settle()
   expect(await owed()).toHaveLength(50)
   const app = await back()
+  await waitFor(() => app.alerts.length === 6)
   expect(bodies(app).slice(0, 2)).toEqual(['@you number 53', '@you number 52'])
   expect(app.alerts.at(-1)!.title).toBe('50 or more in room')
   expect(app.alerts).toHaveLength(6)
@@ -214,6 +215,7 @@ test('eight chats: the one with a mention, three more, and one line for the rest
   for (const id of chats) await t.hub.store.setNotificationSetting(t.config.ownerUserId, id, { level: 'all', muted_until: null })
   for (const [i, id] of chats.entries()) await say(i === 2 ? `${you()} number ${i}` : `number ${i}`, id)
   const app = await back()
+  await waitFor(() => app.alerts.length === 5)
   expect(bodies(app)).toEqual(['@you number 2', 'number 7', 'number 6', 'number 5', 'They are in your Inbox, under Unreads.'])
   expect(app.alerts.at(-1)!.title).toBe('And 4 more chats')
   // All of them were answered for with the last line.
