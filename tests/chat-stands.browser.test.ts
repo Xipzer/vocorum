@@ -58,3 +58,19 @@ test.skipIf(!ready)('Reply: the box he writes in stays where it is', async () =>
     expect(steps(await cut(p))).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+// The room kept for a picture of no known size is wide, and the tile that says it failed is small.
+test.skipIf(!ready)('a card whose picture is refused: its mark stays where it is', async () => {
+  const { p, thread } = await chat('Finds, card')
+  try {
+    await p.route((u) => u.href.includes('pictures.example'), (r) => r.fulfill({ status: 415 }))
+    await p.waitForTimeout(1200)
+    await film(p, '.chat-history .preview-info-dot')
+    const m = await thread.send({ embeds: [{ title: 'Deploy finished', image: { url: 'https://pictures.example/a.svg' }, footer: { text: 'ci' } }] })
+    await p.locator(`#m-${m.id}`).waitFor()
+    await p.waitForTimeout(1500)
+    const frames = await cut(p)
+    expect(frames.length, 'the card was seen').toBeGreaterThan(10)
+    expect(steps(frames).filter((step) => !step.includes(': 0,'))).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
