@@ -1,6 +1,7 @@
 // He presses Send and puts the phone away: the page tells the hub of the message before its files are up, and the hub
 // sends it when it has them (web/src/when-uploaded.ts, src/waiting-sends.ts). The page and the hub together: the phone's
 // own sending of the bytes, with the page away, is stood in for by `bring`.
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { Readable } from 'node:stream'
 import type http from 'node:http'
@@ -647,7 +648,8 @@ const spoken = async (p: Page, ms = 900) => {
 const NOTE = 'voice-message.ogg'
 const own = (p: Page) => p.locator('.message .voice-message').count()
 const settled = (p: Page) => expect.poll(() => p.locator('.message:is(.uploading, .sending, .waiting, .unsent)').count(), { timeout: 20_000 }).toBe(0)
-const sounds = test.skipIf(!behaviour || engine !== 'chromium')
+// Without ffmpeg the hub keeps a note as it was recorded, under another name.
+const sounds = test.skipIf(!behaviour || engine !== 'chromium' || spawnSync('ffmpeg', ['-version']).status !== 0)
 
 sounds('a voice note, and the phone is put away before it is up: iOS brings it, the hub sends it, and the page opened again sends nothing more', async () => {
   const s = await scene('Spoken and away', true)
