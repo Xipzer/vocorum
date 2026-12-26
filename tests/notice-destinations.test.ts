@@ -24,7 +24,7 @@ function fixture() {
   vi.spyOn(presence, 'doNotDisturb').mockReturnValue(false)
   Object.assign(hub, { events, presence })
   const delivery = new Notifications(hub, 'unused')
-  vi.spyOn(delivery, 'chain').mockResolvedValue({ chain: ['101'], name: 'synthetic', guildId: null, guildName: null })
+  vi.spyOn(delivery, 'chain').mockResolvedValue({ chain: ['101'], name: 'synthetic', guildId: null, guildName: null, machine: null })
   const alerts: string[] = []
   function add(deviceId: string, channelId: string | null, visible: boolean, userId = 'one', kind = 'app') {
     const socket = { readyState: 1, send: (text: string) => { if (JSON.parse(text).t === 'NOTIFY') alerts.push(deviceId) }, close: () => { socket.readyState = 2 } }
@@ -33,7 +33,7 @@ function fixture() {
     if (kind === 'web') subscriptions.push({ deviceId, userId, endpoint: 'https://notify.invalid/' })
     else listed.push({ id: deviceId, userId, kind, createdAt: Date.now() })
   }
-  const deliver = (id = '900') => delivery.deliver('one', { chain: ['101'], name: 'synthetic', guildId: null, guildName: null }, { kind: 'mention', title: 'Example', body: 'Synthetic', message_id: id, source: { current: () => true } })
+  const deliver = (id = '900') => delivery.deliver('one', { chain: ['101'], name: 'synthetic', guildId: null, guildName: null, machine: null }, { kind: 'mention', title: 'Example', body: 'Synthetic', message_id: id, source: { current: () => true } })
   return {hub, events, alerts, add, deliver, delivery, presence}
 }
 

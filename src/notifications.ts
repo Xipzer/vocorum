@@ -5,8 +5,10 @@
 // you"). A device reading the destination is quiet; Do Not Disturb covers all devices.
 
 import { getMessageVisibleText } from 'discord-digital-twin/src'
+import { ChannelType } from 'discord-api-types/v10'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { P } from './access.ts'
+import { machineFace, writerFace } from './alert-face.ts'
 import { callOf, type CallLine } from './dm-calls.ts'
 import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
@@ -42,7 +44,7 @@ const DEFERRED = 5
 const THINKING_TTL_MS = 15 * 60_000
 
 export type PushKind = 'message' | 'mention' | 'needs_you' | 'reminder' | 'security' | 'call'
-export type PushPayload = { kind: PushKind; title: string; body: string; tag: string; url: string; channel_id: string; guild_id: string | null; message_id: string | null; alert_id?: string }
+export type PushPayload = { kind: PushKind; title: string; body: string; tag: string; url: string; channel_id: string; guild_id: string | null; message_id: string | null; picture?: string; alert_id?: string }
 // What a notice tells of: whether it still stands, asked just before it is handed over.
 export type NoticeSource = { current: () => boolean; check?: () => Promise<boolean> }
 // Who an alert is for: one device, the readers of a chat, or the person who set a reminder. about:
@@ -54,7 +56,8 @@ type Audience = { about?: string } & (
   | { userId: string; deviceId?: never; unlessReading?: never; reminderExcerpt: boolean; refreshExcerpt?: () => Promise<string | undefined> }
 )
 type Where = NonNullable<Awaited<ReturnType<Notifications['chain']>>>
-type News = { kind: PushKind; title: string; body: string; message_id: string | null }
+// `face`: the address of its picture, looked up only once it is sure that this person is told.
+type News = { kind: PushKind; title: string; body: string; message_id: string | null; face?: () => Promise<string | null> }
 
 // The first level set along thread, channel, category, guild; muted if any is.
 export function effectiveSetting(chain: string[], settings: Record<string, NotificationSetting>, now = Date.now()) {
@@ -271,20 +274,22 @@ export class Notifications {
   }
 
   // thread, channel, category, guild
-  async chain(channelId: string): Promise<{ chain: string[]; guildId: string | null; name: string; guildName: string | null } | null> {
+  async chain(channelId: string): Promise<{ chain: string[]; guildId: string | null; name: string; guildName: string | null; machine: string | null } | null> {
     const prisma = this.hub.twin.prisma
     const chain: string[] = []
     let channel = await prisma.channel.findUnique({ where: { id: channelId } })
-    if (channel && this.hub.dms.get(channelId)) return { chain: [channelId], guildId: null, name: 'direct message', guildName: null }
+    if (channel && this.hub.dms.get(channelId)) return { chain: [channelId], guildId: null, name: 'direct message', guildName: null, machine: this.hub.dms.get(channelId)?.machine ?? null }
     if (!channel || !this.hub.guildIds.has(channel.guildId ?? '')) return null
     const name = channel.name ?? ''
     const guildId = channel.guildId
+    let machine: string | null = null
     for (let depth = 0; channel && depth < 3; depth++) {
       chain.push(channel.id)
+      if (channel.type === ChannelType.GuildCategory) machine = this.hub.sessions.machineOf(channel.name ?? '', guildId)
       channel = channel.parentId ? await prisma.channel.findUnique({ where: { id: channel.parentId } }) : null
     }
     if (guildId) chain.push(guildId)
-    return { chain, guildId, name, guildName: this.hub.guilds.find((g) => g.id === guildId)?.name ?? null }
+    return { chain, guildId, name, guildName: this.hub.guilds.find((g) => g.id === guildId)?.name ?? null, machine }
   }
 
   // People (not bots) who can view the channel: a DM's two, or the members of its guild who may.
@@ -381,18 +386,19 @@ export class Notifications {
     return async (userId) => {
       if (userId === message.author?.id) return null
       // A call's line is news once the call is over, to whoever was not in it. Its ringing is `calling`.
-      if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${author}`, body: '', message_id: message.id } : null
+      const face = () => writerFace(this.hub, userId, message.author?.id, message.author?.writer, where.machine)
+      if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${author}`, body: '', message_id: message.id, face } : null
       const you = new RegExp(`<@!?${userId}>`, 'g')
       const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
       const body = clip((await worded(userId)) || '(attachment)', 180)
-      return { kind: mention ? 'mention' : 'message', title: direct ? author : `${(await speaks(userId)) ?? author} in #${where.name}`, body, message_id: message.id }
+      return { kind: mention ? 'mention' : 'message', title: direct ? author : `${(await speaks(userId)) ?? author} in #${where.name}`, body, message_id: message.id, face }
     }
   }
 
-  private question(summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): News {
+  private question(userId: string, summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): News {
     const body = clip(hideSpoilers(displayText(askWords(summary.ask) || 'Waiting for you')).replace(/\s+/g, ' ').trim(), 180)
-    return { kind: 'needs_you', title: `Needs you: ${summary.title}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId }
+    return { kind: 'needs_you', title: `Needs you: ${summary.title}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
   }
 
   // Whether this person's settings and access let an alert of this kind through, access last.
@@ -407,10 +413,13 @@ export class Notifications {
     return shouldNotify(kind, setting) && !(where.guildId === null && setting.muted)
   }
 
-  private payloadOf(where: Where, n: News): PushPayload {
+  private async payloadOf(where: Where, { face, ...n }: News): Promise<PushPayload> {
     const channelId = where.chain[0]!
+    // An alert whose picture cannot be looked up comes without one: it is never worth the alert.
+    const picture = await face?.().catch(() => null)
     return {
       ...n,
+      ...(picture && { picture }),
       title: where.guildName && this.hub.guilds.length > 1 ? `${n.title} · ${where.guildName}` : n.title,
       tag: channelId,
       url: `/?channel=${channelId}${n.message_id ? `&message=${n.message_id}` : ''}`,
@@ -456,7 +465,7 @@ export class Notifications {
   private async call(userId: string, channelId: string, messageId: string | null): Promise<News | null> {
     if (!this.hub.dmCalls.rings(channelId, userId)) return null
     const caller = await this.hub.twin.prisma.user.findUnique({ where: { id: this.hub.dms.people(channelId).find((id) => id !== userId) } })
-    return { kind: 'call', title: `${caller?.globalName ?? caller?.username ?? 'Someone'} is calling`, body: '', message_id: messageId }
+    return { kind: 'call', title: `${caller?.globalName ?? caller?.username ?? 'Someone'} is calling`, body: '', message_id: messageId, face: () => writerFace(this.hub, userId, caller?.id, undefined, null) }
   }
 
   // The call is over and he was not in it: its line is told as any message to him is.
@@ -469,10 +478,10 @@ export class Notifications {
     const summary = this.hub.sessions.list().find((s) => s.id === owed.channelId)
     if (owed.about) {
       const text = await this.hub.sessions.question(owed.channelId, owed.about)
-      return text === null ? null : this.question({ title: summary?.title ?? 'untitled', machine: summary?.machine ?? null, ask: { text, messageId: owed.about }, lastMessageId: null })
+      return text === null ? null : this.question(owed.userId, { title: summary?.title ?? 'untitled', machine: summary?.machine ?? null, ask: { text, messageId: owed.about }, lastMessageId: null })
     }
     // Its bot said it waits, with no message for it.
-    if (summary?.state === 'waiting') return this.question(summary)
+    if (summary?.state === 'waiting') return this.question(owed.userId, summary)
     return Date.now() - this.started < LEARNING_MS ? undefined : null
   }
 
@@ -513,7 +522,7 @@ export class Notifications {
     const people = new Set([this.owner, ...(starter && !starter.bot ? [starter.id] : [])])
     for (const userId of people) {
       if (told.has(userId) || !(await this.hub.access.can(userId, summary.id, 0n))) continue
-      const { sent, failed } = await this.deliver(userId, where, { ...this.question(summary), source: { current, check: () => this.stillAsked(summary) } })
+      const { sent, failed } = await this.deliver(userId, where, { ...this.question(userId, summary), source: { current, check: () => this.stillAsked(summary) } })
       if (sent + failed) told.add(userId)
     }
   }
@@ -521,7 +530,7 @@ export class Notifications {
   // One notice per eligible device, subject to the person's settings.
   async deliver(userId: string, where: Where, { source, ...n }: News & { source: NoticeSource }) {
     if (!(await this.wanted(userId, where, n.kind))) return { sent: 0, failed: 0 }
-    return this.pushAll(this.payloadOf(where, n), { userId, unlessReading: where.chain[0]!, about: n.message_id ?? '', source })
+    return this.pushAll(await this.payloadOf(where, n), { userId, unlessReading: where.chain[0]!, about: n.message_id ?? '', source })
   }
 
   // An extension's own page, never a substitute for a channel. The caller
