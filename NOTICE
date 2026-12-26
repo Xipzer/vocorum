@@ -34,6 +34,10 @@ This product includes third-party software:
   voices af_heart (called Wendy in the app), af_bella, af_sarah, am_michael and
   am_puck. The model itself is not included.
 
+- Word lists from SCOWL 2020.12.07 (src/ordinary-words.txt), Copyright (c)
+  2000-2018 Kevin Atkinson, http://wordlist.aspell.net, joined, shortened and
+  added to. See THIRD_PARTY_LICENSES.txt.
+
 The Linux app's AppImage carries, as libraries of their own and unchanged,
 WebKitGTK, GStreamer and its plugins, and FFmpeg built without its GPL parts
 (all GNU LGPL), and the VisualOn AAC encoder (Apache-2.0). Where their sources
