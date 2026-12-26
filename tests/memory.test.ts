@@ -11,8 +11,7 @@ import { startTestHub } from './helpers.ts'
 
 const DIST = path.resolve(import.meta.dirname, '../dist/hub.mjs')
 const built = fs.existsSync(DIST)
-// Idle with a large history: 156 to 163 MB over 40 starts, of which 15 are the second thread for the
-// databases (aside.ts).
+// Idle with a large history: 159 to 163 MB, of which 15 are the second thread for the databases (aside.ts).
 const BUDGET_MB = 170
 // What the hub holds itself (heap used): where a leak or a heavy addition shows. Measured 32 to 37
 // MB.
@@ -44,7 +43,7 @@ beforeAll(async () => {
   }
   await t.hub.stop()
   initHub(t.paths, { port: 0 })
-  child = spawn(process.execPath, [...HUB_NODE_FLAGS, DIST, 'start'], { env: { ...process.env, VOCORUM_DIR: t.paths.root, VOCORUM_KIMAKI_DIRS: '/nonexistent' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  child = spawn(process.execPath, [...HUB_NODE_FLAGS, '--expose-gc', DIST, 'start'], { env: { ...process.env, VOCORUM_DIR: t.paths.root, VOCORUM_KIMAKI_DIRS: '/nonexistent' }, stdio: ['ignore', 'pipe', 'pipe'] })
   base = await new Promise<string>((resolve, reject) => {
     let out = ''
     child!.stdout!.on('data', (chunk: Buffer) => {
@@ -65,9 +64,9 @@ test.skipIf(!built)('the built hub idles under its memory budget on a large hist
   const admin = { authorization: `Bearer ${readSecret(t.paths.adminToken)}` }
   // Index the history for search, as a fresh start does in the background.
   await new Promise((r) => setTimeout(r, 15_000))
-  const stats = async () => (await (await fetch(`${base}/admin/stats`, { headers: admin })).json()) as { rss: number }
-  // At rest, not at a moment: one reading swings about 10 MB with allocation timing (147 to 158 MB
-  // for one build), so the lowest of three readings 2 s apart is checked.
+  const stats = async () => (await (await fetch(`${base}/admin/stats?gc`, { headers: admin })).json()) as { rss: number }
+  // What the hub needs, not what it has not swept yet: up to 150 MB more, for the 100 s after a burst until V8 gives
+  // them back. Three times 2 s apart, as one reading may meet a piece of work.
   const readings: Array<Record<string, number>> = []
   for (let i = 0; i < 3; i++) {
     if (i) await new Promise((r) => setTimeout(r, 2_000))

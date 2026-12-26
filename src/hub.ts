@@ -1474,7 +1474,7 @@ export class Hub {
     }
     // Memory and CPU of this process, for the resource budget (vocorum doctor, tests).
     if (pathname === '/admin/stats' && req.method === 'GET') {
-      if (new URL(req.url ?? '/', 'http://x').searchParams.has('gc') && typeof globalThis.gc === 'function') globalThis.gc()
+      if (new URL(req.url ?? '/', 'http://x').searchParams.has('gc') && typeof globalThis.gc === 'function') globalThis.gc({ type: 'major', execution: 'sync', flavor: 'last-resort' })
       const memory = process.memoryUsage()
       const usage = process.resourceUsage()
       return sendJson(res, 200, { rss: memory.rss, heapUsed: memory.heapUsed, heapTotal: memory.heapTotal, external: memory.external, arrayBuffers: memory.arrayBuffers, cpuUserMs: Math.round(usage.userCPUTime / 1000), cpuSystemMs: Math.round(usage.systemCPUTime / 1000), uptimeS: Math.round(process.uptime()), sockets: this.events.connections().length })

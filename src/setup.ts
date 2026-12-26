@@ -217,8 +217,11 @@ export async function detectNetwork(): Promise<Network> {
 export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; again?: boolean; /** Off: no code for a first device; the app makes one. */ pair?: boolean; service: boolean; yes: boolean; dryRun: boolean; json: boolean; repo: string }
 type Step = { step: string; status: 'done' | 'already' | 'planned' | 'skipped' | 'failed'; detail: string; fix?: string }
 
-// Node flags that keep an idle hub small; they only work on the command line, not in NODE_OPTIONS.
-function unitFile(paths: HubPaths, repo: string, flags = HUB_NODE_FLAGS) {
+// What HUB_NODE_FLAGS was in the units of earlier versions.
+const EARLIER_FLAGS = [[], ['--optimize-for-size', '--max-semi-space-size=2']]
+
+// Node flags only work on the command line, not in NODE_OPTIONS.
+export function unitFile(paths: HubPaths, repo: string, flags = HUB_NODE_FLAGS) {
   return `[Unit]
 Description=Vocorum hub
 After=network-online.target
@@ -238,6 +241,9 @@ NoNewPrivileges=yes
 WantedBy=default.target
 `
 }
+
+/** A unit an earlier version of this setup wrote, word for word: it may be written anew. */
+export const earlierUnit = (text: string, paths: HubPaths, repo: string) => EARLIER_FLAGS.some((flags) => text === unitFile(paths, repo, flags))
 
 function launchdPlist(paths: HubPaths, repo: string) {
   const label = `dev.${serviceName(paths)}`
@@ -435,8 +441,8 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
       const file = path.join(os.homedir(), `.config/systemd/user/${serviceName(paths)}.service`)
       const body = unitFile(paths, options.repo)
       // Never overwrite a unit someone wrote by hand; it may run a different checkout. One this
-      // setup wrote before the memory flags is updated.
-      const ours = fs.existsSync(file) && fs.readFileSync(file, 'utf8') === unitFile(paths, options.repo, [])
+      // setup wrote with the flags of an earlier version is updated.
+      const ours = fs.existsSync(file) && earlierUnit(fs.readFileSync(file, 'utf8'), paths, options.repo)
       const exists = fs.existsSync(file) && !ours
       if (!exists) {
         fs.mkdirSync(path.dirname(file), { recursive: true })

@@ -122,10 +122,11 @@ function workspaceHub(): string | null {
   }
 }
 
-// Node flags for running the hub (dist/hub.mjs start): a heap that stays small
-// after bursts. They must be on the command line (not NODE_OPTIONS). With them
-// a hub with a few hundred thousand messages idles near 150 MB.
-export const HUB_NODE_FLAGS = ['--optimize-for-size', '--max-semi-space-size=2']
+// Node flags for running the hub (dist/hub.mjs start). They must be on the command line (not NODE_OPTIONS).
+// The room for what lives only a moment. With 2 MB, and with --optimize-for-size whatever this says, one read of the
+// state swept it some hundred times: a third more processor at a start with eight devices, a quarter more in a busy hour.
+// A hub at rest gives the room back after 100 s; one that serves many holds some 60 MB more.
+export const HUB_NODE_FLAGS = ['--max-semi-space-size=16']
 
 export function hubPaths(root = process.env['VOCORUM_DIR'] || workspaceHub() || path.join(os.homedir(), '.vocorum')) {
   return {
