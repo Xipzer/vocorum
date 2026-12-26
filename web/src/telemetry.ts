@@ -299,7 +299,14 @@ export class Recorder {
       const from = began.get(e.pointerId)
       began.delete(e.pointerId)
       if (g && from) this.add({ ...g, ms: Math.round(g.ms), n: from.n, x: from.x, y: from.y })
+      lifted = g?.k === 'tap' ? { tap: this.waiting.at(-1), at: performance.now() } : undefined
       this.layersSoon()
+    })
+    // How long the system took from the lift to the press the page answers.
+    let lifted: { tap: Ev | undefined; at: number } | undefined
+    on('click', () => {
+      if (lifted?.tap?.k === 'tap') lifted.tap.c = Math.round(performance.now() - lifted.at)
+      lifted = undefined
     })
     on('pointercancel', (e) => {
       // The browser took the touch for a scroll or its own gesture: the scroll event tells the rest.

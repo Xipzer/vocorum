@@ -104,6 +104,7 @@ test.skipIf(!ready)('a desktop and a phone: views by kind, named controls, taps,
   expect(tap.n).toMatch(/textarea/)
   expect(tap.x).toBeGreaterThan(0)
   expect(tap.x).toBeLessThan(1)
+  expect(tap.c, 'from the lift to its click').toBeGreaterThanOrEqual(0)
   expect(desktop.find((e) => e.k === 'focus')?.n).toMatch(/textarea/)
   expect(desktop.find((e) => e.k === 'keys')).toMatchObject({ c: 'Hello there, a secret plan'.length })
 

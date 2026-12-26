@@ -103,6 +103,8 @@ and is never sent anywhere else.
   the page's own beginning to the frame with the lists and the messages of the place he left, and `s`, `kept` where both were the
   device's own or `hub` where the hub was waited for. What the app does before its page begins is not in it. None where he
   signed in first, or went elsewhere meanwhile.
+- **How long the system takes to press:** a `tap` carries `c`, the ms from the lift reaching the page until its click did. None
+  where no click came.
 - **Taps that came to nothing:** a tap on a control that the browser did not press is one event `dead-tap`
   (`web/src/dead-taps.ts`), kept as the finger came down: `n`, the control, `ms`, how long the finger was down, `c`, 1 where the
   app pressed it after all, and `s`, why: it had `moved`, was `covered`, `gone`, `anew` (gone, with its like in its place), `off`
