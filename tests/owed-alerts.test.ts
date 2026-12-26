@@ -1,5 +1,5 @@
 // Alerts for an app that was asleep, away or cut off when they were sent, over real connections.
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { Hub } from '../src/hub.ts'
 import { appSocket, type AppSocket } from './app-socket.ts'
@@ -66,6 +66,27 @@ test('an app that answers is owed nothing, and is not told twice', async () => {
   await waitFor(async () => (await owed()).length === 0)
   await app.end()
   expect((await back()).alerts).toEqual([])
+})
+
+test('what is sent as the app opens is told once, however late the hub looks up what it missed', async () => {
+  const db = t.hub.store.db, run = db.execute.bind(db)
+  let look!: () => void
+  const later = new Promise<void>((done) => { look = done })
+  const held = vi.spyOn(db, 'execute').mockImplementation(async (q) => {
+    if (typeof q === 'object' && q.sql.startsWith('SELECT * FROM owed_alerts')) await later
+    return run(q)
+  })
+  const app = await connect({ asleep: true })
+  try {
+    app.focus()
+    await say(`${you()} the build is done`)
+    look()
+    await settle()
+  } finally { held.mockRestore() }
+  expect(bodies(app)).toEqual(['@you the build is done'])
+  // It has not answered: the next line it opens is told.
+  await app.end()
+  expect(bodies(await back())).toEqual(['@you the build is done'])
 })
 
 test('an alert written to a phone that is asleep is told once when it is back', async () => {
@@ -289,10 +310,11 @@ test('too old is not told, and a plain message is that after an hour, a mention 
 })
 
 test('what is kept holds no words, and goes with the device', async () => {
-  await say(`${you()} the gate code is 4711`)
+  // Letters no id can hold: digits are found in one by chance.
+  await say(`${you()} the gate opens with lantern`)
   const [row] = await owed()
   expect(Object.keys(row!).sort()).toEqual(['about', 'at', 'channel_id', 'device_id', 'id', 'key', 'kind', 'user_id'])
-  expect(JSON.stringify(row)).not.toMatch(/gate|4711|writer|room/)
+  expect(JSON.stringify(row)).not.toMatch(/gate|lantern|writer|room/)
   await t.hub.store.revokeDevice(phone)
   expect(await owed()).toEqual([])
 })

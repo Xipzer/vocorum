@@ -119,7 +119,8 @@ export type DeviceConnection = { deviceId: string; userId: string; name: string;
   // The owner looking as a guest (guest-view.ts): it hears what the guest hears and stands for nobody's presence.
   view?: { pass: string; deviceId: string } }
 // What an app was asked to answer for: the number its ping held, and the alerts sent before it.
-type Asked = { last: number; open: Array<{ n: number; ids: string[] }> }
+// `told`: what went out over the line so far, until it has been told what the device missed.
+type Asked = { last: number; open: Array<{ n: number; ids: string[] }>; told?: Set<string> }
 
 // Who a hub-made event is for. Absent fields do not restrict.
 export type Audience = {
@@ -530,11 +531,12 @@ export class ClientEvents {
     const asked = this.asked.get(ws)
     if (!asked) return
     asked.open.push({ n: ++asked.last, ids })
+    for (const id of ids) asked.told?.add(id)
     ws.ping(String(asked.last))
   }
 
   private answers(ws: WebSocket, connection: DeviceConnection) {
-    const asked: Asked = { last: 0, open: [] }
+    const asked: Asked = { last: 0, open: [], told: new Set() }
     this.asked.set(ws, asked)
     ws.on('pong', (data) => {
       const n = /^\d{1,15}$/.test(String(data)) ? Number(String(data)) : 0
@@ -549,9 +551,12 @@ export class ClientEvents {
   private tellOwed(ws: WebSocket, connection: DeviceConnection) {
     void this.hub.notifications.owed.back(connection, (payload, ids) => {
       if (ws.readyState !== WebSocket.OPEN) return
+      // Sent as it came, while this was looked up.
+      const told = this.asked.get(ws)?.told
+      if (told && ids.every((id) => told.has(id))) return
       if (payload) this.aside(ws, connection, 'NOTIFY', payload)
       this.ask(ws, ids)
-    }).catch((error) => console.error('[owed]', error))
+    }).catch((error) => console.error('[owed]', error)).finally(() => { delete this.asked.get(ws)?.told })
   }
 
   /** For how long no hand has been on any open window, or nothing was recorded in one, in ms; below 0: it may still be so. */
