@@ -99,3 +99,65 @@ test('a chat without mentions, read on another device, leaves the mentions as th
   expect(store.data.seen['81']).toBe(store.last('81'))
   expect(store.data.mentions).toBe(mentions)
 })
+
+test('a page nobody sees is told when it is seen again, or after a minute; what its icon counts at once', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  vi.stubGlobal('document', { hidden: true, visibilityState: 'hidden' })
+  try {
+    store.apply('MESSAGE_CREATE', message('970'))
+    await lineRun()
+    store.apply('SESSION_STATE', state('busy'))
+    await lineRun()
+    expect(store.last('81')).toBe('970')
+    expect(told).toEqual([])
+    vi.advanceTimersByTime(60_000)
+    expect(told).toContain('last')
+    expect(told.filter((x) => x === 'session')).toHaveLength(1)
+    // The next is held anew, and shown as he comes back.
+    told.length = 0
+    store.apply('MESSAGE_CREATE', message('971'))
+    await lineRun()
+    expect(told).toEqual([])
+    store.endBurst()
+    expect(told).toContain('last')
+    // Whoever waits for an event itself (a Stop that waits for its run: run-actions.tsx) hears it at once, and finds it applied.
+    let heard: string | undefined
+    const deaf = store.onEvent(() => { heard = store.data.sessions['81']?.state })
+    store.apply('SESSION_STATE', state('done'))
+    deaf()
+    expect(heard).toBe('done')
+    store.endBurst()
+    // An extension's own event is its page's to show: nothing here is told for it.
+    told.length = 0
+    store.apply('THREAD_COUNT', count(8))
+    store.apply('EXTENSION_STEPS', { thread_id: '81' })
+    store.apply('MESSAGE_CREATE', message('9715'))
+    await lineRun()
+    expect(told).toEqual([])
+    store.endBurst()
+    // An agent that asks for him is on the icon at once, and so is its end; what he changes himself is told too.
+    for (const is of ['waiting', 'busy']) {
+      told.length = 0
+      store.apply('MESSAGE_CREATE', message(is === 'busy' ? '9730' : '9720'))
+      store.apply('SESSION_STATE', state(is))
+      await lineRun()
+      expect(told).toContain('session')
+      expect(told).toContain('last')
+    }
+    told.length = 0
+    store.apply('THREAD_COUNT', count(9))
+    store.notice('Copied')
+    expect(told).toContain('all')
+    // An event not known to be of no hurry waits for nothing.
+    told.length = 0
+    store.apply('CHANNEL_UPDATE', { id: '71', guild_id: '12', type: 0, name: 'new-name', position: 0 })
+    await lineRun()
+    expect(told).toContain('all')
+    // Nor does a change of his rights, though it is passed on like an extension's own.
+    told.length = 0
+    store.apply('ACCESS_CHANGED', { guild_id: '12' })
+    await lineRun()
+    expect(told).toContain('all')
+  } finally { vi.useRealTimers() }
+})

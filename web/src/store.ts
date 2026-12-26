@@ -7,7 +7,7 @@ import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError, call, lineBack, lineLost, onOutlived, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { eventApplied, eventsTold } from './perf.ts'
+import { eventApplied, eventsTold, eventsWait } from './perf.ts'
 import { afterThoseInLine } from './in-line.ts'
 import { recentUntil } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
@@ -595,8 +595,28 @@ class Store {
   private get quietly() {
     return this.applying > (this.burst ? 1 : 0)
   }
-  private endBurst = () => {
+  // A page nobody sees (its window behind another, the app put away) need not be drawn anew for each message of his
+  // agents: the burst stays open, until he sees the page again or UNSEEN_MS. Whatever the app's icon and the tab's title
+  // count, and every event not named here, is told as ever; so is what the page changes itself.
+  private unseen = 0
+  // Not an event of the store's: whoever hears it (an extension's page) tells of it. One that changed something here all the
+  // same (his rights) is told as ever.
+  private passedOn = false
+  private inLine = false
+  private endsLater(t: string, before: Data) {
+    if (typeof document !== 'undefined' && document.hidden && (UNSEEN.has(t) || (this.passedOn && this.data === before)) && !iconMoved(before, this.data)) {
+      this.unseen ||= window.setTimeout(this.endBurst, UNSEEN_MS)
+      return eventsWait()
+    }
+    if (this.inLine) return
+    this.inLine = true
+    afterThoseInLine(this.endBurst)
+  }
+  endBurst = () => {
+    this.inLine = false
     if (!this.burst) return
+    if (this.unseen) window.clearTimeout(this.unseen)
+    this.unseen = 0
     this.burst = false
     this.settle()
     eventsTold()
@@ -3524,13 +3544,15 @@ class Store {
     if (!this.burst) {
       this.burst = true
       this.applying++
-      afterThoseInLine(this.endBurst)
     }
     this.applying++
+    const before = this.data
+    this.passedOn = false
     try {
       this.applyEvent(t, d)
     } finally {
       this.applying--
+      this.endsLater(t, before)
     }
   }
   // Several changes, told to the listeners once.
@@ -4127,6 +4149,8 @@ class Store {
         this.setTyping(d.channel_id, { ...(this.data.typing[d.channel_id] ?? {}), [d.user_id]: Math.max(known, performance.now() + lasts) })
         break
       }
+      default:
+        this.passedOn = true
     }
     if (replay) return
     this.emit(t, d)
@@ -4830,6 +4854,8 @@ const nameIn = (state: HubState | null, id: string) => (state && (byId(state.cha
 const passIn = (state: HubState | null, id: string) => state?.passes?.[id]?.name ?? null
 nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? passIn(store.data.state, id) })
 if (typeof document !== 'undefined') {
+  // First of all that hear of it: he sees the page as it is now.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.endBurst() })
   document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.front() })
@@ -4921,6 +4947,19 @@ export function sessionCounts(sessions: Record<string, SessionSummary>): Counts 
     sessionCounted.set(sessions, c)
   }
   return c
+}
+// What his agents' work brings all day, and nothing but the page shows (Store.endsLater).
+const UNSEEN_MS = 60_000
+const UNSEEN = new Set(['MESSAGE_CREATE', 'MESSAGE_UPDATE', 'MESSAGE_ACK', 'MESSAGE_DELIVERY', 'SERVICES_CHANGED', 'SESSION_STATE', 'THREAD_QUEUE', 'THREAD_COUNT',
+  'THREAD_JOB', 'THREAD_LIVE', 'PRESENCE_UPDATE', 'USAGE_PLANS', 'ROUTINES_UPDATE', 'TYPING_START'])
+const needsHim = (s: SessionSummary | undefined) => s?.state === 'waiting' || s?.state === 'failed'
+function iconMoved(before: Data, now: Data) {
+  if (before.mentions !== now.mentions && mentionTotal(before.mentions) !== mentionTotal(now.mentions)) return true
+  if (before.requests !== now.requests || before.reminders !== now.reminders || before.state?.inbox_alerts !== now.state?.inbox_alerts) return true
+  if (before.sessions === now.sessions) return false
+  for (const id in now.sessions) if (now.sessions[id] !== before.sessions[id] && (needsHim(now.sessions[id]) || needsHim(before.sessions[id]))) return true
+  for (const id in before.sessions) if (!now.sessions[id] && needsHim(before.sessions[id])) return true
+  return false
 }
 const mentionCounted = new WeakMap<Record<string, number>, number>()
 export function mentionTotal(mentions: Record<string, number>): number {

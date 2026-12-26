@@ -22,7 +22,7 @@ let parts: Record<string, number> = {}
 const slow: Slow[] = []
 let since = Date.now()
 let clock = () => performance.now()
-let first: { type: string; start: number; script?: number } | null = null
+let first: { type: string; start: number; script?: number; waits?: number } | null = null
 let batch = 0
 let dirty = false
 let closed: Array<() => void> = []
@@ -134,11 +134,22 @@ export function drawn(part: string) {
 export function eventsTold() {
   const timing = first
   if (!timing || timing.script !== undefined) return
+  goesOn()
   timing.script = -1
   port?.port2.postMessage(0)
   queueMicrotask(() => {
     timing.script = clock() - timing.start
   })
+}
+
+/** Called when the events so far are applied and are told only later (a page nobody sees): the wait is no work. */
+export function eventsWait() {
+  if (first && first.script === undefined) first.waits = clock()
+}
+function goesOn() {
+  if (first?.waits === undefined) return
+  first.start += clock() - first.waits
+  first.waits = undefined
 }
 
 /** Called as each hub event is applied. Those that are told together are timed together, under the first. */
@@ -151,7 +162,7 @@ export function eventApplied(type: string) {
   countWhileTyping(type)
   if (!port) return
   batch++
-  if (first) return
+  if (first) return goesOn()
   first = { type, start: clock() }
 }
 

@@ -2,7 +2,7 @@
 // tests and the measurement of what the page at rest costs (at-rest.browser.test.ts).
 // The mix was counted on a real hub (kinds, sizes and which fields change, no content) over 90 seconds.
 import type { Page } from 'playwright-core'
-import type { Fold } from './fold-kit.ts'
+import type { Fold, Size } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 export const SIZE = { servers: 5, projects: 90, threads: 5000, listed: 450, sessions: 320, busy: 60 }
@@ -66,10 +66,11 @@ export type Told = { t: string; d: Row }
 export type Cost = { drawn: Record<string, number>; names: Record<string, Record<string, number>>; ms: number[] }
 
 /** A window on the big hub, open at `hash`. */
-export async function openBig(f: Fold, hash: string) {
+export async function openBig(f: Fold, hash: string, size: Size = 'desktop', first?: () => void) {
   const now = Date.now()
   let hub: Hub | undefined
-  const p = await f.page('desktop')
+  const p = await f.page(size, {}, first && !process.env['STILL'] ? { motion: true } : {})
+  if (first) await p.addInitScript(first)
   await p.addInitScript(probe)
   await rewriteState(p, (state: Row) => {
     hub ??= grow(state, now)
@@ -84,7 +85,7 @@ export async function openBig(f: Fold, hash: string) {
   })
   await p.route('**/client/services', async (route) => { const body = await (await route.fetch()).json(); await route.fulfill({ json: { ...body, services: hub?.services ?? [] } }) })
   await f.go(p, hash)
-  await p.locator('.sidebar .channel', { hasText: 'Thread 1' }).first().waitFor()
+  await p.locator('.sidebar .channel', { hasText: 'Thread 1' }).first().waitFor({ state: size === 'desktop' ? 'visible' : 'attached' })
   await settled(p)
   return { p, say: agents(hub!, now) }
 }

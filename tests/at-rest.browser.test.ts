@@ -94,3 +94,59 @@ test.skipIf(!behaviour)('a bot that goes on typing in the open chat draws nothin
   await expect.poll(() => p.locator('.status-line').textContent()).toContain('working')
   expect(await drawn(big, ten(() => say.typing(f.demo.thread as never)))).toBeLessThan(10)
 }, 60_000)
+
+const seen = (p: Big['p'], on: boolean) => p.evaluate((on) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'visible' : 'hidden') })
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => !on })
+  document.dispatchEvent(new Event('visibilitychange'))
+}, on)
+
+test.skipIf(!behaviour)('a page nobody sees is not drawn for his agents\' work, and shows it all as he comes back', async () => {
+  const big = windows['a chat']!, { p, say } = big
+  // Two of his agents' chats that the list shows as read.
+  const read = await p.locator('.sidebar [data-nav]:not(.unread)').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-nav')))
+  const [one, two] = Array.from({ length: SIZE.busy }, (_, i) => say.thread(i)).filter((t) => read.includes(t['id'] as string))
+  const unread = async (t: typeof one) => /\bunread\b/.test((await p.locator(`.sidebar [data-nav="${t!['id']}"]`).getAttribute('class'))!)
+  await tell(p, [say.session(one!, { state: 'busy' })])
+  await seen(p, false)
+  try {
+    const title = await p.title()
+    expect(await drawn(big, ten((i) => [say.message(one!), say.count(one!), say.session(one!, { lastStep: `Step ${i}` }), say.services()][i % 4]!))).toBe(0)
+    expect(await unread(one)).toBe(false)
+    // One that asks for him is counted in the tab's title and on the app's icon at once, and what came before it is shown too.
+    await tell(p, [say.session(one!, { state: 'waiting', since: new Date().toISOString() })])
+    await expect.poll(() => p.title()).not.toBe(title)
+    expect(await unread(one)).toBe(true)
+    await tell(p, [say.session(one!, { state: 'busy' })])
+    await expect.poll(() => p.title()).toBe(title)
+    await tell(p, [say.message(two!)])
+    expect(await unread(two)).toBe(false)
+  } finally { await seen(p, true) }
+  expect(await unread(two)).toBe(true)
+}, 60_000)
+
+test.skipIf(!behaviour)('what an agent writes anew every second is put on the device now and then, and as the page is left', async () => {
+  const big = windows['a chat']!, { p, say } = big, here = { ...say.thread(0), id: f.demo.thread.id, name: 'here' }
+  await p.evaluate(() => {
+    const w = window as any, put = IDBObjectStore.prototype.put
+    w.__puts = 0
+    IDBObjectStore.prototype.put = function (...a: [unknown, IDBValidKey?]) { if (this.name === 'pages') w.__puts++; return put.apply(this, a) }
+  })
+  const puts = () => p.evaluate(() => (window as any).__puts as number)
+  const kept = () => p.evaluate((id) => new Promise<string>((done) => {
+    const open = indexedDB.open('vocorum-messages')
+    open.onsuccess = () => {
+      const all = open.result.transaction('pages').objectStore('pages').getAll()
+      all.onsuccess = () => { open.result.close(); done(String(all.result.find((e: any) => e.channelId === id)?.messages.at(-1)?.content)) }
+    }
+  }), here.id)
+  const m = say.message(here), edit = (n: number): Told => ({ t: 'MESSAGE_UPDATE', d: { ...m.d, content: `Written ${n}`, edited_timestamp: new Date().toISOString(), delete_revision: 5000 + n } })
+  await tell(p, [m])
+  await expect.poll(puts).toBe(1)
+  for (let i = 1; i <= 8; i++) { await tell(p, [edit(i)]); await p.waitForTimeout(400) }
+  await p.locator('.message', { hasText: 'Written 8' }).waitFor()
+  expect(await puts()).toBe(1)
+  await seen(p, false)
+  await expect.poll(kept).toBe('Written 8')
+  await seen(p, true)
+}, 60_000)

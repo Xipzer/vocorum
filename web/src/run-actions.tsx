@@ -32,7 +32,8 @@ const read = (id: string, until: number) => new Promise<void>((resolve, reject) 
     Date.now() < until ? resolve() : reject(away())
   }
   const away = () => new ApiError(0, "Can't reach the hub.")
-  const off = store.subscribe(known)
+  // By the event too: he may have gone on to another window, and a page nobody sees is told of it only later.
+  const offs = [store.subscribe(known), store.onEvent(known)], off = () => offs.forEach((end) => end())
   const timer = window.setTimeout(() => { off(); reject(away()) }, Math.max(0, until - Date.now()))
   known()
 })

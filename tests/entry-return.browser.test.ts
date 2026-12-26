@@ -113,7 +113,9 @@ async function journey(theme: string, place: Place, entry: Entry) {
     const away = []
     for (let i = 0; i < 6; i++) away.push(await th.send(line(`Away ${i}`)))
     const newest = away.at(-1)!.id
-    await p.locator(`#m-${newest}`).waitFor({ state: 'attached' })
+    // A page nobody sees has them, and draws them as he comes back (Store.endsLater).
+    if (entry === 'resume') await p.waitForTimeout(1500)
+    else await p.locator(`#m-${newest}`).waitFor({ state: 'attached' })
     await settle(p, 300)
     log['hidden'] = await view(p, newest)
     const errors: string[] = []
