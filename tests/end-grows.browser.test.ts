@@ -175,7 +175,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the o
     expect(form.foot).toBeLessThan(offer.foot - 60)
     // Why it failed is read whole at once; only its place glides.
     await button('Save to vault and send')
-    const why = p.locator('.secret-error')
+    const why = p.locator('.secret-bar .error-note')
     await why.waitFor({ state: 'attached' })
     await some(p)
     const said = await stands(p, last.id, 0)
