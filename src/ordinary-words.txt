@@ -2126,6 +2126,7 @@ approval
 approve
 approved
 approving
+approx
 approximate
 approximated
 approximately
@@ -3012,6 +3013,7 @@ avert
 averted
 averting
 avery*
+avg
 avian?
 aviary?
 aviation
@@ -28263,7 +28265,7 @@ mavis*
 maw?
 mawkish?
 mawkishly?
-max*
+max
 maxed?
 maxilla?
 maxillae?
@@ -29074,6 +29076,7 @@ mimicking
 mimicry
 miming
 mimosa?
+min
 minamoto*
 minaret?
 minatory?

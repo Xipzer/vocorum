@@ -36,14 +36,14 @@ test('ordinary words stay, also where a name sounds the same; so does what is no
 })
 
 test('a version is not made up; short names, plain names and other forms of a word are not looked for', () => {
-  const more = namesBySound(['Tamsin4', 'Tamsin4.2 (local)', 'fx', 'Max', 'Onboarding', 'project-34-quarn', 'Store', 'Remediate', 'open-source-prep', 'Vendral Coordinator', 'Vendral'])
+  const more = namesBySound(['Tamsin4', 'Tamsin4.2 (local)', 'fx', 'Max', 'Mini', 'Onboarding', 'project-34-quarn', 'Store', 'Remediate', 'open-source-prep', 'Vendral Coordinator', 'Vendral'])
   for (const [heard, meant] of [
     ['Is there a new Tamzin out? I like Tamzin4, and Tamzin 4.2.', 'Is there a new Tamsin out? I like Tamsin4, and Tamsin 4.2.'],
     ['Ask project 34 kwarn, not project kwarn', 'Ask project-34-quarn, not project quarn'],
     ['Run the open source prep on it', 'Run the open-source-prep on it'],
     ['Ask the Vendril coordinator, and the coordinator of Vendral', 'Ask the Vendral Coordinator, and the coordinator of Vendral'],
   ] as const) expect(spellNames(heard, more)).toBe(meant)
-  for (const text of ['It is a matter of UX on my X and on Mac OS', 'Onboard him, etcetera, and it was remediated for 402,000', 'The Vendral coordinator said so']) expect(spellNames(text, more)).toBe(text)
+  for (const text of ['It is a matter of UX on my X and on Mac OS', 'It takes 10 min at most', 'Onboard him, etcetera, and it was remediated for 402,000', 'The Vendral coordinator said so']) expect(spellNames(text, more)).toBe(text)
 })
 
 test('another language than English is left as it is', () => {
