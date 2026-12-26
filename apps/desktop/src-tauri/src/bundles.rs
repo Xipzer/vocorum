@@ -9,6 +9,10 @@
 // manifest does not name is never served. The page keeps its own origin, so its policy
 // (`script-src 'self' 'wasm-unsafe-eval'`) is unchanged.
 //
+// From one bundle to the next a handful of its thousands of files change. The app takes those it has from
+// what it runs and fetches the others one by one, a fifth of the archive; whatever is missing or does not
+// match its hash that way, it fetches the archive.
+//
 // A new bundle waits until the page chooses to move (when that costs the person nothing, as a
 // browser tab moves to a new build), or until the app next starts: a start has nothing on screen
 // to move under him, so it takes a waiting bundle at once. Either way the bundle is then on trial:
@@ -19,7 +23,8 @@
 // its built-in files. Time in the background does not count: a page that is not shown may not run
 // at all, and an app started in the background has no page until a window opens.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -36,6 +41,8 @@ use crate::homes::Home;
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UI_PUBKEY");
 const TRIAL: Duration = Duration::from_secs(20);
 const MAX_BUNDLE: u64 = 64 * 1024 * 1024;
+/// The most files fetched one by one.
+const FEW: usize = 64;
 
 /// The sequence number of the UI built into this app: no bundle at or below it is taken.
 pub fn builtin_seq() -> u64 {
@@ -180,15 +187,49 @@ pub fn unpack(archive: &[u8], manifest: &Manifest, into: &Path) -> Result<(), St
     if &hex(&Sha256::digest(&bytes)) != want {
       return Err(format!("{path} does not match its hash"));
     }
-    let to = into.join(&path);
-    std::fs::create_dir_all(to.parent().unwrap_or(into)).map_err(|e| e.to_string())?;
-    std::fs::write(&to, &bytes).map_err(|e| e.to_string())?;
+    put(into, &path, &bytes)?;
     seen.insert(path, ());
   }
   if seen.len() != manifest.files.len() {
     return Err("the bundle lacks files the manifest names".into());
   }
   Ok(())
+}
+
+fn put(into: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {
+  let to = into.join(path);
+  std::fs::create_dir_all(to.parent().unwrap_or(into)).map_err(|e| e.to_string())?;
+  std::fs::write(&to, bytes).map_err(|e| e.to_string())
+}
+
+type FileOf<'a> = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'a>;
+
+/// What the app runs now: where each file is, by its hash, and what is in it.
+struct Held<'a> {
+  files: BTreeMap<String, String>,
+  read: FileOf<'a>,
+}
+
+impl Held<'_> {
+  /// The hashes the manifest names that no file here has.
+  fn lacks<'m>(&self, manifest: &'m Manifest) -> BTreeSet<&'m str> {
+    manifest.files.values().map(String::as_str).filter(|hash| !self.files.contains_key(*hash)).collect()
+  }
+
+  /// Puts every file of the manifest into `into`: those `fetched`, by their hash, and the others from here.
+  fn fill(&self, manifest: &Manifest, fetched: &BTreeMap<String, bytes::Bytes>, into: &Path) -> Result<(), String> {
+    for (path, hash) in &manifest.files {
+      let bytes = match fetched.get(hash) {
+        Some(bytes) => bytes.clone(),
+        None => self.files.get(hash).and_then(|here| (self.read)(here)).ok_or_else(|| format!("{path} is not here any more"))?.into(),
+      };
+      if &hex(&Sha256::digest(&bytes)) != hash {
+        return Err(format!("{path} does not match its hash"));
+      }
+      put(into, path, &bytes)?;
+    }
+    Ok(())
+  }
 }
 
 impl Bundles {
@@ -373,12 +414,22 @@ impl Bundles {
     [saved.highest, builtin_seq(), self.running().unwrap_or(0), saved.ready.unwrap_or(0)].into_iter().max().unwrap_or(0)
   }
 
-  // Stores a verified bundle as ready for the page to move to.
-  fn store(&self, manifest_bytes: &[u8], signature: &str, manifest: &Manifest, archive: &[u8]) -> Result<(), String> {
+  // The running bundle, or the files built into the app.
+  fn held<'a>(&self, manifest: &Manifest, built_in: FileOf<'a>) -> Held<'a> {
+    if let Some(active) = self.active.lock().unwrap().as_ref() {
+      let root = active.root.clone();
+      return Held { files: active.files.iter().map(|(path, hash)| (hash.clone(), path.clone())).collect(), read: Box::new(move |path| std::fs::read(root.join(path)).ok()) };
+    }
+    let files = manifest.files.keys().filter_map(|path| Some((hex(&Sha256::digest(built_in(path)?)), path.clone()))).collect();
+    Held { files, read: built_in }
+  }
+
+  // Stores a verified bundle, its files put in place by `fill`, as ready for the page to move to.
+  fn store(&self, manifest_bytes: &[u8], signature: &str, manifest: &Manifest, fill: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     let root = self.dir.join(manifest.seq.to_string());
     let tmp = self.dir.join(format!("{}.tmp", manifest.seq));
     let _ = std::fs::remove_dir_all(&tmp);
-    let staged = unpack(archive, manifest, &tmp.join("files"))
+    let staged = fill(&tmp.join("files"))
       .and_then(|()| std::fs::write(tmp.join("manifest.json"), manifest_bytes).map_err(|e| e.to_string()))
       .and_then(|()| std::fs::write(tmp.join("manifest.sig"), signature).map_err(|e| e.to_string()));
     if let Err(error) = staged {
@@ -410,48 +461,92 @@ struct Offer {
 // One check at a time: the timer, the hub's announcement and a new connection may ask together.
 static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-// One check: fetch the hub's newest manifest, and the bundle when it is new and checks out.
+// The hub's answer to a path: its status, and the body to its last byte. Err: the line failed.
+type Answer = Result<(u16, bytes::Bytes), String>;
+
+/// Why a check brought no bundle: the line, or what came was not taken.
+#[derive(Debug, PartialEq)]
+enum Fault {
+  Line(String),
+  Refused(Option<u64>, String),
+}
+
+// The files the app lacks, by hash. None: too many of them, or the hub does not have each by itself. A line that
+// fails is no reason for the archive: the next check asks again.
+async fn fetch_few<F: Future<Output = Answer>>(lacks: BTreeSet<&str>, ask: &impl Fn(String) -> F) -> Result<Option<BTreeMap<String, bytes::Bytes>>, Fault> {
+  if lacks.len() > FEW {
+    return Ok(None);
+  }
+  let mut fetched = BTreeMap::new();
+  for hash in lacks {
+    let (status, bytes) = ask(format!("/client/ui/file/{hash}")).await.map_err(Fault::Line)?;
+    if status != 200 {
+      return Ok(None);
+    }
+    fetched.insert(hash.to_string(), bytes);
+  }
+  Ok(Some(fetched))
+}
+
+impl Bundles {
+  // Fetches the hub's newest manifest, and the bundle when it is new and checks out. True: one is ready.
+  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, built_in: FileOf<'_>, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
+    // Answered with no content when there is nothing above it: the manifest is hundreds of KB.
+    let (status, offer) = ask(format!("/client/ui/manifest?above={}", self.floor())).await.map_err(Fault::Line)?;
+    if status == 404 || status == 204 {
+      return Ok(false);
+    }
+    let offer: Offer = serde_json::from_slice(&offer).map_err(|e| Fault::Line(e.to_string()))?;
+    let manifest = verify(key, offer.manifest.as_bytes(), &offer.signature).map_err(|error| Fault::Refused(None, error))?;
+    if manifest.seq <= self.floor() || !in_range(&manifest.shell, app_version) || manifest.hub_api != offer.hub_api {
+      return Ok(false);
+    }
+    let store = |fill: &dyn Fn(&Path) -> Result<(), String>| self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill);
+    let held = self.held(&manifest, built_in);
+    if let Some(fetched) = fetch_few(held.lacks(&manifest), &ask).await? {
+      if store(&|into| held.fill(&manifest, &fetched, into)).is_ok() {
+        return Ok(true);
+      }
+    }
+    let (status, archive) = ask(format!("/client/ui/bundle/{}", manifest.bundle_sha256)).await.map_err(Fault::Line)?;
+    if status != 200 {
+      return Err(Fault::Line(format!("bundle {} could not be fetched ({status})", manifest.seq)));
+    }
+    store(&|into| unpack(&archive, &manifest, into)).map_err(|error| Fault::Refused(Some(manifest.seq), error))?;
+    Ok(true)
+  }
+}
+
 async fn check(home: &Home) -> Result<(), String> {
   let Some(key) = PUBKEY else { return Ok(()) };
   let _one = CHECKING.lock().await;
   let Some(hub) = home.signed_in() else { return Ok(()) };
-  let response = hub.send(reqwest::Method::GET, "/client/ui/manifest", Default::default(), Vec::new()).await.map_err(|e| e.message())?;
-  if response.status() == reqwest::StatusCode::NOT_FOUND || response.status() == reqwest::StatusCode::NO_CONTENT {
-    return Ok(());
-  }
-  let offer: Offer = response.json().await.map_err(|e| e.to_string())?;
-  let manifest = match verify(key, offer.manifest.as_bytes(), &offer.signature) {
-    Ok(m) => m,
-    Err(error) => {
-      crate::reports::send(home, serde_json::json!({ "seq": null, "status": "refused", "reason": error })).await;
-      return Err(error);
+  let ask = |path: String| {
+    let hub = hub.clone();
+    async move {
+      let response = hub.send(reqwest::Method::GET, &path, Default::default(), Vec::new()).await.map_err(|e| e.message())?;
+      if response.content_length().is_some_and(|n| n > MAX_BUNDLE) {
+        return Err(format!("{path} is larger than a bundle can be"));
+      }
+      Ok((response.status().as_u16(), response.bytes().await.map_err(|e| e.to_string())?))
     }
   };
-  let bundles = &home.bundles;
-  if manifest.seq <= bundles.floor() {
-    return Ok(());
+  let built_in = Box::new(|path: &str| home.app.asset_resolver().get(path.to_string()).map(|asset| asset.bytes));
+  match home.bundles.take(key, &home.app.package_info().version.to_string(), built_in, ask).await {
+    Ok(false) => Ok(()),
+    Ok(true) => {
+      #[cfg(desktop)]
+      if home.bundles.takes_at_once(home.window().is_some()).is_some() {
+        apply(home)?;
+      }
+      Ok(())
+    }
+    Err(Fault::Line(error)) => Err(error),
+    Err(Fault::Refused(seq, error)) => {
+      crate::reports::send(home, serde_json::json!({ "seq": seq, "status": "refused", "reason": error })).await;
+      Err(error)
+    }
   }
-  let app_version = home.app.package_info().version.to_string();
-  if !in_range(&manifest.shell, &app_version) {
-    return Ok(());
-  }
-  if manifest.hub_api != offer.hub_api {
-    return Ok(());
-  }
-  let response = hub.send(reqwest::Method::GET, &format!("/client/ui/bundle/{}", manifest.bundle_sha256), Default::default(), Vec::new()).await.map_err(|e| e.message())?;
-  if !response.status().is_success() || response.content_length().is_some_and(|n| n > MAX_BUNDLE) {
-    return Err(format!("bundle {} could not be fetched ({})", manifest.seq, response.status()));
-  }
-  let archive = response.bytes().await.map_err(|e| e.to_string())?;
-  if let Err(error) = bundles.store(offer.manifest.as_bytes(), &offer.signature, &manifest, &archive) {
-    crate::reports::send(home, serde_json::json!({ "seq": manifest.seq, "status": "refused", "reason": error })).await;
-    return Err(error);
-  }
-  #[cfg(desktop)]
-  if bundles.takes_at_once(home.window().is_some()).is_some() {
-    apply(home)?;
-  }
-  Ok(())
 }
 
 /// A check at once: when the hub announces a new bundle (the UI_BUNDLE event), and each time the
@@ -599,6 +694,168 @@ mod tests {
     assert!(unpack(&extra, &wrong, &dir).is_err());
     assert!(!safe("../x") && !safe("/etc/x") && !safe("a\\b") && safe("assets/a.js"));
     let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  /// A hub with one signed bundle, and an app that runs the one before. Two files are new, and one has only another name.
+  struct Pair {
+    dir: PathBuf,
+    public: String,
+    bundles: Bundles,
+    hub: BTreeMap<String, (u16, Vec<u8>)>,
+    asked: Mutex<Vec<String>>,
+  }
+
+  const FIVE: &[(&str, &[u8])] = &[("index.html", b"<html>5"), ("assets/app-5.js", b"five"), ("fonts/a.woff2", b"font"), ("old.svg", b"old")];
+  const SIX: &[(&str, &[u8])] = &[("index.html", b"<html>6"), ("assets/app-6.js", b"six"), ("fonts/a.woff2", b"font"), ("new/name.svg", b"old")];
+
+  impl Pair {
+    fn new(name: &str) -> Pair {
+      let key = SigningKey::from_bytes(&[7; 32]);
+      let public = B64.encode(key.verifying_key().to_bytes());
+      let dir = std::env::temp_dir().join(format!("vocorum-bundle-{name}-{}", std::process::id()));
+      let _ = std::fs::remove_dir_all(&dir);
+      let (archive, files) = bundle(FIVE);
+      let (manifest, signature) = signed(&key, 5, &archive, &files);
+      let five = verify(&public, &manifest, &signature).unwrap();
+      let root = dir.join("ui/5/files");
+      unpack(&archive, &five, &root).unwrap();
+      let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })) };
+
+      let (archive, files) = bundle(SIX);
+      let (manifest, signature) = signed(&key, 6, &archive, &files);
+      let offer = serde_json::json!({ "seq": 6, "manifest": String::from_utf8(manifest).unwrap(), "signature": signature, "hubApi": 1 });
+      let mut hub = BTreeMap::from([("/client/ui/manifest?above=5".to_string(), (200, offer.to_string().into_bytes())), (format!("/client/ui/bundle/{}", hex(&Sha256::digest(&archive))), (200, archive))]);
+      for (_, bytes) in &SIX[..2] {
+        hub.insert(one(bytes), (200, bytes.to_vec()));
+      }
+      Pair { dir, public, bundles, hub, asked: Mutex::new(Vec::new()) }
+    }
+
+    /// One check. What the hub does not have is a 404; a status of 0 is a line that fails.
+    async fn check(&self) -> Result<bool, Fault> {
+      let ask = |path: String| {
+        let (status, body) = self.hub.get(&path).cloned().unwrap_or((404, Vec::new()));
+        self.asked.lock().unwrap().push(path);
+        async move { if status == 0 { Err("cut off".to_string()) } else { Ok((status, body.into())) } }
+      };
+      let built_in = Box::new(|path: &str| SIX[2..].iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec()));
+      self.bundles.take(&self.public, "0.3.0", built_in, ask).await
+    }
+
+    /// Whether the archive was asked for, and how many files by themselves, since the last look.
+    fn asked(&self) -> (bool, usize) {
+      let asked = std::mem::take(&mut *self.asked.lock().unwrap());
+      (asked.iter().any(|p| p.starts_with("/client/ui/bundle/")), asked.iter().filter(|p| p.starts_with("/client/ui/file/")).count())
+    }
+
+    /// The new bundle is ready, whole, and the app can move to it.
+    fn stands(&self) {
+      assert_eq!(self.bundles.ready(), Some(6));
+      for (path, bytes) in SIX {
+        assert_eq!(&std::fs::read(self.dir.join("ui/6/files").join(path)).unwrap(), bytes, "{path}");
+      }
+      assert!(!self.dir.join("ui/6/files/old.svg").exists());
+    }
+
+    fn nothing_came(&self) {
+      assert_eq!(self.bundles.ready(), None);
+      assert!(!self.dir.join("ui/6").exists() && !self.dir.join("ui/6.tmp").exists());
+    }
+  }
+  impl Drop for Pair {
+    fn drop(&mut self) {
+      let _ = std::fs::remove_dir_all(&self.dir);
+    }
+  }
+  fn one(bytes: &[u8]) -> String {
+    format!("/client/ui/file/{}", hex(&Sha256::digest(bytes)))
+  }
+
+  #[tokio::test]
+  async fn only_the_files_that_changed_are_fetched() {
+    let mut pair = Pair::new("few");
+    assert_eq!(pair.check().await, Ok(true));
+    assert_eq!(pair.asked(), (false, 2));
+    pair.stands();
+    // It names the one that is ready too, and is told that there is no other.
+    pair.hub.insert("/client/ui/manifest?above=6".into(), (204, Vec::new()));
+    assert_eq!(pair.check().await, Ok(false));
+    assert_eq!(pair.asked(), (false, 0));
+  }
+
+  #[tokio::test]
+  async fn an_app_with_no_bundle_yet_takes_what_is_built_into_it() {
+    let pair = Pair::new("built-in");
+    *pair.bundles.active.lock().unwrap() = None;
+    assert_eq!(pair.check().await, Ok(true));
+    assert_eq!(pair.asked(), (false, 2));
+    pair.stands();
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_has_no_single_files_gives_the_archive() {
+    // As a hub of before: it sends its manifest whatever number is named, and has not one file by itself.
+    let mut pair = Pair::new("old-hub");
+    pair.hub.retain(|path, _| !path.starts_with("/client/ui/file/"));
+    assert_eq!(pair.check().await, Ok(true));
+    assert_eq!(pair.asked(), (true, 1));
+    pair.stands();
+    let offer = pair.hub["/client/ui/manifest?above=5"].clone();
+    pair.hub.insert("/client/ui/manifest?above=6".into(), offer);
+    assert_eq!(pair.check().await, Ok(false));
+    assert_eq!(pair.asked(), (false, 0));
+  }
+
+  #[tokio::test]
+  async fn a_line_cut_off_half_way_leaves_nothing_and_the_next_check_asks_again() {
+    let mut pair = Pair::new("cut");
+    for (_, bytes) in &SIX[..2] {
+      let path = one(bytes);
+      let whole = pair.hub.insert(path.clone(), (0, Vec::new())).unwrap();
+      assert_eq!(pair.check().await, Err(Fault::Line("cut off".into())));
+      assert!(!pair.asked().0, "the archive over a line that fails");
+      pair.nothing_came();
+      pair.hub.insert(path, whole);
+    }
+    assert_eq!(pair.check().await, Ok(true));
+    pair.stands();
+  }
+
+  #[tokio::test]
+  async fn a_file_that_does_not_match_brings_the_archive_and_never_a_bundle_that_is_not_whole() {
+    // Damaged where the app runs it, gone from there, and other bytes from the hub.
+    let damaged = Pair::new("damaged");
+    std::fs::write(damaged.dir.join("ui/5/files/fonts/a.woff2"), b"other").unwrap();
+    let gone = Pair::new("gone");
+    std::fs::remove_dir_all(gone.dir.join("ui/5")).unwrap();
+    let mut evil = Pair::new("evil");
+    evil.hub.insert(one(b"six"), (200, b"evil".to_vec()));
+    for pair in [&damaged, &gone, &evil] {
+      assert_eq!(pair.check().await, Ok(true));
+      assert!(pair.asked().0);
+      pair.stands();
+    }
+    // The archive is no better: refused, and nothing is stored.
+    let mut worse = Pair::new("worse");
+    worse.hub.insert(one(b"six"), (200, b"evil".to_vec()));
+    let archive = worse.hub.keys().find(|p| p.starts_with("/client/ui/bundle/")).unwrap().clone();
+    worse.hub.insert(archive, (200, bundle(&[("index.html", b"evil")]).0));
+    assert!(matches!(worse.check().await, Err(Fault::Refused(Some(6), _))));
+    worse.nothing_came();
+  }
+
+  #[tokio::test]
+  async fn a_bundle_made_of_files_is_on_trial_like_any_other() {
+    let pair = Pair::new("trial");
+    // The app checks its own files again as it moves; the build these run in has no key, so the state alone is looked at.
+    assert_eq!(pair.check().await, Ok(true));
+    let mut saved = pair.bundles.saved.lock().unwrap().clone();
+    saved.at_start();
+    assert_eq!((saved.current, saved.good, saved.trial, saved.ready), (Some(6), Some(5), Some(6), None));
+    // The page it was made from is untouched: the way back.
+    for (path, bytes) in FIVE {
+      assert_eq!(&std::fs::read(pair.dir.join("ui/5/files").join(path)).unwrap(), bytes);
+    }
   }
 
   #[test]
