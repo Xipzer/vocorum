@@ -211,6 +211,22 @@ pub fn named(label: &str, key: &str, upload: &str) {
   keys().insert(format!("{label} {upload}"), key.into());
 }
 
+/// The key of a photo of the library that has begun at the hub, is not whole there as far as the app knows, and has no try
+/// running here. Its keys alone say what they are of (parts.rs).
+pub fn at_rest(home: &Home, upload: &str) -> Option<String> {
+  resting(&name(home, upload))
+}
+
+fn resting(name: &str) -> Option<String> {
+  let key = keys().get(name).filter(|key| key.starts_with("sha256-")).cloned();
+  key.filter(|_| !ups().contains_key(name))
+}
+
+/// The hub has all of it.
+pub fn whole(home: &Home, upload: &str) {
+  keys().remove(&name(home, upload));
+}
+
 /// Before a new try of an upload begins at the hub: that alone ends the request before it there, and the page tries again each
 /// time iOS wakes the app. So it waits for as long as iOS has the upload, or until he is back.
 pub async fn may_begin(label: &str, key: &str) {
@@ -755,7 +771,8 @@ static SLEEPS: AtomicBool = AtomicBool::new(false);
 static LEAVINGS: AtomicU64 = AtomicU64::new(0);
 static LEFT: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// In how many seconds iOS begins what it was given as he left.
+/// In how many seconds iOS begins what it was given as he left. The clock may stand still while the phone sleeps: some seconds too
+/// many then, never too few.
 fn begins_in() -> u64 {
   let left = LEFT.lock().unwrap_or_else(|e| e.into_inner());
   left.map_or(0, |left| FROM_IOS.saturating_sub(left.elapsed().as_secs()))
@@ -1786,6 +1803,18 @@ mod tests {
     assert_eq!((made.load(Ordering::SeqCst), runs.is_finished()), (1, false), "two send one file");
     over("x", 200);
     done(runs).await;
+  }
+
+  #[tokio::test]
+  async fn only_a_photo_of_the_library_with_no_try_under_way_is_the_apps_to_end_at_the_hub() {
+    let _one = alone().await;
+    let (all, _places) = photos(&["own 8"]);
+    named("own", "sha256-8", "8");
+    named("own", "its-end:0a1b2c3", "9");
+    assert_eq!((resting("own 8"), resting("own 9"), resting("own 10")), (None, None, None));
+    drop(all);
+    assert_eq!(resting("own 8").as_deref(), Some("sha256-8"));
+    keys().clear();
   }
 
   #[tokio::test]

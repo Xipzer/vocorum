@@ -144,6 +144,7 @@ impl Home {
       stay: crate::stay::Stay::new(&dir),
       reports: Default::default(),
       uploads: Default::default(),
+      taken_back: crate::taken_back::TakenBack::new(&dir),
       pieces: Default::default(),
       kept: crate::kept::Kept::new(cache_folder(app, PAGES, label)),
       #[cfg(desktop)]
@@ -435,6 +436,7 @@ impl Home {
       self.pictures.empty();
     }
     crate::away::empty(self);
+    self.taken_back.empty();
     #[cfg(target_os = "ios")]
     crate::photos::ready(self, Vec::new());
     self.pieces.forget();

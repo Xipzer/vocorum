@@ -86,7 +86,10 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
   named(&mut headers, file.key);
   let key = format!("sha256-{key}");
   tokio::select! {
-    _ = away::may_begin(&home.label, &key) => {}
+    _ = async {
+      away::may_begin(&home.label, &key).await;
+      home.taken_back.wanted(&key).await;
+    } => {}
     _ = stop.ended() => return Err(CANCELLED.into()),
   }
   let begun = ask(home, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
@@ -116,6 +119,9 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
       if done.as_ref().is_err_and(|e| e.status == Some(0)) {
         going.leave();
       }
+      if done.is_ok() {
+        away::whole(home, &id);
+      }
       done
     }
     keep = stop.ended() => {
@@ -123,12 +129,18 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
         going.leave();
       } else {
         // He does not want it: the hub need not keep what it has.
-        let home = home.clone();
-        tauri::async_runtime::spawn(async move { let _ = away::let_go(&home, &id).await; ask(&home, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
+        home.taken_back.add(&id, &key);
+        crate::taken_back::say_soon(home);
       }
       Err(CANCELLED.into())
     }
   }
+}
+
+/// He does not want this one: iOS sends nothing of it any more, and the hub lets go of what it has.
+pub async fn let_go(home: &Home, id: String) -> Result<Value, UploadFailure> {
+  let _ = away::let_go(home, &id).await;
+  ask(home, Method::DELETE, format!("/client/uploads/parts/{id}"), &HeaderMap::new(), Vec::new()).await
 }
 
 /// The page's own name for the upload, by which the hub joins it to its message when the page is gone. One the hub does not

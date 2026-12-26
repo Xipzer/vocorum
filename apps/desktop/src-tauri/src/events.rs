@@ -559,6 +559,8 @@ impl Events {
     // What happened to the shell while the hub could not be reached is told now (reports.rs).
     if kind == "HELLO" {
       crate::reports::flush_soon(home.clone());
+      #[cfg(target_os = "ios")]
+      crate::taken_back::say_soon(home);
     }
     if kind == "NOTIFY" {
       let d = frame.get("d").cloned().unwrap_or(Value::Null);

@@ -153,6 +153,22 @@ test('he left with three photos under way: iOS brings each by itself, one after 
   expect(await sent('three from the bus')).toHaveLength(1)
 })
 
+test('the word to let go of an upload comes late: a message that went out keeps its file, and the photo begins anew', async () => {
+  const name = `late-word-${n}`
+  const start = async () => (await (await phone.fetch('/client/uploads/parts', { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-filename': 'photo.jpg', 'x-size': String(file.length), 'x-upload-key': name } })).json() as { id: string; have: number })
+  const drop = async (id: string) => (await phone.fetch(`/client/uploads/parts/${id}`, { method: 'DELETE' })).status
+  const { id } = await start()
+  await early('late-word', [`upload:${id}`], 'went out all the same')
+  await put(id, 0, file)
+  await waitFor(async () => (await sent('went out all the same')).length === 1)
+  expect([await drop(id), await drop(id)]).toEqual([204, 404])
+  const [one] = JSON.parse((await sent('went out all the same'))[0]!.attachments) as Array<{ url: string }>
+  expect(Buffer.from(await (await phone.fetch(new URL(one!.url, 'http://x').pathname)).arrayBuffer()).equals(file)).toBe(true)
+  // The same photo is the same upload there.
+  expect(await start()).toEqual({ id, have: 0 })
+  expect(await drop(id)).toBe(204)
+})
+
 test('app and phone send one file at the same time: the newer request ends the older, a late one hears where the hub is, and no byte is there twice', async () => {
   const id = await begin(), open = new AbortController()
   let more: ReadableStreamDefaultController<Uint8Array> | undefined

@@ -67,6 +67,7 @@ mod stands;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod stay;
+mod taken_back;
 mod voice;
 mod waits;
 mod workspace;
@@ -122,6 +123,7 @@ pub struct State {
   stay: stay::Stay,
   reports: reports::Reports,
   uploads: uploads::Uploads,
+  taken_back: taken_back::TakenBack,
   pieces: pieces::Pieces,
   kept: Arc<kept::Kept>,
   #[cfg(desktop)]
@@ -903,6 +905,13 @@ async fn away_keep(home: Home, request: tauri::ipc::Request<'_>) -> Result<(), S
 /// Answers once iOS sends nothing of it any more; an error: it may still.
 #[tauri::command]
 async fn away_let_go(home: Home, upload: String) -> Result<(), String> {
+  // The page says this of a message's files as he takes it back. A photo of the library whose try has failed meanwhile has
+  // nobody else to tell the hub; one still on its way here the page ends by its token.
+  #[cfg(target_os = "ios")]
+  if let Some(key) = away::at_rest(&home, &upload) {
+    home.taken_back.add(&upload, &key);
+    taken_back::say_soon(&home);
+  }
   away::let_go(&home, &upload).await
 }
 

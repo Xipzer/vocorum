@@ -323,6 +323,25 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     return `${more} bytes went up in the 45 s after`
   })
 
+  await test('photos taken back with no line, and the app ends: the hub lets go of them once the app is there again', async () => {
+    const text = 'NOT AFTER ALL', open = async () => (await (A.hub.attachments.parts as unknown as { unfinished(): Promise<Map<string, string>> }).unfinished()).size
+    const had = await open()
+    line.is(125_000)
+    await box.write(text); await box.library('Photo', 3, 2); await box.send()
+    await until('all three begun at the hub', async () => await open() === had + 3)
+    // Long enough for the tries under way to fail: nobody but the app knows of those uploads then.
+    line.gone(true); await sleep(20_000)
+    await until('Cancel', () => box.cancel(text)); await sleep(5000)
+    const during = await open()
+    kill(); line.gone(false)
+    await stop(); await start(true); await signedIn()
+    await until('the hub has let go of them', async () => await open() === had, 60)
+    assert.equal(during, had + 3)
+    assert.equal(await inChat(text), false)
+    await on('own', `(location.hash = '#/c/${work}', 1)`)
+    await box.empty()
+  })
+
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
   await test('another computer answers at the address as iOS begins: the log says who ended it, and it arrives in the end', async () => {
     const text = 'STRANGER', way = 'another app in front', folder = fs.mkdtempSync('/tmp/vocorum-stranger-')
