@@ -5,7 +5,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { askAbout, firstOf, StartedRows, useStartedPrograms, useStopStarted, type Started } from './StartedPrograms.tsx'
-import { api, type Service, type ServicesHost, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
+import { api, showsServices, type Service, type ServicesHost, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
 import { openSiteInWorkspace } from './board-route.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
@@ -316,7 +316,11 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   // What the last action from here did, shown on that service's page.
   const [outcome, setOutcome] = useState<{ unit: string; did: ServiceOutcome } | null>(null)
   const load = () => void store.loadServices().then(() => setError(null), (e: Error) => setError(couldNotRead("Couldn't load the services.", e)))
-  useEffect(load, [])
+  useEffect(() => {
+    const off = showsServices()
+    load()
+    return off
+  }, [])
   const allSites = useLaunchedSites()
   const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
   const { rows: everyStarted, told } = useStartedPrograms()

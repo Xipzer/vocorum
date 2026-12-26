@@ -3,6 +3,7 @@
 // say (an older app) still gets the whole list as SERVICES.
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { newsOf, type ServiceSummary } from '../src/services.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice
@@ -44,4 +45,29 @@ test('a window that takes the change gets only what changed; one that does not s
   expect([...t.hub.events.connections().find((c) => c.takes.size)!.takes]).toEqual(['services-delta'])
   a.close()
   b.close()
+})
+
+test('a window that shows no services hears only what is news of them', async () => {
+  const still: Array<{ t: string; d: Record<string, unknown> }> = [], shows: typeof still = []
+  const a = await open(still), b = await open(shows)
+  a.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: true, takes: ['services-delta', 'services-still'] } }))
+  b.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: true, takes: ['services-delta'] } }))
+  await waitFor(() => t.hub.events.connections().filter((c) => c.takes.has('services-delta')).length === 2 && t.hub.events.connections().some((c) => c.takes.has('services-still')))
+  const { services } = t.hub.sessions as unknown as { services: { emit(event: string, data: unknown): void } }
+  const row = { unit: 'a.service', status: 'running', memory: 2 }
+  services.emit('SERVICES', { services: [row], changed: [row], removed: [], news: null })
+  services.emit('SERVICES', { services: [row], changed: [row, { ...row, unit: 'b.service' }], removed: [], news: [row] })
+  const heard = (all: typeof still) => all.filter((f) => f.t === 'SERVICES_CHANGED').map((f) => (f.d['changed'] as unknown[]).length)
+  await waitFor(() => heard(shows).length === 2 && heard(still).length === 1)
+  expect(heard(shows)).toEqual([1, 2])
+  expect(heard(still)).toEqual([1])
+  a.close()
+  b.close()
+})
+
+test('what a service weighs and when its timer runs is no news; its state is', () => {
+  const s = { unit: 'a.service', status: 'running', memory: 1, next: null, lastRun: null, threads: [] } as unknown as ServiceSummary
+  expect(newsOf({ ...s, memory: 9, next: '2026-01-01T00:00:00Z', lastRun: { at: '2026-01-01T00:00:00Z', ok: true, error: null } })).toBe(newsOf(s))
+  expect(newsOf({ ...s, status: 'failed' })).not.toBe(newsOf(s))
+  expect(newsOf({ ...s, threads: ['81'] })).not.toBe(newsOf(s))
 })

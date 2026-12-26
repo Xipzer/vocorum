@@ -4528,7 +4528,7 @@ class Store {
 
   private serviceRead = 0
   private serviceLanded = 0
-  async loadServices() {
+  async loadServices(again = true): Promise<void> {
     if (!this.ownsFleet()) return
     const viewer = this.data.viewerVersion
     const read = ++this.serviceRead
@@ -4547,7 +4547,11 @@ class Store {
     const { services, host, replicas } = reply
     this.serviceLanded = read
     if (heard === this.servicesHeard) this.set({ services, servicesHost: host, ...(copies === this.replicasHeard && { replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) }) })
-    else this.set({ servicesHost: host })
+    else {
+      this.set({ servicesHost: host })
+      // What it heard meanwhile was of a few of them: the rest is as old as before.
+      if (again) return this.loadServices(false)
+    }
   }
 
   // The action's answer is a list like any read's, ordered with them by when it was asked for: a read

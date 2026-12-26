@@ -1119,7 +1119,7 @@ export const reconnectNow = () => new Promise<boolean>((end) => {
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
 // pulse: a browser's page wants to hear every 15 seconds that the hub is there; the apps ask for themselves (events.rs).
 // away: 'locked' while the computer's screen is locked, else not there.
-let focus: { channel_id: string | null; visible: boolean; front: boolean; away?: 'locked'; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, front: true, live: [], typing: [], takes: native ? ['open-here', 'confirm-here', 'services-delta', 'writing'] : ['open-here', 'confirm-here', 'services-delta', 'pulse', 'writing'] }
+let focus: { channel_id: string | null; visible: boolean; front: boolean; away?: 'locked'; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, front: true, live: [], typing: [], takes: native ? ['open-here', 'confirm-here', 'services-delta', 'services-still', 'writing'] : ['open-here', 'confirm-here', 'services-delta', 'services-still', 'pulse', 'writing'] }
 const writing = new WritingOut(() => sendFocus())
 const sendFocus = () => {
   const d = { ...focus, writing: writing.signal() }
@@ -1140,6 +1140,16 @@ export function reportTakes(form: string) {
   if (focus.takes.includes(form)) return
   focus = { ...focus, takes: [...focus.takes, form] }
   sendFocus()
+}
+// While a list of the services is open, each reading of them is sent; else only what is news (src/services.ts, newsOf).
+let lists = 0
+export function showsServices() {
+  const say = () => {
+    focus = { ...focus, takes: [...focus.takes.filter((t) => t !== 'services-still'), ...(lists ? [] : ['services-still'])] }
+    sendFocus()
+  }
+  if (!lists++) say()
+  return () => { if (!--lists) say() }
 }
 export function reportFocus(next: { channel_id: string | null; visible: boolean; front: boolean; away: 'locked' | undefined }) {
   const same = next.channel_id === focus.channel_id && next.visible === focus.visible

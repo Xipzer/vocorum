@@ -74,6 +74,9 @@ export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceS
 // What the hub keeps of a unit for itself: when its file was written, and which run (systemd's invocation) it saw last.
 type Private = { fileMtime: number | null; invocation?: string | null }
 export type StartedProgram = Omit<AgentProgram, 'session'> & { thread: string | null }
+// What a window has to hear of a service while no list of them is open there: not what it weighs, nor when a timer ran or
+// runs next. Those moved at every look, and were a sixth of all a window at rest was sent.
+export const newsOf = ({ memory: _, next: __, lastRun: ___, ...rest }: ServiceSummary) => JSON.stringify(rest)
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
 // clear: a failed unit's mark goes (systemctl reset-failed); nothing is started or stopped.
 export const SERVICE_VERBS = ['start', 'stop', 'restart', 'clear'] as const
@@ -286,7 +289,7 @@ export class Services {
     } catch {}
     // Each unit on the list now, as the text a device is sent of it.
     const seen = new Map<string, string>()
-    const changed: ServiceSummary[] = []
+    const changed: ServiceSummary[] = [], news: ServiceSummary[] = []
     const now = Date.now()
     const all = parseShow(show.stdout), parsed = all.filter((u) => this.ours(u))
     // Only a hub that is a service of this login does something to the others unasked. One started by hand (a
@@ -351,7 +354,10 @@ export class Services {
       const { fileMtime: _, invocation: __, ...pub } = next
       const text = JSON.stringify(pub)
       seen.set(unit, text)
-      if (this.sent.get(unit) !== text) changed.push(pub)
+      if (this.sent.get(unit) !== text) {
+        changed.push(pub)
+        if (!this.sent.has(unit) || newsOf(JSON.parse(this.sent.get(unit)!)) !== newsOf(pub)) news.push(pub)
+      }
     }
     for (const unit of [...this.units.keys()].filter((unit) => !seen.has(unit))) {
       this.units.delete(unit)
@@ -371,7 +377,7 @@ export class Services {
     const revision = JSON.stringify(replicas, (key, value) => key === 'ageSeconds' ? undefined : value)
     // Whole, and as what changed: a window that takes the smaller form is sent only that (hub.ts).
     if (!first && (changed.length || removed.length || revision !== this.replicaRevision)) {
-      this.emit('SERVICES', { services: this.list(), changed, removed, replicas })
+      this.emit('SERVICES', { services: this.list(), changed, removed, replicas, news: news.length || removed.length || revision !== this.replicaRevision ? news : null })
     }
     // What the devices have now: only once it was sent (or, at the first look, is what they get on connecting).
     this.sent = seen

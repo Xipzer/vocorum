@@ -460,8 +460,10 @@ export class Hub {
       if (event === 'SERVICES') {
         // The list changes often (a unit starts, a timer moves on) and is large: a window that said
         // it takes the change alone gets SERVICES_CHANGED {changed, removed}; the rest get the list.
-        const { services, changed, removed, replicas } = data as { services: unknown[]; changed: unknown[]; removed: string[]; replicas?: unknown }
-        this.events.send('SERVICES_CHANGED', { changed, removed, replicas }, { hubOwner: true, takes: 'services-delta' })
+        // One that shows no services says so too (services-still), and hears only of news.
+        const { services, changed, removed, replicas, news = changed } = data as { services: unknown[]; changed: unknown[]; removed: string[]; replicas?: unknown; news?: unknown[] | null }
+        this.events.send('SERVICES_CHANGED', { changed, removed, replicas }, { hubOwner: true, takes: 'services-delta', lacks: 'services-still' })
+        if (news) this.events.send('SERVICES_CHANGED', { changed: news, removed, replicas }, { hubOwner: true, takes: 'services-still' })
         this.events.send('SERVICES', { services, replicas }, { hubOwner: true, lacks: 'services-delta' })
       } else this.events.send(event, sent, audience)
       if (event === 'SESSION_STATE') void this.threadNames.sessionChanged(state.id).catch((error) => console.error('[thread-names]', error))
