@@ -1,4 +1,4 @@
-// A message or edit the hub held back because it looks like it holds a key or password
+// A message or edit held back, by the box at Send or by the hub, because it looks like it holds a key or password
 // (docs/secrets-vault.md): a bar over the box says so and offers Move to vault (each secret saved
 // by name for the chosen machines, and the message sent with `[secret: NAME]` in its place), Send
 // anyway (as it is, secret_ok) and Cancel (the words stay in the box). The value itself is never

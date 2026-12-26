@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { MaskedText, maskSecrets } from '../src/mask-secrets.ts'
 import { pageSecrets } from '../src/page-secrets.ts'
 import { displayText } from '../src/hidden-words.ts'
-import { secretSpans } from '../src/vault.ts'
+import { secretSpans } from '../src/secret-patterns.ts'
 
 const board = (text: string) => maskSecrets(`## Now\n${text}\n`).slice(7, -1)
 const names = ['PAYMENTS_TOKEN', 'A', 'DB_PASSWORD', 'GITHUB_TOKEN_2', 'MNEMONIC', 'SEED', `K${'_LONG'.repeat(12)}`]

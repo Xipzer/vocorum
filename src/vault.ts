@@ -17,16 +17,8 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
-import { secretsOf } from './secret-patterns.ts'
+import { secretSpans } from './secret-patterns.ts'
 import { writeWhole } from './whole-file.ts'
-
-// Where a message's text looks like it holds a key or password: the same high-confidence kinds the
-// rotate list uses. Positions only; the sender has the text.
-export function secretSpans(text: string): Array<{ kind: string; start: number; end: number }> {
-  const found = secretsOf(text).map(({ kind, start, end }) => ({ kind, start, end }))
-  // KEY=ghp_... is one secret, not two: keep the widest.
-  return found.filter((f) => !found.some((o) => o !== f && o.start <= f.start && o.end >= f.end && o.end - o.start > f.end - f.start)).sort((a, b) => a.start - b.start)
-}
 
 // A message from the app that looks like it holds a secret is held back before it reaches any agent
 // or Discord: the app offers to move it into the vault, or to send it anyway (secret_ok).

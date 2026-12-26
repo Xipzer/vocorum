@@ -64,6 +64,7 @@ import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
+import { secretSpans } from '../../src/secret-patterns.ts'
 import { textHeight } from './text-height.ts'
 import { haptic } from './haptics.ts'
 import { useFittedLine } from './fit-line.ts'
@@ -831,8 +832,9 @@ export function Composer({
     }
   }
   useLayer(typedInvite && !inviting, () => setInviteInput(null), { typed: true })
-  // A send the hub held back as a secret (SecretGuard.tsx): its words and how to send them again.
-  const [guard, setGuard] = useState<{ nonce: string; text: string; spans: SecretSpan[]; resend: (content: string, secretOk: boolean) => Promise<void> } | null>(null)
+  // A send held back as a secret (SecretGuard.tsx), here or by the hub: its words and how to send them again.
+  // Without `resend` it never left the box, and goes from there as any send does, `way` as he pressed.
+  const [guard, setGuard] = useState<{ nonce: string; text: string; spans: SecretSpan[]; way?: Way; resend?: (content: string, secretOk: boolean) => Promise<void> } | null>(null)
   const guardOwner = useRef<{ nonce: string; revision: number } | undefined>(undefined)
   const [pick, setPick] = useState(0)
   // The text Escape closed the command list on: it opens again once the text changes.
@@ -2120,7 +2122,8 @@ export function Composer({
       handedOver(ok)
     }
   }
-  const send = async (way?: Way) => {
+  // `checked`: the words he let through at the bar, a key's name in its place or as they are.
+  const send = async (way?: Way, checked?: string) => {
     // A held Enter or another delivery gesture still belongs to the card,
     // not the underlying message (which may consist solely of attachments).
     if (inviting || composition.current) return
@@ -2162,20 +2165,28 @@ export function Composer({
     // A new thread on a picked model starts with it, as /new-session; never a message and a switch after.
     const startModel = startsHere && !target && !files.length && !replyTo && takesModel(channelId) ? choiceFor(channelId) : null
     if (startModel) return startThread(body, startModel)
+    // The words are kept before their emoji are looked up: a slow list must not hold them in the box.
+    const drawn = emojiNow(checked ?? body, guildId), words = drawn ?? checked ?? body
+    // Asked before anything leaves the box: what goes to the hub first empties it, and comes back a moment later.
+    if (!target && checked === undefined) {
+      const spans = secretSpans(words)
+      if (spans.length) return guard ? undefined : setGuard({ nonce: `box-${textRevision.current}`, text: words, spans, way })
+    }
     if (writer) stopWriting(channelId)
     const going = goingNow(way)
     photoRequest.current = null
     const content = text
     const sentText = textRevision.current, sentReply = replyRevision.current
     if (!target) {
-      // The words are kept before their emoji are looked up: a slow list must not hold them in the box.
-      const named = emojiNow(body, guildId)
+      // Of a key he moved to the vault nothing is kept, not even in what would come back to the box.
+      const typed = checked === undefined || checked === guard?.text ? content : `${SILENT_PREFIX.exec(content)?.[0] ?? ''}${checked}`
       const intent = {
-        channelId, content: named ?? body,
-        ...(content !== (named ?? body) && { typed: content }),
-        ...(named === null && { emoji: guildId }),
+        channelId, content: words,
+        ...(typed !== words && { typed }),
+        ...(drawn === null && { emoji: guildId }),
         ...(flags && { flags }),
         ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }),
+        ...(checked !== undefined && { secretOk: true }),
         ...going,
       }
       // With files too it is the outbox's from here, and in the chat: its box is free, however long they take.
@@ -2256,6 +2267,14 @@ export function Composer({
       setPosting(null)
     }
   }
+  // A key goes to the vault first: by then the box may hold a file more, or other words, which are not what he let through.
+  const letGo = useRef(async (_nonce: string, _words: string) => {})
+  useLayoutEffect(() => {
+    letGo.current = async (nonce, words) => {
+      if (guard?.nonce !== nonce || guardOwner.current?.nonce !== nonce || guardOwner.current.revision !== textRevision.current || sending.current) return
+      await send(guard.way, words)
+    }
+  })
   // A later pick belongs to the next draft and cannot move this send's ring.
   const going = posting ? uploads.filter(u => posting.has(u.key)) : []
   const posted = going.length ? going.reduce((sum, u) => sum + (u.attachment ? 1 : (u.progress ?? 0)), 0) / going.length : 0
@@ -2398,7 +2417,7 @@ export function Composer({
             </button>
           </div>
         )}
-        {guard && <SecretGuard key={guard.nonce} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
+        {guard && <SecretGuard key={guard.nonce} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend ?? ((words) => letGo.current(guard.nonce, words))} onCancel={() => setGuard(null)} />}
         {!pausedForm && slash.header}
         {press?.late && <div className="footer-line" data-row-action="" role="status"><span>Sends after the message above</span></div>}
         {named && (

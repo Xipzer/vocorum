@@ -74,3 +74,12 @@ export function secretsOf(text: string): Array<{ kind: string; start: number; en
   })
   return found
 }
+
+// Where a message's text looks like it holds a key or password: the same high-confidence kinds the
+// rotate list uses. Positions only; the sender has the text. The app asks at Send, the hub of
+// whatever reaches it.
+export function secretSpans(text: string): Array<{ kind: string; start: number; end: number }> {
+  const found = secretsOf(text).map(({ kind, start, end }) => ({ kind, start, end }))
+  // KEY=ghp_... is one secret, not two: keep the widest.
+  return found.filter((f) => !found.some((o) => o !== f && o.start <= f.start && o.end >= f.end && o.end - o.start > f.end - f.start)).sort((a, b) => a.start - b.start)
+}
