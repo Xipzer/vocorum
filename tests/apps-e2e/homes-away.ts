@@ -98,12 +98,12 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
     /** Send, by its own button; the same in one script with something else. */
     press: press('button[aria-label="Send"]'),
     /** The newest films or photos of the library. */
-    async library(kind: 'Photo' | 'Video', count = 1) {
-      await on('own', press('.composer [aria-label="Add to message"]'))
+    async library(kind: 'Photo' | 'Video', count = 1, first = 0) {
+      await on('own', `document.querySelector('.attach-sheet:not(.leaving)') ? 1 : ${press('.composer [aria-label="Add to message"]')}`)
       const tiles = `[...document.querySelectorAll('.attach-tile[aria-label^=${kind}]')]`
-      await until(`the newest ${kind}s`, () => on('own', `${tiles}.slice(0, ${count}).filter((tile) => tile.querySelector('img')?.naturalWidth).length === ${count} ? 1 : 0`), 40)
+      await until(`the newest ${kind}s`, () => on('own', `${tiles}.slice(${first}, ${first + count}).filter((tile) => tile.querySelector('img')?.naturalWidth).length === ${count} ? 1 : 0`), 40)
       for (let i = 0; i < count; i++) {
-        await on('own', `(${tiles}[${i}].click(), 1)`)
+        await on('own', `(${tiles}[${first + i}].click(), 1)`)
         await until('it is picked', () => on('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length === ${i + 1} ? 1 : 0`))
       }
     },

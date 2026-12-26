@@ -10,6 +10,8 @@ const BUNDLE = 'dev.xipz.vocorum', T = '/tmp/vocorum-ios-homes'
 const options = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
 const bash = (script: string) => execFileSync('ssh', [...options, host, '/bin/bash', '-s'], { input: `set -euo pipefail\n${SIM_INSTALL}\nT=${T}; udid=$(cat $T/udid 2>/dev/null || true)\n${script}\n`, encoding: 'utf8' }).trim()
 const DATA = `data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data)`
+/** What the app wrote in its log, its times with it: Tauri sends that to the system's log, not to where simctl looks for it. */
+export const IOS_SAID = (since: string) => `xcrun simctl spawn "$udid" log show ${since} --style compact --predicate 'subsystem == "${BUNDLE}" AND eventMessage CONTAINS "[stderr]"' 2>/dev/null`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 let forward: ChildProcess | null = null
@@ -28,7 +30,7 @@ export async function launchIos({ app, link, ports, device = process.env['VOCORU
       xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
       sim_app_install "$udid" ${app} ${BUNDLE}`)
   }
-  const door = bash(`${DATA}; mkdir -p "$data/tmp/door"; rm -f "$data"/tmp/door/*; SIMCTL_CHILD_VOCORUM_E2E_ALERTS=1 SIMCTL_CHILD_VOCORUM_E2E_DOOR="$data/tmp/door" xcrun simctl launch --stderr=$T/app.log "$udid" ${BUNDLE} ${link ? '--pair "$(cat $T/link)"' : ''} >/dev/null; rm -f $T/link; echo "$data/tmp/door"`)
+  const door = bash(`${DATA}; mkdir -p "$data/tmp/door"; rm -f "$data"/tmp/door/*; SIMCTL_CHILD_VOCORUM_E2E_ALERTS=1 SIMCTL_CHILD_VOCORUM_E2E_DOOR="$data/tmp/door" xcrun simctl launch "$udid" ${BUNDLE} ${link ? '--pair "$(cat $T/link)"' : ''} >/dev/null; rm -f $T/link; echo "$data/tmp/door"`)
   // One connection for all that is asked: a line in, a line out.
   const line = spawn('ssh', [...options, host, `/bin/bash -c 'cd ${door} && while read -r n ask; do rm -f answer-*; echo "$ask" | base64 -D > new && mv new ask-$n.js; i=0; while [ ! -f answer-$n.json ] && [ $i -lt 160 ]; do sleep 0.05; i=$((i+1)); done; echo "$n $(base64 < answer-$n.json 2>/dev/null | tr -d "\\n")"; done'`], { stdio: ['pipe', 'pipe', 'ignore'] })
   const waiting = new Map<number, (answer: string | null) => void>()
@@ -45,7 +47,7 @@ export async function launchIos({ app, link, ports, device = process.env['VOCORU
     sh: (script: string) => bash(`${DATA}; cd $T; ln -sfn "$data/Library/Application Support/${BUNDLE}" config; ${script}`),
     open: (url: string) => bash(`xcrun simctl openurl "$udid" ${JSON.stringify(url)}`),
     picture: (to: string) => bash(`xcrun simctl io "$udid" screenshot --type=png $T/shot.png >/dev/null 2>&1; cp $T/shot.png ${to}`),
-    log: () => bash('tail -60 $T/app.log'),
+    log: () => bash(`${IOS_SAID('--last 10m')} | tail -60`),
     async stop() {
       line.kill()
       bash(`xcrun simctl terminate "$udid" ${BUNDLE} >/dev/null 2>&1 || true`)
@@ -56,5 +58,5 @@ export async function launchIos({ app, link, ports, device = process.env['VOCORU
 export function cleanIos() {
   forward?.kill()
   forward = null
-  bash(`if [ -n "$udid" ]; then ${process.env['VOCORUM_E2E_KEEP'] ? 'cp $T/app.log /tmp/vocorum-ios-homes.log || true; ' : ''}xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; xcrun simctl delete "$udid" >/dev/null 2>&1 || true; fi; rm -rf $T`)
+  bash(`if [ -n "$udid" ]; then ${process.env['VOCORUM_E2E_KEEP'] ? `${IOS_SAID('--last 2h')} > /tmp/vocorum-ios-homes.log || true; ` : ''}xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; xcrun simctl delete "$udid" >/dev/null 2>&1 || true; fi; rm -rf $T`)
 }

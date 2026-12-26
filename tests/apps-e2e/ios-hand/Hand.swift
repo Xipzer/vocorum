@@ -1,6 +1,6 @@
 import XCTest
 
-/// What `simctl` cannot do to a phone: its side button ("press"), and the sheet drawn down over the app and pushed up again
+/// What `simctl` cannot do to a phone, or not at once: its side button ("press"), the way to the Home Screen ("home"), and the sheet drawn down over the app and pushed up again
 /// ("pull", "push"). Done whenever a file of that name is there, for as long as the folder is.
 final class Hand: XCTestCase {
   func testHand() throws {
@@ -11,7 +11,7 @@ final class Hand: XCTestCase {
       let at = { (y: CGFloat) in screen.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: y)) }
       at(from).press(forDuration: 0.05, thenDragTo: at(to))
     }
-    let ways: [(String, () -> Void)] = [("press", { XCUIDevice.shared.perform(button) }), ("pull", { draw(0.001, 0.7) }), ("push", { draw(0.999, 0.2) })]
+    let ways: [(String, () -> Void)] = [("press", { XCUIDevice.shared.perform(button) }), ("home", { XCUIDevice.shared.press(.home) }), ("pull", { draw(0.001, 0.7) }), ("push", { draw(0.999, 0.2) })]
     FileManager.default.createFile(atPath: folder.appendingPathComponent("ready").path, contents: nil)
     while FileManager.default.fileExists(atPath: folder.path) {
       for (name, does) in ways where (try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))) != nil { does() }

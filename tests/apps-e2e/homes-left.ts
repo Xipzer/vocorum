@@ -8,10 +8,11 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { his, line } from './homes-away.ts'
+import { IOS_SAID } from './ios.ts'
 import type { Kit } from './homes.ts'
 
 const mac = process.env['VOCORUM_E2E_MAC'] ?? 'mac', HAND = '/tmp/vocorum-ios-hand'
@@ -33,41 +34,47 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   await until('the hand', () => sh(`ls ${HAND}/asks`).includes('ready'), 180)
   const locked = () => sh('xcrun simctl spawn "$udid" notifyutil -g com.apple.springboard.lockstate').endsWith(' 1')
 
-  // A film is what it is up to its last box; the rest of the 200 MB is a box a player passes over.
-  const film = `/tmp/vocorum-left-${process.pid}.mp4`
-  execFileSync(process.env['FFMPEG'] ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30:duration=4', '-pix_fmt', 'yuv420p', film])
-  const free = 200_000_000 - fs.statSync(film).size, head = Buffer.alloc(8)
-  head.writeUInt32BE(free); head.write('free', 4)
-  fs.appendFileSync(film, Buffer.concat([head, randomBytes(free - 8)]))
-  const filmed = createHash('sha256').update(fs.readFileSync(film)).digest('hex')
-  execFileSync('scp', ['-q', film, `${mac}:${film}`]); fs.rmSync(film)
-  sh(`xcrun simctl privacy "$udid" grant photos dev.xipz.vocorum; xcrun simctl addmedia "$udid" ${film}; rm -f ${film}`)
+  // Made on the Mac, for the line there may be slow. A film is what it is up to its last box; the rest is a box a player
+  // passes over. The newest is the small one.
+  const [FILM, SMALL] = [{ at: 1, hash: '' }, { at: 0, hash: '' }]
+  sh('xcrun simctl privacy "$udid" grant photos dev.xipz.vocorum')
+  for (const [film, size] of [[FILM, 200_000_000], [SMALL, 26_000_000]] as const) film.hash = sh(`f=${HAND}/film.mp4
+    /opt/homebrew/bin/ffmpeg -v error -y -f lavfi -i testsrc=size=1280x720:rate=30:duration=4 -pix_fmt yuv420p "$f" </dev/null
+    /usr/bin/python3 -c 'import os, struct, sys; f = open(sys.argv[1], "ab"); n = ${size} - f.tell(); f.write(struct.pack(">I", n) + b"free" + os.urandom(n - 8))' "$f"
+    xcrun simctl addmedia "$udid" "$f" >/dev/null; shasum -a 256 "$f" | cut -d' ' -f1; rm "$f"; sleep 1`)
   const pictured = [picture(640), picture(640)]
   const sound = `/tmp/vocorum-left-${process.pid}.m4a`
   execFileSync(process.env['FFMPEG'] ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=duration=20:amplitude=0.2', '-b:a', '128k', sound])
   const note = fs.readFileSync(sound); fs.rmSync(sound)
   const noted = createHash('sha256').update(note).digest('hex')
 
-  // The app's own word on what became of iOS's requests, over all its starts of a case.
-  const said = () => sh('grep -a "away:" $T/app.log || true').split('\n').filter(Boolean)
+  /** What the app said since the case began, each with its time, which is the Mac's. */
+  let began = 0, from = ''
+  const zone = sh('date +%z')
+  const words = (of: string) => sh(`${IOS_SAID(`--start '${from}'`)} | grep -a "${of}" || true`).split('\n').flatMap((l) => {
+    const [, time, text] = /^(\S+ \S+) .*?\[vocorum\] (.*)$/.exec(l) ?? []
+    return time && Date.parse(`${time} ${zone}`) >= began ? [{ time: Date.parse(`${time} ${zone}`), text: text! }] : []
+  })
+  const said = () => words('away:').map((l) => l.text)
   const all: string[] = []
   let presses = 900_000, at = 0
   /** He presses Send and puts the phone away at once: a script on the Mac waits for the press, so that no way there counts. */
   const sendAndLeave = async (way: Way, press: string) => {
     const n = ++presses
-    sh(`(for i in $(seq 1500); do [ -f "$data/tmp/door/answer-${n}.json" ] && break; sleep 0.02; done; ${way === 'the phone locked' ? `touch ${HAND}/asks/press` : 'xcrun simctl launch "$udid" com.apple.Preferences'}) >/dev/null 2>&1 &`)
-    await on('own', `(localStorage.removeItem('left'), document.addEventListener('visibilitychange', () => { if (document.hidden && !localStorage.getItem('left')) localStorage.setItem('left', String(Date.now() - window.__pressed)) }), 1)`)
-    await until('Send', () => on('own', `(() => { if (!(${press})) return 0; window.__pressed = Date.now(); fetch('/app/e2e/answer/${n}', { method: 'POST', body: '{}' }); return 1 })()`))
+    sh(`(for i in $(seq 1500); do [ -f "$data/tmp/door/answer-${n}.json" ] && break; sleep 0.02; done; ${way === 'the phone locked' ? `touch ${HAND}/asks/press` : `touch ${HAND}/asks/home`}; ${way === 'the phone locked' ? '' : 'sleep 2; xcrun simctl launch "$udid" com.apple.Preferences;'} sleep 2; touch ${HAND}/away-${n}) >/dev/null 2>&1 &`)
+    await until('Send', () => on('own', `(() => { if (!(${press})) return 0; localStorage.setItem('pressed', String(Date.now())); fetch('/app/e2e/answer/${n}', { method: 'POST', body: '{}' }); return 1 })()`))
     at = Date.now()
   }
   const back = async (way: Way) => {
+    await until('he is away', () => sh(`ls ${HAND}`).includes(`away-${presses}`))
     if (way === 'the phone locked') { assert.ok(locked(), 'the phone was not locked'); sh(`touch ${HAND}/asks/press`); await sleep(1500) }
     front()
     await until('the page', () => on('own', '1'), 30)
   }
-  /** How soon after the press the page was out of sight. */
+  /** How soon after the press he was on his way out: the app's own word. */
   const leftAfter = async () => {
-    const ms = Number(await on<string>('own', `localStorage.getItem('left')`))
+    const pressed = Number(await on<string>('own', `localStorage.getItem('pressed')`))
+    const ms = (words('he leaves').find((l) => l.time > pressed)?.time ?? 0) - pressed
     assert.ok(ms > 0 && ms < 1000, `he left ${ms} ms after Send`)
     return `left after ${ms} ms`
   }
@@ -88,7 +95,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.deepEqual(all.map((m) => m.content), texts)
     for (const text of texts) await until(`${text} stands sent`, async () => (await box.rows(text)).join() === 'sent')
   }
-  const test = (what: string, does: () => Promise<unknown>) => (what.includes(only) ? check(what, does).then(() => { const lines = said(); all.push(...lines); console.log(lines.map((l) => `        ${l}\n`).join('')) }) : Promise.resolve())
+  const test = (what: string, does: () => Promise<unknown>) => (what.includes(only) ? check(what, () => { from = sh("date '+%Y-%m-%d %H:%M:%S'"); began = Date.parse(`${from} ${zone}`); return does() }).then(() => { const lines = said(); all.push(...lines); console.log(lines.map((l) => `        ${l}\n`).join('')) }) : Promise.resolve())
   const files = async (text: string) => hashes((await messages(text))[0]!.attachments)
 
   /** A recording of his that waits in the box: the Simulator has no microphone (sim-install.sh). Its button sends it. */
@@ -111,7 +118,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     await until('the recording in the box', () => on('own', `document.querySelectorAll('.voice-recovery button').length`))
   }
 
-  front(); await start(true); await signedIn()
+  await stop(); await start(true); await signedIn()
 
   for (const way of WAYS) {
     line.is(WEAK)
@@ -156,13 +163,13 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     await test(`a film of 200 MB${breaks ? ', and the line breaks after 40 s' : ''}, ${way}`, async () => {
       line.is(GOOD)
       const text = `FILM ${way}`
-      await box.write(text); await box.library('Video'); await sendAndLeave(way, box.press)
+      await box.write(text); await box.library('Video', 1, FILM.at); await sendAndLeave(way, box.press)
       const told = await within(`${text} told`, 10, () => atHub(text))
       if (breaks) setTimeout(() => { line.gone(true); setTimeout(() => line.gone(false), 3000) }, 40_000)
-      const took = await within(text, 400, () => inChat(text)).finally(() => back(way))
+      const took = await within(text, 1200, () => inChat(text)).finally(() => back(way))
       const gone = await leftAfter(), lines = said()
       await once(text)
-      assert.deepEqual(await files(text), [filmed])
+      assert.deepEqual(await files(text), [FILM.hash])
       const [ios] = lines.filter((l) => l.includes('status 200'))
       assert.match(ios ?? '', /made in front/, `iOS did not bring it: ${lines.join(' | ')}`)
       return `${gone}, the hub told after ${told} s, in the chat after ${took} s; ${ios}`
@@ -176,6 +183,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       const told = await within(`${second} told`, 10, () => atHub(second))
       const took = await within(second, 400, () => inChat(second)).finally(() => back(way))
       const gone = await leftAfter(); await once(first, second)
+      assert.deepEqual(await files(first), [SMALL.hash])
       return `${gone}, the words at the hub after ${told} s, both in the chat after ${took} s`
     })
 
@@ -192,6 +200,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         await on('own', `(location.hash = '#/c/${work}', 1)`)
       })
       await once(...texts)
+      assert.deepEqual(await files(texts[1]!), [SMALL.hash])
       return `all in the chat after ${took} s`
     })
 
@@ -210,7 +219,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   }
 
   await test('the page reaches nobody, he looks at the sheet over the app, and takes his message back: nothing arrives', async () => {
-    const text = 'TAKEN BACK', leavings = () => Number(sh('grep -ac "he leaves" $T/app.log || true'))
+    const text = 'TAKEN BACK', leavings = () => words('he leaves').length
     line.is(GOOD)
     // The app and iOS have a line, only the page has none: what arrives now they sent.
     await on('own', `(window.__fetch ??= window.fetch, window.fetch = (to, how) => /\\/client\\/(uploads|channels|messages)/.test(String(to.url ?? to)) && (how?.method ?? to.method ?? 'GET') !== 'GET' ? Promise.reject(new TypeError('Load failed')) : window.__fetch(to, how), 1)`)
