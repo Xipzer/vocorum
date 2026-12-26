@@ -4023,6 +4023,9 @@ class Store {
         if (state) this.set({ state: { ...state, user_status: d } })
         break
       }
+      case 'LOGIN_NEWS':
+        if (this.data.state) this.set({ state: { ...this.data.state, login_news: d.news } })
+        break
       // The hub's owner turned recording of how he uses the app on or off (telemetry.ts).
       case 'TELEMETRY': {
         const state = this.data.state

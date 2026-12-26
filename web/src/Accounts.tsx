@@ -9,7 +9,7 @@ import { Avatar, machinePicture } from './Avatar.tsx'
 import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit } from './KeyLimit.tsx'
-import { activeOn, byUse, capShare, CLOSE, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { activeOn, byUse, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
@@ -31,7 +31,7 @@ export function capped(a: PlanAccount): { limit: PlanLimit; used: string; left: 
   return { limit: { id: 'spent', label: 'Spent', used, limit: most }, used: `${money(used)} of ${limitMoney(most)}`, left: used > most ? `${money(used - most)} over` : `${money(most - used)} left` }
 }
 
-const actionNeeded = (a: PlanAccount) => a.status === 'credit' || (a.status === 'login' && (a.active || a.threads.length > 0))
+export const actionNeeded = (a: PlanAccount) => a.status === 'credit' || (a.status === 'login' && (a.active || a.threads.length > 0))
 // Its tone: red where something must be done or a key is past its monthly limit, amber while limited or near a limit.
 const toneOf = (a: PlanAccount) => (actionNeeded(a) || (capShare(a) ?? 0) >= 100 ? 'stopped' : (capShare(a) ?? 0) >= CLOSE ? 'close' : a.status === 'limited' || stateOf(a) === 'close' ? 'close' : 'ok')
 
@@ -39,14 +39,15 @@ const measured = (l: PlanLimit | null): l is PlanLimit => !!l && l.last_read ===
 
 /** The end of its line: what is wrong with it, else when its nearest limit starts again. `back` is that moment
  *  for one that cannot be used until then. */
-function whenOf(a: PlanAccount, now: number): { text: string; back?: true } {
+function whenOf(a: PlanAccount, now: number, machine?: string): { text: string; back?: true } {
   if (a.status === 'credit') return { text: 'Out of credit' }
   if (a.status === 'login') return { text: actionNeeded(a) ? 'Sign in again' : 'Signed out' }
   if (a.status === 'unreachable') return { text: 'Not reachable' }
   if (partly(a)) return { text: `${modelWord(a.limited_by!.model!)} limited` }
   if (a.status === 'limited') return a.until && a.until > now ? { text: shortMoment(a.until, now), back: true } : { text: 'Limited' }
   if (a.kind === 'key') return { text: a.spend_limit ? `${a.spend?.month === undefined ? 'limit' : 'of'} ${limitMoney(a.spend_limit.month)}` : a.spend?.month === undefined ? '' : 'this month' }
-  const l = tightest(a)
+  const ends = endsText(a, now, machine), l = tightest(a)
+  if (ends && !(l && share(l) >= 100)) return { text: ends.replace(/ \d\d?[:.].*$/, '') }
   if (!l) return { text: '' }
   if (l.last_read !== undefined) return { text: 'Reset' }
   if (share(l) >= 100 && l.resets_at && l.resets_at > now) return { text: shortMoment(l.resets_at, now), back: true }
@@ -68,10 +69,19 @@ function brief(a: PlanAccount, now: number) {
 }
 /** Where a login or key is, in words. */
 export const savedOn = (machines: string[], how = 'Saved') => `${how} on ${listed(machines)}`
+/** All of it, and what its machines go on with then: "Ends Sun 14:20 on Studio, then harbour@example.com". */
+export function endLines(a: PlanAccount, all: PlanAccount[], now: number, machine?: string): string[] {
+  const on = new Map<string, string[]>()
+  for (const e of a.ends ?? []) if (e.at > now && (!machine || e.machine === machine)) {
+    const then = all.find((b) => b.id === e.then), key = JSON.stringify([endWords(e, now), then ? `then ${named(then, all)}` : `the last ${a.provider} login there`])
+    on.set(key, [...(on.get(key) ?? []), e.machine])
+  }
+  return [...on].map(([key, machines]) => { const [ends, then] = JSON.parse(key) as [string, string]; return `${ends} on ${listed(machines)}, ${then}` })
+}
 /** In its menu: all there is to know that its line leaves out, on `machine` with its state there. */
-function details(a: PlanAccount, now: number, machine?: string) {
+function details(a: PlanAccount, all: PlanAccount[], now: number, machine?: string) {
   const away = signedOutOn(a), also = a.machines.filter((m) => m !== machine && !away.includes(m))
-  return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && savedOn(also, machine ? 'Also saved' : 'Saved')].filter(Boolean).join(' · ')
+  return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now), ...endLines(a, all, now, machine), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && savedOn(also, machine ? 'Also saved' : 'Saved')].filter(Boolean).join(' · ')
 }
 
 /** A machine by its picture; its name on hover, and on a tap where nothing hovers. `named`: its name stands beside it. */
@@ -102,10 +112,10 @@ function MachineFaces({ machines }: { machines: string[] }) {
 }
 
 /** One account on one line, the same wherever an account stands in a list. `on`: where it is saved. `onOpen` makes it a control. */
-export function AccountLine({ a, name, label, now, open, on, said, onOpen }: { a: PlanAccount; name: string; label: string; now: number; open: 'down' | 'more'; on?: string[]; said?: string; onOpen?: (at: SheetAt) => void }) {
+export function AccountLine({ a, name, label, now, open, machine, on, said, onOpen }: { a: PlanAccount; /** The one it is in use on here. */ machine?: string; name: string; label: string; now: number; open: 'down' | 'more'; on?: string[]; said?: string; onOpen?: (at: SheetAt) => void }) {
   const press = usePress((at) => onOpen?.(at))
   const l = a.kind === 'key' ? null : tightest(a)
-  const when = whenOf(a, now)
+  const when = whenOf(a, now, machine)
   const cap = capShare(a)
   const used = measured(l) ? share(l) : cap
   const amount = a.kind === 'key' ? (a.spend?.month === undefined ? '' : cap === null ? money(a.spend.month) : shortMoney(a.spend.month)) : measured(l) ? `${Math.round(share(l))}%` : ''
@@ -215,7 +225,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
           checked: s.using.includes(c),
           art: <ProviderMark model={{ id: c.provider.toLowerCase(), provider: c.provider.toLowerCase() }} size={18} />,
           // All there is to know of the one in use; of the others, what the choice needs.
-          sub: c === a ? details(whole, now, machine) : brief(c, now),
+          sub: c === a ? details(whole, accounts, now, machine) : brief(c, now),
           disabled: c.status === 'login',
           run: () => { if (!s.using.includes(c)) use(row, c, machine, at) },
         })),
@@ -226,7 +236,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
   const more = (a: PlanAccount, at: SheetAt) => {
     const controls = begin(a.id, accountScope(a.id))
     const name = named(a, accounts)
-    controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a)) })
+    controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a)) })
   }
   const room = accounts.filter(hasRoom).length
   return (
@@ -242,7 +252,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
                 const offer = i === 0 && acts ? s.switchTo : null
                 return (
                   <li key={row}>
-                    <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(s.maker)} on ${machineName(machine)}: ${title(a)}`} now={now} open="down" said={answer(row, a)} onOpen={acts ? (at) => pick(row, machine, s, a, at) : undefined} />
+                    <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(s.maker)} on ${machineName(machine)}: ${title(a)}`} now={now} machine={machine} open="down" said={answer(row, a)} onOpen={acts ? (at) => pick(row, machine, s, a, at) : undefined} />
                     {offer && <button className="button success db-switch" onClick={() => use(row, offer, machine)}><span className="button-words">Switch {machineName(machine)} to {title(offer)}</span></button>}
                   </li>
                 )

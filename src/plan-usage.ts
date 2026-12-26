@@ -12,6 +12,7 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { endOn, LoginAlarm, type Login } from './login-news.ts'
 import { maskSecrets } from './mask-secrets.ts'
 
 export const PLAN_USAGE_FEATURE = 'plan-usage'
@@ -46,6 +47,8 @@ export type PlanAccount = {
   active_on?: string[]
   /** The machines whose own sign-in of it does not work now; `status` says so only when none works. */
   out?: Array<{ machine: string; status: Out; since?: number }>
+  /** Where its sign-in ends within three days: when (`about`: by its age, the provider did not say), and the line that machine goes on with. */
+  ends?: Array<{ machine: string; at: number; about?: true; then?: string }>
   status: (typeof STATUSES)[number]
   since?: number
   until?: number | null
@@ -65,7 +68,7 @@ export type PlanAccount = {
   read_at: number
 }
 // What a machine reports: its own accounts, threads by id.
-type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit' | 'out'> & { threads: Array<{ id: string; working?: boolean }> }
+type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit' | 'out' | 'ends'> & { ends_at?: number; ends_about?: true; threads: Array<{ id: string; working?: boolean }> }
 // What a machine (by its own spelling) has of an account: the key, or a sign-in, of which an expired one
 // can stand beside the new one. `at`: when it said so. `out`: that sign-in does not work now.
 type Held = { machine: string; at: number; a: Reported; out?: Out }
@@ -122,7 +125,7 @@ function account(v: unknown): Reported {
     return { enabled: s['enabled'], ...(used !== undefined && { used }), ...(limit !== undefined && { limit }) }
   })
   if (v['active'] !== undefined && typeof v['active'] !== 'boolean') bad('active must be true or false')
-  const since = optional(v['since'], (x) => num(x, 'since'))
+  const since = optional(v['since'], (x) => num(x, 'since')), ends = optional(v['ends_at'], (x) => num(x, 'ends_at'))
   const threads = (Array.isArray(v['threads']) ? v['threads'] : v['threads'] === undefined ? [] : bad('threads must be a list')).map((t) => {
     // A thread id alone, or {id, working?}.
     if (typeof t === 'string' && /^\d{1,20}$/.test(t)) return { id: t }
@@ -137,6 +140,7 @@ function account(v: unknown): Reported {
     ...(hint && { hint }),
     ...(login && { account: login }),
     ...(typeof v['active'] === 'boolean' && { active: v['active'] }),
+    ...(ends !== undefined && { ends_at: ends, ...(v['ends_about'] === true && { ends_about: true }) }),
     status: STATUSES.find((s) => s === v['status']) ?? bad(`status must be one of ${STATUSES.join(', ')}`),
     ...(since !== undefined && { since }),
     ...(v['until'] !== undefined && { until: v['until'] === null ? null : num(v['until'], 'until') }),
@@ -225,13 +229,28 @@ export class PlanUsage {
   private keyLimits = new Map<string, number>()
   private actions = new Map<string, { machine: string; done: (answer: { ok: boolean; error?: string }) => void }>()
 
-  constructor(private readonly hub: Hub) {}
+  readonly logins: LoginAlarm
+
+  constructor(private readonly hub: Hub) {
+    this.logins = new LoginAlarm(hub, async () => {
+      const now = Date.now()
+      return [...(await this.machines())].map(([key, machine]) => ({ machine, logins: this.loginsOn(key, now) }))
+    })
+  }
+
+  private loginsOn(machine: string, now: number): Login[] {
+    return (this.reports.get(machine.toLowerCase())?.accounts ?? []).map(withAccount).filter((a) => a.kind === 'plan').map((a) => ({
+      line: lineOf(a), provider: a.provider, name: a.account ?? a.hint ?? a.name, ended: a.status === 'login' && stands(a, now), active: a.active === true,
+      used: a.active === true || a.threads.length > 0, ...(a.ends_at !== undefined && { ends_at: a.ends_at, ...(a.ends_about && { ends_about: true }) }),
+    }))
+  }
 
   async init() {
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS plan_usage (machine TEXT PRIMARY KEY, accounts TEXT NOT NULL, at INTEGER NOT NULL)')
     for (const row of (await this.hub.store.db.execute('SELECT machine, accounts, at FROM plan_usage')).rows) this.reports.set(String(row['machine']), { accounts: JSON.parse(String(row['accounts'])) as Reported[], at: Number(row['at']) })
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS key_limits (key TEXT PRIMARY KEY, month REAL NOT NULL)')
     for (const row of (await this.hub.store.db.execute('SELECT key, month FROM key_limits')).rows) this.keyLimits.set(String(row['key']), Number(row['month']))
+    await this.logins.start()
   }
 
   // PUT /hub/usage/plans {accounts}: everything this machine runs on now. It replaces the
@@ -256,6 +275,7 @@ export class PlanUsage {
     this.reports.set(key, { accounts, at })
     await this.hub.store.db.execute({ sql: 'INSERT INTO plan_usage (machine, accounts, at) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET accounts = excluded.accounts, at = excluded.at', args: [key, JSON.stringify(accounts), at] })
     this.hub.events.send('USAGE_PLANS', { at }, { hubOwner: true })
+    void this.logins.check()
     return { accounts: accounts.length }
   }
 
@@ -289,9 +309,11 @@ export class PlanUsage {
     })
     const ids = [...new Set(lines.flatMap((line) => [...line.threads.keys()]))]
     const names = new Map(ids.length ? (await this.hub.twin.prisma.channel.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']) : [])
+    const idOf = new Map(lines.map(({ held }) => [lineOf(held[0]!.a), newest(held).id])), on = new Map<string, Login[]>()
+    for (const m of new Set(lines.flatMap(({ held }) => held.map((h) => h.machine)))) on.set(m, this.loginsOn(m, now))
     const accounts = lines.map(({ held, readings, threads }): PlanAccount => {
       const last = newest(held), first = best(held), using = held.filter((h) => h.a.active === true)
-      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ...rest } = last
+      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ends_at: _ends, ends_about: _about, ...rest } = last
       // A limit and the credit are the account's, whichever machine met the refusal (not every one tracks them).
       const refused = held.filter((h) => !h.out && stands(h.a, now) && !lifted(h.a, readings)).reduce<Reported | null>((to, { a }) => (!to || a.read_at > to.read_at ? a : to), null)
       // A sign-in is its machine's: one that has expired says nothing of the others, and the line itself says so
@@ -300,6 +322,10 @@ export class PlanUsage {
       // No refusal stands: usable, also when the newest report is a refusal whose time has passed.
       const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = first.out ? { status: first.out, since: first.a.since } : refused ?? (last.status === 'ok' ? last : { status: 'ok' })
       const month = last.kind === 'key' ? this.keyLimits.get(limitKey(last)) : undefined
+      const ends = last.kind === 'plan' ? spelled(held).flatMap((machine) => {
+        const end = endOn(lineOf(last), on.get(machine)!, now)
+        return end ? [{ machine, ...end, ...(end.then && { then: idOf.get(end.then)! }) }] : []
+      }) : []
       const spent = held.flatMap(({ a, at }) => (a.spend ? [{ spend: a.spend, at }] : []))
       return {
         ...rest,
@@ -313,6 +339,7 @@ export class PlanUsage {
         machines: spelled(held),
         ...((using.length > 0 || last.active !== undefined) && { active_on: spelled(using) }),
         ...(out.length > 0 && { out }),
+        ...(ends.length > 0 && { ends }),
         // Threads the hub still has; working as the bot said, else as the hub sees the thread.
         threads: [...threads].flatMap(([id, working]) => (names.has(id) ? [{ id, name: names.get(id)!, working: working ?? this.hub.sessions.summaryOf(id)?.state === 'busy' }] : [])),
       }

@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
-import { capped, limitMoney, NoPlan, savedOn, spendText } from '../Accounts.tsx'
+import { actionNeeded, capped, endLines, limitMoney, NoPlan, savedOn, spendText } from '../Accounts.tsx'
 import { listed } from '../account-actions.ts'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
@@ -121,6 +121,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
         {saved.length > 0 && <span className="pl-where">{savedOn(saved)}</span>}
         {away.length > 0 && <span className="pl-where">Signed out on {listed(away)}</span>}
+        {endLines(account, all, now).map((line) => <span key={line} className="pl-where">{line}</span>)}
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (
@@ -208,7 +209,8 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   if (accounts.length === 0)
     return <NoPlan />
   const ordered = inOrder(accounts)
-  const signedOut = ordered.filter((a) => a.status === 'login')
+  // One he has to sign in to again stands with the others, first of them; what nothing runs on is folded away.
+  const signedOut = ordered.filter((a) => a.status === 'login' && !actionNeeded(a))
   return (
     <div className="pl">
       {failed}
@@ -216,7 +218,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
         {headline(accounts, now)}
       </p>
       <ul className="pl-list" aria-label="Limits">
-        {ordered.filter((a) => a.status !== 'login').map((a) => (
+        {ordered.filter((a) => !signedOut.includes(a)).map((a) => (
           <Account key={a.id} account={a} all={accounts} now={now} onOpen={onOpen} />
         ))}
       </ul>

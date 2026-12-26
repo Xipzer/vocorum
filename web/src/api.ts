@@ -198,6 +198,7 @@ export type VoiceState = { guild_id?: string; channel_id: string | null; user_id
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
 export type HubStateIn = HubState & { presence?: Record<string, Presence>; /** Messages `mentions` has counted that may be told only now. */ mentions_just_counted?: string[]
   /** The Hub's order for every thread's message_count here (src/thread-counts.ts); absent from an older hub, whose rows say it each. */ thread_counts?: { epoch: string; revision: number } }
+export type LoginNews = { id: string; provider: string; name: string; machines: string[]; at: number; ends_at?: number; ends_about?: boolean }
 export type InboxAlerts = { revision: number; keys: string[] }
 // none: it never had a computer. setup: its own is being connected, or that stopped half-way. away: none runs now.
 export type AgentState = 'none' | 'setup' | 'connected' | 'away'
@@ -214,6 +215,8 @@ export type HubState = {
   /** Whether this hub has an agent (the hub's computers.ts); a hub from before this does not say. */
   agent?: AgentState
   inbox_alerts?: InboxAlerts
+  /** To the hub's owner: the logins that ended, or end within a day, where nothing is left to go on with. */
+  login_news?: LoginNews[]
   input_guild_id?: string
   history?: { instance: string; versions: Record<string, number> }
   // What this hub can do that an older one cannot (delivery, thread-names, message-nonce).

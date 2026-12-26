@@ -104,6 +104,13 @@ Without it the hub answers 409 `{"error": "Reload or reopen the app to switch to
 machine anything, so a page from before the app asked cannot switch to a key in one tap. A login
 needs no such word, and `remove` is unchanged.
 
+A login may say when its sign-in on that machine ends: `ends_at` (ms), with `ends_about: true` where only its age says
+so. A provider ends one some weeks after it was made, however often it is renewed. From three days before, the
+login's line has `ends`: `[{"machine": "desk", "at": 1799…, "then": "claude:…"}]`, `then` being the line that machine
+goes on with. Where it goes on with none, the hub tells its owner, once for the account: a notification and a row in his
+Inbox (`login_news` in the state, event `LOGIN_NEWS`) when all logins of a maker its agents use have ended there, or
+end within a day. It goes away by itself once one works again. A renewal is never told, nor a login another takes over from.
+
 A key also takes a monthly limit in US dollars, on a hub that lists `key-limit`:
 
 ```http

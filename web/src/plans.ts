@@ -35,6 +35,8 @@ export type PlanAccount = {
   machines: string[]
   /** The machines whose own sign-in of it does not work now; `status` says so only when none works. */
   out?: Array<{ machine: string; status: 'login' | 'unreachable'; since?: number }>
+  /** Where its sign-in ends within three days: when (`about`: by its age), and the login (an id) that machine goes on with. */
+  ends?: Array<{ machine: string; at: number; about?: true; then?: string }>
   /** What the provider last said: usable, refused for a limit, out of credit (known only once a
    *  call has failed for it), needing a new sign-in, or its token service not answering. */
   status: 'ok' | 'limited' | 'credit' | 'login' | 'unreachable'
@@ -175,6 +177,15 @@ export function moment(t: number, now: number): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
+/** When its sign-in ends, on `machine` or first of all: "Ends Sun 14:20", by the day alone where only its age says so. */
+export function endsText(a: PlanAccount, now: number, machine?: string): string {
+  const end = (a.ends ?? []).filter((e) => e.at > now && (!machine || e.machine === machine)).sort((x, y) => x.at - y.at)[0]
+  return end ? endWords(end, now) : ''
+}
+export const endWords = ({ at, about }: { at: number; about?: true }, now: number) => {
+  const when = moment(at, now)
+  return `Ends ${about ? (sameDay(at, now) ? 'today' : when.replace(/ \d\d?[:.].*$/, '')) : when}`
+}
 /** The same in the fewest letters, for a narrow column: "14:20" today, "Mon 09:00" within the week, "12 Dec". */
 export function shortMoment(t: number, now: number): string {
   if (sameDay(t, now)) return clock(t)
@@ -218,6 +229,8 @@ export function stateText(a: PlanAccount, now: number): string {
   if (a.status === 'login') return a.since ? `Signed out since ${moment(a.since, now)}` : 'Signed out'
   if (a.status === 'unreachable') return a.since ? `Not reachable since ${moment(a.since, now)}` : 'Not reachable'
   // Nothing reported, or not since a limit reset: nothing is claimed.
+  const ends = endsText(a, now)
+  if (ends) return ends
   if (!a.limits.length || a.reset_since || a.limits.some((l) => l.last_read !== undefined)) return stateOf(a) === 'close' ? 'Close' : ''
   return stateOf(a) === 'close' ? 'Close' : 'Fine'
 }

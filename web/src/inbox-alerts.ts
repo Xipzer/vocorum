@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { call, type InboxAlerts, type SessionSummary } from './api.ts'
 import { extensions as installed, type ClientExtension } from './extensions.tsx'
-import { sessionCounts, store, useStore } from './store.ts'
+import { moment } from './plans.ts'
+import { machineName, sessionCounts, store, useStore } from './store.ts'
 
 // The base client and extended installations share this optional projection.
 type InboxSource = ClientExtension & {
-  useInboxAlerts?: () => { occurrence: string; title: string; text: string; failed: boolean }[]
+  useInboxAlerts?: () => { occurrence: string; title: string; text: string; failed: boolean; /** For a sentence of its own: who, what of it, and where. */ says?: { who: string; did: string; where: string } }[]
 }
-const extensions: readonly InboxSource[] = installed
+// A login that ended, or ends within a day, with none to go on with (src/login-news.ts): the hub says which.
+const NO_NEWS: never[] = []
+const logins: InboxSource = { id: 'usage', title: 'Usage', useInboxAlerts: () => useStore((d) => d.state?.login_news ?? NO_NEWS).map((n) => {
+  const did = n.ends_at ? `ends ${n.ends_about ? 'within a day' : moment(n.ends_at, Date.now())}` : 'has ended', where = n.machines.map(machineName).join(', ')
+  return { occurrence: `${n.id} ${n.at}`, title: `${n.name} ${did}`, text: `No other ${n.provider} login on ${where}`, failed: !n.ends_at, says: { who: n.name, did: `${did} on`, where } }
+}) }
+const extensions: readonly InboxSource[] = [logins, ...installed]
 
 // Receipt identity is independent of sorting, age, machine status and thread
 // renames. An edited question or another failed run is a new occurrence.

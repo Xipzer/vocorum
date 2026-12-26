@@ -782,6 +782,7 @@ export class Hub {
     await this.passes.stop()
     this.workspace.mail.stop()
     this.copyAlarm.stop()
+    this.planUsage.logins.stop()
     await this.terminal.stop()
     this.machineLive.stop()
     await this.files.stop()

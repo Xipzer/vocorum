@@ -545,6 +545,17 @@ export class Notifications {
     return this.handoff({ kind: 'needs_you', title, body, tag, url: `/#/x/${extension}`, channel_id: '', guild_id: null, message_id: null }, { userId }, routes)
   }
 
+  // The hub's own word to its owner that something waits for him, about no chat: his Do Not Disturb holds it, and the level he
+  // has set for the hub's first server, where the hub itself is at home.
+  async tellOwner(notice: Pick<PushPayload, 'title' | 'body' | 'tag' | 'url'>, current: () => boolean) {
+    const skip = { sent: 0, failed: 0 }, owner = this.owner
+    const lets = () => !this.hub.presence.doNotDisturb(owner) && current()
+      && shouldNotify('needs_you', effectiveSetting([this.hub.options.config.guildId], this.hub.store.notificationSettingsNow(owner)))
+    if (!lets()) return skip
+    const routes = await this.routes({ userId: owner })
+    return lets() ? this.handoff({ kind: 'needs_you', ...notice, channel_id: '', guild_id: null, message_id: null }, { userId: owner }, routes) : skip
+  }
+
   async pushAll(payload: PushPayload, only: Audience) {
     const skip = { sent: 0, failed: 0 }
     // Do Not Disturb: no notifications at all, like Discord on desktop.
