@@ -131,4 +131,27 @@ export async function over({ A, B, work, ownerUserId, on, until, state, list, se
     await gone('WITH NO PAGE')
     await until('its number to fall', async () => (await its()) === before)
   })
+
+  await check('alerts turned off on this device: none is shown, and with no page there each counts all the same, but nothing of a muted chat', async () => {
+    const further = (await list()).find((h) => !h.own)!.id
+    const muted = (await B.hub.twin.simulateChannelCreate({ guildId: B.hub.options.config.guildId, name: 'muted', type: 0 })).id
+    await hers.json(`/client/notifications/${muted}`, { method: 'PUT', json: { level: 'nothing' } })
+    await invoke('further', 'set_alerts', { on: false })
+    await invoke('further', 'hub_show', { id: 'own' })
+    await until('his own page in front', async () => (await seen('own')) === 'visible')
+    await on('rested', '')
+    await until('its page to end', async () => !(await state('further')))
+    const its = async () => (await list()).find((h) => !h.own)!.unread
+    const before = await its()
+    await sleep(3500)
+    await B.post(muted, `${me} IN THE MUTED CHAT`)
+    await B.post(work, `${me} IN SILENCE`)
+    await until('counted', async () => (await its()) > before)
+    await sleep(3000)
+    assert.equal(await its(), before + 1)
+    assert.ok(!stands('IN SILENCE') && !stands('IN THE MUTED CHAT'), 'an alert was shown')
+    await invoke('own', 'hub_show', { id: further })
+    await until('its page', async () => (await state('further'))?.text.includes('work'))
+    await invoke('further', 'set_alerts', { on: true })
+  })
 }

@@ -79,8 +79,8 @@ impl Inner {
   }
 }
 
-/// The alerts this app has shown since it started, by the hub's id, newest last. The hub hears of them
-/// at each new connection and stops owing them; one that comes again (the hub's answer was lost, or Apple
+/// The alerts this app has shown since it started, or had while they are off here, by the hub's id, newest last. The hub
+/// hears of them at each new connection and stops owing them; one that comes again (the hub's answer was lost, or Apple
 /// had brought it) is not shown twice. On an iPhone or iPad with alerts through Apple the ids are kept in
 /// the Keychain as well (photos/ios/Sources/Kept.swift), where the part that Apple starts writes its own.
 #[derive(Default)]
@@ -100,6 +100,13 @@ impl Shown {
     }
     self.0.push_back(id.to_string());
     true
+  }
+
+  /// An alert came: whether it is one more that waits, and whether it is shown (`on`: alerts are on here). Turned off on this
+  /// device they are silent, and count all the same. A muted chat's never come: the hub sends none.
+  fn comes(&mut self, id: Option<&str>, on: bool) -> (bool, bool) {
+    let new = id.is_none_or(|id| self.add(id));
+    (new, new && on)
   }
 
   /// These and the ones kept outside the app, each once, the newest `MOST`.
@@ -556,9 +563,9 @@ impl Events {
     if kind == "NOTIFY" {
       let d = frame.get("d").cloned().unwrap_or(Value::Null);
       let id = d.get("alert_id").and_then(Value::as_str).filter(|id| !id.is_empty());
-      let new = alerts(&home.dir) && id.is_none_or(|id| inner.shown.add(id));
+      let (new, shows) = inner.shown.comes(id, alerts(&home.dir));
       #[cfg(desktop)]
-      let (turn, read) = (new.then(|| inner.turns.next()), inner.reads(&d));
+      let (turn, read) = (shows.then(|| inner.turns.next()), inner.reads(&d));
       drop(inner);
       #[cfg(target_os = "ios")]
       let new = new && match id {
@@ -568,7 +575,9 @@ impl Events {
       if new {
         crate::hubs::alerted(home);
         #[cfg(not(desktop))]
-        notify(home, d);
+        if shows {
+          notify(home, d);
+        }
       }
       // Beside the stream, which goes on meanwhile.
       #[cfg(desktop)]
@@ -1231,6 +1240,16 @@ mod tests {
     assert_eq!((told.len(), told[0].as_str(), told[199].as_str()), (200, "50", "249"));
     // Long ago is forgotten: the hub has been told of it.
     assert!(shown.add("a"));
+  }
+
+  #[test]
+  fn an_alert_counts_once_also_on_a_device_that_shows_none() {
+    let mut shown = Shown::default();
+    assert_eq!(shown.comes(Some("a"), true), (true, true));
+    assert_eq!(shown.comes(Some("b"), false), (true, false));
+    // Told again, also once they are on again.
+    assert_eq!([shown.comes(Some("a"), true), shown.comes(Some("b"), false), shown.comes(Some("b"), true)], [(false, false); 3]);
+    assert_eq!([shown.comes(None, true), shown.comes(None, false)], [(true, true), (true, false)]);
   }
 
   #[test]
