@@ -134,14 +134,23 @@ button.sub-topic:hover, button.channel-page-topic:hover {
   gap: 2px;
   flex: none;
 }
+/* An icon alone is a button of 32 (07-buttons-containers.css) with a glyph of 20, on every screen; on a phone it stands
+   in the middle of the room a finger's row keeps for it (--hit). Only these have a size of their own, as Discord's: the
+   message box, the viewer, a call, the arrow back, and what stands in a row or a bar lower than 32. */
 .icon-button {
-  width: var(--hit);
-  height: var(--hit);
+  width: var(--button-h-inline);
+  height: var(--button-h-inline);
+  margin: calc((var(--hit) - var(--button-h-inline)) / 2);
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-control);
   color: var(--text-muted);
   flex: none;
+}
+.icon-button > svg,
+.icon-button > .waits svg {
+  width: 20px;
+  height: 20px;
 }
 /* Icon buttons: a clear filled square on hover (Discord's +), a step more when pressed. */
 @media (hover: hover) {
@@ -171,10 +180,10 @@ button.sub-topic:hover, button.channel-page-topic:hover {
    with its own place or its own ::before keeps them. (A tab's word has its `.reach` child,
    52-accessibility.css.) */
 @media (pointer: coarse) {
-  :where(.button, .icon-button) {
+  :where(.button, .icon-button, .settings-close) {
     position: relative;
   }
-  :where(.button, .icon-button)::before {
+  :where(.button, .icon-button, .settings-close)::before {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));

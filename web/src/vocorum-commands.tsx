@@ -488,7 +488,7 @@ export function CommandCard({ command, channelId, args = '', onClose }: { comman
         <span className="slash-chip">/{command.name}</span>
         <span className="vcard-title">{command.description}</span>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Close" title="Close">
-          <Icon name="close" size={16} />
+          <Icon name="close" />
         </button>
       </header>
       <div className="vcard-body">

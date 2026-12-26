@@ -42,13 +42,13 @@
   opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
-/* Glyph sizes by role, matched to Discord's ink (about 14px in chrome): chrome 22,
-   menus and the hover toolbar 20, fields and rows 18. */
-.chat-actions .icon-button > svg,
+/* Glyphs drawn larger than an icon button's 20 (04-chat-header.css), to match Discord's ink (about 14px): the message
+   box, the You bar, the arrow back, New message. */
 .composer .icon-button > svg,
 .user-panel > .icon-button > svg,
-.panel-head .icon-button > svg,
-.menu > svg {
+.menu > svg,
+.sheet-dismiss[data-mode='pushed'] > svg,
+.dm-start.side-tool > svg {
   width: 22px;
   height: 22px;
 }
@@ -69,21 +69,18 @@
     height: 18px;
   }
 }
-/* Discord's header glyphs are 20px on desktop. */
-@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .chat-actions .icon-button > svg {
-    width: 20px;
-    height: 20px;
-  }
-}
-/* And smaller still on its iPhone app: the search glass is 16.3pt across there (a 440pt-wide
-   capture at 3x), which is this icon at 19px. The button keeps its 44px target. A phone only:
-   a narrow window on a computer keeps the 22px it had. */
+/* On Discord's iPhone app the header's search glass is 16.3pt across (a 440pt-wide capture at 3x), which is this
+   icon at 19px. */
 @media (max-width: 767px) and (pointer: coarse), (pointer: coarse) and (max-height: 599px) and (pointer: coarse) {
   .chat-actions .icon-button > svg {
     width: 19px;
     height: 19px;
   }
+}
+/* And the one over the messages is 18, on an iPad too. */
+.dm-find > svg {
+  width: 18px;
+  height: 18px;
 }
 .message-actions > button > svg,
 .sheet-item > svg {

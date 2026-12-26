@@ -3,6 +3,5 @@
 .paste-field { position: relative; display: inline-flex; width: 100%; min-width: 0; vertical-align: top; }
 .paste-field > input { flex: 1; min-width: 0; }
 .paste-field.pastes > input { padding-right: 44px; text-overflow: ellipsis; }
-/* Drawn as a square inside the field's line; a finger has 44px round its middle, the field's whole height with it. */
-.paste-field.pastes > .icon-button { position: absolute; inset: 2px 2px 2px auto; width: auto; height: auto; aspect-ratio: 1; }
-.paste-field.pastes > .icon-button::before { content: ''; position: absolute; inset: min(-2px, calc((100% - 44px) / 2)); }
+/* In the middle of the field's height, as far from its end as from its line. */
+.paste-field.pastes > .icon-button { position: absolute; inset: 0 0 0 auto; margin: auto max(2px, (var(--hit) - var(--button-h-inline)) / 2); }

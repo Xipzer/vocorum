@@ -355,31 +355,31 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       {n > 1 && (
         <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
           <VersionStep from={from} to={target(v - 1)} className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
-            <Icon name="chevron" size={16} className="flip" />
+            <Icon name="chevron" className="flip" />
           </VersionStep>
           <span className="num">
             v{version.v}/{item.v}
           </span>
           <VersionStep from={from} to={target(v + 1)} className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
-            <Icon name="chevron" size={16} />
+            <Icon name="chevron" />
           </VersionStep>
         </span>
       )}
       <button className="icon-button" aria-pressed={source} onClick={() => setSource(!source)} aria-label={source ? 'Show the page' : "Show the page's source"} title={source ? 'Preview' : 'Source'}>
-        <Icon name="code" size={20} />
+        <Icon name="code" />
       </button>
       {frames && (
         <button className="icon-button" disabled={source} onClick={again} aria-label="Reload the page" title="Reload">
-          <Icon name="retry" size={20} />
+          <Icon name="retry" />
         </button>
       )}
       {link && (
         <WorkspaceLink file={from} className="icon-button" href={link} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
-          <Icon name="external" size={20} />
+          <Icon name="external" />
         </WorkspaceLink>
       )}
       <WorkspaceLink file={from} className="icon-button" href={version.url} download={version.filename} aria-label="Download" title="Download">
-        <Icon name="download" size={20} />
+        <Icon name="download" />
       </WorkspaceLink>
     </>
   )

@@ -36,7 +36,7 @@
   position: relative;
   & .result.thread-row { width: 100%; }
   & > .result.thread-row { padding-right: 48px; }
-  & > .alert-dismiss { position: absolute; right: 8px; top: 8px; }
+  & > .alert-dismiss { position: absolute; right: 8px; top: 8px; margin: 0; }
 }
 
 /* Touch rows: their actions stand behind them (HoldRow). The timestamp (and repeat count)
@@ -60,9 +60,9 @@ html:not([data-desktop]) {
   & .pin .hold-row-content { display: flex; align-items: center; gap: 8px; }
   & .pin-by { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
   & .pin-by .num { flex: none; max-width: 100%; white-space: normal; }
-  & .pin-actions button, & .mentions-page .cm-group-head button { min-width: 44px; min-height: 44px; }
+  & .mentions-page .cm-group-head button { min-width: 44px; min-height: 44px; }
   /* What a finger reaches takes no room of the line: the words stand right under the name, the arrow at their end. */
-  & .pin-actions button { margin: -12px -14px -12px 0; }
+  & .pin-actions button { margin: -6px -8px -6px 6px; }
   & .mentions-page .cm-group-head .hold-row-content { display: flex; align-items: center; }
   & .mentions-page .cm-group-head .cm-where { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; row-gap: 2px; }
   & .mentions-page .cm-group-head .cm-server { max-width: 100%; }
@@ -82,7 +82,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .panel-head { height: 60px; border-bottom: none; padding: 8px 16px 0; background: transparent; }
   & .panel-title { font: 600 20px/24px var(--font); }
   & .panel-count { display: none; }
-  & .inbox-read-all { width: var(--button-h-inline); padding: 0; background: var(--fill-hover); }
+  & .inbox-read-all { background: var(--fill-hover); color: var(--text-strong); }
   & .inbox-tabs { height: 42px; flex: none; padding: 0; box-shadow: inset 0 -1px var(--line-raised); }
   & .panel-tabs { width: 100%; height: 100%; gap: 8px; }
   & .panel-tabs .tab { flex: 1; min-width: 0; font: 600 14px/20px var(--font); padding: 0 0 8px; }
@@ -95,7 +95,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-card .cm-group-head { padding: 12px; min-height: 62px; margin: 0; }
   & .inbox-server { width: 32px; height: 32px; border-radius: var(--r-control); }
   & .inbox-place { gap: 8px; }
-  & .inbox-card .cm-group-head .icon-button { width: 32px; height: 32px; border-radius: var(--r-control); }
+  & .inbox-card .cm-group-head .icon-button { border-radius: var(--r-control); }
   & .inbox-card .cm-group-head .icon-button:not([aria-expanded]) { background: var(--fill-hover); }
   & .inbox-card .cm-row { padding: 0 16px; margin: 0; opacity: 1; }
   & .inbox-card .cm-main { grid-template-columns: 40px auto 1fr; column-gap: 16px; row-gap: 0; padding: 12px 0 16px; }

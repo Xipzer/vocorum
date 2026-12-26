@@ -170,6 +170,11 @@
 .dm-head .dm-new {
   width: 24px;
   height: 24px;
+  margin: 0;
+}
+.dm-head .dm-new > svg {
+  width: 16px;
+  height: 16px;
 }
 .dm-empty {
   display: flex;

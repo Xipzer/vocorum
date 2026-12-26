@@ -65,8 +65,8 @@ async function list(app: AppMode = {}, theme: 'vocorum' | 'dark' = 'vocorum') {
 
 const barButtons = ['agents', 'machines', 'inbox']
 const marksOf = (p: Page) => p.locator('.user-panel > .icon-button:visible').evaluateAll((all, kinds) => all.map(b => {
-  const r = b.getBoundingClientRect(), g = b.querySelector('svg')!.getBoundingClientRect()
-  return { kind: kinds.find(kind => b.classList.contains(`${kind}-button`)), says: b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), glyph: Math.round(g.width), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }
+  const r = b.getBoundingClientRect(), g = b.querySelector('svg')!.getBoundingClientRect(), past = -parseFloat(getComputedStyle(b, '::before').top)
+  return { kind: kinds.find(kind => b.classList.contains(`${kind}-button`)), says: b.getAttribute('aria-label'), w: Math.round(r.width + 2 * past), h: Math.round(r.height + 2 * past), glyph: Math.round(g.width), right: Math.round(r.right + past), top: Math.round(r.top - past), bottom: Math.round(r.bottom + past) }
 }), barButtons)
 
 inBoth('the You bar: a card tucked inside the screen, his picture on its end, his name and this device, three global controls', async (app) => {

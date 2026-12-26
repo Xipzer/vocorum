@@ -620,7 +620,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       : null
   const options = (
     <button className="icon-button search-options" onClick={(e) => filters(below(e.currentTarget, 'end'))} aria-label="Search options" title="Search options">
-      <Icon name="filter" size={18} />
+      <Icon name="filter" />
     </button>
   )
   const field = (
@@ -655,7 +655,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       {busy && <span role="status" aria-label="Searching"><WaitLine /></span>}
       {clear && (
         <button className="icon-button search-clear" onClick={clear.run} aria-label={clear.label} title={clear.label}>
-          <Icon name="clear" size={18} />
+          <Icon name="clear" />
         </button>
       )}
     </label>
@@ -669,7 +669,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const thread = THREAD_TYPES.has(c.type)
     return (
       <button key={c.id} data-opens={thread ? c.id : undefined} className="search-place" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
-        <Icon name={thread ? 'threadCrumb' : channelIcon(c)} size={22} />
+        <Icon name={thread ? 'threadCrumb' : channelIcon(c)} />
         <span>
           <b>{plain(c.name ?? '')}</b>
           {lasts[c.id] && <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>}

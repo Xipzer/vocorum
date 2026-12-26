@@ -174,7 +174,7 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
       </> : list.map(a => (
         <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={a.disabled}
           aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={() => choose(a)}>
-          {a.icon ? <Icon name={a.icon} size={18} /> : a.label}
+          {a.icon ? <Icon name={a.icon} /> : a.label}
         </button>
       ))}
     </div>}

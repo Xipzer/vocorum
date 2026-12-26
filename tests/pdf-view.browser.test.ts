@@ -8,26 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { AttachmentBuilder, type Message, type ThreadChannel } from 'discord.js'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
-
-// A generic two-page PDF written by hand: a heading and a line on each page, in Helvetica, which
-// the file names but does not carry (pdf.js draws it from the app's bundled standard fonts).
-function report(count = 2) {
-  const page = (n: number) => `BT /F1 30 Tf 72 700 Td (Page ${n} heading) Tj ET BT /F1 14 Tf 72 660 Td (This is the text of page ${n} of a generic two-page PDF.) Tj ET 0 0 0 RG 4 w 72 640 m 540 640 l S`
-  const streams = Array.from({ length: count }, (_, i) => page(i + 1))
-  const objs = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    `<< /Type /Pages /Kids [${streams.map((_, i) => `${3 + i} 0 R`).join(' ')}] /Count ${count} >>`,
-    ...streams.map((_, i) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${3 + count + i} 0 R /Resources << /Font << /F1 ${3 + 2 * count} 0 R >> >> >>`),
-    ...streams.map((s) => `<< /Length ${s.length} >>\nstream\n${s}\nendstream`),
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ]
-  let out = '%PDF-1.4\n'
-  const at: number[] = []
-  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n` })
-  const xref = out.length
-  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
-  return Buffer.from(out)
-}
+import { pdf } from './pdf-kit.ts'
 
 let f: Fold
 let work: ThreadChannel
@@ -37,7 +18,7 @@ beforeAll(async () => {
   f = await startFold()
   work = await f.demo.kimaki.threads.create({ name: 'Quarterly report' })
   await work.send('Working on the report.')
-  sent = await work.send({ content: 'The report, two pages.', files: [new AttachmentBuilder(report(), { name: 'report.pdf' })] })
+  sent = await work.send({ content: 'The report, two pages.', files: [new AttachmentBuilder(pdf(), { name: 'report.pdf' })] })
   await work.send('Done: the report is above.\n-# *kimaki ⋅ main ⋅ 1m 2s ⋅ 9% ⋅ claude-opus-5-5*')
   await f.hub.sessions.recompute(work.id)
 }, 120_000)
@@ -55,7 +36,7 @@ async function publishDoc(id: string, content: Buffer | Uint8Array, type = 'appl
 for (const theme of ['vocorum', 'dark']) {
   test.skipIf(!behaviour)(`read and return: Next then Escape before the enlarged page is measured, ${theme}`, async () => {
     const id = `quick-${theme}`
-    await publishDoc(id, report(12))
+    await publishDoc(id, pdf(12))
     const p = await f.page('desktop', { theme })
     try {
       // A slide can be current before its first layout notification. Deliver
@@ -118,7 +99,7 @@ for (const theme of ['vocorum', 'dark']) {
 
   test.skipIf(!behaviour)(`read and return: keyboard steps in the viewer survive Escape and a trip to another file, ${theme}`, async () => {
     const id = `manual-${theme}`
-    await publishDoc(id, report(12))
+    await publishDoc(id, pdf(12))
     const p = await f.page('desktop', { theme })
     try {
       await f.go(p, `#/c/${work.id}?w=${id}`)
@@ -156,7 +137,7 @@ for (const theme of ['vocorum', 'dark']) {
 
   test.skipIf(!behaviour)(`read and return: link renewal during enlargement keeps the same page and a fresh download, ${theme}`, async () => {
     const id = `renew-${theme}`
-    await publishDoc(id, report(9))
+    await publishDoc(id, pdf(9))
     const p = await f.page('desktop', { theme })
     try {
       await f.go(p, `#/c/${work.id}?w=${id}`)
@@ -188,7 +169,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       const png = (width: number) => p.screenshot({ clip: { x: 0, y: 0, width, height: 42 } })
       await publishDoc(id, await png(60), 'image/png')
-      await publishDoc(id, report(5))
+      await publishDoc(id, pdf(5))
       await publishDoc(id, await png(110), 'image/png')
       await f.go(p, `#/c/${work.id}?w=${id}@3`)
       const panel = pop(p), download = panel.locator('.wsp-head a[download]')
@@ -217,7 +198,7 @@ for (const theme of ['vocorum', 'dark']) {
 
 test.skipIf(!behaviour)('Workspace return: code keeps its scroll between files and the PDF keeps its page across close', async () => {
   await publishDoc('listing', Buffer.from('const sample = 1\n'.repeat(180)), 'text/plain')
-  await publishDoc('reading', report(12))
+  await publishDoc('reading', pdf(12))
   const p = await f.page('desktop')
   try {
     await f.go(p, `#/c/${work.id}?w=listing`)
@@ -261,7 +242,7 @@ test.skipIf(!ready)('renewing document links retains the page of the same PDF ve
   const p = await f.page('desktop')
   try {
     const put = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/reader`, {
-      method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Reader' }, body: report(12),
+      method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Reader' }, body: pdf(12),
     })
     expect(put.status).toBe(200)
     await f.go(p, `#/c/${work.id}?w=reader`)
@@ -317,7 +298,7 @@ for (const size of ['desktop','phone','tablet'] as const) for (const theme of ['
   test.skipIf(!ready)(`version changes retain each reading position and draft, ${size} ${theme}`, async () => {
     const item = `guide-${size}-${theme}`
     for (const count of [12, 3]) {
-      const result = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${item}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Guide' }, body: report(count) })
+      const result = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${item}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Guide' }, body: pdf(count) })
       expect(result.status).toBe(200)
     }
     const p = await f.page(size === 'tablet' ? { width: 834, height: 1194 } : size, { theme }, { touch: size !== 'desktop', ios: size !== 'desktop' })
@@ -417,7 +398,7 @@ test.skipIf(!behaviour)('a PDF in a thread: its name opens it in the Workspace, 
 }, 90_000)
 
 test.skipIf(!behaviour)('a PDF an agent published as a Workspace document draws its pages too', async () => {
-  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/handbook`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Handbook' }, body: report(12) })
+  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/handbook`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Handbook' }, body: pdf(12) })
   expect(r.status).toBe(200)
   const p = await f.page()
   await f.go(p, `#/c/${work.id}?w=handbook@1`)

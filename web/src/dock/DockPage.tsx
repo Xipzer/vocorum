@@ -348,7 +348,7 @@ function Box({ dock }: { dock: Dock }) {
       <div className="composer-box"><div className="composer">
         <textarea ref={field} rows={1} value={text} placeholder={`Message ${person}`} aria-label={`Message ${person}`} autoComplete="off" onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && isDesktop()) { e.preventDefault(); void go() } }} />
-        {(text.trim() || !isDesktop()) && <button type="button" className="icon-button send" disabled={!text.trim()} onClick={() => void go()} aria-label="Send" title="Send"><Icon name="sendKey" size={22} /></button>}
+        {(text.trim() || !isDesktop()) && <button type="button" className="icon-button send" disabled={!text.trim()} onClick={() => void go()} aria-label="Send" title="Send"><Icon name="sendKey" /></button>}
       </div></div>
     </div>
   )

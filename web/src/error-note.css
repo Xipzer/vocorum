@@ -34,7 +34,7 @@
   margin-left: auto;
 }
 .error-note-acts { order: 2; }
-.error-note-close { order: 3; flex: none; width: 28px; height: 28px; color: var(--text-muted); }
+.error-note-close { order: 3; margin: -2px -2px -2px 0; }
 .error-note-act:not(.soft-danger) { background: var(--bg-4); }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .error-note-acts {

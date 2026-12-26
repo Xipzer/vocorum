@@ -163,9 +163,9 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     const line = p.locator(`#m-${go.id}`)
     const b = line.locator('.action-row .button').first()
     await b.waitFor()
-    // Discord's size: the label's width, 32 tall, 12 each side, 8 corners, on a phone too.
+    // Discord's size: the label's width, 32 tall, 12 each side, 8 corners, on a phone too; its words are heavier there.
     const size = await b.evaluate((el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return [Math.round(r.height), s.paddingLeft, s.borderRadius, s.fontWeight] })
-    expect(size).toEqual([32, '12px', '8px', '500'])
+    expect(size).toEqual([32, '12px', '8px', width < 768 ? '600' : '500'])
     const wide = (await b.boundingBox())!.width
     expect(wide).toBeLessThan(160)
     // The bot's style 3 is the theme's green, at rest, pressed and disabled.

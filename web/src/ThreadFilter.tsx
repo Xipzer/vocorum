@@ -29,7 +29,7 @@ export function ThreadFilter({ mask, change }: { mask: number; change: (n: numbe
     [row('All statuses', mask === ALL_MARKS ? 0 : ALL_MARKS, mask === ALL_MARKS || (mask !== 0 && 'mixed'))],
     choices.map((label, i) => row(label, mask ^ (1 << i), Boolean(mask & (1 << i)), <i className={`mark-swatch s${i}`} aria-hidden="true" />)),
   ]}>
-    <Icon name="filter" size={18} />
+    <Icon name="filter" />
   </FilterMenu>
 }
 

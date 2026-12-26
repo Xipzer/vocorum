@@ -82,10 +82,14 @@
   color: var(--text);
   font-weight: var(--fw-medium);
 }
-.footer-line .icon-button {
-  margin-left: auto;
+.footer-line > .icon-button {
+  margin: 0 0 0 auto;
   width: 24px;
   height: 24px;
+}
+.footer-line > .icon-button > svg {
+  width: 18px;
+  height: 18px;
 }
 /* Discord's reply mention toggle: "@ ON" in the accent, "@ OFF" muted. */
 .footer-line .reply-ping {
@@ -212,6 +216,7 @@
 .composer .icon-button {
   width: 44px;
   height: 44px;
+  margin: 0;
 }
 /* Dock, desktop half: after the base composer rules so it wins without tricks. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
@@ -498,4 +503,5 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.delete-notices .snackbar { position: static; }
+/* The list scrolls for its rows, not for a finger's reach past one. */
+.delete-notices .snackbar { position: static; overflow-y: clip; }

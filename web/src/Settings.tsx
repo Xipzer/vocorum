@@ -627,7 +627,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             <header className="settings-head">
               <h2>{items.find((i) => i.id === section)?.label ?? title}</h2>
               <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
-                <Icon name="close" size={24} />
+                <Icon name="close" />
               </button>
             </header>
             <div className="settings-body" key={section}>
@@ -1693,13 +1693,13 @@ function ChannelsPage({ state }: { state: HubState }) {
       </div>
       <div className="settings-row-tools">
         <button className="icon-button" disabled={checking || index === 0 || !canArrange(list)} onClick={() => move(c, -1)} aria-label={`Move ${c.name} up`} title="Move up">
-          <Icon name="down" size={16} className="settings-up" />
+          <Icon name="down" className="settings-up" />
         </button>
         <button className="icon-button" disabled={checking || index === list.length - 1 || !canArrange(list)} onClick={() => move(c, 1)} aria-label={`Move ${c.name} down`} title="Move down">
-          <Icon name="down" size={16} />
+          <Icon name="down" />
         </button>
         {(can(P.MANAGE_CHANNELS, c) || can(P.MANAGE_ROLES, c)) && <button className="icon-button" onClick={() => sessionActions.channelSettings?.(c.id)} aria-label={`Edit ${c.name}`} title="Edit">
-          <Icon name="gear" size={16} />
+          <Icon name="gear" />
         </button>}
       </div>
     </div>

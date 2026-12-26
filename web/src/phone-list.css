@@ -49,11 +49,7 @@
   }
   /* Agents, Machines and the bell: three quiet marks of one size, each a 44pt touch. */
   .sidebar > .user-panel > .icon-button {
-    margin: 0;
-    width: var(--hit);
-    min-width: var(--hit);
-    height: var(--hit);
-    padding: 0;
+    margin: 0 6px;
     color: var(--text-muted);
   }
 
@@ -228,6 +224,7 @@ html:not([data-desktop]) {
   width: var(--phone-tool);
   height: var(--phone-tool);
   min-width: 0;
+  margin: 0;
   padding: 0;
   border-radius: var(--r-control);
   color: var(--text-strong);
@@ -235,26 +232,15 @@ html:not([data-desktop]) {
 .side-tool .mark-trigger {
   width: calc(var(--phone-tool) - 2px);
   height: calc(var(--phone-tool) - 2px);
+  margin: 0;
   border-radius: inherit;
   color: inherit;
 }
 .side-tool .mark-trigger[data-filtered] {
   color: var(--accent-mark);
 }
-button.side-tool::after,
-.side-tool .mark-trigger::after {
-  content: '';
-  position: absolute;
-  /* The field's 1px border isn't part of the positioning box. */
-  inset: calc(50% - 22px);
-}
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   html:not([data-desktop]) .sidebar .side-title {
     padding: 9px 0 4px;
-  }
-  .sidebar > .user-panel > .icon-button::after {
-    content: '';
-    position: absolute;
-    inset: calc(50% - 22px);
   }
 }

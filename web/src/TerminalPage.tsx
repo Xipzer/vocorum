@@ -216,7 +216,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
   const one = shells.length > 0 && !shell && picked ? [picked] : names
   const ask = (from: Element) => shell && asking.ask({ threads: [], text: `From a shell on ${machineName(shell.machine)}:\n\`\`\`\n${shellText(shell.machine).slice(-3000).replaceAll('```', "'''")}\n\`\`\`\nWhat is wrong here?` }, from)
   const tool = (icon: IconName, label: string, run: (from: Element) => void, pressed?: boolean): ReactNode => (
-    <button type="button" className="icon-button" aria-label={label} title={label} aria-pressed={pressed} onClick={(e) => run(e.currentTarget)}><Icon name={icon} size={20} /></button>
+    <button type="button" className="icon-button" aria-label={label} title={label} aria-pressed={pressed} onClick={(e) => run(e.currentTarget)}><Icon name={icon} /></button>
   )
   const live = shell && !shell.ended
   const title = live ? `Live shell on ${machineName(shell.machine)}` : shell ? `Ended on ${machineName(shell.machine)}` : 'Terminal'

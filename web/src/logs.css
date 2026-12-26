@@ -9,7 +9,7 @@
 @media (hover: hover) { .log-source-chip:hover { background: var(--fill-press); } }
 .log-tools > .service-search { padding-right: 4px; }
 .log-found { flex: none; font: 400 13px/18px var(--font); color: var(--text-muted); padding-right: 6px; }
-.log-tools .icon-button { width: 26px; height: 26px; flex: none; }
+.log-tools .icon-button { margin: 0; }
 .log-quiet { margin: 0; }
 .log-said { flex: none; display: grid; gap: 8px; align-content: start; }
 .log-said:empty { display: none; }
@@ -43,7 +43,7 @@
 .log-picked-words > b { flex: none; font-weight: 600; color: var(--text-strong); }
 .log-picked-words > small { flex: 1; min-width: 40px; font-size: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log-picked > .button { flex: none; }
-.log-picked > .icon-button { width: 32px; height: 32px; }
+.log-picked > .icon-button { margin: 0; }
 /* The lines take the panel's height, and only they scroll. */
 .dashboard-panel .panel-body.logs-tab { --lane: 0px; display: flex; flex-direction: column; overflow: hidden; padding-top: 12px; }
 .dashboard-panel .logs-tab > .log { flex: 1; }
@@ -52,7 +52,6 @@
 .dashboard-panel .logs-tab .log-row:first-child { border-top-left-radius: 2px; }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .log-tools > .service-search { height: 40px; }
-  .log-tools .icon-button { width: 34px; height: 34px; }
   .log-source-chip { height: 34px; }
   .log-source-chip::before { content: ''; position: absolute; inset: -5px -3px; }
   .log-row { padding-block: 2px; }

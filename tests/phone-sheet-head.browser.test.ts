@@ -23,18 +23,18 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
-// The visible ways out in the head of `host`: the glyph, which end of the screen it is at, and its size.
+// The visible ways out in the head of `host`: the glyph, which end of the screen it is at, and its target.
 const ways = (p: Page, host: string) => p.locator(host).filter({ visible: true }).first().evaluate((root) => {
   const glyphs: Record<string, string> = { 'M6 6l12 12M18 6 6 18': 'X', 'M20 12H4m7-7-7 7 7 7': 'arrow', 'm15 6-6 6 6 6': 'chevron' }
   const top = root.getBoundingClientRect().top
   const out: { glyph: string; end: 'start' | 'end'; w: number; h: number; left: number }[] = []
   for (const b of root.querySelectorAll('button')) {
     const glyph = glyphs[b.querySelector('svg path')?.getAttribute('d') ?? '']
-    const r = b.getBoundingClientRect(), s = getComputedStyle(b)
+    const r = b.getBoundingClientRect(), s = getComputedStyle(b), past = -parseFloat(getComputedStyle(b, '::before').top) || 0
     if (!glyph || !r.width || s.visibility === 'hidden' || r.top > top + 120) continue
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
     if (!hit || !(hit === b || b.contains(hit))) continue
-    out.push({ glyph, end: r.left + r.width / 2 < innerWidth / 2 ? 'start' : 'end', w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left) })
+    out.push({ glyph, end: r.left + r.width / 2 < innerWidth / 2 ? 'start' : 'end', w: Math.round(r.width + 2 * past), h: Math.round(r.height + 2 * past), left: Math.round(r.left) })
   }
   return out
 })
@@ -97,7 +97,7 @@ for (const s of SURFACES) test.skipIf(!ready)(`${s.tablet ? 'an iPad' : 'a phone
     }
     const got = await ways(p, s.host)
     console.log('measure', engine, s.name, JSON.stringify(got))
-    const WANT = { pushed: [{ glyph: 'arrow', end: 'start', w: 44, h: 44 }], drawer: [], dialog: [{ glyph: 'X', end: 'end', w: 32, h: 32 }], ring: [{ glyph: 'X', end: 'end', w: 36, h: 36 }] }
+    const WANT = { pushed: [{ glyph: 'arrow', end: 'start', w: 44, h: 44 }], drawer: [], dialog: [{ glyph: 'X', end: 'end', w: 44, h: 44 }], ring: [{ glyph: 'X', end: 'end', w: 44, h: 44 }] }
     const want = chat ? chat.map(({ glyph, end, w, h }) => ({ glyph, end, w, h })) : WANT[s.mode]
     if (chat) expect(want).toMatchObject([{ glyph: 'arrow', end: 'start' }])
     expect(got.map(({ glyph, end, w, h }) => ({ glyph, end, w, h }))).toEqual(want)

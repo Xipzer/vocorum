@@ -32,7 +32,7 @@
 .hold-row { --row-ground: calc(var(--row-glyph, 16px) + 12px); }
 .hold-row[data-quick] { min-height: max(36px, calc(var(--row-ground) + 8px)); }
 .hold-row-quick { flex: none; align-self: stretch; display: flex; align-items: center; }
-.hold-row-quick > .icon-button { position: relative; width: 44px; min-width: 44px; height: 100%; max-height: 44px; border-radius: 0; }
+.hold-row-quick > .icon-button { position: relative; width: 44px; height: 100%; max-height: 44px; margin: 0; border-radius: 0; }
 .hold-row-quick > .icon-button:is(:hover, :active):not(:disabled) { background: none; }
 .hold-row-quick > .icon-button::before { content: ''; position: absolute; inset: 0; margin: auto; translate: var(--quick-out, 0) 0; width: var(--row-ground); height: var(--row-ground); border-radius: 6px; transition: background-color var(--t-fast); }
 @media (hover: hover) {
@@ -42,6 +42,8 @@
 .hold-row-quick > .icon-button:focus-visible { outline: none; }
 .hold-row-quick > .icon-button:focus-visible::before { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
 .hold-row-quick > .icon-button svg { position: relative; left: var(--quick-out, 0); width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
+/* A row of Agents has air of its own over and under it: a finger has the rest of its 44 there. */
+.ov-item .hold-row-quick > .icon-button::after { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
 /* Quiet at rest, the destructive ones too, in the icon button's own colour (most are destructive, and a
    list of red marks shouts): red is for the moment one is pressed, and for its item in the menu. */
 .hold-row-quick > .icon-button.danger:not(:disabled):active { color: var(--danger-icon); }

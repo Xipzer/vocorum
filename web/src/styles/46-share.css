@@ -63,9 +63,14 @@
   white-space: nowrap;
   min-width: 0;
 }
-.share-file > .icon-button {
+/* A chip of 28. */
+html[data-desktop] .share-file > .icon-button {
   width: 24px;
   height: 24px;
+}
+html[data-desktop] .share-file > .icon-button > svg {
+  width: 16px;
+  height: 16px;
 }
 html:not([data-desktop]) {
   & .share-files { max-height: 26dvh; overflow-y: auto; overscroll-behavior: contain; }

@@ -126,7 +126,7 @@ function VoiceChoice({ now, choose }: { now: string; choose: (id: string) => Pro
         options={VOICES.map(({ id, name, sex }) => ({
           id,
           label: `${name} (${sex})`,
-          action: <button type="button" className="icon-button settings-radio-action" aria-label={says === id ? `Stop ${name}` : `Hear ${name}`} aria-busy={(waits && says === id) || undefined} onClick={() => hear(id, name)}>{waits && says === id ? <SendMark size={18} done={false} /> : <Icon name={says === id ? 'stop' : 'play'} size={20} />}</button>,
+          action: <button type="button" className="icon-button settings-radio-action" aria-label={says === id ? `Stop ${name}` : `Hear ${name}`} aria-busy={(waits && says === id) || undefined} onClick={() => hear(id, name)}>{waits && says === id ? <SendMark size={20} done={false} /> : <Icon name={says === id ? 'stop' : 'play'} />}</button>,
         }))}
       />
       <audio ref={player} onPause={() => setSays(null)} onEnded={() => setSays(null)} />

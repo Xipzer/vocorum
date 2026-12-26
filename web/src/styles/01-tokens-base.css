@@ -448,9 +448,7 @@
   /* A theme's swatch in Appearance (Discord's Default Themes and Color Themes): 48 square, 8 apart. */
   --swatch-size: 48px;
   --swatch-gap: 8px;
-  /* Header tool buttons are 32 boxes (a 20 glyph); on a phone the back button is a 40 box. Where a
-     box is under 44 on a phone, its touch target stays 44 around it. */
-  --header-icon: 32px;
+  /* On a phone the arrow back is a 40 box, its touch target 44 around it. */
   --header-back: 40px;
   /* The app's five speeds (motion-index.md). A new motion takes one of these, never a
      time of its own (tests/stylesheets.test.ts); one copied from a film says so in that test.

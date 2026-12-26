@@ -292,8 +292,8 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
     <section className="chat voice-view">
       <header className="chat-header">
         <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-          <Icon name="down" size={20} className="phone-only" />
-          <Icon name="sidebar" size={20} className="desk-only-icon" />
+          <Icon name="down" className="phone-only" />
+          <Icon name="sidebar" className="desk-only-icon" />
         </button>
         <div className="chat-titles">
           <div className="crumbs">
@@ -319,18 +319,18 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
         )}
         <span className="voice-chips phone-only-button">
           {here && (
-            <button className="voice-chip" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setAudio)} aria-label="Audio output" title="Audio output">
-              <Icon name="speaker" size={20} />
+            <button className="icon-button voice-chip" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setAudio)} aria-label="Audio output" title="Audio output">
+              <Icon name="speaker" />
             </button>
           )}
           {!isDm(channel) && canInvite(channel.guild_id) && (
-            <button className="voice-chip" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
-              <Icon name="invite" size={20} />
+            <button className="icon-button voice-chip" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
+              <Icon name="invite" />
             </button>
           )}
           {pane && here && (
-            <button className="voice-chip" onClick={() => showChat(!chatOpen)} aria-pressed={chatOpen} aria-label={chatOpen ? 'Hide chat' : 'Show chat'} title={chatOpen ? 'Hide chat' : 'Show chat'}>
-              <Icon name="chat" size={20} />
+            <button className="icon-button voice-chip" onClick={() => showChat(!chatOpen)} aria-pressed={chatOpen} aria-label={chatOpen ? 'Hide chat' : 'Show chat'} title={chatOpen ? 'Hide chat' : 'Show chat'}>
+              <Icon name="chat" />
             </button>
           )}
         </span>
@@ -367,7 +367,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
               <E>{name}</E>
             </div>
             <button className="icon-button panel-close" onClick={() => showChat(false)} aria-label="Close">
-              <Icon name="close" size={18} />
+              <Icon name="close" />
             </button>
           </header>
           {pane(() => showChat(false))}
@@ -415,13 +415,13 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
         </span>
       </button>
       <button className={`icon-button${micOff ? ' off' : ''}`} onClick={() => setMute(!voice.mute)} disabled={voice.listenOnly} aria-label={micOff ? 'Unmute' : 'Mute'} title={micOff ? 'Unmute' : 'Mute'}>
-        <Icon name={micOff ? 'mic-off' : 'mic'} size={20} />
+        <Icon name={micOff ? 'mic-off' : 'mic'} />
       </button>
       <button className={`icon-button${voice.deaf ? ' off' : ''}`} onClick={() => setDeaf(!voice.deaf)} aria-label={voice.deaf ? 'Undeafen' : 'Deafen'} title={voice.deaf ? 'Undeafen' : 'Deafen'}>
-        <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} size={20} />
+        <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} />
       </button>
       <button className="icon-button leave" onClick={leave} aria-label={leaves(channel)} title={leaves(channel)}>
-        <Icon name="hangup" size={20} />
+        <Icon name="hangup" />
       </button>
     </div>
   )
@@ -465,10 +465,10 @@ function Pill({ id, name, dm, onOpen }: { id: string; name: string; dm?: boolean
         )}
       </button>
       <button className={`icon-button${micOff ? ' off' : ''}`} onClick={() => setMute(!voice.mute)} disabled={voice.listenOnly} aria-label={micOff ? 'Unmute' : 'Mute'}>
-        <Icon name={micOff ? 'mic-off' : 'mic'} size={20} />
+        <Icon name={micOff ? 'mic-off' : 'mic'} />
       </button>
       <button className="icon-button leave" onClick={leave} aria-label={dm ? 'Leave call' : 'Leave voice'}>
-        <Icon name="hangup" size={20} />
+        <Icon name="hangup" />
       </button>
     </div>
   )

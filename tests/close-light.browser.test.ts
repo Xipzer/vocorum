@@ -1,5 +1,5 @@
-// A way out drawn as an icon looks like the icons beside it (R204): nothing behind it at rest; pressed, a light smaller
-// than its 44pt target, clear of the panel's edge.
+// A way out drawn as an icon looks like the icons beside it (R204): nothing behind it at rest; pressed, a light as theirs,
+// smaller than its 44pt target and clear of the panel's edge.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, still, type Fold } from './fold-kit.ts'
@@ -14,11 +14,10 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => { await f?.stop() })
 
-// The light a press draws on it: its ground, where that is clipped to.
+// The light a press draws on it is its box; its target reaches past that.
 const light = (p: Page, name: string | RegExp) => p.locator('.workspace-pop').getByRole('button', { name, exact: true }).evaluate((el) => {
-  const s = getComputedStyle(el), r = el.getBoundingClientRect(), pop = el.closest('.workspace-pop')!.getBoundingClientRect()
-  const inset = s.backgroundClip === 'content-box' ? parseFloat(s.paddingTop) : 0
-  return { ground: s.backgroundColor, target: r.width, high: r.height, wide: r.width - 2 * inset, middle: r.top + r.height / 2, top: r.top + inset - pop.top, end: pop.right - r.right + inset }
+  const r = el.getBoundingClientRect(), pop = el.closest('.workspace-pop')!.getBoundingClientRect(), past = -parseFloat(getComputedStyle(el, '::before').top)
+  return { ground: getComputedStyle(el).backgroundColor, target: r.width + 2 * past, high: r.height + 2 * past, wide: r.width, middle: r.top + r.height / 2, top: r.top - pop.top, end: pop.right - r.right }
 })
 
 for (const theme of ['dark', 'light']) test.skipIf(!ready)(`an iPad's Workspace, ${theme}: its X is drawn as the icons beside it, small, over the chat and full`, async () => {
@@ -39,13 +38,14 @@ for (const theme of ['dark', 'light']) test.skipIf(!ready)(`an iPad's Workspace,
     if (!press) await still(p, `workspace-x-${theme}`)
   }
   const at = (await p.locator('.workspace-pop').getByRole('button', { name: 'Close', exact: true }).boundingBox())!
-  await p.mouse.move(at.x + 22, at.y + 22)
+  const middle = { x: at.x + at.width / 2, y: at.y + at.height / 2 }
+  await p.mouse.move(middle.x, middle.y)
   await p.mouse.down()
   await p.waitForTimeout(200)
   const held = await light(p, 'Close')
   expect(held.ground).not.toBe('rgba(0, 0, 0, 0)')
   expect(held.wide).toBe(32)
-  await still(p, `workspace-x-held-${theme}`, undefined, { pointer: { x: at.x + 22, y: at.y + 22 } })
+  await still(p, `workspace-x-held-${theme}`, undefined, { pointer: middle })
   await p.mouse.up()
   await p.locator('.workspace-pop').waitFor({ state: 'hidden' })
   await p.context().close()

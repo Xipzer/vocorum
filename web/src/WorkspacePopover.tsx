@@ -607,15 +607,15 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         <span className="wsp-tools">{tools}</span>
         {phone ? (
           <button className="icon-button" onClick={() => setStop(sheetAt === 'full' ? 0 : 2)} aria-label={sheetAt === 'full' ? 'Smaller' : 'Full screen'} title={sheetAt === 'full' ? 'Smaller' : 'Full screen'}>
-            <Icon name={sheetAt === 'full' ? 'shrink' : 'expand'} size={20} />
+            <Icon name={sheetAt === 'full' ? 'shrink' : 'expand'} />
           </button>
         ) : (
           <>
             <button className="icon-button" aria-pressed={mode === 'cover'} onClick={() => grow(mode === 'cover' ? 'panel' : 'cover')} aria-label={mode === 'cover' ? 'Panel size' : 'Cover the chat'} title={mode === 'cover' ? 'Panel size' : 'Cover the chat'}>
-              <Icon name="sidebar" size={20} />
+              <Icon name="sidebar" />
             </button>
             <button className="icon-button" aria-pressed={mode === 'full'} onClick={() => (mode === 'full' ? setMode(lastDown.current) : grow('full'))} aria-label={mode === 'full' ? 'Exit full screen' : 'Full screen'} title={mode === 'full' ? 'Exit full screen (Esc)' : 'Full screen'}>
-              <Icon name={mode === 'full' ? 'shrink' : 'expand'} size={20} />
+              <Icon name={mode === 'full' ? 'shrink' : 'expand'} />
             </button>
           </>
         )}

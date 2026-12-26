@@ -382,23 +382,10 @@ mark {
     font-size: 16px;
   }
 }
-/* On a touch screen, an iPad's too, every way out drawn is a full 44pt target (a drawer draws no X
-   there: SheetDismiss). At rest neither Back nor an X has a ground of its own, as the icons beside them
-   have none; pressed, or under a trackpad, the light is smaller than the target and stays clear of the
-   panel's edge: Back's 28, as in Search the field begins where the target ends; an X's 32, as its neighbours'. */
+/* On a touch screen, an iPad's too, every way out stands in the middle of a finger's room (a drawer draws no X
+   there: SheetDismiss): in Search the field begins where it ends. */
 @media (pointer: coarse) {
-  .sheet-dismiss {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .sheet-dismiss { --round-light: 8px; }
-  .sheet-dismiss[data-mode=modal] { --round-light: 6px; }
-  .icon-button.sheet-dismiss[data-mode]:not(:disabled) {
-    padding: var(--round-light);
-    border-radius: calc(var(--r-control) + var(--round-light));
-    background-clip: content-box;
-  }
-  .icon-button.sheet-dismiss[data-mode]:focus-visible { outline-offset: calc(-1 * var(--round-light)); }
+  .sheet-dismiss { --hit: 44px; }
 }
 .side-panel .markdown,
 .side-panel .codeblock {
@@ -424,10 +411,7 @@ mark {
    the name beside it, the topic under them, the tabs' rule across the page. */
 .channel-panel > .panel-head { border-bottom-color: transparent; }
 .channel-panel > .panel-head > .panel-title { flex: 1; }
-.channel-page-acts { --acts-gap: 4px; display: flex; align-items: center; gap: var(--acts-gap); }
-/* Side by side, 4px apart, each action's reach (04-chat-header.css) takes half the gap and stops at the next
-   action, never its px (52-accessibility.css). */
-.channel-page-acts > :where(.icon-button, .button)::before { inset-inline: min(0px, calc(var(--acts-gap) / -2)); }
+.channel-page-acts { display: flex; align-items: center; gap: 4px; }
 .channel-page-id { display: flex; align-items: center; gap: 12px; padding: 4px 16px 0; flex: none; }
 .channel-page-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-float); background: var(--bg-3); color: var(--text-muted); }
 .channel-page-names { min-width: 0; }
@@ -443,10 +427,9 @@ mark {
    the rule and 17pt above the first card (centres measured on iPhone and iPad). The actions
    are 48pt apart, the last one's middle 40pt from the edge. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
-  .channel-page-acts { margin-inline-end: 10px; }
-  .channel-page-acts .icon-button { width: 44px; height: 44px; }
-  .panel-head .channel-page-acts .icon-button > svg { width: 24px; height: 24px; }
-  .panel-head .channel-page-acts .icon-button > .channel-page-gear { width: 26px; height: 26px; }
+  .channel-page-acts { --hit: 44px; margin-inline-end: 10px; }
+  .channel-page-acts .icon-button > svg { width: 24px; height: 24px; }
+  .channel-page-acts .icon-button > .channel-page-gear { width: 26px; height: 26px; }
   .channel-page-mark { border-radius: var(--r-control); background: var(--group); color: var(--text-strong); }
   .channel-page-mark svg { stroke-width: 2; }
   .channel-page-name { font-weight: var(--fw-bold); }
@@ -548,11 +531,9 @@ mark {
 /* What a panel keeps in its head (the threads' search), when the panel is a tab of the page. */
 /* One thing opened from a list: Back and its name, in a panel's head or over it under a tab. */
 .panel-here { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: -8px; }
-.panel-here .icon-button { flex: none; }
 .panel-here-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-subhead { flex: none; padding: 8px 16px 0; font: 600 16px/20px var(--font); color: var(--text-strong); }
 /* The arrow starts where the page's words do; a finger's reach goes past it. */
 .panel-subhead .panel-here { margin-left: -13px; }
-.panel-subhead .icon-button { position: relative; width: 32px; height: 32px; }
-@media (pointer: coarse) { .panel-subhead .icon-button::before { content: ''; position: absolute; inset: -6px; } }
+.panel-subhead .icon-button { margin: 0; }
 .panel-tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }

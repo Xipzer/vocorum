@@ -79,21 +79,18 @@ test.skipIf(!behaviour)('the trackpad on a back arrow: a small field with air ar
     await back.hover()
     await p.waitForTimeout(500)
     const seen = await back.evaluate((el) => {
-      const s = getComputedStyle(el), r = el.getBoundingClientRect(), i = el.querySelector('svg')!.getBoundingClientRect()
-      const pad = parseFloat(s.paddingLeft)
+      const r = el.getBoundingClientRect(), i = el.querySelector('svg')!.getBoundingClientRect(), past = -parseFloat(getComputedStyle(el, '::before').top)
       return {
-        lit: s.backgroundColor !== 'rgba(0, 0, 0, 0)', clip: s.backgroundClip, target: [r.width, r.height],
-        field: { left: r.left + pad, right: r.right - pad, wide: r.width - 2 * pad, high: r.height - 2 * parseFloat(s.paddingTop) },
+        lit: getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)', target: [r.width + 2 * past, r.height + 2 * past], right: r.right, field: [r.width, r.height],
         off: [(i.left + i.right - r.left - r.right) / 2, (i.top + i.bottom - r.top - r.bottom) / 2],
       }
     })
     expect(seen.lit).toBe(true)
-    expect(seen.clip).toBe('content-box')
     expect(seen.target).toEqual([44, 44])
-    expect([seen.field.wide, seen.field.high]).toEqual([28, 28])
+    expect(seen.field).toEqual([28, 28])
     expect(seen.off).toEqual([0, 0])
     const text = await p.locator(`${SEARCH} .search-page-field`).evaluate((el) => el.getBoundingClientRect().left)
-    expect(text - seen.field.right, 'air before the search field').toBeGreaterThanOrEqual(4)
+    expect(text - seen.right, 'air before the search field').toBeGreaterThanOrEqual(4)
     expect(await p.locator('.tip').count(), 'no words over the tabs').toBe(0)
   } finally { await p.context().close() }
 }, 60_000)

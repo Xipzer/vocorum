@@ -5,8 +5,8 @@ import { Icon } from './icons.tsx'
 export function ChannelsButton({ onMenu, children }: { onMenu: () => void; children?: ReactNode }) {
   return (
     <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-      <Icon name="backArrow" size={24} className="phone-only" />
-      <Icon name="sidebar" size={20} className="desk-only-icon" />
+      <Icon name="backArrow" className="phone-only" />
+      <Icon name="sidebar" className="desk-only-icon" />
       {children}
     </button>
   )

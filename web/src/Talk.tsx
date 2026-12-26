@@ -193,7 +193,7 @@ function TalkEnded() {
         <Icon name="error" size={18} />
         <span>{why}</span>
         <button className="icon-button" onClick={dismissEnded} aria-label="Dismiss">
-          <Icon name="close" size={16} />
+          <Icon name="close" />
         </button>
       </div>
     </div>,

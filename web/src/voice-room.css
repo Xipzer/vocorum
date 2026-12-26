@@ -165,28 +165,21 @@
   }
   .voice-view > .chat-header .icon-button.menu,
   .voice-chip {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
     width: 32px;
     height: 32px;
-    min-width: 0;
     margin: 0;
-    padding: 0;
     border-radius: 8px;
     background: var(--fill-hover);
     color: var(--text-strong);
-    position: relative;
   }
-  /* A 32pt chip is drawn as Discord draws it and answers a 44pt touch: the chips sit 12pt apart,
-     so 6pt of reach on each side never meets the next one's. */
-  .voice-view > .chat-header .icon-button.menu::after,
-  .voice-chip::after {
+  /* The chips sit 12pt apart: 6pt of reach on each side never meets the next one's. */
+  .voice-name-chip::after {
     content: '';
     position: absolute;
     inset: -6px;
   }
   .voice-view > .chat-header .voice-name-chip {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -219,15 +212,7 @@
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .voice-view > .chat-header .voice-name-chip { display: none; }
   .voice-view > .chat-header .voice-chips { display: flex; flex: none; margin-left: auto; }
-  .voice-chip {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: var(--r-control);
-    color: var(--text);
-  }
-  .voice-chip:active { background: var(--active); }
+  .voice-chip { color: var(--text); }
 }
 
 .voice-tile-name .voice-mic {

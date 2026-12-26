@@ -148,9 +148,9 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
     <>
       {head(n > 1 && (
         <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
-          <VersionStep from={target(v)!} to={target(v - 1)} className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version"><Icon name="chevron" size={16} className="flip" /></VersionStep>
+          <VersionStep from={target(v)!} to={target(v - 1)} className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version"><Icon name="chevron" className="flip" /></VersionStep>
           <span className="num">v{version.v}/{item.v}</span>
-          <VersionStep from={target(v)!} to={target(v + 1)} className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version"><Icon name="chevron" size={16} /></VersionStep>
+          <VersionStep from={target(v)!} to={target(v + 1)} className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version"><Icon name="chevron" /></VersionStep>
         </span>
       ))}
       <div className="wsp-body wsm">

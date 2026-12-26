@@ -175,7 +175,7 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
       {[notice.action, notice.also].map((a) => a && <button key={a.label} className="link-button snackbar-action" onClick={() => { store.clearNotice(notice); a.run() }}>{a.label}</button>)}
       {notice.bad && (
         <button className="icon-button" onClick={() => store.clearNotice(notice)} aria-label="Dismiss">
-          <Icon name="close" size={16} />
+          <Icon name="close" />
         </button>
       )}
     </div>

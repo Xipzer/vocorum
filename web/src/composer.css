@@ -206,8 +206,6 @@
 }
 /* Three 32px buttons edge to edge: Discord's bar is 98 x 34 with its rule. */
 .upload-actions .icon-button {
-  width: 32px;
-  height: 32px;
   border-radius: 6px;
 }
 .upload-actions .icon-button[aria-pressed='true'] {

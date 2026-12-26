@@ -155,7 +155,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   const away = () => onDismiss(session, true, forms, formsOnly)
   const open = () => (formsOnly ? onForm(forms[0]!) : onOpen(session.id))
   const dismiss = <button className="icon-button ov-dismiss" onClick={away} aria-label="Dismiss" title="Dismiss">
-    <Icon name="close" size={16} />
+    <Icon name="close" />
   </button>
   // On touch the place is a line of its own under the title, so the time stands straight after the title's words (running.css).
   const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>

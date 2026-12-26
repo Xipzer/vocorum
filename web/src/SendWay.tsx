@@ -562,9 +562,9 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
           const actions = !gone && desktop && (
             <span className="queue-actions" data-row-action="">
               {item.undelivered
-                ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
-                : movable && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
-              <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" size={18} /></button>
+                ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" /></button>
+                : movable && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" /></button>}
+              <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" /></button>
             </span>
           )
           const main = (

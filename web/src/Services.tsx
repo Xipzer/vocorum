@@ -216,7 +216,7 @@ function BrokenService({ service: s, status, tools }: { service: Service; status
       <span className="service-does" data-row-action="">
         {first && (oneOff(s)
           ? <button type="button" className="button" disabled={tools.doing.has(pressOf(first))} onClick={(e) => tools.ask(s, first, e.currentTarget)}><Waits on={tools.doing.has(pressOf(first))} failed={null}>{first.label}</Waits></button>
-          : <button type="button" className="button service-do" disabled={first.disabled || tools.doing.has(pressOf(first))} aria-label={first.name} title={first.label} onClick={(e) => tools.ask(s, first, e.currentTarget)}><Waits icon={first.icon} size={18} on={tools.doing.has(pressOf(first))} failed={null} /><span>{first.label}</span></button>)}
+          : <button type="button" className="button service-do" disabled={first.disabled || tools.doing.has(pressOf(first))} aria-label={first.name} title={first.label} onClick={(e) => tools.ask(s, first, e.currentTarget)}><Waits icon={first.icon} on={tools.doing.has(pressOf(first))} failed={null} /><span>{first.label}</span></button>)}
         {!(oneOff(s) && first) && <AskButton onAsk={(from) => tools.agent(s, from)} />}
       </span>
     </div>

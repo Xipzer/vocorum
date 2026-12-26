@@ -390,10 +390,6 @@ html[data-chrome]:has(.settings-window) .titlebar {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.settings-head .icon-button {
-  width: 32px;
-  height: 32px;
-}
 .settings-body {
   flex: 1;
   min-height: 0;
@@ -870,9 +866,7 @@ select.settings-input {
 
 /* A radio row's own button, within the row's height. */
 .settings-radio-action {
-  width: 28px;
-  height: 28px;
-  margin: -4px 0 -4px auto;
+  margin: -6px 0 -6px auto;
 }
 
 /* Theme tiles, like Discord's: a rounded preview per theme, the chosen one ringed and
@@ -1258,10 +1252,6 @@ select.settings-input {
   .settings-row-tools {
     opacity: 1;
   }
-}
-.settings-row-tools .icon-button {
-  width: 32px;
-  height: 32px;
 }
 .settings-row-tools .icon-button:is(:disabled, [aria-disabled='true']) {
   opacity: 0.3;
@@ -1699,23 +1689,13 @@ select.settings-input {
   grid-template-columns: 1fr;
 }
 .settings-layer.phone .settings-row-tools {
+  gap: 0;
   opacity: 1;
 }
+/* A finger's 44pt goes into the row's padding: the row is 40 with them. */
 .settings-layer.phone .settings-row-tools .icon-button,
 .settings-layer.phone .settings-member-main > .icon-button {
-  width: 40px;
-  height: 40px;
-}
-/* A finger's 44pt: each button reaches into the 4pt gap and the row's padding; it looks the same. */
-.settings-layer.phone .settings-row-tools .icon-button,
-.settings-layer.phone .settings-member-main > .icon-button {
-  position: relative;
-}
-.settings-layer.phone .settings-row-tools .icon-button::before,
-.settings-layer.phone .settings-member-main > .icon-button::before {
-  content: '';
-  position: absolute;
-  inset: -2px;
+  margin-block: 4px;
 }
 .settings-field + .settings-actions,
 .settings-feedback + .settings-actions,

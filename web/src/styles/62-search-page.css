@@ -254,7 +254,8 @@
     gap: 17px;
     border-bottom: 0;
   }
-  .search-panel.whole-page > .panel-head > .panel-back { margin-inline-end: -21px; }
+  /* Its light is 28, so that there is air between it and the field. */
+  .search-panel.whole-page > .panel-head > .panel-back { width: 28px; height: 28px; margin-inline: 8px -13px; }
   .search-panel.whole-page .search-page-field {
     height: 42px;
     padding-inline: 12px 4px;

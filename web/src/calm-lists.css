@@ -56,6 +56,9 @@
   min-height: 28px;
   padding: 0 8px 0 28px;
 }
+.cm-group-head > .icon-button {
+  margin-block: -2px;
+}
 /* Where: the chat in the muted text colour, its server after it in faint (Discord's inbox names the
    channel first, the server under it). */
 .cm-where {
@@ -86,9 +89,6 @@
 /* Mark read for the chat: a round icon button at the lines' right edge. */
 .cm-read,
 .cm-act {
-  flex: none;
-  width: 28px;
-  height: 28px;
   border-radius: 50%;
   color: var(--text-muted);
 }

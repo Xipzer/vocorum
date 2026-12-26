@@ -27,7 +27,7 @@ export function BulkBar({ kind, onSheet }: { kind: BulkKind; onSheet: (spec: She
         <strong className="num" role="status">{n ? `${n} selected` : `Select ${NOUN[kind][1]}`}</strong>
         {shown.map((a) => (
           <button key={a.id} className="icon-button" disabled={!n} aria-label={a.label} title={a.label} onClick={(e) => a.run(s.ids, below(e.currentTarget))}>
-            <Icon name={a.icon} size={18} />
+            <Icon name={a.icon} />
           </button>
         ))}
         {rest.length > 0 && (
@@ -35,11 +35,11 @@ export function BulkBar({ kind, onSheet }: { kind: BulkKind; onSheet: (spec: She
             const at = below(e.currentTarget)
             onSheet({ at, title: `${n} ${NOUN[kind][n === 1 ? 0 : 1]}`, groups: [rest.map((a) => ({ label: a.label, icon: a.icon, red: a.red, run: () => a.run(selection.get().ids, at) }))] })
           }}>
-            <Icon name="more" size={18} />
+            <Icon name="more" />
           </button>
         )}
         <button className="icon-button" aria-label="Clear selection (Esc)" title="Clear selection (Esc)" onClick={selection.clear}>
-          <Icon name="close" size={18} />
+          <Icon name="close" />
         </button>
       </div>
     </div>

@@ -18,7 +18,7 @@ export function PasteField({ children, ...field }: InputHTMLAttributes<HTMLInput
       <input ref={box} spellCheck={false} {...field} />
       {pastes ? (
         <button type="button" className="icon-button" aria-label="Paste" disabled={field.disabled} onMouseDown={keepCaret} onClick={() => void copiedText().then((text) => text && box.current && pasteInto(box.current, text))}>
-          <Icon name="paste" size={16} />
+          <Icon name="paste" />
         </button>
       ) : children}
     </span>

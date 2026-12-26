@@ -109,7 +109,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(said).toMatch(/Pressed twice, nothing happened\s*Copy code\s*1/)
     expect(said).not.toMatch(/ > |button\.|div/)
     expect(await p.locator('.usage .messages').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
-    if (touch) for (const name of ['Day before', 'Day after']) expect((await p.getByRole('button', { name }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    if (touch) for (const name of ['Day before', 'Day after']) expect(await p.getByRole('button', { name }).evaluate((el) => parseFloat(getComputedStyle(el, '::before').height))).toBeGreaterThanOrEqual(44)
 
     // By the keys: the day before that, and from stretch to stretch.
     await p.locator('.tl-strip [aria-checked=true]').focus()

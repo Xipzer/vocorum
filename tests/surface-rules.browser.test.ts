@@ -1,10 +1,11 @@
 // Rules every surface keeps, read on the surfaces themselves, so a new one cannot bring an old fault
 // back (recurring faults 13, 20 and 24): no scrollbar where nothing scrolls or beside a page, no list with
 // fewer rows to a screen than Discord's, no button taller than Discord's and no icon too large for its words.
+// SURFACES (a pattern of the names in surfaces-kit.ts) walks only some of them.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
-import { NO_CHAT } from './helpers.ts'
+import { drawnButtons, fillSurfaces, walkSurfaces, type Filled, type Screen } from './surfaces-kit.ts'
 
 // Classic bars take room, as on Windows: the platform where a needless one is seen.
 const classic = behaviour && engine === 'chromium'
@@ -242,85 +243,81 @@ test.skipIf(!classic)('the keyboard’s ring is whole wherever Tab goes', async 
   } finally { await p.context().close() }
 }, 120_000)
 
-// Discord's own (parity size-table.md): a button is 40 tall on its iPhone app with a 14 label, 40 at most on a
-// computer; a menu's icon is 20 beside 14 text, an iPhone sheet's 26 beside 16.
-const LARGEST = { computer: { button: 40, label: 16, icon: 20 / 14 }, phone: { button: 40, label: 14, icon: 26 / 16 } } as const
-const tooLarge = (p: Page, most: (typeof LARGEST)[keyof typeof LARGEST]) => p.evaluate((most) => {
+// Every surface there is, on each screen (surfaces-kit.ts), as Discord draws it (parity size-table.md, size-phone-discord.md).
+// A button is 32 tall, and 40 where it stands alone, its words 14 (16 there on a computer) on one line. An icon alone is 32
+// with a glyph of 20. A finger has 44 of each, and of a link that stands by itself, which is never drawn and takes
+// nothing of a neighbour's.
+const OF_THEIR_OWN = [
+  '.composer, .reply-bar, .inline-ways, .format-bar, .upload-thumb, .emoji-rail, .attach-quick', // the message box, its bars and its sheet
+  '.lightbox-bar, .lightbox-foot', // the picture viewer
+  '.voice-controls, .user-panel, .history-buttons, #desktop-alerts', // a call, the You bar, the title bar
+  '.menu, .sheet-dismiss[data-mode=pushed], .channel-page-acts', // the arrow back, the head of a channel's page
+  '.message-actions, .hold-row-quick, .category-add, .dm-new, .row-gear, .row-invite, .codeblock-copy, .share-file', // in rows lower than 32
+  '.present-button, .settings-close, .offline-act', // round ones
+  '.mark-trigger', // 32 with the border round it
+  '.dm-find, .dm-start', // over the messages: the glass 18, a new message 22
+].join()
+const sizes = async (p: Page, screen: Screen) => (await drawnButtons(p, screen === 'phone' ? `${OF_THEIR_OWN}, .chat-actions` : OF_THEIR_OWN)).flatMap((b) => {
+  const is = `"${b.words}" (${b.name})`, tall = b.alone ? 40 : 32, words = b.alone && screen === 'computer' ? 16 : 14, out: string[] = []
+  if (b.kind === 'button') {
+    if (b.height !== tall) out.push(`${is} is ${b.height} tall, not ${tall}`)
+    if (b.font !== words) out.push(`${is} is written at ${b.font}, not ${words}`)
+    if (b.lines > 1) out.push(`${is} takes ${b.lines} lines`)
+  } else if (b.kind === 'icon' && !b.own) {
+    if (b.width !== 32 || b.height !== 32) out.push(`${is} is ${b.width} by ${b.height}, not 32`)
+    if (b.glyph && b.glyph !== 20) out.push(`${is} has a glyph of ${b.glyph}, not 20`)
+  }
+  if (b.short) out.push(`a finger has only ${b.short} of ${is}`)
+  if (b.under && !b.own) out.push(`the reach of ${b.under} lies over ${is}`)
+  return out
+})
+// A menu's icon is 20 beside 14 text, an iPhone sheet's 26 beside 16.
+const largeIcons = (p: Page, most: number) => p.evaluate(({ most, places }) => {
   const out: string[] = []
   const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-  const words = (el: Element) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())
+  const top = (word: Node) => { const range = document.createRange(); range.selectNodeContents(word); return range.getBoundingClientRect().top }
   const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize)
-  for (const el of document.querySelectorAll<HTMLElement>('.button')) {
-    if (!shown(el)) continue
-    const s = getComputedStyle(el), height = el.offsetHeight, text = el.textContent!.trim().slice(0, 30)
-    // Words that need two lines make a button as tall as they are.
-    if (height > most.button && el.scrollHeight <= 48) out.push(`"${text}" is ${height} tall`)
-    if (text && size(el) > most.label) out.push(`"${text}" is written at ${s.fontSize}`)
-    if (matchMedia('(pointer: coarse)').matches) {
-      const reach = getComputedStyle(el, '::before')
-      if (height - (parseFloat(reach.top) || 0) - (parseFloat(reach.bottom) || 0) < 43.5) out.push(`"${text}" takes a finger over less than 44`)
-    }
-  }
   for (const svg of document.querySelectorAll('svg')) {
     const row = svg.closest('button, a, summary, h1, h2, h3, h4, label, [role=menuitem]')
     // An icon button's number is a badge on it, not its words; over its word, as a tab's, an icon is not beside it.
-    if (!row || row.matches('.icon-button') || getComputedStyle(row).flexDirection === 'column' || !shown(svg)) continue
-    const texts = [row, ...row.querySelectorAll('*')].filter((t) => words(t) && shown(t) && !t.closest('.visually-hidden, .badge')).map(size)
-    const icon = svg.getBoundingClientRect().height
-    if (texts.length && icon <= 40 && icon / Math.max(...texts) > most.icon + 0.02) out.push(`an icon of ${icon} beside ${Math.max(...texts)} text: "${row.textContent!.trim().slice(0, 30)}"`)
+    if (!row || row.matches('.icon-button') || row.closest(places) || !shown(svg)) continue
+    const { height: icon, bottom } = svg.getBoundingClientRect()
+    const texts = [row, ...row.querySelectorAll('*')].filter((t) => shown(t) && !t.closest('.visually-hidden, .badge') && [...t.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim() && top(n) < bottom - 1)).map(size)
+    if (texts.length && icon <= 40 && icon / Math.max(...texts) > most + 0.02) out.push(`an icon of ${icon} beside ${Math.max(...texts)} text: "${row.textContent!.trim().slice(0, 30)}"`)
   }
-  return [...new Set(out)]
-}, most)
-for (const kind of ['computer', 'phone'] as const) {
-  test.skipIf(!classic)(`no button and no icon is larger than Discord's: ${kind}`, async () => {
-    const phone = kind === 'phone'
-    const p = await f.page(phone ? 'phone' : { width: 1440, height: 900 }, { theme: 'dark' })
+  return out
+}, { most, places: OF_THEIR_OWN })
+const settingsPage = (p: Page, phone: boolean) => p.locator('.settings-content').last().evaluate((page, phone) => {
+  const out: string[] = [], drawn = (e: Element) => e.getBoundingClientRect().height > 0
+  // A rule parts two sections: under the last one, with nothing drawn below it, there is none.
+  const all = [...page.querySelectorAll('.settings-group')].filter(drawn), low = Math.max(...all.map((e) => e.getBoundingClientRect().bottom)), last = all.find((e) => e.getBoundingClientRect().bottom === low)
+  let next = last?.nextElementSibling
+  while (next && !drawn(next)) next = next.nextElementSibling
+  if (last && !next && parseFloat(getComputedStyle(last).borderBottomWidth) > 0) out.push('a rule under the last section')
+  if (!phone) return out
+  // A phone's rows stand in cards on every page, on the ground the list's own card has.
+  const probe = document.createElement('div')
+  probe.className = 'settings-phone-group'
+  page.append(probe)
+  const card = getComputedStyle(probe).backgroundColor
+  probe.remove()
+  const on = (e: Element | null): boolean => Boolean(e && e !== page) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement))
+  return [...out, ...[...page.querySelectorAll('.settings-item, .settings-list > *, .settings-channel:not(.category)')].filter((e) => drawn(e) && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)]
+}, phone)
+let all: Promise<{ f: Fold; s: Filled }> | undefined
+afterAll(async () => { await (await all)?.f.stop() })
+for (const screen of ['computer', 'iPad', 'phone'] as const) {
+  test.skipIf(!classic).concurrent(`every button is as tall as Discord's on every surface: ${screen}`, async () => {
+    process.env['VOCORUM_DOCK'] = '1'
+    const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
     const found: Record<string, string[]> = {}
-    const look = async (where: string) => { await p.waitForTimeout(150); const large = await tooLarge(p, LARGEST[kind]); if (large.length) found[where] = large }
-    try {
-      for (const [name, at] of [['channel', `#/c/${f.demo.website.id}`], ['agent channel', `#/c/${f.demo.kimaki.id}`], ['thread', `#/c/${f.demo.thread.id}`], ['dashboard', NO_CHAT]] as const) {
-        await f.go(p, at)
-        await look(name)
-      }
-      await f.go(p, `#/c/${f.demo.website.id}`)
-      if (phone) {
-        await p.getByRole('button', { name: 'Channels' }).first().click()
-        await p.locator('.user-panel-me').click()
-        await p.locator('.profile-actions .button').first().waitFor()
-        await look('his card')
-        await p.locator('.profile-dock button').first().click()
-      } else await p.getByRole('button', { name: 'Open settings' }).first().click()
-      const rows = p.locator(phone ? '.settings-phone-row' : '.settings-nav-item').filter({ hasNotText: 'Log Out' })
-      await rows.first().waitFor()
-      for (let i = 0, n = await rows.count(); i < n; i++) {
-        const name = (await rows.nth(i).innerText()).split('\n')[0]!
-        await rows.nth(i).click()
-        await p.locator('.settings-group, .settings-item').first().waitFor()
-        await look(`Settings, ${name}`)
-        // A rule parts two sections: under the last one, with nothing drawn below it, there is none.
-        const under = await p.locator('.settings-group').evaluateAll((all) => {
-          const drawn = (e: Element) => e.getBoundingClientRect().height > 0, low = Math.max(...all.filter(drawn).map((e) => e.getBoundingClientRect().bottom)), last = all.find((e) => e.getBoundingClientRect().bottom === low)
-          if (!last || parseFloat(getComputedStyle(last).borderBottomWidth) === 0) return false
-          for (let next = last.nextElementSibling; next; next = next.nextElementSibling) if (drawn(next)) return false
-          return true
-        })
-        if (under) (found[`Settings, ${name}`] ??= []).push('a rule under the last section')
-        // A phone's rows stand in cards on every page, on the ground the list's own card has.
-        const loose = phone ? await p.locator('.settings-content').evaluate((page) => {
-          const probe = document.createElement('div')
-          probe.className = 'settings-phone-group'
-          page.append(probe)
-          const card = getComputedStyle(probe).backgroundColor
-          probe.remove()
-          const on = (e: Element | null): boolean => Boolean(e && e !== page) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement))
-          return [...page.querySelectorAll('.settings-item, .settings-list > *, .settings-channel:not(.category)')].filter((e) => e.getBoundingClientRect().height && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)
-        }) : []
-        if (loose.length) (found[`Settings, ${name}`] ??= []).push(...loose)
-        if (phone) { await p.getByRole('button', { name: 'Back' }).last().click(); await rows.first().waitFor() }
-      }
-      expect(found).toEqual({})
-    } finally { await p.context().close() }
-  }, 90_000)
+    const missed = await walkSurfaces(f, s, screen, async (p, where) => {
+      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : [])]
+      if (wrong.length) found[where] = [...new Set(wrong)]
+    })
+    expect(found).toEqual({})
+    expect(missed, 'not reached, so not read').toEqual([])
+  }, 900_000)
 }
 
 test.skipIf(!classic)('the window of a server\'s settings: the page\'s title stands over its sections, its opening words without a rule under them', async () => {

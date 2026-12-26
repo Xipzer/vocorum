@@ -42,7 +42,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
       <div className={`category-name static ${touch ? 'dock-head' : 'dm-head'}`}>
         Docked chats
         {open && <button className="icon-button dm-new" onClick={menu} aria-label="Docked chats menu" title="Docked chats">
-          <Icon name="plus" size={16} />
+          <Icon name="plus" />
           <i className="reach" aria-hidden="true" />
         </button>}
       </div>

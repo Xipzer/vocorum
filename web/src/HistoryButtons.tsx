@@ -60,7 +60,7 @@ export function HistoryButtons({ mac }: { mac: boolean }) {
       const back = direction === 'back'
       const shortcut = mac ? (back ? '⌘ [' : '⌘ ]') : back ? 'Alt ←' : 'Alt →'
       return <button className="icon-button" key={direction} disabled={!ends[direction]} aria-label={`Go ${direction}`} title={`Go ${direction} (${shortcut})`} onClick={() => history.go(back ? -1 : 1)}>
-        <Icon name="backArrow" size={18} />
+        <Icon name="backArrow" />
       </button>
     })}
   </nav>

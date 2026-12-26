@@ -250,13 +250,13 @@ export function Versions({ output, v, onV }: { output: Output; v: number; onV: (
   return (
     <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
       <VersionStep from={from} to={file(v - 1)} className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
-        <Icon name="chevron" size={16} className="flip" />
+        <Icon name="chevron" className="flip" />
       </VersionStep>
       <span className="num">
         v{output.versions[Math.min(v, n - 1)]!.v ?? v + 1}/{output.versions.at(-1)?.v ?? n}
       </span>
       <VersionStep from={from} to={file(v + 1)} className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
-        <Icon name="chevron" size={16} />
+        <Icon name="chevron" />
       </VersionStep>
     </span>
   )
@@ -336,21 +336,21 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
       <Versions output={output} v={v} onV={onV} />
       {output.kind === 'image' && prev && (
         <button className="icon-button" aria-pressed={compare} onClick={() => setCompare(!compare)} aria-label="Compare with the previous version" title="Compare with the previous version">
-          <Icon name="compare" size={20} />
+          <Icon name="compare" />
         </button>
       )}
       {(output.kind === 'markdown' || (ext === 'json' && rows)) && (
         <button className="icon-button" aria-pressed={source} onClick={() => setSource(!source)} aria-label={output.kind === 'markdown' ? 'Show the markdown source' : 'Show the JSON source'} title="Show source">
-          <Icon name="file" size={20} />
+          <Icon name="file" />
         </button>
       )}
       {message && (
         <button className="icon-button" onClick={() => onJump(message)} aria-label="Show in the thread" title="Show in the thread">
-          <Icon name="chat" size={20} />
+          <Icon name="chat" />
         </button>
       )}
       <WorkspaceLink file={attachment.id} className="icon-button" href={url} download={attachment.filename} aria-label="Download" title="Download">
-        <Icon name="download" size={20} />
+        <Icon name="download" />
       </WorkspaceLink>
     </>
   )

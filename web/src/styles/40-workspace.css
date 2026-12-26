@@ -402,18 +402,16 @@ html[data-desktop] {
     }
   }
 }
-/* The iPad's 32px icons reach 6px beyond each edge. Reserve that space so
-   the next button cannot take the tap, including inside the version picker. */
+/* An iPad's icons stand in a finger's room here too, so that the next button cannot take the tap,
+   including inside the version picker. */
 html:not([data-desktop]) {
   .workspace-pop .wsp-head {
+    --hit: 44px;
     flex-wrap: wrap;
     height: auto;
     min-height: var(--header);
     padding-inline: 8px;
     gap: 0;
-  }
-  .wsp-head .icon-button:not(.panel-close) {
-    margin: calc((44px - var(--hit)) / 2);
   }
   .wsp-title {
     flex: 1 1 0;
@@ -887,9 +885,7 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   position: absolute;
   top: 6px;
   right: 6px;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r-control);
+  margin: 0;
   background: rgb(0 0 0 / 0.6);
   color: #fff;
   opacity: 0;
@@ -913,10 +909,6 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   .text-file-foot .open-in-workspace {
     display: none;
   }
-}
-.file-row .open-in-workspace {
-  flex: none;
-  color: var(--text-muted);
 }
 
 /* The Workspace's list (WorkspaceList.tsx), in the shared sheet: a card under the title, a sheet on a phone. */
@@ -1109,9 +1101,9 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 }
 .wsl-aside {
   position: absolute;
-  top: 50%;
+  inset-block: 0;
   right: 8px;
-  transform: translateY(-50%);
+  margin-block: auto;
 }
 .wsl-none {
   margin: 0;
@@ -1126,8 +1118,7 @@ html:not([data-desktop]) {
     padding: 0 14px;
   }
   .wsl-aside {
-    width: 44px;
-    height: 44px;
+    --hit: 44px;
     right: 0;
   }
 }

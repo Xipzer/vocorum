@@ -29,7 +29,6 @@
 .run-row .ov-age, .run-tools { grid-area: 1/4; justify-self: end; }
 .run-row .ov-age { visibility: visible; }
 .run-tools { opacity: 0; pointer-events: none; }
-.run-tools .icon-button { width: 30px; height: 30px; }
 /* Stop ends work, so it carries a hint of the danger colour; Dismiss only hides the row and stays neutral. */
 .run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 55%, var(--text-muted)); }
 .run-tools [aria-label="Stop"]:enabled:focus-visible { color: var(--danger-text); background: color-mix(in srgb, var(--danger) 14%, transparent); }
@@ -73,8 +72,8 @@
   .run-tools { display: none; }
   .run-row .ov-age { grid-area: 1/3; align-self: start; }
   .run-model { grid-area: 2/2/3/-1; margin-left: -6px; }
-  .run-group, .run-select, .run-bar button, .run-model button { min-height: 44px; }
-  .run-bar .icon-button { width: 44px; }
+  .run-group, .run-select, .run-model button { min-height: 44px; }
+  .run-bar { --hit: 44px; }
 }
 
 /* Keep time visible even on a touch device that latches :hover. Dismiss is in the menu a hold

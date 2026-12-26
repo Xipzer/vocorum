@@ -64,14 +64,14 @@ export function EditBox({ text, busy, canSave = true, foot, before, onText, onCo
     <div className="footer-line reply-bar" data-edit="" data-row-action="">
       <span>Editing message</span>
       <button type="button" className="icon-button" disabled={busy} onMouseDown={keepCaret} onClick={onCancel} aria-label="Cancel edit">
-        <Icon name="clear" size={18} />
+        <Icon name="clear" />
       </button>
     </div>
     <div className="edit-notes" data-edit="">{before}</div>
     <div className="composer" data-edit="" onMouseDown={keepCaret}>
       {field}
       <button type="button" className="icon-button send" disabled={!canSave} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => { if (!busy) onSave() }} aria-label="Save">
-        {busy ? <SendMark size={22} done={false} /> : <Icon name="sendKey" size={22} />}
+        {busy ? <SendMark size={22} done={false} /> : <Icon name="sendKey" />}
       </button>
     </div>
   </>

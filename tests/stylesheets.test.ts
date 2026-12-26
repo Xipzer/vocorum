@@ -307,10 +307,10 @@ test('a red button is one of two, soft-danger to offer and danger to confirm, dr
   expect(scoped).toEqual([])
 })
 
-// A button is 32 tall, and 40 where it stands alone, on every screen and every surface: the buttons' own sheet says so.
-// Sixty rules gave one a size of its own, most of them too tall, and every new part brought another.
-test('a button has one of two heights, and no part gives it a size of its own', async () => {
-  // What a className can come to, and the words that stand on a button wherever they stand.
+type Node = { type: string; parent?: Node; selectors?: string[] }
+/** Every size a sheet gives to what stands on `on`, by file and line: the class itself, and each that no className has without it. */
+const sizesOn = (on: 'button' | 'icon-button', which: string, isSize: (prop: string, value: string, glyph: boolean) => boolean, left?: RegExp) => {
+  // What a className can come to.
   const texts = (node: ts.Node): string[] => {
     if (ts.isStringLiteralLike(node)) return [node.text]
     if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) return node.expression ? texts(node.expression) : ['']
@@ -322,43 +322,87 @@ test('a button has one of two heights, and no part gives it a size of its own', 
   const read = (node: ts.Node) => {
     if (ts.isJsxAttribute(node) && node.initializer && node.name.getText() === 'className') for (const text of texts(node.initializer)) {
       const all = text.split(/\s+/).filter(Boolean)
-      for (const word of all) words.set(word, (words.get(word) ?? true) && all.includes('button'))
+      for (const word of all) words.set(word, (words.get(word) ?? true) && all.includes(on))
     }
     ts.forEachChild(node, read)
   }
   for (const file of files.filter((f) => f.endsWith('.tsx'))) read(ts.createSourceFile(file, fs.readFileSync(path.join(dir, file), 'utf8'), ts.ScriptTarget.Latest, true))
-  const isButton = (selector: string): boolean => {
+  const isOne = (selector: string): boolean => {
     const last = subject(selector), brackets = /:([a-z-]+)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g
     return !last.includes('::') && ([...last.replace(brackets, '').matchAll(/\.([\w-]+)/g)].some(([, word]) => words.get(word!))
-      || [...last.matchAll(brackets)].some(([, kind, list]) => /^(?:is|where)$/.test(kind!) && split(list!).some(isButton)))
+      || [...last.matchAll(brackets)].some(([, kind, list]) => /^(?:is|where)$/.test(kind!) && split(list!).some(isOne)))
   }
-  // A height, room over or under the words, the words' size, and the tokens the buttons' sheet takes them from.
-  const isSize = (prop: string, value: string) => /^(?:min-|max-)?(?:height|block-size)$|^font(?:-size)?$|^--button-(?:h|pad|font)/.test(prop)
-    || /^padding(?:-top|-bottom|-block.*)?$/.test(prop) && value.match(/(?:[^\s()]|\((?:[^()]|\([^()]*\))*\))+/g)!.some((one, i) => (i % 2 === 0 || prop !== 'padding') && !/^0(?:px)?$/.test(one))
   type Plugin = Extract<NonNullable<Exclude<NonNullable<CSSOptions['postcss']>, string>['plugins']>[number], { postcssPlugin: string; OnceExit?: unknown }>
-  type Node = { type: string; parent?: Node; selectors?: string[] }
   const over = (node?: Node): Node | undefined => (!node || node.type === 'rule' ? node : over(node.parent))
-  const onButton = (rule?: Node): boolean => !!rule && rule.selectors!.some((one) => isButton(one) || (/^&(?!.*::)/.test(subject(one)) && onButton(over(rule.parent))))
-  const which = 'leave it out for 32; one that stands alone is 40 in a .modal-footer or with the word "wide"'
-  const own = async (css: string, file: string) => {
+  const bare = (selector: string) => selector.replace(/[\s>]+svg$/, '')
+  const onOne = (rule: Node | undefined, glyph: boolean): boolean => !!rule && rule.selectors!.some((one) => (bare(one) !== one) === glyph && !left?.test(one)
+    && (isOne(bare(one)) || (/^&(?!.*::)/.test(subject(bare(one))) && onOne(over(rule.parent), false))))
+  return async (css: string, file: string) => {
     const found: string[] = []
     const plugin: Plugin = {
-      postcssPlugin: 'button-sizes',
+      postcssPlugin: 'sizes',
       OnceExit(root) {
         root.walkDecls((decl) => {
           const rule = over(decl.parent as Node)
-          if (isSize(decl.prop, decl.value) && (decl.prop.startsWith('--') || onButton(rule))) found.push(`${file}:${decl.source!.start!.line} ${rule!.selectors!.join(', ')} { ${decl.prop}: ${decl.value} }: ${which}`)
+          if ([false, true].some((glyph) => isSize(decl.prop, decl.value, glyph) && (decl.prop.startsWith('--') || onOne(rule, glyph)))) found.push(`${file}:${decl.source!.start!.line} ${rule!.selectors!.join(', ')} { ${decl.prop}: ${decl.value} }: ${which}`)
         })
       },
     }
     await preprocessCSS(css, file, await resolveConfig({ configFile: false, css: { postcss: { plugins: [plugin] } } }, 'build'))
     return found
   }
+}
+const inAll = async (own: ReturnType<typeof sizesOn>, but: string[]) => (await Promise.all(listed.filter((f) => !but.includes(f)).map((f) => own(fs.readFileSync(path.join(dir, f), 'utf8'), f)))).flat()
+
+// A button is 32 tall, and 40 where it stands alone, on every screen and every surface: the buttons' own sheet says so.
+// Sixty rules gave one a size of its own, most of them too tall, and every new part brought another.
+test('a button has one of two heights, and no part gives it a size of its own', async () => {
+  const which = 'leave it out for 32; one that stands alone is 40 in a .modal-footer or with the word "wide"'
+  // A height, room over or under the words, the words' size, and the tokens the buttons' sheet takes them from.
+  const own = sizesOn('button', which, (prop, value, glyph) => !glyph && (/^(?:min-|max-)?(?:height|block-size)$|^font(?:-size)?$|^--button-(?:h|pad|font)/.test(prop)
+    || /^padding(?:-top|-bottom|-block.*)?$/.test(prop) && value.match(/(?:[^\s()]|\((?:[^()]|\([^()]*\))*\))+/g)!.some((one, i) => (i % 2 === 0 || prop !== 'padding') && !/^0(?:px)?$/.test(one))))
   expect(await own('.ws-card {\n  & .ws-card-open { color: red; height: 44px }\n}\n@media print { .row > :is(a, .button):hover { padding: 8px 12px } }', 'x.css'))
     .toEqual([`x.css:2 & .ws-card-open { height: 44px }: ${which}`, `x.css:4 .row > :is(a, .button):hover { padding: 8px 12px }: ${which}`])
   expect(await own('.button > svg, .button::before, .row:has(.button), .row:not(.button) { height: 44px } .button { padding: 0 8px; width: 90px }', 'x.css')).toEqual([])
-  const parts = listed.filter((f) => !['styles/01-tokens-base.css', 'styles/07-buttons-containers.css'].includes(f))
-  expect((await Promise.all(parts.map((f) => own(fs.readFileSync(path.join(dir, f), 'utf8'), f)))).flat()).toEqual([])
+  expect(await inAll(own, ['styles/01-tokens-base.css', 'styles/07-buttons-containers.css'])).toEqual([])
+})
+
+// An icon alone is a button of 32 with a glyph of 20, and a finger's 44 is only its reach: the header's sheet says so,
+// 27-states.css where a glyph is larger. A hundred and fifty icons brought a size with them, from 14 to 24.
+const ICONS_OF_THEIR_OWN = new RegExp([
+  '\\.composer\\b|\\.footer-line\\b|\\.attach-quick\\b', // the message box and its sheet
+  '\\.lightbox-bar\\b', // the picture viewer
+  '\\.voice-view\\b', // a call
+  '\\.icon-button\\.menu\\b|\\.search-panel\\.whole-page > \\.panel-head > \\.panel-back\\b', // the arrow back of a phone's chat, and before an iPad's search field
+  '\\.user-panel\\b|#desktop-alerts\\b', // the You bar and the title bar
+  '\\.channel-page-acts\\b', // the head of a channel's page
+  '\\.category-add\\b|\\.dm-new\\b|\\.share-file\\b|\\.hold-row-quick\\b', // rows lower than 32
+  '\\.mark-trigger\\b', // 32 with the border round it
+].join('|'))
+test('an icon alone is a button of one size, and no part gives it or its glyph another', async () => {
+  const which = 'leave it out for 32 with a glyph of 20; --hit: 44px on what it stands in gives it a finger\'s room, a margin takes it away'
+  const own = sizesOn('icon-button', which, (prop, _, glyph) => (glyph ? /^(?:min-|max-)?(?:width|height)$/ : /^(?:min-|max-)?(?:width|height|inline-size|block-size)$|^aspect-ratio$|^padding/).test(prop), ICONS_OF_THEIR_OWN)
+  expect(await own('.row {\n  & .file-download { width: 44px; margin: 0 }\n}\n.composer .send, .panel-head > .icon-button > svg { height: 22px }', 'x.css'))
+    .toEqual([`x.css:2 & .file-download { width: 44px }: ${which}`, `x.css:4 .composer .send, .panel-head > .icon-button > svg { height: 22px }: ${which}`])
+  expect(await own('.composer .send, .icon-button::before, .row:has(.icon-button), .icon-button > .count { height: 44px }', 'x.css')).toEqual([])
+  expect(await inAll(own, ['styles/04-chat-header.css', 'styles/27-states.css'])).toEqual([])
+})
+test('no button brings a size in the markup, nor the icon of one that is an icon alone', () => {
+  const own = (text: string, file: string) => {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true), found: string[] = []
+    const read = (node: ts.Node, alone: boolean) => {
+      const tag = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null
+      const said = (name: string) => tag?.attributes.properties.find((one) => ts.isJsxAttribute(one) && one.name.getText() === name)?.getText() ?? ''
+      const sized = alone && tag?.tagName.getText() === 'Icon' ? said('size') : /[\s"'`](?:icon-)?button[\s"'`]/.test(said('className')) && /\b(?:height|font|padding)\w*:/i.test(said('style')) ? said('style') : ''
+      if (sized) found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${sized}`)
+      ts.forEachChild(node, (child) => read(child, alone || /\bicon-button\b/.test(said('className'))))
+    }
+    read(source, false)
+    return found
+  }
+  expect(own('<><button className="icon-button" style={{ width: 24, height: 24 }} onClick={() => go()}>\n<Icon name="close" size={16} /></button><button className="button"><Icon name="plus" size={16} />New</button></>', 'x.tsx'))
+    .toEqual(['x.tsx:1 style={{ width: 24, height: 24 }}', 'x.tsx:2 size={16}'])
+  expect(files.filter((f) => f.endsWith('.tsx')).flatMap((f) => own(fs.readFileSync(path.join(dir, f), 'utf8'), f))).toEqual([])
 })
 
 // Which surface lies over which is stated once, as the --z- tokens in the base sheet, lowest first.

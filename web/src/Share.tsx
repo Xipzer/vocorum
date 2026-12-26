@@ -172,7 +172,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
                   <span title={f.name}>{f.name}</span>
                 </>
                 const remove = <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(list => list.filter(file => file !== f))}>
-                  <Icon name="close" size={14} />
+                  <Icon name="close" />
                 </button>
                 return <li key={shared.files.indexOf(f)} className="share-file" data-row-action="" aria-label={f.name}>
                   {desktop ? <>{name}{remove}</> : <HoldRow className="share-attachment" label={`attachment ${i + 1}, ${f.name}`} title={f.name} actions={!frozen && [{ id: 'remove', label: 'Remove Attachment', quick: true, name: `Remove ${f.name}`, icon: 'close', tone: 'destructive', run: () => setFiles(list => list.filter(file => file !== f)) }]}>{name}</HoldRow>}

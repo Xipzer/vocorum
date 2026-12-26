@@ -1,4 +1,4 @@
-// The button on a film that opens it in the viewer, under a finger: 44 to press though drawn 28, and clear of Apple's own
+// The button on a film that opens it in the viewer, under a finger: 44 to press though drawn 32, and clear of Apple's own
 // controls, which have their mute in the same corner once the film has begun (WebKit's inline-media-controls: 6 from the
 // edges, 26 by 19; a bar 31 tall 6 from the foot). Needs `pnpm build:web`, a Playwright browser and ffmpeg.
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -46,15 +46,15 @@ for (const [name, size] of [['an iPad', { width: 1376, height: 1032 }], ['a phon
           const t = el.getBoundingClientRect(), b = el.querySelector('.video-expand')!.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
           const button = (x: number, y: number) => Boolean(document.elementFromPoint(x, y)?.closest('.video-expand'))
           return {
-            drawn: [b.width, b.height], corner: Math.round(t.right - b.right) === 8 && Math.round(b.top - t.top) === 8,
+            drawn: [b.width, b.height], corner: Math.round(t.right - b.right) === 6 && Math.round(b.top - t.top) === 6,
             reach: [[-21, 0], [21, 0], [0, -21], [0, 21], [-21, -21], [21, 21]].every(([dx, dy]) => button(x + dx!, y + dy!)),
             mute: [[7, 7], [20, 15], [31, 24]].every(([right, top]) => !button(t.right - right!, t.top + top!)),
             bar: !button(t.right - 20, t.bottom - 36),
           }
         })
-        expect(await look(), `${what}, before`).toMatchObject({ drawn: [28, 28], corner: true, reach: true })
+        expect(await look(), `${what}, before`).toMatchObject({ drawn: [32, 32], corner: true, reach: true })
         await tile.locator('video').evaluate((el) => el.dispatchEvent(new Event('play')))
-        await expect.poll(look, { message: `${what}, begun`, timeout: 3000 }).toEqual({ drawn: [28, 28], corner: false, reach: true, mute: true, bar: true })
+        await expect.poll(look, { message: `${what}, begun`, timeout: 3000 }).toEqual({ drawn: [32, 32], corner: false, reach: true, mute: true, bar: true })
       }
       expect(applied).toBeGreaterThan(0)
     } finally { await p.context().close() }

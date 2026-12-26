@@ -37,7 +37,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
   const model = s.model
   const desktop = useDesktop()
   const dismiss = <button className="icon-button" aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s, true)}>
-    <Icon name="close" size={16} />
+    <Icon name="close" />
   </button>
   // On touch the clock stands straight after the title, in the row's own line (running.css); a desktop keeps it at the row's end, where its tools come.
   const clock = <span className="ov-age num">{elapsed}</span>

@@ -13,7 +13,7 @@ export function SheetDismiss({ mode, onClick, label, className, docked }: { mode
   return (
     // A way out is never a form's submit: Enter in a dialog's field must not close it unsent.
     <button type="button" className={`icon-button sheet-dismiss${className ? ` ${className}` : ''}`} data-mode={mode} onClick={onClick} aria-label={label} data-tip-off={(mode === 'pushed' && touch) || undefined}>
-      <Icon name={mode === 'pushed' ? 'backArrow' : 'close'} size={mode === 'pushed' ? 24 : 18} />
+      <Icon name={mode === 'pushed' ? 'backArrow' : 'close'} />
     </button>
   )
 }

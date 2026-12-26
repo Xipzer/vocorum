@@ -40,7 +40,6 @@ span.service-filter { display: flex; align-items: center; }
 .service-hold { position: relative; }
 .service-hold > .hold-row-content { min-width: 0; }
 .service-hold > .hold-row-inline { position: absolute; right: 8px; opacity: 0; pointer-events: none; }
-.service-hold > .hold-row-inline .icon-button { width: 28px; height: 28px; }
 .service-hold:focus-within > .hold-row-inline { opacity: 1; pointer-events: auto; }
 .service-hold:focus-within:has(> .hold-row-inline) :is(.service-memory, .service-about) { visibility: hidden; }
 @media (hover: hover) {
@@ -63,10 +62,11 @@ span.service-filter { display: flex; align-items: center; }
 .service-why, .service-broken .service-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 1px 0 0 16px; overflow-wrap: anywhere; }
 .service-why { color: var(--text); }
 .service-broken .service-about { white-space: normal; }
-.service-does { flex: none; display: flex; align-items: center; gap: 4px; }
+.service-does { flex: none; display: flex; align-items: center; gap: 8px; }
 .service-does .button { flex: none; background: var(--fill-control-hover); }
 .service-does .service-do { width: 32px; padding: 0; background: none; color: var(--text-muted); }
-.service-does .service-do > span { display: none; }
+.service-does .service-do > span:not(.waits) { display: none; }
+.service-does .service-do svg { width: 20px; height: 20px; }
 @media (hover: hover) { .service-does .service-do:hover { background: var(--fill-hover); color: var(--text-strong); } }
 /* One service. */
 .panel-subhead:has(.service-title) { display: flex; align-items: center; }
@@ -115,9 +115,10 @@ span.service-filter { display: flex; align-items: center; }
   .service-search { flex-basis: 100%; }
   .service-broken:not([data-only]) { flex-direction: column; align-items: stretch; gap: 0; padding: 0 12px 12px; }
   .service-broken:not([data-only]) > .service-row { padding: 11px 0 9px; }
-  .service-broken:not([data-only]) .service-does { gap: 8px; flex-direction: row-reverse; }
+  .service-broken:not([data-only]) .service-does { flex-direction: row-reverse; }
   .service-broken:not([data-only]) .service-does > .button { flex: 1 1 0; width: auto; padding: 0 var(--button-pad); background: var(--fill-control-hover); color: var(--text-strong); }
-  .service-does .service-do > span { display: inline; }
+  .service-does .service-do > span:not(.waits) { display: inline; }
+  .service-does .service-do svg { width: 16px; height: 16px; }
   .service-why, .service-broken .service-about { margin-left: 0; }
   .service-actions > .button { flex: 1 1 0; margin: 0; padding: 0 8px; }
 }

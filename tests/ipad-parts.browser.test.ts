@@ -98,7 +98,7 @@ test.skipIf(!ready)("an iPad: a voice channel's name is in its header once, on o
     const head = p.locator('.voice-view > .chat-header')
     expect(await head.getByText('lounge', { exact: true }).filter({ visible: true }).count()).toBe(1)
     const invite = head.getByRole('button', { name: 'Invite people' })
-    expect(await invite.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.width, r.height] })).toEqual([44, 44])
+    expect(await invite.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.width, r.height, parseFloat(getComputedStyle(el, '::before').height)] })).toEqual([32, 32, 44])
   } finally { await p.context().close() }
 }, 60_000)
 

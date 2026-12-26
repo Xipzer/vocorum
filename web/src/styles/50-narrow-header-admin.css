@@ -1,6 +1,6 @@
 /* A narrow chat (tablets, a panel open): the parent crumb goes below 760px and the less
    used header buttons move into the More menu below 640px, so the title keeps its room.
-   Collapsed, the search field is one more 32px icon button with the chrome's 22px glyph. */
+   Collapsed, the search field is one more icon button beside them. */
 @container chat (max-width: 760px) {
   .chat-header .wide-only {
     display: none;
@@ -18,8 +18,8 @@
     color: var(--text-muted);
   }
   .chat-header .search-field > svg {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
   }
 }
 /* No uppercase micro-labels (ledger): field labels and list heads are sentence case. */

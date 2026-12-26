@@ -211,7 +211,7 @@ test.skipIf(!ready)("tablet: the new-messages bar is the phone's, 45pt of medium
   }
 }, 90_000)
 
-test.skipIf(!ready)('phone: the header\'s search glass is 19px in Discord\'s 32px box (a 44px target round it); desktop keeps 20px, and a narrow window on a computer its 22px', async () => {
+test.skipIf(!ready)('phone: the header\'s search glass is 19px in Discord\'s 32px box (a 44px target round it); a computer has 20px, in a narrow window too', async () => {
   const glass = (page: Page) => page.evaluate(() => {
     const b = document.querySelector('.chat-actions .icon-button')!.getBoundingClientRect(), g = document.querySelector('.chat-actions .icon-button > svg')!.getBoundingClientRect()
     return [g.width, g.height, b.width, b.height, g.left + g.width / 2 - (b.left + b.width / 2), g.top + g.height / 2 - (b.top + b.height / 2)]
@@ -226,9 +226,9 @@ test.skipIf(!ready)('phone: the header\'s search glass is 19px in Discord\'s 32p
   expect(sizes.length).toBeGreaterThan(0)
   for (const size of sizes) expect(size).toEqual([20, 20])
   await page.context().close()
-  // A narrow window on a computer is not a phone: it keeps the 22px it had.
+  // A narrow window on a computer is not a phone.
   const narrow = await open(long.id, { viewport: { width: 600, height: 900 }, touch: false })
-  expect((await glass(narrow)).slice(0, 2)).toEqual([22, 22])
+  expect((await glass(narrow)).slice(0, 2)).toEqual([20, 20])
   await narrow.context().close()
 }, 60_000)
 

@@ -741,7 +741,7 @@ function InboxButton({ desktop = false }: { desktop?: boolean }) {
   if (!inbox) return null
   if (desktop) return (
     <button ref={button} className="icon-button inbox-button" title="Inbox" aria-label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onClick={() => sessionActions.inbox?.()}>
-      <Icon name="inbox" size={20} />
+      <Icon name="inbox" />
       <CountBadge count={count} />
     </button>
   )
@@ -2391,19 +2391,19 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
           <Icon name="search" size={18} />
           <input ref={search} {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Search" aria-label="Search sessions" />
           {query && (
-            <button className="icon-button" style={{ width: 24, height: 24 }} onClick={(e) => {
+            <button className="icon-button" onClick={(e) => {
               // The clear button disappears. Keep keyboard navigation in the field.
               if (e.detail === 0) search.current?.focus({ preventScroll: true })
               setQuery('')
             }} aria-label="Clear search">
-              <Icon name="close" size={16} />
+              <Icon name="close" />
             </button>
           )}
         </label>
           {/* Beside Search, as Discord's iOS list has it: Invite, for who may invite. */}
           {!desktop && canInvite(guild) && (
             <button className="icon-button side-tool field-box" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
-              <Icon name="invite" size={20} full />
+              <Icon name="invite" full />
             </button>
           )}
           {/* The thread filter, ours, takes the place Discord gives Events: there it is a square like Invite. */}
@@ -2534,11 +2534,11 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
               {/* On a hub from before Create Channel made the agent too, a machine's "+" is a new project there. */}
               {category && !drag && desktop && state.hub_owner === true && machineOf(category)?.projects && !plansAgents(state, store.data.machines.find((m) => m.name === machineOf(category)!.name), guild) ? (
                 <button className="icon-button category-add" onClick={() => setProject(machineOf(category)!.name)} aria-label={`New project on ${machineOf(category)!.name}`} title="New project">
-                  <Icon name="plus" size={16} />
+                  <Icon name="plus" />
                 </button>
               ) : category && !drag && desktop && canMakeChannel(guild, category) && (
                 <button className="icon-button category-add" onClick={() => setCreating({ guildId: guild, category: false, parent: category })} aria-label="Create Channel" title="Create Channel">
-                  <Icon name="plus" size={16} />
+                  <Icon name="plus" />
                 </button>
               )}
               {rows}
@@ -2731,14 +2731,14 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
         ) : (
           <div key="actions" className="dm-actions">
             <button className="icon-button side-tool field-box dm-find" onClick={() => setFinding(true)} aria-label="Find a conversation" title="Find a conversation">
-              <Icon name="search" size={18} full />
+              <Icon name="search" full />
             </button>
             {inviter && <button className="field-box dm-add" onClick={() => sessionActions.settings?.('invite')}>
               <Icon name="addFriend" size={20} />
               Add Friends
             </button>}
             <button className="icon-button side-tool dm-start" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
-              <Icon name="plus" size={22} />
+              <Icon name="plus" />
             </button>
           </div>
         )}
@@ -2748,7 +2748,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
           {!touch && <div className="category-name static dm-head">
             Direct messages
             <button className="icon-button dm-new" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
-              <Icon name="plus" size={16} />
+              <Icon name="plus" />
               <i className="reach" aria-hidden="true" />
             </button>
           </div>}

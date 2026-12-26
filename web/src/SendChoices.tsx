@@ -293,7 +293,7 @@ export function InlineWays({ busy, adds, ready, send, mode, choose }: { busy: bo
           aria-disabled={w.off || (!ready && w.way === 'interrupt') || undefined} aria-pressed={mode ? mode === w.way : undefined} aria-label={w.label}
           title={`${w.label} (${KEYS[w.way]}): ${w.says}${mode === w.way ? '. Picked for this thread: click to unpick' : ''}`}
           onMouseDown={(e) => e.preventDefault()} onClick={() => !w.off && (ready ? send(w.way) : choose?.(w.way))}>
-          <Icon name={w.icon} size={20} />
+          <Icon name={w.icon} />
         </button>
       ))}
     </div>

@@ -27,7 +27,7 @@ const whole = (bar: Locator, panel: string) => bar.evaluate((el, panel) => {
     air: Math.min(r.left - p.left, p.right - r.right, r.top - p.top, p.bottom - r.bottom, w.left - r.left) >= 8,
     inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
     onTop: on(r.left + 4, r.top + r.height / 2) && on(r.right - 4, r.top + r.height / 2) && on(r.left + r.width / 2, r.top + 4) && on(r.left + r.width / 2, r.bottom - 4),
-    uncut: words.scrollWidth <= words.clientWidth && el.scrollHeight <= el.clientHeight,
+    uncut: words.scrollWidth <= words.clientWidth && w.top >= r.top && w.bottom <= r.bottom,
     clear: row.bottom <= r.top,
   }
 }, panel)

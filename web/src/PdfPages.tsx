@@ -157,13 +157,13 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
       {count > 1 && (
         <div className="pdf-pager" role="group" aria-label="Pages" data-key-repeat="">
           <button type="button" className="icon-button" disabled={at <= 1} onClick={() => go(at - 1)} aria-label="Previous page" title="Previous page">
-            <Icon name="chevron" size={16} className="up" />
+            <Icon name="chevron" className="up" />
           </button>
           <span className="num" aria-live="polite">
             {at} / {count}
           </span>
           <button type="button" className="icon-button" disabled={at >= count} onClick={() => go(at + 1)} aria-label="Next page" title="Next page">
-            <Icon name="chevron" size={16} className="down" />
+            <Icon name="chevron" className="down" />
           </button>
         </div>
       )}

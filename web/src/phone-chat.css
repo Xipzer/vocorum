@@ -254,31 +254,18 @@
 }
 /* A phone's alone: Back and the count of what waits elsewhere. The arrow is 19 in from the edge; the count, a 28 by 16
    pill, lies over its tail and is cut out of it by a ring of the header's own ground. Discord draws the back button as a
-   40pt box and the search, 32 in from the right edge, as a 32pt one: ours are those boxes, each centred where its 44pt
-   target was, and the target stays 44 around it. */
+   40pt box and the search, 32 in from the right edge, as a 32pt one: so do we, each in the middle of its 44pt. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat > .chat-header {
     padding-left: 6px;
     padding-right: 10px;
   }
-  .icon-button.menu,
-  .chat-header .chat-actions .icon-button {
-    --box: var(--header-back);
-    position: relative;
-    width: var(--box);
-    height: var(--box);
-    margin: calc((var(--hit) - var(--box)) / 2);
+  .icon-button.menu {
+    width: var(--header-back);
+    height: var(--header-back);
+    margin: calc((var(--hit) - var(--header-back)) / 2);
   }
-  .chat-header .chat-actions .icon-button {
-    --box: var(--header-icon);
-  }
-  .icon-button.menu::before,
-  .chat-header .chat-actions .icon-button::before {
-    content: '';
-    position: absolute;
-    inset: calc((var(--box) - var(--hit)) / 2);
-  }
-  .icon-button.menu > .phone-only, .side-panel .panel-back > svg { stroke-width: 2.4; }
+  .icon-button.menu > .phone-only, .sheet-dismiss[data-mode='pushed'] > svg { stroke-width: 2.4; }
   .chat-header .icon-button.menu > .phone-only { translate: 0 -1px; }
   .chat:not(.voice-view) > .chat-header .icon-button.menu > .back-badge {
     left: 19px;

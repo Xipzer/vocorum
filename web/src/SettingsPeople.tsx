@@ -550,15 +550,15 @@ export function RolesPage({ state }: { state: HubState }) {
         {ctx.canRoles && (
           <>
             <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={ctx.checking || i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!, true)} aria-label={`Move ${r.name} up`} title="Move up">
-              <Icon name="down" size={16} className="settings-up" />
+              <Icon name="down" className="settings-up" />
             </button>
             <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={ctx.checking || i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!, false)} aria-label={`Move ${r.name} down`} title="Move down">
-              <Icon name="down" size={16} />
+              <Icon name="down" />
             </button>
           </>
         )}
         <button className="icon-button" onClick={() => edit(r.id)} aria-label={`Edit ${r.name}`} title="Edit">
-          <Icon name="gear" size={16} />
+          <Icon name="gear" />
         </button>
       </div>
     </RoleRow>
@@ -588,7 +588,7 @@ export function RolesPage({ state }: { state: HubState }) {
             </div>
             <div className="settings-row-tools">
               <button className="icon-button" onClick={() => edit(ctx.guild.id)} aria-label="Edit @everyone" title="Edit">
-                <Icon name="gear" size={16} />
+                <Icon name="gear" />
               </button>
             </div>
           </RoleRow>
@@ -995,7 +995,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
         )}
         {(canRemove || canCode) && !removing && (
           <button className="icon-button" aria-haspopup="menu" aria-label={`More for ${nameOf(user)}`} title="More" onClick={(e) => more(below(e.currentTarget))}>
-            <Icon name="more" size={20} />
+            <Icon name="more" />
           </button>
         )}
       </div>

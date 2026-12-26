@@ -159,7 +159,7 @@ function Row({ row, finish }: { row: ListRow; finish: (run: () => void) => void 
         {row.fresh && <i className="wsl-new" role="img" aria-label="New" />}
       </button>
       {aside && <button className="icon-button wsl-aside" onClick={aside} aria-label={`${asideName}: ${row.title}`} title={asideName}>
-        <Icon name={f!.state === 'waiting' ? 'close' : 'undo'} size={16} />
+        <Icon name={f!.state === 'waiting' ? 'close' : 'undo'} />
       </button>}
     </div>
   )
@@ -212,7 +212,7 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
         <label className="search">
           <Icon name="search" size={18} />
           <input ref={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the Workspace" />
-          {query && <button className="icon-button" style={{ width: 24, height: 24 }} onClick={() => { setQuery(''); field.current?.focus({ preventScroll: true }) }} aria-label="Clear search"><Icon name="close" size={16} /></button>}
+          {query && <button className="icon-button" onClick={() => { setQuery(''); field.current?.focus({ preventScroll: true }) }} aria-label="Clear search"><Icon name="close" /></button>}
         </label>
         {kinds.length > 1 && <div className="wsl-kinds" role="group" aria-label="Kind">
           {kinds.map((k) => <button key={k} className="wsl-kind" aria-pressed={kind === k} onClick={() => setOnly(kind === k ? null : k)}>{KINDS[k][1]}</button>)}

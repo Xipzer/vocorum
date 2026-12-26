@@ -98,7 +98,7 @@ export function SecretAskCard({ threadId, ask }: { threadId: string; ask: Secret
     <div className={`secret-ask fold-frame ${shown.state}`} data-edge={open ? 'waiting' : undefined} data-row-action="">
       <div className="secret-ask-head" ref={head}>
         {open ? <><Icon name="key" size={16} /><b>{keys(ask.names.length)}{purpose(ask.why)}</b>
-          {mine && <button type="button" className="icon-button secret-ask-close" aria-label="Dismiss" title="Dismiss" disabled={Boolean(busy)} onClick={() => void act('dismiss', async () => (await api.dismissSecretAsk(threadId, ask.id)).ask)}><Icon name="close" size={16} /></button>}
+          {mine && <button type="button" className="icon-button secret-ask-close" aria-label="Dismiss" title="Dismiss" disabled={Boolean(busy)} onClick={() => void act('dismiss', async () => (await api.dismissSecretAsk(threadId, ask.id)).ask)}><Icon name="close" /></button>}
         </> : <Outcome ask={shown} names={names} open={listed} onOpen={() => unfold(head.current!, () => setListed(!listed))} />}
       </div>
       {open && (mine ? <Form threadId={threadId} ask={ask} busy={busy} error={error} onError={setError} act={act} /> : (
@@ -190,14 +190,14 @@ function Form({ threadId, ask, busy, error, onError, act }: { threadId: string; 
                 {r.kept || long ? (
                   <div className="settings-input secret-ask-set">
                     <span>{r.kept ? 'Uses the one you have' : `${linesIn(r.value)} lines`}</span>
-                    <button type="button" className="icon-button" aria-label={`Clear ${r.name}`} disabled={Boolean(busy)} onClick={() => setRow(i, { value: '', kept: undefined })}><Icon name="close" size={16} /></button>
+                    <button type="button" className="icon-button" aria-label={`Clear ${r.name}`} disabled={Boolean(busy)} onClick={() => setRow(i, { value: '', kept: undefined })}><Icon name="close" /></button>
                   </div>
                 ) : (
                   <PasteField className="settings-input secret-ask-value" type={seen === i ? 'text' : 'password'} aria-label={`Key for ${r.name}`} aria-describedby={note ? `${id}-${i}` : undefined} placeholder="Paste the key" value={r.value} spellCheck={false}
                     autoComplete="new-password" autoCorrect="off" autoCapitalize="off" data-1p-ignore="" data-lpignore="true" data-bwignore="" enterKeyHint={i === form.rows.length - 1 ? 'done' : 'next'} disabled={Boolean(busy)}
                     onChange={(e) => setRow(i, { value: e.target.value })} onPaste={onPaste(i)} onKeyDown={onKey} onBlur={() => setSeen(null)}>
                     <button type="button" className="icon-button secret-ask-eye" aria-label={seen === i ? 'Hide' : 'Show'} aria-pressed={seen === i} title={seen === i ? 'Hide' : 'Show'}
-                      onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.currentTarget.parentElement!.querySelector('input')!.focus(); setSeen(seen === i ? null : i) }}><Icon name={seen === i ? 'eyeOff' : 'eye'} size={16} /></button>
+                      onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.currentTarget.parentElement!.querySelector('input')!.focus(); setSeen(seen === i ? null : i) }}><Icon name={seen === i ? 'eyeOff' : 'eye'} /></button>
                   </PasteField>
                 )}
                 {note && <p className={`secret-ask-note${said ? ' bad' : ''}`} id={`${id}-${i}`}>{note}{had && !r.kept && !r.value.trim() && (had.machines.includes(here1) || here) && <> <button type="button" className="link-button" onClick={() => setRow(i, { kept: true })}>Use it</button></>}</p>}

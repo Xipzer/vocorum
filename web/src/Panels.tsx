@@ -361,7 +361,7 @@ export function Panel({ back, ...rest }: Parameters<typeof PanelFrame>[0] & { ba
   const title = back ? (
     <span className="panel-here">
       <button type="button" className="icon-button" onClick={back.run} aria-label={back.label} title={back.label}>
-        <Icon name="back" size={18} />
+        <Icon name="back" />
       </button>
       <span className="panel-here-name" title={typeof rest.title === 'string' ? rest.title : undefined}>{rest.title}</span>
     </span>
@@ -604,7 +604,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
         {extra}
         {action && (
           <button className="icon-button panel-action" onClick={action.run} aria-label={action.label} title={action.label}>
-            <Icon name={action.icon} size={22} />
+            <Icon name={action.icon} />
           </button>
         )}
         <SheetDismiss mode="modal" className="panel-close" onClick={close} label={kind === 'search' ? 'Close search' : 'Close'} />
@@ -641,7 +641,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           const author = shownAuthor(state, channelId, m.author)
           const unpinIt = () => void orNotDone(api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.failed)
           const unpin = canUnpin && <button className="icon-button" data-row-action="" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
-            <Icon name="close" size={16} />
+            <Icon name="close" />
           </button>
           return <div key={m.id} className="pin" data-place={m.id}>
             <div className="result-head">
@@ -653,7 +653,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
                 </span>
                 <span className="pin-actions">
                   <button className="icon-button" onClick={(e) => { keepFrom('pins', e.currentTarget, m.id); onJump(channelId, m.id) }} aria-label="Jump to message" title="Jump">
-                    <Icon name="chevron" size={16} />
+                    <Icon name="chevron" />
                   </button>
                   {desktop && unpin}
                 </span>
@@ -928,7 +928,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
       <button className="button cm-jump" onClick={jump}>Jump</button>
       {onDismiss && (
         <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss([m])} aria-label="Dismiss" title="Dismiss: it leaves Mentions for good">
-          <Icon name="close" size={16} />
+          <Icon name="close" />
         </button>
       )}
     </span>
@@ -999,7 +999,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
     <span className="cm-actions">
       {fresh && (
         <button className="icon-button cm-act" onClick={() => store.markSeen(m.channel.id, m.message.id)} aria-label="Mark read" title="Mark read">
-          <Icon name="check" size={18} />
+          <Icon name="check" />
         </button>
       )}
       <button className="button cm-jump" onClick={() => jump(m)}>
@@ -1007,7 +1007,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
       </button>
       {onDismiss && (
         <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss(mentionsOf([fold]))} aria-label="Dismiss" title={fold.rest.length ? `Dismiss all ${fold.rest.length + 1}: they leave Mentions for good` : 'Dismiss: it leaves Mentions for good'}>
-          <Icon name="close" size={16} />
+          <Icon name="close" />
         </button>
       )}
     </span>
@@ -1060,7 +1060,7 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
   const desktop = useDesktop()
   const dismiss = desktop && onDismiss && (
     <button className="icon-button cm-act cm-dismiss cm-dismiss-group" onClick={() => onDismiss(items)} aria-label="Dismiss all here" title="Dismiss all here: they leave Mentions for good">
-      <Icon name="close" size={16} />
+      <Icon name="close" />
     </button>
   )
   return (
@@ -1077,7 +1077,7 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
           {dismiss}
           {fresh && (
             <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, group.newest.message.id)} aria-label="Mark read" title="Mark all here read">
-              <Icon name="check" size={18} />
+              <Icon name="check" />
             </button>
           )}
         </NotificationRow>
@@ -1334,9 +1334,9 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const read = mentions !== undefined && !count
   const actions = (
     <>
-      {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), setMenu))}><Icon name="bell" size={18} /></button>}
+      {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), setMenu))}><Icon name="bell" /></button>}
       <button className="icon-button cm-read" disabled={read} onClick={() => store.markSeen(channel.id, readTo)} aria-label="Mark read" title={read ? undefined : 'Mark read'}>
-        <Icon name="check" size={18} />
+        <Icon name="check" />
       </button>
     </>
   )
@@ -1359,7 +1359,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           </span>
           </button>
         </NotificationRow>
-        <button className="icon-button" aria-label={collapsed ? 'Expand card' : 'Collapse card'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Icon name={collapsed ? 'chevron' : 'down'} size={18} /></button>
+        <button className="icon-button" aria-label={collapsed ? 'Expand card' : 'Collapse card'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Icon name={collapsed ? 'chevron' : 'down'} /></button>
       </header>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       {!collapsed && messages.map((m, i) => (
@@ -1377,7 +1377,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
             {desktop && m.author.bot && <BotTag />}
             <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
             {desktop && <button className="button cm-jump" onClick={() => onJump(channel.id, m.id)}>Jump</button>}
-            {desktop && mentions && onDismiss && <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss([mentions[i]!])}><Icon name="close" size={16} /></button>}
+            {desktop && mentions && onDismiss && <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss([mentions[i]!])}><Icon name="close" /></button>}
             </span>
             <InboxBody message={m} ctx={{ userName: nameOfUser, channelName: nameOfChannel, openMessage: onJump }} />
           </div>
@@ -1490,7 +1490,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     if (!alerts.supported) return <Fragment key={identity}>{content}</Fragment>
     const action = <button type="button" className="icon-button alert-dismiss" disabled={marking || !alerts.digests.has(identity)}
       aria-label={`Dismiss ${title} from Inbox`} title="Dismiss from Inbox" onClick={() => void mark([identity])}>
-      <Icon name="close" size={18} />
+      <Icon name="close" />
     </button>
     return <div className="inbox-alert" key={`${alerts.viewer}:${identity}`}>
       <NotificationRow label={title} desk={action} held={[
@@ -1844,17 +1844,17 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       anchor=".inbox-button, .user-panel-more"
       extra={
         messageTab ? <>
-          {tab === 'mentions' && <button className={desktop ? 'button inbox-read-all' : 'icon-button'} aria-label={compact ? 'Show mention cards' : 'Group mentions'} title={compact ? 'Show mention cards' : 'Group mentions'} onClick={() => setCompact(v => !v)}><Icon name={compact ? 'inbox' : 'feed'} size={18} /></button>}
-          {desktop && tab === 'mentions' && <button className="button inbox-read-all" aria-label="Filter mentions" title="Filter mentions" aria-pressed={filtered} aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}><Icon name="filter" size={18} /></button>}
+          {tab === 'mentions' && <button className={desktop ? 'icon-button inbox-read-all' : 'icon-button'} aria-label={compact ? 'Show mention cards' : 'Group mentions'} title={compact ? 'Show mention cards' : 'Group mentions'} onClick={() => setCompact(v => !v)}><Icon name={compact ? 'inbox' : 'feed'} /></button>}
+          {desktop && tab === 'mentions' && <button className="icon-button inbox-read-all" aria-label="Filter mentions" title="Filter mentions" aria-pressed={filtered} aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}><Icon name="filter" /></button>}
           {page && tab === 'you' && <>
-            <button className="icon-button" aria-label="Bookmarks" title="Bookmarks" onClick={(e) => enter('bookmarks', e.currentTarget)}><Icon name="bookmark" size={22} /></button>
-            <button className="icon-button" aria-label="Reminders" title="Reminders" onClick={(e) => enter('reminders', e.currentTarget)}><Icon name="clock" size={22} /></button>
+            <button className="icon-button" aria-label="Bookmarks" title="Bookmarks" onClick={(e) => enter('bookmarks', e.currentTarget)}><Icon name="bookmark" /></button>
+            <button className="icon-button" aria-label="Reminders" title="Reminders" onClick={(e) => enter('reminders', e.currentTarget)}><Icon name="clock" /></button>
           </>}
-          {(desktop || (!page && hasUnread)) && <button key={JSON.stringify(readAlerts)} className="button inbox-read-all cm-read-all" aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
-          {desktop ? <Icon name={tab === 'unreads' ? 'doubleTick' : 'check'} size={20} /> : 'Mark all read'}
+          {(desktop || (!page && hasUnread)) && <button key={JSON.stringify(readAlerts)} className={`${desktop ? 'icon-button' : 'button'} inbox-read-all cm-read-all`} aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
+          {desktop ? <Icon name={tab === 'unreads' ? 'doubleTick' : 'check'} /> : 'Mark all read'}
         </button>}
         {headMore && <button ref={moreButton} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => openMore(below(e.currentTarget))}>
-          <Icon name="more" size={20} />
+          <Icon name="more" />
         </button>}
         </> : undefined
       }
@@ -2008,11 +2008,11 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
       {/* Remind me: a reminder about this message, as the message's own menu makes. */}
       {reminders && (
         <button className="icon-button reminder-cancel" onClick={(e) => current() && setSheet(remindSheet(below(e.currentTarget), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet))} aria-label="Remind me" title="Remind me">
-          <Icon name="clock" size={16} />
+          <Icon name="clock" />
         </button>
       )}
       <button className="icon-button reminder-cancel" onClick={removeBookmark} aria-label="Remove bookmark" title="Remove bookmark">
-        <Icon name="close" size={16} />
+        <Icon name="close" />
       </button>
     </>
   )
@@ -2187,7 +2187,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           return <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
             <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={<>
               {editable && <button className="icon-button" disabled={action.busy} onClick={() => edits.start(s)} aria-label="Edit scheduled message" title="Edit">
-                <Icon name="pencil" size={16} />
+                <Icon name="pencil" />
               </button>}
               <PressButton icon="close" className="icon-button reminder-cancel" busy={action.busy} onPress={action.cancel} aria-label={s.status === 'failed' ? 'Dismiss' : 'Cancel scheduled message'} title={s.status === 'failed' ? 'Dismiss' : 'Cancel'} />
             </>} held={[
@@ -2790,7 +2790,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
                 </button>
               )}
               <button type="button" className="icon-button" onClick={close} aria-label="Close">
-                <Icon name="close" size={18} />
+                <Icon name="close" />
               </button>
             </header>
             {body}

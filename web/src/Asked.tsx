@@ -84,7 +84,7 @@ const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a:
         {note && <span className="asked-note">{go.names(note)}</span>}
         {(said || from) && <span className="asked-from">{said && 'Your own word. '}{from}</span>}
       </button>
-      <button className="icon-button asked-settle" disabled={busy} aria-label={`${what}: ${words}`} title={what} onClick={() => go.settle(a, closed ? 'open' : 'done')}><Icon name={closed ? 'undo' : 'tick'} size={18} /></button>
+      <button className="icon-button asked-settle" disabled={busy} aria-label={`${what}: ${words}`} title={what} onClick={() => go.settle(a, closed ? 'open' : 'done')}><Icon name={closed ? 'undo' : 'tick'} /></button>
     </div>
   )
 })

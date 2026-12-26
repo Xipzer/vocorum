@@ -308,7 +308,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       <div className="give-foot">
         {recording || note ? (
           <div className="give-voice" style={{ minHeight: wordsHigh.current }} aria-busy={rec.phase === 'starting'}>
-            <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { dropNote(about); setNote(undefined); setError(null) } }}><Icon name="trash" size={20} /></button>
+            <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { dropNote(about); setNote(undefined); setError(null) } }}><Icon name="trash" /></button>
             <div className="recording-label">
               {recording ? <><span className="rec-dot" /><span className="num">{clockSecs(rec.seconds)}</span>{rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} />}</>
                 : <><Icon name="mic" size={18} /><span>Voice note {clockSecs(note!.seconds)}</span></>}
@@ -316,7 +316,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
           </div>
         ) : <div className="give-box"><textarea className="give-words" value={words} rows={2} data-autofocus aria-label="What should it do?" onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!e.repeat) go() } }} />
-          {speaks && <button type="button" className="icon-button" aria-label="Record voice message" title="Record voice message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" size={20} /></button>}
+          {speaks && <button type="button" className="icon-button" aria-label="Record voice message" title="Record voice message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" /></button>}
         </div>}
         <SendButton disabled={!to || !(recording || note || words.trim())} />
       </div>

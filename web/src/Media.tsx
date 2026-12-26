@@ -610,18 +610,18 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     <div ref={layer} onFocusCapture={kept} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
       {tablet ? <div className="lightbox-bar" onClick={stop}>
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
-          <Icon name="close" size={24} />
+          <Icon name="close" />
         </button>
         <span className="lightbox-count num">{items.length > 1 && `${index + 1} of ${items.length}`}</span>
         {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
         {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
         {!ours && item.video && <a className="icon-button" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
-          <Icon name="external" size={24} />
+          <Icon name="external" />
         </a>}
         {ours && (item.video || item.file) && <a className="icon-button" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
-          <Icon name="download" size={24} />
+          <Icon name="download" />
         </a>}
-        {image.open && <button type="button" className="icon-button" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={24} /></button>}
+        {image.open && <button type="button" className="icon-button" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" /></button>}
       </div> : <div className="lightbox-bar" onClick={stop}>
         {posted && (
           <span className="lightbox-by desk-only">
@@ -659,7 +659,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
           </a>
         )}
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
-          <Icon name="close" size={24} />
+          <Icon name="close" />
         </button>
       </div>}
       <div ref={stage} className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onWant ? ' lone-picture' : ''}`}>
@@ -1230,7 +1230,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
   const kept = useOwnFilm(item.url)
   const image = useImageMenu(shown && !item.video && !item.upload ? item : null, { show: onWorkspace, draw: onDraw && (() => onDraw(item)) })
   const description = shown && !item.video ? item.alt?.trim() || undefined : undefined
-  const actions = image.open && <button type="button" className="image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={18} /></button>
+  const actions = image.open && <button type="button" className="icon-button image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" /></button>
   if (failed && shown)
     return (
       <div ref={errorSeen} className="media-cell failed" style={style}>
@@ -1370,10 +1370,10 @@ export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 35
 // --- files
 
 // "Open in Workspace": the file in the Workspace popover beside the chat (WorkspacePopover.tsx).
-function WorkspaceButton({ run, size = 20 }: { run: () => void; size?: number }) {
+function WorkspaceButton({ run }: { run: () => void }) {
   return (
     <button className="icon-button open-in-workspace" data-opens-workspace="" onClick={run} aria-label="Open in Workspace" title="Open in Workspace">
-      <Icon name="sidebar" size={size} />
+      <Icon name="sidebar" />
     </button>
   )
 }
@@ -1436,8 +1436,8 @@ function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string;
       </div>
       {children}
       {shown && <WorkspaceButton run={shown} />}
-      <a className="file-download" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
-        <Icon name="download" size={20} />
+      <a className="icon-button file-download" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
+        <Icon name="download" />
       </a>
       {menu}
     </div>
@@ -1526,7 +1526,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
       <div className="text-file-foot">
         {more && (
           <button className="icon-button text-file-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? 'Collapse' : 'Expand'} title={open ? 'Collapse' : `Expand (${lines.length} lines)`}>
-            <Icon name="down" size={18} />
+            <Icon name="down" />
           </button>
         )}
         <span className="text-file-meta">
@@ -1542,16 +1542,16 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
         </span>
         {lang === 'md' && text !== null && (
           <button className="icon-button" onClick={() => setSource(!source)} aria-pressed={source} aria-label={source ? 'View formatted' : 'View source'} title={source ? 'View formatted' : 'View source'}>
-            <Icon name={source ? 'eye' : 'code'} size={24} />
+            <Icon name={source ? 'eye' : 'code'} />
           </button>
         )}
         {text !== null && <>
-          {shownThere && <WorkspaceButton run={shownThere} size={24} />}
+          {shownThere && <WorkspaceButton run={shownThere} />}
           <a className="icon-button text-file-whole" href={mediaLink(a.url)} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
-            <Icon name="external" size={24} />
+            <Icon name="external" />
           </a>
           <a className="icon-button" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
-            <Icon name="download" size={24} />
+            <Icon name="download" />
           </a>
         </>}
         {menu}
@@ -1579,7 +1579,7 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVi
       {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} making={making} />}
       {shown ? (
         <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">
-          <Icon name="external" size={16} />
+          <Icon name="external" />
         </button>
       ) : (
         <button className="spoiler-cover" onClick={() => setShown(true)} aria-label="Show spoiler">
@@ -1941,7 +1941,7 @@ function EmbedSet({ embeds, ctx, onRemove }: EmbedProps) {
       {onRemove && <button type="button" className="icon-button remove-previews" aria-label="Remove link previews" title="Remove link previews" aria-haspopup="menu" onClick={e => {
         e.stopPropagation()
         onRemove(e.currentTarget)
-      }}><Icon name="close" size={18} /></button>}
+      }}><Icon name="close" /></button>}
       {group(embeds).map((g, i) => {
         const e = g.embed
         if (bare(e)) {
@@ -2059,7 +2059,7 @@ function Sticker({ item, reduced }: { item: StickerItem; reduced: boolean }) {
       <span hidden>{name}</span>{art}
     </span>
     {open && <Dialog title="Sticker" onClose={() => setOpen(false)}
-      footer={isPhone() ? close => <button type="button" className="button medium" onClick={close}>Close</button> : undefined}>
+      footer={isPhone() ? close => <button type="button" className="button" onClick={close}>Close</button> : undefined}>
       <div style={{ position: 'relative', width: 320, maxWidth: '100%', aspectRatio: '1', margin: 'auto' }}>{art}</div>
       <div className="alt-text" dir="auto">{name}</div>
     </Dialog>}

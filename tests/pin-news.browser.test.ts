@@ -59,11 +59,11 @@ test.skipIf(!behaviour)('on a phone a pin has its words right under the name, wh
     await p.locator('.pin').nth(1).waitFor()
     for (const pin of await p.locator('.pin').all()) {
       const at = await pin.evaluate((el) => {
-        const of = (s: string) => el.querySelector(s)!.getBoundingClientRect(), text = el.querySelector('.pin-text')!
-        return { gap: of('.pin-text').top - of('b').bottom, button: of('.pin-actions button').toJSON(), arrow: of('.pin-actions svg').right, end: of('.pin-body').right, cut: text.scrollHeight - text.clientHeight }
+        const of = (s: string) => el.querySelector(s)!.getBoundingClientRect(), text = el.querySelector('.pin-text')!, reach = getComputedStyle(el.querySelector('.pin-actions button')!, '::before')
+        return { gap: of('.pin-text').top - of('b').bottom, reach: [reach.width, reach.height], arrow: of('.pin-actions svg').right, end: of('.pin-body').right, cut: text.scrollHeight - text.clientHeight }
       })
       expect(at.gap, 'the words belong to the name over them').toBeLessThanOrEqual(8)
-      expect(Math.min(at.button.width, at.button.height)).toBeGreaterThanOrEqual(44)
+      expect(at.reach).toEqual(['44px', '44px'])
       expect(Math.abs(at.end - at.arrow), 'the arrow ends where the words do').toBeLessThanOrEqual(6)
       expect(at.cut).toBeLessThanOrEqual(0)
     }

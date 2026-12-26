@@ -1,6 +1,7 @@
 .titlebar .history-buttons { position: absolute; left: 8px; top: 4px; display: flex; gap: 8px; }
 :root[data-chrome=mac] .history-buttons { left: 82px; }
 .history-buttons button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); }
+.history-buttons button > svg { width: 18px; height: 18px; }
 .history-buttons button:disabled { opacity: .35; cursor: default; }
 @media (hover: hover) {
   .history-buttons button:enabled:hover { background: var(--fill-hover); color: var(--text-strong); }

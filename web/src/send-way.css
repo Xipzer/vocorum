@@ -309,8 +309,7 @@
 .queue-top[data-hold] .queue-line { flex-wrap: wrap; row-gap: 0; }
 .queue-top[data-hold] .queue-line > :is(.queue-label, .queue-ago) { max-width: 100%; overflow-wrap: anywhere; }
 .queue-top[data-hold] .queue-line > .queue-text { flex-basis: 100%; order: 5; }
-.queue-actions { flex: none; display: flex; gap: 2px; margin-right: -6px; padding-top: 2px; }
-.queue-actions .icon-button { width: 28px; height: 28px; border-radius: 6px; }
+.queue-actions { flex: none; display: flex; gap: 2px; margin-right: -6px; }
 .queue-actions .icon-button.danger:not([aria-disabled]) { color: var(--danger-icon); }
 .queue-actions .icon-button[aria-disabled] { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .queue-actions .icon-button[aria-disabled]:hover { background: none; color: var(--text-muted); }
@@ -359,9 +358,7 @@
 .wait-panel[data-phone] .queue-why, .wait-panel[data-phone] .queue-note { font-size: 13px; line-height: 18px; }
 /* The actions stand beside the head row's words, in the middle of their height. */
 .wait-panel[data-phone] .queue-top { align-items: center; }
-.wait-panel[data-phone] .queue-actions { padding-top: 0; gap: 0; margin-right: 0; }
-.wait-panel[data-phone] .queue-actions .icon-button { width: 44px; height: 44px; border-radius: var(--r-control); }
-.wait-panel[data-phone] .queue-actions .icon-button > svg { width: var(--lh-small); height: var(--lh-small); }
+.wait-panel[data-phone] .queue-actions { --hit: 44px; gap: 0; margin-right: 0; }
 /* The parts end where the switch row does; "N more" is 28pt drawn with a 44pt touch area. */
 .wait-panel[data-phone] .queue-parts-box { margin-right: 8px; }
 .wait-panel[data-phone] .queue-part { font-size: 13px; line-height: 18px; }

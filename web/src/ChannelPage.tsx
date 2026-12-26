@@ -60,10 +60,10 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
       onClose={onClose}
       extra={
         <span className="channel-page-acts">
-          <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={24} full /></button>
-          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" size={24} full /></button>
-          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={26} full className="channel-page-gear" /></button>}
-          <button className="icon-button" onClick={(e) => sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: drawer ?? onClose })} aria-label="More options"><Icon name="more" size={22} /></button>
+          <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" full /></button>
+          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" full /></button>
+          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" full className="channel-page-gear" /></button>}
+          <button className="icon-button" onClick={(e) => sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: drawer ?? onClose })} aria-label="More options"><Icon name="more" /></button>
         </span>
       }
     >

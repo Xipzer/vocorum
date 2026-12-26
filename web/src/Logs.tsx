@@ -214,8 +214,8 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
             onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } else if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? 1 : -1) } }} />
           {words && <span className="log-found num" role="status">{hits.length ? `${hitAt + 1} of ${hits.length}` : 'Nothing'}</span>}
           {words && hits.length > 0 && <>
-            <button type="button" className="icon-button" aria-label="Older" title="Older" onClick={() => step(-1)}><Icon name="arrowUp" size={16} /></button>
-            <button type="button" className="icon-button" aria-label="Newer" title="Newer" onClick={() => step(1)}><Icon name="arrowDown" size={16} /></button>
+            <button type="button" className="icon-button" aria-label="Older" title="Older" onClick={() => step(-1)}><Icon name="arrowUp" /></button>
+            <button type="button" className="icon-button" aria-label="Newer" title="Newer" onClick={() => step(1)}><Icon name="arrowDown" /></button>
           </>}
         </label>
         {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
@@ -238,7 +238,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
           <span className="log-picked-words"><b className="num">{chosen.reduce((n, r) => n + r.lines.length, 0)} {chosen.length === 1 && chosen[0]!.lines.length === 1 ? 'line' : 'lines'}</b><small className="num">{!of && `${where.join(', ')}, `}{clockSeconds(chosen.at(-1)!.at)}</small></span>
           <button type="button" className="button" onClick={() => void copyText(chosen.map(inWords).join('\n'))}><Icon name="copy" size={16} /> Copy</button>
           <AskButton onAsk={(from) => asking.ask(ask(), from)} />
-          <button type="button" className="icon-button" aria-label="Let go of these lines" title="Let go of these lines" onClick={() => setPicked(new Set())}><Icon name="close" size={16} /></button>
+          <button type="button" className="icon-button" aria-label="Let go of these lines" title="Let go of these lines" onClick={() => setPicked(new Set())}><Icon name="close" /></button>
         </div>
       )}
       {asking.card}

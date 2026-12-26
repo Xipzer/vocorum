@@ -871,7 +871,7 @@ export function useSlashCommand({
   const recovery = !command && unanswered.length > 0 && unanswered.map(form => working(form) ? (
     <div key={`${form.id}:${form.name}`} className="send-waiting command-working" role="status">
       <span><WaitLine>/{form.name} is still working</WaitLine></span>
-      <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={() => dismissAll(form)}><Icon name="close" size={16} /></button>
+      <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={() => dismissAll(form)}><Icon name="close" /></button>
     </div>
   ) : (
     <ErrorNote key={`${form.id}:${form.name}`} className="send-waiting command-unanswered" role="status"
@@ -899,7 +899,7 @@ function RunCommand({ desktop, disabled, run }: { desktop: boolean; disabled: bo
       title={soft ? 'Run' : 'Run (Enter)'}
       onClick={() => void run()}
     >
-      <Icon name="sendKey" size={22} />
+      <Icon name="sendKey" />
     </button>
   )
 }

@@ -401,6 +401,13 @@ button img,
 .search input::placeholder {
   color: var(--text-muted);
 }
+/* The X that empties it stands as far from its end as the glass from its start. */
+.search:has(> .icon-button) {
+  padding-right: 4px;
+}
+.search > .icon-button {
+  margin: 0;
+}
 .channel-list {
   --list-inset: 12px;
   flex: 1;
@@ -707,7 +714,12 @@ button img,
   right: 4px;
   width: 24px;
   height: 24px;
+  margin: 0;
   color: var(--text-quiet);
+}
+.category > .category-add > svg {
+  width: 16px;
+  height: 16px;
 }
 .category:has(> .category-add) > .category-name {
   padding-right: 32px;

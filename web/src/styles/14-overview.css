@@ -76,11 +76,11 @@
 .today-tag.live { background: color-mix(in srgb, var(--ok) 20%, transparent); }
 /* Over the line's own end, so that the times stand in one column also where a thread has nothing earlier. */
 section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
-.today-more { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; color: var(--text-faint); }
+.today-more { position: absolute; right: 4px; top: 4px; margin: 0; color: var(--text-faint); }
 /* A finger's size, on the line's own ground: the arrow is drawn as it is. */
 @media (pointer: coarse) {
   .today-main, .today .today-earlier > .today-main { min-height: 44px; }
-  .today-more::after { content: ''; position: absolute; inset: -4px -4px -8px -8px; }
+  .today-more::before { inset: -4px -4px -8px -8px; }
 }
 .today-more > svg { transition: rotate var(--fast) var(--ease-out); }
 .today-more[aria-expanded=true] > svg { rotate: 180deg; }
@@ -95,11 +95,11 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 .asked-words { grid-area: title; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 500; }
 .asked-note { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; }
 .asked-from { grid-area: from; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-faint); }
-.asked-settle { position: absolute; right: 6px; top: 4px; width: 32px; height: 32px; color: var(--text-faint); }
+.asked-settle { position: absolute; right: 6px; top: 4px; margin: 0; color: var(--text-faint); }
 .asked-find { position: relative; display: block; margin-bottom: 16px; }
 .asked-find > svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--text-faint); pointer-events: none; }
 .asked-find > .settings-input { width: 100%; padding-left: 34px; }
-@media (pointer: coarse) { .asked-settle::after { content: ''; position: absolute; inset: -4px -6px -8px; } }
+@media (pointer: coarse) { .asked-settle::before { inset: -4px -6px -8px; } }
 /* What is from before today keeps its own rows (Overview.tsx), in this list's sizes and columns. */
 .agents-panel .today > .ov:not(:empty) { margin-top: 20px; }
 .agents-panel .today > div:empty + .ov:not(:empty) { margin-top: 0; }

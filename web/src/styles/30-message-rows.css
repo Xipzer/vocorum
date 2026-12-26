@@ -49,10 +49,8 @@
 }
 .ov-dismiss {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 28px;
-  height: 28px;
+  top: 4px;
+  right: 4px;
   opacity: 0;
 }
 .ov-dismiss:focus-visible {

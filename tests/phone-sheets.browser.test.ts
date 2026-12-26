@@ -535,7 +535,7 @@ test.skipIf(!ready)('a phone: the channel list in settings has 44pt up, down and
   await tools.waitFor()
   const boxes = await tools.locator('.icon-button').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), d = -parseFloat(getComputedStyle(el, '::before').top || '0') || 0; return { w: r.width + 2 * d, h: r.height + 2 * d, left: r.left - d, right: r.right + d, look: r.width } }))
   expect(boxes.length).toBe(3)
-  for (const b of boxes) expect([b.w, b.h, b.look]).toEqual([44, 44, 40])
+  for (const b of boxes) expect([b.w, b.h, b.look]).toEqual([44, 44, 32])
   for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.left).toBeGreaterThanOrEqual(boxes[i - 1]!.right - 0.5)
   await page.context().close()
 }, 60_000)

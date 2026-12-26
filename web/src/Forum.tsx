@@ -331,7 +331,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
   }
   const emojiButton = (value: { emoji_id: string | null; emoji_name: string | null }, tag: string | null, label: string) => (
     <button type="button" className="icon-button forum-tag-emoji" aria-label={label} disabled={disabled || (tag === null && adding)} onClick={(e) => setPicker({ anchor: e.currentTarget.getBoundingClientRect(), tag })}>
-      {value.emoji_id ? <CustomEmoji id={value.emoji_id} name={value.emoji_name ?? 'emoji'} /> : value.emoji_name ? <Emoji emoji={value.emoji_name} /> : <Icon name="smile" size={18} />}
+      {value.emoji_id ? <CustomEmoji id={value.emoji_id} name={value.emoji_name ?? 'emoji'} /> : value.emoji_name ? <Emoji emoji={value.emoji_name} /> : <Icon name="smile" />}
     </button>
   )
   return (
@@ -357,7 +357,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
             <span>Moderators only</span>
           </label>
           <button type="button" className="icon-button" aria-label={`Remove ${t.name}`} disabled={disabled} onClick={() => void save((now) => now.filter((x) => x.id !== t.id))}>
-            <Icon name="trash" size={16} />
+            <Icon name="trash" />
           </button>
         </div>
       ))}

@@ -141,7 +141,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   const endpoint = JSON.stringify([item.id, item.machine, item.v, item.updated_at, site.port, site.path, site.url, site.status])
   const tools = (
     <WorkspaceLink file={endpoint} className="icon-button" href={site.url} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
-      <Icon name="external" size={20} />
+      <Icon name="external" />
     </WorkspaceLink>
   )
   const bar = (
@@ -149,10 +149,10 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       {told && (
         <>
           <button className="icon-button" onClick={() => step(-1)} disabled={told.at <= 0} aria-label="Back" title="Back">
-            <Icon name="back" size={18} />
+            <Icon name="back" />
           </button>
           <button className="icon-button" onClick={() => step(1)} disabled={told.at >= told.top} aria-label="Forward" title="Forward">
-            <Icon name="back" size={18} className="flip" />
+            <Icon name="back" className="flip" />
           </button>
         </>
       )}
@@ -162,7 +162,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <input value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={go} spellCheck={false} autoCapitalize="off" aria-label="Path" />
       </label>
       <button className="icon-button" onClick={() => setLoads((n) => n + 1)} aria-label="Reload the site" title="Reload" disabled={site.status === 'stopped'}>
-        <Icon name="retry" size={18} />
+        <Icon name="retry" />
       </button>
       {!phone && (
         <div className="segmented wss-width" role="radiogroup" aria-label="Width">

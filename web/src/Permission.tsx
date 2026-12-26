@@ -57,7 +57,7 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
             aria-label={copied === text ? 'Copied' : 'Copy'}
             title={copied === text ? 'Copied' : 'Copy'}
           >
-            <Icon name={copied === text ? 'check' : 'copy'} size={16} />
+            <Icon name={copied === text ? 'check' : 'copy'} />
           </button>
         </div>
       )}

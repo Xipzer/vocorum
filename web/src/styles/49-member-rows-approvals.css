@@ -154,9 +154,7 @@ button.member {
   overflow-wrap: anywhere;
 }
 .approval-code .icon-button {
-  flex: none;
-  width: 24px;
-  height: 24px;
+  margin-block: -4px;
 }
 .approval-actions {
   display: flex;
@@ -168,9 +166,7 @@ button.member {
   .approval-head { flex-wrap: wrap; overflow-wrap: anywhere; }
   .approval-code { padding-block: 0; }
   .approval-code code { padding-block: 13px; }
-  .approval-code .icon-button { width: 44px; height: 44px; }
-  /* Where they take two rows, each keeps the whole reach of a finger. */
-  .approval-actions { row-gap: 12px; }
+  .approval-code .icon-button { margin-block: 6px; }
 }
 .approval-outcome {
   display: flex;

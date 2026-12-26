@@ -141,8 +141,8 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                 </span>
                 {(logOn || terminalOn) && (
                   <span className="db-machine-acts">
-                    {logOn && <button type="button" className="icon-button" onClick={() => onLog(m.name)} aria-label={`Log of ${name}`} title="Log"><Icon name="feed" size={18} /></button>}
-                    {terminalOn && <button type="button" className="icon-button" data-live={shells.some((x) => x.machine === m.name && !x.ended) || undefined} onClick={() => { pickShell(m.name); onOpen(TERMINAL_ROUTE) }} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="terminal" size={18} /></button>}
+                    {logOn && <button type="button" className="icon-button" onClick={() => onLog(m.name)} aria-label={`Log of ${name}`} title="Log"><Icon name="feed" /></button>}
+                    {terminalOn && <button type="button" className="icon-button" data-live={shells.some((x) => x.machine === m.name && !x.ended) || undefined} onClick={() => { pickShell(m.name); onOpen(TERMINAL_ROUTE) }} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="terminal" /></button>}
                   </span>
                 )}
               </div>

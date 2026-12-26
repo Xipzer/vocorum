@@ -90,7 +90,7 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   expect(await edges(p, '.cm-time', 'right')).toEqual([right])
   expect(await edges(p, '.cm-group-head .cm-read', 'right')).toEqual([right])
   // Beside a Mark read the chat's Dismiss stands before it.
-  expect(await edges(p, '.cm-group-head:has(.cm-read) .cm-dismiss-group', 'right')).toEqual([right - 36])
+  expect(await edges(p, '.cm-group-head:has(.cm-read) .cm-dismiss-group', 'right')).toEqual([right - 40])
   await row(p, 'The build box is back').hover()
   expect(await edges(p, '.cm-row:hover .cm-dismiss', 'right')).toEqual([right])
   expect(await edges(p, '.cm-row:hover .cm-act:not(.cm-dismiss)', 'right')).toEqual([(await edges(p, '.cm-row:hover .cm-jump', 'left'))[0]! - 4])

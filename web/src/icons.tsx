@@ -207,9 +207,9 @@ export function VocorumGlyph({ size }: { size: number }) {
 export function Icon({ name, size = 20, className, full }: { name: IconName; size?: number; className?: string; /** As large as Discord's apps draw it in this box. */ full?: boolean }) {
   const line = name in LINES
   return (
-    <svg className={className} width={size} height={size} viewBox={name in SOLID && !full ? '-.6 -.6 25.2 25.2' : '0 0 24 24'} fill={line ? 'none' : 'currentColor'} stroke={line ? 'currentColor' : 'none'} strokeWidth={name === 'search' ? size / 12 : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {/* The line's width is the page's px at any rendered size, so small and large icons weigh the same. */}
-      <path d={PATHS[name]} fillRule={line ? undefined : 'evenodd'} vectorEffect="non-scaling-stroke" />
+    <svg className={className} width={size} height={size} viewBox={name in SOLID && !full ? '-.6 -.6 25.2 25.2' : '0 0 24 24'} fill={line ? 'none' : 'currentColor'} stroke={line ? 'currentColor' : 'none'} strokeWidth={name === 'search' ? 2 : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {/* The line's width is the page's px at any rendered size, so small and large icons weigh the same; only the glass's thins with it, as Discord's. */}
+      <path d={PATHS[name]} fillRule={line ? undefined : 'evenodd'} vectorEffect={name === 'search' ? undefined : 'non-scaling-stroke'} />
     </svg>
   )
 }

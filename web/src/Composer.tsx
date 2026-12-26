@@ -196,13 +196,13 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
       </span>
       <div className="upload-actions" data-row-action="" role="toolbar" aria-label="Attachment actions">
         <button className="icon-button" aria-pressed={upload.spoiler} aria-label={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} title={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} onClick={onSpoiler}>
-          <Icon name={upload.spoiler ? 'eyeOff' : 'eye'} size={18} />
+          <Icon name={upload.spoiler ? 'eyeOff' : 'eye'} />
         </button>
         <button className="icon-button" aria-label="Modify Attachment" title="Modify Attachment" onClick={onEdit}>
-          <Icon name="pencil" size={18} />
+          <Icon name="pencil" />
         </button>
         <button className="icon-button danger" aria-label="Remove Attachment" title="Remove Attachment" onClick={onRemove}>
-          <Icon name="trash" size={18} />
+          <Icon name="trash" />
         </button>
       </div>
     </li>
@@ -2394,7 +2394,7 @@ export function Composer({
               </button>
             )}
             <button className="icon-button" onClick={onCancelReply} aria-label="Cancel reply">
-              <Icon name="clear" size={18} />
+              <Icon name="clear" />
             </button>
           </div>
         )}
@@ -2519,17 +2519,17 @@ export function Composer({
             {recording ? (
               // Its own element: the size a finger drew it to stays with it, and never passes to the + in its place.
               <button key="bin" ref={trash} data-row-action="" className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => { haptic('light'); recorder.cancel() }} aria-label="Discard voice message" title="Discard (Esc)">
-                <Icon name="trash" size={22} full />
+                <Icon name="trash" full />
               </button>
             ) : (
               !desktop ? (
                 // The box keeps the keyboard until the sheet takes its place in the same frame.
                 canOpenDrawer && <button ref={attach} onPointerDown={(e) => { e.preventDefault(); void warmPhotos(library) }} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => (takesFiles ? toggleDrawer('attach') : openPlusMenu())} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
-                  <Icon name="attach" size={20} />
+                  <Icon name="attach" />
                 </button>
               ) : (
                 <button ref={attach} className="icon-button attach" onClick={(e) => (plusMenu ? setPlusMenu(null) : e.shiftKey ? fileInput.current?.click() : openPlusMenu())} aria-label="Add to message" aria-haspopup="menu" aria-expanded={Boolean(plusMenu)}>
-                  <Icon name="attach" size={20} />
+                  <Icon name="attach" />
                 </button>
               )
             )}
@@ -2739,7 +2739,7 @@ export function Composer({
               recorder.pressSend(rec.phase)
               if (rec.phase === 'locked') sendHold.props?.onPointerDown(e)
               }} onContextMenu={(e) => e.preventDefault()} onClick={(e) => (sendHold.swallow() ? recorder.heldSend() : recorder.click(e.detail))} data-holding={sendHold.open || undefined} aria-label="Send voice message" title={rec.phase === 'locked' && sendHold.props ? 'Send (hold for more ways)' : 'Send (Enter)'}>
-                <Icon name="sendKey" size={22} />
+                <Icon name="sendKey" />
               </button>
             ) : desk && choice && (text.trim() || uploads.length) ? null : !desktop && (text.trim() || uploads.length) ? (
               // A phone's and an iPad's Send square, as Discord's apps. A desktop (viewport.ts) has none,
@@ -2759,12 +2759,12 @@ export function Composer({
                 if (sendHold.swallow() || (e.detail && pressedLocal.current !== localInput)) return
                 void send()
               }} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
-                <Icon name="sendKey" size={22} />
+                <Icon name="sendKey" />
               </button>
               ))
             ) : !takesVoice ? (
               // No voice notes here: a phone keeps its Send square, waiting for words.
-              desktop ? null : <button className="icon-button send" disabled aria-label="Send"><Icon name="sendKey" size={22} /></button>
+              desktop ? null : <button className="icon-button send" disabled aria-label="Send"><Icon name="sendKey" /></button>
             ) : (
               <button className="icon-button mic" onContextMenu={(e) => e.preventDefault()} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
                 <Icon name="mic" />

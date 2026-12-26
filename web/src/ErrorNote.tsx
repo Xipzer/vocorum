@@ -45,7 +45,7 @@ export function ErrorNote({ children, retry, actions = [], detail, className, ro
             : <button key={a.label} type="button" className={`button error-note-act${a.danger ? ' soft-danger' : ''}`} disabled={a.disabled} onClick={(e) => a.run(e)}>{a.label === 'Retry' ? <Waits on={!!a.disabled} failed={null}>{a.label}</Waits> : a.label}</button>)}
         </span>
       )}
-      {onDismiss && <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={onDismiss}><Icon name="close" size={16} /></button>}
+      {onDismiss && <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={onDismiss}><Icon name="close" /></button>}
     </div>
   )
 }

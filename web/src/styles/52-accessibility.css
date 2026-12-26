@@ -222,6 +222,15 @@ html[data-still],
     position: relative;
   }
 }
+/* A button and an icon button have theirs in 04-chat-header.css. Side by side an iPad's icons stand as far apart as a
+   phone's, 44 from middle to middle, in rows as low as a computer's; and buttons that take two rows keep it up and down. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  html:not([data-desktop]) :is(.chat-actions, .voice-chips, .voice-strip, .bulk-bar .selection-controls, .db-machine-acts, .settings-row-tools) { gap: 12px; }
+  .panel-head:not(.wsp-head) > .icon-button + .icon-button:not(.sheet-dismiss) { margin-left: 4px; }
+}
+@media (pointer: coarse) {
+  html:not([data-desktop]) :is(.action-row, .approval-actions, .resume-buttons, .pass-buttons) { row-gap: 12px; }
+}
 /* The same 44pt for a control with no child to add: an Agents row's own line, its "Open to answer",
    Running's Select, a chat's Jump to present and a message sheet's Edit. It was a phone's only (a width), or missing; it
    is the finger's, so an iPad has it too. Drawn no larger. The reach lies under the control's own
@@ -255,12 +264,13 @@ html[data-still],
     inset: min(0px, calc((100% - 44px) / 2));
     z-index: -1;
   }
-  /* So too: a sign-in page's links, a thread page's "Thread in #name" and a page's two views. */
-  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment) {
+  /* So too: a sign-in page's links, a thread page's "Thread in #name", a page's two views, and what a notice, the
+     line under a message that waits and the first steps offer in words. */
+  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment, :is(.snackbar, .send-waiting) .link-button, .welcome-skip) {
     position: relative;
     isolation: isolate;
   }
-  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment)::before {
+  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment, :is(.snackbar, .send-waiting) .link-button, .welcome-skip)::before {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));

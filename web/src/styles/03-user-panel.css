@@ -86,11 +86,7 @@ html[data-desktop] .sidebar.with-rail::before {
 }
 .user-panel > .icon-button {
   align-self: center;
-  min-width: 32px;
-  height: 32px;
   margin: 0 4px;
-  padding: 0 5px;
-  border-radius: var(--r-control);
 }
 @media (hover: hover) {
   .user-panel-me:hover {
@@ -245,11 +241,6 @@ html[data-desktop] .sidebar.with-rail::before {
   display: flex;
   align-items: center;
 }
-.status-custom > .icon-button {
-  flex: none;
-  width: 28px;
-  height: 28px;
-}
 .swatch {
   width: 12px;
   height: 12px;
@@ -293,7 +284,7 @@ html[data-desktop]:not([data-side-collapsed=true]) .voice-strip > .icon-button:n
 /* A browser has no native title bar, so the global controls share this space. A pair is 42 wide with its
    gap: a pixel more here is a letter less of his name. */
 .user-panel.with-global-controls { gap: 0; }
-.user-panel.with-global-controls > .icon-button { margin: 0; min-width: 28px; width: 28px; padding: 0; }
+.user-panel.with-global-controls > .icon-button { margin: 0; width: 28px; }
 .user-panel.with-global-controls .user-panel-me { gap: 6px; padding-right: 2px; }
 .user-panel.with-global-controls .user-audio { gap: 0; }
 .user-panel.with-global-controls .user-audio-pair > button:first-child { width: 28px; }

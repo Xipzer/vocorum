@@ -85,7 +85,7 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
           setDraft({ ...draft, [date]: [], [next]: draft[date] ?? [] })
         }}>{dateKeys.map(k => <option key={k} value={k} disabled={k !== date && (selected.includes(k) || (k === 'during' && selected.length > 1))}>{dates[k]}</option>)}</select>
         <input aria-label="Message date" type="date" value={draft[date]?.[0] ?? ''} onChange={e => update(date, [e.target.value])} />
-        <button type="button" className="icon-button" aria-label="Remove date" onClick={() => update(date, [])}><Icon name="close" size={16} /></button>
+        <button type="button" className="icon-button" aria-label="Remove date" onClick={() => update(date, [])}><Icon name="close" /></button>
       </div>)}
       {!selected.includes('during') && selected.length < 2 && <button type="button" className="button" data-row-action="" onClick={() => update(!selected.length ? 'during' : selected[0] === 'before' ? 'after' : 'before', [''])}>+ Add date</button>}
     </div>
