@@ -13,7 +13,7 @@ import type { DiscordGateway } from './gateway.js'
 import { settled } from './log-sync.js'
 import { MessageNews } from './message-news.js'
 import { insertObligation, newObligationId, Obligations, type Obligation, type ObligationHooks } from './obligations.js'
-import { compareSnowflakes } from './snowflake.js'
+import { compareSnowflakes, timeOf } from './snowflake.js'
 
 // One sender's own id for one message in one channel.
 export type SendKey = { channelId: string; authorId: string; nonce: string }
@@ -109,7 +109,7 @@ export class SendOnce {
         ...(machine ? [insertObligation(prisma, { id: newObligationId(), messageId: data.id, channelId: data.channelId, authorId: data.authorId, machine })] : []),
         prisma.channel.update({ where: { id: data.channelId }, data: { lastMessageId: data.id, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } } }),
         prisma.$executeRawUnsafe('INSERT INTO "MessageDispatch" ("messageId") VALUES (?)', data.id),
-        prisma.message.create({ data }),
+        prisma.message.create({ data: { timestamp: timeOf(data.id), ...data } }),
       ]
       if (!inPlaceOf) {
         const done = await prisma.$transaction(writes(prisma))

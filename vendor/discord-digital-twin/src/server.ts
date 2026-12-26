@@ -66,7 +66,7 @@ import {
   roleToAPI,
   memberToAPI,
 } from './serializers.js'
-import { generateSnowflake, snowflakeDate } from './snowflake.js'
+import { generateSnowflake, snowflakeDate, timeOf } from './snowflake.js'
 import { setRolePositions } from './role-order.js'
 import { FORUM_TYPES, parseTags, readAppliedTags, readAvailableTags, type ForumTag } from './forum-tags.js'
 import { PrivateReplies, type PrivateEvent } from './private-replies.js'
@@ -572,7 +572,7 @@ export async function pinMessage({ prisma, gateway, news, channelId, messageId, 
   // The line and its count commit together.
   await prisma.$transaction(async (tx) => {
     await tx.message.create({
-      data: { id: systemId, channelId: message.channelId, authorId: userId, type: MessageType.ChannelPinnedMessage, content: '', messageReference: JSON.stringify({ message_id: messageId, channel_id: message.channelId, guild_id: guildId }) },
+      data: { id: systemId, timestamp: timeOf(systemId), channelId: message.channelId, authorId: userId, type: MessageType.ChannelPinnedMessage, content: '', messageReference: JSON.stringify({ message_id: messageId, channel_id: message.channelId, guild_id: guildId }) },
     })
     await tx.channel.update({ where: { id: message.channelId }, data: { lastMessageId: systemId, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } } })
   })
@@ -778,6 +778,7 @@ export function createServer({
       await tx.message.create({
         data: {
           id: messageId,
+          timestamp: timeOf(messageId),
           channelId: interaction.channelId,
           authorId: actor(),
           content: body.content ?? '',
@@ -1609,6 +1610,7 @@ export function createServer({
           await tx.message.create({
             data: {
               id: threadId,
+              timestamp: timeOf(threadId),
               channelId: threadId,
               authorId: actor(),
               content: opening.content ?? '',

@@ -37,7 +37,7 @@ import type { Channel, User } from './generated/client.js'
 import { readByIdFromKept } from './kept-reads.js'
 import { KeptRows } from './kept-rows.js'
 import { flushTogether, watchRows } from './node-sqlite.js'
-import { generateSnowflake } from './snowflake.js'
+import { generateSnowflake, idsAfter } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
 import type { Give } from './message-news.js'
 import { SEND_ONCE_TABLES, SendOnce, type InPlaceOf, type Receipt, type SendKey } from './send-once.js'
@@ -382,6 +382,8 @@ export class DigitalDiscord {
       if ((await this.prisma.guild.count()) === 0) await this.seed()
       this.seeded = true
     }
+    const [last] = await this.prisma.$queryRawUnsafe<Array<{ id: string | null }>>('SELECT CAST(max(CAST("lastMessageId" AS INTEGER)) AS TEXT) AS id FROM "Channel"')
+    idsAfter(last?.id ?? null)
 
     if (this.options.gatewayProxy && this.botToken.includes(':')) {
       this.authorizeGatewayClient({ token: this.options.gatewayClientKey?.(this.botToken) ?? this.botToken, guildIds: this.guildIds })

@@ -15,6 +15,7 @@ import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { ChannelType } from 'discord-api-types/v10'
 import { closeAside } from 'discord-digital-twin/src/aside'
+import { notBefore } from 'discord-digital-twin/src/snowflake'
 import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
 import { Inbox } from './inbox.ts'
@@ -61,7 +62,7 @@ import { removalRefused } from './home-server.ts'
 import { DiscordServers } from './discord-servers.ts'
 import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
-import { Updates } from './updates.ts'
+import { Updates, versionDate } from './updates.ts'
 import { AddComputer } from './add-computer.ts'
 import { AgentUpdate } from './agent-update.ts'
 import { watchPort } from './opencode-port.ts'
@@ -640,6 +641,7 @@ export class Hub {
     // The port opens further down, once the hub knows its bots, devices and sign-ins: before that it
     // could only refuse them, and a refusal is final to an app's outbox (what was typed is dropped)
     // and to discord.js (4004: the agent's bot stays offline). A closed port is tried again by both.
+    notBefore(versionDate(this.options.paths))
     await timed('twin', () => this.twin.prepare())
     // Receipts of sends were kept in the hub's own database before they were written with the
     // message: those made then, or by an older version this hub went back to for a while, count.

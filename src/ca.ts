@@ -170,7 +170,8 @@ export async function ensureServerCert(files: CaFiles, { names, ips }: { names: 
   if (fs.existsSync(files.cert) && fs.existsSync(files.key)) {
     const cert = new crypto.X509Certificate(fs.readFileSync(files.cert))
     const have = (cert.subjectAltName ?? '').split(', ').map((s) => s.toLowerCase()).sort().join(',')
-    const fresh = new Date(cert.validTo).getTime() - Date.now() > RENEW_BEFORE_MS
+    // Not valid yet: made while the clock was ahead. No device takes it, and it would stand until its last weeks.
+    const fresh = new Date(cert.validTo).getTime() - Date.now() > RENEW_BEFORE_MS && new Date(cert.validFrom).getTime() <= Date.now()
     const signedByCa = cert.checkIssued(new crypto.X509Certificate(fs.readFileSync(files.caCert)))
     if (fresh && signedByCa && have === want) return false
   }
