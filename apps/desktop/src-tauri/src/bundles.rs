@@ -20,8 +20,9 @@
 // A new bundle waits until the page chooses to move (when that costs the person nothing, as a
 // browser tab moves to a new build), or until the app next starts: a start has nothing on screen
 // to move under him, so it takes a waiting bundle at once. Either way the bundle is then on trial:
-// it becomes the "good" one only when its own page has booted and mounted. Only the page's own
-// code can say so (web/src/fresh.ts): what the app could read from outside is also there in a page
+// it becomes the "good" one only when its own page has booted and mounted, and all its files were then found
+// whole; the page before it is kept until then. That it has mounted only the page's own code can say
+// (web/src/fresh.ts): what the app could read from outside is also there in a page
 // whose script never ran (index.html carries a splash). If that does not happen within 20 s with a window on screen, or
 // the app is closed first after a window opened, the app goes back to the last good bundle, or to
 // its built-in files. Time in the background does not count: a page that is not shown may not run
@@ -457,7 +458,7 @@ impl Bundles {
     Ok(seq)
   }
 
-  /// The page has booted and drawn: a bundle on trial becomes the good one.
+  /// The page has booted and drawn: a trial is over. What it returns is still to be read through (`settle`).
   pub fn loaded(&self) -> Option<u64> {
     self.drawn.store(true, Relaxed);
     self.again.store(false, Relaxed);
@@ -467,13 +468,30 @@ impl Bundles {
       saved.trial = None;
       saved.trial_shown = false;
       saved.ended = None;
-      saved.good = running;
       saved.highest = saved.highest.max(running.unwrap_or(0));
       self.save(&saved);
-      self.prune(&saved);
-      return running;
     }
-    None
+    saved.current.filter(|_| saved.trial.is_none() && saved.good != saved.current)
+  }
+
+  /// A page that has drawn becomes the good one, and the one before it goes, once all its files were found whole: a power
+  /// cut can leave one empty that its first screen does not need.
+  fn settle(&self, seq: u64, app_version: &str) {
+    let whole = self.load(seq, app_version).and_then(Active::whole);
+    let mut saved = self.saved.lock().unwrap();
+    if saved.current != Some(seq) || saved.trial.is_some() {
+      return;
+    }
+    match whole {
+      Ok(_) => saved.good = Some(seq),
+      Err(error) => {
+        eprintln!("[vocorum] UI bundle {seq} is left at the next load: {error}");
+        saved.broken = true;
+        self.broken.store(true, Relaxed);
+      }
+    }
+    self.save(&saved);
+    self.prune(&saved);
   }
 
   /// A trial that never reported loading: back to the last good bundle or the built-in files.
@@ -731,7 +749,10 @@ fn watch_trial(home: &Home, seq: u64) {
 /// `ui_loaded` never waits on the network.
 pub fn loaded(home: &Home) {
   let bundles = &home.bundles;
-  bundles.loaded();
+  if let Some(seq) = bundles.loaded() {
+    let home = home.clone();
+    std::thread::spawn(move || home.bundles.settle(seq, &home.app.package_info().version.to_string()));
+  }
   if let Some(seq) = bundles.running() {
     let (home, body) = (home.clone(), serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" }));
     tauri::async_runtime::spawn(async move { crate::reports::send(&home, body).await });
@@ -815,6 +836,8 @@ mod tests {
       let five = verify(&public, &manifest, &signature).unwrap();
       let root = dir.join("ui/5/files");
       unpack(&archive, &five, &root).unwrap();
+      std::fs::write(dir.join("ui/5/manifest.json"), &manifest).unwrap();
+      std::fs::write(dir.join("ui/5/manifest.sig"), &signature).unwrap();
       let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default() };
 
       let (archive, files) = bundle(SIX);
@@ -1010,33 +1033,64 @@ mod tests {
   #[tokio::test]
   async fn a_start_reads_a_page_through_only_when_one_of_its_files_was_found_broken() {
     let pair = Pair::new("start");
-    assert_eq!(pair.check().await, Ok(true));
     let key: &'static str = pair.public.clone().leak();
     let start = || Bundles::with_key(Some(key), &pair.dir, "0.3.0");
-    let at = |path: &str| pair.dir.join("ui/6/files").join(path);
-    std::fs::write(at("new/name.svg"), b"other").unwrap();
+    let at = |path: &str| pair.dir.join("ui/5/files").join(path);
+    pair.bundles.save(&pair.bundles.saved.lock().unwrap());
+    std::fs::write(at("old.svg"), b"other").unwrap();
     let bundles = start();
-    assert_eq!((bundles.running(), bundles.trial()), (Some(6), Some(6)));
+    assert_eq!(bundles.running(), Some(5));
     assert!(!bundles.opens("0.3.0"));
-    assert_eq!(bundles.file("/"), Some(Some(b"<html>6".to_vec())));
-    assert_eq!(bundles.loaded(), Some(6));
-    assert!(!pair.dir.join("ui/5").exists());
+    assert_eq!(bundles.file("/"), Some(Some(b"<html>5".to_vec())));
+    assert_eq!(bundles.loaded(), None);
 
     // One the page asked for, and the app closed before its page loads again. It was out of reach for a moment only.
-    std::fs::write(at("new/name.svg"), b"old").unwrap();
+    std::fs::write(at("old.svg"), b"old").unwrap();
     std::fs::rename(at("fonts/a.woff2"), at("held")).unwrap();
     assert_eq!(bundles.file("/fonts/a.woff2"), Some(None));
     std::fs::rename(at("held"), at("fonts/a.woff2")).unwrap();
-    assert_eq!(start().running(), Some(6));
+    assert_eq!(start().running(), Some(5));
     // It was read through that once, and not at each start from then.
     std::fs::write(at("fonts/a.woff2"), b"other").unwrap();
     let bundles = start();
-    assert_eq!(bundles.running(), Some(6));
+    assert_eq!(bundles.running(), Some(5));
 
     // Lost for good: the start after leaves the page, and the hub may give it again.
     assert_eq!(bundles.file("/fonts/a.woff2"), Some(None));
     let bundles = start();
-    assert_eq!((bundles.running(), bundles.floor()), (None, 5));
+    assert_eq!((bundles.running(), bundles.floor()), (None, 4));
+  }
+
+  #[tokio::test]
+  async fn the_page_before_goes_once_the_new_one_has_drawn_and_was_read_through() {
+    let mut pair = Pair::new("settle");
+    let key: &'static str = pair.public.clone().leak();
+    let start = || Bundles::with_key(Some(key), &pair.dir, "0.3.0");
+    let five = pair.dir.join("ui/5");
+    assert_eq!(pair.check().await, Ok(true));
+    // A power cut left a file empty that the first screen does not need.
+    std::fs::write(pair.dir.join("ui/6/files/fonts/a.woff2"), b"").unwrap();
+    let bundles = start();
+    assert_eq!(bundles.trial(), Some(6));
+    assert_eq!(bundles.loaded(), Some(6));
+    bundles.settle(6, "0.3.0");
+    assert_eq!(bundles.running(), Some(6));
+    // Its next load, also after a start, is of the page before.
+    assert_eq!(start().running(), Some(5));
+
+    // The hub gives it again, whole. The app closes before it was read through: that is made up for at the next start.
+    pair.bundles = start();
+    assert_eq!(pair.check().await, Ok(true));
+    let start = || Bundles::with_key(Some(key), &pair.dir, "0.3.0");
+    assert_eq!(start().loaded(), Some(6));
+    let bundles = start();
+    assert_eq!(bundles.running(), Some(6));
+    assert!(five.exists());
+    assert_eq!(bundles.loaded(), Some(6));
+    bundles.settle(6, "0.3.0");
+    assert!(!five.exists());
+    assert_eq!(bundles.loaded(), None);
+    assert_eq!(start().running(), Some(6));
   }
 
   #[tokio::test]
