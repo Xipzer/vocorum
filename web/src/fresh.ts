@@ -15,12 +15,14 @@
 // call, a recording, an upload or an open shell: then the next time it comes to the front. A return after less
 // than a second away is not one: a menu, a dialog or a picker of the system took focus for a
 // moment (the desktop app counts focus). A switch to another app and back, two seconds, is one.
+// On an iPhone and iPad a page that is shown again is such a return, and tells itself so: the app's word comes 0.24 s
+// after it at the middle, 0.6 s for one in ten, and until the new page stood he had the old one before him for so much longer.
 //
 // All this is for updates nobody asked for. After his own press on one the page moves at once, and the next one opens where
 // he was (updates.ts).
 
 import { busy } from './busy.ts'
-import { appCan, invoke, native } from './native.ts'
+import { appCan, invoke, iosApp, native } from './native.ts'
 import { keptPress } from './update-press.ts'
 
 const ENTRY = /<script[^>]+type="module"[^>]+src="(\/assets\/[^"]+)"/
@@ -98,6 +100,7 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
   let waiting: string | null = null
   let touched = performance.now()
   let shown = performance.now()
+  let left = Infinity
   const touch = () => (touched = performance.now())
   // `resumed`: back at the front of the app, after this long away (if the app says).
   const move = (resumed?: { hiddenMs?: number }) => {
@@ -114,7 +117,10 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
   }
   for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(type, touch, { capture: true, passive: true })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') shown = performance.now()
+    if (document.visibilityState === 'visible') {
+      shown = performance.now()
+      if (iosApp() && appCan('resumed')) void check({ hiddenMs: Math.max(0, shown - left) })
+    } else left = performance.now()
     move()
   })
   window.addEventListener('vocorum:resumed', (e) => {

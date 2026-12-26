@@ -249,6 +249,31 @@ test.skipIf(!ready)('in an app that says when it comes to the front, a new inter
   } finally { await app.ctx.close() }
 }, 60_000)
 
+test.skipIf(!ready)('on an iPhone a new interface comes as the page is shown again, before the app says he is back', async () => {
+  const app = await inApp('fresh-shown', ['resumed'])
+  const { page } = app
+  try {
+    const box = page.locator('.composer textarea')
+    await box.tap()
+    await box.fill('half a thought')
+    await app.hidden(true)
+    await page.waitForTimeout(1_000)
+    // Writing: not now.
+    await app.hidden(false)
+    expect([await app.applied(), app.loads()]).toEqual([0, 0])
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await app.hidden(true)
+    await page.waitForTimeout(1_000)
+    await app.hidden(false)
+    await expect.poll(() => app.loads(), { timeout: 10_000 }).toBe(1)
+    await page.locator('.messages .message').first().waitFor()
+    // The app's word after it changes nothing.
+    await app.resumed()
+    expect([await app.applied(), app.loads()]).toEqual([1, 1])
+    expect(await box.inputValue()).toBe('half a thought')
+  } finally { await app.ctx.close() }
+}, 60_000)
+
 test.skipIf(!ready)('a refused interface switch can be retried on the next safe return without a reload loop', async () => {
   const app = await inApp('fresh-refused', ['resumed'], true)
   try {
