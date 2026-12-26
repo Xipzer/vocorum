@@ -1282,6 +1282,11 @@ export class ClientApi {
       // Per machine: hashes of its bot avatar and Discord server icon; images at
       // /client/machine-icons/:machine/avatar|guild_icon?v=<hash>.
       machine_icons: await this.machineIconsFor(seesMachines),
+      // The server's only computer, where it has one: whose agent it is in a channel that no category gives to a computer.
+      guild_machines: Object.fromEntries(guilds.flatMap((g) => {
+        const machine = this.hub.sessions.onlyMachineIn(g.id, channels.filter((c) => c.guildId === g.id && c.type === ChannelType.GuildCategory).map((c) => c.name ?? ''))
+        return machine && seesMachines.has(machine.toLowerCase()) ? [[g.id, machine]] : []
+      })),
       // Each machine's own Discord bot (its Kimaki on Discord): messages by that user are the machine's.
       machine_bots: await this.machineBotsFor(seesMachines),
       // Direct messages the viewer is in (Discord's private_channels).

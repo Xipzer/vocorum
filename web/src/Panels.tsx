@@ -41,7 +41,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
-import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
@@ -2745,7 +2745,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const [mask, setMask] = useThreadFilter(state?.me.id ?? '', `panel:${channelId}`)
   const channel = state?.channels.find((c) => c.id === channelId)
   // Threads start from a message in an agent's project channel, so that is where Create Thread goes.
-  const creates = Boolean(state && channel && channel.type === 0 && machineOf(state, channel) && can(P.SEND_MESSAGES, channel) && can(P.CREATE_PUBLIC_THREADS, channel))
+  const creates = Boolean(state && channel && channel.type === 0 && agentIn(state, channel) && can(P.SEND_MESSAGES, channel) && can(P.CREATE_PUBLIC_THREADS, channel))
   const q = query.trim().toLowerCase()
   const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
   const named = (state?.threads ?? []).filter((t) => t.parent_id === channelId && matchesTitle(t, q))

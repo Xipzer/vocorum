@@ -360,6 +360,8 @@ export class Sessions {
   private aliases: Record<string, string> = {}
   private byDiscordBot = new Map<string, string>()
   private byGuild = new Map<string, string>()
+  /** The one machine that posts as the hub bot in a guild: Talk and every other with a user of its own does not. */
+  private asHubBot = new Map<string, string>()
   readonly links: Links
   readonly services: Services
   readonly journal: RunJournal
@@ -421,7 +423,13 @@ export class Sessions {
     for (const machine of this.botMachines) {
       for (const guild of await this.hub.guildsOf(machine)) inGuild.set(guild, [...(inGuild.get(guild) ?? []), machine])
     }
-    this.byGuild = new Map([...inGuild].filter(([, machines]) => machines.length === 1).map(([guild, machines]) => [guild, machines[0]!]))
+    const ownUsers = await this.hub.store.botUsers()
+    const alone = (counts: (machine: string) => boolean) => new Map([...inGuild].flatMap(([guild, all]) => {
+      const machines = all.filter(counts)
+      return machines.length === 1 ? [[guild, machines[0]!] as const] : []
+    }))
+    this.byGuild = alone(() => true)
+    this.asHubBot = alone((machine) => !ownUsers.has(machine) && ![TALK_MACHINE, ADMIN_MACHINE].includes(machine.toLowerCase()))
   }
 
   // A machine name as registered (its case), when it is still a registered machine.
@@ -449,11 +457,19 @@ export class Sessions {
   }
 
   // The machine a bot's message is from: its machine's Discord bot, or the hub bot (which every
-  // hub-minted machine posts as) in a guild only one machine is in. The one rule for session
+  // hub-minted machine posts as) in a guild where only one does. The one rule for session
   // threads and services.
   machineOfAuthor(authorId: string, guildId: string | null | undefined): string | null {
-    const machine = this.byDiscordBot.get(authorId) ?? (authorId === this.hub.options.config.botUserId && guildId ? this.byGuild.get(guildId) : undefined)
+    const machine = this.byDiscordBot.get(authorId) ?? (authorId === this.hub.options.config.botUserId && guildId ? this.asHubBot.get(guildId) : undefined)
     return machine && this.routesTo(machine, guildId) ? machine : null
+  }
+
+  /** The only computer of a guild: what stands under no category there is its. None where the categories there are another's. */
+  onlyMachineIn(guildId: string, categories: string[]): string | null {
+    const machine = this.asHubBot.get(guildId)
+    if (!machine || !this.routesTo(machine, guildId)) return null
+    const named = categories.filter((c) => /^kimaki\s+(?!voice\b)/i.test(c.trim()) || this.machineOf(c, guildId))
+    return !named.length || named.some((c) => this.machineOf(c, guildId) === machine) ? machine : null
   }
 
   // The machine whose agent last posted in a thread.

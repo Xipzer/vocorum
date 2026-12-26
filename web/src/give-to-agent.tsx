@@ -23,7 +23,7 @@ import { SendButton } from './SendButton.tsx'
 import { useSendChoice } from './SendWay.tsx'
 import { GuildMark } from './ServerRail.tsx'
 import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { machineOf, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
+import { agentIn, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
 import { recentVisits } from './Switcher.tsx'
 import { deliverVoice, discardVoice, keepVoice } from './voice-outbox.ts'
 import { heldKey, recordVoice, saveVoice, voiceFile, voiceKey, type VoiceDraft } from './voiceDraft.ts'
@@ -43,10 +43,7 @@ const READY_NEW = 'Read it and tell me in short where it stands and what is stil
 const isThread = (channel: Channel) => THREAD_TYPES.has(channel.type)
 const placeOf = (id: string) => { const { state } = store.data; return state?.threads.find((t) => t.id === id) ?? state?.channels.find((c) => c.id === id) }
 /** The computer whose agent answers here: in this thread, or in the project's channel with a new chat. Null where only people write. */
-function agentOf(channel: Channel): string | null {
-  const { state, sessions } = store.data
-  return machineOf(state, channel) ?? (isThread(channel) ? null : state?.threads.map((t) => (t.parent_id === channel.id ? sessions[t.id]?.machine : null)).find(Boolean) ?? null)
-}
+const agentOf = (channel: Channel) => agentIn(store.data.state, channel)
 /** Its Kimaki reads threads of other computers too, and takes what is written beside a voice note (the hub's src/thread-reading.ts). */
 const canMore = (by: Channel) => { const name = agentOf(by); return Boolean(store.data.machines?.find((m) => m.name === name)?.features?.includes('reads-threads')) }
 /** An agent reads the threads of its own computer; those of another once its Kimaki can. */

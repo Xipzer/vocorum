@@ -11,7 +11,7 @@ import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
 import { closedEmoji, suggestEmoji, type Standard } from './emoji-suggest.ts'
-import { authorName, byId, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
+import { agentIn, authorName, byId, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
@@ -1041,7 +1041,7 @@ export function Composer({
   }, [tapped])
   // A voice note takes the files in the box with it (R249), and says at which word he tapped which of them.
   const speaksWith = useStore((d) => speaksWithFiles(d.state)) && !target
-  const takesMarks = useStore((d) => { const machine = d.sessions[channelId]?.machine ?? machineOf(d.state, store.channel(channelId)); return threadTakesMarks(d.state, d.sessions[channelId], d.machines.find((m) => m.name === machine)) }) && speaksWith
+  const takesMarks = useStore((d) => { const machine = d.sessions[channelId]?.machine ?? agentIn(d.state, store.channel(channelId)); return threadTakesMarks(d.state, d.sessions[channelId], d.machines.find((m) => m.name === machine)) }) && speaksWith
   type Marked = NonNullable<VoiceDraft['marks']>
   const marks = useRef<Marked>([])
   const [lit, setLit] = useState<string | null>(null)
@@ -1579,10 +1579,10 @@ export function Composer({
   const appOf = (c: Command) => (isVocorum(c) ? (c.app ?? 'Vocorum') : (app?.name ?? 'Bot'))
   useEffect(() => setPick(0), [slashQuery])
   // Who answers the commands: the agents' bot, named and pictured as its messages here are.
+  const machine = useStore((d) => machineOf(d.state, store.channel(channelId)))
   const app = (() => {
     if (!hub) return null
     const user = hub.users.find((u) => u.id === hub.bot.id)
-    const machine = machineOf(hub, byId(hub.channels, channelId) ?? byId(hub.threads, channelId))
     return { id: hub.bot.id, name: authorName(hub.machine_bots, user ?? { bot: true, username: 'Bot' }, machine), avatar: user?.avatar, machine }
   })()
 

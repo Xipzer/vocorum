@@ -209,6 +209,8 @@ export type HubState = {
   frames?: Frame[]
   // Home #general, where the first machine's agent answers (no channel of its own), and that machine.
   general_agent?: { channel_id: string; machine: string } | null
+  /** The only computer of a server, by server; none is said for one with several. */
+  guild_machines?: Record<string, string>
   /** Whether this hub has an agent (the hub's computers.ts); a hub from before this does not say. */
   agent?: AgentState
   inbox_alerts?: InboxAlerts

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { projectSlug } from '../../src/project-slug.ts'
 import { api, ApiError, type AgentFolder, type Channel, type FolderLook, type MachineProjects, type MachineSummary, type Overwrite } from './api.ts'
 import { useWhenBack } from './hub-away.ts'
-import { machineName, machineOf, nameOfChannel, nameOfUser, store, useStore } from './store.ts'
+import { agentIn, machineName, machineOf, nameOfChannel, nameOfUser, store, useStore } from './store.ts'
 
 /** What he changed himself. `null`: nothing, so the computer comes from the category (without one, from #general) and the folder from the name. */
 export type AgentPlan = { machine: string | null; folder: AgentFolder | null } | null
@@ -36,7 +36,7 @@ export function useChannelAgent({ on, guildId, parent, copy, name, overwrites, p
   const offers = on && state?.hub_owner === true && state.features?.includes('channel-agent') === true
   // Under no category the agent of this server's #general is the one that is there: a new hub has no other sign of it.
   const general = !parent && !copy ? state?.channels.find((c) => c.id === state.general_agent?.channel_id && (c.guild_id ?? state.guild.id) === guildId) : undefined
-  const its = machineOf(state, parent ? ({ id: '', type: 0, parent_id: parent.id } as Channel) : copy ?? general) ?? wanted ?? null
+  const its = agentIn(state, parent ? ({ id: '', type: 0, parent_id: parent.id } as Channel) : copy ?? general) ?? wanted ?? null
   const hidden = overwrites?.some((o) => (BigInt(o.deny) & NO_ONE) !== 0n) === true
   const all = offers ? agentMachines(machines, guildId) : []
   const home = all.find((m) => its && same(m.name, its))

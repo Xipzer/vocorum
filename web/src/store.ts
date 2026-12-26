@@ -5046,8 +5046,15 @@ export function sameValues<T>(a: Record<string, T>, b: Record<string, T>) {
 
 // The machine whose agent posts in a channel: its project's category names it (Discord's
 // "Kimaki <machine>" categories). Bots there are shown by that name everywhere. A thread under
-// no machine's category (a server several machines share) is its session's machine, as the hub knows it.
+// no machine's category is its session's machine, as the hub knows it, and what says nothing itself is the
+// server's only computer's: the agents' bot there is that one.
 export function machineOf(state: HubState | null | undefined, channel: Channel | null | undefined): string | null {
+  return agentIn(state, channel) ?? (state && channel && !isDm(channel) ? state.guild_machines?.[channel.guild_id ?? state.guild?.id ?? ''] : null) ?? null
+}
+
+// The machine whose agent works in this very channel or thread, and answers what is written there. Null where only people
+// write, also in a server with one computer.
+export function agentIn(state: HubState | null | undefined, channel: Channel | null | undefined): string | null {
   if (!state || !channel) return null
   if (channel.agent_name) return channel.agent_name
   // Home #general is under no machine's category: the hub says whose agent answers there.
@@ -5055,7 +5062,20 @@ export function machineOf(state: HubState | null | undefined, channel: Channel |
   const thread = THREAD_TYPES.has(channel.type)
   const project = thread ? ((channel.parent_id ? byId(state.channels, channel.parent_id) : undefined) ?? channel) : channel
   const category = project.parent_id ? byId(state.channels, project.parent_id) : undefined
-  return (category ? machineNamed(state, category.name ?? '') : null) ?? (thread ? (store.data.sessions[channel.id]?.machine ?? null) : null)
+  return (category ? machineNamed(state, category.name ?? '') : null) ?? (thread ? store.data.sessions[channel.id]?.machine : null) ?? newestAgents(state.threads, store.data.sessions).get(project.id) ?? null
+}
+
+// By channel, the machine of the newest thread there that has one. Asked by every row that names an agent: worked out once for each list.
+let newest: { threads: Channel[]; sessions: Data['sessions']; by: Map<string, string> } | null = null
+function newestAgents(threads: Channel[], sessions: Data['sessions']): Map<string, string> {
+  if (newest?.threads === threads && newest.sessions === sessions) return newest.by
+  const found = new Map<string, { id: string; machine: string }>()
+  for (const { id, parent_id } of threads) {
+    const machine = parent_id ? sessions[id]?.machine : null
+    if (machine && snowflakeGt(id, found.get(parent_id!)?.id)) found.set(parent_id!, { id, machine })
+  }
+  newest = { threads, sessions, by: new Map([...found].map(([channel, { machine }]) => [channel, machine])) }
+  return newest.by
 }
 
 // The machine a category stands for: "<machine>" or "Kimaki <machine>", where a mirrored
