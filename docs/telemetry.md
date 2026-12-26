@@ -97,6 +97,8 @@ and is never sent anywhere else.
   frame after its messages were put in their place, when the first with them has been painted; `c`, the messages drawn; and `s`, where they
   came from: `here` (in memory), `kept` (on the device), `hub` (asked for), or `left`, when he went away before they stood or the chat could not be opened,
   with the ms until then. A slide or a fade over them is not waited for. No press, no event. Never which chat.
+  Beside it one event `chat-newest`: `ms` from the same lift until the chat's newest message was among them, with the same `s`
+  (what is `kept` on the device ends before it), or `left`, when the messages stood and he went away before the newest was there.
 - **How long the app takes to start:** once for each load of a page that was in view all the time, one event `app-start`: `ms`, from
   the page's own beginning to the frame with the lists and the messages of the place he left, and `s`, `kept` where both were the
   device's own or `hub` where the hub was waited for. What the app does before its page begins is not in it. None where he

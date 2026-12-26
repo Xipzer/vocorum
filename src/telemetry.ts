@@ -133,8 +133,9 @@ export const READ_STATES = new Set(['message', 'edit', 'picture', 'older', 'widt
 export const LOAD = ['load-wait', 'load-error'] as const
 export const LOAD_STATES = new Set(['line', 'away', 'cut', 'hub', 'refused'])
 // From his press on a chat to its messages on the screen (web/src/chat-open.ts): how long (ms), how many were drawn (c) and
-// where they came from (s, one of OPEN_STATES; `left`: he went away before they stood). Never which chat.
-export const OPEN = ['chat-open'] as const
+// where they came from (s, one of OPEN_STATES; `left`: he went away before they stood). `chat-newest`: how long until the
+// newest message was among them. Never which chat.
+export const OPEN = ['chat-open', 'chat-newest'] as const
 export const OPEN_STATES = new Set(['here', 'kept', 'hub', 'left'])
 // Once for a page that was in view all the time, from its own beginning to the place he left on the screen: how long (ms),
 // and whether the hub was waited for (s, one of START_STATES). Nothing else is kept of it.

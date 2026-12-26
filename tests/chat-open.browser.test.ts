@@ -65,6 +65,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a cha
   expect(hub.c).toBeGreaterThan(0)
   expect(hub.ms).toBeGreaterThan(SLOW * 0.6)
   expect(hub.ms).toBeLessThanOrEqual(Date.now() - at)
+  // The hub's page has the newest in it.
+  expect(await next(p, 'chat-newest', 1)).toMatchObject({ s: 'hub', ms: hub.ms })
 
   // Two chats whose messages are in memory, or none at all.
   if (size === 'phone') await list(p)
@@ -107,16 +109,33 @@ test.skipIf(!behaviour)('messages this device kept stand before a slow hub has a
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.reload()
   await next(p, 'app-start', 2)
+  await f.demo.website.send('Website line 21')
   await slow(p, f.demo.website.id, 6000)
-  const before = told('chat-open').length
+  const before = told('chat-open').length, newer = told('chat-newest').length
   await press(p, f.demo.website.id, 'desktop')
   await line(p).waitFor()
   const kept = await next(p, 'chat-open', before + 1)
   expect(kept).toMatchObject({ s: 'kept', v: 'channel' })
   expect(kept.c).toBeGreaterThan(0)
-  await p.waitForTimeout(6500)
-  await sendNow(p)
+  // What came since is there only with the hub's answer.
+  expect(told('chat-newest')).toHaveLength(newer)
+  await line(p, 'Website line 21').waitFor()
+  const newest = await next(p, 'chat-newest', newer + 1)
+  expect(newest).toMatchObject({ s: 'kept' })
+  expect(Math.abs(newest.t - kept.t)).toBeLessThan(20)
+  expect(newest.ms).toBeGreaterThan(5000)
   expect(told('chat-open')).toHaveLength(before + 1)
+  // Gone before it came.
+  await p.unroute(`**/client/channels/${f.demo.website.id}/messages?*`)
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.reload()
+  await p.getByText('The reducer skipped turns with').waitFor()
+  await slow(p, f.demo.website.id, 6000)
+  await press(p, f.demo.website.id, 'desktop')
+  await line(p).waitFor()
+  await p.waitForTimeout(400)
+  await press(p, f.demo.thread.id, 'desktop')
+  await expect.poll(async () => { await sendNow(p); return told('chat-newest').some((e) => e.s === 'left') }).toBe(true)
   await p.context().close()
 }, 90_000)
 

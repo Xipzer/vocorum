@@ -13,9 +13,11 @@ import type { ChannelMessages } from './store.ts'
 export const OPEN_STATES = ['here', 'kept', 'hub', 'left'] as const
 /** Whether the lists and the messages were the device's own, or the hub was waited for. */
 export const START_STATES = ['kept', 'hub'] as const
-/** `at`: the page's clock at the press, 0 for a start. `ms`: from there until they stood, or he left. `c`: messages drawn. */
+/** `at`: the page's clock at the press, 0 for a start. `ms`: from there until they stood, or he left. `c`: messages drawn.
+ *  `chat-newest`: until the newest message was among them too, which what the device kept does not have, or he left first. */
 export type OpenRecord =
   | { k: 'chat-open'; at: number; s: (typeof OPEN_STATES)[number]; ms: number; c?: number }
+  | { k: 'chat-newest'; at: number; s: (typeof OPEN_STATES)[number]; ms: number }
   | { k: 'app-start'; at: 0; s: (typeof START_STATES)[number]; ms: number }
 
 const listeners = new Set<(r: OpenRecord) => void>()
@@ -52,10 +54,18 @@ export const notPressed = () => { pressed = -Infinity }
 
 type Opening = { id: string; at: number; here: boolean; view?: object; stands?: true }
 let opening: Opening | undefined
+// The messages stand, and the newest is not known to be among them yet.
+let newestOf: { id: string; at: number; view: object; s: (typeof OPEN_STATES)[number] } | undefined
 let starting = typeof document !== 'undefined' && document.visibilityState === 'visible'
 const since = (at: number) => Math.max(0, Math.round(performance.now() - at))
 
+function leftNewest() {
+  const was = newestOf
+  newestOf = undefined
+  if (was) tell({ k: 'chat-newest', at: was.at, s: 'left', ms: since(was.at) })
+}
 function left() {
+  leftNewest()
   const was = opening
   opening = undefined
   if (was) tell({ k: 'chat-open', at: was.at, s: 'left', ms: since(was.at) })
@@ -74,12 +84,17 @@ export function chatAsked(id: string | null, page?: ChannelMessages) {
 
 /** After each commit of a chat. `view`: which one, as a chat can be drawn twice. `from`: whose messages stand in their
  *  place now; none (undefined) while the hub is waited for, null while they are only on their way to that place. `lists`:
- *  whether the lists around it are the device's own. */
-export function chatDrawn(view: object, id: string, from: 'kept' | 'hub' | null | undefined, lists: 'kept' | 'hub', count: () => number) {
+ *  whether the lists around it are the device's own. `newest`: whether the chat's newest message is among them. */
+export function chatDrawn(view: object, id: string, from: 'kept' | 'hub' | null | undefined, lists: 'kept' | 'hub', count: () => number, newest: boolean) {
   if (starting && from) {
     starting = false
     const s = from === 'kept' ? lists : 'hub'
     shown(() => { if (!hidden) tell({ k: 'app-start', at: 0, s, ms: since(0) }) })
+  }
+  const late = newestOf
+  if (late?.id === id && late.view === view && from && newest) {
+    newestOf = undefined
+    shown(() => tell({ k: 'chat-newest', at: late.at, s: late.s, ms: since(late.at) }))
   }
   const now = opening
   if (now?.id !== id || (now.view && now.view !== view)) return
@@ -88,10 +103,12 @@ export function chatDrawn(view: object, id: string, from: 'kept' | 'hub' | null 
   if (!from || now.stands) return
   now.stands = true
   const s = from === 'hub' && now.here ? 'here' : from
+  if (!newest) newestOf = { id, at: now.at, view, s }
   shown(() => {
     if (opening !== now) return
     opening = undefined
     tell({ k: 'chat-open', at: now.at, s, ms: since(now.at), c: count() })
+    if (newest) tell({ k: 'chat-newest', at: now.at, s, ms: since(now.at) })
   })
 }
 const shown = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(then))
@@ -99,6 +116,7 @@ const shown = (then: () => void) => requestAnimationFrame(() => requestAnimation
 /** That chat is off the screen, or did not come to it (no `view`). */
 export function chatGone(id: string, view?: object) {
   if (opening?.id === id && opening.view === view) left()
+  else if (newestOf?.id === id && newestOf.view === view) leftNewest()
 }
 /** Something else than a list of messages stands at that address: a call, a forum. */
 export function noChat(id: string) {
