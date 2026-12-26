@@ -124,7 +124,9 @@ final class Away: NSObject, URLSessionDataDelegate {
     if !isAway { (isAway, leftAt) = (true, Date()) }
     // Before anything else: iOS may stop the app before it has granted one that is asked for late.
     hold()
+    // It asks for all it has before this ends (`give_all`). The way over the main thread's queue would come after `gone`.
     vocorumAway(News.leaves.rawValue)
+    takeJobs()
   }
 
   @objc private func gone() {
@@ -206,7 +208,21 @@ final class Away: NSObject, URLSessionDataDelegate {
     }
   }
 
-  fileprivate func send(_ job: AwayJob) {
+  /// What Rust asks for, from any thread, until the main thread gets to it.
+  private static let door = NSLock()
+  private static var jobs = [AwayJob]()
+
+  fileprivate static func ask(_ job: AwayJob) {
+    door.withLock { jobs.append(job) }
+    DispatchQueue.main.async { shared.takeJobs() }
+  }
+
+  private func takeJobs() {
+    let jobs = Away.door.withLock { defer { Away.jobs = [] }; return Away.jobs }
+    jobs.forEach(send)
+  }
+
+  private func send(_ job: AwayJob) {
     let isFront = UIApplication.shared.applicationState != .background, now = Date()
     let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later)
     guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, 0, 0, 0, "") }
@@ -354,7 +370,7 @@ func vocorumAwayTold() { DispatchQueue.main.async { Away.shared.told() } }
 @_cdecl("vocorum_away_send")
 func vocorumAwaySend(_ job: UnsafePointer<CChar>) -> Bool {
   guard let job = try? JSONDecoder().decode(AwayJob.self, from: Data(String(cString: job).utf8)) else { return false }
-  DispatchQueue.main.async { Away.shared.send(job) }
+  Away.ask(job)
   return true
 }
 

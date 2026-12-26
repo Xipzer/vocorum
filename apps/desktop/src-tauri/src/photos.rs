@@ -303,6 +303,7 @@ mod ios {
   async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Stop) -> Result<Value, UploadFailure> {
     let app = &home.app;
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
+    let begins = parts.is_some().then(crate::away::begins);
     let ready = tokio::select! {
       ready = prepared(home, id) => ready,
       _ = stop.ended() => return Err(CANCELLED.into()),
@@ -320,7 +321,7 @@ mod ios {
     let name = urlencoding(&filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name.clone()));
     if let Some(key) = parts {
       let report = progress.clone();
-      let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone() };
+      let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone(), begins };
       return crate::parts::send(home, part, move |upload, sent| drop(report.send(json!({ "sent": sent, "total": total, "upload": upload }))), stop).await;
     }
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
