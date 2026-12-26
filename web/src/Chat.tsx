@@ -3230,7 +3230,7 @@ export function Chat({
     // Two heights rounded to a pixel each.
     if (Math.abs(by) > (were.size ? 1 : 0) && follow.rise(el, by, fadeUnder(el))) rose.current = by
   }
-  const rose = useRef(0)
+  const rose = useRef(0), wasStale = useRef(false)
   // Whose words are being written on: a message grows with them at once, line by line, and all of the chat with it.
   const written = useRef(new Set<string>())
   const wordsOf = useRef(new Map<string, Message>())
@@ -3253,7 +3253,8 @@ export function Chat({
     const el = scroller.current
     if (!el) return
     const atNewest = follow.state === 'end' && !entering.current && !place.current && !hasDestination
-    const page = Boolean(entry && !entry.initialPending && !entry.loading && !entry.staleFrom)
+    const stands = Boolean(entry && !entry.initialPending && !entry.loading), page = stands && !entry!.staleFrom && !wasStale.current
+    wasStale.current = Boolean(entry?.staleFrom)
     let answer = false
     if (started.current.size) for (const m of list) {
       const id = (m.interaction_metadata ?? m.interaction)?.id
@@ -3306,7 +3307,8 @@ export function Chat({
       if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
         : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!) || answer))) goes(el)
     }
-    noteLast(el, page)
+    // With the hub away newer ones may be missing, and those come at once; what the app itself says there glides all the same.
+    noteLast(el, stands)
     measure(el)
     readVisibleEnd()
     if (entry && before && before.id !== renderedTail.current?.id && before.channel_id === channel.id) {

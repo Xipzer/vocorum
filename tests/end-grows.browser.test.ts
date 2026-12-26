@@ -4,6 +4,7 @@ import type { Page } from 'playwright-core'
 import type { Message, ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -44,8 +45,9 @@ const talk = async (name: string) => {
   for (let i = 0; i < 30; i++) last = await thread.send(`Row ${i}`)
   return { thread, last }
 }
-const look = async (id: string, last: string, size: 'phone' | 'desktop', reduced = false) => {
+const look = async (id: string, last: string, size: 'phone' | 'desktop', reduced = false, before?: (p: Page) => Promise<unknown>) => {
   const p = await f.page(size, {}, { touch: size === 'phone' })
+  await before?.(p)
   await p.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
   await p.addInitScript(HELD)
   await f.go(p, `#/c/${id}`)
@@ -310,6 +312,25 @@ test.skipIf(!behaviour)('why a button failed is there in full from the first fra
     expect(end.row).toBeLessThan(was.row - 10)
     expect((await why.boundingBox())!.y + (await why.boundingBox())!.height).toBeLessThanOrEqual(end.foot + 1)
   } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('with the hub away, that a press waits for it, and that it failed, glides in as well', async () => {
+  const { thread, last } = await talk('Away')
+  const asked = await thread.send({ content: 'Shall I go on?', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Go on', custom_id: 'go-on' }] }] } as never)
+  let hub!: Awaited<ReturnType<typeof hubGap>>
+  const p = await look(thread.id, asked.id, 'phone', false, async (page) => { hub = await hubGap(f, page) })
+  try {
+    await hub.away()
+    await p.locator('.offline-notice').first().waitFor({ state: 'attached', timeout: 10_000 })
+    await finish(p)
+    const was = await stands(p, last.id)
+    await p.locator(`#m-${asked.id} .action-row .button`).evaluate((el: HTMLElement) => el.click())
+    await p.locator(`#m-${asked.id}`).getByText('Waiting for the hub').first().waitFor({ state: 'attached' })
+    await some(p)
+    expect(Math.abs((await stands(p, last.id, 0)).row - was.row)).toBeLessThanOrEqual(1)
+    await finish(p)
+    expect((await stands(p, last.id)).row).toBeLessThan(was.row - 10)
+  } finally { await hub.back().catch(() => {}); await p.context().close() }
 }, 60_000)
 
 test.skipIf(!behaviour)('what goes to its new height by itself is not moved a second time: buttons that fold to his answer, the line under what he sent', async () => {
