@@ -56,6 +56,9 @@ test('the last one ends within a day: told once for the account, however many ma
   expect(await news()).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{16}$/), provider: 'Claude', name: 'sam@example.com', machines: ['Desk', 'laptop'], at: expect.any(Number), ends_at: at, ends_about: true }])
   expect(said()).toEqual(['sam@example.com ends within a day. Desk has no other Claude login.'])
   expect(web.mock.calls[0]![1]).toMatchObject({ kind: 'needs_you', title: 'Sign in to Claude again', url: '/#/x/usage' })
+  // Its age is up and it works still: not said to have ended.
+  await t.hub.planUsage.logins.check(at + H)
+  expect((await news()).map((n) => n['ends_at'])).toEqual([at])
   // Then it ends: the same news, told already.
   const [{ id, at: since }] = await news() as [{ id: string; at: number }]
   await report('Desk', [plan('sam', { active: true, status: 'login' })]); await report('laptop', [plan('sam', { active: true, status: 'login' })])
@@ -97,6 +100,10 @@ test('which logins need him, and what is gone on with', () => {
   // Both within the day: the one that lasts longest. Its time has come, whatever its machine said last.
   expect(names([l('a', { ...used, ends_at: now + 2 * H }), l('b', { ends_at: now + 5 * H })])).toEqual(['b'])
   expect(names([l('a', { ...used, ends_at: now - 1 })])).toEqual(['a'])
+  // Reckoned by its age, and still working: it needs him, and is not said to have ended.
+  const old = l('a', { ...used, ends_at: now - 1, ends_about: true })
+  expect(needed([old], now)).toEqual([old])
+  expect(endOn('a', [old], now)).toBeUndefined()
   // The one in use is gone on with before the one that lasts longest.
   const a = l('a', { ends_at: now + DAY }), all = [a, l('b', { active: true, ends_at: now + 9 * DAY }), l('c', { ends_at: now + 20 * DAY })]
   expect(endOn('a', all, now)).toEqual({ at: now + DAY, then: 'b' })

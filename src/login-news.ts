@@ -17,7 +17,8 @@ export type Login = { line: string; provider: string; name: string; ended: boole
 export type LoginNews = { id: string; provider: string; name: string; machines: string[]; at: number; ends_at?: number; ends_about?: boolean }
 
 const until = (l: Login) => l.ends_at ?? Infinity
-const over = (l: Login, now: number) => l.ended || until(l) <= now
+// By its age alone it may go on for a day or two more: such a one has ended when its machine says so.
+const over = (l: Login, now: number) => l.ended || (!l.ends_about && until(l) <= now)
 // A new sign-in stands beside the old one of the same account until that one is removed: the one that lasts is the account's.
 const lasting = (mine: readonly Login[], now: number) =>
   [...Map.groupBy(mine, (l) => l.line).values()].map((same) => same.reduce((a, b) => (Number(over(a, now)) - Number(over(b, now)) || until(b) - until(a)) > 0 ? b : a))
@@ -25,7 +26,7 @@ const lasting = (mine: readonly Login[], now: number) =>
 /** When this login ends on a machine, and what its agents use then; nothing while that is more than three days off. */
 export function endOn(line: string, all: readonly Login[], now: number): { at: number; about?: true; then?: string } | undefined {
   const mine = lasting(all, now), it = mine.find((l) => l.line === line)
-  if (!it || over(it, now) || until(it) - now > SAID_MS) return undefined
+  if (!it || over(it, now) || until(it) <= now || until(it) - now > SAID_MS) return undefined
   const then = mine.filter((l) => l !== it && l.provider === it.provider && !over(l, now) && until(l) > until(it))
     .sort((a, b) => Number(b.active) - Number(a.active) || (until(b) > until(a) ? 1 : until(b) < until(a) ? -1 : 0))[0]
   return { at: it.ends_at!, ...(it.ends_about && { about: true }), ...(then && { then: then.line }) }
