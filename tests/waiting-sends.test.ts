@@ -169,6 +169,23 @@ test('the word to let go of an upload comes late: a message that went out keeps 
   expect(await drop(id)).toBe(204)
 })
 
+test('the word to let go of an upload comes while its message waits: begun anew, the message goes out all the same', async () => {
+  const name = `begun-anew-${n}`, half = file.length >> 1
+  const start = async () => (await (await phone.fetch('/client/uploads/parts', { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-filename': 'photo.jpg', 'x-size': String(file.length), 'x-upload-key': name } })).json() as { id: string }).id
+  const [one, two] = [await start(), await begin()]
+  await early('let-go-late', [`upload:${one}`, `upload:${two}`], 'both after all')
+  await put(one, 0, file.subarray(0, half))
+  expect((await phone.fetch(`/client/uploads/parts/${one}`, { method: 'DELETE' })).status).toBe(204)
+  // The other one is whole in between: the hub looks at the message, and one file of it is not known.
+  await put(two, 0, file)
+  await waitFor(async () => Boolean((await waiting())[0]?.['error']))
+  expect(await start()).toBe(one)
+  await put(one, 0, file)
+  await waitFor(async () => (await sent('both after all')).length === 1)
+  expect(JSON.parse((await sent('both after all'))[0]!.attachments)).toHaveLength(2)
+  await waitFor(async () => (await waiting()).length === 0)
+})
+
 test('app and phone send one file at the same time: the newer request ends the older, a late one hears where the hub is, and no byte is there twice', async () => {
   const id = await begin(), open = new AbortController()
   let more: ReadableStreamDefaultController<Uint8Array> | undefined

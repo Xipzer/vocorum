@@ -28,6 +28,7 @@ const UPLOAD = 'upload:'
 const NAMED = 'named:'
 // In place of the reason: he took it back. Its own request can still be on its way, on a line that hung.
 const TAKEN_BACK = 'taken back'
+const GONE = 'A file of this message is not on the hub any more. Send it again.'
 
 type Body = Record<string, unknown>
 type Row = { channel_id: string; user_id: string; nonce: string; device_id: string; body: string; created_at: number; error: string | null }
@@ -182,7 +183,11 @@ export class WaitingSends {
   }
 
   private async arrived(upload: string) {
-    for (const row of await this.rows('error IS NULL')) if (uploadsOf(await this.bodyOf(row)).includes(upload)) await this.send(row)
+    for (const row of await this.rows('error IS NULL OR error = ?', [GONE])) if (uploadsOf(await this.bodyOf(row)).includes(upload)) {
+      // It was let go of here by a word that came late, and is here again, begun anew.
+      if (row.error) await this.db.execute({ sql: `UPDATE waiting_sends SET error = NULL WHERE ${THIS} AND error = ?`, args: [...args(row), GONE] })
+      await this.send(row)
+    }
   }
 
   private async look() {
@@ -205,7 +210,7 @@ export class WaitingSends {
       const { after: _, ...body } = await this.bodyOf(row)
       if (namesOf(body).length) return null
       try {
-        const states = await Promise.all(uploadsOf(body).map(async (id) => ({ id, ...(await this.parts.state(id, row.device_id).catch(() => { throw new HttpError(409, 'A file of this message is not on the hub any more. Send it again.') })) })))
+        const states = await Promise.all(uploadsOf(body).map(async (id) => ({ id, ...(await this.parts.state(id, row.device_id).catch(() => { throw new HttpError(409, GONE) })) })))
         if (states.some((state) => state.have !== state.size)) return null
         const files = new Map<string, string>()
         for (const { id } of states) {
