@@ -59,6 +59,13 @@ export function onFlushed(listener: (file: string, ms: number) => void) {
   return () => void flushes.delete(listener)
 }
 
+// A listener that fails is not the disk refusing: what was written is kept, and the hub goes on saving.
+function tell(file: string, ms: number) {
+  for (const listener of flushes) {
+    try { listener(file, ms) } catch (error) { console.warn('[disk] a flush could not be told of:', error) }
+  }
+}
+
 // Resolves when every commit made before the call is on the disk; rejects when the disk refused.
 export async function settled(): Promise<void> {
   await Promise.all([...logs].map((log) => log.settled()))
@@ -211,7 +218,7 @@ export class LogSync {
       this.kept = Math.max(this.kept, upTo)
       const took = performance.now() - began
       this.clean(took < QUICK_MS)
-      for (const told of flushes) told(path.basename(this.file), took)
+      tell(path.basename(this.file), took)
     } catch (error) {
       this.refuse(error as Error)
     } finally {

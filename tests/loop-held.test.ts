@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { afterEach, expect, test, vi } from 'vitest'
-import { settled } from 'discord-digital-twin/src/log-sync'
+import { onFlushed, settled } from 'discord-digital-twin/src/log-sync'
 import { watchFlushes, watchLoop } from '../src/loop-held.ts'
 import { startTestHub } from './helpers.ts'
 
@@ -39,6 +39,21 @@ test('a flush that took a second is written down, and now and then how long they
     const slow = lines.find((line) => line.includes('a flush took'))
     expect(Number(/^\[disk\] hub\.db: a flush took (\d+) ms$/.exec(slow ?? '')?.[1])).toBeGreaterThanOrEqual(1090)
     await vi.waitFor(() => expect(lines.some((line) => /^\[disk\] hub\.db: \d+ flushes, half under \d+ ms, 99 in 100 under \d+, longest \d{4}$/.test(line))).toBe(true), 4000)
+  } finally {
+    stop()
+    await t.cleanup()
+  }
+}, 30_000)
+
+test('a listener that fails is not taken for a disk that refused: the hub goes on saving', async () => {
+  const t = await startTestHub()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const stop = onFlushed(() => { throw new Error('the log is full') })
+  try {
+    await t.hub.store.db.execute('CREATE TABLE more (n INTEGER)')
+    await settled()
+    await t.hub.store.db.execute('INSERT INTO more VALUES (1)')
+    await settled()
   } finally {
     stop()
     await t.cleanup()
