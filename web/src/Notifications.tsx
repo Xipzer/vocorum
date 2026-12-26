@@ -9,7 +9,7 @@ import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { DM_GUILD, dmName, isDm, shownAuthor, store, THREAD_TYPES, useStore } from './store.ts'
-import { plain, summary } from './text.ts'
+import { dayMonth, plain, summary } from './text.ts'
 import { takeReturn } from './focus-return.ts'
 import { W } from './menu-words.ts'
 import { useMessageAge } from './message-age.ts'
@@ -24,7 +24,7 @@ export function shortAgo(at: number | string, now = Date.now()) {
   if (m < 60) return `${m}m`
   if (m < 1440) return `${Math.floor(m / 60)}h`
   if (m < 30 * 1440) return `${Math.floor(m / 1440)}d`
-  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return dayMonth(t)
 }
 
 /** As Discord's Messages list: shortAgo for a month, then months (2mo) and years (1y). */

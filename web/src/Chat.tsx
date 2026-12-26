@@ -71,7 +71,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, fullStamp, headDay, headTime, lineWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, dayMonth, fullStamp, headDay, headTime, lineWords, longDay, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
@@ -2315,7 +2315,7 @@ const dayLabel = (iso: string) => {
   const d = new Date(iso).toDateString()
   if (new Date().toDateString() === d) return 'Today'
   if (new Date(Date.now() - 86_400_000).toDateString() === d) return 'Yesterday'
-  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+  return longDay(iso)
 }
 
 // The callback and the first visible reply are two different events. A late
@@ -2492,7 +2492,7 @@ function ago(iso: string): string {
   if (s < 60) return 'just now'
   if (s < 3600) return `${Math.round(s / 60)} min ago`
   if (s < 86_400) return `${Math.round(s / 3600)} h ago`
-  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return dayMonth(iso)
 }
 
 // The output panel: the newest pinned bot message, kept on top and updated in place.

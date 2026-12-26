@@ -43,6 +43,9 @@ const KINDS = {
   day: () => ({ weekday: 'short', day: 'numeric', month: 'short', ...hourOptions() }), // Fri 4 Dec 12:05
   when: () => ({ day: 'numeric', month: 'short', ...hourOptions() }), // 4 Dec, 12:05
   weekTime: () => ({ weekday: 'short', ...hourOptions() }), // Fri 12:05
+  dayMonth: () => ({ day: 'numeric', month: 'short' }), // day and short month
+  dayYear: () => ({ day: 'numeric', month: 'short', year: 'numeric' }), // the same with its year
+  longDay: () => ({ day: 'numeric', month: 'long', year: 'numeric' }), // with the whole month
   full: () => ({ dateStyle: 'full', timeStyle: 'short', ...hourCycle() }), // Saturday 12 December 2026 at 09:41
 } satisfies Record<string, () => Intl.DateTimeFormatOptions>
 let offset = NaN
@@ -75,5 +78,9 @@ export const fromTime = (t: number) => (new Date(t).toDateString() === new Date(
 // A day and time without the separators some languages put between them: "Fri 4 Dec 12:05".
 export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
 export const shortDate = (date: Date) => formatted(date, 'date')
+/** A day alone: "4 Dec", "4 Dec 2026", "4 December 2026". */
+export const dayMonth = (t: When) => formatted(at(t), 'dayMonth')
+export const dayYear = (t: When) => formatted(at(t), 'dayYear')
+export const longDay = (t: When) => formatted(at(t), 'longDay')
 // The whole date and time, as Discord's tooltip on a message's time and its <t:…:F> stamps read.
 export const fullStamp = (iso: string) => formatted(new Date(iso), 'full')

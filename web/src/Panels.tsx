@@ -55,7 +55,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { askWords, clock, saidIn, dateTime, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
+import { askWords, clock, saidIn, dateTime, dayMonth, dayYear, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -95,7 +95,7 @@ export type Jump = (channelId: string, messageId: string) => void
 export function when(iso: string) {
   const date = new Date(iso)
   const today = new Date().toDateString() === date.toDateString()
-  return today ? clock(iso) : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
+  return today ? clock(date) : date.getFullYear() === new Date().getFullYear() ? dayMonth(date) : dayYear(date)
 }
 
 // "#project › session" for a result's channel.
