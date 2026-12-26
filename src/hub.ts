@@ -76,6 +76,7 @@ import { AgentChats } from './agent-chats.ts'
 import { MachineProjects } from './machine-projects.ts'
 import { Terminal, TERMINAL_CLIENT_PATH, TERMINAL_RELAY_PATH } from './terminal.ts'
 import { LiveRuns } from './live-runs.ts'
+import { watchLoop } from './loop-held.ts'
 import { MessageFiles } from './message-files.ts'
 import { Mirror } from './mirror.ts'
 import { Requests } from './requests.ts'
@@ -258,6 +259,7 @@ export class Hub {
   readonly agentUpdate: AgentUpdate
   readonly voiceNotes: VoiceNotes
   private portWatch: NodeJS.Timeout | null = null
+  private unwatchLoop: (() => void) | null = null
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
@@ -617,6 +619,7 @@ export class Hub {
       await step()
       if (process.env['VOCORUM_DEBUG'] === '1') console.log(`[start] ${name} ${Math.round(performance.now() - began)} ms, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`)
     }
+    if (DEBUG) this.unwatchLoop = watchLoop()
     this.privateListener?.prepareAhead()
     await timed('store', async () => {
       await this.store.migrate()
@@ -793,6 +796,7 @@ export class Hub {
     this.agentUpdate.close()
     this.voiceNotes.close()
     if (this.portWatch) clearInterval(this.portWatch)
+    this.unwatchLoop?.()
     this.presence.stop()
     this.fullAccess.stop()
     this.addComputer.stop()
