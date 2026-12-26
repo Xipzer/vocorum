@@ -6,7 +6,7 @@ import type { Locator, Page } from 'playwright-core'
 import type { HubPaths } from '../src/config.ts'
 import { apply, Updates } from '../src/updates.ts'
 import { behaviour } from './fold-kit.ts'
-import { pairedDevice } from './helpers.ts'
+import { inTurn, pairedDevice } from './helpers.ts'
 import { leaps, watchPages, type Leap } from './leaps-kit.ts'
 import { NEWS, openUpdates, openWay, SCREENS, screensOf, startWay, type Kind, type Shell, type Way } from './update-way-kit.ts'
 
@@ -158,7 +158,7 @@ check('what reads the page here sees a leap in this engine, and takes a glide fo
   expect((await leaps(page)).frames).toBeGreaterThan(20)
 })
 
-for (const [kind, what] of [['phone', 'in the app on a phone'], ['tablet', 'in the app on a tablet'], ['browser', 'in a browser'], ['computer', 'in the app on a computer, which has a new version too']] as const)
+for (const [kind, what] of inTurn([['phone', 'in the app on a phone'], ['tablet', 'in the app on a tablet'], ['browser', 'in a browser'], ['computer', 'in the app on a computer, which has a new version too']] as const, 2))
   check(`one press on Update now does the whole update, ${what}`, async () => {
     const offer = kind === 'computer' ? '0.2.80' : null
     const { page } = await open(kind, { offer })
@@ -344,7 +344,7 @@ check('an app closed on the way goes on as it is opened again, without a second 
 })
 
 // Before its first look a hub has no line under the heading: that box is younger there than the list it stands in.
-for (const looked of [true, false]) check(`an update that fails says so and stands still, and Try again is a press like the first${looked ? '' : ', on a hub that had not looked for one yet'}`, async () => {
+for (const looked of inTurn([true, false], 1)) check(`an update that fails says so and stands still, and Try again is a press like the first${looked ? '' : ', on a hub that had not looked for one yet'}`, async () => {
   if (!looked) await way.back(false)
   way.fails = 'The new version did not start.'
   const { page } = await open('phone')
