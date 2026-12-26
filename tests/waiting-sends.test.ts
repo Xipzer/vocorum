@@ -126,6 +126,49 @@ test('a request the phone repeats from the same place goes on after what is here
   expect(await put(id, 100_000, file.subarray(100_000), true)).toEqual({ status: 200, have: file.length })
 })
 
+test('he left with three photos under way: iOS brings each by itself, one after a cut line, and the message goes with the last, without the page', async () => {
+  const photos = [0, 1, 2].map(() => crypto.randomBytes(300_000 + n))
+  const begun = async (i: number) => (await (await phone.fetch('/client/uploads/parts', { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-filename': `${i}.jpg`, 'x-size': String(photos[i]!.length), 'x-upload-key': `sha256-three-${i}`, 'x-upload-named': `three-page-${i}` } })).json() as { id: string }).id
+  const ids = [await begun(0), await begun(1)]
+  // The words come by the names the page has for the files: the third is not begun yet.
+  expect(await early('three-1', photos.map((_, i) => `named:three-page-${i}`), 'three from the bus')).toMatchObject({ status: 202, uploads: [{ have: 0 }, { have: 0 }, { have: 0 }] })
+  ids.push(await begun(2))
+  const rest = (i: number, at = 0) => put(ids[i]!, at, photos[i]!.subarray(at), true)
+  await rest(2)
+  // The second is cut on the way.
+  const cut = new AbortController()
+  const goes = phone.fetch(`/client/uploads/parts/${ids[1]}?at=0&again=1`, { method: 'PUT', signal: cut.signal, duplex: 'half', body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(photos[1]!.subarray(0, 200_000))) } }) } as RequestInit).catch(() => null)
+  await waitFor(async () => (await waiting())[0]!['uploads'][1].have === 200_000)
+  cut.abort()
+  await goes
+  await rest(0)
+  expect(await sent('three from the bus')).toEqual([])
+  expect(await rest(1)).toMatchObject({ status: 200, have: photos[1]!.length })
+  await waitFor(async () => (await sent('three from the bus')).length === 1)
+  const files = JSON.parse((await sent('three from the bus'))[0]!.attachments) as Array<{ filename: string; url: string }>
+  expect(files.map((f) => f.filename)).toEqual(['0.jpg', '1.jpg', '2.jpg'])
+  for (const [i, f] of files.entries()) expect(Buffer.from(await (await phone.fetch(new URL(f.url, 'http://x').pathname)).arrayBuffer()).equals(photos[i]!)).toBe(true)
+  // One that iOS brings once more after that adds nothing.
+  expect(await rest(1)).toMatchObject({ status: 200, have: photos[1]!.length })
+  expect(await sent('three from the bus')).toHaveLength(1)
+})
+
+test('app and phone send one file at the same time: the newer request ends the older, a late one hears where the hub is, and no byte is there twice', async () => {
+  const id = await begin(), open = new AbortController()
+  let more: ReadableStreamDefaultController<Uint8Array> | undefined
+  const slow = phone.fetch(`/client/uploads/parts/${id}?at=0`, { method: 'PUT', signal: open.signal, duplex: 'half', body: new ReadableStream<Uint8Array>({ start(c) { more = c; c.enqueue(new Uint8Array(file.subarray(0, 120_000))) } }) } as RequestInit).then((r) => r.status, () => 0)
+  await waitFor(async () => (await (await phone.fetch(`/client/uploads/parts/${id}`)).json() as { have: number }).have === 120_000).catch(() => {})
+  // iOS begins from where the app was as he left.
+  const whole = await put(id, 0, file, true)
+  try { more!.enqueue(new Uint8Array(file.subarray(120_000, 240_000))); more!.close() } catch { /* it is ended */ }
+  expect(await slow).not.toBe(200)
+  expect(whole).toEqual({ status: 200, have: file.length })
+  // A late part of the app's own.
+  expect((await put(id, 120_000, file.subarray(120_000, 240_000))).have).toBe(file.length)
+  const saved = await (await phone.fetch(`/client/uploads/parts/${id}/done`, { method: 'POST' })).json() as { url: string }
+  expect(Buffer.from(await (await phone.fetch(saved.url)).arrayBuffer()).equals(file)).toBe(true)
+})
+
 test('he can take it back; what may not be posted says why; and a device that is signed out sends nothing', async () => {
   const id = await begin()
   await early('n-5', [`upload:${id}`], 'taken back')
