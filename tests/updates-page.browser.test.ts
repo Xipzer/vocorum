@@ -7,7 +7,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { IOS_USER_AGENT, iosApp } from './fold-kit.ts'
-import { rewriteState, startTestHub, visit } from './helpers.ts'
+import { inTurn, rewriteState, startTestHub, visit } from './helpers.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
@@ -76,11 +76,14 @@ type Options = {
   // The page's clock runs from NOW, timers and performance.now with it (clock.install), instead of a Date
   // fixed at NOW: for the cases that move time on and the ones that step only the wall clock.
   ticking?: boolean
+  // The page moves as it does for most people. Only for the cases that look at that: each press on the way to this page
+  // waits for a glide.
+  motion?: boolean
 }
 async function open(update: object | (() => object), options: Options = {}) {
   const { app, phone, install } = options
   const ios = app?.platform === 'ios'
-  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }), ...(ios && { userAgent: IOS_USER_AGENT.phone }) })
+  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', reducedMotion: options.motion ? 'no-preference' : 'reduce', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }), ...(ios && { userAgent: IOS_USER_AGENT.phone }) })
   if (ios) await iosApp(context, origin, 'phone')
   const page = await context.newPage()
   page.setDefaultTimeout(6000)
@@ -276,7 +279,7 @@ check('an update that is put off at the last moment is no update that is done: i
   await p.context().close()
 })
 
-for (const next of [null, '0.2.25']) check(`one press with both new: the hub first, then ${next ? 'the app the hub that came back has' : 'nothing, where the hub that came back has no app'}`, async () => {
+for (const next of inTurn([null, '0.2.25'], 1)) check(`one press with both new: the hub first, then ${next ? 'the app the hub that came back has' : 'nothing, where the hub that came back has no app'}`, async () => {
   let answer: object = { checked: checked() }
   const p = await open(() => answer, { app: APP })
   await actionsAre(p, ['Update now'])
@@ -383,10 +386,10 @@ check('a run the hub stops confirming lets Update now through after a grace', as
 })
 
 // Each button the page draws past the grace does what it says: the silent run holds none of them.
-for (const [name, more, press, asks] of [
+for (const [name, more, press, asks] of inTurn([
   ['Update now', { checked: checked() }, 'Update now', '/client/hub/update'],
   ['Check now', { checked: checked([]) }, 'Check now', '/client/hub/update/check'],
-] as const) check(`past the grace of a run the hub stops confirming, ${name} asks the hub`, async () => {
+] as const, 1)) check(`past the grace of a run the hub stops confirming, ${name} asks the hub`, async () => {
   const p = await open({ ...more, run: run('running', 'build') }, { ticking: true })
   await p.getByRole('progressbar').waitFor()
   await p.route('**/client/hub/update', (r) => (r.request().method() === 'GET' ? r.abort() : r.fallback()))
@@ -623,7 +626,7 @@ async function layout(page: Page) {
 }
 const same = (values: number[]) => values.every((v) => Math.abs(v - values[0]!) <= 1)
 
-for (const [name, phone, ios] of [['desktop', false, false], ['phone browser', true, false], ['phone app', true, true]] as const)
+for (const [name, phone, ios] of inTurn([['desktop', false, false], ['phone browser', true, false], ['phone app', true, true]] as const, 1))
   check(`one list of short and long changes with unclipped controls on ${name}`, async () => {
     const page = await open({ checked: checked(), reach }, { devices, phone, app: ios ? { ...APP, ready: null, platform: 'ios' } : phone ? undefined : APP })
     await actionsAre(page, ['Update now'])
@@ -680,8 +683,8 @@ test.skipIf(!ready)("Settings ends with the app's version and build, inside the 
 
 // Pressed again and again: the line with the time keeps its place while the hub looks, and what the answer adds or takes
 // away glides (tests/leaps-kit.ts).
-for (const phone of [false, true]) check(`a check moves nothing on the page by a leap on ${phone ? 'a phone' : 'a computer'}`, async () => {
-  const page = await open({ checked: checked([]) }, { devices, phone })
+for (const phone of inTurn([false, true], 1)) check(`a check moves nothing on the page by a leap on ${phone ? 'a phone' : 'a computer'}`, async () => {
+  const page = await open({ checked: checked([]) }, { devices, phone, motion: true })
   await page.locator('.update-devices').waitFor()
   await actionsAre(page, ['Check now'])
   let go: () => void = () => {}
@@ -730,8 +733,8 @@ for (const phone of [false, true]) check(`a check moves nothing on the page by a
 // Whatever the card says, its button stands in one place: beside the heading and the first line under it. The heading is one
 // line down to the narrowest window; the words under it wrap.
 const LONG = 'The hub has changes of its own that an update would lose. Keep them or take them back there, then check again.'
-for (const [name, width] of [['a computer', 0], ['a phone', 393], ['a window 320 wide', 320]] as const) check(`the button of the card stands in one place in every state on ${name}`, async () => {
-  const page = await open({ checked: checked([]) }, { devices, phone: width > 0 })
+for (const [name, width] of inTurn([['a computer', 0], ['a phone', 393], ['a window 320 wide', 320]] as const, 1)) check(`the button of the card stands in one place in every state on ${name}`, async () => {
+  const page = await open({ checked: checked([]) }, { devices, phone: width > 0, motion: true })
   if (width) await page.setViewportSize({ width, height: 852 })
   await actionsAre(page, ['Check now'])
   const say = (update: object) => page.evaluate((detail) => { window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail })) }, { mode: 'notify', run: null, ...update })

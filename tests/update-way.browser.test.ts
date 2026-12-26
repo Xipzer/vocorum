@@ -28,11 +28,14 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 afterAll(() => way?.stop())
-const check = (name: string, run: () => Promise<void>, ms = 120_000) => test.skipIf(!behaviour)(name, run, ms)
+const check = (name: string, run: () => Promise<void>) => test.skipIf(!behaviour)(name, run, 120_000)
+/** A whole update with something else on its way: there are many of these, and a round takes a few (at the end of this file). */
+const turns: Array<Parameters<typeof check>> = []
+const turn = (...one: Parameters<typeof check>) => void turns.push(one)
 
 /** What stands on the page, or in the dialog, whenever it changes. `held`: the picture of the page before lies over it. */
 type Frame = { ms: number; page: number; held: boolean; shown: boolean; label: string; note: string; says: string; on: boolean; bar: number | null; /** How clearly the bar shows, 1 at its clearest. */ clear: number; news: boolean; here: string; pill: boolean; /** His own profile, a card under Settings on a phone. */ under: string; at: Record<string, number> }
-let frames: Frame[], leapt: Leap[], /** How it stood right before those. */ stood: Frame | undefined
+let frames: Frame[] = [], leapt: Leap[] = [], /** How it stood right before those. */ stood: Frame | undefined
 /** What was filmed until now is of no interest. */
 const anew = () => {
   stood = frames.at(-1)
@@ -185,7 +188,7 @@ for (const [kind, what] of inTurn([['phone', 'in the app on a phone'], ['tablet'
     expect([shell.posts, way.installs]).toEqual([1, 1])
   })
 
-check('Check now is the same press: what it finds goes in at once', async () => {
+turn('Check now is the same press: what it finds goes in at once', async () => {
   way.published = false
   await way.hub.updates.check()
   const { page } = await open('phone')
@@ -214,7 +217,7 @@ check('with nothing new, Check now says so, and that is all', async () => {
   expect([frames.filter((f) => f.bar !== null), leapt]).toEqual([[], []])
 })
 
-check('a version with nothing new in its screens is done as the hub is back', async () => {
+turn('a version with nothing new in its screens is done as the hub is back', async () => {
   way.times.signed = 'same'
   const { page } = await open('phone')
   await openUpdates(page)
@@ -226,7 +229,7 @@ check('a version with nothing new in its screens is done as the hub is back', as
   expect([shell.posts, way.installs, shell.applied, shell.loads]).toEqual([1, 1, 0, 0])
 })
 
-check('screens that are signed a little later are waited for, and taken with the one move', async () => {
+turn('screens that are signed a little later are waited for, and taken with the one move', async () => {
   way.times.signed = 3000
   const { page } = await open('phone')
   await openUpdates(page)
@@ -242,7 +245,7 @@ check('screens that are signed a little later are waited for, and taken with the
   expect(await screensOf(way, shell.page)).toBe(SCREENS.new)
 })
 
-check('screens that do not come within a minute: it is up to date, and takes them later by itself', async () => {
+turn('screens that do not come within a minute: it is up to date, and takes them later by itself', async () => {
   way.times.signed = 'never'
   shell = await openWay(way, 'phone')
   await shell.page.clock.install()
@@ -270,7 +273,7 @@ check('screens that do not come within a minute: it is up to date, and takes the
 // WebKitGTK, painting in software as it does there, draws nothing more in a window whose page was kept as a picture. No browser
 // here shows that: what counts is that none is asked for.
 for (const [kind, kept] of [['computer', true], ['linux', false]] as const)
-  check(`the page before stays as a picture over the move ${kept ? 'in the app on a computer' : 'nowhere in the app on Linux'}`, async () => {
+  turn(`the page before stays as a picture over the move ${kept ? 'in the app on a computer' : 'nowhere in the app on Linux'}`, async () => {
     const { page } = await open(kind)
     await page.evaluate(() => addEventListener('pageswap', (e) => localStorage.setItem('test:picture', String(e.viewTransition !== null))))
     await openUpdates(page)
@@ -280,27 +283,41 @@ for (const [kind, kept] of [['computer', true], ['linux', false]] as const)
     expect(await shell.page.evaluate(() => localStorage.getItem('test:picture'))).toBe(String(kept))
   })
 
-check('a press waits a minute for the screens of its version, and not one more on each page it moves to', async () => {
+turn('a press waits a minute for the screens of its version, and not one more on each page it moves to', async () => {
   way.times.signed = 'never'
   const { page } = await open('computer', { offer: '0.2.80' })
+  // Time goes by at once: on this page's clocks, and for the pages after it on the wall clock alone, as each counts its own time
+  // from nothing. With page.clock it goes on counting, and a minute that begins anew is not seen.
+  const later = async (ms: number) => {
+    const by = ([ms, own]: readonly [number, boolean]) => {
+      const wall = Date.now, since = performance.now
+      Date.now = () => wall() + ms
+      if (own) performance.now = () => since.call(performance) + ms
+    }
+    await page.context().addInitScript(by, [ms, false] as const)
+    await page.evaluate(by, [ms, true] as const)
+  }
   await openUpdates(page)
   await press('Update now')
   await expect.poll(() => way.runs, { timeout: 40_000 }).toBe(NEWS[0]!.commit)
   await says('Loading the new version.')
-  const known = Date.now()
   // Newer screens than its own are out, but not those of the version the hub runs, which stay on their way.
   const index = path.join(way.app[SCREENS.new]!, 'index.html'), html = fs.readFileSync(index, 'utf8')
   fs.writeFileSync(index, `${html}<!-- others -->`)
   try {
     way.sign(SCREENS.new, NEWS[0]!.commit)
-    await expect.poll(() => shell.applied, { timeout: 70_000 }).toBe(1)
+    await expect.poll(() => shell.ready).toBe(SCREENS.new)
+    await later(40_000)
+    await page.waitForTimeout(1500)
+    expect(shell.applied).toBe(0)
+    await later(21_000)
+    await expect.poll(() => shell.applied, { timeout: 15_000 }).toBe(1)
     await expect.poll(() => shell.installed, { timeout: 15_000 }).toBe(1)
     await says(/^Vocorum is up to date\nUpdated just now\.$/, 15_000)
-    expect(Date.now() - known).toBeLessThan(85_000)
   } finally { fs.writeFileSync(index, html) }
-}, 200_000)
+})
 
-check('a hub that is away for longer is said by the update alone, and not by the connection over it as well', async () => {
+turn('a hub that is away for longer is said by the update alone, and not by the connection over it as well', async () => {
   way.times.away = 13_000
   const { page } = await open('phone')
   await openUpdates(page)
@@ -312,7 +329,7 @@ check('a hub that is away for longer is said by the update alone, and not by the
   expect(frames.filter((f) => f.pill)).toEqual([])
 })
 
-check('while somebody is in a call the press waits and says so, and goes on by itself as the call ends', async () => {
+turn('while somebody is in a call the press waits and says so, and goes on by itself as the call ends', async () => {
   let people = 2
   vi.spyOn(way.hub.voice, 'holding').mockImplementation(() => people)
   const { page } = await open('phone')
@@ -328,7 +345,7 @@ check('while somebody is in a call the press waits and says so, and goes on by i
   expect([shell.posts, way.installs, shell.loads]).toEqual([1, 1, 1])
 })
 
-check('nothing he does meanwhile is cut: the page waits for his upload, and for what he types', async () => {
+turn('nothing he does meanwhile is cut: the page waits for his upload, and for what he types', async () => {
   way.times.signed = 6000
   let upload = () => {}
   const { page } = await open('tablet', {}, `#/c/${way.f.demo.website.id}`)
@@ -366,7 +383,7 @@ check('nothing he does meanwhile is cut: the page waits for his upload, and for 
   expect([shell.posts, way.installs, shell.applied]).toEqual([1, 1, 1])
 })
 
-check('an app closed on the way goes on as it is opened again, without a second press', async () => {
+turn('an app closed on the way goes on as it is opened again, without a second press', async () => {
   way.times.signed = 1500
   const { page } = await open('phone')
   await openUpdates(page)
@@ -405,7 +422,7 @@ for (const looked of inTurn([true, false], 1)) check(`an update that fails says 
   expect([shell.posts, way.installs, shell.loads]).toEqual([2, 2, 1])
 })
 
-for (const [whose, old] of [['somebody else', { owner: 'another hub', at: Date.now() }], ['long ago', { owner: null, at: Date.now() - 31 * 60_000 }]] as const)
+for (const [whose, old] of inTurn([['somebody else', { owner: 'another hub', at: Date.now() }], ['long ago', { owner: null, at: Date.now() - 31 * 60_000 }]] as const, 1))
   check(`the press of ${whose} is not gone on with`, async () => {
     const kept = { said: 'Update now', offered: true, news: [], step: 'start', first: 0, share: 0, run: null, app: null, back: null, ...old }
     const { page } = await open('phone', { storage: { 'update:press': JSON.stringify(kept) } })
@@ -416,7 +433,7 @@ for (const [whose, old] of [['somebody else', { owner: 'another hub', at: Date.n
     expect(await page.evaluate(() => localStorage.getItem('update:press'))).toBeNull()
   })
 
-check('an update pressed on another device shows its bar here, and leaves this page as it is', async () => {
+turn('an update pressed on another device shows its bar here, and leaves this page as it is', async () => {
   const { page } = await open('phone')
   await openUpdates(page)
   await says('Update available')
@@ -436,7 +453,7 @@ check('an update pressed on another device shows its bar here, and leaves this p
   await expect.poll(() => words(page.locator('.update-state').first())).toBe('Updates when it opens')
 })
 
-check('with an older hub and in an older app a press installs, and is done as the hub is back', async () => {
+turn('with an older hub and in an older app a press installs, and is done as the hub is back', async () => {
   const real = Updates.prototype.summary
   vi.spyOn(Updates.prototype, 'summary').mockImplementation(function (this: Updates) {
     const { waits: _, ...rest } = real.call(this), { screens: __, ...reach } = rest.reach
@@ -452,7 +469,7 @@ check('with an older hub and in an older app a press installs, and is done as th
   expect([shell.posts, way.installs, shell.loads]).toEqual([1, 1, 0])
 })
 
-check("Check for Updates in the app's own menu is that press as well, and its dialog is there again after it", async () => {
+turn("Check for Updates in the app's own menu is that press as well, and its dialog is there again after it", async () => {
   await open('computer')
   await shell.choose()
   const card = () => shell.page.getByRole('dialog', { name: 'Vocorum updates' })
@@ -472,7 +489,7 @@ check("Check for Updates in the app's own menu is that press as well, and its di
   await card().waitFor({ state: 'detached' })
 })
 
-check('where the picture of the page before is not kept, the start shows its sign as any other', async () => {
+turn('where the picture of the page before is not kept, the start shows its sign as any other', async () => {
   await open('phone')
   const signs: boolean[] = []
   await shell.page.context().exposeFunction('tellSign', (seen: boolean) => { signs.push(seen) })
@@ -509,7 +526,7 @@ check('a press tells the app at once to fetch what is new, also where the look f
   expect(shell.hurried).toBe(true)
 })
 
-check('the page is back at the place it was scrolled to, and Back leads on from there as before', async () => {
+turn('the page is back at the place it was scrolled to, and Back leads on from there as before', async () => {
   const { page } = await open('phone')
   await openUpdates(page)
   await page.setViewportSize({ width: 393, height: 420 })
@@ -533,3 +550,5 @@ check('the page is back at the place it was scrolled to, and Back leads on from 
   await page.locator('.updates-page').waitFor({ state: 'detached' })
   await page.locator('.settings-phone-list').waitFor()
 })
+
+for (const one of inTurn(turns, 5)) check(...one)
