@@ -4,6 +4,7 @@
 // drops what was above it (A, B, A is just A); the stack keeps the last few; it lives for the
 // tab, so a reload keeps it. When it is empty, Back shows the list.
 
+import { known } from './known.ts'
 import { letGo } from './let-go.ts'
 
 let key = ''
@@ -40,7 +41,7 @@ export const chatStack = {
     const kept = stack.filter(allowed)
     if (kept.length === stack.length) return
     stack = kept
-    for (const id of snapshots.keys()) if (!stack.includes(id)) snapshots.delete(id)
+    for (const id of snapshots.keys()) if (!stack.includes(id)) snapshots.drop(id)
     save()
   },
   size: () => stack.length,
@@ -54,12 +55,12 @@ export const chatStack = {
     const at = stack.indexOf(to)
     if (at >= 0) stack = stack.slice(0, at)
     else stack = [...stack.filter((r) => r !== from), from].slice(-CAP)
-    for (const r of [...snapshots.keys()]) if (!stack.includes(r)) snapshots.delete(r)
+    for (const r of snapshots.keys()) if (!stack.includes(r)) snapshots.drop(r)
     save()
   },
   pop(): string | null {
     const to = returned = stack.pop() ?? null
-    if (to) snapshots.delete(to)
+    if (to) snapshots.drop(to)
     save()
     return to
   },
@@ -195,5 +196,9 @@ export function show(host: HTMLElement, z: number) {
   if (list) list.scrollTop = Number(host.dataset['scroll'] ?? 0)
 }
 
-// The copy of each chat taken as it was left, for a swipe back to show beneath.
-export const snapshots = new Map<string, HTMLElement>()
+// The copy of each chat taken as it was left, for a swipe back to show beneath: of the last three, and as long as the chat
+// itself would be shown there. A line that was lost and came back changes nothing of that.
+export const snapshots = known<HTMLElement>(3)
+/** So the page the chat was opened from, of all the chats it had rows of. */
+export const pageCopy = known<HTMLElement>(1)
+export const chatsIn = (page: Element) => [...new Set([...page.querySelectorAll<HTMLElement>('[data-opens]')].map((row) => row.dataset['opens']!).filter(Boolean))]

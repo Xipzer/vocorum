@@ -54,12 +54,13 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-async function phone(at: string, reduced = false) {
+async function phone(at: string, reduced = false, first?: (page: Page) => Promise<void>) {
   const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: reduced ? 'reduce' : 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
+  await first?.(page)
   await visit(page, `${owner.origin}/#/c/${at}`)
   await page.locator('.chat-history .message').first().waitFor()
   return page
@@ -391,6 +392,50 @@ test.skipIf(!ready)('swipe back follows the stack: the chat before shows beneath
   // Nothing left on the stack: the next swipe shows the list.
   await swipe(300)
   await atList(page)
+  await page.context().close()
+})
+
+// Each lost line counts as another access until the hub has said otherwise: the copies went with it, and beneath the finger
+// there was nothing at all.
+test.skipIf(!ready)('after the line was lost and is back, the chat before still shows beneath a swipe back, and so does the page it was opened from', async () => {
+  const page = await phone(a, false, async (page) => {
+    await page.addInitScript(() => {
+      const Real = window.WebSocket
+      window.WebSocket = class extends Real { constructor(...of: ConstructorParameters<typeof WebSocket>) { super(...of); Object.assign(window, { line: this, lines: ((window as unknown as { lines?: number }).lines ?? 0) + 1 }) } }
+    })
+  })
+  // A finger that rests on its way: how far down the copy beneath stands. One of nothing stands at 0.
+  const beneath = async () => {
+    const drag = await page.context().newCDPSession(page), at = (x: number) => [{ x, y: 420 }]
+    await drag.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(20) })
+    for (let x = 40; x <= 100; x += 20) await drag.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x) })
+    await page.locator('.chat-ghost').waitFor({ state: 'attached' })
+    const copy = await page.locator('.chat-ghost').evaluate((el) => [Number((el as HTMLElement).dataset['scroll']), 'page' in (el as HTMLElement).dataset])
+    for (let x = 80; x >= 20; x -= 20) await drag.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x) })
+    await drag.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await settled(page)
+    return copy
+  }
+  const lose = async () => {
+    const lines = await page.evaluate(() => { const w = window as unknown as { line: WebSocket; lines: number }; w.line.close(); return w.lines })
+    await page.waitForFunction((n) => { const w = window as unknown as { line: WebSocket; lines: number }; return w.lines > n && w.line.readyState === 1 }, lines)
+    await page.waitForTimeout(800)
+  }
+  const stood = await page.locator('.chat-history').evaluate((el) => el.scrollTop)
+  expect(stood).toBeGreaterThan(0)
+  await link(page, `#/c/${b}`)
+  expect(await beneath()).toEqual([stood, false])
+  await lose()
+  expect(await beneath()).toEqual([stood, false])
+  // The same with Search, a result of which he opened in this chat.
+  await page.keyboard.press('Control+Shift+F')
+  await page.locator('.search-page-field input').fill('Bravo')
+  await page.locator('[data-result]').first().tap()
+  await page.locator('.search-page-field').waitFor({ state: 'detached' })
+  await settled(page)
+  expect((await beneath())[1]).toBe(true)
+  await lose()
+  expect((await beneath())[1]).toBe(true)
   await page.context().close()
 })
 

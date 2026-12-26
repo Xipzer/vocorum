@@ -44,6 +44,8 @@ export function known<T>(most = 40) {
       if (held.size > most) held.delete(held.keys().next().value!)
     },
     drop(key: string) { held.delete(key) },
+    keys: () => [...held.keys()],
+    clear: () => held.clear(),
     /** What an event changed in what is kept; undefined lets go of it. */
     revise(change: (value: T, key: string) => T | undefined) {
       for (const [key, entry] of held) {

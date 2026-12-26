@@ -111,7 +111,7 @@ import { cameBack, isBack } from './update-press.ts'
 import { useUpdateSeen } from './updates.ts'
 import { reducedMotion } from './motion.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
-import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
+import { chatsIn, chatStack, ghost, pageCopy, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
 import { lift, lower, navSlide, navSliding, pageCovered, pageGoes, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
 import { readNearest } from './next-chats.ts'
@@ -3015,7 +3015,7 @@ type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere
 // What a chat's page opens over itself. On an iPad Search alone: there the others are a card or a popover over the whole app.
 const OVER_PAGE = new Set(['search', 'threads', 'links', 'asked', 'agents', 'machines'])
 const staysUnder = (kind: string) => kind === 'search' || (isPhone() && OVER_PAGE.has(kind))
-type LeftList = { panel: NonNullable<PanelState>; route: string | null; to: string; entry: number; same: boolean; /** It lay over a phone's list of channels. */ listed: boolean; /** A phone's page, and how it was left. */ page: boolean; copy?: HTMLElement }
+type LeftList = { panel: NonNullable<PanelState>; route: string | null; to: string; entry: number; same: boolean; /** It lay over a phone's list of channels. */ listed: boolean; /** A phone's page, and how it was left. */ page: boolean; copy?: HTMLElement; /** Whose rows it had. */ chats?: string[] }
 function DeleteNotices() {
   const notices = useDeletes().filter(e => e.state === 'failed' || (e.state === 'waiting' && !e.rows))
   if (!notices.length) return null
@@ -3238,12 +3238,7 @@ function Main() {
     setPanel(null)
   }
   useEffect(() => uncover, [])
-  const stackAccess = useStore(d => d.accessVersion)
-  useLayoutEffect(() => {
-    chatStack.bind(viewer)
-    snapshots.clear()
-    if (leftList.current) leftList.current.copy = undefined
-  }, [viewer, stackAccess])
+  useLayoutEffect(() => { chatStack.bind(viewer) }, [viewer])
   useLayoutEffect(() => { visitedRoutes.clear() }, [viewer])
   useLayoutEffect(() => {
     if (current && store.channel(current)) visitedRoutes.add(current)
@@ -3309,9 +3304,8 @@ function Main() {
     if (!left || !page) return void left?.remove()
     navSlide(1, 0, () => {
       left.remove()
-      // Kept for a swipe back to show beneath; the last three only.
-      if (chatStack.top() === from) snapshots.set(from, left)
-      for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
+      // Kept for a swipe back to show beneath.
+      if (chatStack.top() === from) snapshots.set(from, left, from)
     }, page, undefined, 0, sameSpot(left, from, current))
   }, [current, drawer])
   // A press on whatever opens a chat (a row of the list, a panel's row, a thread's card, a link in a
@@ -3367,7 +3361,7 @@ function Main() {
       const l = nextList()
       if (l) {
         if (!l.page) return null
-        return beneath(l.copy ?? ghost(null))
+        return beneath(pageCopy.get('page') ?? ghost(null))
       }
       const top = chatStack.top()
       if (!top || top === current) return null
@@ -3805,6 +3799,8 @@ function Main() {
     }
     if (!l) return
     leftList.current = l
+    if (l.copy) pageCopy.set('page', l.copy, l.chats)
+    else pageCopy.drop('page')
     if (l.same) writeEntry(() => ({ push: true, url: location.hash, state: {} }), stampEntry)
   }, [panel])
   useEffect(() => { leaving.current = null })
@@ -3909,7 +3905,7 @@ function Main() {
   const leaveList = (channelId: string) => {
     if (panel && RETURNING.has(panel.kind)) {
       const page = isPhone() ? pageOverAll() : undefined
-      leaving.current = { panel, route: current, to: channelId, entry: entries.at, same: channelId === current, listed: isPhone() && drawer, page: Boolean(page), copy: page && ghost(page) }
+      leaving.current = { panel, route: current, to: channelId, entry: entries.at, same: channelId === current, listed: isPhone() && drawer, page: Boolean(page), copy: page && ghost(page), chats: page && chatsIn(page) }
     }
   }
   // A thread picked in a channel's Threads. A computer's popout is no place to come back to.
