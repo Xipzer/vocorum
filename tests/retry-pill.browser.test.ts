@@ -42,6 +42,15 @@ const press = (p: Page) => p.evaluate((pill) => new Promise<string>((done) => {
   requestAnimationFrame(() => done(b.querySelector('.send-mark.pending') ? 'ring' : 'nothing'))
 }), pill)
 
+test.skipIf(!behaviour)('a keyboard comes to one Retry, the one he sees', async () => {
+  const { p } = await open(PHONE, true)
+  try {
+    const reached = () => p.evaluate(() => [...document.querySelectorAll<HTMLElement>('.offline-pill .offline-act')].filter((b) => { b.focus(); return b.tabIndex >= 0 && document.activeElement === b }).map((b) => b.closest('.offline-notice') !== null))
+    expect(await p.locator('.offline-pill .offline-act').count(), 'one in each of its places').toBeGreaterThan(1)
+    expect(await reached()).toEqual([true])
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const app of [true, false]) test.skipIf(!behaviour)(`${app ? 'the app' : 'a browser'}: Retry tries at once and shows it until the try has ended; a press meanwhile starts nothing`, async () => {
   const { p, hub, fresh } = await open(PHONE, app)
   try {
@@ -121,6 +130,26 @@ test.skipIf(!behaviour)('a touch on the pill is the pill’s; as it leaves it ta
     await hub.back()
     await p.locator('.offline-notice.leaving').waitFor()
     expect(await reached(p, '.offline-notice.leaving')).toEqual([false, false, false, false, false])
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const [name, size, touch] of [['a phone', PHONE, true], ['a computer', { width: 1440, height: 900 }, false]] as const) test.skipIf(!behaviour)(`${name}: it stands below the bar of new messages, for as long as there is one`, async () => {
+  const th = await f.demo.kimaki.threads.create({ name: `A few new, ${name}` }), sent = []
+  for (let i = 0; i < 60; i++) sent.push(await th.send(`Message ${i}`))
+  await f.hub.store.setRead(f.owner, [[th.id, sent[15]!.id]])
+  const p = await f.page(size, { theme: 'dark' }, { touch, ...(touch && { ios: APP }) }), hub = await hubGap(f, p, touch ? APP : false, { refuse: true })
+  try {
+    // At the newest, as from an alert: the line of what is new is far above, and the bar says so.
+    await f.go(p, `#/c/${th.id}/${sent.at(-1)!.id}`)
+    await p.locator('.new-bar').waitFor()
+    await hub.away()
+    await p.locator(pill).waitFor({ timeout: 15_000 })
+    const below = (what: string) => p.evaluate(([pill, what]) => Math.round(document.querySelector(pill!)!.getBoundingClientRect().top - document.querySelector(what!)!.getBoundingClientRect().bottom), [pill, what])
+    expect(await below('.app > .chat .new-bar'), 'px below the bar').toBeGreaterThanOrEqual(7)
+    expect(await below('.app > .chat .new-bar'), 'px below the bar').toBeLessThanOrEqual(9)
+    await p.locator('.new-bar :is(.new-bar-read, .new-bar-close)').locator('visible=true').last().click()
+    await p.locator('.new-bar').waitFor({ state: 'detached' })
+    await expect.poll(() => below('.app > .chat > .chat-header'), { timeout: 3000, message: 'px below the header, once it has gone' }).toBeLessThanOrEqual(8)
   } finally { await p.context().close() }
 }, 60_000)
 

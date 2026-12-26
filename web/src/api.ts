@@ -1118,6 +1118,12 @@ export const reconnectNow = () => new Promise<boolean>((end) => {
   // An app whose connection is alive after all leaves it alone, and says no word.
   void Promise.resolve(openNow()).then(() => { if (reached) over(true) }, () => over(false))
 })
+/** Each try at the hub that failed, his or its own, also where that changes nothing. Returns the way to stop. */
+export const onTryFailed = (tell: () => void) => {
+  const heard = (online: boolean) => { if (!online) tell() }
+  tries.add(heard)
+  return () => void tries.delete(heard)
+}
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
 // pulse: a browser's page wants to hear every 15 seconds that the hub is there; the apps ask for themselves (events.rs).
 // away: 'locked' while the computer's screen is locked, else not there.

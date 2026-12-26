@@ -131,15 +131,10 @@ test('no rule styles or restyles the whole page', () => {
 const ROOT_HAS: Record<string, string> = {
   'html:has(.settings-window)': 'ends in the title bar alone, on a computer (html[data-chrome])',
   'html:has(:is(.settings-scrim, .overlay, .image-editor-layer):not([data-leaving]))': 'ends in the title bar alone, on a computer (html[data-chrome])',
-  'body:has(> :is(.sheet-layer, .overlay))': 'a direct child, and ends in the pill at the foot of the list alone, measured in row-restyle',
   'body:has(.delete-notices)': 'ends in the notice of a copy alone',
   '.app:has(> .chat > .chat-header)': 'direct children, and ends in the list of members alone',
   '.app:has(> .members-panel[data-column]:not([data-leaves]))': "a direct child, and ends in the chat's header alone",
-  '.app:has(> .chat > .jump-dock.top > .new-bar)': 'direct children, and ends in the pill alone',
-  ".app:has(> .chat[data-swiping='alike'])": 'direct children, and ends in the pill alone',
   '.app:has(> .search-panel:not([data-leaves]))': "a direct child, and ends in the header's search alone",
-  '.app:has(> .docks ~ .docks)': "direct children, and ends in the chat's header or the pill alone",
-  '.app:has(> .docks)': "a direct child, and ends in the chat's header or the pill alone",
 }
 test("no :has() hangs on the page's root but the ones here, and none inside a :not()", () => {
   const found = new Set<string>(), inNot: string[] = []

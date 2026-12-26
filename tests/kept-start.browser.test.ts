@@ -106,7 +106,7 @@ for (const size of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behavi
   await p.getByText(words).first().waitFor()
   // Said once, at the top, and in full: no second notice over the box, on what he just wrote.
   expect(await p.locator('.snackbar').count()).toBe(0)
-  expect(await note(p).evaluate((n) => [...n.querySelectorAll('span')].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline'))).toBe(false)
+  expect(await note(p).locator('.offline-face').evaluate((n) => [...n.querySelectorAll('span')].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline'))).toBe(false)
   // Nothing drawn from the device pretends to be live.
   expect(await p.locator('.presence.online, .st.busy, .typing').count()).toBe(0)
   if (shots) await p.screenshot({ path: `${shots}/kept-start-${size}.png` })

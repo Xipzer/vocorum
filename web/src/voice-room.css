@@ -135,10 +135,10 @@
   .call-pill .voice-strip-channel {
     flex: none;
   }
-  .app:has(> .docks) > .chat > .chat-header, .chat:has(> :is(.call-pill, .shell-mark)) > .chat-header {
+  html[data-docks='1'] .app > .chat > .chat-header {
     margin-bottom: calc(var(--hit) + 16px);
   }
-  .app:has(> .docks) > .offline-pill, .chat:has(> :is(.call-pill, .shell-mark)) > .offline-pill {
+  html[data-docks='1'] :is(.app, .chat) > .offline-pill {
     --spot-docked: calc(var(--hit) + 8px);
   }
 }

@@ -92,9 +92,9 @@ html[data-shell][data-voice='on'] .side-main { --dock-space: calc(var(--panel-h)
   .shell-mark.on-page .shell-mark-where > span { flex-direction: row; align-items: baseline; gap: 8px; }
   .shell-mark.on-page .tm-left { flex: none; }
   /* Beside a call (voice-room.css): one under the other. */
-  .app:has(> .docks ~ .docks) > .chat > .chat-header, .chat:has(> .shell-mark):has(> .call-pill) > .chat-header { margin-bottom: calc(2 * var(--hit) + 24px); }
-  .app:has(> .docks ~ .docks) > .offline-pill, .chat:has(> .shell-mark):has(> .call-pill) > .offline-pill { --spot-docked: calc(2 * var(--hit) + 16px); }
-  .chat:has(> .shell-mark) > .call-pill { top: calc(var(--screen-top) + var(--header) + var(--hit) + 16px); }
+  html[data-docks='2'] .app > .chat > .chat-header { margin-bottom: calc(2 * var(--hit) + 24px); }
+  html[data-docks='2'] :is(.app, .chat) > .offline-pill { --spot-docked: calc(2 * var(--hit) + 16px); }
+  html[data-docks='2'] .chat > .call-pill { top: calc(var(--screen-top) + var(--header) + var(--hit) + 16px); }
 }
 /* The iPhone app lays its keyboard over the page (keyboard.ts): the screen and the keys end above it. */
 .terminal-page { padding-bottom: env(safe-area-inset-bottom); }

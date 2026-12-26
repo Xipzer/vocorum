@@ -16,9 +16,10 @@ import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
-import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { api, ApiError, connectEvents, onTryFailed, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
+import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
 import { orNotDone, useAwaySaid, useHubRestarting } from './hub-away.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { usePicture } from './picture.ts'
@@ -2875,22 +2876,28 @@ function Welcome({ name }: { name: string }) {
 // A hub that said it is restarting is not out of reach: the pill says so plainly, without the alarm.
 // Opened on what this device kept, with the hub reached or not yet known to be away: the line is slow.
 const connectionText = (restart: { update: boolean } | null, kept = false) => restart ? (restart.update ? 'Updating the hub' : 'Restarting the hub') : kept ? 'The connection is slow' : 'Connecting to the hub'
+// Whether the stylesheet has this pill in sight, or on its way there (styles/53-offline-skeleton-gaps.css).
+const standsUp = (pill: Element) => getComputedStyle(pill).getPropertyValue('--up').trim() === '1'
 // A try that fails at once still shows its ring for this long: he sees that his press did something.
 const TRY_SEEN_MS = 600
-/** Retry's own try: under way until it has ended. A press meanwhile starts nothing. */
+/** Retry's own try: under way until it has ended. A press meanwhile starts nothing. `fails`: how many tries have failed, the
+ *  app's own too. */
 function useHubTry() {
-  const [tried, setTried] = useState({ on: false, failed: false })
+  const [tried, setTried] = useState({ on: false, failed: false, fails: 0 })
+  const fail = () => setTried((t) => ({ ...t, fails: t.fails + 1 }))
+  useEffect(() => onTryFailed(fail), [])
   const busy = useRef(false)
   const retry = async () => {
     if (busy.current) return
     busy.current = true
     haptic('light')
-    setTried({ on: true, failed: false })
+    setTried((t) => ({ ...t, on: true, failed: false }))
     const from = performance.now()
     const online = await reconnectNow()
     if (!online) await new Promise((r) => setTimeout(r, TRY_SEEN_MS - (performance.now() - from)))
     busy.current = false
-    setTried({ on: false, failed: !online })
+    if (!online) fail()
+    setTried((t) => ({ ...t, on: false, failed: !online }))
   }
   return { ...tried, retry }
 }
@@ -2904,31 +2911,35 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   const shown = useAwaySaid()
   // The update he looks at says it there.
   const told = useUpdateSeen()
-  const { on, failed, retry } = useHubTry()
+  const { on, failed, fails, retry } = useHubTry()
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   const away = !told && !(keptAt === undefined && (online || !(shown || waiting)))
-  const { pills, ruler } = usePlaces(away, chat, listed, phone)
-  const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
   const calm = Boolean(restarting || connecting)
+  const { says, gone, again, back, end, drawn } = useConnectionSays({ away, calm, online, elsewhere: told })
+  const { pills, ruler } = usePlaces(!gone, chat, listed, phone)
+  // "Connected" is for who saw it red, and is said once: not where none is up, nor after it was sent away.
+  const up = pills.some((p) => p.up)
+  if (back && !up) end()
+  useLayoutEffect(() => { drawn.current = pills.length > 0 })
+  useFlash(says === 'failed' && !gone && !back && up, gone, on, fails)
+  const size = usePillSize(() => ruler.current)
+  const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
-  const says = {
-    calm,
-    words: <>
-      <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
-      {waiting > 0 && <button className="offline-act" onClick={callOffElsewhere}>Cancel</button>}
-      {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
-    </>,
-  }
-  // Back: it goes the way it came, with the words it had.
-  const last = useRef(says)
-  if (away) last.current = says
-  const { calm: quiet, words } = last.current
-  // The same pill in each of its places (notice-spot.ts); he is told of one.
+  const words = (tab?: number) => <>
+    <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
+    {waiting > 0 && <button className="offline-act" tabIndex={tab} onClick={callOffElsewhere}>Cancel</button>}
+    {!calm && <button className="offline-act round" tabIndex={tab} aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
+  </>
+  // Back: it goes with the words it had.
+  const last = useRef(words)
+  if (!gone && !back) last.current = words
+  // The same pill in each of its places (notice-spot.ts); he is told of one, and a keyboard does not come to the window's own.
   return <>{pills.map(({ key, in: within, host, spot, told, up, over, bar, twin }) => {
     const pill = (
-      <div key={key} ref={twin || (!phone && !over && spot === chat) ? ruler : undefined} className={`offline-pill${told ? ' offline-notice' : ''}${quiet ? ' restarting' : ''}${away ? '' : ' leaving'}`} {...(told && away ? { role: 'status' } : { 'aria-hidden': true, inert: !twin })} data-in={within} data-spot={spot} data-up={up || undefined} data-over={over || undefined} data-twin={twin || undefined} data-swipe="off" style={bar ? { '--spot-bar': `${bar}px` } as CSSProperties : undefined}>
-        {words}
+      <div key={key} ref={twin || (!phone && !over && spot === chat) ? ruler : undefined} className={`offline-pill${told ? ' offline-notice' : ''}${says === 'away' ? ' restarting' : ''}${gone ? ' leaving' : ''}`} {...(told && !gone ? { role: 'status' } : { 'aria-hidden': true, inert: !twin })} data-says={says} data-again={again || undefined} data-in={within} data-spot={spot} data-up={up || undefined} data-over={over || undefined} data-twin={twin || undefined} data-swipe="off" style={{ ...size, ...(bar && { '--spot-bar': `${bar}px` }) } as CSSProperties}
+        onTransitionRun={(e) => { if (back && e.target === e.currentTarget && e.propertyName === 'translate' && !standsUp(e.currentTarget)) end() }}>
+        <PillBody says={says} gone={gone} told={told}>{last.current(twin ? -1 : undefined)}</PillBody>
       </div>
     )
     return host ? createPortal(pill, host, key) : pill

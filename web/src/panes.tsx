@@ -2,7 +2,7 @@
 // what comes over it, and is in the still copies of a chat too (chat-stack.ts). No code moves it along, so no way to slide a
 // pane can forget it. Hung on the window it stood still over the list while the chat slid from under it, and was then cut.
 
-import { useLayoutEffect, useState, type ReactNode } from 'react'
+import { useInsertionEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
 type Panes = { chat?: HTMLElement | null; list?: HTMLElement | null }
@@ -24,8 +24,17 @@ export function usePanes(on = true): Panes {
   return on ? panes : {}
 }
 
-/** Under the header of the chat, which leaves it its room from the chat's first layout on (`docks`: voice-room.css, terminal.css). */
+// How many hang under the chat's header. The root says it, before any layout is measured, and a still copy of a chat takes it along.
+let docks = 0
+const dock = (by: 1 | -1) => {
+  docks += by
+  if (docks) document.documentElement.dataset['docks'] = String(docks)
+  else delete document.documentElement.dataset['docks']
+}
+
+/** Under the header of the chat, which leaves it its room from the chat's first layout on (`data-docks`: voice-room.css, terminal.css). */
 export function UnderHeader({ children }: { children: ReactNode }) {
   const { chat } = usePanes()
-  return <><i className="docks" hidden />{chat && createPortal(children, chat)}</>
+  useInsertionEffect(() => { dock(1); return () => dock(-1) }, [])
+  return chat && createPortal(children, chat)
 }

@@ -58,29 +58,24 @@
 html[data-shell] .offline-pill { --spot-over: 56px; }
 html[data-voice='on'] .offline-pill { --spot-over: 64px; }
 html[data-shell][data-voice='on'] .offline-pill { --spot-over: 120px; }
-:is(.app:has(> .chat > .jump-dock.top > .new-bar), .chat:has(> .jump-dock.top > .new-bar)) > .offline-pill { --spot-under: 34px; }
-@media (pointer: coarse) { :is(.app:has(> .chat > .jump-dock.top > .new-bar), .chat:has(> .jump-dock.top > .new-bar)) > .offline-pill { --spot-under: 45px; } }
+:is(.app, .chat) > .offline-pill[data-new-bar] { --spot-under: 34px; }
+@media (pointer: coarse) { :is(.app, .chat) > .offline-pill[data-new-bar] { --spot-under: 45px; } }
 .offline-pill, .copy-notice, .error-pill {
   position: fixed;
   top: calc(var(--chrome, 0px) + var(--screen-top) + var(--header) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-editor);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 16px;
-  background: var(--danger-fill);
   color: #fff;
   font: 600 13px/18px var(--font);
-  box-shadow: var(--shadow-float);
   /* What is under it is not in sight: a press, a stroke or a wheel on it goes no further. */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
+.offline-pill, .offline-face, .copy-notice, .error-pill { border-radius: 16px; }
+.offline-face, .copy-notice, .error-pill { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; background: var(--danger-fill); }
+.offline-shade, .copy-notice, .error-pill { box-shadow: var(--shadow-float); }
 /* What the app says for a moment slides in by its own height as it fades in, from the edge it stands at (Discord's toast). */
 /* None of it with reduced motion: a first frame out of place would still be drawn. */
 :where(html:not([data-motion='reduce'])) :is(.copy-notice, .snackbar) { animation: said-in var(--move) var(--ease-out); }
@@ -93,8 +88,9 @@ html[data-shell][data-voice='on'] .offline-pill { --spot-over: 120px; }
 html.chat-ghost .error-pill { animation: none; }
 @keyframes offline-in { 0% { translate: 0 var(--said-from); opacity: 0; } 16% { opacity: 1; } }
 /* As wide as its words: from the middle of the screen it would otherwise get half of a phone's width. */
-:is(.offline-pill, .error-pill) { width: max-content; max-width: calc(100vw - 24px); height: auto; min-height: 32px; padding: 4px 14px 4px 12px; }
-:is(.offline-pill, .error-pill) > svg { flex: none; }
+:is(.offline-pill, .error-pill) { width: max-content; max-width: calc(100vw - 24px); }
+:is(.offline-face, .error-pill) { height: auto; min-height: 32px; padding: 4px 14px 4px 12px; }
+.error-pill > svg { flex: none; }
 .offline-words { min-width: 0; }
 .offline-age { white-space: nowrap; }
 /* What can be done, small and inside the pill: a word among its words, or Retry, round. A finger still has 44px of it. */
@@ -120,7 +116,7 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 .copy-notice.ok > svg { color: var(--ok); }
 
 /* Normal feedback uses a quiet raised pill rather than the alarm. */
-.offline-pill.restarting, .copy-notice.ok {
+.offline-pill.restarting .offline-face, .copy-notice.ok {
   background: var(--bg-4);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
@@ -132,7 +128,6 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
    over the dim of a sheet too, as long as that leaves its place free. */
 .offline-pill {
   --said-from: calc(-100% - 8px);
-  --seen: hidden;
   top: var(--spot-head);
   z-index: 1;
   visibility: hidden;
@@ -142,15 +137,18 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 }
 .offline-pill:is([data-spot='list'], [data-spot='foot']) { --said-from: calc(100% + 8px); top: auto; bottom: max(var(--spot-foot), var(--spot-bar, 0px)); }
 .offline-pill[data-spot='list'] { bottom: var(--spot-list); }
-html:not([data-stack=''], [data-paging]) :not([data-swiping=''], :has(> .chat[data-swiping=''])) > .offline-pill[data-up]:not(html[data-pulled] [data-over]) {
-  --seen: visible;
+html:not([data-stack=''], [data-paging]) :not([data-swiping='']) > .offline-pill[data-up]:not([data-swiping=''], html[data-pulled] [data-over]) {
+  --up: 1;
   z-index: var(--z-editor);
   visibility: visible;
   opacity: 1;
   translate: 0 0;
   transition: translate calc(var(--spring-in) * 2) var(--spring), opacity calc(var(--spring-in) * 0.32) var(--spring), visibility 0s, z-index 0s calc(var(--spring-in) * 2), top var(--move) var(--ease-out), bottom var(--move) var(--ease-out);
-  /* Made anew in the next chat, up already, it comes from its edge too. */
-  @starting-style { z-index: 1; opacity: 0; translate: 0 var(--said-from); }
+}
+/* It has said "Connected": a little the other way first, and then behind its edge, quicker as it goes. */
+.offline-pill.leaving[data-says='back'] {
+  --out: calc(var(--move) * 1.8);
+  transition: translate var(--out) cubic-bezier(0.36, 0, 0.66, -0.56), opacity calc(var(--out) * 0.25) linear calc(var(--out) * 0.75), visibility 0s var(--out);
 }
 /* Over a card it leaves over that. */
 .offline-pill[data-over] { z-index: var(--z-editor); }
@@ -162,18 +160,80 @@ html:not([data-stack=''], [data-paging]) :not([data-swiping=''], :has(> .chat[da
 }
 [data-kb-room]:not(.overlay) > .offline-pill[data-in='card'] { --spot-foot: 24px; }
 .offline-pill[data-in='list'] { z-index: 4; }
-.sidebar:has(> .offline-pill) > :is(.voice-strip, .shell-mark, .access-line) { z-index: 5; }
+.sidebar[data-pill] > :is(.voice-strip, .shell-mark, .access-line) { z-index: 5; }
 /* From one chat to another it stands still, over both, and a menu over the list does not dim it: for that while the window's
-   own is seen, which is where theirs are, and not theirs. */
+   own is seen, which is where theirs are, and not theirs. (By its clip, never by visibility: where what it inherits changes,
+   WebKit starts all that moves in it afresh.) */
 html[data-stack='alike'] .chat > .offline-pill, .chat[data-swiping='alike'] > .offline-pill,
-html:not([data-stack], [data-paging]) body:has(> :is(.sheet-layer, .overlay)) .sidebar > .offline-pill[data-up] { clip-path: inset(50%); }
-.offline-pill[data-twin] { visibility: hidden !important; }
-/* Said outright, and not as exceptions inside a :not(): for what stands in there WebKit works out every style of the page anew,
-   at each menu and sheet that opens (row-restyle). */
-html[data-stack='alike'] .offline-pill[data-twin], .app:has(> .chat[data-swiping='alike']) > .offline-pill[data-twin],
-html:not([data-stack], [data-paging]) body:has(> :is(.sheet-layer, .overlay)) .offline-pill[data-twin][data-up][data-spot='list'] { visibility: var(--seen) !important; }
+html:not([data-stack], [data-paging]) .sidebar > .offline-pill[data-up][data-menu], .offline-pill[data-twin] { clip-path: inset(50%); }
+html[data-stack='alike'] .offline-pill[data-twin], .offline-pill[data-twin][data-swiping='alike'],
+html:not([data-stack], [data-paging]) .offline-pill[data-twin][data-up][data-spot='list'][data-menu] { clip-path: none; }
 /* The list's last row still scrolls up clear of it. */
-.sidebar:has(> .offline-pill) .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
+.sidebar[data-pill] .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
+
+/* The connection's pill turns from red to green as he is back (ConnectionSays.tsx). A light goes out from its middle, with the
+   green behind it, and the new words are open as far as the light is; both ends come in to the width of those words meanwhile,
+   and as the light has passed them a ring leaves the pill. That is the moment in which the page has most to do, so nothing in
+   it needs the page: transforms and opacity alone, and few of them, as each costs the frame it sets off in. The line went
+   again: it all goes back into the middle, sooner. */
+.offline-pill {
+  --wave: calc(var(--move) * 1.4);
+  --wave-ease: var(--ease-out);
+  --ring: calc(var(--move) * 2.3);
+  --tick: var(--draw);
+  --lit: color-mix(in oklab, var(--success-button), #6dffb4 62%);
+  --light: color-mix(in oklab, var(--success-button), #e9fff4 88%);
+}
+.offline-pill[data-says='back'] { --wave: calc(var(--move) * 2.4); --wave-ease: cubic-bezier(0.25, 0.45, 0.6, 1); pointer-events: none; }
+/* One in a place where he is not is at once as it will be. */
+.offline-pill:not(.offline-notice, [data-twin]) { --wave: 0s; --ring: 0s; --tick: 0s; }
+.offline-pill i { position: absolute; display: block; pointer-events: none; }
+.offline-face { position: relative; isolation: isolate; }
+/* Each of the four frames goes to one corner of the new size, and what is in them back by as much, so that stands still; two of
+   them stay where they are if it was one line. They cut nothing off until then: a finger's room round Retry is past the edge. */
+.offline-cut { --x: calc(50% - var(--new) / 2); border-radius: 16px; }
+.offline-cut .offline-cut { translate: 0 0; }
+.offline-cut, .offline-all { transition: translate var(--wave) var(--wave-ease); }
+.offline-all { position: relative; }
+.offline-pill:is([data-says='back'], [data-again]) .offline-cut { overflow: clip; }
+.offline-pill[data-says='back'] > .offline-cut { translate: var(--x) var(--y); }
+.offline-pill[data-says='back'] > .offline-cut > .offline-cut { translate: 0 calc(-2 * var(--y)); }
+.offline-pill[data-says='back'] > .offline-cut > .offline-cut > .offline-cut { translate: calc(-2 * var(--x)) 0; }
+.offline-pill[data-says='back'] > .offline-cut > .offline-cut > .offline-cut > .offline-cut { translate: 0 calc(2 * var(--y)); }
+.offline-pill[data-says='back'] .offline-all { translate: calc(50% - var(--new) / 2) calc(-1 * var(--y)); pointer-events: auto; }
+/* Its shadow is squeezed to the new size, so its corners are wider by as much: were they ever less round than the pill's, the
+   page would shine through between the two. */
+.offline-shade { inset: 0; border-radius: calc(16px / var(--part-x, 1)) / calc(16px / var(--part-y, 1)); transition: scale var(--wave) var(--wave-ease); }
+.offline-pill[data-says='back'] > .offline-shade { scale: var(--part-x) var(--part-y); }
+/* The light: green to its rim, bright there, and white where it runs out into the red. In it the point it began in and a
+   fainter ring behind it, which are gone as it is through. */
+.offline-disc { left: 50%; top: 50%; width: calc(var(--new) * 1.54); aspect-ratio: 1; border-radius: 50%; translate: -50% -50%; scale: 0; background: radial-gradient(closest-side, var(--success-button) 65%, var(--lit) 79%, var(--light) 87%, rgb(255 255 255 / 0.34) 92%, transparent); transition: scale var(--wave) var(--wave-ease); }
+.offline-pill[data-says='back'] .offline-disc { scale: 1; }
+.offline-disc > i { inset: 0; border-radius: 50%; background: radial-gradient(closest-side, transparent 43%, color-mix(in oklab, var(--lit) 90%, transparent) 54%, transparent 65%), radial-gradient(closest-side, var(--light), color-mix(in oklab, var(--lit) 75%, transparent) 18%, transparent 42%); transition: opacity 0s var(--wave); }
+.offline-pill[data-says='back'] .offline-disc > i { opacity: 0; transition: opacity calc(var(--wave) * 0.85) cubic-bezier(0.45, 0.1, 0.7, 1); }
+/* The new words, in two frames of which the one opens to the right and the other to the left, at the light's rim. Closed they are
+   not drawn: where the two meet between two of the screen's dots, WebKit leaves a line of what is in them. */
+.offline-now, .offline-now > span, .offline-now > span > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: translate var(--wave) var(--wave-ease); }
+.offline-now { inset: 0 auto 0 50%; width: calc(var(--new) * 1.34); margin-left: calc(var(--new) * -0.67); translate: -50% 0; opacity: 0; transition: translate var(--wave) var(--wave-ease), opacity 0s var(--wave); }
+.offline-now > span { translate: 100% 0; }
+.offline-now > span > span { translate: -50% 0; }
+.offline-now, .offline-now > span { overflow: clip; }
+.offline-pill[data-says='back'] :is(.offline-now, .offline-now > span, .offline-now > span > span) { translate: 0 0; }
+.offline-pill[data-says='back'] .offline-now { opacity: 1; transition-delay: 0s; }
+.offline-new { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; white-space: nowrap; }
+.offline-new::after { content: attr(data-words); }
+.offline-new path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0s var(--wave); }
+.offline-pill[data-says='back'] .offline-new path { stroke-dashoffset: 0; transition: stroke-dashoffset var(--tick) cubic-bezier(0.3, 0.6, 0.3, 1) calc(var(--wave) * 0.42); }
+/* What shines past its edges lies small behind it until then, and goes back behind it where he is away again. */
+.offline-glow, .offline-ring { left: 50%; top: 50%; translate: -50% -50%; transition: scale var(--wave) var(--wave-ease), opacity 0s var(--wave); }
+.offline-glow { width: calc(var(--new) * 1.9); height: 96px; scale: 0.15 0.3; background: radial-gradient(closest-side, color-mix(in srgb, var(--lit) 60%, transparent), color-mix(in srgb, var(--lit) 32%, transparent) 45%, transparent); }
+.offline-pill[data-says='back'] > .offline-glow { scale: 1; opacity: 0; transition: scale var(--wave) var(--wave-ease), opacity calc(var(--wave) * 1.1) cubic-bezier(0.4, 0, 0.6, 1) calc(var(--wave) * 0.7); }
+.offline-ring { width: var(--new); height: 32px; border: 1.5px solid var(--lit); border-radius: 16px; scale: 0.96 0.88; }
+.offline-pill[data-says='back'] > .offline-ring { scale: var(--ring-x) 1.5; opacity: 0; transition: scale var(--ring) cubic-bezier(0.2, 0.7, 0.3, 1) calc(var(--wave) * 0.66), opacity var(--ring) cubic-bezier(0.35, 0.1, 0.6, 1) calc(var(--wave) * 0.66); }
+/* A try failed: hotter, under its words, and a short glow round it (useFlash). */
+.offline-heat, .offline-burn { inset: 0; border-radius: 16px; opacity: 0; }
+.offline-heat { box-shadow: 0 0 4px 1px rgb(255 92 76 / 0.95), 0 0 16px 4px rgb(255 58 58 / 0.6), 0 0 34px 6px rgb(255 40 50 / 0.35); }
+.offline-burn { z-index: -1; background: radial-gradient(75% 160% at 50% 50%, #ff6d4d, #ff4538 60%, #ff3a3c); }
 
 /* What went wrong on a page or in a dialog (ErrorPill.tsx): at the foot of the page or card it belongs to, and in it; above a
    dialog's card, on the dim, so that it covers no field. */

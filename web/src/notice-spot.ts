@@ -46,15 +46,31 @@ const still = (card: Element) => {
   for (let at: Element | null = card; at; at = at.parentElement) if (at.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime))) return false
   return true
 }
+/** What is so around a pill stands on the pill itself: a menu or a sheet lies over the page (`data-menu`), its chat has the bar of
+ *  new messages up (`data-new-bar`), and on the window's own, which does not lie in the chat, that a finger moves that
+ *  (`data-swiping`, as the chat has it). Where the stylesheet looked for these itself, from the page or the chat down (:has()),
+ *  WebKit worked out the styles of the whole chat again for each menu that opened. */
+const mark = () => {
+  const chats = [...document.querySelectorAll<HTMLElement>('.app > .chat')], list = document.querySelector('.app > .sidebar')
+  const menu = Boolean(document.querySelector('body > .sheet-layer, body > .overlay')), held = chats.find((c) => 'swiping' in c.dataset)?.dataset['swiping']
+  for (const pill of document.querySelectorAll<HTMLElement>('.offline-pill')) {
+    const own = pill.closest<HTMLElement>('.chat')
+    pill.toggleAttribute('data-menu', menu)
+    pill.toggleAttribute('data-new-bar', (own ? [own] : chats).some((c) => c.querySelector(':scope > .jump-dock.top > .new-bar')))
+    if (own || held === undefined) pill.removeAttribute('data-swiping')
+    else pill.setAttribute('data-swiping', held)
+  }
+  list?.toggleAttribute('data-pill', Boolean(list.querySelector(':scope > .offline-pill')))
+}
 export type Pill = { key: string; in: Place['in']; spot: Spot; /** Null: the window. */ host: HTMLElement | null; /** The one he is told of. */ told: boolean; up: boolean; /** It stands over a card. */ over?: boolean; bar?: number; /** The window's own, in the place of a chat's or the list's. */ twin?: boolean }
 
-/** The pills to draw while `away`, and until the last has left. `chat`: its place in the chat or page he is in; `listed`: a phone's list lies over that. */
-export function usePlaces(away: boolean, chat: Spot, listed: boolean, phone: boolean) {
+/** The pills to draw while there is something to say (`on`), and until the last has left. `chat`: its place in the chat or page he is in; `listed`: a phone's list lies over that. */
+export function usePlaces(on: boolean, chat: Spot, listed: boolean, phone: boolean) {
   const home = phone && listed ? 'list' : chat
   // What its places are measured on, at the window itself.
   const ruler = useRef<HTMLDivElement>(null)
-  const [drawn, setDrawn] = useState(away)
-  if (away && !drawn) setDrawn(true)
+  const [drawn, setDrawn] = useState(on)
+  if (on && !drawn) setDrawn(true)
   const [want, setWant] = useState<Place | null>(null)
   const [{ up, last }, setUp] = useState<{ up: Place | null; /** The one that was up last. */ last: Place | null }>({ up: null, last: null })
   // The cards that are open, and those that went since it last stood.
@@ -62,7 +78,7 @@ export function usePlaces(away: boolean, chat: Spot, listed: boolean, phone: boo
 
   const settle = () => {
     const el = ruler.current
-    if (!away || !el) return setWant(null)
+    if (!on || !el) return setWant(null)
     const style = getComputedStyle(el), left = (innerWidth - el.offsetWidth) / 2, height = el.offsetHeight
     const under = (top: number) => layerOver({ left, right: left + el.offsetWidth, top, bottom: top + height }, counts)
     const over = (at: Spot) => {
@@ -80,7 +96,18 @@ export function usePlaces(away: boolean, chat: Spot, listed: boolean, phone: boo
   const live = useRef(settle)
   live.current = settle
   // Before the frame is drawn: it is never seen in a place it does not keep.
-  useLayoutEffect(settle)
+  useLayoutEffect(() => { mark(); settle() })
+  useLayoutEffect(() => {
+    if (!drawn) return
+    const watch = new MutationObserver((told) => { if (told.some((t) => t.type === 'childList')) follow(); mark() })
+    const follow = () => {
+      watch.disconnect()
+      for (const el of document.querySelectorAll('body, .app, .app > .chat > .jump-dock.top')) watch.observe(el, { childList: true })
+      for (const chat of document.querySelectorAll('.app > .chat')) watch.observe(chat, { childList: true, attributeFilter: ['data-swiping'] })
+    }
+    follow()
+    return () => watch.disconnect()
+  }, [drawn])
   useEffect(() => {
     if (!drawn) return
     const again = () => live.current()
@@ -102,43 +129,60 @@ export function usePlaces(away: boolean, chat: Spot, listed: boolean, phone: boo
   // One goes, then the other comes, once the first has gone and nothing moves any more. Turned round before that, the one that
   // was leaving comes back from where it is.
   useLayoutEffect(() => {
-    if (want ? up?.key === want.key : away || !drawn) return void (want && up !== want && setUp({ up: want, last: want }))
+    if (want ? up?.key === want.key : on || !drawn) return void (want && up !== want && setUp({ up: want, last: want }))
     setUp({ up: null, last })
     const turns = last?.key === want?.key
-    const gone = () => [...document.querySelectorAll('.offline-pill')].every((el) => (turns && el.matches('.offline-notice')) || getComputedStyle(el).visibility === 'hidden')
+    const gone = () => [...document.querySelectorAll('.offline-pill')].every((el) => (turns && el.matches('.offline-notice, [data-twin]')) || getComputedStyle(el).visibility === 'hidden')
     const stands = () => gone() && (!want || (!navMoves() && [...open.current].every(still)))
     const go = () => {
       open.current = new Set(layerCards())
       setUp({ up: want, last: want })
       if (!want) setDrawn(false)
     }
-    if (reducedMotion() || stands()) return go()
+    // (Nothing is drawn while the page is hidden, so nothing would be seen to have gone.)
+    if (reducedMotion() || document.hidden || stands()) return go()
     const look = () => { if (stands()) go(); else frame = requestAnimationFrame(look) }
     let frame = requestAnimationFrame(look)
     return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- where it is now is only asked for as its place changes
-  }, [want, away])
+  }, [want, on])
 
   const panes = usePanes(drawn && phone)
-  // The next chat's pill goes on where the last one's was, also in the middle of its spring: the window's own is in step with
-  // that. Made anew it sets off from its edge as any other (@starting-style), and is then put as far as that one is.
+  // The next chat's pill goes on where the last one's was, also in the middle of its spring, of the green or of a flash: the
+  // window's own is in step with that. Made anew it has nothing to set off from, so it is put as it was before, at once, and
+  // each of its moves from there is then put as far as that one's is.
   useLayoutEffect(() => {
-    const pill = panes.chat?.querySelector(':scope > .offline-pill[data-up]'), runs = (ruler.current?.getAnimations() ?? []) as CSSTransition[]
-    for (const mine of (pill?.getAnimations() ?? []) as CSSTransition[]) {
-      const run = runs.find((r) => r.transitionProperty === mine.transitionProperty)
-      if (!run) mine.finish()
+    const pill = panes.chat?.querySelector<HTMLElement>(':scope > .offline-pill[data-up]'), own = ruler.current
+    if (!pill || !own) return
+    const { says } = pill.dataset, parts = (of: HTMLElement) => [of, ...of.querySelectorAll<HTMLElement>('*')], mine = parts(pill), its = parts(own)
+    for (const el of mine) el.style.transition = 'none'
+    pill.removeAttribute('data-up')
+    if (says === 'back') pill.dataset['says'] = 'failed'
+    void getComputedStyle(pill).translate
+    for (const el of mine) el.style.transition = ''
+    pill.dataset['up'] = 'true'
+    pill.dataset['says'] = says
+    const at = (a: Animation, of: HTMLElement[]) => of.indexOf((a.effect as KeyframeEffect).target as HTMLElement), runs = own.getAnimations({ subtree: true })
+    for (const move of pill.getAnimations({ subtree: true })) if (move instanceof CSSTransition) {
+      const run = runs.find((r) => r instanceof CSSTransition && r.transitionProperty === move.transitionProperty && at(r, its) === at(move, mine))
+      if (!run) move.finish()
       // (None yet: that one sets off in this frame too.)
-      else if (run.startTime !== null) mine.startTime = run.startTime
+      else if (run.startTime !== null) move.startTime = run.startTime
+    }
+    for (const run of runs) if (!(run instanceof CSSTransition || run instanceof CSSAnimation)) {
+      const flash = mine[at(run, its)]?.animate((run.effect as KeyframeEffect).getKeyframes(), run.effect!.getTiming())
+      if (flash) flash.startTime = run.startTime
     }
   }, [panes.chat])
 
   const pills: Pill[] = []
   if (!drawn) return { pills, ruler }
-  const told = away ? want : last
+  // (Turned round on its way out, it is still the last one, until it is known where the next is wanted.)
+  const told = (on && want) || last
   // As it is now: a bar can have changed since it came up there.
   const bar = ({ key }: Place) => [want, last].find((p) => p?.key === key)?.bar
   const draw = (at: Place, host = at.host ?? null, here = true) => {
-    if (!pills.some((p) => p.key === at.key)) pills.push({ key: at.key, in: at.in, host, spot: at.spot, told: told?.key === at.key, up: here && away && up?.key === at.key, over: Boolean(at.on), bar: bar(at) })
+    if (!pills.some((p) => p.key === at.key)) pills.push({ key: at.key, in: at.in, host, spot: at.spot, told: told?.key === at.key, up: here && on && up?.key === at.key, over: Boolean(at.on), bar: bar(at) })
   }
   for (const at of [want, last]) if (at?.in === 'window' || at?.in === 'card') draw(at)
   if (!phone) draw(placeAt('window', home))
@@ -148,7 +192,7 @@ export function usePlaces(away: boolean, chat: Spot, listed: boolean, phone: boo
     if (panes.list) draw(list, panes.list, listed)
     // The window's own, in step with the one of them that is up. It is seen instead, by the stylesheet, where that has to be
     // over more than what it lives in: from one chat to another with it in the same place, and over a menu's dim.
-    pills.push({ key: `twin ${here.spot}`, in: 'window', host: null, spot: here.spot, told: false, up: away && up?.key === here.key, bar: bar(here), twin: true })
+    pills.push({ key: `twin ${here.spot}`, in: 'window', host: null, spot: here.spot, told: false, up: on && up?.key === here.key, bar: bar(here), twin: true })
   }
   // In one order, whichever comes or goes: one that is moved in the page loses its transition and is gone at once.
   pills.sort((a, b) => (a.key < b.key ? -1 : 1))
