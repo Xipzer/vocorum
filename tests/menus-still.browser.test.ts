@@ -9,7 +9,7 @@ import type { Ask } from '../src/asks-types.ts'
 import type { Service } from '../web/src/api.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { ready, startFold, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { inTurn, rewriteState } from './helpers.ts'
 import { leaps, watchLeaps, type Leap } from './leaps-kit.ts'
 
 const filter = (name: string) => new RegExp(process.env[name] || '.')
@@ -126,7 +126,8 @@ const buttons = (p: Page) => p.evaluate((scope) => {
 }, SCOPE)
 const where = (p: Page) => p.evaluate((scope) => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .overlay').length} ${document.querySelectorAll(scope).length} ${document.querySelectorAll('.service-detail').length}`, SCOPE)
 
-for (const size of SIZES.filter((s) => filter('SIZES').test(s.id))) for (const surface of SURFACES.filter((s) => filter('SURFACES').test(s.name)))
+const CASES = SIZES.filter((s) => filter('SIZES').test(s.id)).flatMap((size) => SURFACES.filter((s) => filter('SURFACES').test(s.name)).map((surface) => ({ size, surface })))
+for (const { size, surface } of inTurn(CASES, 3))
   test.skipIf(!ready)(`${size.id}, ${surface.name}: nothing leaps as it loads or at a press`, async () => {
     const found: Array<{ press: string } & Leap> = [], missed: string[] = [], pressed = new Set<string>()
     // An eye that never opened finds nothing either.

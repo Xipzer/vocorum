@@ -155,6 +155,15 @@ export async function rewriteState(target: Page | BrowserContext, edit: (state: 
   })
 }
 
+/** Of a walk through many cases, the `n` whose turn it is in a round before a release: each holds up everybody's work by its
+ *  minutes. VOCORUM_ROUND is one number for a round, and stays the same until one has passed, so what was red is looked at
+ *  again. Everywhere else, and in the night's full run, all of them. */
+export function inTurn<T>(cases: T[], n: number): T[] {
+  const round = Number(process.env['VOCORUM_ROUND'] || NaN)
+  if (Number.isNaN(round) || cases.length <= n) return cases
+  return Array.from({ length: n }, (_, i) => cases[(round * n + i) % cases.length]!)
+}
+
 /** A page of the app that is no chat, for the hub's owner. */
 export const NO_CHAT = '#/x/terminal'
 
