@@ -30,7 +30,7 @@ export const needless = (p: Page) => p.evaluate(() => {
 const OF_THEIR_OWN = [
   '.composer, .reply-bar, .inline-ways, .format-bar, .upload-thumb, .emoji-rail, .attach-quick', // the message box, its bars and its sheet
   '.lightbox-bar, .lightbox-foot', // the picture viewer
-  '.voice-controls, .user-panel, .history-buttons, #desktop-alerts', // a call, the You bar, the title bar
+  '.voice-controls, .talk-screen-controls, .call-bubble-actions, .user-panel, .history-buttons, #desktop-alerts', // a call, the You bar, the title bar
   '.menu, .sheet-dismiss[data-mode=pushed], .channel-page-acts', // the arrow back, the head of a channel's page
   '.message-actions, .hold-row-quick, .category-add, .dm-new, .row-gear, .row-invite, .codeblock-copy, .share-file', // in rows lower than 32
   '.present-button, .settings-close, .offline-act', // round ones

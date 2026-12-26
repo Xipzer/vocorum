@@ -13,7 +13,7 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
   const name = (el: Element) => { const own = [...el.classList].filter((c) => !/\d{3}/.test(c)).slice(0, 2).map((c) => `.${c}`).join(''); return own ? `${el.localName}${own}` : `${el.parentElement && el.parentElement !== document.body ? `${name1(el.parentElement)} > ` : ''}${el.localName}` }
   const name1 = (el: Element): string => { for (let up: Element | null = el; up && up !== document.body; up = up.parentElement) if (up.classList.length) return `.${up.classList[0]}`; return el.localName }
   const add = (rule: Rule, el: Element, by: number, r: DOMRect, more = '') => out.push({ rule, what: name(el) + more, words: ((el as HTMLElement).innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 60), by: Math.round(by), box: [r.x, r.y, r.width, r.height].map(Math.round) as Find['box'] })
-  const LAYER = '[role=dialog], [role=menu], [role=listbox], [role=tooltip], .sheet-layer, .sheet, .side-panel, .popout, .overlay, .settings-layer, .menu, .toast, .drawer, .lightbox, .panel-page, .workspace-pop, .sidebar'
+  const LAYER = '[role=dialog], [role=menu], [role=listbox], [role=tooltip], .sheet-layer, .sheet, .side-panel, .popout, .overlay, .settings-layer, .menu, .toast, .snackbar.over-layer, .drawer, .lightbox, .panel-page, .workspace-pop, .sidebar'
   const layer = (el: Element) => el.closest(LAYER)
   // Terminals, code and frames of others have their own ways.
   const OTHERS = 'svg, .visually-hidden, .xterm, pre, code, textarea, iframe, [aria-hidden=true] .bar, .katex, [inert], .skip-link, .sheet-way-out'

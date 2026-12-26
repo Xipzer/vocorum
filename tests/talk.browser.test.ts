@@ -444,7 +444,7 @@ test.skipIf(!ready)('a talk the hub or another device ends says why, in the thre
   const other = await open('desktop')
   await talkTo(other.page)
   await expect.poll(() => face.count()).toBe(0)
-  const alert = page.locator('.talk-ended [role=alert]')
+  const alert = page.locator('.talk-ended')
   await expect.poll(() => alert.textContent().catch(() => null), { message: 'ended by another device', timeout: 3000 }).toContain('another device')
   await other.page.locator('.chat-header .talk-button').click()
   await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
@@ -463,7 +463,7 @@ test.skipIf(!ready)('a talk the hub or another device ends says why, in the thre
     await page.waitForTimeout(300)
     await route!.close({ code, reason })
     await expect.poll(() => page.locator('.call-bubble-face').count()).toBe(0)
-    const shown = page.locator('.talk-ended [role=alert]')
+    const shown = page.locator('.talk-ended')
     await expect.poll(() => shown.textContent().catch(() => null), { message: `closed ${code}`, timeout: 3000 }).toContain(says)
     if (await shown.count()) {
       await shown.getByRole('button', { name: 'Dismiss' }).click()

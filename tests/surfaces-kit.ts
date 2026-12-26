@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { AttachmentBuilder, ChannelType, type TextChannel, type ThreadChannel } from 'discord.js'
-import type { Locator, Page } from 'playwright-core'
+import type { Locator, Page, WebSocketRoute } from 'playwright-core'
 import type { TodayReply, TodayRun } from '../src/today-types.ts'
 import type { Schedule, ServiceEvent, StartedProgram } from '../web/src/api.ts'
 import type { Pass, PassList, PassQuestion } from '../web/src/pass-list.ts'
@@ -429,6 +429,47 @@ export const SURFACES: Surface[] = [
     await press(p.getByRole('button', { name: 'Show chat' }).first()); await p.waitForTimeout(400); await look('In a call, its chat')
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, at.f.demo.website.id)
     await p.locator('.voice-strip, .call-pill').first().waitFor(); await look('In a call, another chat')
+  } },
+  // A talk to a thread, from the circle to why it ended. In a browser: the app's own call has its line there, not on a socket.
+  { name: 'a talk', browser: true, kept: { 'voice:mute': '0' }, walk: async (at) => {
+    const { p, f, press, look } = at, voice = '123456789012345678'
+    const thread = await f.demo.kimaki.threads.create({ name: 'The winter timetable of the harbour and all its ferries' }) as ThreadChannel
+    await thread.send('Which boats are you asking about?')
+    let line: WebSocketRoute | undefined
+    const tell = (op: string, more: object = {}) => line!.send(JSON.stringify({ op, ...more }))
+    await p.context().addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream })
+    await p.routeWebSocket(/\/client\/voice/, (ws) => { line = ws; ws.onMessage(() => {}) })
+    await rewriteState(p, (state) => ({ ...state, talk: voice }))
+    await chat(at, thread.id)
+    await press(p.locator('.talk-button')); await waitFor(() => line)
+    const face = p.locator('.call-bubble-face')
+    await face.waitFor(); await look('A talk, its circle')
+    await press(face); await p.locator('.call-bubble[data-open]').waitFor(); await p.waitForTimeout(500); await look('A talk, its buttons')
+    await press(face); await p.locator('.talk-screen').waitFor(); await p.waitForTimeout(500)
+    const says = async (label: string, where: string) => { await p.locator('.talk-stage-state b', { hasText: label }).waitFor(); await look(`A talk, ${where}`) }
+    tell('speed', { rate: 1.25, hold_rate: 1.75, hold: false }); await says('Listening', 'listening')
+    tell('open', { text: 'Move the first boat of the morning up by half an hour, and then I think we' }); tell('error', { message: 'The voice was gone for a moment.' }); await p.getByRole('button', { name: 'Hold', exact: true }).waitFor(); await look('A talk, what he says')
+    await press(p.getByRole('button', { name: 'Hold', exact: true })); await says('On hold', 'on hold')
+    await press(p.getByRole('button', { name: 'Resume', exact: true })); tell('open', { text: '' })
+    await f.hub.twin.simulateUserMessage({ channelId: thread.id, userId: f.owner, content: 'Move the first boat of the morning up by half an hour, and tell the others.', extra: { talk: true } }); await says('Thinking', 'before the answer')
+    await thread.send('┣ read _timetable.md_'); await says('Working', 'at work')
+    await thread.send(Array.from({ length: 6 }, () => 'The first boat now leaves at half past six, and the others keep their hours.').join(' '))
+    tell('speaking', { user_id: voice, speaking: true }); await says('Speaking', 'the answer')
+    tell('speaking', { user_id: voice, speaking: false }); await thread.send('-# *harbour ⋅ main ⋅ 9s ⋅ 12% ⋅ claude-opus-5-6 ⋅ build*')
+    await press(p.locator('.talk-screen-control').nth(0)); await says('Muted', 'muted')
+    await press(p.locator('.talk-screen-control').nth(1)); await says('Speaker off', 'without sound')
+    tell('error', { message: 'Your voice does not reach the hub.' }); await p.getByText('Your voice does not reach the hub.').waitFor(); await look('A talk, what went wrong')
+    await press(p.getByRole('button', { name: 'Minimise' })); await face.waitFor()
+    await line!.close({ code: 4001, reason: '' }); await p.locator('.talk-ended').waitFor(); await look('A talk that ended')
+  } },
+  { name: 'a talk without a microphone', browser: true, walk: async (at) => {
+    const { p, f, press, look } = at
+    await p.context().addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')) })
+    await p.routeWebSocket(/\/client\/voice/, (ws) => { ws.onMessage(() => {}) })
+    await rewriteState(p, (state) => ({ ...state, talk: '123456789012345678' }))
+    await chat(at, at.s.pier.id)
+    await press(p.locator('.talk-button')); await press(p.locator('.call-bubble-face')); await press(p.locator('.call-bubble-face'))
+    await p.locator('.talk-stage-state b', { hasText: 'No microphone' }).waitFor(); await p.waitForTimeout(500); await look('A talk without a microphone')
   } },
   { name: 'out of reach', walk: async (at) => {
     const { p, look, f, touch } = at, gap = await hubGap(f, p, touch, { refuse: true })

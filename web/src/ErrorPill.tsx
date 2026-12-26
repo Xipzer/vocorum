@@ -63,7 +63,7 @@ const putAway = (one: Said) => { said = said.filter((s) => s !== one); tell(); o
 /** The parts of the window with a middle and a foot of their own. */
 const PAGES = '.settings-main, .side-panel, .voice-main, .chat'
 /** What stands at the foot of one and is pressed or written in there. */
-const BARS = '.modal-footer, .chat .footer, .chat .archived-bar, .talk-screen-controls, .voice-controls'
+const BARS = '.modal-footer, .chat .footer, .chat .archived-bar, .talk-screen-controls, .hold-sentence button, .voice-controls'
 /** The title row of a card or a page. */
 const HEAD = '.modal-header, .sheet-head, .panel-head, .chat-header, .settings-head'
 

@@ -481,7 +481,7 @@
 .notice-slot { display: contents; }
 /* With no chat on screen, or a layer over it: on the head bar and not on the page's words, above the sheet, dialog
    or viewer open over the app (the picture viewer's menus are 211), under the drop notice (300). So stand a delete
-   left behind in another chat (App.tsx) and why a talk ended (Talk.tsx). A phone's Back stays in reach beside it. */
+   left behind in another chat (App.tsx) and why a talk ended (Talk.tsx, in red). A phone's Back stays in reach beside it. */
 .snackbar.over-layer, .said-head {
   --said-from: -100%;
   position: fixed;
@@ -507,6 +507,7 @@
   font: 600 13px/18px var(--font);
 }
 .snackbar.over-layer.bad :is(svg, button) { color: inherit; }
+.snackbar.over-layer.bad span { padding-block: 2px; }
 .snackbar.over-layer.bad .snackbar-action { text-decoration: underline; text-underline-offset: 2px; }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .snackbar.over-layer, .said-head {

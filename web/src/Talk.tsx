@@ -188,14 +188,12 @@ function TalkEnded() {
   const why = useVoice().talkEnded
   if (!why) return null
   return createPortal(
-    <div className="said-head talk-ended" {...focusHome}>
-      <div className="snackbar" data-row-action="" role="alert">
-        <Icon name="error" size={18} />
-        <span>{why}</span>
-        <button className="icon-button" onClick={dismissEnded} aria-label="Dismiss">
-          <Icon name="close" />
-        </button>
-      </div>
+    <div className="snackbar bad over-layer talk-ended" data-row-action="" role="alert" {...focusHome}>
+      <Icon name="error" size={16} />
+      <span>{why}</span>
+      <button className="icon-button" onClick={dismissEnded} aria-label="Dismiss">
+        <Icon name="close" />
+      </button>
     </div>,
     document.body,
   )
@@ -308,7 +306,8 @@ function Words({ view, agent }: { view: TalkView; agent: string }) {
       <div className={`figure-words${view.open ? ' open' : ''}`}>
         <b>You</b>
         <Tail>{view.heard ?? ''}</Tail>
-        {!view.open && <b>{agent}</b>}
+        {/* Its name, unseen, keeps his words where they stand once they are sent. */}
+        <b style={view.open ? { visibility: 'hidden' } : undefined}>{agent}</b>
         {!view.open && <Tail>{view.said ? <p className="talk-said">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>}
       </div>
     </div>

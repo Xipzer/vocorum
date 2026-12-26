@@ -137,7 +137,7 @@ function talkClosed(e: Closed, opened: boolean): string | null {
   if (e.code === 4003) return 'You no longer have access to this thread, so the talk ended.'
   // Refused before it opened (someone else is talking in the thread) or never reached.
   if (!opened) return 'The talk could not start. Someone may be talking here already, or the hub is away.'
-  return 'The connection to the hub was lost, so the talk ended. Press Talk to start again.'
+  return 'The connection to the hub was lost, so the talk ended.'
 }
 
 // The same of a call to a person.

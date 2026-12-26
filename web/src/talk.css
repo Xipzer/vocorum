@@ -92,6 +92,10 @@
   overflow-y: auto;
   container-type: size;
 }
+/* As large as leaves the words their room under it: nothing is to be scrolled to, the newest of them least of all. */
+.talk-screen .voice-figure {
+  width: min(400px, 84cqw, 54cqh, max(96px, 100cqh - 220px));
+}
 .talk-stage-state {
   /* Keep the centred figure still when the subtitle comes and goes. Both rows can wrap. */
   flex: none;
@@ -210,10 +214,6 @@
 }
 .talk-screen-stop:active {
   filter: brightness(0.9);
-}
-/* Why a talk ended (Talk.tsx TalkEnded): over every screen, on the head bar (.said-head), until dismissed. */
-.talk-ended .snackbar {
-  position: static;
 }
 
 /* The voice's speed in a call (VoiceSpeed.tsx): the number in a round control; lit while held. */
