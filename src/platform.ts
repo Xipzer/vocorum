@@ -278,6 +278,11 @@ export function serviceName(paths: HubPaths) {
   return `vocorum-${base}`
 }
 
+/** Linux: whether this account's services start with the computer and go on when nobody is logged in. */
+export const lingers = async () => (await out('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger']))?.includes('yes') ?? false
+/** Setup switched that on for the hub: uninstall takes it back. */
+export const lingerMark = (paths: HubPaths) => path.join(paths.root, 'lingers')
+
 export const backgroundPid = (paths: HubPaths) => runningPid(path.join(paths.root, 'hub.pid'))
 
 // Is there a service manager this user can install into? Containers and WSL often have none.

@@ -17,7 +17,7 @@ import { promisify } from 'node:util'
 import { deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, HUB_NODE_FLAGS, HUB_PORT, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
-import { backgroundPid, installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tool, WINDOWS } from './platform.ts'
+import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tool, WINDOWS } from './platform.ts'
 
 export { backgroundPid, serviceManager, serviceName }
 
@@ -451,7 +451,9 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
         await out('systemctl', ['--user', 'enable', '--now', serviceName(paths)])
         if (ours) await out('systemctl', ['--user', 'restart', serviceName(paths)])
       } else if (restart || (await down(config, paths))) await out('systemctl', ['--user', 'restart', serviceName(paths)])
-      const linger = (await out('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger']))?.includes('yes')
+      // The hub starts with the computer and goes on when nobody is logged in: every account may ask for that itself.
+      let linger = await lingers()
+      if (!linger && !exists && (await out('loginctl', ['--no-ask-password', 'enable-linger'])) !== null && (linger = await lingers())) fs.writeFileSync(lingerMark(paths), '')
       log({ step: 'service', status: exists ? 'already' : 'done', detail: `${file}${exists && fs.readFileSync(file, 'utf8') !== body ? ' (kept your own unit)' : ''}${linger ? '' : ', stops when you log out'}`, ...(!linger && { fix: 'loginctl enable-linger $USER' }) })
     }
     // A hub Kimaki an earlier version set up: today's defaults (kimaki-setup.ts).

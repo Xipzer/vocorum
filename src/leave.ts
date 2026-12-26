@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { HubConfig, HubPaths } from './config.ts'
+import { deviceListener, type HubConfig, type HubPaths } from './config.ts'
 import { folderOwner, runningPid } from './folder-owner.ts'
 
 type Row = Record<string, unknown>
@@ -210,7 +210,7 @@ export async function stopAll(config: HubConfig | null, paths: HubPaths, repo: s
 
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
 export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo, stopOnly = false }: { execute: boolean; deleteData: boolean; repo: string; /** The vocorum command and Talk's folder stay. */ stopOnly?: boolean }) {
-  const { backgroundPid, serviceName, launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, inUserPath, WINDOWS } = await import('./platform.ts')
+  const { backgroundPid, lingerMark, serviceName, launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, inUserPath, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
@@ -242,6 +242,12 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
         await run('systemctl', ['--user', 'disable', '--now', unit])
         fs.rmSync(file)
         await run('systemctl', ['--user', 'daemon-reload'])
+        if (unit === hubUnit && !stopOnly && fs.existsSync(lingerMark(paths))) {
+          // Another service of this account, a second hub or one of his own, may count on it by now.
+          const wants = path.join(path.dirname(file), 'default.target.wants')
+          if (!(fs.existsSync(wants) && fs.readdirSync(wants).length)) await run('loginctl', ['disable-linger'])
+          fs.rmSync(lingerMark(paths), { force: true })
+        }
       })
     } else if (process.platform === 'darwin') {
       const file = launchdFile(unit)
@@ -317,8 +323,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   return {
     steps,
     by_hand: [
-      `Your devices: remove the hub's certificate (iPhone and iPad: Settings, General, VPN & Device Management; Mac: Keychain Access, System; Android: Settings, Security, Encryption & credentials, User credentials; Windows: certmgr.msc, Trusted Root Certification Authorities) and its passkey (in your password manager, under ${config?.privateListener?.names[0] ?? 'the hub name'}). Uninstall the Vocorum app where you installed it.`,
-      'Tailscale: revoke any machine shares you made for friends.',
+      ...(config && deviceListener(config) ? [`Your devices: remove the hub's certificate (iPhone and iPad: Settings, General, VPN & Device Management; Mac: Keychain Access, System; Android: Settings, Security, Encryption & credentials, User credentials; Windows: certmgr.msc, Trusted Root Certification Authorities) and its passkey (in your password manager, under ${config?.privateListener?.names[0] ?? 'the hub name'}). Uninstall the Vocorum app where you installed it.`, 'Tailscale: revoke any machine shares you made for friends.'] : []),
       ...asideOf(paths).map((dir) => `The hub that a restore moved aside: delete ${dir}. It holds messages and keys too.`),
       ...(code ? [] : [`This code: delete ${repo} when you no longer need it.`]),
       // The install script's own Node.js (scripts/install.sh, install.ps1), when this hub runs on it.

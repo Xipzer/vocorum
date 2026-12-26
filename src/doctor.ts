@@ -17,7 +17,7 @@ import { awayHere } from './connect-machine.ts'
 import { freeMb, LEAST_MB, LOW_MB } from './disk-room.ts'
 import { drivers } from './full-access.ts'
 import { folderOwner } from './folder-owner.ts'
-import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
+import { launchdLabel, launchdState, lingers, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
 
 const run = promisify(execFile)
 
@@ -135,6 +135,21 @@ export async function filesLeft(twinDb: string, slice = 40_000): Promise<{ gone:
   }
 }
 
+// Whether this computer's clock is behind: what was written here last, or the version that runs, is from later.
+export async function clockBehind(paths: HubPaths, now = Date.now()): Promise<{ says: string; from: string } | null> {
+  const { versionDate } = await import('./updates.ts')
+  let last = versionDate(paths)
+  if (fs.existsSync(paths.twinDb)) {
+    const twin = openSqlite(paths.twinDb)
+    try {
+      const at = (await twin.execute('SELECT timestamp FROM Message ORDER BY rowid DESC LIMIT 1')).rows[0]?.['timestamp']
+      if (at != null) last = Math.max(last, new Date(typeof at === 'string' ? at : Number(at)).getTime() || 0)
+    } catch {} finally { twin.close() }
+  }
+  const shown = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16)
+  return last - now > 10 * 60_000 ? { says: shown(now), from: shown(last) } : null
+}
+
 export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.dirname, '..') }: { repo?: string } = {}): Promise<Check[]> {
   const checks: Check[] = []
   // A fix only goes with a problem: on an ok line it reads as if something were wrong.
@@ -177,7 +192,8 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   else if (process.platform === 'linux') {
     // is-active exits non-zero when the unit is not active, so read its output either way.
     const state = await run('systemctl', ['--user', 'is-active', unit], { timeout: 5000 }).then((r) => r.stdout.trim(), (e: { stdout?: string }) => (e.stdout ?? '').trim() || 'not installed')
-    add('service', state === 'active' ? 'ok' : 'warn', `${unit}.service is ${state}`, state === 'active' ? undefined : `${again} (installs and starts it), or systemctl --user start ${unit}`)
+    const alone = await lingers()
+    add('service', state === 'active' && alone ? 'ok' : 'warn', `${unit}.service is ${state}${alone ? '' : ', starts when you log in and stops when you log out'}`, state === 'active' ? 'loginctl enable-linger' : `${again} (installs and starts it), or systemctl --user start ${unit}`)
   } else if (process.platform === 'darwin') {
     const state = await launchdState(unit)
     add('service', state === 'running' ? 'ok' : 'warn', state ? `launchd agent ${launchdLabel(unit)} is ${state}` : `no launchd agent ${launchdLabel(unit)}`, state === 'running' ? undefined : `${again} (installs and starts it), or vocorum restart`)
@@ -185,6 +201,8 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     const state = await taskState(unit)
     add('service', state === 'Running' ? 'ok' : 'warn', state ? `Task Scheduler task ${taskName(unit)} is ${state.toLowerCase()}` : `no Task Scheduler task ${taskName(unit)}`, state === 'Running' ? undefined : `${again} (installs and starts it), or vocorum restart`)
   }
+  const behind = await clockBehind(paths)
+  add('clock', behind ? 'fail' : 'ok', behind ? `this computer's clock says ${behind.says} UTC, and what was written here last is from ${behind.from} UTC` : `${new Date().toISOString().replace('T', ' ').slice(0, 16)} UTC`, 'Set the clock of this computer to the right time')
   const room = freeMb(paths.root)
   add('disk', room < LEAST_MB ? 'fail' : room < LOW_MB ? 'warn' : 'ok', `${room} MB free where the hub keeps its data`, room < LOW_MB ? 'Free some space on that disk: when it is full, no message can be saved' : undefined)
   const latency = await hubLatency(config, paths)

@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createClient } from '@libsql/client'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { backup, restore, wholeDatabase } from '../src/backup.ts'
-import { hubPaths, initHub, loadConfig } from '../src/config.ts'
+import { hubPaths, initHub, loadConfig, type HubConfig } from '../src/config.ts'
 import { DockStore } from '../src/dock.ts'
 import { exportHub, uninstall } from '../src/leave.ts'
 import { talkPaths } from '../src/talk-setup.ts'
@@ -520,7 +520,11 @@ test('uninstall lists before it acts, and keeps data unless told', async () => {
   expect(fs.existsSync(gone.root)).toBe(true)
   await uninstall(null, gone, { execute: true, deleteData: true, repo: '/nowhere' })
   expect(fs.existsSync(gone.root)).toBe(false)
-  expect(plan.by_hand.join(' ')).toMatch(/certificate/)
+  // The certificate, the passkey and Tailscale are his to undo only where a device could connect.
+  expect(plan.by_hand.join(' ')).not.toMatch(/certificate|Tailscale/)
+  const listener = { address: '203.0.113.7', port: 443, httpPort: null, names: ['desk.example.com'] }
+  const open = await uninstall({ port: 1, privateListener: listener } as unknown as HubConfig, gone, { execute: false, deleteData: false, repo: '/nowhere' })
+  expect(open.by_hand.join(' ')).toMatch(/certificate.*desk\.example\.com.*Tailscale/)
 })
 
 test('a file someone stored is in the backup whatever it is called; logs, locks and earlier backups are left out only where the hub keeps its own', async () => {

@@ -44,8 +44,8 @@ Good to know:
 - **Your data and keys:** in `~/.vocorum`. Set `VOCORUM_DIR` to keep them somewhere else.
 - **The `vocorum` command:** setup adds it. Before that, or for a hub in another folder, setup prints
   the line to use.
-- **Linux:** run `loginctl enable-linger "$USER"` if setup asks for it, so the hub goes on after you log
-  out. Without systemd it runs in the background and does not start after a reboot by itself:
+- **Linux:** the hub starts with the computer and goes on after you log out. If your system does not let
+  setup arrange that, it prints the command for it. Without systemd it runs in the background and does not start after a reboot by itself:
   `vocorum doctor` prints the line to add for that.
 - **macOS and Windows:** the hub starts when you log in, and runs while you are logged in.
 

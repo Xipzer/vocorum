@@ -33,7 +33,7 @@ const GROUP: Record<string, HealthGroup> = {
   bots: 'machines', 'kimaki-projects': 'machines',
   'discord-import': 'discord',
 }
-const QUIET_WHEN_OK = new Set(['node', 'openssl', 'config', 'disk', 'memory', 'ca-fingerprint', 'name', 'public-url'])
+const QUIET_WHEN_OK = new Set(['node', 'openssl', 'config', 'clock', 'disk', 'memory', 'ca-fingerprint', 'name', 'public-url'])
 
 // next: also of a check that is fine, for who wants to go on from there.
 type Words = { title: string; line?: (c: Check) => string | null; open?: { section: string; label: string }; next?: (c: Check) => Pick<HealthRow, 'open' | 'commands'> | undefined }
@@ -45,8 +45,9 @@ const WORDS: Record<string, Words> = {
   build: { title: 'Version', open: { section: 'updates', label: 'Update' }, line: (c) => (c.status === 'ok' ? 'The hub runs the newest build.' : c.status === 'warn' ? 'The hub runs older code than it has on disk.' : 'The hub or the app is not built.') },
   config: { title: 'Hub', line: () => 'No hub is set up on this computer.' },
   permissions: { title: 'Hub files', line: (c) => (c.status === 'ok' ? "Only you can read the hub's files." : 'Other users on this computer can read some hub files.') },
-  service: { title: 'Starts with the computer', line: (c) => (c.status === 'ok' ? 'The hub comes back by itself after a restart.' : 'The hub does not start by itself after a restart.') },
+  service: { title: 'Starts with the computer', line: (c) => (/starts when you log in|^(?:launchd agent|Task Scheduler)/.test(c.detail) && / (?:active|running)\b/.test(c.detail) && !/ not running/.test(c.detail) ? 'After a restart the hub comes back once somebody logs in to its computer.' : c.status === 'ok' ? 'The hub comes back by itself after a restart.' : 'The hub does not start by itself after a restart.') },
   hub: { title: 'Hub running', line: (c) => (c.status === 'ok' ? `Answers in ${number(c.detail)} ms.` : /^starting/.test(c.detail) ? 'Starting.' : /answers in/.test(c.detail) ? `Answers slowly (${number(c.detail)} ms), often while an import runs.` : /held by something else/.test(c.detail) ? 'Another program holds its port.' : 'The hub does not answer.') },
+  clock: { title: 'Clock', line: () => 'The newest message is from later than the clock of the hub’s computer says. See that the clock is right.' },
   disk: { title: 'Disk', line: (c) => `${number(c.detail)} MB free on the hub computer. When its disk is full, no message can be saved.` },
   memory: { title: 'Memory', line: (c) => `Uses ${number(c.detail)} MB, more than usual.` },
   'security-level': { title: 'Security level', line: (c) => LEVELS[level(c)] ?? 'Nobody can get in yet: nothing is open and no device can connect.', next: (c) => NEXT_LEVEL[level(c)] },

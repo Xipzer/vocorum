@@ -56,6 +56,13 @@ test('every row is plain words in its group, with no command to type', () => {
   // Things he would act on are there; workings that are fine are not (fingerprint, versions, names).
   for (const hidden of ['node', 'openssl', 'config', 'ca-fingerprint', 'name desk.example.ts.net', 'disk', 'memory', 'admin']) expect(by[hidden], hidden).toBeUndefined()
   expect(by['service']).toMatchObject({ group: 'hub', state: 'todo' })
+  // A service that waits for somebody to log in is not one that comes back by itself.
+  const said = (detail: string, status: 'ok' | 'warn' | 'fail', id = 'service') => healthRows([{ id, status, detail }])[0]?.line
+  expect(said('vocorum.service is active', 'ok')).toBe('The hub comes back by itself after a restart.')
+  for (const detail of ['vocorum.service is active, starts when you log in and stops when you log out', 'launchd agent dev.example is running', 'Task Scheduler task Vocorum is running'])
+    expect(said(detail, 'ok')).toBe('After a restart the hub comes back once somebody logs in to its computer.')
+  expect(said('launchd agent dev.example is not running', 'warn')).toBe('The hub does not start by itself after a restart.')
+  expect(said('behind', 'fail', 'clock')).toMatch(/See that the clock is right/)
   expect(by['hub']).toMatchObject({ group: 'hub', state: 'done' })
   expect(by['security-level']).toMatchObject({ group: 'security', state: 'done' })
   expect(by['security-level']!.line).toMatch(/^Level 1 of 4/)
