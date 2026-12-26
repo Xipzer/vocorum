@@ -631,6 +631,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   const canUnpin = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const body = useRef<HTMLDivElement>(null)
   usePlaceBack('pins', body, Boolean(pins?.length))
+  useRowsGlide(body, Boolean(pins))
   const noPins = desk && pins?.length === 0, protip = useTip('pin', noPins)
   return (
     <Panel title={W.pinnedMessages} icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor={`.chat-header [aria-label='${W.pinnedMessages}']`}>
