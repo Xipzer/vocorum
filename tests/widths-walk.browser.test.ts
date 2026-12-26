@@ -2,13 +2,14 @@
 // stands there its window is drawn through all the widths and heights of that device; what does not fit is read at each
 // (widths-kit.ts). So what is open is also seen to stay open while the window changes.
 // WIDTHS=. walks all the sizes, with usual names, long ones, and the largest and smallest letters (at night); a plain run
-// every surface at the hardest sizes with long names.
+// every surface at the hardest sizes with long names, and a round two of the four devices, in turn.
 // SURFACES=, WIDTHS_ON=, WIDTHS_WITH= are regexes; WIDTHS_OUT=<dir> writes all finds and a picture of each.
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { atRest, behaviour, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { fillSurfaces, SCREENS, walkSurfaces, type Filled, type Screen } from './surfaces-kit.ts'
 import { misfits, type Find } from './widths-kit.ts'
 
@@ -55,7 +56,7 @@ afterAll(async () => { await f?.stop() })
 
 type Found = Find & { walk: string; mode: string; where: string; at: string[] }
 const [onWalks, onModes] = [filter('WIDTHS_ON', /./), filter('WIDTHS_WITH', ALL ? /./ : /^long$/)]
-for (const [mode, { kept, names }] of Object.entries(WITH)) for (const { name, screen, few, sizes } of WALKS) {
+for (const [mode, { kept, names }] of Object.entries(WITH)) for (const { name, screen, few, sizes } of inTurn(WALKS, 2)) {
   if (!onWalks.test(name) || !onModes.test(mode)) continue
   test.skipIf(!behaviour)(`every page fits at every width: ${name}, ${mode}`, async () => {
     const found = new Map<string, Found>(), own = SCREENS[screen]
