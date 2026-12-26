@@ -39,6 +39,7 @@ export function whyFailed(error: unknown, step: string): Why {
   if (step !== 'check' && /Failed to connect to (?:the )?(?:user scope )?bus|System has not been booted with systemd/i.test(said)) return 'manager'
   if (error instanceof UpdateFailed) return error.why
   if ((step === 'download' || step === 'build') && /\b(?:ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH)\b|Could not resolve host/.test(said)) return 'offline'
+  if (step === 'look' && /\bgit (?:ls-remote|fetch) failed(?!: not found)/.test(said)) return 'offline'
   return AT[step] ?? 'other'
 }
 

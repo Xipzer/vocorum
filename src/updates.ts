@@ -424,6 +424,12 @@ export function publisherSilent(paths: HubPaths, now = Date.now()): boolean {
   return !!trust.keys && checked?.supported === true && !!checked.signed && now - Date.parse(checked.signed) > SILENT
 }
 
+/** When the version that runs was made (ms), as far as it is known. */
+export function versionDate(paths: HubPaths): number {
+  const { checked } = load(paths)
+  return (checked?.supported && Date.parse(checked.current.date)) || 0
+}
+
 /** Why the version that waits did not go in when it was tried. */
 export function failedUpdate(paths: HubPaths): string | null {
   const { checked, run } = load(paths)
@@ -550,9 +556,16 @@ async function named(repo: string, commit: string): Promise<Found & { target: st
 
 // Installs what check() found, or the version named in `unsigned`. Returns what happened (null: nothing to install); throws only
 // before anything was started.
+/** The look an update begins with. When it fails, whoever pressed Update is told why, not a minute later that it did not start. */
+export const lookToInstall = (paths: HubPaths, repo: string) => check(paths, repo).catch((error) => {
+  const { checked, run } = load(paths), now = Date.now()
+  if (checked?.supported && checked.target && !running(run)) save(paths, { run: { from: checked.current.commit, to: checked.target, started_at: now, finished_at: now, status: 'failed', step: 'look', error: updateSaid(whyFailed(error, 'look')) } })
+  throw error
+})
+
 export async function apply(paths: HubPaths, repo: string, { log = () => {}, unsigned }: { log?: (line: string) => void; unsigned?: string } = {}): Promise<Run | null> {
   if (unsigned !== undefined && source(repo) !== gitCheckout) throw new Error('This hub is not updated with git.')
-  const checked: Checked = unsigned === undefined ? await check(paths, repo) : { supported: true, checked_at: Date.now(), ...(await named(repo, unsigned)) }
+  const checked: Checked = unsigned === undefined ? await lookToInstall(paths, repo) : { supported: true, checked_at: Date.now(), ...(await named(repo, unsigned)) }
   if (!checked.supported) throw new Error(checked.reason)
   if (checked.blocked) throw new Error(checked.blocked)
   if (!checked.target || (unsigned === undefined && checked.available.length === 0)) return null
@@ -874,7 +887,9 @@ export class Updates {
   private next({ checked, run }: ReturnType<typeof load>) {
     if (!checked?.supported || !checked.target || checked.blocked) return null
     if (this.mode !== 'auto' && this.pressed === null) return null
-    return run?.status === 'failed' && run.to === checked.target && !(this.pressed !== null && run.started_at < this.pressed) ? null : checked
+    // One that could not even be looked at says nothing about the version: the next look that works tries it.
+    const since = run?.step === 'look' && checked.checked_at > run.started_at
+    return run?.status === 'failed' && run.to === checked.target && !since && !(this.pressed !== null && run.started_at < this.pressed) ? null : checked
   }
 
   // Automatic mode: installs what the last check found as soon as it may (waitsFor: three hours after

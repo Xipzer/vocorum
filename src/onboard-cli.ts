@@ -684,7 +684,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       if (result?.status === 'failed') process.exitCode = 1
       return true
     }
-    const checked = await updates.check(paths, repo)
+    const checked = await (flags['check'] === true ? updates.check : updates.lookToInstall)(paths, repo)
     if (!checked.supported) {
       await emit(checked, () => console.log(`${checked.reason}\nFor your agent: docs/update-with-an-agent.md`))
       return true
