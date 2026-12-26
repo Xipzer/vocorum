@@ -94,7 +94,7 @@ type TalkPaths = ReturnType<typeof talkPaths>
 export const files = (at: TalkPaths) => Object.fromEntries(Object.entries(MODELS).map(([key, m]) => [key, path.join(at.models, m.name)])) as Record<keyof typeof MODELS, string>
 
 const same = (a: string, b: string) => fs.existsSync(a) && fs.readFileSync(a).equals(fs.readFileSync(b))
-const hasPackages = (at: TalkPaths) => same(path.join(at.programs, 'package-lock.json'), path.join(PACKAGES, 'package-lock.json')) && fs.existsSync(path.join(at.programs, 'node_modules/onnxruntime-node'))
+const hasPackages = (at: TalkPaths, wanted = PACKAGES) => same(path.join(at.programs, 'package-lock.json'), path.join(wanted, 'package-lock.json')) && fs.existsSync(path.join(at.programs, 'node_modules/onnxruntime-node'))
 const hasModel = (at: Pick<TalkPaths, 'models'>, m: Fetched) => fs.statSync(path.join(at.models, m.name), { throwIfNoEntry: false })?.size === m.bytes
 
 const hasOwnVoice = (at: Pick<TalkPaths, 'env'>) => !!readEnv(at.env)['VOCORUM_TALK_VOICE']
@@ -128,11 +128,11 @@ export function lacking(at: TalkPaths, strength: TalkStrength): number {
   return strength === 'best' ? light + lacksOfBest(at.best, hasOwnVoice(at)) : light
 }
 
-/** Why the service cannot run, or null. */
-export function talkReadiness(paths: HubPaths): string | null {
+/** Why the service cannot run, or null. `wanted`: where another version than this one names its packages. */
+export function talkReadiness(paths: HubPaths, wanted?: string): string | null {
   const at = talkPaths(paths)
   if (!readEnv(at.env)['TALK_BOT_TOKEN']) return 'Talk is not set up here. Run: vocorum talk setup'
-  if (!hasPackages(at) || !Object.values(MODELS).every((m) => hasModel(at, m))) return 'Some of what talk runs on is missing or from an older version. Run: vocorum talk setup'
+  if (!hasPackages(at, wanted) || !Object.values(MODELS).every((m) => hasModel(at, m))) return 'Some of what talk runs on is missing or from an older version. Run: vocorum talk setup'
   return null
 }
 

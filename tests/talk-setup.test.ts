@@ -13,6 +13,7 @@ import { bestObstacle } from '../src/talk-best.ts'
 import { readEnv } from '../src/platform.ts'
 import { chosenVoice, fetchFile, files, makeBot, talkKilled, talkObstacles, talkPaths, talkReadiness, talkSlow, talkRemove, talkSetup, talkTerms, voiceNow } from '../src/talk-setup.ts'
 import { chooseTalk, chooseTalkVoice, talkChoice } from '../src/talk-choice.ts'
+import { talkVersion } from '../src/talk-run.ts'
 import { thisProcess, writePid } from '../src/folder-owner.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
@@ -46,6 +47,23 @@ test('one that was killed is said, with why that is most often; one that runs, e
   expect(talkKilled({ runs })).toMatch(/memory runs out.*2\.5 GB/)
   expect(talkKilled({ runs }, Date.now() + 1000)).toBeNull()
   fs.rmSync(path.dirname(runs), { recursive: true })
+})
+
+test('an update that changes nothing of Talk leaves the same Talk, whatever else is new; where it is not said, each is another', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talk-version-'))
+  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const program = path.join(dir, 'hub.mjs')
+  const built = (hub: string, at: number, talk?: string) => {
+    fs.writeFileSync(program, hub)
+    fs.utimesSync(program, at, at)
+    if (talk) fs.writeFileSync(path.join(dir, 'talk-version'), talk)
+    return talkVersion(program)
+  }
+  const unsaid = built('one', 1000)
+  expect(built('two', 2000)).not.toBe(unsaid)
+  const first = built('three', 3000, 'a')
+  expect(built('four', 4000, 'a')).toBe(first)
+  expect(built('five', 5000, 'b')).not.toBe(first)
 })
 
 test('a slow computer is told what that means for him, and is no obstacle', () => {
@@ -234,6 +252,11 @@ test('the voice: chosen in the app by the owner alone, fetched when it is not he
     }
     await makeBot({ ...t.config, port: t.hub.port }, paths, false)
     expect(talkReadiness(paths)).toBeNull()
+    // An update that names other packages than are here: the Talk that runs goes on until setup is run again.
+    const newer = fs.mkdtempSync(path.join(os.tmpdir(), 'newer-packages-'))
+    onTestFinished(() => fs.rmSync(newer, { recursive: true, force: true }))
+    fs.writeFileSync(path.join(newer, 'package-lock.json'), '{}')
+    expect([talkReadiness(paths, newer), talkReadiness(paths, path.resolve('src/talk-programs'))]).toEqual([expect.stringContaining('from an older version'), null])
     expect(await now()).toBe('af_heart')
     expect(chosenVoice(at)).toBeNull()
 

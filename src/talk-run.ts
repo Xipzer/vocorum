@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import tls from 'node:tls'
+import { pathToFileURL } from 'node:url'
 import type { HubConfig, HubPaths } from './config.ts'
 import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
@@ -30,8 +31,18 @@ import { FIRST_VOICE } from './talk/voices.ts'
 const CARD_VOICE_STARTS_MS = 120_000
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const saidBeside = (program: string) => path.join(path.dirname(program), 'talk-version')
+/** Which Talk the built program holds (scripts/build.mjs writes it beside it): most updates of Vocorum change nothing of
+ *  Talk. Where it is not said, every new program is another Talk. */
+export const talkVersion = (program: string) => (fs.existsSync(saidBeside(program)) ? fs.readFileSync(saidBeside(program), 'utf8') : String(fs.statSync(program).mtimeMs))
+
 export async function talkRun(config: HubConfig, paths: HubPaths) {
   const at = talkPaths(paths)
+  // As its service names it: where every version has a folder of its own that is the link to the newest, and the folder
+  // this one came from is deleted while it goes on.
+  const program = process.argv[1]!
+  const started = talkVersion(program)
+  const built = fs.existsSync(saidBeside(program)) ? pathToFileURL(program) : undefined
   const missing = talkReadiness(paths)
   // Nothing a restart by the service manager would mend.
   if (missing) return log(`talk: ${missing}`)
@@ -68,13 +79,13 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
 
   loadFrom(at.programs)
   // Once: an update brings another one while this one goes on running, which knows only its own.
-  const program = path.join(at.programs, 'voice.mjs')
-  fs.copyFileSync(at.voiceSource, program)
+  const speaks = path.join(at.programs, 'voice.mjs')
+  fs.copyFileSync(at.voiceSource, speaks)
   /** `forCard`: what one on the graphics card needs besides (talk-card.ts). */
   const startVoice = async (forCard?: Record<string, string>): Promise<{ voice: Voice; end(): Promise<void> }> => {
     // The bot's key is nothing for the voice.
     const key = crypto.randomBytes(24).toString('hex')
-    const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
+    const voice = spawn(process.execPath, [speaks, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
     let resting = false
     if (!forCard) {
       voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
@@ -84,16 +95,16 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => ((resting = true), endProgram(voice, () => voice.stdin.end())) }
   }
   const light: Opens = async (ended) => {
-    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message))
+    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message), { program: built })
     return { hearing, end: hearing.end }
   }
   const best: Opens = async (ended, stop) => {
-    const program = await startBest(at.best, (why) => ending || ended(why), { stop })
-    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message), { best: program.hears, stop }).catch(async (error) => {
-      await program.stop()
+    const its = await startBest(at.best, (why) => ending || ended(why), { stop })
+    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message), { best: its.hears, program: built, stop }).catch(async (error) => {
+      await its.stop()
       throw error
     })
-    return { hearing, end: () => Promise.all([hearing.end(), program.stop()]) }
+    return { hearing, end: () => Promise.all([hearing.end(), its.stop()]) }
   }
   fs.rmSync(at.standIn, { force: true })
   const parts = twoStrengths(best, light, (why) => {
@@ -141,16 +152,15 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
       if (fs.existsSync(file)) tls.setDefaultCACertificates([...usual, fs.readFileSync(file, 'utf8')])
     },
   })
-  await bot.login()
-  // An update of Vocorum restarts the hub, and this connects again: as the new version, which its service starts.
+  // An update of Vocorum restarts the hub, and this connects again: with another Talk in it as that one, which its service
+  // starts. With the same one it goes on: a start takes ten seconds, and nobody is heard meanwhile.
   // Where the new version wants other models than are here, this one goes on until setup is run again.
-  const version = () => fs.statSync(process.argv[1]!).mtimeMs
-  const started = version()
   // systemd and launchd each name what they run.
   const managed = process.env['INVOCATION_ID'] || process.env['XPC_SERVICE_NAME']?.endsWith('-talk-preview')
   bot.client.on('shardReady', () => {
-    if (managed && version() !== started && !talkReadiness(paths)) void end(1, 'Vocorum was updated')
+    if (managed && talkVersion(program) !== started && !talkReadiness(paths, path.join(path.dirname(program), '../src/talk-programs'))) void end(1, 'Vocorum was updated')
   })
+  await bot.login()
   fs.writeFileSync(at.ready, `${process.pid}\n`)
   log('talk: ready')
 }
