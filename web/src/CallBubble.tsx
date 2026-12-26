@@ -21,6 +21,7 @@ const SIZE = 64
 const EDGE = 12 // from the sides, the status bar and the home bar
 const AROUND = 8 // more, for a room that draws round its face
 const CLEAR = 8 // from the header and the message box
+const NEW_BAR = 45 // under the header, whether it is there or not: the bar of what is new, which ends in its X (media.css)
 const SLOP = 6 // a tap moves less than this
 const IDLE_MS = 3000
 const HOLD_MS = 300 // a press held this long is a hold, not a click
@@ -47,7 +48,7 @@ function remembered(): Spot {
 const visible = (r: DOMRect) => r.width > 0 && r.height > 0
 
 // Where the face may rest now: inside the safe area (the layer's padding), below any header at
-// the top of the screen and above any message box, the keyboard and the user panel.
+// the top of the screen with what hangs from it, and above any message box, the keyboard and the user panel.
 function room(layer: HTMLElement, edge = EDGE) {
   const pad = getComputedStyle(layer)
   const inset = (v: string) => parseFloat(v) || 0
@@ -60,7 +61,8 @@ function room(layer: HTMLElement, edge = EDGE) {
   let bottom = Math.min(h - inset(pad.paddingBottom), h - kb, vv ? vv.offsetTop + vv.height : h) - edge
   for (const el of document.querySelectorAll<HTMLElement>('.chat-header')) {
     const r = el.getBoundingClientRect()
-    if (visible(r) && r.top < h / 3) top = Math.max(top, r.bottom + CLEAR)
+    // Its margin is the room of what is docked under it: a live shell with its End.
+    if (visible(r) && r.top < h / 3) top = Math.max(top, r.bottom + inset(getComputedStyle(el).marginBottom) + NEW_BAR + CLEAR)
   }
   // Where the app lays the keyboard over the page, the message box rises over it by a transform
   // that has only just set off: the room is counted to where the box will stand, so the face

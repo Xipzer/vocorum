@@ -139,7 +139,7 @@ test.skipIf(!chrome)('phone: the call floats as a face that drags, springs to th
     // In the room: its own controls, no bubble, no pill.
     expect(await bubble.count()).toBe(0)
 
-    // In a thread: the face, not the pill, at the top right under the header.
+    // In a thread: the face, not the pill, at the top right under the header and the bar of what is new.
     await go(p, `#/c/${demo.thread.id}`)
     await p.locator('.footer:visible').first().waitFor()
     await bubble.waitFor()
@@ -149,7 +149,7 @@ test.skipIf(!chrome)('phone: the call floats as a face that drags, springs to th
     let b = await box(p)
     expect(b.width).toBe(64)
     expect(b.x).toBe(390 - 12 - 64)
-    expect(b.y).toBeCloseTo(head.y + head.height + 8, 0)
+    expect(b.y).toBeCloseTo(head.y + head.height + 45 + 8, 0)
     // The ring is the level: loud, then quiet.
     await p.evaluate(() => { (window as { fixtureLevel?: number }).fixtureLevel = 1 })
     await expect.poll(() => p.locator('.call-bubble-ring').evaluate((el) => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.9)
@@ -212,7 +212,7 @@ test.skipIf(!chrome)('phone: the call floats as a face that drags, springs to th
     await rest(p)
     b = await box(p)
     expect(b.x).toBe(390 - 12 - 64)
-    expect(b.y).toBeCloseTo(head.y + head.height + 8, 0)
+    expect(b.y).toBeCloseTo(head.y + head.height + 45 + 8, 0)
     await drag(p, cdp, centre(b), { x: 340, y: 360 })
     await rest(p)
     b = await box(p)
