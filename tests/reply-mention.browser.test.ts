@@ -86,7 +86,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a voice
       await page.getByRole('button', { name: 'Record a voice message' }).click()
       await page.locator('.recording-label .num').filter({ hasText: /^0:0[1-9]/ }).waitFor()
     }
-    const posted = () => page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/client/channels/${channel}/messages`))
+    // The hub hears of a note before its last byte is up, or takes it after: the same words either way.
+    const posted = () => page.waitForRequest((r) => r.method() === 'POST' && new RegExp(`/client/channels/${channel}/messages(/when-uploaded)?$`).test(r.url()))
 
     // The ping is turned off while recording.
     await hoverReply(page, question.id)
