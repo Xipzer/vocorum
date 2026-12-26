@@ -228,8 +228,11 @@ check('screens that are signed a little later are waited for, and taken with the
   way.times.signed = 3000
   const { page } = await open('phone')
   await openUpdates(page)
+  // The app fetches them behind what else he does, until he waits for them.
+  expect(shell.hurried).toBe(false)
   await press('Update now')
   await says('Loading the new version.')
+  expect(shell.hurried).toBe(true)
   await says(/^Vocorum is up to date\nUpdated just now\.$/)
   await rests()
   await oneMove('Update now')

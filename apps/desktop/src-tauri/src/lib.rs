@@ -26,6 +26,7 @@ mod films;
 mod closing;
 #[cfg(desktop)]
 mod frame;
+mod gives_way;
 mod ground;
 mod line;
 mod lock;
@@ -775,9 +776,12 @@ async fn forget_hub(home: Home) -> Result<(), String> {
 }
 
 // UI over the air (bundles.rs): the page asks whether a new interface is ready, moves to it
-// when that costs the person nothing, and says when it has drawn.
+// when that costs the person nothing, and says when it has drawn. `now`: he pressed Update and waits for it.
 #[tauri::command]
-fn ui_pending(home: Home) -> Option<u64> {
+fn ui_pending(home: Home, now: Option<bool>) -> Option<u64> {
+  if now == Some(true) {
+    home.bundles.hurry();
+  }
   home.bundles.ready()
 }
 

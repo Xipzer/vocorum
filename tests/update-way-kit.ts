@@ -166,7 +166,7 @@ export async function openWay(way: Way, kind: Kind, { fetches = 500, offer = nul
   const shell = {
     /** The screens the app shows, those it has fetched and holds ready, and how often a page asked it to move. */
     running: SCREENS.old, ready: null as number | null, applied: 0,
-    version: '0.2.70', installed: 0, asked: [] as string[],
+    version: '0.2.70', installed: 0, asked: [] as string[], hurried: false,
     page: first, loads: 0,
     /** How often a page asked the hub to update. */
     posts: 0,
@@ -203,10 +203,13 @@ export async function openWay(way: Way, kind: Kind, { fetches = 500, offer = nul
   }
   if (native) {
     await context.addInitScript(BRIDGE)
-    await context.exposeFunction('shellSays', async (cmd: string) => {
+    await context.exposeFunction('shellSays', async (cmd: string, args?: { now?: boolean }) => {
       if (cmd === 'look') return void look()
       shell.asked.push(cmd)
-      if (cmd === 'ui_pending') return shell.ready
+      if (cmd === 'ui_pending') {
+        shell.hurried ||= args?.now === true
+        return shell.ready
+      }
       if (cmd === 'ui_apply') {
         if (!shell.ready) throw new Error('No UI bundle is ready')
         shell.applied++

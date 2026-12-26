@@ -56,11 +56,12 @@ export function typing() {
 // The build this page runs; null: the dev server has none.
 const loadedEntry = () => document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src') ?? null
 
-/** The screens that stand ready in place of this page's own, by name, or null. Undefined: offline, or the hub is restarting. */
-export async function otherScreens(): Promise<string | null | undefined> {
+/** The screens that stand ready in place of this page's own, by name, or null. Undefined: offline, or the hub is restarting. `now`: he pressed
+ *  Update, so an app does not leave them until its line is free. */
+export async function otherScreens(now = false): Promise<string | null | undefined> {
   let ready: string | null = null
   if (native) {
-    const seq = await invoke<number | null>('ui_pending').catch(() => null)
+    const seq = await invoke<number | null>('ui_pending', { now }).catch(() => null)
     if (seq) ready = `ui:${seq}`
   } else try {
     const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin' })

@@ -87,6 +87,12 @@ impl Line {
     Ok((client, Over { shared: self.shared.clone(), heard: self.heard.clone() }))
   }
 
+  /// How long nothing has been asked over it; none at all while an answer is on its way.
+  pub fn idle(&self) -> Duration {
+    let shared = lock(&self.shared);
+    if shared.open > 0 { Duration::ZERO } else { shared.used.elapsed() }
+  }
+
   /// Whether an answer is on its way.
   pub fn in_use(&self) -> bool {
     lock(&self.shared).open > 0
@@ -232,6 +238,21 @@ mod tests {
     assert!(!has());
     line.take().unwrap();
     assert!(has());
+  }
+
+  #[test]
+  fn a_line_is_idle_from_the_end_of_its_last_answer() {
+    let _in_its_runtime = tauri::async_runtime::handle();
+    let line = Line::new(client).unwrap();
+    let (_, one) = line.take().unwrap();
+    let (_, other) = line.take().unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    drop(one);
+    assert_eq!(line.idle(), Duration::ZERO);
+    drop(other);
+    assert!(line.idle() < Duration::from_millis(30));
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(line.idle() >= Duration::from_millis(30));
   }
 
   #[tokio::test]

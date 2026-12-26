@@ -754,6 +754,15 @@ pub async fn before_sleep<T>(request: impl Future<Output = T>) -> Option<T> {
   }
 }
 
+fn under_way(still: usize) -> bool {
+  still_coming() || GIVES.load(Ordering::SeqCst) > 0 || BUSY.load(Ordering::SeqCst) > still
+}
+
+/// Whether something of his goes to a hub, or did a moment ago, sent by the app or by iOS.
+pub fn on_its_way() -> bool {
+  under_way(0) || !earlier_ones().is_empty()
+}
+
 fn stay_awake() {
   if !sleeping() && !AWAKE.swap(true, Ordering::SeqCst) {
     system::hold();
@@ -764,7 +773,7 @@ fn stay_awake() {
 /// While he is away and something is under way: the app is kept awake, and what is whole here and not yet at the hub gets a
 /// request of iOS's own beside it, also what the page brings meanwhile.
 async fn awake() {
-  let more = || still_coming() || GIVES.load(Ordering::SeqCst) > 0 || BUSY.load(Ordering::SeqCst) > STILL.load(Ordering::SeqCst);
+  let more = || under_way(STILL.load(Ordering::SeqCst));
   loop {
     while AWAY.load(Ordering::SeqCst) && !sleeping() {
       // Asked first: a file that becomes whole after this is found below or in the next round.

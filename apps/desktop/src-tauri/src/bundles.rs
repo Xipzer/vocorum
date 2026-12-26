@@ -34,7 +34,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -42,6 +42,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::gives_way::GivesWay;
 use crate::homes::Home;
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UI_PUBKEY");
@@ -139,6 +140,10 @@ pub struct Bundles {
   drawn: AtomicBool,
   /// It was loaded again by itself, and none has drawn since.
   again: AtomicBool,
+  /// He pressed Update and waits for the next one.
+  hurried: AtomicBool,
+  /// Since when the hub has a newer one that is not here yet: a line that breaks does not begin its waiting anew.
+  waits: Mutex<Option<Instant>>,
 }
 
 fn version(v: &str) -> Option<(u64, u64, u64)> {
@@ -300,7 +305,7 @@ impl Bundles {
     }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
-    let bundles = Bundles { dir, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+    let bundles = Bundles { dir, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default() };
     bundles.choose(app_version);
     bundles
   }
@@ -422,6 +427,10 @@ impl Bundles {
 
   pub fn ready(&self) -> Option<u64> {
     self.saved.lock().unwrap().ready
+  }
+
+  pub fn hurry(&self) {
+    self.hurried.store(true, Relaxed);
   }
 
   fn trial(&self) -> Option<u64> {
@@ -553,6 +562,8 @@ impl Bundles {
       return Err(error.to_string());
     }
     saved.ready = Some(manifest.seq);
+    self.hurried.store(false, Relaxed);
+    *self.waits.lock().unwrap() = None;
     self.save(&saved);
     self.prune(&saved);
     Ok(())
@@ -640,14 +651,33 @@ async fn check(home: &Home) -> Result<(), String> {
   let Some(key) = PUBKEY else { return Ok(()) };
   let _one = CHECKING.lock().await;
   let Some(hub) = home.signed_in() else { return Ok(()) };
+  let hurries = || home.bundles.hurried.load(Relaxed);
+  let since = home.bundles.waits.lock().unwrap().unwrap_or_else(Instant::now);
+  let way = GivesWay::to(home, since, hurries);
   let ask = |path: String| {
-    let hub = hub.clone();
+    let (hub, way) = (hub.clone(), &way);
     async move {
-      let response = hub.send(reqwest::Method::GET, &path, Default::default(), Vec::new()).await.map_err(|e| e.message())?;
+      // The question whether there is one is small and goes at once; its answer, when there is one, is not.
+      let question = path.starts_with("/client/ui/manifest");
+      if !question {
+        way.turn(Duration::ZERO).await;
+      }
+      let response = if hurries() { hub.send(reqwest::Method::GET, &path, Default::default(), Vec::new()).await } else { hub.behind(&path).await }.map_err(|e| e.message())?;
       if response.content_length().is_some_and(|n| n > MAX_BUNDLE) {
         return Err(format!("{path} is larger than a bundle can be"));
       }
-      Ok((response.status().as_u16(), response.bytes().await.map_err(|e| e.to_string())?))
+      let status = response.status().as_u16();
+      if question {
+        *home.bundles.waits.lock().unwrap() = (status == 200).then_some(since);
+      }
+      if status != 200 {
+        return Ok((status, Default::default()));
+      }
+      let bytes = tokio::select! {
+        bytes = way.whole(response) => bytes.map_err(|e| e.to_string())?,
+        _ = hub.gone() => return Err("the line is a new one".into()),
+      };
+      Ok((status, bytes))
     }
   };
   let built_in = Box::new(|path: &str| home.app.asset_resolver().get(path.to_string()).map(|asset| asset.bytes));
@@ -846,7 +876,7 @@ mod tests {
       unpack(&archive, &five, &root).unwrap();
       std::fs::write(dir.join("ui/5/manifest.json"), &manifest).unwrap();
       std::fs::write(dir.join("ui/5/manifest.sig"), &signature).unwrap();
-      let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+      let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default() };
 
       let (archive, files) = bundle(SIX);
       let (manifest, signature) = signed(&key, 6, &archive, &files);
@@ -1212,7 +1242,7 @@ mod tests {
       std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
     }
     // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
-    let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+    let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default() };
     bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
     let left = |name: &str| dir.join("ui").join(name).is_dir();
     assert!(!left("1") && left("2") && left("3.tmp/files"));
@@ -1231,7 +1261,7 @@ mod tests {
 
   #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
-    let bundles = Bundles { dir: std::env::temp_dir(), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+    let bundles = Bundles { dir: std::env::temp_dir(), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).
     assert_eq!(bundles.takes_at_once(false), Some(9));
     // A window is open: the page chooses when to move (fresh.ts), never under the person.

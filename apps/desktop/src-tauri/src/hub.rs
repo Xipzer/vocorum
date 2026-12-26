@@ -128,6 +128,9 @@ pub struct Hub {
   pub tls: Arc<rustls::ClientConfig>,
   /// The app's requests to the hub.
   pub line: Line,
+  /// What the app fetches for itself while he waits for nothing (gives_way.rs). A connection of its own, for on the one above
+  /// the hub sends up to 2 MB ahead of what is read: this one at most 32 KB, a quarter of a second of a line of 1 Mbit/s.
+  behind: Line,
   /// Files on their way to the hub (uploads.rs, photos.rs), on connections of their own, HTTP/1.1.
   /// On the one HTTP/2 connection a long upload would share a TCP stream with everything the page
   /// asks: on a slow link the upload's bytes already handed to the system go first, and one lost
@@ -293,16 +296,23 @@ impl Hub {
   pub fn new(config: HubConfig, dir: &Path) -> Result<Hub, String> {
     let ca = STD64.decode(&config.ca_der).map_err(|_| "Bad saved CA".to_string())?;
     let tls = Arc::new(tls_config(&ca)?);
-    let (named, trusted) = (config.clone(), tls_config_for_requests(&ca)?);
-    let line = Line::new(move || {
-      Self::client(&named, trusted.clone())?
-        // Line lets it go, and never while an answer is still coming.
-        .pool_idle_timeout(None)
-        .build()
-        .map_err(|e| e.to_string())
-    })?;
+    let trusted = tls_config_for_requests(&ca)?;
+    let shared = |ahead: Option<u32>| {
+      let (named, trusted) = (config.clone(), trusted.clone());
+      Line::new(move || {
+        Self::client(&named, trusted.clone())?
+          .http2_initial_stream_window_size(ahead)
+          // Line lets it go, and never while an answer is still coming.
+          .pool_idle_timeout(None)
+          .build()
+          .map_err(|e| e.to_string())
+      })
+    };
+    let (line, mut behind) = (shared(None)?, shared(Some(32 * 1024))?);
+    // One line to the hub, whichever connection brings something.
+    behind.heard = line.heard.clone();
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, line, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0 })
+    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0 })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -340,6 +350,7 @@ impl Hub {
     let mut hub = Hub::new(self.config.clone(), &self.dir)?;
     // What still comes over the old connections comes over the same line.
     hub.line.heard = self.line.heard.clone();
+    hub.behind.heard = self.line.heard.clone();
     if let Ok(held) = self.token.try_lock() {
       *hub.token.get_mut() = held.clone();
     }
@@ -652,12 +663,16 @@ impl Hub {
   /// One question over the shared connection. While another answer still comes in, a new connection that got no further in
   /// its time is tried again: the line is full, not gone, and what was asked over it never left this device.
   pub async fn asked(&self, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
+    Self::over_line(&self.line, ask).await
+  }
+
+  async fn over_line(line: &Line, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
     loop {
-      let (http, over) = self.line.take().map_err(HubError::Other)?;
+      let (http, over) = line.take().map_err(HubError::Other)?;
       let began = std::time::Instant::now();
       match crate::line::send(ask(&http)).await {
         Ok(response) => return Ok(over.carries(response)),
-        Err(error) if error.is_connect() && error.is_timeout() && self.line.heard.since(began) => continue,
+        Err(error) if error.is_connect() && error.is_timeout() && line.heard.since(began) => continue,
         Err(error) => return Err(unreachable(error)),
       }
     }
@@ -671,11 +686,19 @@ impl Hub {
   // One request with the bearer token; on 401 sign in once more and retry.
   // The body is shared, not copied, when a refused token makes it go again (an upload can be large).
   pub async fn send(&self, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: impl Into<bytes::Bytes>) -> Result<Carried, HubError> {
-    let body: bytes::Bytes = body.into();
+    self.send_over(&self.line, method, path_and_query, headers, body.into()).await
+  }
+
+  /// A file the app wants for itself. How fast it comes is up to who reads it.
+  pub async fn behind(&self, path: &str) -> Result<Carried, HubError> {
+    self.send_over(&self.behind, reqwest::Method::GET, path, Default::default(), Default::default()).await
+  }
+
+  async fn send_over(&self, line: &Line, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: bytes::Bytes) -> Result<Carried, HubError> {
     let mut retried = false;
     loop {
       let token = self.token().await?;
-      let asked = self.asked(|http| {
+      let asked = Self::over_line(line, |http| {
         let request = http.request(method.clone(), self.url(path_and_query)).headers(headers.clone()).bearer_auth(&token);
         // A session that ran out while he is on another account is no removal: the hub looks at the key.
         request.header(KEY_HEADER, &self.config.key_id).body(body.clone())

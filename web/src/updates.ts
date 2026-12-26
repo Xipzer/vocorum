@@ -303,7 +303,7 @@ async function askHub() {
 // is taken, and this page ends.
 async function throughScreens(on: On) {
   for (; ; await on(turn(500))) {
-    const ready = await on(otherScreens()), { screens, ui } = state.hub?.reach ?? {}
+    const ready = await on(otherScreens(true)), { screens, ui } = state.hub?.reach ?? {}
     const shell = native && screens && screens !== 'none' && performance.now() - version.at < SOON ? (await on(appInfo().catch(() => null)))?.ui : undefined
     if (shell && (screens === 'coming' || ((shell.running ?? shell.builtin) !== ui?.seq && ready !== `ui:${ui?.seq}`))) {
       begin('screens')
