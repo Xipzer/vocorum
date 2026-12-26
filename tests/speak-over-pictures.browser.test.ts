@@ -300,8 +300,10 @@ test.skipIf(!speaks)('taken back while it goes up: pictures and recording are in
 
 test.skipIf(!speaks)('the line is lost as it is sent: it waits in the chat, also over a restart, and goes once', async () => {
   let away = false, tries = 0
-  const p = await open('desktop', (p) => p.route(/\/client\/channels\/\d+\/messages$/, async (r) => {
+  const p = await open('desktop', (p) => p.route(/\/client\/channels\/\d+\/messages(\/when-uploaded)?$/, async (r) => {
     if (r.request().method() !== 'POST' || !away) return r.continue()
+    // Nor may the hub send it by itself once its files are up: the page has to.
+    if (r.request().url().endsWith('/when-uploaded')) return r.abort('connectionreset')
     tries++
     // The first one arrives and its answer is lost.
     if (tries === 1) await r.fetch().catch(() => {})

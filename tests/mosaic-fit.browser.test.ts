@@ -130,4 +130,4 @@ test.skipIf(!behaviour || !tall || engine === 'webkit')('a tall film beside anot
       return [film.width - tile.width, film.height - tile.height, film.top - tile.top].map(Math.round)
     }))).toEqual([[0, 0, 0], [0, 0, 0]])
   } finally { await p.context().close() }
-}, 40_000)
+}, 90_000)

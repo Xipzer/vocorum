@@ -269,7 +269,8 @@ test.skipIf(!ready)('the storage gives back a waiting note and picture before th
       expect(await run('posts')).toEqual([])
       await p.waitForTimeout(500)
     }
-    expect(await run('held')).toEqual({ note: 70_000, failed: null, picture: 50_000, error: null })
+    // Read anew from the storage: a busy computer needs a moment for that.
+    await expect.poll(() => run('held')).toEqual({ note: 70_000, failed: null, picture: 50_000, error: null })
     expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
   } finally { await context.close() }
 }, 60_000)

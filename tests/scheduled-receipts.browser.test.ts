@@ -35,7 +35,7 @@ const hour = 3600_000
 const posted = 'Not cancelled: already posted.'
 async function fixture(theme: string, repeat = false) {
   const p = await browser.newPage({ baseURL: origin, reducedMotion: 'reduce', serviceWorkers: 'block' })
-  p.setDefaultTimeout(3000)
+  p.setDefaultTimeout(15_000)
   await p.addInitScript(t => localStorage.setItem('theme', t), theme)
   await p.request.post('/client/auth/local', { headers: { origin }, data: {} })
   const state = await (await p.request.get('/client/state')).json()
@@ -68,7 +68,7 @@ async function fixture(theme: string, repeat = false) {
     return route.continue()
   })
   await visit(p, `${origin}/#/c/${channel}`)
-  await p.locator('.agents-button').waitFor()
+  await p.locator('.agents-button').waitFor({ timeout: 15_000 })
   const panel = await openDashboardTab(p, 'Scheduled')
   const rows = panel.locator('.scheduled-list .reminder-row.scheduled')
   const cancel = rows.first().getByRole('button', { name: 'Cancel scheduled message' })

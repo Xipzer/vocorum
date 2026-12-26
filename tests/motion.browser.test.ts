@@ -609,7 +609,8 @@ test.skipIf(!ready)('the list shrinking before the scroll event of a placed mess
     await p.goto(page.url())
     const here = p.locator('.chat:not(.split) .messages').first()
     await here.locator('.message').last().waitFor()
-    await expect.poll(() => gap(p)).toBeLessThanOrEqual(1)
+    // What the tests before sent may not all be read yet: then the chat opens at its New line.
+    await expect.poll(async () => { await here.evaluate((el) => { el.scrollTop = el.scrollHeight }); return gap(p) }).toBeLessThanOrEqual(1)
     await frames(p, 5)
     const result = await p.evaluate(async (channelId) => {
       const el = document.querySelector<HTMLElement>('.chat:not(.split) .messages')!

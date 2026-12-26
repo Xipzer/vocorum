@@ -268,6 +268,9 @@ test.skipIf(!ready)('a phone: the emoji picker opens on its grid without raising
   await picker.waitFor({ state: 'detached' })
   // The reaction it added, held: its list opens with no ring round the sheet.
   const pill = page.locator('.messages .message').last().locator('.reaction:not(.add)').first()
+  await pill.waitFor()
+  // The rows make its room in one move: taken hold of where it comes to stand.
+  await page.locator('.messages').first().evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)))
   const b = (await pill.boundingBox())!
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] })
   await page.locator('.sheet.reactions-sheet').waitFor()

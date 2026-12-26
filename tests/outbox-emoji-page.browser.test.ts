@@ -93,7 +93,8 @@ test.skipIf(!behaviour)('a list that never comes lets the words go as typed, and
     await expect.poll(() => rows(p, 'zz-never').count(), { timeout: 1_000 }).toBe(2)
     await p.clock.runFor(6_000)
     await expect.poll(() => kept(p)).toBe(0)
-    expect((await onHub(p, thread, 'zz-never')).sort()).toEqual(['zz-never :party:', 'zz-never next'])
+    // (By now the demo bot may have answered, naming the words it got.)
+    expect((await onHub(p, thread, 'zz-never')).filter((words) => !words.startsWith('Got it')).sort()).toEqual(['zz-never :party:', 'zz-never next'])
   } finally { await p.context().close() }
 }, 60_000)
 

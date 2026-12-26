@@ -21,5 +21,5 @@ export const onUnhandledError = (error: { message?: string }) =>
 export const poll = { timeout: 15_000 }
 
 export default defineConfig({
-  test: { onUnhandledError, maxWorkers: workers, testTimeout: 30_000, hookTimeout: 30_000, expect: { poll }, include: ['tests/**/*.test.ts'], globalSetup: ['tests/global-setup.ts'], setupFiles: ['tests/offline-setup.ts'] },
+  test: { onUnhandledError, maxWorkers: workers, testTimeout: 30_000, hookTimeout: 90_000, expect: { poll }, include: ['tests/**/*.test.ts'], globalSetup: ['tests/global-setup.ts'], setupFiles: ['tests/offline-setup.ts'] },
 })

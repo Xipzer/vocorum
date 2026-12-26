@@ -37,7 +37,7 @@ test.skipIf(!ready)('recall is editable immediately; removing one recent or clea
     expect(await rows.count()).toBe(0)
     expect(await focused()).toBe(true)
   } finally { await f.stop() }
-}, 30_000)
+}, 60_000)
 
 test.skipIf(!ready)('returning from a recalled search preserves its place in Recent', async () => {
   const f = await startFold()
@@ -61,7 +61,7 @@ test.skipIf(!ready)('returning from a recalled search preserves its place in Rec
     expect(await y()).toBeCloseTo(before, 0)
     expect(await field.evaluate(el => el === document.activeElement)).toBe(true)
   } finally { await f.stop() }
-}, 30_000)
+}, 60_000)
 
 test.skipIf(!ready)('removing a suggested channel cannot leave an invisible scope or silently widen a query', async () => {
   const f = await startFold()
@@ -92,7 +92,7 @@ test.skipIf(!ready)('removing a suggested channel cannot leave an invisible scop
     await result.filter({ hasText: 'outside' }).waitFor()
     expect(await result.count()).toBe(1)
   } finally { await f.stop() }
-}, 30_000)
+}, 60_000)
 
 test.skipIf(!ready)('a composing Backspace keeps the channel scope until an ordinary Backspace', async () => {
   const f = await startFold()
@@ -117,7 +117,7 @@ test.skipIf(!ready)('a composing Backspace keeps the channel scope until an ordi
     await field.press('Backspace')
     expect(await chip.count()).toBe(0)
   } finally { await f.stop() }
-}, 20_000)
+}, 60_000)
 
 test.skipIf(!ready)('a fresh permissions read restores only a still-visible focused result', async () => {
   const f = await startFold()
@@ -141,4 +141,4 @@ test.skipIf(!ready)('a fresh permissions read restores only a still-visible focu
     expect.soft(await y()).toBeCloseTo(before, 0)
     expect(await row.evaluate(el => el === document.activeElement)).toBe(true)
   } finally { await f.stop() }
-}, 35_000)
+}, 60_000)

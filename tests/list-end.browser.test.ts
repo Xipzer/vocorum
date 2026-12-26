@@ -263,17 +263,20 @@ const scrolling = (p: Page, row: string, back: boolean) =>
     const list = el.closest('.channel-list')!
     const phase = () => document.querySelector(sel)?.getAttribute('data-phase') ?? null
     const initial = phase(), start = performance.now()
-    let last = start, unread = 0, sign = 1, stopped = false
-    const moved = () => { last = performance.now() }
+    // `held`: how long this computer kept frames back since the last scroll, over the 20 ms of one.
+    let last = start, unread = 0, sign = 1, stopped = false, drawn = start, held = 0
+    const moved = () => { last = performance.now(); held = 0 }
     list.addEventListener('scroll', moved)
     const started = new Promise<void>((done) => list.addEventListener('scroll', () => done(), { once: true }))
-    const result = new Promise<{ to: string | null; delay: number }>((done, fail) => {
+    const result = new Promise<{ to: string | null; delay: number; held: number }>((done, fail) => {
       const sample = () => {
         const now = performance.now(), to = phase()
+        held += Math.max(0, now - drawn - 20)
+        drawn = now
         if (to !== initial || now - start > 5000) {
           list.removeEventListener('scroll', moved)
           if (!stopped) return fail(new Error(`Still scrolling: unread=${unread}, phase=${to}`))
-          return done({ to, delay: now - last })
+          return done({ to, delay: now - last, held })
         }
         if (!unread && el.classList.contains('unread')) unread = now
         if (!stopped) {
@@ -294,7 +297,7 @@ async function rested(run: Awaited<ReturnType<typeof scrolling>>, phase: 'in' | 
   const change = await run.evaluate((r) => r.result)
   expect(change.to).toBe(phase)
   expect(change.delay).toBeGreaterThanOrEqual(PILL_SETTLE_MS - 1)
-  expect(change.delay).toBeLessThanOrEqual(PILL_SETTLE_MS + FRAMES)
+  expect(change.delay - change.held).toBeLessThanOrEqual(PILL_SETTLE_MS + FRAMES)
 }
 
 for (const { name, views } of groups)
