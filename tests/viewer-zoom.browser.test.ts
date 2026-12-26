@@ -56,7 +56,6 @@ const fingers = (p: Page, steps: At[][], { ms = 16, lift = true, down = true } =
 const line = (from: At, to: At, n = 8): At[][] => Array.from({ length: n + 1 }, (_, i) => [[from[0] + ((to[0] - from[0]) * i) / n, from[1] + ((to[1] - from[1]) * i) / n]])
 const apart = (x: number, y: number, from: number, to: number, n = 8): At[][] => Array.from({ length: n + 1 }, (_, i) => { const d = (from + ((to - from) * i) / n) / 2; return [[x - d, y], [x + d, y]] })
 const twice = async (p: Page, x: number, y: number) => { await fingers(p, [[[x, y]]]); await fingers(p, [[[x, y]]]) }
-const word = (p: Page) => p.locator('.lightbox-bar .viewer-action').filter({ hasText: /^(Fit|Zoom in)$/ }).innerText()
 
 test.skipIf(!behaviour)('a button over the picture pressed twice quickly is pressed twice, and the picture stays as it is', async () => {
   const p = await open()
@@ -94,16 +93,13 @@ test.skipIf(!behaviour)('a double tap zooms on the way about its place, two fing
     expect(near.w / fit.w).toBeCloseTo(2, 1)
     expect((130 - near.left) / near.w).toBeCloseTo((130 - fit.left) / fit.w, 1)
     expect(Math.abs(near.y - H / 2), 'no taller than the screen, it stands in the middle').toBeLessThan(1.5)
-    expect(await word(p)).toBe('Fit')
     await fingers(p, apart(W / 2, H / 2, 100, 180))
     await rest(p)
     expect((await seen(p)).w / near.w, 'two fingers go on').toBeCloseTo(1.8, 1)
     await twice(p, 200, H / 2)
     await rest(p)
     expect((await seen(p)).w).toBeCloseTo(fit.w, 0)
-    expect(await word(p)).toBe('Zoom in')
-    // The button is the same zoom, about the middle.
-    await p.getByRole('button', { name: 'Zoom in' }).tap()
+    await twice(p, W / 2, H / 2)
     await rest(p)
     expect((await seen(p)).w / fit.w).toBeCloseTo(2, 1)
     await fingers(p, apart(W / 2, H / 2, 200, 100))

@@ -1897,7 +1897,7 @@ test.skipIf(!ready)('image clicks preview once, zoom doubles a small image and o
       await still()
       const fit = (await img.boundingBox())!; await img.click(); await still()
       const big = (await img.boundingBox())!; expect(big.width).toBeCloseTo(fit.width*2,0); expect(big.height).toBeCloseTo(fit.height*2,0)
-      await dialog.getByRole('button',{name:'Fit',exact:true}).click(); await still(); expect((await img.boundingBox())!.width).toBeCloseTo(fit.width,0)
+      await (width===390 ? img : dialog.getByRole('button',{name:'Fit',exact:true})).click(); await still(); expect((await img.boundingBox())!.width).toBeCloseTo(fit.width,0)
       expect(saves).toBe(0)
       if (width===390) { const download=p.waitForEvent('download'); await dialog.getByRole('link',{name:'Download'}).click(); await download; expect(saves).toBe(1) }
       await dialog.getByRole('button',{name:'Close',exact:true}).click(); await dialog.waitFor({state:'detached'})

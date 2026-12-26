@@ -95,8 +95,8 @@ for (const [mode, size, flags] of [
       else await description.getByRole('button', { name: 'Close' }).click()
       await description.waitFor({ state: 'detached' })
       if (!touch) expect(await read.evaluate(el => el === document.activeElement)).toBe(true)
-      // An iPad's viewer has no arrows for a finger: a swipe turns its pages.
-      await (mode.startsWith('tablet') ? p.keyboard.press('ArrowRight') : viewer.getByRole('button', { name: 'Next' }).click())
+      // The viewer has no arrows for a finger: a swipe turns its pages.
+      await (touch ? p.keyboard.press('ArrowRight') : viewer.getByRole('button', { name: 'Next' }).click())
       expect(await read.count()).toBe(0)
       await p.keyboard.press('ArrowRight')
       expect(await viewer.locator('img').getAttribute('alt')).toBe(alt)

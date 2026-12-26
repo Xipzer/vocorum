@@ -124,10 +124,12 @@ async function late(horizontal: boolean) {
 const resume = () => p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
 const resize = () => p.setViewportSize({ width: 428, height: 754 })
 const replace = () => p.evaluate('renderRow("B")')
-const zoom = () => p.getByRole('button', { name: 'Zoom in', exact: true }).evaluate(el => (el as HTMLElement).click())
+const zoom = async () => {
+  for (let i = 0; i < 2; i++) { await touch('touchStart', point(195, 420)); await touch('touchEnd') }
+}
 
 for (const theme of ['vocorum', 'dark']) {
-  for (const reason of ['resize', 'resume', 'hide', 'replace', 'step', 'zoom', 'cancel', 'intent', 'repaint'] as const) {
+  for (const reason of ['resize', 'resume', 'hide', 'replace', 'step', 'cancel', 'intent', 'repaint'] as const) {
     for (const horizontal of [false, true]) check(`viewer ${horizontal ? 'page' : 'close'} ${reason}: ${theme}`, async () => {
       await open(theme)
       const moving = await flick(horizontal)
@@ -137,7 +139,6 @@ for (const theme of ['vocorum', 'dark']) {
       if (reason === 'repaint') await p.evaluate('renderRow(); window.dispatchEvent(new Event("resize"))')
       if (reason === 'replace') await replace()
       if (reason === 'step') await p.keyboard.press('ArrowRight')
-      if (reason === 'zoom') await zoom()
       if (reason === 'cancel') await touch('touchCancel')
       await frame()
       const changed = await read()
@@ -149,7 +150,7 @@ for (const theme of ['vocorum', 'dark']) {
       if (intentional && !horizontal) expect(after.closed).toEqual(['A0'])
       else {
         const name = reason === 'replace' ? 'B0' : reason === 'step' || intentional ? 'A1' : 'A0'
-        expect(after).toMatchObject({ name, closed: [], drag: false, shift: '', page: '', neighbour: false, zoom: reason === 'zoom' })
+        expect(after).toMatchObject({ name, closed: [], drag: false, shift: '', page: '', neighbour: false, zoom: false })
       }
     })
   }
@@ -215,7 +216,7 @@ for (const theme of ['vocorum', 'dark']) {
     expect(after).toMatchObject({ name: reason === 'intent' ? 'A1.png' : 'A0.png', drag: false, page: '', neighbour: false })
   })
 
-  check(`the button's zoom leaves the picture to a finger: ${theme}`, async () => {
+  check(`a double tap's zoom leaves the picture to a finger: ${theme}`, async () => {
     await open(theme)
     await zoom(); await p.waitForTimeout(310)
     const before = await read()
@@ -224,7 +225,7 @@ for (const theme of ['vocorum', 'dark']) {
     await frame()
     await touch('touchEnd')
     const after = await read()
-    save(`${theme}-button-pan`, { before, after })
+    save(`${theme}-tap-pan`, { before, after })
     expect(after).toMatchObject({ name: 'A0', closed: [], zoom: true, drag: false })
     expect(after.image).not.toBe(before.image)
   })

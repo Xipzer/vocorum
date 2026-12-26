@@ -1,4 +1,4 @@
-// An iPad's picture viewer is Discord's iPad app's: solid
+// The picture viewer of an iPad and a phone is Discord's iPad app's: solid
 // black, X at the left and the picture's menu at the right under the status bar, who posted it at the foot.
 // It was a computer's: its head stood at y 27, inside the status bar, so X lay under the battery, the chat
 // showed through, and a picture was put away by a small X alone, where a flick up or down does it on an iPhone
@@ -45,6 +45,7 @@ const at = (p: Page, sel: string) => p.locator(sel).first().evaluate((el) => {
   const r = el.getBoundingClientRect()
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }
 })
+const middle = (p: Page) => p.locator('.lightbox-count').evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return b.left + b.width / 2 })
 // A finger over the picture, slowly, to (dx, dy) and up.
 const drag = (p: Page, dx: number, dy: number) => viewer(p).locator('.lightbox-stage').evaluate(async (el, [dx, dy]) => {
   const send = (type: string, x: number, y: number) => {
@@ -61,7 +62,7 @@ const drag = (p: Page, dx: number, dy: number) => viewer(p).locator('.lightbox-s
   send('touchend', x + dx, y + dy)
 }, [dx, dy] as const)
 
-for (const size of [{ width: 1032, height: 1376 }, { width: 1376, height: 1032 }]) test.skipIf(!ready)(`an iPad ${size.width} wide: the viewer stands where Discord's does`, async () => {
+for (const size of [{ width: 1032, height: 1376 }, { width: 1376, height: 1032 }, { width: 393, height: 852 }, { width: 320, height: 568 }]) test.skipIf(!ready)(`${size.width} wide: the viewer stands where Discord's does`, async () => {
   const { p } = await open(size)
   try {
     expect(await p.locator('.lightbox').evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe('rgb(0, 0, 0)')
@@ -71,11 +72,16 @@ for (const size of [{ width: 1032, height: 1376 }, { width: 1376, height: 1032 }
     expect(await at(p, '.lightbox-foot > .avatar')).toMatchObject({ left: 14, top: size.height - 96, w: 40, h: 40 })
     expect((await at(p, '.lightbox-foot > .lightbox-author')).left).toBe(66)
     expect(await at(p, '.lightbox-foot > .lightbox-react')).toMatchObject({ left: 66, top: size.height - 68, h: 30 })
+    // A picture as tall as the glass has its head and foot clear.
+    const stage = await at(p, '.lightbox-stage')
+    expect(stage.top).toBeGreaterThanOrEqual(88)
+    expect(stage.top + stage.h).toBeLessThanOrEqual(size.height - 104)
     // The picture in the middle of the glass.
     const picture = await at(p, '.lightbox-stage img')
-    expect([picture.x, picture.y]).toEqual([size.width / 2, size.height / 2])
+    expect([picture.x, picture.y]).toEqual([Math.round(size.width / 2), size.height / 2])
     expect(await p.locator('.lightbox').getByText(/Zoom in|Download|Open in browser/).filter({ visible: true }).count(), 'no words in its head').toBe(0)
     expect(await p.locator('.lightbox-count').innerText()).toBe('1 of 2')
+    expect(await middle(p), 'its number is over the middle of the picture').toBeCloseTo(size.width / 2, 0)
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/viewer-${size.width}.png` })
     await p.locator('.lightbox [aria-label="Image actions"]').tap()
     await p.locator('.media-menu .sheet').waitFor()
@@ -99,5 +105,47 @@ test.skipIf(!ready)('an iPad: a drag sideways turns the page, up or down puts th
     await viewer(p).waitFor({ state: 'detached' })
     await p.locator('.emoji-picker').waitFor()
     if (process.env['LOOK']) { await p.waitForTimeout(400); await p.screenshot({ path: `${process.env['LOOK']}/viewer-react.png` }) }
+  } finally { await p.context().close() }
+}, 60_000)
+
+// How the bars stand: seen or gone, and whether a finger can press them.
+const bars = (p: Page) => viewer(p).evaluate((el) => ['.lightbox-bar', '.lightbox-foot'].map((s) => { const style = getComputedStyle(el.querySelector(s)!); return `${Number(style.opacity)} ${style.pointerEvents}` }).join())
+const SEEN = '1 auto,1 auto', GONE = '0 none,0 none'
+for (const [name, size] of [['an iPad', { width: 1032, height: 1376 }], ['a phone', { width: 393, height: 852 }]] as const) test.skipIf(!ready)(`${name}: one tap puts the bars away and one brings them back, on the picture or beside it; two taps zoom and leave them`, async () => {
+  const { p } = await open(size)
+  const [x, y] = [size.width / 2, size.height / 2], tap = (at = y) => p.touchscreen.tap(x, at)
+  try {
+    const stood = await at(p, '.lightbox-stage img')
+    for (const place of [y, size.height * 0.2]) {
+      await tap(place)
+      await expect.poll(() => bars(p)).toBe(GONE)
+      expect(await at(p, '.lightbox-stage img'), 'the picture stays where it is').toEqual(stood)
+      await tap(place)
+      await expect.poll(() => bars(p)).toBe(SEEN)
+    }
+    for (const zoomed of [1, 0]) {
+      await tap(); await tap()
+      await expect.poll(() => p.locator('.lightbox[data-pinched]').count()).toBe(zoomed)
+      await p.waitForTimeout(500)
+      expect(await bars(p)).toBe(SEEN)
+      expect(await p.locator('.lightbox-bar').evaluate((el) => getComputedStyle(el).backgroundImage), 'dark behind its buttons where the picture is').toMatch(zoomed ? /gradient/ : /none/)
+    }
+    // The number of the picture he sees: it stands while his finger is on its way, and is the next one's as that lies there.
+    const said = await p.evaluateHandle(() => { const all: string[] = [], look = () => { const count = document.querySelector('.lightbox-count')?.textContent ?? 'none'; if (all.at(-1) !== count) all.push(count); requestAnimationFrame(look) }; look(); return all })
+    await drag(p, -size.width * 0.6, 0)
+    await expect.poll(() => p.locator('.lightbox-count').innerText()).toBe('2 of 2')
+    await expect.poll(() => said.jsonValue()).toEqual(['1 of 2', '2 of 2'])
+    // Away, they stay away on the next picture; Tab brings them back.
+    await tap()
+    await expect.poll(() => bars(p)).toBe(GONE)
+    await drag(p, size.width * 0.6, 0)
+    await expect.poll(() => viewer(p).getAttribute('aria-label')).toBe('hills.png')
+    expect(await bars(p)).toBe(GONE)
+    await p.keyboard.press('Tab')
+    await expect.poll(() => bars(p)).toBe(SEEN)
+    await tap()
+    await expect.poll(() => bars(p)).toBe(GONE)
+    await drag(p, 0, size.height * 0.4)
+    await viewer(p).waitFor({ state: 'detached' })
   } finally { await p.context().close() }
 }, 60_000)

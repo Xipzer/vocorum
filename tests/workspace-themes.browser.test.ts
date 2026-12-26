@@ -73,18 +73,18 @@ for (const theme of THEMES) {
       try {
         await f.go(p, `#/c/${files}?w=shot`)
         await p.locator('.workspace-pop img.look-image').click({ timeout: 15_000 })
-        await p.locator('.lightbox .lightbox-name').waitFor()
+        await p.locator('.lightbox .lightbox-bar').waitFor()
         await settle(p)
-        expect(await below(p, '.lightbox-name, .lightbox-meta, .lightbox-bar .viewer-action', 4.5)).toEqual([])
+        expect(await below(p, '.lightbox-name, .lightbox-meta, .lightbox-count, .lightbox-bar .viewer-action', 4.5)).toEqual([])
         expect(await below(p, '.lightbox-bar .icon-button svg, .lightbox-bar .viewer-action svg', 3)).toEqual([])
         await p.keyboard.press('Escape')
         await p.locator('.lightbox').waitFor({ state: 'detached' })
         // The chat's viewer, the same one, with its author and its arrows.
         await f.go(p, `#/c/${files}`)
         await p.locator('.chat-history img').first().click({ timeout: 10_000 })
-        await p.locator('.lightbox .lightbox-nav').first().waitFor()
+        await p.locator(size === 'phone' ? '.lightbox .lightbox-foot' : '.lightbox .lightbox-nav').first().waitFor()
         await settle(p)
-        expect(await below(p, '.lightbox-name, .lightbox-meta, .lightbox-by :is(.lightbox-author, time), .lightbox-bar .viewer-action', 4.5)).toEqual([])
+        expect(await below(p, '.lightbox-name, .lightbox-meta, .lightbox-count, :is(.lightbox-by, .lightbox-foot) :is(.lightbox-author, time), .lightbox-react, .lightbox-bar .viewer-action', 4.5)).toEqual([])
         expect(await below(p, '.lightbox-nav svg, .lightbox-bar .icon-button svg', 3)).toEqual([])
         if (size === 'desktop') {
           const next = p.locator('.lightbox-nav.next')

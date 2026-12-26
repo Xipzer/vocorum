@@ -24,6 +24,7 @@ export const useTablet = () => useMediaQuery(TABLET)
 export const isTablet = () => fits(TABLET)
 /** A phone or an iPad: Discord has one app for both, and so do the parts that ask this. */
 export const isMobile = () => isPhone() || isTablet()
+export const useMobile = () => useMediaQuery(`${PHONE}, ${TABLET}`)
 /** Keeps `html[data-desktop]` in step with DESKTOP, for stylesheets. */
 export function markDesktop() {
   const media = window.matchMedia(DESKTOP)

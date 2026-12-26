@@ -205,7 +205,7 @@ test.skipIf(!ready)('a phone with reduced motion: a sheet closes at once', async
   await page.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('a phone: the image viewer keeps its bar below the status bar and its arrows above the home indicator, all 44pt', async () => {
+test.skipIf(!ready)('a phone: the image viewer keeps its bar below the status bar and has no arrows for a finger, all 44pt', async () => {
   const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
   const sent = await demo.website.send({ content: 'Two pictures', files: [new AttachmentBuilder(dot, { name: 'one.png' }), new AttachmentBuilder(dot, { name: 'two.png' })] })
   const { page } = await phone({ width: 390, height: 844 }, 'reduce', { channel: demo.website.id, insets: { top: 59, bottom: 34 } })
@@ -213,16 +213,16 @@ test.skipIf(!ready)('a phone: the image viewer keeps its bar below the status ba
   const viewer = page.locator('.lightbox')
   await viewer.waitFor()
   const boxes = await viewer.evaluate((el) => [...el.querySelectorAll<HTMLElement>('.lightbox-bar :is(button, a), .lightbox-nav')].filter((b) => b.getClientRects().length > 0).map((b) => { const r = b.getBoundingClientRect(); return { name: b.getAttribute('aria-label') ?? b.innerText.trim(), top: r.top, bottom: r.bottom, w: r.width, h: r.height } }))
-  expect(boxes.length).toBeGreaterThanOrEqual(5)
+  expect(boxes.map((b) => b.name)).toEqual(['Close', 'Download', 'Image actions'])
   for (const b of boxes) {
     expect(b.top, b.name).toBeGreaterThanOrEqual(59)
     expect(b.bottom, b.name).toBeLessThanOrEqual(844 - 34)
     expect(Math.min(b.w, b.h), b.name).toBeGreaterThanOrEqual(44)
   }
-  // The picture stays between the bar and the arrows.
+  // The picture stays between the bar and its author.
   const stage = (await page.locator('.lightbox-stage').boundingBox())!
   expect(stage.y).toBeGreaterThanOrEqual(59 + 56)
-  expect(stage.y + stage.height).toBeLessThanOrEqual(844 - 34 - 72 + 0.5)
+  expect(stage.y + stage.height).toBeLessThanOrEqual(844 - 34 - 84 + 0.5)
   await page.context().close()
 }, 60_000)
 
@@ -454,7 +454,7 @@ test.skipIf(!ready)('a phone: in the viewer one tap leaves the picture be, a dou
   const viewer = page.locator('.lightbox')
   const img = viewer.locator('.lightbox-stage img')
   await img.waitFor()
-  const meta = () => viewer.locator('.lightbox-meta').innerText()
+  const meta = () => viewer.locator('.lightbox-count').innerText()
   expect(await meta()).toMatch(/^1 of 3/)
   const b = (await img.boundingBox())!
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2]
@@ -464,7 +464,8 @@ test.skipIf(!ready)('a phone: in the viewer one tap leaves the picture be, a dou
   await page.touchscreen.tap(x, y)
   await page.touchscreen.tap(x, y)
   await page.locator('.lightbox[data-pinched]').waitFor()
-  await viewer.getByRole('button', { name: 'Fit' }).tap()
+  await page.waitForTimeout(350)
+  for (let i = 0; i < 2; i++) await page.touchscreen.tap(x, y)
   await expect.poll(() => page.locator('.lightbox[data-pinched]').count()).toBe(0)
   // Left: the next picture; right: back; a short nudge that comes to rest: stays.
   await gesture(page, [[300, 420], [260, 422], [200, 424], [120, 426]])

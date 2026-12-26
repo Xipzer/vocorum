@@ -868,44 +868,6 @@ button.file-link {
     background: var(--on-media-fill-hover);
   }
 }
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  /* Clear of the status bar and the home indicator; controls a finger's 44pt. */
-  .lightbox-bar {
-    height: calc(56px + var(--screen-top));
-    padding-top: var(--screen-top);
-  }
-  .lightbox-bar .viewer-action {
-    min-height: 44px;
-  }
-  /* The name and page count need the room more than the word beside the icon. */
-  .lightbox-bar {
-    padding-inline: 8px;
-  }
-  .lightbox-bar a.viewer-action {
-    width: 44px;
-    justify-content: center;
-  }
-  .viewer-download-label { display: none; }
-  /* The grid shows one item. Give its filename the remaining room instead
-     of letting the byte count push Close beyond the narrowest screens. */
-  .lightbox-bar:has(.viewer-jump) .lightbox-meta { display: none; }
-  .lightbox-bar:has(.viewer-jump) .lightbox-name { flex: 1; }
-  .lightbox-bar .icon-button {
-    width: 44px;
-    height: 44px;
-  }
-  .lightbox-stage {
-    inset: calc(56px + var(--screen-top)) 0 calc(72px + env(safe-area-inset-bottom));
-  }
-  .lightbox-stage.zoomed {
-    inset: calc(56px + var(--screen-top)) 0 0;
-  }
-  .lightbox-nav {
-    top: auto;
-    bottom: calc(14px + env(safe-area-inset-bottom));
-    translate: none;
-  }
-}
 /* A phone and an iPad. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   /* A swipe drags the picture; the backdrop fades with its distance, the bar sooner. The picture
@@ -921,6 +883,13 @@ button.file-link {
   .lightbox :is(.lightbox-bar, .lightbox-nav, .lightbox-foot) {
     opacity: var(--fade-bar, 1);
   }
+  .lightbox[data-bare] :is(.lightbox-bar, .lightbox-foot) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .lightbox[data-bare][data-leaving] :is(.lightbox-bar, .lightbox-foot) {
+    animation: none;
+  }
   .lightbox-stage {
     transition: translate var(--move) var(--ease-out);
   }
@@ -929,30 +898,44 @@ button.file-link {
     transition: none;
   }
 }
-/* An iPad: Discord's iPad app's viewer, to the pixel of its capture (1032 x 1376): solid black, X and the
-   picture's menu 28 in from the sides and 28 under the status bar, and who posted it over the foot of the
+/* A phone and an iPad: the viewer of Discord's app for both, to the pixel of its capture (1032 x 1376): solid black, X and
+   the picture's menu 28 in from the sides and 28 under the status bar, and who posted it over the foot of the
    glass, 84 above the home bar. The picture is centred on the glass. */
-@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .lightbox::before { background: #000; }
   .lightbox-bar {
     height: calc(56px + var(--screen-top));
     padding: var(--screen-top) 6px 0;
     background: none;
   }
+  /* A picture made larger goes under it. */
+  .lightbox[data-pinched] .lightbox-bar { background: linear-gradient(rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.5) 70%, transparent); }
   .lightbox-bar .icon-button { width: 44px; height: 44px; }
   .lightbox-bar .viewer-action { min-height: 44px; }
   .lightbox-count {
     flex: 1;
+    flex-shrink: 0;
+    /* X at the left is one button, Download and the menu at the right are two: the number stands in the middle. */
+    margin-inline-start: 48px;
+    white-space: nowrap;
     text-align: center;
     font: 500 14px/20px var(--font);
     color: var(--on-media-muted);
   }
-  .lightbox-stage { inset: calc(84px + env(safe-area-inset-bottom)) 0; }
+  /* With Jump there too, a narrow phone has no room to spare. */
+  .lightbox-bar:has(.viewer-jump) .lightbox-count { margin-inline-start: 0; }
+  /* As much above as below, so that it is centred, and clear of both. */
+  .lightbox-stage { inset: max(56px + var(--screen-top), 84px + env(safe-area-inset-bottom)) 0; }
   .lightbox-stage.zoomed { inset-block: calc(56px + var(--screen-top)) 0; }
   .lightbox:has(> .lightbox-foot) .lightbox-stage.zoomed { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  /* A phone on its side has no height to give: the picture has all of the glass. */
+  @media (orientation: landscape) and (max-height: 599px) {
+    .lightbox > .lightbox-foot { display: none; }
+    .lightbox .lightbox-stage, .lightbox:has(> .lightbox-foot) .lightbox-stage.zoomed { inset: 0; }
+  }
 }
 /* A swipe turns the pages; the arrows are for a pointer. */
-@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse) and (any-hover: none), (min-width: 768px) and (pointer: fine) and (pointer: coarse) and (any-hover: none), (min-width: 768px) and (pointer: none) and (pointer: coarse) and (any-hover: none) {
+@media (pointer: coarse) and (any-hover: none) {
   .lightbox-nav { display: none; }
 }
 .lightbox-foot {

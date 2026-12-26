@@ -29,7 +29,7 @@ import { backWithHub } from './film-back.ts'
 import { watchFilm } from './film-watch.ts'
 import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
-import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
+import { isMobile, isPhone, useMobile, useReducedMotion } from './viewport.ts'
 import { motionAt, reducedMotion } from './motion.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
@@ -336,18 +336,27 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     if (came && waiting.current) arrive(waiting.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [came])
-  // An iPad's is Discord's iPad app's: X, the picture's menu, and who posted it at the foot.
-  const tablet = useTablet()
+  // A phone's and an iPad's is Discord's app's: X, the picture's menu, and who posted it at the foot.
+  const mobile = useMobile()
+  // One tap puts its bars away and brings them back, once no second tap can make a zoom of it (pinch.ts).
+  const [bare, setBare] = useState(false)
+  const tap = useRef(0)
+  const tapOnce = () => {
+    window.clearTimeout(tap.current)
+    tap.current = window.setTimeout(() => setBare((b) => !b), 330)
+  }
+  useEffect(() => () => window.clearTimeout(tap.current), [])
   const ours = readable(item.file?.url ?? item.url)
   const forward = posted?.forward && (() => { closed(current.current); posted.forward!() })
   const image = useImageMenu(item.video || !item.url ? null : item, {
-    forward: tablet ? forward : undefined,
+    forward: mobile ? forward : undefined,
     draw: posted?.draw && !item.file ? () => { closed(current.current); posted.draw!({ ...item, seen: picture.current?.currentSrc }) } : undefined,
   })
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
   // back to the picture's thumbnail afterwards.
   useModal(layer, () => onClose(), {
     key: (e) => {
+      if (e.key === 'Tab') setBare(false)
       if (items.length < 2 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
       step(e.key === 'ArrowLeft' ? -1 : 1, e.repeat)
       e.preventDefault()
@@ -481,6 +490,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
       put(x)
     }
     const down = (e: TouchEvent) => {
+      window.clearTimeout(tap.current)
       if (!isMobile()) return
       // Zoomed by a pinch (data-pinched, pinch.ts) a finger moves the picture, not throws it.
       const pinched = box.hasAttribute('data-pinched') || (window.visualViewport?.scale ?? 1) > 1.01
@@ -609,8 +619,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   }, [which, items.length])
   useLayoutEffect(() => { drawn.current = turns })
   return <>{createPortal(
-    <div ref={layer} onFocusCapture={kept} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
-      {tablet ? <div className="lightbox-bar" onClick={stop}>
+    <div ref={layer} onFocusCapture={kept} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} data-bare={mobile && bare ? '' : undefined}
+      onClick={mobile ? tapOnce : onClose}>
+      {mobile ? <div className="lightbox-bar" onClick={stop}>
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
           <Icon name="close" />
         </button>
@@ -620,7 +631,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
         {!ours && item.video && <a className="icon-button" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
           <Icon name="external" />
         </a>}
-        {ours && (item.video || item.file) && <a className="icon-button" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
+        {ours && <a className="icon-button" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
           <Icon name="download" />
         </a>}
         {image.open && <button type="button" className="icon-button" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" /></button>}
@@ -682,10 +693,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
                     onPointerDown={(e) => ((touched.current = e.pointerType === 'touch'), (image.press['onPointerDown'] as (e: React.PointerEvent<HTMLElement>) => void | undefined)?.(e))}
                     onClick={(e) => {
                       e.stopPropagation()
-                      // A finger zooms with a second tap at the same place; one tap leaves the picture be. On a touch screen
+                      // A finger zooms with a second tap at the same place; one tap is for the bars. On a touch screen
                       // pinch.ts hears both; this is a screen for a mouse that takes a finger too.
                       if (touched.current) {
-                        if (pinched.current) return
+                        if (pinched.current) return tapOnce()
                         const now = performance.now(), last = tapped.current
                         tapped.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 40 ? null : { t: now, x: e.clientX, y: e.clientY }
                         if (tapped.current) return
@@ -709,7 +720,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
           </button>
         </>
       )}
-      {tablet && posted && <div className="lightbox-foot" onClick={stop}>
+      {mobile && posted && <div className="lightbox-foot" onClick={stop}>
         {posted.avatar}
         <span className="lightbox-author">{posted.name}</span>
         <time className="num" dateTime={new Date(posted.at).toISOString()}>{stamp(posted.at)}</time>

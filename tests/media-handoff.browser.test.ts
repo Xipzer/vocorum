@@ -739,7 +739,8 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         await row.locator('.media-open').tap()
         const img = p.locator('.lightbox-stage img')
         await img.evaluate(el => (el as HTMLImageElement).decode())
-        await p.getByRole('button', { name: 'Zoom in' }).tap()
+        if (await p.getByRole('button', { name: 'Zoom in' }).count()) await p.getByRole('button', { name: 'Zoom in' }).tap()
+        else for (let i = 0; i < 2; i++) await img.tap()
         await p.locator('.lightbox[data-pinched]').waitFor()
         await img.click({ button: 'right' })
         await p.locator('.sheet-item').filter({hasText: /^Copy Media Link$/}).tap()
@@ -766,7 +767,7 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         else await check()
       } finally { await p.context().close() }
     })
-    test.skipIf(!behaviour || engine !== 'chromium')(`a pinch followed by Fit never stacks a second zoom: ${label}`, async () => {
+    test.skipIf(!behaviour || engine !== 'chromium')(`a pinch followed by a double tap never stacks a second zoom: ${label}`, async () => {
       const { p, row, open, shot, check } = await scene(size, theme, { attachments: [photo] })
       try {
         await p.route('**/attachments/**', r => r.fulfill({ contentType: 'image/svg+xml', body: poster }))
@@ -779,12 +780,12 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         const cdp = await p.context().newCDPSession(p)
         const fingers = (type: 'touchStart' | 'touchMove' | 'touchEnd', radius?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: radius ? [-1, 1].map((side, id) => ({ id, x: rect.x + rect.width / 2 + side * radius, y: rect.y + rect.height / 2 })) : [] })
         await fingers('touchStart', 36); await fingers('touchMove', 90); await fingers('touchEnd'); await cdp.detach()
-        const zoom = p.locator('.lightbox-bar button').filter({ hasText: /^(Fit|Zoom in)$/ })
         const scale = async () => (await img.boundingBox())!.width / rect.width
         await expect.poll(scale).toBeGreaterThan(2)
-        await shot('pinched', { scale: await scale(), label: await zoom.innerText() })
-        expect.soft(await zoom.innerText()).toBe('Fit')
-        await zoom.tap()
+        await shot('pinched', { scale: await scale() })
+        await p.waitForTimeout(350)
+        for (let i = 0; i < 2; i++) await p.touchscreen.tap(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        await expect.poll(scale).toBeLessThan(1.01)
         await shot('fit', { scale: await scale() })
         expect.soft(Math.abs((await img.boundingBox())!.width - rect.width)).toBeLessThan(1)
         expect(await p.locator('.sheet').count()).toBe(0)

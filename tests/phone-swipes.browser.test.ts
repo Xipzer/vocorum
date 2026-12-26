@@ -666,7 +666,7 @@ test.skipIf(!ready)('viewer: a fling closes it with the device\'s clock set forw
 
 test.skipIf(!ready)('viewer: a zoomed picture pans instead of closing', async () => {
   const page = await viewer()
-  await page.getByRole('button', { name: 'Zoom in' }).click()
+  for (let i = 0; i < 2; i++) await page.touchscreen.tap(195, 420)
   await page.locator('.lightbox[data-pinched]').waitFor()
   await drag(page, [195, 420], [195, 760])
   await page.waitForTimeout(300)

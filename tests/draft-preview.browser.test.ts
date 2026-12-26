@@ -43,7 +43,8 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) test
     expect(await viewer.getByRole('button', { name: 'Image actions' }).count()).toBe(0)
     const fit = (await image.boundingBox())!.width
     expect(fit).toBeGreaterThan(phone ? 300 : 700)
-    await viewer.getByRole('button', { name: 'Zoom in' }).click()
+    if (phone) for (let i = 0; i < 2; i++) await image.tap()
+    else await viewer.getByRole('button', { name: 'Zoom in' }).click()
     await expect.poll(async () => (await image.boundingBox())!.width).toBeGreaterThan(fit * 1.5)
     await shot('zoom')
     if (phone) await viewer.getByRole('button', { name: 'Close' }).tap()

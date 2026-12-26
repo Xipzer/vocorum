@@ -104,7 +104,7 @@ test.skipIf(!ready)('on a phone the time of a line that wraps follows its words'
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!ready)('on a phone the picture viewer shows a short name whole', async () => {
+test.skipIf(!ready)('on a phone the picture viewer has no name in its head, and Download is one icon of 44', async () => {
   const png = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
   const { id } = await f.demo.website.send({ files: [new AttachmentBuilder(png, { name: 'sign-in-new.png' })] })
   const p = await f.page('phone', {}, { ios: true, touch: true })
@@ -113,7 +113,7 @@ test.skipIf(!ready)('on a phone the picture viewer shows a short name whole', as
     await p.locator(`#m-${id} img`).first().tap()
     const bar = p.locator('.lightbox-bar')
     await bar.waitFor()
-    expect(await bar.locator('.lightbox-name').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+    expect((await bar.innerText()).trim()).toBe('')
     const download = (await bar.getByRole('link', { name: 'Download' }).boundingBox())!
     expect([Math.round(download.width), Math.round(download.height)]).toEqual([44, 44])
     // A link that is a button takes a tap as a button does: no square flash of the browser's own.

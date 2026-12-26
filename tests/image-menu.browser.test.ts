@@ -274,7 +274,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     const big = p.locator('.lightbox-stage img')
     await big.waitFor()
     await big.click({ button: 'right' })
-    await expect.poll(() => menu(p).allInnerTexts()).toEqual(ITEMS)
+    // On a phone it is the only place for Forward: the computer's bar has a button for it.
+    await expect.poll(() => menu(p).allInnerTexts()).toEqual(width < 768 ? ITEMS.toSpliced(2, 0, 'Forward') : ITEMS)
     expect(await p.locator('.sheet-item', { hasText: 'Reply' }).count()).toBe(0)
     await shoot(p, 'viewer', width)
     const full = new URL((await big.getAttribute('src'))!, url)

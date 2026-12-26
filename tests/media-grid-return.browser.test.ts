@@ -91,12 +91,9 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 834, 1366]) {
           }
           const download = viewer.getByRole('link', { name: 'Download' })
           const close = viewer.getByRole('button', { name: 'Close', exact: true })
-          const zoom = viewer.getByRole('button', { name: 'Zoom in' })
           const jump = viewer.getByRole('button', { name: 'Jump to message' })
           if (width === 320) {
-            for (const el of [download, close, zoom, jump]) await reachable(el)
-            await zoom.tap()
-            await viewer.getByRole('button', { name: 'Fit', exact: true }).tap()
+            for (const el of [download, close, jump]) await reachable(el)
             // Intercept the actual click rather than creating a download.
             await download.evaluate(el => el.addEventListener('click', e => {
               e.preventDefault()

@@ -115,14 +115,14 @@ const bar = (p: Page) => p.evaluateHandle(() => {
   const look = () => {
     const box = document.querySelector('.lightbox')!, stage = box.querySelector<HTMLElement>('.lightbox-stage')!, r = stage.querySelector('img:not(.viewer-neighbour)')!.getBoundingClientRect()
     const place = stage.style.transform || stage.getAnimations().length ? 'on its way' : [r.x, r.y, r.width, r.height].map((v) => v.toFixed(2)).join(' ')
-    const now = `${box.getAttribute('aria-label')}, ${box.querySelector('.lightbox-meta')!.textContent}, ${place}`
+    const now = `${box.getAttribute('aria-label')}, ${box.querySelector('.lightbox-count')!.textContent}, ${place}`
     if (all.at(-1) !== now) all.push(now)
     requestAnimationFrame(look)
   }
   look()
   return all
 })
-const said = (name: (typeof NAMES)[number], place = '[\\d. ]+') => expect.stringMatching(new RegExp(`^${name}\\.jpg, ${NAMES.indexOf(name) + 1} of 4 · [\\d.]+ KB, ${place}$`))
+const said = (name: (typeof NAMES)[number], place = '[\\d. ]+') => expect.stringMatching(new RegExp(`^${name}\\.jpg, ${NAMES.indexOf(name) + 1} of 4, ${place}$`))
 /** On to that picture, whatever went before. */
 async function to(p: Page, name: Name) {
   for (let i = 0; i < NAMES.length && !(await label(p))?.includes(name); i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(200) }
@@ -224,7 +224,7 @@ test.skipIf(!behaviour || !calls)('phone: a film among pictures comes in as its 
   } finally { free(); await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: the name, the number and the size in the bar change in the frame in which the picture lands, and it lies still as its file takes its place', async () => {
+test.skipIf(!behaviour)('phone: the name and the number change in the frame in which the picture lands, and it lies still as its file takes its place', async () => {
   const { p, free } = await open(PHONE, numbered, ({ name, whole }) => name === 'laptop' && whole)
   try {
     const says = await bar(p), source = () => viewer(p).locator('.lightbox-stage img').evaluate((img: HTMLImageElement) => img.currentSrc)
