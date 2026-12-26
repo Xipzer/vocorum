@@ -209,7 +209,12 @@
   flex-direction: column;
   text-align: left;
 }
+/* One line whatever it says: a second one pushed the buttons up as the call connected. */
 .voice-strip-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 600 14px/18px var(--font);
   color: var(--ok);
 }
