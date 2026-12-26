@@ -518,7 +518,8 @@ export class PrivateListener {
       withHost(req)
       const pathname = pathOf(req.url)
       if (pathname === null) return void res.writeHead(400).end()
-      res.once('finish', () => debug(`${req.socket.remoteAddress} ${req.method} ${pathname} ${res.statusCode}`))
+      const from = req.socket.remoteAddress
+      res.once('finish', () => debug(`${from} ${req.method} ${pathname} ${res.statusCode}`))
       if (pathname === '/dns-query') void this.doh(req, res)
       else if (pathname === '/setup/ok.svg') res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cross-origin-resource-policy': 'cross-origin' }).end(OK_SVG)
       else relay.emit('request', req, res)

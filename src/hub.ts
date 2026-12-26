@@ -1205,15 +1205,17 @@ export class Hub {
       const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
       // VOCORUM_DEBUG=1: one line per request with its duration.
       if (DEBUG) {
-        const started = performance.now()
+        // Asked now: at the end of an HTTP/2 answer its socket is no longer told.
+        const started = performance.now(), from = req.socket.remoteAddress
         // Until the answer was ready, beside until it had left: a slow line and a slow hub read differently.
-        let ready = 0
+        let ready = 0, size: unknown
         const { writeHead } = res
         res.writeHead = function (this: typeof res, ...args: unknown[]) {
           ready ||= performance.now()
+          size ??= (args.at(-1) as Record<string, unknown> | undefined)?.['content-length'] ?? this.getHeader('content-length')
           return (writeHead as (...args: unknown[]) => typeof res).apply(this, args)
         } as typeof writeHead
-        res.once('finish', () => console.log(`[http] ${req.method} ${pathname} ${res.statusCode} ${Math.round(performance.now() - started)}ms, ready after ${Math.round((ready || performance.now()) - started)}ms`))
+        res.once('finish', () => console.log(`[http] ${req.method} ${pathname} ${res.statusCode} ${Math.round(performance.now() - started)}ms, ready after ${Math.round((ready || performance.now()) - started)}ms${size ? `, ${size} bytes to ${from}` : ''}`))
       }
       onlyReads(req)
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)
