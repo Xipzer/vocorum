@@ -83,7 +83,7 @@ function Fact({ icon, children }: { icon: IconName; children: React.ReactNode })
 const Facts = () => (
   <ul className="dock-facts">
     <Fact icon="shield">Only your devices and theirs can read what you write.</Fact>
-    <Fact icon="monitor">On Windows and Linux, and on a computer that runs a hub, programs running as you or them can read it too. Agents are such programs.</Fact>
+    <Fact icon="monitor">On Windows, Linux and hub computers, programs on either side, agents included, can read it too.</Fact>
     <Fact icon="server">Your two hubs connect directly: each of you can see the other’s internet address.</Fact>
     <Fact icon="key">You both trust whoever signs the Vocorum app you use.</Fact>
   </ul>

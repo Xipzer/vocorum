@@ -237,7 +237,7 @@ function QrCode({ text }: { text: string }) {
   )
 }
 
-const ONLY_HERE = 'No other device can reach this hub yet: it is open on this computer only. Your phone and other computers need a private network between your devices first, such as Tailscale.'
+const ONLY_HERE = 'Only this computer reaches the hub. Others need a private network first, such as Tailscale.'
 const here = (origin: string) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(origin).hostname)
 
 /** A code to send to `to`, with what brings the other device in: the hub's setup page, which the app's camera takes too,
@@ -1345,7 +1345,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
       {canSync && <Group title="Category permissions" note={matches ? `Permissions match ${category.name}. Future changes are separate.` : `Copy permissions from ${category.name} to #${channel.name} once. Future changes are separate.`}>
         {!matches && (review && review.current() && editable ? <>
           {changes()}
-          <Confirm text={`Replace all overrides on #${channel.name}? Removing a denial can give people access to this channel and its history.`} action="Sync permissions" onCancel={() => setReview(null)} onConfirm={() => sync(true)} />
+          <Confirm text={`Replace all overrides on #${channel.name}? People may gain access to it and its history.`} action="Sync permissions" onCancel={() => setReview(null)} onConfirm={() => sync(true)} />
         </> : <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
       </Group>}
       <Group>
@@ -1524,7 +1524,7 @@ function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
       <p>
         {at.network
           ? `Lets your own devices on ${network} reach this hub. Each one still needs a code from you.${at.again ? ' The Vocorum app on this computer signs in again afterwards.' : ''}`
-          : 'Your phone and other computers reach this hub over a private network of your own. Install Tailscale on this computer and on them, and sign in with the same account.'}
+          : 'Install Tailscale here and on your other devices, and sign in with the same account.'}
       </p>
       <div className="settings-add-actions">
         {at.network && native ? (
@@ -1649,8 +1649,9 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
             <p className="settings-add-code">
               <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
             </p>
+            <p>Scan this with the new device, in the Vocorum app or with its camera.</p>
             <p>
-              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera to use the browser: the iPhone app is not in the App Store. It works once.
+              No camera? Choose Enter code in its app. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
             {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
@@ -1708,8 +1709,9 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
             <p className="settings-add-code">
               <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
             </p>
+            <p>Scan this with the new device, in the Vocorum app or with its camera.</p>
             <p>
-              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera to use the browser: the iPhone app is not in the App Store. It works once.
+              No camera? Choose Enter code in its app. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
             {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}

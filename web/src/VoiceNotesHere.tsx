@@ -72,7 +72,7 @@ export function VoiceNoteRow({ note, said, retry, offer, why, comes, interact, o
   const asking = !!login && offer && !now && !never
   const failed = here?.state === 'failed' && here.asked
   const signIn = !!login && !on && why === null
-  const line = why ?? (failed ? here.why : on ? null : !login ? 'The owner can sign in to an AI plan that can listen.' : here || asking ? 'Sign in to a plan that listens, or let this computer do it: recordings stay here.' : 'Sign in to an AI plan that can listen, then try again.')
+  const line = why ?? (failed ? here.why : on ? null : !login ? 'The owner can sign in to an AI plan that can listen.' : here || asking ? 'Sign in to a plan that listens. Or use this computer: then recordings stay here.' : 'Sign in to an AI plan that can listen, then try again.')
   return (
     <div ref={row} className="resume-row voice-note-row">
       {doing ? (

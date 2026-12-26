@@ -1,9 +1,10 @@
 import { failureText } from './failure.ts'
 
-/** The hub answers, and refuses the Tailscale account this device is on: whose it is there, and the one way on. */
-export function accountRefused(message: string): { title: string; note: string } | undefined {
-  if (/not on an allowed tailscale account/i.test(message)) return { title: 'Tailscale account not allowed', note: "This device's Tailscale account is not allowed on this hub. Sign in to Tailscale with your own account, or ask the hub's owner to share the hub with you." }
-  if (/tailscale account belongs to someone else/i.test(message)) return { title: 'Another person’s Tailscale account', note: 'On this hub, this device’s Tailscale account belongs to someone else. Sign in to Tailscale with your own account.' }
+/** The hub answers, and refuses the Tailscale account this device is on: whose it is there, and the one way on.
+ *  `whole` says both where no title stands above it. */
+export function accountRefused(message: string): { title: string; note: string; whole: string } | undefined {
+  if (/not on an allowed tailscale account/i.test(message)) return { title: 'Tailscale account not allowed', note: 'Sign in to Tailscale with your own account, or ask the owner to share the hub.', whole: 'Tailscale account not allowed. Sign in with your own, or ask the owner.' }
+  if (/tailscale account belongs to someone else/i.test(message)) return { title: 'Another person’s Tailscale account', note: 'Sign in to Tailscale with your own account.', whole: 'Another person’s Tailscale account. Sign in to Tailscale with your own.' }
 }
 
 // Errors a person can act on, in plain words; the browser's own passkey messages are long
@@ -22,7 +23,7 @@ export function loginError(e: unknown) {
   if (/(unknown or expired|already used or expired) pairing code/i.test(message)) return 'Expired, used or not found. Ask for a new code.'
   if (/too many wrong pairing codes/i.test(message)) return 'Too many wrong codes. Wait 10 minutes, then try again.'
   const refused = accountRefused(message)
-  if (refused) return refused.note
+  if (refused) return refused.whole
   if (/challenge expired/i.test(message)) return 'That took too long. Try again.'
   if (/not enrolled or its device was revoked/i.test(message)) return 'This device was signed out. Pair it again with a new code.'
   // A hub that broke off, or is just closing, and gave no reason: its number says nothing to him.

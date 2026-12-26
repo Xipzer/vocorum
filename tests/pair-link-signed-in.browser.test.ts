@@ -56,7 +56,7 @@ check('a code for the hub this app is on: already added, nothing to do', async (
   await p.evaluate(() => window.dispatchEvent(new Event('vocorum-pair-link')))
   const dialog = p.getByRole('dialog', { name: 'Already added' })
   await dialog.waitFor()
-  expect(await dialog.innerText()).toContain('This device is already added to attic')
+  expect(await dialog.innerText()).toContain('This device is on attic already')
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
   await dialog.waitFor({ state: 'detached' })
   // The app still holds the link: it is not said twice, nor after a reload.
@@ -74,7 +74,7 @@ check('a code for another hub, opened from cold: which hub this app is on, what 
   await dialog.waitFor()
   const text = await dialog.innerText()
   expect(text).toContain('That code is for studio')
-  expect(text).toContain('would take attic out of this app')
+  expect(text).toContain('would sign you out of attic')
   await p.evaluate(KEEP_OUTSIDE)
   await dialog.getByRole('button', { name: 'Open in browser' }).click()
   await dialog.waitFor({ state: 'detached' })

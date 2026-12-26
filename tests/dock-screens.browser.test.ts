@@ -216,7 +216,7 @@ test.skipIf(!ready)('who can read stands before the first word, and again when a
   expect(await calls(page)).toEqual([['rename', { dock: 'dock-sam', label: 'Sam' }]])
   // Another Mac says nothing new; a Windows PC does.
   await change(page, { list: list([dock({ label: 'Sam', devices: [mac, samsMac, samsPc] })]) })
-  await page.getByText('any program running as them, agents included', { exact: false }).waitFor()
+  await page.getByText('programs running as them, agents included', { exact: false }).waitFor()
   expect(await page.locator('.dock-page textarea').count()).toBe(0)
   await shot(page, '14-told-windows')
   await told(page)

@@ -24,6 +24,10 @@
   color: var(--text-muted);
   text-wrap: balance;
 }
+/* A command is typed as it stands: it goes to the next line whole, not broken at one of its hyphens. */
+.login-head code {
+  display: inline-block;
+}
 /* Something went wrong: what the app knows of it, to read or copy. */
 .login-why {
   margin-top: 12px;

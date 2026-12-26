@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { appSaid, because, couldNotRead, failureText, reasonFor } from '../web/src/failure.ts'
+import { loginError } from '../web/src/login.ts'
 
 const refused = (status: number, message: string, reason?: string) => Object.assign(new Error(message), { status, reason })
 
@@ -68,4 +69,10 @@ test('what the app itself answers is said when it is a sentence, never its machi
   expect(appSaid('Unknown error while interacting with the clipboard: X11 error')).toBeUndefined()
   expect(appSaid('No such file or directory (os error 2)')).toBeUndefined()
   expect(appSaid(new Error('Only attachments can be copied'))).toBeUndefined()
+})
+
+// It stands alone under the button, with no title above it.
+test('a sign-in the hub refuses for its Tailscale account says what is wrong and what to do', () => {
+  expect(loginError(new Error('Forbidden: this device is not on an allowed Tailscale account'))).toBe('Tailscale account not allowed. Sign in with your own, or ask the owner.')
+  expect(loginError(new Error('Forbidden: this Tailscale account belongs to someone else'))).toBe('Another person’s Tailscale account. Sign in to Tailscale with your own.')
 })

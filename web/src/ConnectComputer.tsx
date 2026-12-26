@@ -134,7 +134,7 @@ export function useConnectComputer(): Connecting | null {
     ),
     question: asking && (
       <Confirm title={`${stopped ? 'Start' : 'Connect'} ${named}?`} action={stopped ? 'Start' : 'Connect'} onCancel={() => setAsking(false)} onConfirm={() => tell(api.connectComputer).finally(() => setAsking(false))}>
-        <p>Your agent runs on this computer and can use its files and programs. It starts with the computer.</p>
+        <p>Your agent runs here, can use this computer's files and programs, and starts with it.</p>
         {local.needs && <p>It needs Kimaki, a free program: {local.needs.downloadMb} MB to download, {local.needs.diskMb} MB on disk.</p>}
       </Confirm>
     ),

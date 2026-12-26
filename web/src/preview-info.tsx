@@ -40,7 +40,7 @@ export const fromHub = (url: string | undefined) => {
 
 export type PreviewMaker = 'hub' | 'discord' | 'picture'
 const FIRST: Record<PreviewMaker, string> = {
-  hub: 'To make this preview your hub fetched the page, so the site saw a visit from your hub.',
+  hub: 'Your hub fetched this page for the preview, so the site saw your hub.',
   discord: 'Discord made this preview: it fetched the page, and the picture loads from Discord.',
   picture: 'This picture loads from another site, which sees that it was shown.',
 }

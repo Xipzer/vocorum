@@ -255,7 +255,7 @@ function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void
           </button>
         ) : (
           <>
-            <p className="login-help">No code? Ask who invited you, or on a device that is signed in open Settings, Devices, Add a device.</p>
+            <p className="login-help">No code? Ask who invited you. Where you’re signed in: Settings, Devices, Add a device.</p>
             {named === null && (
               <button className="link-button login-help" onClick={() => setNamed('')}>
                 Advanced setup
@@ -586,7 +586,7 @@ function UserPanel({ state }: { state: HubState }) {
             <span>{name}</span>
             {phone && <Icon name="down" size={16} />}
             {/* Shown only while this page records how he uses the app (telemetry.ts marks the page's root). */}
-            <i className="recording-mark" role="img" aria-label="Recording how you use the app" title="Recording how you use the app. Kept on your hub only; turn it off in Settings, Privacy." />
+            <i className="recording-mark" role="img" aria-label="Recording how you use the app" title="Recording how you use the app, on your hub only. Settings, Privacy turns it off." />
           </span>
           <small>{custom?.text ?? (pending || status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
         </span>

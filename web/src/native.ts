@@ -139,7 +139,7 @@ export const pairAppByCode = (code: string, hub: string | null) => invoke<{ hub:
 // code does) and a code; name: what this device is called (null: its own name).
 export type AdvancedPairing = { link: string; name: string | null } | { address: string; port: number | null; httpPort: number | null; fingerprint: string | null; code: string; name: string | null }
 export const pairAppAdvanced = (pairing: AdvancedPairing) =>
-  appCan('pair-advanced') ? invoke<{ hub: string }>('pair_advanced', { pairing }) : 'link' in pairing ? pairApp(pairing.link) : Promise.reject(new Error('This app needs an update for Advanced setup. Paste the pairing link from Add a device instead.'))
+  appCan('pair-advanced') ? invoke<{ hub: string }>('pair_advanced', { pairing }) : 'link' in pairing ? pairApp(pairing.link) : Promise.reject(new Error('Update the app for Advanced setup, or paste the link from Add a device.'))
 // The camera, for the QR code another device shows (app feature "scan-qr"). The text it read, or null
 // when cancelled; NO_CAMERA where there is none.
 export const scanQr = () => invoke<string | null>('scan_qr')

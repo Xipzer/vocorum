@@ -126,7 +126,7 @@ function Compare({ dock }: { dock: Dock }) {
   if (codes) return <div className="dock-step"><LoadingMark label="Getting the codes" /></div>
   if (warning?.dead || dock.state === 'undocked') return (
     <Step icon="warn" title={warning ? 'This link has ended' : 'Undocked'} foot={<PressButton className="button" busy={busy} onPress={() => run('forget', { dock: dock.id }, () => pick(null))}>Remove</PressButton>}>
-      {warning && (DIFFERED.has(warning.why) ? 'The codes did not match. Someone may stand between you: talk to them before you try a new link.' : 'It was stopped three times. Make a new link to try again.')}
+      {warning && (DIFFERED.has(warning.why) ? 'The codes did not match. Someone may stand between you: talk before trying a new link.' : 'It was stopped three times. Make a new link to try again.')}
     </Step>
   )
   const starts = dock.starts !== false && dock.state !== 'joining'
@@ -179,7 +179,7 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
   return (
     <form className="dock-told" onSubmit={(e) => (e.preventDefault(), agree())}>
       <b>{`${name.trim() || 'They'} can read this on ${other.map((d) => `${deviceName(d)} (${KINDS[d.kind ?? 'unknown']})`).join(', ')}`}</b>
-      {lines.length === 2 ? <p>On Windows and Linux, any program running as you or them, agents included, can read this chat while it is open.</p> : lines.map((l) => <p key={l}>{l}</p>)}
+      {lines.length === 2 ? <p>On Windows and Linux, programs of yours or theirs, agents included, can read this open chat.</p> : lines.map((l) => <p key={l}>{l}</p>)}
       <div>
         <label className="field"><span className="field-label">Their name, for you</span><input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
         <button className="button success">Start writing</button>
@@ -193,7 +193,7 @@ function stopOf(d: Dock): Stop | null {
   const is = standing(d), by = nameOf(d, d.removed), at = nameOf(d, d.fault?.by ?? null)
   if (is === 'undocked') return { words: 'Undocked. The chat stays on this device until you delete it.', act: 'forget', label: 'Delete chat' }
   if (is === 'out') return { words: by ? `This device was taken out by ${by}.` : 'This device was taken out of the chat.', act: 'forget', label: 'Delete chat' }
-  if (is === 'stopped') return { words: 'One of the devices was taken out by another it had taken out itself. Undock, then dock again with a new code.', act: 'undock', label: 'Undock' }
+  if (is === 'stopped') return { words: 'Two devices took each other out. Undock, then dock again with a new code.', act: 'undock', label: 'Undock' }
   if (is === 'repair') return { words: `${at ? `${at} is` : 'The devices are'} out of step. Nothing can be sent until the chat is made anew.`, act: 'repair', label: 'Make it anew' }
   return null
 }
@@ -383,7 +383,7 @@ function OwnDevices() {
   return (
     <div className="dock-own">
       {list.sameId && <p className="settings-note" role="status">Another of your devices says it is this one. Sign one of them out.</p>}
-      {list.copied && <p className="settings-note" role="status">These chats are a copy from an earlier day. Lock them and start again on this device.</p>}
+      {list.copied && <p className="settings-note" role="status">These chats are an older copy. Lock them and start again on this device.</p>}
       <FormError>{error}</FormError>
       {job && (
         <div className="dock-card" role="status">

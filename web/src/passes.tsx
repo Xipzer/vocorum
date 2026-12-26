@@ -121,7 +121,7 @@ function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spe
   return <Line id={`pass-${pass.id}`} icon="key" acts={<>
     <Act label="Change" run={(el) => open(changeSheet(pass, below(el)))} />
     <Act label="End" run={() => void end(pass.id).catch(orSay('The pass was not ended.'))} />
-  </>} note={first && 'What your friend’s agent reads also goes to their model, and stays in their chats after the end.'}>
+  </>} note={first && 'What your friend’s agent reads goes to its model, and stays with them afterwards.'}>
     {pass.used_at
       ? <><strong>{pass.calls}</strong>’s agent may read this thread until {untilTime(pass.ends_at)}{read && <span className="pass-quiet"> · read {fromTime(read.at)}</span>}</>
       : <>A pass for this thread is out. Unused, it lasts until {untilTime(pass.unused_until)}</>}
@@ -221,7 +221,7 @@ export function PassesPage() {
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
     {!p.ended_at && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
   </Item>
-  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${f.owner}’s ${f.name}` : `${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use, whenever it is free. What they send it goes to ${f.owner || 'your friend'}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
+  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${f.owner}’s ${f.name}` : `${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use while free. What they send goes to ${f.owner || 'your friend'}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
     {f.state !== 'ended' && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
   </Item>
   return (
@@ -230,7 +230,7 @@ export function PassesPage() {
         <Item label="Passes" note={all.on || all.switched ? 'Friends with a link reach the one thread you chose. Off ends them all.' : 'Off. Nobody can use a pass.'}>
           <Switch label="Passes" checked={all.on} onChange={(on) => feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
         </Item>
-        {all.on && all.lends && <Item label={`Lend ${all.lends.name}`} note={`One friend per pass, ${all.lends.minutes} minutes a day, only while you don’t need it. You see how much, not what.`}>
+        {all.on && all.lends && <Item label={`Lend ${all.lends.name}`} note={`One friend, ${all.lends.minutes} minutes a day, while you don’t need it. You see how much, not what.`}>
           <PressButton className="button" onPress={() => feedback.run(copyModelPass, 'Pass copied. Send it to one friend.')}>Copy pass</PressButton>
         </Item>}
         <Feedback text={feedback.text} />

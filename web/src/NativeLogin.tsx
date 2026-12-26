@@ -194,7 +194,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
     place(text)
     // Quick setup has one field for the place, with the port in it.
     if (step !== 'advanced') setHub(withPort(at.host, at.port))
-    if (!at.code) setMoved(`That is your hub's address, so it is under ${step === 'advanced' ? 'Hub address' : 'Hub'} now. The code is the 6 characters shown under the QR code.`)
+    if (!at.code) setMoved(`That was your hub's address, now under ${step === 'advanced' ? 'Hub address' : 'Hub'}. The code is the 6 characters under the QR code.`)
   }
   const go = (next: Step) => {
     quieten()
@@ -252,7 +252,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? called || 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
-          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? doubted ? 'Someone may be in between. Compare the fingerprint with the one under Add a device on your other device, or scan the QR code there, which checks it.' : 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent. Or on a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? doubted ? 'Someone may be in between. Compare the fingerprint with the one under Add a device on your other device, or scan the QR code there, which checks it.' : 'For a hub the app cannot find, or to check its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? <>On the hub’s computer run <code>vocorum pair my-device --app</code>, then scan or enter what it shows.</> : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent, or where you’re signed in open Settings, Devices, Add a device.')}</p>
         </div>
         {moved && <p className="settings-note" role="status">{moved}</p>}
         {error && (

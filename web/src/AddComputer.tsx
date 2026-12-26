@@ -23,7 +23,7 @@ import { Waits, WaitLine } from './WaitRing.tsx'
 export const ADD_COMPUTER_FEATURE = 'add-computer-v1'
 const NONE = { line: null, added: [] }
 export const useAddsComputers = () => useStore((d) => d.state?.hub_owner === true && d.state.features?.includes(ADD_COMPUTER_FEATURE) === true)
-const WARNING = 'Only for your own computers. The agents of every computer you add can run commands on the others.'
+const WARNING = 'Add only your own computers: agents on one can run commands on the others.'
 
 function useRemoval() {
   const [busy, setBusy] = useState(false)
@@ -41,7 +41,9 @@ function Remove({ name, onClose }: { name: string; onClose: () => void }) {
   const { busy, failed, remove } = useRemoval()
   return (
     <Confirm title={`Remove ${name}?`} action={busy ? 'Removing' : 'Remove'} danger onCancel={onClose} onConfirm={() => { if (!busy) remove(name, onClose) }}>
-      <p>From now on its agent gets no messages and can run nothing on your other computers. Its channels and messages stay. To take the programs off that computer too, run there: vocorum uninstall --yes</p>
+      <p>Its agent gets no messages and is cut off from your other computers. Its chats stay.</p>
+      <p>To remove the programs too, run on that computer:</p>
+      <CommandLine text="vocorum uninstall --yes" />
       <Feedback text={failed} />
     </Confirm>
   )

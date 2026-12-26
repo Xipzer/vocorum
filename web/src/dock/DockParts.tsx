@@ -32,5 +32,5 @@ export function DeviceRow({ device, dock, first, children }: { device: Device; d
 /** One sentence each, only where it holds (dock-protocol 6e): who reads along on these devices. */
 export function whoReads(whose: string, devices: Device[]) {
   if (!devices.some(readsAlong)) return null
-  return `On Windows and Linux, any program running as ${whose}, agents included, can read this chat while it is open.`
+  return `On Windows and Linux, programs running as ${whose}, agents included, can read this chat while open.`
 }

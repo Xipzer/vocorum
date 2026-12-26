@@ -56,7 +56,7 @@ test.skipIf(!behaviour)('the note sits on the hub’s and Discord’s link cards
   expect(await card(p, 'hub').locator('.preview-info-dot').evaluate((e, c) => { const probe = document.createElement('i'); probe.style.color = c; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(e).color === want }, faint)).toBe(true)
   await card(p, 'hub').locator('.preview-info-dot').hover()
   const pop = card(p, 'hub').locator('.preview-info-pop')
-  expect(await pop.locator('.preview-info-text').allInnerTexts()).toEqual(['To make this preview your hub fetched the page, so the site saw a visit from your hub.', 'Opening a link can also let the site track that it was opened.'])
+  expect(await pop.locator('.preview-info-text').allInnerTexts()).toEqual(['Your hub fetched this page for the preview, so the site saw your hub.', 'Opening a link can also let the site track that it was opened.'])
   await expect(pop.getByRole('button', { name: 'Turn off in Settings' }).count()).resolves.toBe(1)
   await card(p, 'discord').locator('.preview-info-dot').hover()
   expect(await card(p, 'discord').locator('.preview-info-text').first().innerText()).toMatch(/^Discord made this preview/)
@@ -130,7 +130,7 @@ test.skipIf(!behaviour)('end to end: a link sent here gets the hub’s card and 
   expect(await made.locator('.embed-provider').innerText()).toBe('Harbour office')
   // Its picture is the hub's own file, so the note says the hub fetched the page.
   await made.locator('.preview-info-dot').hover()
-  expect(await made.locator('.preview-info-text').first().innerText()).toMatch(/^To make this preview your hub fetched the page/)
+  expect(await made.locator('.preview-info-text').first().innerText()).toMatch(/^Your hub fetched this page for the preview/)
   await made.getByRole('button', { name: 'Turn off in Settings' }).click()
   const sw = p.getByRole('switch', { name: 'Link previews' })
   expect(await sw.getAttribute('aria-checked')).toBe('true')

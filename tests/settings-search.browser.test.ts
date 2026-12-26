@@ -57,7 +57,7 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
 // A heading over a row that says the same, and paragraphs about what a control's own name tells
 // (the rule: one heading or one row, one short line). What is recorded and why something cannot be
 // done here may take two.
-const LONGER = /^(?:Taps, clicks, scrolls, screens|This browser can’t receive push)/
+const LONGER = /^(?:This browser can’t receive push)/
 const said = (p: Page) => p.locator('.settings-content').first().evaluate((page) => {
   const words = (el: Element | null | undefined) => (el?.textContent ?? '').trim()
   const twice = [...page.querySelectorAll('.settings-group')].flatMap((group) => {

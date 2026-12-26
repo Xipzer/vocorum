@@ -265,7 +265,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
                     : <><p className="tm-lead">{REASON['level']}{lacks.length > 0 && ` On the hub's computer, run:`}</p>{lacks.map((text) => <CommandLine key={text} text={text} />)}</>}
                   <ul>{one.map((name) => <Setup key={name} machine={name} onLevel={setLacks} />)}</ul>
                   {!here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
-                  <p className="tm-rules"><Icon name="shield" size={18} />Your passkey opens each session. It ends after 15 minutes without a key, or 2 hours in all. Commands are recorded with secrets masked.</p>
+                  <p className="tm-rules"><Icon name="shield" size={18} />Passkey for each session. Ends after 15 minutes without typing or 2 hours. Commands recorded, secrets masked.</p>
                 </div>
               </div>
             )}

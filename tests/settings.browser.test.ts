@@ -949,7 +949,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async 
   await dialog(p).getByRole('button', { name: 'Devices', exact: true }).click()
   // This test hub has no private network, so Add a device says no other device can reach it yet.
   await dialog(p).getByRole('button', { name: 'Add a device' }).click()
-  await dialog(p).getByText(/No other device can reach this hub yet/).waitFor()
+  await dialog(p).getByText(/Only this computer reaches the hub/).waitFor()
   await p.screenshot({ path: path.join(shots, 'settings-devices-pair.png') })
   // A project channel's own settings, from Channels.
   await openServerSettings(p)

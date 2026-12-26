@@ -178,7 +178,7 @@ for (const theme of ['vocorum', 'dark'] as const)
 test.skipIf(!behaviour)('a hub that answers, and refuses the Tailscale account of this device, is not said to be out of reach', async () => {
   for (const [error, title, way] of [
     ['Forbidden: this Tailscale account belongs to someone else', 'Another person’s Tailscale account', 'Sign in to Tailscale with your own account.'],
-    ['Forbidden: this device is not on an allowed Tailscale account', 'Tailscale account not allowed', "ask the hub's owner to share the hub with you."],
+    ['Forbidden: this device is not on an allowed Tailscale account', 'Tailscale account not allowed', 'or ask the owner to share the hub.'],
   ] as const) {
     const p = await f.page('phone')
     const refuse = (r: Parameters<Parameters<Page['route']>[1]>[0]) => r.fulfill({ status: 403, json: { error } })

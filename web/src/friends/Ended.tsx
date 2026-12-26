@@ -96,7 +96,7 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
             added.length === 0 && 'Nothing that the hub knows of.',
             ended.since !== null && `Since ${new Date(ended.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. Earlier is not known.`,
             ended.missing.includes('routine') && 'Routines could not be checked.',
-          ].filter(Boolean).join(' ')} Programs or keys put on this computer are not in this list. Ask your agent to look.</p>
+          ].filter(Boolean).join(' ')} Not listed: programs or keys put on this computer. Ask your agent to look.</p>
         </>}
       </>}
     </Dialog>

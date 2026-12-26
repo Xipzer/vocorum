@@ -33,13 +33,13 @@ export function RetryRing({ state, left, whole }: { state: RetryState; left: num
 /** What the card says when the system keeps the app's sign-in key back (a locked Mac, a password window
  *  nobody answered): the hub is not the trouble, and the person can end it. */
 export function keyLockedWords(platform: string | undefined): { title: string; note: string } {
-  if (platform === 'macos') return { title: 'Unlock your Mac', note: 'Vocorum needs its sign-in key from your Mac. If macOS asks for your password, enter it and choose Always Allow.' }
-  if (platform === 'linux') return { title: 'Unlock your keyring', note: 'Vocorum needs its sign-in key from this computer’s keyring. If a window asks for its password, enter it.' }
+  if (platform === 'macos') return { title: 'Unlock your Mac', note: 'Enter your password if macOS asks, and choose Always Allow: Vocorum needs its sign-in key.' }
+  if (platform === 'linux') return { title: 'Unlock your keyring', note: 'Enter your keyring’s password if a window asks: Vocorum needs its sign-in key.' }
   return { title: 'Unlock this device', note: 'Vocorum can read its sign-in key once this device is unlocked.' }
 }
 
 /** What the card says when the hub holds another certificate than the one this app was paired with. */
-export const NEW_CERTIFICATE = { title: 'Your hub’s certificate has changed', note: 'This happens when the hub gets a new address or is set up again. If that was you, add this device again. If not, don’t continue: something else may be answering.' }
+export const NEW_CERTIFICATE = { title: 'Your hub’s certificate has changed', note: 'If you moved the hub or set it up again, add this device again. If not, stop: something else may be answering.' }
 
 /** `onAdd`: the app can be paired again from here. */
 export function HubUnreachable({ state, left, whole, title = "Can't reach the hub", note, onTry, onAdd, onGone }: { state: RetryState; left: number; whole: number; title?: string; note: string; onTry: () => void; onAdd?: () => void; onGone: () => void }) {

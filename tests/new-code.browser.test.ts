@@ -98,7 +98,7 @@ test.skipIf(!behaviour)('a hub only this computer reaches: the code without a pi
   await page.getByRole('button', { name: 'Invite a person' }).click()
   await page.getByRole('textbox', { name: 'Username' }).fill('kim')
   await page.getByRole('button', { name: 'Create invite' }).click()
-  await card(p).getByText('No other device can reach this hub yet', { exact: false }).waitFor()
+  await card(p).getByText('Only this computer reaches the hub', { exact: false }).waitFor()
   expect(await card(p).getByRole('img').count()).toBe(0)
   expect(await card(p).getByRole('button').allInnerTexts()).toEqual(['Copy'])
   await p.context().close()

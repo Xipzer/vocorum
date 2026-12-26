@@ -160,7 +160,7 @@ check('a web address pasted as the code goes to the address, and a text that is 
   await s.paste('#adv-code', 'https://box.example.com:48443/')
   expect([await of('#adv-code'), await of('#adv-hub'), await of('#adv-port')]).toEqual(['', 'box.example.com', '48443'])
   // Something the app did for him: a quiet word, not a fault, and gone with the first character of the code.
-  expect(await s.p.getByRole('status').innerText()).toContain("That is your hub's address, so it is under Hub address now.")
+  expect(await s.p.getByRole('status').innerText()).toContain("That was your hub's address, now under Hub address.")
   expect(await s.p.getByRole('alert').count()).toBe(0)
   await s.p.locator('#adv-code').pressSequentially('A')
   await s.p.getByRole('status').waitFor({ state: 'detached' })
@@ -182,7 +182,7 @@ check('a web address pasted as the code goes to the address, and a text that is 
   await quick.paste('#pairing-code', 'http://box.example.com:48080/?code=ABC123')
   expect([await quick.p.locator('#pairing-code').inputValue(), await quick.p.locator('#pairing-hub').inputValue()]).toEqual(['ABC 123', 'box.example.com:48080'])
   await quick.paste('#pairing-code', 'https://box.example.com:48443/')
-  expect(await quick.p.getByRole('status').innerText()).toContain('so it is under Hub now.')
+  expect(await quick.p.getByRole('status').innerText()).toContain('now under Hub.')
   if (process.env['SHOT']) await quick.p.screenshot({ path: process.env['SHOT'] })
   await quick.close()
 })

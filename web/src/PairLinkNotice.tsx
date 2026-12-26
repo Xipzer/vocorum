@@ -75,10 +75,10 @@ export function PairLinkHost() {
     >
       {told.there ? (
         <p>
-          That code is for {told.there}. Open it in a browser, and this app stays on {told.here}. Logging out for it would take {told.here} out of this app.
+          That code is for {told.there}. Open it in a browser: here it would sign you out of {told.here}.
         </p>
       ) : (
-        <p>This device is already added to {told.here}, so there is nothing to do here. To add another device, scan the code with that device.</p>
+        <p>This device is on {told.here} already. Scan the code with the one you want to add.</p>
       )}
     </Dialog>
   )

@@ -98,8 +98,8 @@ function AskOn({ follow, onYes, onNo }: { follow: boolean; onYes: () => void; on
   return (
     <div className="settings-confirm" role="alertdialog" aria-label="Copy to Discord">
       <span>{follow
-        ? 'Follow the parent setting? If copying is on now or turns on later, Discord will also store messages here, including pasted passwords.'
-        : "Copy conversations to Discord? From now on every message here, pasted passwords included, is also stored on Discord's servers."}</span>
+        ? 'Follow the parent setting? When it copies, Discord also stores these messages, pasted passwords included.'
+        : 'Copy conversations to Discord? Discord then stores every new message here, pasted passwords included.'}</span>
       <div className="settings-actions">
         <button className="button" autoFocus onClick={onNo}>
           Cancel
