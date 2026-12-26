@@ -52,19 +52,23 @@ function maskedWhole() {
 }
 
 // A run and that hub side by side: every delta goes to both, and the event a reader is sent and
-// the whole state one opening the thread would get are the same, character for character.
+// the whole state one opening the thread would get are the same, character for character. One that
+// changes nothing of what is shown is not sent.
 function checked() {
   const run = liveRun(), whole = maskedWhole()
   let held = ''
   const send = async (offset: number, text: string) => {
     const expected = whole(offset, text)
     const context = `offset ${offset}, ${JSON.stringify(text)}`
+    const before = run.sent.length
     expect(await run.put({ block: 'r1', offset, text }), context).toBe(expected.length)
-    expect(run.last(), context).toEqual({ block: 'r1', offset: expected.offset, text: expected.text })
+    const same = before > 0 && expected.all === held
+    expect(run.sent.length - before, context).toBe(same ? 0 : 1)
+    if (!same) expect(run.last(), context).toEqual({ block: 'r1', offset: expected.offset, text: expected.text })
     expect(run.read(), context).toEqual({ block: 'r1', offset: 0, text: expected.all })
     // What a reader holds after applying the event as the apps do.
     const event = run.last()!
-    held = held.slice(0, event.offset) + event.text
+    if (!same) held = held.slice(0, event.offset) + event.text
     expect(held, context).toBe(expected.all)
     return expected.length
   }

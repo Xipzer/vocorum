@@ -83,9 +83,9 @@ const endRun = async () => {
   bot.held = ''
 }
 // `count` sends `every` ms apart, each a few words longer.
-async function stream(from: number, count: number, every: number, tools: (i: number) => Tool[] = () => []) {
+async function stream(from: number, count: number, every: number, tools: (i: number) => Tool[] = () => [], text = (i: number) => words(8 + i * 6)) {
   for (let i = from; i < from + count; i++) {
-    await reason(words(8 + i * 6), tools(i))
+    await reason(text(i), tools(i))
     await new Promise((r) => setTimeout(r, every))
   }
 }
@@ -208,8 +208,9 @@ test.skipIf(!behaviour)('20 sends a second draw only the live rows: no message r
   const read = async () => ({ rows: await draws(p, 'message'), steps: await draws(p, 'steps'), thought: await draws(p, 'live-thought'), tools: await draws(p, 'live-tools') })
   const before = await read()
   // Five seconds of the run at 20 sends a second, reasoning and tool progress both growing.
-  const progress = (i: number) => [shell(Array.from({ length: Math.ceil(i / 10) }, (_, j) => `[${j + 1}/41] resize image ${j + 1}`).join('\n'))]
-  await stream(1, 100, 50, progress)
+  const progress = (i: number) => [shell(Array.from({ length: Math.ceil(i / 10) }, (_, j) => `[${j + 1}/41] resize image ${j + 1}`).join('\n') + '.'.repeat(i % 10))]
+  const thought = (i: number) => ALL.slice(0, Math.ceil((ALL.length * i) / 120))
+  await stream(1, 100, 50, progress, thought)
   await p.waitForTimeout(300)
   const after = await read()
   expect(after.rows - before.rows).toBe(0)
@@ -226,7 +227,7 @@ test.skipIf(!behaviour)('20 sends a second draw only the live rows: no message r
   await chat.evaluate((el) => { el.scrollTop = 200 })
   await p.waitForTimeout(300)
   const at = await chat.evaluate((el) => el.scrollTop)
-  await stream(101, 20, 50, progress)
+  await stream(101, 20, 50, progress, thought)
   expect(await chat.evaluate((el) => el.scrollTop)).toBe(at)
   await p.context().close()
   await endRun()

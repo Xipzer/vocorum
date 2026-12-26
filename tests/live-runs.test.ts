@@ -98,6 +98,31 @@ test('reasoning streams to readers as deltas at full rate, tools with it, and th
   expect(await owner.json(`/client/threads/${thread.id}/live`)).toEqual({ thread_id: thread.id, run: null })
 })
 
+test('readers are told of the tools that run, and of nothing while only the reply grows or a tool ends that they were not shown', async () => {
+  const thread = await session('live tools')
+  const tool = (n: number, status: string, progress?: string) => ({ id: `t${n}`, name: 'bash', title: `Step ${n}`, status, ...(progress && { progress }) })
+  const over = Array.from({ length: 49 }, (_, n) => tool(n, n % 9 ? 'done' : 'failed'))
+  let seq = 0
+  const send = async (body: object) => expect((await live(thread.id, { seq: ++seq, run: 'exec_t', ...body })).status).toBe(200)
+  const shown = () => events(thread.id).map((d) => d.tools?.map((x) => `${x.id} ${x.progress ?? ''}`.trim()))
+  await send({ reasoning: { block: 'r', offset: 0, text: 'Looking' }, tools: over })
+  await send({ tools: [...over, tool(49, 'running')] })
+  // The reply as it is written, and what the bot tells again.
+  for (let n = 0; n < 40; n++) await send({ answer: { block: 'a', offset: n * 5, text: 'word ' } })
+  await send({ tools: [...over.slice(1), tool(49, 'running')] })
+  await send({ reasoning: { block: 'r', offset: 0, text: 'Looking' } })
+  await send({ tools: [...over, tool(49, 'running', '3 of 4')] })
+  await send({ tools: [...over, tool(49, 'done', '4 of 4')] })
+  await send({ tools: [...over.slice(9), tool(49, 'done')] })
+  await send({ reasoning: { block: 'r', offset: 7, text: ' on' } })
+  await waitFor(() => events(thread.id).some((d) => d.reasoning?.text === ' on'))
+  expect(shown()).toEqual([[], ['t49'], ['t49 3 of 4'], [], []])
+  expect(replay(thread.id)).toBe('Looking on')
+  expect(await owner.json(`/client/threads/${thread.id}/live`)).toEqual({ thread_id: thread.id, run: 'exec_t', seq, reasoning: { block: 'r', offset: 0, text: 'Looking on' }, tools: [] })
+  await send({ reasoning: null, tools: [] })
+  await waitFor(() => events(thread.id).at(-1)?.run === null)
+})
+
 test('a secret is masked even when it arrives split across two deltas', async () => {
   const thread = await session('live secret')
   const first = (await (await live(thread.id, { seq: 1, run: 'exec_2', reasoning: { block: 'r', offset: 0, text: 'Setting OPENAI_API_KEY=sk-proj-abcdef' } })).json()) as { length: number }

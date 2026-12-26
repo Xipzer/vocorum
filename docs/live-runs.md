@@ -59,7 +59,8 @@ time: inside a line there is no point before which nothing can change.
 ## Reading (devices)
 
 - `THREAD_LIVE {thread_id, run, seq, reasoning: {block, offset, text} | null, tools}`: replace the
-  reasoning from `offset` on with `text`. `{thread_id, run: null}`: the run ended.
+  reasoning from `offset` on with `text`. `{thread_id, run: null}`: the run ended. `tools` holds those that run; an
+  update that changes neither them nor the reasoning (the reply as it grows, a tool that ended) is not sent.
 - `GET /client/threads/{id}/live` gives the whole state (`offset` 0), for a reader that opens the
   thread mid-run or missed an event (its text is shorter than an event's `offset`).
 - A window says which threads' live runs it shows in its focus report, `{op: 'focus', d: {channel_id,

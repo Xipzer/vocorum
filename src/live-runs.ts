@@ -27,6 +27,10 @@ const TALK_MACHINE = 'talk'
 // What a reader is sent: the reasoning from `offset` on replaces what it has from there.
 export type LiveView = { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Tool[] } | { thread_id: string; run: null }
 
+// Readers are told of the tools that run: one that is over stands in the chat as its own step line.
+const running = (tools: Tool[]) => tools.filter((t) => t.status === 'running')
+const asBefore = (a: Tool[], b: Tool[]) => a.length === b.length && a.every((t, i) => t.id === b[i]!.id && t.name === b[i]!.name && t.title === b[i]!.title && t.progress === b[i]!.progress)
+
 const bad = (message: string): never => {
   throw new HttpError(400, message)
 }
@@ -57,7 +61,7 @@ export class LiveRuns {
   read(thread: string): LiveView {
     const entry = this.live.get(thread)
     if (!entry) return { thread_id: thread, run: null }
-    return { thread_id: thread, run: entry.run, seq: entry.seq, reasoning: entry.block === null ? null : { block: entry.block, offset: 0, text: entry.text.shown }, tools: entry.tools }
+    return { thread_id: thread, run: entry.run, seq: entry.seq, reasoning: entry.block === null ? null : { block: entry.block, offset: 0, text: entry.text.shown }, tools: running(entry.tools) }
   }
 
   // Over a restart of the hub (carried.ts): the masked text alone goes to the disk. Where nothing in it was masked it is
@@ -209,9 +213,13 @@ export class LiveRuns {
     this.ended.delete(thread)
     this.live.set(thread, { machine, seq, run, block, text, tools, toolTexts, at: performance.now(), answer })
     if (!same) this.hub.sessions.liveChanged(thread)
-    const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset: from, text: rest }, tools }
+    const answered = { seq, length: text.length, ...(answerIn !== undefined && { answer_length: answer.text.length }) }
+    const now = running(tools)
+    // Most updates change nothing a reader sees: the reply as it grows, a tool that is over or not called yet.
+    if (same && block === same.block && from === same.text.shown.length && !rest && asBefore(now, running(same.tools))) return answered
+    const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset: from, text: rest }, tools: now }
     this.hub.events.send('THREAD_LIVE', d, { channelId: thread, history: true, live: thread })
-    return { seq, length: text.length, ...(answerIn !== undefined && { answer_length: answer.text.length }) }
+    return answered
   }
 
   private talkRoomOpen(thread: string): boolean {
