@@ -1,7 +1,7 @@
 // Every thread count the Hub hands out carries its order: count_epoch (new at each Hub start) and
 // count_revision (raised after each committed change to the thread's messages, then the count is
 // read). A reader takes the revision before it reads the count, so no revision is ever paired with
-// a count older than its own change. A THREAD_COUNT frame follows each change, quiet imports too;
+// a count older than its own change. A state says its stamp once, for all its rows. A THREAD_COUNT frame follows each change, quiet imports too;
 // it holds no words or authors and reaches only those who may see the thread.
 
 import { once } from 'node:events'
@@ -10,6 +10,7 @@ import WebSocket from 'ws'
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import path from 'node:path'
 import { Hub } from '../src/hub.ts'
+import { asTags } from '../src/state-pieces.ts'
 import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -67,7 +68,8 @@ async function flush() {
 
 async function stateRow(id: string, who = owner) {
   const state = await who.json('/client/state')
-  return (state.threads as any[]).find((c) => c.id === id)
+  const { epoch, revision } = state.thread_counts
+  return { ...(state.threads as any[]).find((c) => c.id === id), count_epoch: epoch, count_revision: revision }
 }
 const counts = (frames: Array<{ t: string; d: any }>, id: string, from = 0) => frames.slice(from).filter((f) => f.t === 'THREAD_COUNT' && f.d.id === id).map((f) => f.d)
 
@@ -85,7 +87,9 @@ test('state stamps each thread, and a reply is followed by a higher stamped coun
   const [count] = counts(mine, th.id, mark)
   expect(count).toEqual({ id: th.id, guild_id: t.config.guildId, parent_id: parent.id, message_count: 2, count_epoch: before.count_epoch, count_revision: expect.any(Number) })
   expect(count.count_revision).toBeGreaterThan(before.count_revision)
-  expect(await stateRow(th.id)).toMatchObject({ message_count: 2, count_epoch: before.count_epoch, count_revision: count.count_revision })
+  const after = await stateRow(th.id)
+  expect(after).toMatchObject({ message_count: 2, count_epoch: before.count_epoch })
+  expect(after.count_revision).toBeGreaterThanOrEqual(count.count_revision)
 })
 
 test('the history card carries the same stamp as state', async () => {
@@ -95,6 +99,10 @@ test('the history card carries the same stamp as state', async () => {
   const row = await stateRow(th.id)
   const page = await owner.json(`/client/channels/${th.id}/messages?thread_card=1`)
   expect(page.thread_card).toMatchObject({ id: th.id, message_count: 1, count_epoch: row.count_epoch, count_revision: row.count_revision })
+  // A change elsewhere is a higher revision for the state, and none for this thread.
+  await parent.threads.create({ name: 'Elsewhere' }).then((other) => other.send('One'))
+  await flush()
+  expect((await owner.json(`/client/channels/${th.id}/messages?thread_card=1`)).thread_card).toEqual(page.thread_card)
 })
 
 test('a quiet import raises one count frame, and no message frame', async () => {
@@ -130,6 +138,7 @@ test('a revision is never paired with a count older than its own change', async 
   await th.send('One')
   await flush()
   // A state read that reads the counts while a second reply commits, before its revision is raised.
+  await stateRow(th.id) // What the person may see is known, so the read below is the state's own.
   const rows = t.hub.twin.channels
   const read = rows.all.bind(rows)
   let during: any
@@ -165,10 +174,10 @@ test('a removed thread forgets its revision, and stamps start again from 0', asy
   const th = await parent.threads.create({ name: 'Removed' })
   await th.send('One')
   await flush()
-  expect((await stateRow(th.id)).count_revision).toBeGreaterThan(0)
+  expect(t.hub.counts.stamp(th.id).count_revision).toBeGreaterThan(0)
   await th.delete()
   await flush()
-  expect(t.hub.counts.stamps()(th.id).count_revision).toBe(0)
+  expect(t.hub.counts.stamp(th.id).count_revision).toBe(0)
 })
 
 // Hub review: the frame must not depend on the count change being the last thing queued.
@@ -199,7 +208,7 @@ test('a recount sets each drifted count from its rows, raising and sending only 
   await exact.send('One')
   await flush()
   await t.hub.twin.prisma.channel.update({ where: { id: drifted.id }, data: { messageCount: 5 } })
-  const before = await stateRow(drifted.id), exactBefore = await stateRow(exact.id)
+  const before = await stateRow(drifted.id), exactBefore = t.hub.counts.stamp(exact.id)
   expect(before.message_count).toBe(5)
   const mark = mine.length
   const fixed = await t.hub.counts.recount()
@@ -212,7 +221,8 @@ test('a recount sets each drifted count from its rows, raising and sending only 
   expect(sent[0].count_revision).toBeGreaterThan(before.count_revision)
   expect(await stateRow(drifted.id)).toMatchObject({ message_count: 2, count_revision: sent[0].count_revision })
   expect(counts(mine, exact.id, mark)).toEqual([])
-  expect(await stateRow(exact.id)).toMatchObject({ message_count: 1, count_revision: exactBefore.count_revision })
+  expect(await stateRow(exact.id)).toMatchObject({ message_count: 1 })
+  expect(t.hub.counts.stamp(exact.id)).toEqual(exactBefore)
   // Again: nothing is wrong, so nothing is raised or sent.
   const again = mine.length
   expect(await t.hub.counts.recount()).toEqual([])
@@ -253,12 +263,20 @@ test('a hub start recounts by itself', async () => {
   const th = await parent.threads.create({ name: 'Drifted before a start' })
   await th.send('One')
   await th.send('Two')
+  await flush()
+  const ask = (since: string) => owner.json('/client/state', { headers: { 'x-vocorum-state': since } })
+  const held = (await ask('v3')).checkpoint as { steps: string; pieces: Record<string, Array<[string, unknown]>> }
   await t.hub.twin.prisma.channel.update({ where: { id: th.id }, data: { messageCount: 11 } })
   await bot.destroy()
+  const { port } = t.hub
   await t.hub.stop()
-  t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: path.join(t.paths.root, 'web'), extensions: [] })
+  t.hub = new Hub({ paths: t.paths, config: t.config, port, webDir: path.join(t.paths.root, 'web'), extensions: [] })
   await t.hub.start()
   const stored = async () => (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: th.id } })).messageCount
   await waitFor(async () => (await stored()) !== 11)
   expect(await stored()).toBe(2)
+  // As it was before: a device that holds the threads is sent none of them again.
+  ;(owner as unknown as { hub: Hub }).hub = t.hub
+  const back = await ask(asTags(held.steps, Object.values(held.pieces).flat().map(([print]) => print)))
+  expect(back.checkpoint.pieces.threads.filter((ref: unknown) => Array.isArray(ref) && typeof ref[0] === 'string')).toEqual([])
 })

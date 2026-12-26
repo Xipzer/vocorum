@@ -38,7 +38,7 @@ import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './session-actions.ts'
-import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type HubStateIn, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { callOff } from './writes.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
@@ -686,8 +686,9 @@ class Store {
   private counts = new Keyed<Counted>(() => this.quietly)
   onCount = (threadId: string, listener: () => void) => this.counts.on(threadId, listener)
   messageCount = (threadId: string) => this.counts.get(threadId)?.count
-  private newerCount({ id, count_epoch: epoch, count_revision: revision, message_count: count }: ChannelIn, snapshot: boolean): Counted | undefined {
-    const held = this.counts.get(id)
+  // `all`: the stamp a state says once, for every row without one of its own.
+  private newerCount({ id, count_epoch, count_revision, message_count: count }: ChannelIn, snapshot: boolean, all?: HubStateIn['thread_counts']): Counted | undefined {
+    const held = this.counts.get(id), epoch = count_epoch ?? all?.epoch, revision = count_revision ?? all?.revision
     if (typeof epoch !== 'string' || !Number.isSafeInteger(revision) || !Number.isSafeInteger(count)) {
       // A full state from an older Hub is the count again; a gateway update cannot order against a stamp.
       if (!snapshot && (held?.epoch !== undefined || count === undefined)) return held
@@ -942,6 +943,8 @@ class Store {
     delete state.presence
     const justCounted = new Set(state.mentions_just_counted)
     delete state.mentions_just_counted
+    const counted = state.thread_counts
+    delete state.thread_counts
     // Read state lives on the hub so every device agrees; localStorage is the offline copy.
     // The hub's positions win (one may have moved back: mark unread), except what this person
     // read or marked unread here that the hub may not have had when it answered.
@@ -1050,7 +1053,7 @@ class Store {
       const counts = switched ? {} : { ...this.counts.all }
       if (switched) this.counts.replace(counts)
       for (const row of threads) {
-        const count = this.newerCount(row, true)
+        const count = this.newerCount(row, true, counted)
         if (count) counts[row.id] = count
         else delete counts[row.id]
       }

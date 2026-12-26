@@ -3,7 +3,8 @@
 // seen as the Twin's dispatch (events.ts), or a quiet import. Whoever hands out a count reads the
 // revision first and the count after, so no revision is ever paired with a count older than its
 // own change, and the highest revision always ends on the latest count. In memory only: a client
-// meets a new epoch after a restart and takes the next snapshot as it comes.
+// meets a new epoch after a restart and takes the next snapshot as it comes. A state says both once,
+// beside its lists: in each row, a restart made all of thousands of threads new to every device.
 //
 // The count is the thread's chat messages: stored rows less a board carrier (workspace-board.ts).
 
@@ -28,11 +29,11 @@ export class ThreadCounts {
     this.pending.add(id)
   }
 
-  // One copy for a whole snapshot, taken before its first count query.
-  stamps() {
-    const revisions = new Map([...this.revisions].map(([id, e]) => [id, e.revision]))
-    return (id: string) => ({ count_epoch: this.epoch, count_revision: revisions.get(id) ?? 0 })
-  }
+  // For every count of a snapshot, taken before its first count query: what is raised later is higher.
+  now() { return { epoch: this.epoch, revision: this.last } }
+
+  // For one thread's count, taken before it is read.
+  stamp(id: string) { return { count_epoch: this.epoch, count_revision: this.revisions.get(id)?.revision ?? 0 } }
 
   forget(id: string) {
     this.revisions.delete(id)
@@ -72,7 +73,7 @@ export class ThreadCounts {
     const ids = [...this.pending]
     this.pending.clear()
     for (const id of ids) {
-      const stamp = { count_epoch: this.epoch, count_revision: this.revisions.get(id)?.revision ?? 0 }
+      const stamp = this.stamp(id)
       const thread = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { type: true, guildId: true, parentId: true, messageCount: true } })
       if (!thread || !THREAD_TYPES.has(thread.type)) {
         this.forget(id)

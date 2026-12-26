@@ -116,7 +116,7 @@ export type ThreadCardSummary = { id: string; message_count: number; last_messag
 export type ChannelIn = Channel & {
   last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null
   message_count?: number
-  // The Hub's order for message_count: a new epoch at each Hub start, and a revision within it.
+  // The Hub's order for message_count: a new epoch at each Hub start, and a revision within it. A state says it once (thread_counts).
   count_epoch?: string
   count_revision?: number
   // Threads (hub feature "thread-names").
@@ -190,7 +190,8 @@ export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.
 export type VoiceState = { guild_id?: string; channel_id: string | null; user_id: string; self_mute?: boolean; self_deaf?: boolean }
 // The state as the hub sends it: with everyone's presence, which the store keeps apart from it
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
-export type HubStateIn = HubState & { presence?: Record<string, Presence>; /** Messages `mentions` has counted that may be told only now. */ mentions_just_counted?: string[] }
+export type HubStateIn = HubState & { presence?: Record<string, Presence>; /** Messages `mentions` has counted that may be told only now. */ mentions_just_counted?: string[]
+  /** The Hub's order for every thread's message_count here (src/thread-counts.ts); absent from an older hub, whose rows say it each. */ thread_counts?: { epoch: string; revision: number } }
 export type InboxAlerts = { revision: number; keys: string[] }
 // none: it never had a computer. setup: its own is being connected, or that stopped half-way. away: none runs now.
 export type AgentState = 'none' | 'setup' | 'connected' | 'away'

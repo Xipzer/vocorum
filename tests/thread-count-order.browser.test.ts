@@ -1,6 +1,7 @@
 // A thread's message count, as the Hub stamps it (count_epoch, count_revision): the highest
 // revision of one Hub start wins, whichever of a state, a history card or a THREAD_COUNT frame
-// brings it, and in whatever order they land. A count frame never adds a thread or starts a read.
+// brings it, and in whatever order they land. A state says its stamp once, for all its rows; an
+// earlier Hub said it in each. A count frame never adds a thread or starts a read.
 // An older Hub stamps nothing, and its counts apply as before.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api, type ChannelIn, type HubStateIn } from '../web/src/api.ts'
@@ -86,6 +87,32 @@ test('a new Hub start is a new epoch: its count applies, and its own revisions o
   await hold(state([row(6, { epoch: 'b', revision: 1 })]), s).land()
   s.apply('THREAD_COUNT', frame(4, 'b', 0))
   expect(counted(s)).toBe(6)
+})
+
+test('a state that says its stamp once orders every row of it', async () => {
+  const s = fresh(), other = { ...row(8), id: '702' }
+  const read = (count: number, revision: number, epoch = 'a') => hold({ ...state([row(count), other]), thread_counts: { epoch, revision } } as HubStateIn, s)
+  await read(1, 5).land()
+  const older = read(1, 5)
+  s.apply('THREAD_COUNT', frame(2, 'a', 6))
+  await older.land()
+  expect(counted(s)).toBe(2)
+  // Raised before the state was read, and told after it.
+  await read(3, 9).land()
+  s.apply('THREAD_COUNT', frame(2, 'a', 7))
+  expect(counted(s)).toBe(3)
+  s.apply('THREAD_COUNT', frame(7, 'a', 8, '702'))
+  expect(counted(s, '702')).toBe(8)
+  s.apply('THREAD_COUNT', frame(9, 'a', 10, '702'))
+  expect(counted(s, '702')).toBe(9)
+  s.apply('THREAD_UPDATE', { ...row(1), name: 'Renamed' })
+  expect(counted(s)).toBe(3)
+  // Another start of the Hub counts from 0 again.
+  await read(2, 0, 'b').land()
+  expect(counted(s)).toBe(2)
+  s.apply('THREAD_COUNT', frame(4, 'b', 1))
+  expect(counted(s)).toBe(4)
+  expect(s.data.state).not.toHaveProperty('thread_counts')
 })
 
 test('an unstamped count, a gateway thread update, cannot lower a stamped one', async () => {

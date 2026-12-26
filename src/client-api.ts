@@ -1132,7 +1132,7 @@ export class ClientApi {
     const { config } = this.hub.options
     const guilds = this.hub.guilds.filter((g) => view.guilds.has(g.id))
     // Before the first count is read (thread-counts.ts).
-    const stamp = this.hub.counts.stamps()
+    const counted = this.hub.counts.now()
     // Test fixtures are left out of every list (fixtures.ts): they open by id alone.
     const everyChannel = await this.hub.twin.channels.all()
     const shown = new Set(guilds.map((g) => g.id))
@@ -1178,11 +1178,11 @@ export class ClientApi {
       return all
     })
     const threadRow = (c: (typeof channels)[number]) => {
-      const stamped = stamp(c.id), last = tipped.get(c.id)?.preview, author = tipped.get(c.id)?.authorId, archived = Boolean(c.archived)
-      const make = () => ({ ...withPerms(c), ...stamped, last_message_id: c.lastMessageId, last_author_id: author, last_message: last, ...this.hub.threadNames.fields(c.id, archived) })
+      const last = tipped.get(c.id)?.preview, author = tipped.get(c.id)?.authorId, archived = Boolean(c.archived)
+      const make = () => ({ ...withPerms(c), last_message_id: c.lastMessageId, last_author_id: author, last_message: last, ...this.hub.threadNames.fields(c.id, archived) })
       // Who wrote its last line is told as this person may know it now.
       if (last?.writer) return asRead(this.hub, userId, make())
-      return rows.row(c.id, [c, overwrites.get(c.id), view.channels.get(c.id), stamped.count_epoch, stamped.count_revision, last, author, ...this.hub.threadNames.parts(c.id, archived)], make)
+      return rows.row(c.id, [c, overwrites.get(c.id), view.channels.get(c.id), last, author, ...this.hub.threadNames.parts(c.id, archived)], make)
     }
     const machines = await this.hub.sessions.machines()
     const seesMachines = await this.hub.visibleMachines(userId, machines)
@@ -1221,6 +1221,8 @@ export class ClientApi {
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
       // original_title, title_history, role_line, lifecycle: thread-names.ts.
       threads: await this.hub.boards.withoutCarriers(await inPlace(threads.map(threadRow))),
+      // The order of every count above, for all of them.
+      thread_counts: counted,
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // bio: what they say of themselves, for those who wrote one.
       // pending: never had a device (imported from Discord, or invited and not joined yet).
@@ -1629,7 +1631,7 @@ export class ClientApi {
     })
     // A bounded page may omit both the beginning and the newest reply.
     // Read the thread totals in the same snapshot only for a reconciliation.
-    const stamp = this.hub.counts.stamps()
+    const stamp = this.hub.counts.stamp(channelId)
     const [rows, thread] = query.get('thread_card') === '1' && THREAD_TYPES.has(channel.type)
       ? await this.prisma.$transaction([history, this.prisma.channel.findUniqueOrThrow({
           where: { id: channelId }, select: { id: true, messageCount: true, lastMessageId: true },
@@ -1644,7 +1646,7 @@ export class ClientApi {
     const messages = await this.toClient(v, rows, () => channel.guildId ?? undefined)
     if (grant !== this.hub.access.generation) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
     return { messages, hasMore,
-      ...(thread && { thread_card: (await this.hub.boards.withoutCarriers([{ id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId, ...stamp(thread.id) }]))[0] }),
+      ...(thread && { thread_card: (await this.hub.boards.withoutCarriers([{ id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId, ...stamp }]))[0] }),
       ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
   }
 
