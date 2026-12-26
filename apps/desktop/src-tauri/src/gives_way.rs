@@ -50,14 +50,17 @@ impl<'a> GivesWay<'a> {
     }
   }
 
-  /// An answer to its last byte, each part in its turn.
-  pub async fn whole(&self, mut answer: Carried) -> reqwest::Result<bytes::Bytes> {
+  /// An answer to its last byte, each part in its turn. A packed one does not say how much it is: over `most` bytes it is let go.
+  pub async fn whole(&self, mut answer: Carried, most: usize) -> Result<bytes::Bytes, String> {
     let (mut bytes, mut took) = (Vec::new(), Duration::ZERO);
     loop {
       self.turn(took).await;
       let asked = Instant::now();
-      let Some(part) = answer.chunk().await? else { return Ok(bytes.into()) };
+      let Some(part) = answer.chunk().await.map_err(|e| e.to_string())? else { return Ok(bytes.into()) };
       took = asked.elapsed();
+      if part.len() > most - bytes.len() {
+        return Err(format!("more than {most} bytes"));
+      }
       bytes.extend_from_slice(&part);
     }
   }

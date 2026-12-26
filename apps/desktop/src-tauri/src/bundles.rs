@@ -15,7 +15,9 @@
 //
 // From one bundle to the next a handful of its thousands of files change. The app takes those it has from
 // what it runs and fetches the others one by one, a fifth of the archive; whatever is missing or does not
-// match its hash that way, it fetches the archive.
+// match its hash that way, it fetches the archive. Of a file that changed, and of the manifest, it names the
+// one it has at that place: the hub then sends what differs, a thirtieth of the file. What comes out of that
+// is checked like a whole one, and if it is not the file, the whole one is fetched.
 //
 // A new bundle waits until the page chooses to move (when that costs the person nothing, as a
 // browser tab moves to a new build), or until the app next starts: a start has nothing on screen
@@ -28,7 +30,7 @@
 // its built-in files. Time in the background does not count: a page that is not shown may not run
 // at all, and an app started in the background has no page until a window opens.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -42,6 +44,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::difference::rebuild;
 use crate::gives_way::GivesWay;
 use crate::homes::Home;
 
@@ -52,6 +55,8 @@ const WRITTEN: Duration = Duration::from_secs(60);
 const MAX_BUNDLE: u64 = 64 * 1024 * 1024;
 /// The most files fetched one by one.
 const FEW: usize = 64;
+/// The status of an answer that is not the file but what makes it from the one that was named.
+const DIFFERENCE: u16 = 226;
 
 /// The sequence number of the UI built into this app: no bundle at or below it is taken.
 pub fn builtin_seq() -> u64 {
@@ -247,7 +252,20 @@ fn put(into: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {
   std::fs::write(&to, bytes).map_err(|e| e.to_string())
 }
 
+// Where a file stands in a page, whatever the build's hash in its name is: `assets/index-BfNOiXwh.js` is `assets/index.js`.
+fn place(path: &str) -> String {
+  let (name, ending) = path.rsplit_once('.').unwrap_or((path, ""));
+  let hash = name.len().checked_sub(8).and_then(|at| name.get(at..)).filter(|hash| hash.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
+  format!("{}.{ending}", hash.and_then(|hash| name.strip_suffix(hash)?.strip_suffix('-')).unwrap_or(name))
+}
+
 type FileOf<'a> = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'a>;
+
+/// The files built into the app: their paths, and what is in each.
+struct BuiltIn<'a> {
+  paths: Vec<String>,
+  read: FileOf<'a>,
+}
 
 /// What the app runs now: where each file is, by its hash, and what is in it.
 struct Held<'a> {
@@ -256,9 +274,16 @@ struct Held<'a> {
 }
 
 impl Held<'_> {
-  /// The hashes the manifest names that no file here has.
-  fn lacks<'m>(&self, manifest: &'m Manifest) -> BTreeSet<&'m str> {
-    manifest.files.values().map(String::as_str).filter(|hash| !self.files.contains_key(*hash)).collect()
+  /// The hashes the manifest names that no file here has, each with a path it names it at.
+  fn lacks<'m>(&self, manifest: &'m Manifest) -> BTreeMap<&'m str, &'m str> {
+    manifest.files.iter().map(|(path, hash)| (hash.as_str(), path.as_str())).filter(|(hash, _)| !self.files.contains_key(*hash)).collect()
+  }
+
+  /// The file here at the place of this one, whole: its hash and what is in it.
+  fn before(&self, path: &str) -> Option<(&str, Vec<u8>)> {
+    let same = |alike: &dyn Fn(&str) -> bool| self.files.iter().find(|(_, here)| alike(here));
+    let (hash, here) = same(&|here| here == path).or_else(|| same(&|here| place(here) == place(path)))?;
+    Some((hash.as_str(), (self.read)(here).filter(|bytes| &hex(&Sha256::digest(bytes)) == hash)?))
   }
 
   /// Puts every file of the manifest into `into`: those `fetched`, by their hash, and the others from here.
@@ -531,13 +556,21 @@ impl Bundles {
   }
 
   // The running bundle, or the files built into the app.
-  fn held<'a>(&self, manifest: &Manifest, built_in: FileOf<'a>) -> Held<'a> {
+  fn held<'a>(&self, built_in: BuiltIn<'a>) -> Held<'a> {
     if let Some(active) = self.active.lock().unwrap().as_ref() {
       let root = active.root.clone();
       return Held { files: active.files.iter().map(|(path, hash)| (hash.clone(), path.clone())).collect(), read: Box::new(move |path| std::fs::read(root.join(path)).ok()) };
     }
-    let files = manifest.files.keys().filter_map(|path| Some((hex(&Sha256::digest(built_in(path)?)), path.clone()))).collect();
-    Held { files, read: built_in }
+    let files = built_in.paths.into_iter().filter_map(|path| Some((hex(&Sha256::digest((built_in.read)(&path)?)), path))).collect();
+    Held { files, read: built_in.read }
+  }
+
+  // The manifest that this difference makes from the one of bundle `seq`, as the publisher signed it.
+  fn manifest_from(&self, key: &str, seq: u64, offer: &Offer) -> Option<String> {
+    let old = std::fs::read(self.dir.join(seq.to_string()).join("manifest.json")).ok()?;
+    let new = rebuild(&old, &B64.decode(offer.difference.as_deref()?).ok()?, MAX_BUNDLE as usize)?;
+    signed(key, &new, &offer.signature).ok()?;
+    String::from_utf8(new).ok()
   }
 
   // Stores a verified bundle, its files put in place by `fill`, as ready for the page to move to.
@@ -573,7 +606,10 @@ impl Bundles {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Offer {
+  // Or what makes it from the one of the bundle that was named, in base64.
+  #[serde(default)]
   manifest: String,
+  difference: Option<String>,
   signature: String,
   hub_api: serde_json::Value,
 }
@@ -603,13 +639,26 @@ enum Fault {
 
 // The files the app lacks, by hash. None: too many of them, or the hub does not have each by itself. A line that
 // fails is no reason for the archive: the next check asks again.
-async fn fetch_few<F: Future<Output = Answer>>(lacks: BTreeSet<&str>, ask: &impl Fn(String) -> F) -> Result<Option<BTreeMap<String, bytes::Bytes>>, Fault> {
+async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manifest, ask: &impl Fn(String) -> F) -> Result<Option<BTreeMap<String, bytes::Bytes>>, Fault> {
+  let lacks = held.lacks(manifest);
   if lacks.len() > FEW {
     return Ok(None);
   }
   let mut fetched = BTreeMap::new();
-  for hash in lacks {
-    let (status, bytes) = ask(format!("/client/ui/file/{hash}")).await.map_err(Fault::Line)?;
+  for (hash, path) in lacks {
+    let whole = format!("/client/ui/file/{hash}");
+    let before = aside(|| held.before(path));
+    let from = before.as_ref().map(|(old, _)| format!("?from={old}")).unwrap_or_default();
+    let (mut status, mut bytes) = ask(format!("{whole}{from}")).await.map_err(Fault::Line)?;
+    if let Some((_, old)) = before.filter(|_| status == DIFFERENCE) {
+      match aside(|| rebuild(&old, &bytes, MAX_BUNDLE as usize).filter(|new| hex(&Sha256::digest(new)) == hash)) {
+        Some(new) => (status, bytes) = (200, new.into()),
+        None => {
+          eprintln!("[vocorum] what differs in {path} does not make it: it is fetched whole");
+          (status, bytes) = ask(whole).await.map_err(Fault::Line)?;
+        }
+      }
+    }
     if status != 200 {
       return Ok(None);
     }
@@ -620,20 +669,35 @@ async fn fetch_few<F: Future<Output = Answer>>(lacks: BTreeSet<&str>, ask: &impl
 
 impl Bundles {
   // Fetches the hub's newest manifest, and the bundle when it is new and checks out. True: one is ready.
-  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, built_in: FileOf<'_>, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
+  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, built_in: BuiltIn<'_>, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
     // Answered with no content when there is nothing above it: the manifest is hundreds of KB.
-    let (status, offer) = ask(format!("/client/ui/manifest?above={}", self.floor())).await.map_err(Fault::Line)?;
-    if status == 404 || status == 204 {
-      return Ok(false);
+    let whole = format!("/client/ui/manifest?above={}", self.floor());
+    let offered = async |path: String| {
+      let (status, offer) = ask(path).await.map_err(Fault::Line)?;
+      if status == 404 || status == 204 {
+        return Ok(None);
+      }
+      serde_json::from_slice::<Offer>(&offer).map(Some).map_err(|e| Fault::Line(e.to_string()))
+    };
+    let running = self.running();
+    let from = running.map(|seq| format!("&from={seq}")).unwrap_or_default();
+    let Some(mut offer) = offered(format!("{whole}{from}")).await? else { return Ok(false) };
+    if offer.difference.is_some() {
+      match running.and_then(|seq| self.manifest_from(key, seq, &offer)) {
+        Some(manifest) => offer.manifest = manifest,
+        None => {
+          eprintln!("[vocorum] what differs in the manifest does not make it: it is fetched whole");
+          offer = match offered(whole).await? { Some(offer) => offer, None => return Ok(false) };
+        }
+      }
     }
-    let offer: Offer = serde_json::from_slice(&offer).map_err(|e| Fault::Line(e.to_string()))?;
     let manifest = verify(key, offer.manifest.as_bytes(), &offer.signature).map_err(|error| Fault::Refused(None, error))?;
     if manifest.seq <= self.floor() || !in_range(&manifest.shell, app_version) || manifest.hub_api != offer.hub_api {
       return Ok(false);
     }
     let store = |fill: &dyn Fn(&Path) -> Result<(), String>| aside(|| self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill));
-    let held = aside(|| self.held(&manifest, built_in));
-    if let Some(fetched) = fetch_few(held.lacks(&manifest), &ask).await? {
+    let held = aside(|| self.held(built_in));
+    if let Some(fetched) = fetch_few(&held, &manifest, &ask).await? {
       if store(&|into| held.fill(&manifest, &fetched, into)).is_ok() {
         return Ok(true);
       }
@@ -675,17 +739,21 @@ async fn check(home: &Home) -> Result<(), String> {
           home.bundles.hurried.store(false, Relaxed);
         }
       }
-      if status != 200 {
+      if status != 200 && status != DIFFERENCE {
         return Ok((status, Default::default()));
       }
       let bytes = tokio::select! {
-        bytes = way.whole(response) => bytes.map_err(|e| e.to_string())?,
+        bytes = way.whole(response, MAX_BUNDLE as usize) => bytes.map_err(|e| format!("{path}: {e}"))?,
         _ = hub.gone() => return Err("the line is a new one".into()),
       };
       Ok((status, bytes))
     }
   };
-  let built_in = Box::new(|path: &str| home.app.asset_resolver().get(path.to_string()).map(|asset| asset.bytes));
+  let assets = home.app.asset_resolver();
+  let built_in = BuiltIn {
+    paths: assets.iter().map(|(path, _)| path.trim_start_matches('/').to_string()).collect(),
+    read: Box::new(move |path| assets.get(path.to_string()).map(|asset| asset.bytes)),
+  };
   match home.bundles.take(key, &home.app.package_info().version.to_string(), built_in, ask).await {
     Ok(false) => Ok(()),
     Ok(true) => {
@@ -806,6 +874,7 @@ pub fn loaded(home: &Home) {
 mod tests {
   use super::*;
   use ed25519_dalek::{Signer, SigningKey};
+  use std::collections::BTreeSet;
 
   fn bundle(files: &[(&str, &[u8])]) -> (Vec<u8>, BTreeMap<String, String>) {
     let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
@@ -865,8 +934,8 @@ mod tests {
     asked: Mutex<Vec<String>>,
   }
 
-  const FIVE: &[(&str, &[u8])] = &[("index.html", b"<html>5"), ("assets/app-5.js", b"five"), ("fonts/a.woff2", b"font"), ("old.svg", b"old")];
-  const SIX: &[(&str, &[u8])] = &[("index.html", b"<html>6"), ("assets/app-6.js", b"six"), ("fonts/a.woff2", b"font"), ("new/name.svg", b"old")];
+  const FIVE: &[(&str, &[u8])] = &[("index.html", b"<html>5"), ("assets/app-55555555.js", b"five"), ("fonts/a.woff2", b"font"), ("old.svg", b"old")];
+  const SIX: &[(&str, &[u8])] = &[("index.html", b"<html>6"), ("assets/app-66666666.js", b"six"), ("fonts/a.woff2", b"font"), ("new/name.svg", b"old")];
 
   impl Pair {
     fn new(name: &str) -> Pair {
@@ -895,12 +964,15 @@ mod tests {
 
     /// One check. What the hub does not have is a 404; a status of 0 is a line that fails.
     async fn check(&self) -> Result<bool, Fault> {
-      self.check_with(Box::new(|path| SIX[2..].iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec()))).await
+      self.check_with(&SIX[2..], Box::new(|path| of(&SIX[2..], path))).await
     }
 
-    async fn check_with(&self, built_in: FileOf<'_>) -> Result<bool, Fault> {
+    /// A hub that has no answer to what is named beside a question is one of before: it does not hear that.
+    async fn check_with(&self, built_in: &[(&str, &[u8])], read: FileOf<'_>) -> Result<bool, Fault> {
+      let built_in = BuiltIn { paths: built_in.iter().map(|(path, _)| path.to_string()).collect(), read };
       let ask = |path: String| {
-        let (status, body) = self.hub.get(&path).cloned().unwrap_or((404, Vec::new()));
+        let heard = path.split_once("from=").map_or("", |(question, _)| &question[..question.len() - 1]);
+        let (status, body) = self.hub.get(&path).or_else(|| self.hub.get(heard)).cloned().unwrap_or((404, Vec::new()));
         self.asked.lock().unwrap().push(path);
         async move { if status == 0 { Err("cut off".to_string()) } else { Ok((status, body.into())) } }
       };
@@ -911,6 +983,25 @@ mod tests {
     fn asked(&self) -> (bool, usize) {
       let asked = std::mem::take(&mut *self.asked.lock().unwrap());
       (asked.iter().any(|p| p.starts_with("/client/ui/bundle/")), asked.iter().filter(|p| p.starts_with("/client/ui/file/")).count())
+    }
+
+    /// The hub sends what differs, of both files that changed and of the manifest.
+    fn differing(name: &str) -> Pair {
+      let mut pair = Pair::new(name);
+      for ((_, old), (_, new)) in FIVE[..2].iter().zip(SIX) {
+        pair.hub.insert(from(new, old), (226, difference(old, new)));
+      }
+      let offer = pair.offer(|old, new| difference(old, new));
+      pair.hub.insert(MANIFEST.into(), (200, offer));
+      pair
+    }
+
+    fn offer(&self, made: impl Fn(&[u8], &[u8]) -> Vec<u8>) -> Vec<u8> {
+      let mut offer: serde_json::Value = serde_json::from_slice(&self.hub["/client/ui/manifest?above=5"].1).unwrap();
+      let old = std::fs::read(self.dir.join("ui/5/manifest.json")).unwrap();
+      let new = offer.as_object_mut().unwrap().remove("manifest").unwrap();
+      offer["difference"] = B64.encode(made(&old, new.as_str().unwrap().as_bytes())).into();
+      offer.to_string().into_bytes()
     }
 
     /// The new bundle is ready, whole, and the app can move to it.
@@ -935,6 +1026,21 @@ mod tests {
   fn one(bytes: &[u8]) -> String {
     format!("/client/ui/file/{}", hex(&Sha256::digest(bytes)))
   }
+  fn from(new: &[u8], old: &[u8]) -> String {
+    format!("{}?from={}", one(new), hex(&Sha256::digest(old)))
+  }
+  fn of(files: &[(&str, &[u8])], path: &str) -> Option<Vec<u8>> {
+    files.iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec())
+  }
+
+  const MANIFEST: &str = "/client/ui/manifest?above=5&from=5";
+
+  /// The plainest there is: how they both begin, and then the rest of the new one.
+  fn difference(old: &[u8], new: &[u8]) -> Vec<u8> {
+    let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    assert!(same < 1 << 14);
+    [&[4, 0, 0, 0, 0, same as u8 & 127 | 128, (same >> 7) as u8][..], &new[same..]].concat()
+  }
 
   #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
   async fn what_its_thread_had_to_do_goes_on_while_a_page_is_read_and_stored() {
@@ -946,9 +1052,9 @@ mod tests {
         let (ran, seen) = std::sync::mpsc::channel();
         tokio::spawn(async move { ran.send(()) });
         seen.recv_timeout(Duration::from_secs(5)).ok()?;
-        SIX[2..].iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec())
+        of(&SIX[2..], path)
       };
-      let checked = pair.check_with(Box::new(read)).await;
+      let checked = pair.check_with(&SIX[2..], Box::new(read)).await;
       pair.stands();
       (checked, pair.asked())
     });
@@ -976,6 +1082,95 @@ mod tests {
     pair.stands();
   }
 
+  #[test]
+  fn a_file_has_its_place_whatever_the_build_calls_it() {
+    for (path, there) in [("assets/index-BfNOiXwh.js", "assets/index.js"), ("assets/index-_A6PM1-a.css", "assets/index.css"), ("index.html", "index.html"), ("assets/terminal-widget.js", "assets/terminal-widget.js"), ("Adobe-GB1-0.bcmap", "Adobe-GB1-0.bcmap"), ("fünfé-1234567é.js", "fünfé-1234567é.js"), ("a", "a.")] {
+      assert_eq!(place(path), there);
+    }
+  }
+
+  #[tokio::test]
+  async fn of_what_changed_only_the_difference_is_fetched() {
+    let pair = Pair::differing("differs");
+    assert_eq!(pair.check().await, Ok(true));
+    let asked: BTreeSet<String> = pair.asked.lock().unwrap().iter().cloned().collect();
+    assert_eq!(asked, BTreeSet::from([MANIFEST.into(), from(SIX[0].1, FIVE[0].1), from(SIX[1].1, FIVE[1].1)]));
+    pair.stands();
+    // The app keeps it as it was signed, and starts with it.
+    let key: &'static str = pair.public.clone().leak();
+    assert_eq!(Bundles::with_key(Some(key), &pair.dir, "0.3.0").running(), Some(6));
+
+    // Also of the files built into the app, which it runs until it has a bundle. It has no manifest then.
+    let pair = Pair::differing("differs-built-in");
+    *pair.bundles.active.lock().unwrap() = None;
+    let read = |path: &str| of(&FIVE[1..3], path).or_else(|| of(&SIX[3..], path));
+    assert_eq!(pair.check_with(&[FIVE[1], FIVE[2], SIX[3]], Box::new(read)).await, Ok(true));
+    assert_eq!(*pair.asked.lock().unwrap().first().unwrap(), "/client/ui/manifest?above=5");
+    assert!(pair.asked.lock().unwrap().contains(&from(SIX[1].1, FIVE[1].1)));
+    pair.stands();
+  }
+
+  #[tokio::test]
+  async fn a_difference_that_does_not_make_the_file_brings_the_whole_one_once() {
+    let whole = difference(FIVE[1].1, SIX[1].1);
+    let wrong = [Vec::new(), whole[..3].to_vec(), whole[..whole.len() - 1].to_vec(), [&whole[..], b"!"].concat(), difference(b"", b"evil"), SIX[1].1.to_vec(), vec![255; 40]];
+    for (n, wrong) in wrong.into_iter().enumerate() {
+      let mut pair = Pair::differing(&format!("wrong-{n}"));
+      pair.hub.insert(from(SIX[1].1, FIVE[1].1), (226, wrong));
+      assert_eq!(pair.check().await, Ok(true), "{n}");
+      assert_eq!(pair.asked.lock().unwrap().iter().filter(|path| **path == one(SIX[1].1)).count(), 1);
+      assert_eq!(pair.asked(), (false, 3));
+      pair.stands();
+    }
+    // The old file is damaged, or gone: none is named.
+    let bad: [fn(PathBuf); 2] = [|file| std::fs::remove_file(file).unwrap(), |file| std::fs::write(file, b"other").unwrap()];
+    for spoil in bad {
+      let pair = Pair::differing("spoilt");
+      spoil(pair.dir.join("ui/5/files").join(FIVE[1].0));
+      assert_eq!(pair.check().await, Ok(true));
+      assert!(pair.asked.lock().unwrap().contains(&one(SIX[1].1)));
+      assert_eq!(pair.asked(), (false, 2));
+      pair.stands();
+    }
+    // One nobody asked for, or in answer to the whole file, is no file.
+    let mut pair = Pair::differing("unasked");
+    pair.hub.insert(from(SIX[1].1, FIVE[1].1), (226, Vec::new()));
+    pair.hub.insert(one(SIX[1].1), (226, whole));
+    assert_eq!(pair.check().await, Ok(true));
+    assert!(pair.asked().0);
+    pair.stands();
+  }
+
+  #[tokio::test]
+  async fn a_manifest_that_does_not_come_out_as_signed_is_asked_for_whole() {
+    let other = |_: &[u8], new: &[u8]| difference(b"", &String::from_utf8_lossy(new).replace("0.9.0", "0.9.9").into_bytes());
+    let wrong: [&dyn Fn(&[u8], &[u8]) -> Vec<u8>; 3] = [&other, &|_, _| Vec::new(), &|_, _| difference(b"", b"\xff")];
+    let asked = |pair: &Pair| pair.asked.lock().unwrap().iter().filter(|path| path.starts_with("/client/ui/manifest")).cloned().collect::<Vec<_>>();
+    for (n, wrong) in wrong.into_iter().enumerate() {
+      let mut pair = Pair::differing(&format!("manifest-{n}"));
+      let offer = pair.offer(wrong);
+      pair.hub.insert(MANIFEST.into(), (200, offer));
+      assert_eq!(pair.check().await, Ok(true), "{n}");
+      assert_eq!(asked(&pair), [MANIFEST, "/client/ui/manifest?above=5"]);
+      pair.stands();
+    }
+    // The one it has is damaged.
+    let pair = Pair::differing("manifest-spoilt");
+    std::fs::write(pair.dir.join("ui/5/manifest.json"), b"{}").unwrap();
+    assert_eq!(pair.check().await, Ok(true));
+    assert_eq!(asked(&pair).len(), 2);
+    pair.stands();
+    // The whole one is signed by somebody else: refused, as ever.
+    let mut pair = Pair::differing("manifest-refused");
+    let offer = pair.offer(other);
+    pair.hub.insert(MANIFEST.into(), (200, offer));
+    let mut whole: serde_json::Value = serde_json::from_slice(&pair.hub["/client/ui/manifest?above=5"].1).unwrap();
+    whole["signature"] = B64.encode([1; 64]).into();
+    pair.hub.insert("/client/ui/manifest?above=5".into(), (200, whole.to_string().into_bytes()));
+    assert!(matches!(pair.check().await, Err(Fault::Refused(None, _))));
+    pair.nothing_came();
+  }
+
   #[tokio::test]
   async fn a_hub_that_has_no_single_files_gives_the_archive() {
     // As a hub of before: it sends its manifest whatever number is named, and has not one file by itself.
@@ -998,6 +1193,18 @@ mod tests {
       let whole = pair.hub.insert(path.clone(), (0, Vec::new())).unwrap();
       assert_eq!(pair.check().await, Err(Fault::Line("cut off".into())));
       assert!(!pair.asked().0, "the archive over a line that fails");
+      pair.nothing_came();
+      pair.hub.insert(path, whole);
+    }
+    assert_eq!(pair.check().await, Ok(true));
+    pair.stands();
+    // The same while what differs comes: the whole file would not come over that line either.
+    let mut pair = Pair::differing("cut-differs");
+    for path in [MANIFEST.to_string(), from(SIX[1].1, FIVE[1].1)] {
+      let whole = pair.hub.insert(path.clone(), (0, Vec::new())).unwrap();
+      pair.asked.lock().unwrap().clear();
+      assert_eq!(pair.check().await, Err(Fault::Line("cut off".into())));
+      assert_eq!(pair.asked.lock().unwrap().last(), Some(&path));
       pair.nothing_came();
       pair.hub.insert(path, whole);
     }
@@ -1051,8 +1258,8 @@ mod tests {
       // One without which it never draws: it is to be loaded again at once.
       let pair = Pair::new(&format!("lost-program-{n}"));
       assert!(!pair.bundles.opens("0.3.0"));
-      spoil(&pair.dir.join("ui/5/files/assets/app-5.js"));
-      assert_eq!(pair.bundles.file("/assets/app-5.js"), Some(None));
+      spoil(&pair.dir.join("ui/5/files/assets/app-55555555.js"));
+      assert_eq!(pair.bundles.file("/assets/app-55555555.js"), Some(None));
       assert!(pair.bundles.stuck());
       // Once: a file that only the page cannot have (something else holds it) does not load it for ever.
       pair.bundles.opens("0.3.0");

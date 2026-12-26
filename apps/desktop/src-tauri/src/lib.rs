@@ -17,6 +17,7 @@ mod enclave;
 mod e2e;
 #[cfg(target_os = "linux")]
 mod desk_alerts;
+mod difference;
 mod elsewhere;
 mod events;
 mod exports;
