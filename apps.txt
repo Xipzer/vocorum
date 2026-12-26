@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 7,
- "app_number": 7,
- "at": "2026-12-26T02:36:58.180Z",
+ "hub_number": 8,
+ "app_number": 8,
+ "at": "2026-12-26T02:50:01.474Z",
  "version": "0.2.109",
  "notes": "- Mac, iPhone and iPad: the app no longer closes itself when its page loads again, as after adding a device or signing out.\n- Calls: when the line is dead, the call ends instead of standing silent. After a drop the app is back within a second.\n- A locked computer no longer counts as reading, so its alerts come.\n- A window you ask for while it is closing opens, and a pairing link works while the app is running.\n- Mac and Linux: a wrong word is underlined while you type. On the Mac, quotes and dashes stay as you typed them.\n- Adding a device: with two hubs in reach the app asks which one your code is from. A port or a web address you paste is understood.\n- From this version on, a window that was minimized stays minimized through an update, on the Mac too.\n- Linux: the number of what waits shows on the app's icon, and alerts carry the name Vocorum.\n- iPhone and iPad: the number on the icon goes away once everything is read, with a second hub too.",
  "pub_date": "2026-12-26T02:19:16Z",
@@ -25,6 +25,18 @@ vocorum-app-list-v1
    "size": 13078284,
    "sha256": "83b01adbef37ba3bcf915b95b98d2ec85de5c04ea65d73a48daa1a256baf0f03",
    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelJCQUI3RWZXVGRQTEJ6T3UvZVZMZkdlNXBXb2RsZFNHVEtsNjdQSUlhNlhpVUYzSmNrdXF6VG5iTzB4Mlk1eTRrZ0hUSHp5QmNwNkVLNFJYKy9oK1FZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjUxMzA0CWZpbGU6Vm9jb3J1bV8wLjIuMTA5X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDkKbEFlR2k1U0NpUGlLb2EwZmZsTHJqN0NMZ01kUFUwOERiQnJTUENTamp5MTM4eWlIbGs4UHFNRitjRzJqOUoyQXN2TzdXbXdBeVZEZ0szcGJNWFpEQlE9PQo="
+  },
+  "darwin-aarch64": {
+   "name": "Vocorum_0.2.109_universal.app.tar.gz",
+   "size": 24244303,
+   "sha256": "4405ebebd912ad0d308fc1455d6d434e22aacb2b505022d12186d5415918bcaf",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemN6SGluWFBCWXNua3hONnFnYnUwc3dvcHAvN0w1RDhhMGF5SW1rUG1rNGQzNXZjT05lRzE5L2RMdXBWcjZCUHVwRmQzZ0lnZFVTbURTS0JqYStrS0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjUzMDE4CWZpbGU6Vm9jb3J1bV8wLjIuMTA5X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwOQp1MlN1eHJ2NGc2SXIyUHF0NGtuM3Z2YU9CS3MxUno4TFJmWnhhbW5aMlBLbTdHZEs3bXBleTJPNTE0eGtXWFUwQklpeHRBR2xuOTVISklhT2JsSk9BQT09Cg=="
+  },
+  "darwin-x86_64": {
+   "name": "Vocorum_0.2.109_universal.app.tar.gz",
+   "size": 24244303,
+   "sha256": "4405ebebd912ad0d308fc1455d6d434e22aacb2b505022d12186d5415918bcaf",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemN6SGluWFBCWXNua3hONnFnYnUwc3dvcHAvN0w1RDhhMGF5SW1rUG1rNGQzNXZjT05lRzE5L2RMdXBWcjZCUHVwRmQzZ0lnZFVTbURTS0JqYStrS0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjUzMDE4CWZpbGU6Vm9jb3J1bV8wLjIuMTA5X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwOQp1MlN1eHJ2NGc2SXIyUHF0NGtuM3Z2YU9CS3MxUno4TFJmWnhhbW5aMlBLbTdHZEs3bXBleTJPNTE0eGtXWFUwQklpeHRBR2xuOTVISklhT2JsSk9BQT09Cg=="
   }
  },
  "withdrawn": []
