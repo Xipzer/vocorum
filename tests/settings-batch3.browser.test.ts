@@ -37,6 +37,16 @@ test.skipIf(!behaviour)('Log Out asks first; Cancel keeps him signed in', async 
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('Log Out that the hub refuses says so in its dialog, and can be pressed again', async () => {
+  const p = await settings('Log Out')
+  const dialog = p.getByRole('dialog', { name: 'Log Out' })
+  await p.route('**/client/auth/logout', (r) => r.fulfill({ status: 500, json: { error: 'disk' } }))
+  await dialog.getByRole('button', { name: 'Log Out' }).click()
+  await dialog.getByRole('alert').filter({ hasText: 'You are still logged in.' }).waitFor()
+  expect(await dialog.getByRole('button', { name: 'Log Out' }).isEnabled()).toBe(true)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('Reduce motion: on, motion stops whatever the system says; off, it follows the system', async () => {
   const p = await settings('Accessibility')
   await p.emulateMedia({ reducedMotion: 'no-preference' })
