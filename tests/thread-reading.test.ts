@@ -236,6 +236,17 @@ test('a chat begun only to ask another one is not the one he means: the other is
   expect(await sure()).toHaveLength(2)
 })
 
+test('nor is it when its name begins otherwise, and it stands nearer: in his project, with the words said there more often', async () => {
+  const asked = await thread(laptop, 'You look after the garden pond. Read pond.md.', 'Read pond.md: the pond is ready.'), from = await thread(desk, 'um go ask the pond guy when it is cleaned')
+  const chats = [await thread(desk, 'the garden pond agent on the laptop, ask him how deep the pond is'), await thread(desk, 'whoever does the pond, how many fish')]
+  for (const id of chats) for (const said of ['Asked the pond agent.', 'The pond agent on the laptop answers.', 'The pond is 2 metres deep, says the pond agent.', 'From pond.md.']) await api(desk, `/channels/${id}/messages`, { content: said })
+  const rows = async () => (await find(desk, 'pond', from)).body.threads as Array<{ id: string; sure: boolean }>
+  expect((await rows())[0]!.id).not.toBe(asked)
+  for (const id of chats) await t.hub.threadReading.wrote(id, asked, true)
+  expect((await rows()).filter((one) => one.sure).map((one) => one.id)).toEqual([asked])
+  expect((await rows()).map((one) => one.id)).toEqual(expect.arrayContaining(chats))
+})
+
 test('of two that fit, one silent for weeks is not the one he means', async () => {
   const from = await thread(desk, 'Asks for a planner'), [old, live] = [await thread(laptop, 'Garden Planner'), await thread(desk, 'Garden Planner')]
   const sure = async () => ((await find(desk, 'the garden planner', from)).body.threads as Array<{ id: string; sure: boolean }>).filter((one) => one.sure).map((one) => one.id).sort()

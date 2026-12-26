@@ -3,7 +3,7 @@
 // have these words. Pure, no hub in it (docs/thread-reading.md).
 
 /** `home`: in the project of the asking chat. `last`: when the last message came. */
-export type Candidate = { id: string; name: string; before: string[]; beside: string[]; archived: boolean; home?: boolean; last?: number }
+export type Candidate = { id: string; name: string; before: string[]; beside: string[]; archived: boolean; home?: boolean; last?: number; /** It began with a question to another thread. */ errand?: boolean }
 /** One thing to look for in the messages, and in how many of a thread's messages it is. */
 export type Said = { match: string; weight: number; in: ReadonlyMap<string, number> }
 
@@ -139,7 +139,7 @@ function asWritten(spoken: string[], name: string) {
 // A thread still called what it was begun with, "ask the bench thread how long it is", is not the one asked for.
 const ERRAND = /^(?:(?:hey|hi|so|now|um|uh|please|go|can|could|you|and) )*(?:ask|talk to|speak to|speak with|check with|find out from) /
 
-const errand = (c: Candidate) => [c.name, ...c.before].some((name) => ERRAND.test(plain(name)))
+const errand = (c: Candidate) => c.errand || [c.name, ...c.before].some((name) => ERRAND.test(plain(name)))
 type Scored = { id: string; score: number }
 const bestFirst = (a: Scored, b: Scored) => b.score - a.score || (BigInt(b.id) > BigInt(a.id) ? 1 : -1)
 

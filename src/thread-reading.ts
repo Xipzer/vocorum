@@ -383,10 +383,9 @@ export class ThreadReading {
     await this.hub.store.db.execute({ sql: 'INSERT INTO thread_sends (by, chat, at, asked) VALUES (?, ?, ?, ?)', args: [by, chat, Date.now(), asked ? 1 : 0] })
   }
 
-  /** Of these threads the ones that began with a question to another: which one that was. */
-  private async errands(ids: string[]): Promise<Map<string, string>> {
-    if (!ids.length) return new Map()
-    const { rows } = await this.hub.store.db.execute({ sql: `SELECT by, chat, min(at) AS at FROM thread_sends WHERE asked = 1 AND by IN (${ids.map(() => '?').join()}) GROUP BY by`, args: ids })
+  /** The threads that began with a question to another: which one that was. */
+  private async errands(): Promise<Map<string, string>> {
+    const { rows } = await this.hub.store.db.execute('SELECT by, chat, min(at) AS at FROM thread_sends WHERE asked = 1 GROUP BY by')
     return new Map(rows.flatMap((r) => (Number(r['at']) - snowflakeDate(String(r['by'])).getTime() < ERRAND_MS ? [[String(r['by']), String(r['chat'])] as const] : [])))
   }
 
@@ -540,17 +539,17 @@ export class ThreadReading {
     const channels = new Map((await this.prisma.channel.findMany({ where: { id: { in: [...new Set(threads.flatMap((t) => t.parentId ?? []))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]))
     const home = chat.parentId
     const project = (parent: string | null) => (parent ? (channels.get(parent) ?? null) : null)
+    const errands = await this.errands()
     const candidates = threads.filter((t) => readers.length > 0 && !elsewhere && views.every((ids) => ids.has(t.id))).map((t) => {
       const { role_line, title_history } = this.hub.threadNames.fields(t.id, Boolean(t.archived))
       return {
-        id: t.id, name: t.name ?? '', before: title_history.map((h) => h.name), beside: [project(t.parentId), role_line, this.hub.sessions.summaryOf(t.id)?.machine ?? null].filter((x) => x !== null), archived: Boolean(t.archived),
+        id: t.id, name: t.name ?? '', before: title_history.map((h) => h.name), beside: [project(t.parentId), role_line, this.hub.sessions.summaryOf(t.id)?.machine ?? null].filter((x) => x !== null), archived: Boolean(t.archived), errand: errands.has(t.id),
         home: t.parentId !== null && t.parentId === home, last: t.lastMessageId ? snowflakeDate(t.lastMessageId).getTime() : 0,
       }
     })
     const looked = searched(words)
     const { found: counts, sizes } = await this.hub.search.counted(looked.map((one) => one.match), new Set(candidates.map((c) => c.id)), Date.now() - WORK_DAYS * DAY_MS)
     const found = bestMatches(words, candidates, { said: looked.map((one, i) => ({ ...one, in: counts[i]! })), sizes })
-    const errands = await this.errands(found.map((one) => one.id))
     const rows = [], had = new Set<string>(), alive = new Map<string, number>()
     for (const { id, sure } of found) {
       const thread = await this.channel(id)
