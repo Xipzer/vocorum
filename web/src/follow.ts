@@ -47,9 +47,12 @@ export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? 
 export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
 /** How far the list has to go for a field in it (a message edited where it stands) to be whole in view. */
 export function outOfView(el: HTMLElement, field: Element) {
-  const top = seenTop(el), { bottom } = el.getBoundingClientRect(), box = (field.closest('.edit-box') ?? field).getBoundingClientRect()
-  if (box.top < top) return Math.round(box.top - top) - 8
-  return box.bottom > bottom ? Math.round(Math.min(box.bottom - bottom, box.top - top)) + 8 : 0
+  const view = el.getBoundingClientRect(), top = view.top + (readers.get(el)?.lift?.px ?? 0), box = (field.closest('.edit-box') ?? field).getBoundingClientRect()
+  // Its row may still be on its way (the field opened just before): it is measured where it comes to stand.
+  const row = [...el.firstElementChild?.children ?? []].find((r) => r.contains(field)) as HTMLElement | undefined
+  const off = row ? row.getBoundingClientRect().top - (view.top + row.offsetTop - el.scrollTop) : 0, y = box.top - off, end = box.bottom - off
+  if (y < top) return Math.round(y - top) - 8
+  return end > view.bottom ? Math.round(Math.min(end - view.bottom, y - top)) + 8 : 0
 }
 /** What stands in a chat changed what it says. For a moment it was less tall, and the browser fitted the offset to that: seen in
  *  the scroll event to come, just after a press, it looked like him leaving the end. */
