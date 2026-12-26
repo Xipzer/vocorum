@@ -2,6 +2,7 @@
 // every combination; which stand open, and that what a person folds is folded on all his devices.
 import fs from 'node:fs'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import sharp from 'sharp'
 import type { Page } from 'playwright-core'
 import { atRest, ready, shots, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
@@ -116,6 +117,23 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: the same air ov
     expect(over).toBeGreaterThanOrEqual(10)
   } finally { await p.context().close() }
 }, 90_000)
+
+for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: the line between two parts is as far from one edge as from the other`, async () => {
+  await has(PARTS)
+  const p = await at(size, touch)
+  try {
+    await opened(p, touch, 4)
+    const line = await p.evaluate(() => {
+      const r = document.querySelectorAll('.wait-section')[1]!.getBoundingClientRect(), panel = document.querySelector('.wait-panel')!.getBoundingClientRect()
+      return { x: panel.left + 1, y: Math.round(r.top), width: panel.width - 2, height: 1 }
+    })
+    const row = async (y: number) => sharp(await p.screenshot({ clip: { ...line, y } })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+    const drawn = await row(line.y), ground = await row(line.y + 4), wide = drawn.info.width
+    const lit = Array.from({ length: wide }, (_, x) => x).filter((x) => [0, 1, 2].some((c) => Math.abs(drawn.data[x * 3 + c]! - ground.data[x * 3 + c]!) > 4))
+    expect(lit.length).toBeGreaterThan(wide - 24)
+    expect(Math.abs(lit[0]! - (wide - 1 - lit.at(-1)!))).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
 
 for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what needs him stands open, the rest is its name and number; what he opens is open on his other device, and stays so`, async () => {
   await has(PARTS, { queue: 3, shells: 17 })

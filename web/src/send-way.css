@@ -187,7 +187,8 @@
 /* One part of it (WaitSection.tsx). Its words stand in the middle of its heading, so the air over and under them is one
    measure, folded or open, first or last, whatever stands before it; and the heading is as tall as its button with the
    list's own room round it, the same over, under and beside it. */
-.wait-section + .wait-section { border-top: 1px solid var(--line-card); }
+/* The line between two parts keeps off the left edge what the bar's lane keeps it off the right one. */
+.wait-section + .wait-section { border-top: 1px solid transparent; background: linear-gradient(var(--line-card) 0 0) 100% 0 / calc(100% - var(--lane)) 1px no-repeat border-box; }
 .queue-head { display: flex; align-items: center; gap: 8px; min-height: calc(var(--button-h-inline) + 2 * var(--wait-inset)); padding-inline-end: var(--wait-end); }
 .wait-heading { display: contents; font: inherit; }
 .wait-name { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 6px; padding-inline: 16px 8px; text-align: start; }
