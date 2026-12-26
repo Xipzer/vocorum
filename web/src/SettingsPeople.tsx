@@ -20,7 +20,7 @@ import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './per
 import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
-import { store, THREAD_TYPES, unnamed, usePresence, useStore } from './store.ts'
+import { machineName, store, THREAD_TYPES, unnamed, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
 import { useWish } from './wish.ts'
 import { dayTime } from './text.ts'
@@ -912,7 +912,9 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const [removing, setRemoving] = useState<{ current: () => boolean } | null>(null)
   const me = member.user_id === state.me.id
   const isOwner = ctx.guild.owner_id === member.user_id
-  const status = usePresence(member.user_id)?.status ?? (me ? 'online' : 'offline')
+  const presence = usePresence(member.user_id), status = presence?.status ?? (me ? 'online' : 'offline')
+  // The agents of a hub write as one bot: with one computer it is called what the chat calls its agent, with more it names them.
+  const agents = user?.bot ? presence?.machines ?? [] : [], name = agents.length === 1 ? machineName(agents[0]!.machine) : nameOf(user)
   const canRemove = !ctx.checking && !isOwner && (me || (ctx.canServer && ctx.reachable(member)))
   // The row is keyed by user id, but a confirmation belongs to the
   // membership, roles and authority at the time Remove was first pressed.
@@ -977,17 +979,17 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
     <div className="settings-member">
       <div className="settings-member-main" {...((canRemove || canCode) && press)}>
         <span className="member-avatar">
-          <Avatar id={member.user_id} name={nameOf(user)} size="panel" version={user?.avatar} />
+          <Avatar id={member.user_id} name={name} size="panel" version={user?.avatar} />
           <i className={`presence ${status}`} aria-label={status} />
         </span>
         <div className="settings-item-text">
           <div className="settings-label" style={{ color: memberColor(ctx, member, user) }}>
-            {member.nick ?? nameOf(user)}
+            {member.nick ?? name}
             {isOwner && <span className="settings-tag">Owner</span>}
             {user?.bot && <span className="settings-tag">Bot</span>}
             {me && <span className="settings-tag">You</span>}
           </div>
-          <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : user?.username}</div>
+          <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username}</div>
         </div>
         {canWelcome && !welcome && (
           <button className="button" disabled={welcoming} onClick={() => sendCode()}>
@@ -995,7 +997,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           </button>
         )}
         {(canRemove || canCode) && !removing && (
-          <button className="icon-button" aria-haspopup="menu" aria-label={`More for ${nameOf(user)}`} title="More" onClick={(e) => more(below(e.currentTarget))}>
+          <button className="icon-button" aria-haspopup="menu" aria-label={`More for ${name}`} title="More" onClick={(e) => more(below(e.currentTarget))}>
             <Icon name="more" />
           </button>
         )}
@@ -1003,7 +1005,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       {menu && (
         <Sheet
           opening={menu}
-          spec={{ at: menu, title: nameOf(user), groups: [
+          spec={{ at: menu, title: name, groups: [
             ...(canCode && !canWelcome ? [[{ label: 'New sign-in code', icon: 'handset' as const, run: () => sendCode() }]] : []),
             ...(canRemove ? [[{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' as const : 'close' as const, red: true, run: () => setRemoving({ current: stillAllowed }) }]] : []),
             idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyText(member.user_id) }),
@@ -1011,17 +1013,17 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           onClose={() => setMenu(null)}
         />
       )}
-      {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={nameOf(user)} onAnew={() => sendCode()} />}
-      {stillOn !== null && <Confirm text={`${nameOf(user)} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
+      {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={name} onAnew={() => sendCode()} />}
+      {stillOn !== null && <Confirm text={`${name} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
       {removing && (
         <Confirm
-          text={me ? `Leave ${ctx.guild.name}? You will need an invite to come back.` : `Remove ${nameOf(user)} from ${ctx.guild.name}? They lose access to its channels.`}
+          text={me ? `Leave ${ctx.guild.name}? You will need an invite to come back.` : `Remove ${name} from ${ctx.guild.name}? They lose access to its channels.`}
           action={me ? 'Leave' : 'Remove'}
           onCancel={() => setRemoving(null)}
           onConfirm={remove}
         />
       )}
-      <RoleChips ctx={ctx} member={member} name={nameOf(user)} label={`Roles of ${nameOf(user)}`} run={feedback.run} />
+      <RoleChips ctx={ctx} member={member} name={name} label={`Roles of ${name}`} run={feedback.run} />
       <Feedback text={feedback.text} />
     </div>
   )
