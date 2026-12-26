@@ -66,7 +66,9 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
     await send('✓ **Tally** · done')
     await send(lines(18, 'South'))
     await p.route(u => u.pathname === `/client/channels/${room.id}/messages`, async route => {
-      const q = new URL(route.request().url()).searchParams
+      // A hub from before `read=`: the stretch he left off in is asked for apart, and can fail or come late by itself.
+      const url = new URL(route.request().url()), q = url.searchParams
+      q.delete('read')
       const key = q.has('before') ? 'before' : q.has('after') ? 'after' : 'latest'
       const cursor = key === 'latest' ? key : `${key}:${ids.indexOf(q.get(key)!)}`
       requests.push(cursor)
@@ -75,7 +77,7 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
       await (key === 'latest' ? first : key === 'after' ? gap : older).promise
       if (mode === 'retry' && cursor === 'before:100' && requests.filter(r => r === cursor).length === 1)
         return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
-      await route.continue()
+      await route.continue({ url: url.href })
     })
     await f.go(p, `#/c/${other.id}`)
     await go(room.id)

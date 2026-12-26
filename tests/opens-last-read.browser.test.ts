@@ -157,7 +157,20 @@ for (const [size, kept, { had, since, elsewhere: on }] of inTurn((['phone', 'des
       await p.reload()
       await pane(p).locator(`#m-${away}`).waitFor()
       await film(p, last, newest)
+      // One question for all he is shown: his place comes with the newest page, not in one beside it or after it.
+      const asked: string[] = [], answer = Promise.withResolvers<void>()
+      await p.route((u) => u.pathname === `/client/channels/${th.id}/messages`, async (route) => {
+        const q = new URL(route.request().url()).searchParams
+        if (asked.push(q.has('after') ? 'after' : q.has('before') ? 'before' : q.has('read') ? 'newest, with his place' : 'newest') > 1) return route.fallback()
+        const response = await route.fetch()
+        await answer.promise
+        await route.fulfill({ response }).catch(() => {})
+      })
       await go(p, th.id)
+      await expect.poll(() => asked.length).toBeGreaterThan(0)
+      await p.waitForTimeout(400)
+      expect(asked).toEqual(['newest, with his place'])
+      answer.resolve()
       await expect.poll(() => view(p, last, newest), { timeout: 15_000 }).toMatchObject({ off: 0, line: true, newest: false, arrow: true })
       await p.waitForTimeout(1200)
       const at = await view(p, last, newest)
@@ -208,7 +221,11 @@ test.skipIf(!behaviour)('phone: the stretch he left off in cannot be read: the n
   try {
     const later = await post(th, 'Away', 240), newest = later.at(-1)!
     await f.hub.store.setRead(f.owner, [[th.id, later[89]!]])
-    await p.route((u) => u.pathname === `/client/channels/${th.id}/messages` && u.searchParams.has('after'), (r) => r.abort())
+    await p.route((u) => u.pathname === `/client/channels/${th.id}/messages`, (r) => {
+      const url = new URL(r.request().url())
+      url.searchParams.delete('read') // A hub that does not know it: the stretch is asked for apart.
+      return url.searchParams.has('after') ? r.abort() : r.continue({ url: url.href })
+    })
     await p.reload()
     await pane(p).locator(`#m-${away}`).waitFor()
     await go(p, th.id)

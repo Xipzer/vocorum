@@ -2019,10 +2019,13 @@ class Store {
     // Asked for as the app started, unless the state read at the greeting is in: all was asked for again with that.
     if (this.early?.begun && this.data.presencePending === false) this.dropEarly()
     const asked = !older && this.early?.id === channelId ? this.early : undefined
-    if (asked) {
-      this.early = undefined
-      this.withPage.set(channelId, this.data.seen[channelId])
-    }
+    if (asked) this.early = undefined
+    // Opened with something new in it, it opens at the message he read last. Where that lies above the newest page, the
+    // stretch round it comes with that page: asked for after it, it was a second wait. An output feed opens at its end.
+    const seen = this.data.seen[channelId], chat = this.channel(channelId)
+    const read = !older && (firstPage || current?.kept) && seen && snowflakeGt(last, seen) && !(chat && this.isOutput(chat)) ? seen : undefined
+    if (asked || read) this.withPage.set(channelId, seen)
+    const stretch = read ? this.beginHistory(channelId) : undefined
     const history = above?.history ?? asked?.begun?.history ?? this.beginHistory(channelId)
     const gap = this.gaps, connection = this.connection, access = asked?.begun ? asked.begun.access : this.data.accessVersion
     // A second HELLO can land on either side of this response. Keep the
@@ -2065,7 +2068,7 @@ class Store {
       // Check the pan at arrival: another may have started since the request.
       // Even a failed read removes the loading rows above the reader.
       const signal = (catchUp ?? initial)?.signal
-      const ask = () => api.messages(channelId, before, signal)
+      const ask = () => api.messages(channelId, before, signal, false, undefined, read)
       if (asked) signal?.addEventListener('abort', () => asked.stop.abort(), { once: true })
       const page = above ? await this.landing(channelId, above, epoch) : await (asked ? asked.page.catch(ask) : ask())
       // Native transports may complete a cancelled request. It no longer
@@ -2082,11 +2085,15 @@ class Store {
       const { rows, latest } = this.acceptHistory(channelId, page.messages, now, history.changed)
       // From before the greeting (stands): messages can be missed after its last, until the read that follows.
       const staleFrom = access === this.data.accessVersion ? undefined : end ?? '0'
-      // The stretch round the message he read last came with it: that is where the chat opens (an output feed, at its end).
-      const chat = this.channel(channelId), round = 'read' in page && chat && !this.isOutput(chat) ? page.read : undefined
+      const here = this.channel(channelId), round = 'read' in page && here && !this.isOutput(here) ? page.read : undefined
+      // Asked for by a press, or ahead of one: a chat that is not open yet keeps no more than its end. The stretch waits
+      // for it as if it had been asked for beside the page (windowAhead).
+      if (round && stretch?.valid() && !this.shown.has(channelId) && !this.ahead.has(channelId)) {
+        this.ahead.set(channelId, { id: round.id, connection: this.connection, gap: this.gaps, access: this.data.accessVersion, history: stretch, both: Promise.resolve([round.newer, round.older]) })
+      }
       const entered = (value: ChannelMessages) => {
-        const laid = round && this.withStretch(channelId, value, round.id, round.newer, round.older, history.changed)
-        return laid ? { ...laid.page, early: changesOf(round.history, channelId) } : value
+        const laid = round && this.shown.has(channelId) && this.withStretch(channelId, value, round.id, round.newer, round.older, history.changed)
+        return laid ? { ...laid.page, early: asked || this.first === undefined ? changesOf(round.history, channelId) : undefined } : value
       }
       if (older) {
         const list = end && !snowflakeGt(latest[0]?.id, end) ? mergeById(latest, rows) : [...rows, ...latest]
@@ -2175,7 +2182,8 @@ class Store {
     } finally {
       if (earlier && !earlier.waiting && this.pendingEarlier.get(channelId) === earlier) this.cancelEarlier(channelId)
       history.finish()
-      if (asked) this.withPage.delete(channelId)
+      if (asked || read) this.withPage.delete(channelId)
+      if (stretch && this.ahead.get(channelId)?.history !== stretch) stretch.finish()
       window.clearTimeout(givenUp)
       if (initial && this.initialPages.get(channelId) === initial) this.initialPages.delete(channelId)
       if (reading && this.currentReads.get(channelId) === reading) this.currentReads.delete(channelId)
