@@ -201,7 +201,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       <div className="switcher-list" ref={list} role="listbox" id={listId} aria-label="Destinations">
         {items.map((item, index) => (
           <Fragment key={`${item.kind}${item.id}`}>
-          {!query.trim() && (index === 0 || items[index - 1]!.needs !== item.needs) && <div className="switcher-head">{item.needs ? 'Needs you' : 'Recent and unread'}</div>}
+          {!query.trim() && (index === 0 || !items[index - 1]!.needs !== !item.needs) && <div className="switcher-head">{item.needs ? 'Needs you' : 'Recent and unread'}</div>}
           <button role="option" id={`${listId}-${index}`} tabIndex={-1} aria-selected={index === pick} className={`switcher-item${index === pick ? ' picked' : ''}${item.unread ? ' unread' : ''}`}
             onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
             onMouseMove={() => select(item.kind + item.id)}

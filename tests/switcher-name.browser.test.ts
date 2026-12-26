@@ -77,3 +77,18 @@ test.skipIf(!behaviour)('a word finds names that hold it or come near it, not ev
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+// A conversation says nothing about need, a channel says "no": both are recent, under one heading.
+test.skipIf(!behaviour)('a direct message between channels does not repeat the heading', async () => {
+  const other = await f.demo.website.threads.create({ name: 'Ferry times' }), p = await f.page('desktop')
+  try {
+    const dm = '1600000000000000001'
+    await rewriteState(p, (s) => ({ ...s, private_channels: [...(s.private_channels ?? []), { id: dm, type: 1, recipients: [{ id: '1600000000000000002', username: 'sam', global_name: 'Sam' }], last_message_id: dm } as never] }))
+    await p.reload()
+    for (const to of [other.id, dm, f.demo.kimaki.id, f.demo.website.id]) await f.go(p, `#/c/${to}`)
+    await p.keyboard.press('Control+k')
+    await p.locator('.switcher-item', { hasText: 'Sam' }).waitFor()
+    const heads = await p.locator('.switcher-head').allInnerTexts()
+    expect(heads).toEqual([...new Set(heads)])
+  } finally { await p.context().close() }
+}, 60_000)
