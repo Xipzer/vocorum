@@ -21,6 +21,9 @@ const OLD_NEWS: Duration = Duration::from_secs(1);
 /// While the hub's events are not there, a connection over which nothing came for this long is not asked again.
 const TRUSTED: Duration = Duration::from_secs(2);
 
+/// After an answer and then this long nothing the line was gone once more. The page asks at least every three seconds at first.
+const GONE_AGAIN: Duration = Duration::from_secs(4);
+
 /// When something last came.
 #[derive(Clone)]
 pub struct Heard(Arc<Ear>);
@@ -36,16 +39,22 @@ struct Ear {
   again: watch::Sender<u64>,
   /// The hub's events ended and are not there again.
   lost: AtomicBool,
+  /// When the hub first answered since then.
+  back: Mutex<Option<Instant>>,
 }
 
 impl Heard {
   pub fn new() -> Heard {
-    Heard(Arc::new(Ear { last: Mutex::new(Instant::now()), socket: Mutex::new(Instant::now()), up: AtomicUsize::new(0), again: watch::Sender::new(0), lost: AtomicBool::new(false) }))
+    Heard(Arc::new(Ear { last: Mutex::new(Instant::now()), socket: Mutex::new(Instant::now()), up: AtomicUsize::new(0), again: watch::Sender::new(0), lost: AtomicBool::new(false), back: Mutex::new(None) }))
   }
   pub fn now(&self) {
     let before = std::mem::replace(&mut *lock(&self.0.last), Instant::now());
     if before.elapsed() >= OLD_NEWS {
       self.0.again.send_modify(|times| *times += 1);
+    }
+    let mut back = lock(&self.0.back);
+    if self.lost() && (back.is_none() || before.elapsed() >= GONE_AGAIN) {
+      *back = Some(Instant::now());
     }
   }
   /// Changes when something comes after a silence: the line is there again. Not at every part of what goes on coming.
@@ -53,10 +62,16 @@ impl Heard {
     self.0.again.subscribe()
   }
   pub fn set_lost(&self, lost: bool) {
-    self.0.lost.store(lost, Ordering::Relaxed);
+    if !self.0.lost.swap(lost, Ordering::Relaxed) && lost {
+      *lock(&self.0.back) = None;
+    }
   }
   pub fn lost(&self) -> bool {
     self.0.lost.load(Ordering::Relaxed)
+  }
+  /// How long ago the hub first answered something, its events being lost.
+  pub fn back(&self) -> Option<Duration> {
+    lock(&self.0.back).map(|at| at.elapsed())
   }
   pub fn silent(&self) -> Duration {
     lock(&self.0.last).elapsed()
@@ -269,6 +284,30 @@ mod tests {
   fn client() -> Result<reqwest::Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder().no_proxy().build().map_err(|e| e.to_string())
+  }
+
+  #[test]
+  fn the_first_answer_since_the_events_were_lost_is_kept_until_the_line_is_gone_once_more() {
+    let heard = Heard::new();
+    let ago = |ms| *lock(&heard.0.last) = Instant::now() - Duration::from_millis(ms);
+    heard.now();
+    assert!(heard.back().is_none());
+    heard.set_lost(true);
+    assert!(heard.back().is_none());
+    heard.now();
+    let first = *lock(&heard.0.back);
+    // The next try failed, and the page has asked again.
+    heard.set_lost(true);
+    ago(3000);
+    heard.now();
+    assert_eq!(*lock(&heard.0.back), first);
+    ago(5000);
+    heard.now();
+    assert_ne!(*lock(&heard.0.back), first);
+    heard.set_lost(false);
+    assert!(heard.back().is_some());
+    heard.set_lost(true);
+    assert!(heard.back().is_none());
   }
 
   /// A hub that answers in ten parts, `step` apart.

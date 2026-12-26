@@ -313,6 +313,8 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
 struct Outage {
   since: Option<std::time::Instant>,
   count: Arc<Count>,
+  /// The line had died without a word: what told.
+  told: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -338,13 +340,18 @@ impl Outage {
     self.since.get_or_insert_with(std::time::Instant::now);
     self.count.tries.fetch_add(1, Relaxed);
     self.count.ended(why.unwrap_or_default());
+    self.told = self.told.or(why.and_then(|why| [(DEAD, "a question"), (QUIET, "the pulse")].iter().find(|(is, _)| *is == why).map(|(_, by)| *by)));
   }
 
-  /// The hub was there again: the line for an outage worth telling, and a new count.
-  fn over(&mut self) -> Option<String> {
+  /// The hub was there again: the line for an outage worth telling, and a new count. `back`: how long ago it first answered
+  /// something else.
+  fn over(&mut self, back: Option<Duration>) -> Option<String> {
     let was = std::mem::take(self);
     let [tries, unreached, ungreeted] = [&was.count.tries, &was.count.unreached, &was.count.ungreeted].map(|n| n.load(Relaxed));
-    (tries > 3).then(|| format!("{tries} tries in {} s; {unreached} not reached, {ungreeted} reached but not greeted", was.since.map_or(0, |at| at.elapsed().as_secs())))
+    let lasted = was.since.map_or(Duration::ZERO, |at| at.elapsed());
+    let back = back.map_or("before any answer".into(), |ago| format!("{} ms after the first answer", ago.as_millis()));
+    let told = was.told.map(|by| format!("; the line had died, {by} told")).unwrap_or_default();
+    (tries > 3 || was.told.is_some()).then(|| format!("{tries} tries in {} s; {unreached} not reached, {ungreeted} reached but not greeted; there {back}{told}", lasted.as_secs()))
   }
 }
 
@@ -896,7 +903,7 @@ impl Events {
     if kind == "HELLO" {
       inner.connected = true;
       inner.restarting = None;
-      if let Some(line) = inner.outage.over() {
+      if let Some(line) = inner.outage.over(home.hub().and_then(|hub| hub.line.heard.back())) {
         let home = home.clone();
         tauri::async_runtime::spawn(async move { crate::reports::event(&home, "reconnected", line).await });
       }
@@ -1906,20 +1913,23 @@ mod tests {
   }
 
   #[test]
-  fn an_outage_is_told_once_and_only_when_it_took_more_than_three_tries() {
+  fn an_outage_is_told_once_and_only_when_it_took_more_than_three_tries_or_the_line_had_died_unheard() {
     let mut outage = Outage::default();
     for _ in 0..3 {
       outage.add(Some("connect timed out"));
     }
-    assert_eq!(outage.over(), None);
+    assert_eq!(outage.over(None), None);
     for why in [None, Some("connect timed out"), Some("greeting timed out"), Some("greeting timed out"), Some("reset")] {
       outage.add(why);
     }
     outage.add(Some("connect failed: refused"));
     outage.count.tries.fetch_add(2, super::Relaxed);
     outage.count.ended("greeting timed out");
-    assert_eq!(outage.over().unwrap(), "8 tries in 0 s; 2 not reached, 3 reached but not greeted");
-    assert_eq!(outage.over(), None);
+    assert_eq!(outage.over(Some(Duration::from_millis(240))).unwrap(), "8 tries in 0 s; 2 not reached, 3 reached but not greeted; there 240 ms after the first answer");
+    assert_eq!(outage.over(None), None);
+    outage.add(Some(super::DEAD));
+    outage.add(Some("connect timed out"));
+    assert_eq!(outage.over(None).unwrap(), "2 tries in 0 s; 1 not reached, 0 reached but not greeted; there before any answer; the line had died, a question told");
   }
 
   #[test]
