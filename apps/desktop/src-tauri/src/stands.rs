@@ -23,16 +23,13 @@ pub struct Alert {
   kind: String,
   /// Its group and its own place there (events.rs, toast_place).
   pub place: (String, String),
-  /// What the system calls it, where that is not its place (macOS).
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub named: Option<String>,
 }
 
 impl Alert {
   /// None: about no chat, so nothing the page knows of ends it, or from a hub that gives alerts no id.
   pub fn of(d: &Value, place: (String, String)) -> Option<Alert> {
     let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string);
-    Some(Alert { id: text("alert_id")?, tag: text("tag").unwrap_or_default(), channel_id: text("channel_id")?, message_id: text("message_id"), kind: text("kind")?, place, named: None })
+    Some(Alert { id: text("alert_id")?, tag: text("tag").unwrap_or_default(), channel_id: text("channel_id")?, message_id: text("message_id"), kind: text("kind")?, place })
   }
 }
 
@@ -69,17 +66,10 @@ impl Stands {
     });
   }
 
-  /// The system calls it this. False: it is over already.
+  /// Not over yet.
   #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-  pub fn name(&self, id: &str, named: &str) -> bool {
-    let mut there = false;
-    self.change(|list| {
-      if let Some(one) = list.iter_mut().find(|one| one.id == id) {
-        one.named = Some(named.into());
-        there = true;
-      }
-    });
-    there
+  pub fn has(&self, id: &str) -> bool {
+    self.list().iter().any(|one| one.id == id)
   }
 
   /// All of a chat's went.
@@ -161,11 +151,11 @@ mod tests {
     let file = folder.0.join("alerts-there.json");
     let stands = || Stands::kept(Some(file.clone()));
     stands().add(alert("a", "1", "10"));
-    let later = stands();
-    later.add(alert("b", "2", "20"));
-    assert!(later.name("b", "x-1") && !later.name("z", "x-2"));
+    stands().add(alert("b", "2", "20"));
+    assert!(stands().has("b") && !stands().has("z"));
     assert_eq!(ids(&stands().all()), ["a", "b"]);
-    assert_eq!(stands().over(&["b".into()])[0].named.as_deref(), Some("x-1"));
+    assert_eq!(ids(&stands().over(&["b".into()])), ["b"]);
+    assert!(!stands().has("b"));
     stands().forget();
     assert!(folder.names().is_empty());
     std::fs::write(&file, "[{").unwrap();

@@ -52,6 +52,8 @@ mod screen;
 mod runtime;
 mod secrets;
 mod kept;
+#[cfg(target_os = "macos")]
+mod mac_alerts;
 mod sites;
 #[cfg(desktop)]
 mod tray_call;
@@ -1479,6 +1481,8 @@ pub fn run() {
       eprintln!("[vocorum] could not restart with the page setting: {error}");
     }
   }
+  #[cfg(target_os = "macos")]
+  mac_alerts::before();
   let _ = rustls::crypto::ring::default_provider().install_default();
   #[cfg_attr(mobile, allow(unused_mut))]
   let mut builder = spelling::start(tauri::Builder::default());
@@ -1681,6 +1685,8 @@ pub fn run() {
           take_link(&handle, urls);
         }
       }
+      #[cfg(target_os = "macos")]
+      mac_alerts::ready(&handle);
       // `--pair <link>` from a terminal pairs without the card (scripted setups). Links
       // from browsers arrive as deep links instead and always wait for a click.
       let argv: Vec<String> = std::env::args().collect();

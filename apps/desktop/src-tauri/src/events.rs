@@ -322,9 +322,7 @@ impl Events {
       #[cfg(target_os = "linux")]
       crate::desk_alerts::take(one.place);
       #[cfg(target_os = "macos")]
-      if let Some(named) = one.named {
-        listed::take(&named);
-      }
+      crate::mac_alerts::take(&home.app, crate::mac_alerts::name(home, &one.id));
     }
     #[cfg(target_os = "ios")]
     crate::photos::alerts_over(home, ids).await;
@@ -761,7 +759,7 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
   #[cfg(desktop)]
   let stood = crate::stands::Alert::of(&d, stood_place(home.id(), &d));
   #[cfg(target_os = "macos")]
-  let named = stood.as_ref().map(|alert| alert.id.clone());
+  let name = stood.as_ref().map(|alert| crate::mac_alerts::name(home, &alert.id));
   #[cfg(desktop)]
   if let Some(alert) = stood {
     home.stands.add(alert);
@@ -778,9 +776,10 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
     crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.clone(), body: text("body"), place: toast_place(home.id(), &d), opens: crate::place::of_alert(&d).map(|chat| (home.id().to_string(), chat, id("message_id"))), picture });
     true
   };
+  // Started by hand in development it is no app to macOS, which the plugin helps itself out of.
   #[cfg(target_os = "macos")]
-  let shown = {
-    listed::show(home, &title, &text("body"), picture, named);
+  let shown = !tauri::is_dev() && {
+    crate::mac_alerts::show(app, crate::mac_alerts::Alert { name, title: title.clone(), body: text("body"), picture, opens: press_link(home, &d) });
     true
   };
   #[cfg(not(desktop))]
@@ -820,91 +819,15 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
   home.event("vocorum:alert", Value::Null);
 }
 
-/// Alerts on a Mac, shown with the library that the notification plugin uses: the plugin takes no picture, and never says
-/// which alert is whose. The library keeps the name it gives an alert to itself, so that is read from macOS's own list.
-#[cfg(target_os = "macos")]
-mod listed {
-  use std::path::PathBuf;
-  use std::sync::{Mutex, PoisonError};
-
-  use objc2::rc::autoreleasepool;
-  use objc2::runtime::AnyObject;
-  use objc2::{class, msg_send};
-  use objc2_foundation::NSString;
-
-  use crate::homes::Home;
-
-  /// Every alert of this app that stands in Notification Centre: its name, its title, and how to take it away.
-  fn each(mut look: impl FnMut(String, String, &dyn Fn())) {
-    autoreleasepool(|_| unsafe {
-      let text = |of: *mut NSString| of.as_ref().map(ToString::to_string).unwrap_or_default();
-      let center: *mut AnyObject = msg_send![class!(NSUserNotificationCenter), defaultUserNotificationCenter];
-      if center.is_null() {
-        return;
-      }
-      let there: *mut AnyObject = msg_send![center, deliveredNotifications];
-      if there.is_null() {
-        return;
-      }
-      let count: usize = msg_send![there, count];
-      for at in 0..count {
-        let one: *mut AnyObject = msg_send![there, objectAtIndex: at];
-        let (name, title): (*mut NSString, *mut NSString) = (msg_send![one, identifier], msg_send![one, title]);
-        look(text(name), text(title), &|| {
-          let _: () = msg_send![center, removeDeliveredNotification: one];
-        });
-      }
-    });
-  }
-
-  pub fn take(named: &str) {
-    each(|name, _, remove| if name == named { remove() });
-  }
-
-  /// `id`: the one it has among those that stand here (stands.rs), if it is one of them.
-  pub fn show(home: &Home, title: &str, body: &str, picture: Option<PathBuf>, id: Option<String>) {
-    // One after the other: the one that is new in the list is this one.
-    static ONE: Mutex<()> = Mutex::new(());
-    let mut alert = notify_rust::Notification::new();
-    alert.summary(title).body(body).auto_icon();
-    if let Some(picture) = picture.as_ref().and_then(|file| file.to_str()) {
-      alert.image_path(picture);
-    }
-    let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &home.app.config().identifier });
-    let (home, title) = (home.clone(), title.to_string());
-    // It waits until macOS has it.
-    tauri::async_runtime::spawn_blocking(move || {
-      let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-      let mut before = Vec::new();
-      each(|name, _, _| before.push(name));
-      if let Err(error) = alert.show() {
-        return eprintln!("[vocorum] an alert was not shown: {error}");
-      }
-      let mut new = None;
-      each(|name, of, _| {
-        if of == title && !name.is_empty() && !before.contains(&name) {
-          new = Some(name);
-        }
-      });
-      // Over while macOS took it.
-      if let (Some(id), Some(name)) = (id, new) {
-        if !home.stands.name(&id, &name) {
-          take(&name);
-        }
-      }
-    });
-  }
-}
-
 /// Pressed, an alert opens its chat at its message, however old it is and whether the app still runs. Windows opens this
-/// link (`vocorum://open/...`, lib.rs), as nothing there tells a running app which alert it was.
-#[cfg(windows)]
+/// link (`vocorum://open/...`, lib.rs), as nothing there tells a running app which alert it was, and a Mac's alert carries it.
+#[cfg(any(windows, target_os = "macos"))]
 fn press_link(home: &Home, d: &Value) -> Option<String> {
   let hub = (!home.is_own()).then(|| home.hub()).flatten().map(|hub| hub.config.ca_sha256.clone());
   link_of(hub.as_deref(), d)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn link_of(hub: Option<&str>, d: &Value) -> Option<String> {
   let id = |key: &str| d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
   let hub = hub.map(|ca| format!("h/{}/", ca.chars().take(16).collect::<String>().to_ascii_lowercase())).unwrap_or_default();
@@ -920,7 +843,9 @@ fn link_of(hub: Option<&str>, d: &Value) -> Option<String> {
 pub fn say(app: &tauri::AppHandle, title: &str, body: String) {
   #[cfg(target_os = "linux")]
   crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.into(), body, place: ("app".into(), title.into()), ..Default::default() });
-  #[cfg(not(target_os = "linux"))]
+  #[cfg(target_os = "macos")]
+  crate::mac_alerts::show(app, crate::mac_alerts::Alert { title: title.into(), body, ..Default::default() });
+  #[cfg(windows)]
   {
     use tauri_plugin_notification::NotificationExt;
     let _ = app.notification().builder().title(title).body(body).show();
