@@ -120,7 +120,9 @@ impl Up {
   fn nth(&self) -> Option<&String> {
     if self.nth.get().is_none() {
       let mine = self.number.as_ref().map_or(self.place.load(Ordering::SeqCst), |place| place.0);
-      let _ = places().nth(mine).map(|nth| self.nth.set(nth));
+      // How many the page still brings is not known here.
+      let known = |nth: String| if self.number.is_some() { nth.split(" of ").next().unwrap_or_default().into() } else { nth };
+      let _ = places().nth(mine).map(|nth| self.nth.set(known(nth)));
     }
     self.nth.get()
   }
@@ -1724,6 +1726,15 @@ mod tests {
     places.open -= 2;
     let next = places.take();
     assert_eq!((places.nth(next), places.nth(third), places.nth(u64::MAX)), (Some("file 1 of 1".into()), None, None));
+  }
+
+  #[tokio::test]
+  async fn a_file_the_page_brings_does_not_say_of_how_many() {
+    let _one = alone().await;
+    let mut going = film("brought");
+    ups().remove("brought");
+    Arc::get_mut(&mut going.0).unwrap().number = Some(place());
+    assert!(going.0.nth().is_some_and(|nth| nth.starts_with("file ") && !nth.contains("of")), "{:?}", going.0.nth());
   }
 
   #[tokio::test]
