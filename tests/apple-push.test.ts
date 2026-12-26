@@ -382,13 +382,18 @@ test('the red number goes locked with each alert, and quietly when what counts m
   await new Promise((r) => setTimeout(r, 700))
   expect(taken).toHaveLength(0)
   const { times } = t.hub.iconNumbers, usual = { ...times }
-  Object.assign(times, { gather: 1500, apart: 0 })
+  Object.assign(times, { gather: 600_000, apart: 0, beside: 10_000 })
+  const minuteIsOver = () => {
+    times.gather = 0
+    t.hub.iconNumbers.changed(t.config.ownerUserId, 0)
+  }
   await says(1)
   // Two in a row are one push.
   await silent()
   await silent()
   await new Promise((r) => setTimeout(r, 1000))
   expect(taken).toHaveLength(0)
+  minuteIsOver()
   await waitFor(() => taken.length === 1)
   // The other tests' stand unread too, and one thing of the page's own.
   const { access, iconNumbers, search, store } = t.hub, me = t.config.ownerUserId
@@ -399,18 +404,21 @@ test('the red number goes locked with each alert, and quietly when what counts m
   expect(taken[0]!.headers).toMatchObject({ 'apns-push-type': 'background', 'apns-priority': '5', 'apns-collapse-id': 'number' })
   expect(unlock(taken[0]!.body.w)).toEqual({ v: 1, alert_id: expect.any(String), badge: waits, order: expect.any(Number) })
   // An alert that comes before the push takes the number along, and there is no push.
+  times.gather = 600_000
   await silent()
   const id = await say(`${you()} and this`)
   await waitFor(() => taken.length === 2)
   expect(unlock(taken[1]!.body.w)).toMatchObject({ kind: 'mention', badge: waits + 2 })
-  await new Promise((r) => setTimeout(r, 2500))
+  minuteIsOver()
+  await new Promise((r) => setTimeout(r, 1000))
+  expect(taken).toHaveLength(2)
   // Read on another device: the number goes down and that alert is over, but iOS is not asked again so soon.
   const read = async () => {
     await store.markRead(me, [[chat, id]])
     t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: false }, { userId: me })
     await new Promise((r) => setTimeout(r, 700))
   }
-  Object.assign(times, { gather: 0, apart: 600_000 })
+  times.apart = 600_000
   await read()
   expect(taken).toHaveLength(2)
   times.apart = 0
@@ -462,7 +470,8 @@ test('a page that is back before its number was looked up counts itself again; a
   app.focus(null, true)
   await waitFor(() => t.hub.events.inFront(phone))
   const id = await say(`${you()} look`)
-  await waitFor(() => app.alerts.length === 1)
+  // It may be told first what it was still owed.
+  await waitFor(() => app.alerts.some((a) => a.message_id === id))
   await store.markRead(me, [[chat, id]])
   t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: false }, { userId: me })
   expect(kept().read.get(chat)).toBe(id)

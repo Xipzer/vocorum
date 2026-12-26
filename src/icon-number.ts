@@ -62,7 +62,7 @@ export class IconNumbers {
   private readonly needs = new Set<string>()
   private unobserve: (() => void) | null = null
   private order = 0
-  readonly times = { gather: GATHER_MS, apart: APART_MS }
+  readonly times = { gather: GATHER_MS, apart: APART_MS, beside: BESIDE_MS }
 
   constructor(private readonly hub: Hub) {}
 
@@ -227,7 +227,7 @@ export class IconNumbers {
     let timer: NodeJS.Timeout | undefined
     const none = new Map<string, IconNumber>()
     try {
-      return await Promise.race([this.of(userId), new Promise<typeof none>((resolve) => { timer = setTimeout(() => resolve(none), BESIDE_MS) })])
+      return await Promise.race([this.of(userId), new Promise<typeof none>((resolve) => { timer = setTimeout(() => resolve(none), this.times.beside) })])
     } catch (error) {
       console.error('[icon number]', error)
       return none
