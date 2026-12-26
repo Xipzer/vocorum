@@ -39,6 +39,7 @@ beforeAll(async () => {
   const thread = await demo.kimaki.threads.create({ name: 'Pill marks' })
   channel = thread.id
   await thread.send(`Let me read the main thread <#${long.id}>. Then the rest.`)
+  await thread.send(`Dates: https://discord.com/channels/${hub.options.config.guildId}/${long.id}/${(await long.send('Quote one')).id}`)
   browser = await chromium.launch({ executablePath })
 }, 120_000)
 
@@ -75,6 +76,20 @@ test.skipIf(!ready)('on a phone a long channel pill wraps like text, as Discord\
     expect(m.lines).toBeGreaterThan(1)
     expect(Math.abs(m.dotBottom - m.chipBottom)).toBeLessThan(6)
     expect(m.dotLeft).toBeGreaterThanOrEqual(m.chipRight - 1)
+    // The sign that it leads to a message stands beside the name's last word, wherever the name wraps.
+    const pill = p.locator('.message .channel-chip', { has: p.locator('svg:nth-of-type(2)') })
+    for (let width = 330; width <= 430; width += 5) {
+      await p.setViewportSize({ width, height: 844 })
+      const [word, sign] = await pill.evaluate((el) => {
+        const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange()
+        let last: Node = el
+        while (words.nextNode()) if (words.currentNode.textContent!.trim()) last = words.currentNode
+        range.selectNodeContents(last)
+        const at = [range.getBoundingClientRect(), [...el.querySelectorAll('svg')].at(-1)!.getBoundingClientRect()]
+        return at.map((r) => (r.top + r.bottom) / 2)
+      })
+      expect(Math.abs(word! - sign!), `at ${width}`).toBeLessThan(6)
+    }
   } finally {
     await ctx.close()
   }
