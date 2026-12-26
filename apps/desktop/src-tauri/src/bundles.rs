@@ -5,9 +5,13 @@
 // manifest carries an ed25519 signature from the key compiled into this build (VOCORUM_UI_PUBKEY;
 // a build without it has no loader), names a sequence number above every one this app has run, a
 // shell version range that includes this app, and the server API the hub reports; and every file
-// matches the hash the manifest gives. Files are checked again when the app starts, and a file the
-// manifest does not name is never served. The page keeps its own origin, so its policy
-// (`script-src 'self' 'wasm-unsafe-eval'`) is unchanged.
+// matches the hash the manifest gives. The signature is checked again when the app starts, and each file
+// each time the page asks for it; a file the manifest does not name is never served. The page keeps its own
+// origin, so its policy (`script-src 'self' 'wasm-unsafe-eval'`) is unchanged.
+//
+// A page is thousands of files. Reading or deleting them all takes a phone or a computer with a scanner a second or
+// more, so nothing he waits for does: not the start of the app, a move to a new page, or the page's calls. They are read
+// through when one of them was found missing or changed.
 //
 // From one bundle to the next a handful of its thousands of files change. The app takes those it has from
 // what it runs and fetches the others one by one, a fifth of the archive; whatever is missing or does not
@@ -84,6 +88,9 @@ struct Saved {
   // The bundle whose trial the app did not outlive, the last time that happened.
   #[serde(default)]
   ended: Option<u64>,
+  // A file of the page was not there, or not as signed, when it was asked for: the next choice reads them all.
+  #[serde(default)]
+  broken: bool,
 }
 
 impl Saved {
@@ -120,6 +127,7 @@ struct Active {
 
 pub struct Bundles {
   dir: PathBuf,
+  key: Option<&'static str>,
   saved: Mutex<Saved>,
   active: Mutex<Option<Active>>,
   /// A file of the running bundle was not there, or not as signed, when the page asked for it.
@@ -214,6 +222,17 @@ pub fn unpack(archive: &[u8], manifest: &Manifest, into: &Path) -> Result<(), St
   Ok(())
 }
 
+/// Deletes a page's folder with nobody waiting for it: at once under a name no page is stored under, and then from the
+/// disk on a thread of its own. What a close cuts off goes at the next start.
+fn discard(folder: &Path) {
+  let away = folder.with_extension("old.tmp");
+  if std::fs::rename(folder, &away).is_err() {
+    let _ = std::fs::remove_dir_all(folder);
+    return;
+  }
+  std::thread::spawn(move || std::fs::remove_dir_all(away));
+}
+
 fn put(into: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {
   let to = into.join(path);
   std::fs::create_dir_all(to.parent().unwrap_or(into)).map_err(|e| e.to_string())?;
@@ -250,18 +269,35 @@ impl Held<'_> {
   }
 }
 
+impl Active {
+  /// Every file is there, as it was signed.
+  fn whole(self) -> Result<Active, String> {
+    for (path, hash) in &self.files {
+      let bytes = std::fs::read(self.root.join(path)).map_err(|e| format!("{path}: {e}"))?;
+      if &hex(&Sha256::digest(&bytes)) != hash {
+        return Err(format!("{path} changed on disk"));
+      }
+    }
+    Ok(self)
+  }
+}
+
 impl Bundles {
   pub fn new(dir: &Path, app_version: &str) -> Bundles {
+    Bundles::with_key(PUBKEY, dir, app_version)
+  }
+
+  fn with_key(key: Option<&'static str>, dir: &Path, app_version: &str) -> Bundles {
     let dir = dir.join("ui");
     // A bundle whose download the last close cut off. No store runs yet, and `prune` leaves these alone.
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
       if entry.file_name().to_string_lossy().ends_with(".tmp") && entry.path().is_dir() {
-        let _ = std::fs::remove_dir_all(entry.path());
+        discard(&entry.path());
       }
     }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
-    let bundles = Bundles { dir, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+    let bundles = Bundles { dir, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
     bundles.choose(app_version);
     bundles
   }
@@ -274,21 +310,15 @@ impl Bundles {
     }
   }
 
-  // Loads a stored bundle after checking its signature again and every file's hash.
+  // Loads a stored bundle after checking its signature again. Its files: see `file` and `whole`.
   fn load(&self, seq: u64, app_version: &str) -> Result<Active, String> {
-    let key = PUBKEY.ok_or("no UI key")?;
+    let key = self.key.ok_or("no UI key")?;
     let root = self.dir.join(seq.to_string());
     let manifest = std::fs::read(root.join("manifest.json")).map_err(|e| e.to_string())?;
     let signature = std::fs::read_to_string(root.join("manifest.sig")).map_err(|e| e.to_string())?;
     let manifest = verify(key, &manifest, &signature)?;
     if manifest.seq != seq || seq <= builtin_seq() || !in_range(&manifest.shell, app_version) {
       return Err(format!("bundle {seq} is not for this app"));
-    }
-    for (path, hash) in &manifest.files {
-      let bytes = std::fs::read(root.join("files").join(path)).map_err(|e| format!("{path}: {e}"))?;
-      if &hex(&Sha256::digest(&bytes)) != hash {
-        return Err(format!("{path} changed on disk"));
-      }
     }
     Ok(Active { seq, commit: manifest.commit, root: root.join("files"), files: manifest.files })
   }
@@ -297,9 +327,11 @@ impl Bundles {
   // (the built-in files).
   fn choose(&self, app_version: &str) {
     let mut saved = self.saved.lock().unwrap();
+    let broken = std::mem::take(&mut saved.broken);
+    let load = |seq| self.load(seq, app_version).and_then(|page| if broken { page.whole() } else { Ok(page) });
     let mut active = None;
     for seq in [saved.current, saved.good].into_iter().flatten() {
-      match self.load(seq, app_version) {
+      match load(seq) {
         Ok(a) => {
           active = Some(a);
           break;
@@ -319,7 +351,7 @@ impl Bundles {
       saved.trial = None;
       saved.trial_shown = false;
     }
-    if saved.good.is_some_and(|g| Some(g) != saved.current && self.load(g, app_version).is_err()) {
+    if saved.good.is_some_and(|g| Some(g) != saved.current && load(g).is_err()) {
       saved.good = saved.current;
     }
     self.save(&saved);
@@ -334,7 +366,7 @@ impl Bundles {
         let name = entry.file_name().to_string_lossy().into_owned();
         // `<seq>.tmp` is a bundle being stored: a page that draws or a trial that ends meanwhile prunes too.
         if entry.path().is_dir() && !keep.contains(&name) && !name.ends_with(".tmp") {
-          let _ = std::fs::remove_dir_all(entry.path());
+          discard(&entry.path());
         }
       }
     }
@@ -343,13 +375,19 @@ impl Bundles {
   /// The bundled file for a page path, if a bundle is active. `None`: serve the built-in files.
   /// `Some(None)`: a bundle is active and has no such file, or not as it was signed.
   pub fn file(&self, path: &str) -> Option<Option<Vec<u8>>> {
-    let active = self.active.lock().unwrap();
-    let active = active.as_ref()?;
+    let now = self.active.lock().unwrap();
+    let active = now.as_ref()?;
     let path = path.trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
     let Some(hash) = active.files.get(path) else { return Some(None) };
     let bytes = std::fs::read(active.root.join(path)).ok().filter(|bytes| &hex(&Sha256::digest(bytes)) == hash);
-    self.broken.fetch_or(bytes.is_none(), Relaxed);
+    drop(now);
+    if bytes.is_none() && !self.broken.swap(true, Relaxed) {
+      // Kept on disk: the app may be closed before its page loads again.
+      let mut saved = self.saved.lock().unwrap();
+      saved.broken = true;
+      self.save(&saved);
+    }
     Some(bytes)
   }
 
@@ -359,6 +397,7 @@ impl Bundles {
     let _ = self.file("/");
     let broken = self.broken.swap(false, Relaxed);
     if broken {
+      self.saved.lock().unwrap().broken = true;
       self.choose(app_version);
     }
     broken
@@ -483,7 +522,9 @@ impl Bundles {
     }
     // Every prune holds `saved`: the bundle is never on disk under its number without being the ready one.
     let mut saved = self.saved.lock().unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    if root.exists() {
+      discard(&root);
+    }
     if let Err(error) = std::fs::rename(&tmp, &root) {
       let _ = std::fs::remove_dir_all(&tmp);
       return Err(error.to_string());
@@ -774,7 +815,7 @@ mod tests {
       let five = verify(&public, &manifest, &signature).unwrap();
       let root = dir.join("ui/5/files");
       unpack(&archive, &five, &root).unwrap();
-      let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+      let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default() };
 
       let (archive, files) = bundle(SIX);
       let (manifest, signature) = signed(&key, 6, &archive, &files);
@@ -967,6 +1008,38 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn a_start_reads_a_page_through_only_when_one_of_its_files_was_found_broken() {
+    let pair = Pair::new("start");
+    assert_eq!(pair.check().await, Ok(true));
+    let key: &'static str = pair.public.clone().leak();
+    let start = || Bundles::with_key(Some(key), &pair.dir, "0.3.0");
+    let at = |path: &str| pair.dir.join("ui/6/files").join(path);
+    std::fs::write(at("new/name.svg"), b"other").unwrap();
+    let bundles = start();
+    assert_eq!((bundles.running(), bundles.trial()), (Some(6), Some(6)));
+    assert!(!bundles.opens("0.3.0"));
+    assert_eq!(bundles.file("/"), Some(Some(b"<html>6".to_vec())));
+    assert_eq!(bundles.loaded(), Some(6));
+    assert!(!pair.dir.join("ui/5").exists());
+
+    // One the page asked for, and the app closed before its page loads again. It was out of reach for a moment only.
+    std::fs::write(at("new/name.svg"), b"old").unwrap();
+    std::fs::rename(at("fonts/a.woff2"), at("held")).unwrap();
+    assert_eq!(bundles.file("/fonts/a.woff2"), Some(None));
+    std::fs::rename(at("held"), at("fonts/a.woff2")).unwrap();
+    assert_eq!(start().running(), Some(6));
+    // It was read through that once, and not at each start from then.
+    std::fs::write(at("fonts/a.woff2"), b"other").unwrap();
+    let bundles = start();
+    assert_eq!(bundles.running(), Some(6));
+
+    // Lost for good: the start after leaves the page, and the hub may give it again.
+    assert_eq!(bundles.file("/fonts/a.woff2"), Some(None));
+    let bundles = start();
+    assert_eq!((bundles.running(), bundles.floor()), (None, 5));
+  }
+
+  #[tokio::test]
   async fn a_page_lost_on_disk_is_fetched_again_and_a_refused_one_is_not() {
     let pair = Pair::new("again");
     // It ran 6 and lost it: with nothing newer at the hub it takes 6 once more.
@@ -1077,7 +1150,7 @@ mod tests {
       std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
     }
     // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
-    let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+    let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
     bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
     let left = |name: &str| dir.join("ui").join(name).is_dir();
     assert!(!left("1") && left("2") && left("3.tmp/files"));
@@ -1085,12 +1158,18 @@ mod tests {
     drop(bundles);
     let _ = Bundles::new(&dir, "0.2.70");
     assert!(!left("3.tmp") && !left("2"));
+    // What is out of the way goes from the disk too, on its own thread.
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while left("1.old.tmp") || left("2.old.tmp") || left("3.old.tmp") {
+      assert!(std::time::Instant::now() < until);
+      std::thread::sleep(Duration::from_millis(5));
+    }
     let _ = std::fs::remove_dir_all(&dir);
   }
 
   #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
-    let bundles = Bundles { dir: std::env::temp_dir(), saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
+    let bundles = Bundles { dir: std::env::temp_dir(), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).
     assert_eq!(bundles.takes_at_once(false), Some(9));
     // A window is open: the page chooses when to move (fresh.ts), never under the person.
