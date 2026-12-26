@@ -14,6 +14,7 @@ import { slowLine, type SlowLine } from './slow-line.ts'
 const IPAD = { width: 1180, height: 820 }
 const WEAK = { rate: 250_000, delay: 300, loss: 0.01 }
 let f: Fold, work: ThreadChannel, photo: string, own: string
+const table = `<!doctype html><title>Table</title><body><h1>All rows</h1><table>${Array.from({ length: 12_000 }, (_, i) => `<tr><td>Row ${i}</td><td>${(i * 7919) % 10_007} messages in ${(i * 31) % 97} threads</td></tr>`).join('')}</table><h2>No more rows</h2>`
 const film = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypisom'), crypto.randomBytes(3_000_000)])
 const plays = (() => {
   try {
@@ -54,6 +55,7 @@ beforeAll(async () => {
   await put('clips', clips('Clips'))
   own = `<!doctype html><title>Long</title><body><h1>Its first words</h1>${`<p>${crypto.randomBytes(3000).toString('hex')}</p>`.repeat(200)}<h2>Its last words</h2>`
   await put('long', own)
+  await put('table', table)
   if (plays) await put('films', `<!doctype html><title>Films</title><body><h1>Films</h1><button onclick="go()">Play the first</button><video id="a" width="200"></video><video id="b" width="200" controls src="data:video/webm;base64,${plays.toString('base64')}"></video><p id="told"></p>
 <script>async function go() { const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(document.getElementById('f').textContent), (c) => c.charCodeAt(0))], { type: 'video/webm' })); a.src = u; a.play().then(() => { told.textContent = 'plays' }, (e) => { told.textContent = e.name }) }</script>
 <script type="text/plain" id="f">${Buffer.concat([plays, Buffer.from([0xec, 0x81, 0])]).toString('base64')}</script>`)
@@ -150,14 +152,29 @@ test.skipIf(!behaviour)('a long page shows its beginning, says how far it is, an
     line.mend()
     await page(p).getByText('Its last words').waitFor({ timeout: 20_000 })
     await coming.waitFor({ state: 'detached' })
-    // No part is more than the line carries in about a second, so what else is asked has its turn.
+    // No part is more than the line carries in about a second, so what else is asked has its turn. (Its digits go packed, in half their size.)
     for (const range of asked) {
       const [from, to] = /(\d+)-(\d+)/.exec(range)!.slice(1).map(Number) as [number, number]
-      expect(to - from, range).toBeLessThan(WEAK.rate)
+      expect(to - from, range).toBeLessThan(WEAK.rate * 2.2)
     }
     const first = Math.min(...asked.map((range) => Number(/bytes=(\d+)/.exec(range)![1])))
     expect(first / own.length * 100, 'goes on where it was').toBeGreaterThan(here - 1)
     expect(await (await inside(p)).evaluate(() => document.body.textContent!.length)).toBe(own.replace(/^.*?<body>/s, '').replace(/<[^>]*>/g, '').length)
+  } finally { await p.context().close(); await line.stop() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the words of a long page cross the line packed', async () => {
+  const line = await slowLine(f.hub.port, WEAK)
+  const p = await onLine(line)
+  const came: Array<Promise<number>> = []
+  p.on('response', (r) => { if (r.url().includes('page=1')) came.push(r.headerValue('content-length').then(Number)) })
+  try {
+    await open(p, 'table')
+    await page(p).getByText('No more rows').waitFor({ timeout: 20_000 })
+    expect(await (await inside(p)).evaluate(() => document.querySelectorAll('tr').length)).toBe(12_000)
+    const bytes = (await Promise.all(came)).reduce((a, b) => a + b, 0)
+    expect(bytes).toBeGreaterThan(0)
+    expect(bytes).toBeLessThan(table.length / 4)
   } finally { await p.context().close(); await line.stop() }
 }, 60_000)
 

@@ -8,11 +8,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import zlib from 'node:zlib'
 import { pipeline } from 'node:stream/promises'
 import type http from 'node:http'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { HttpError } from './auth.ts'
+import { PACKED } from './http.ts'
 import { previewSize } from './preview-widths.ts'
 import { soundFormat, soundWaves } from './sound-waves.ts'
 import { UploadParts } from './upload-parts.ts'
@@ -392,6 +394,8 @@ export class AttachmentStore {
   // `?playable=1` on the named address: the video's copy that every app can play (video-copies.ts), or 404.
   // `?page=1` on the named address of a page: its words without its large pieces (page-parts.ts), or the page itself where none
   // are taken out. `?part=n`: one of those pieces.
+  // `?packed=from-to` beside either, of a text: that range, packed for the page to unpack (web/src/arrival.ts). A range has no
+  // packing of its own in HTTP, and a page's megabyte of words crossed a weak line whole.
   // `?waves=1` on the named address: a sound's loudness bytes (sound-waves.ts), or 404, never the sound.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -435,6 +439,22 @@ export class AttachmentStore {
     const pdf = !preview && !media && url.searchParams.get('inline') === '1' && row.contentType.split(';')[0]!.trim().toLowerCase() === 'application/pdf' && (await startsWith(file, '%PDF-'))
     const inline = media || pdf
     // A long video or a large file is read in parts (seeking, resuming): one byte range per request.
+    const text = Boolean(words) || (!preview && /^(text\/|application\/(json|xml|javascript|x-ndjson)\b)/.test(row.contentType))
+    const pack = text && url.searchParams.has('packed') ? askedRange(`bytes=${url.searchParams.get('packed')}`, stat.size) : null
+    if (Array.isArray(pack) && pack[1] - pack[0] < PACK_MOST && req.method === 'GET') {
+      const data = await packedRange(file, pack)
+      if (!data) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
+      res.writeHead(200, {
+        'content-type': PACKED,
+        'content-length': data.length,
+        'content-range': `bytes ${pack[0]}-${pack[1]}/${stat.size}`,
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'cache-control': cache ? 'private, max-age=31536000, immutable' : 'no-store',
+        'content-disposition': 'attachment',
+      })
+      return void res.end(data)
+    }
     const range = askedRange(req.headers.range, stat.size)
     if (range === 'none') {
       res.writeHead(416, { 'content-range': `bytes */${stat.size}` }).end()
@@ -456,6 +476,21 @@ export class AttachmentStore {
       return
     }
     fs.createReadStream(file, range ? { start: range[0], end: range[1] } : {}).on('error', () => res.destroy()).pipe(res)
+  }
+}
+
+/** What one packed answer holds at the most: it is packed in memory. */
+const PACK_MOST = 1024 * 1024
+async function packedRange(file: string, [from, to]: [number, number]): Promise<Buffer | null> {
+  const handle = await fs.promises.open(file, 'r').catch(() => null)
+  if (!handle) return null
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(to - from + 1), 0, to - from + 1, from)
+    return bytesRead === to - from + 1 ? await promisify(zlib.gzip)(buffer, { level: 6 }) : null
+  } catch {
+    return null
+  } finally {
+    await handle.close()
   }
 }
 

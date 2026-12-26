@@ -24,8 +24,9 @@ const TURN_MS = 3000
 export class Refused extends Error {}
 class Late extends Error {}
 
-/** One range of a file, asked for once. */
-export async function askPart(url: string, from: number, to: number, signal: AbortSignal) {
+/** One range of a file, asked for once. `packs`: the hub may pack one of a text; it says so by its type, and one that knows
+ *  nothing of it answers the range. The range is in the address too, so that no copy a browser keeps is taken for another. */
+export async function askPart(url: string, from: number, to: number, signal: AbortSignal, packs = false) {
   signal.throwIfAborted()
   const own = new AbortController(), end = () => own.abort()
   let late = false
@@ -33,15 +34,19 @@ export async function askPart(url: string, from: number, to: number, signal: Abo
   signal.addEventListener('abort', end)
   try {
     // A header of our own: the app hands such a request on as it is, and does not take it for a film that plays.
-    const answer = await fetch(url, { credentials: 'same-origin', signal: own.signal, headers: { range: `bytes=${from}-${to - 1}`, 'x-vocorum-part': '1' } })
+    const asked = packs && typeof DecompressionStream !== 'undefined' ? `${url}${url.includes('?') ? '&' : '?'}packed=${from}-${to - 1}` : url
+    const answer = await fetch(asked, { credentials: 'same-origin', signal: own.signal, headers: { range: `bytes=${from}-${to - 1}`, 'x-vocorum-part': '1' } })
     if ([401, 403, 404, 410].includes(answer.status)) throw new Refused(originalProblem(answer))
     // Of nothing there is no part.
     const none = answer.status === 416 && answer.headers.get('content-range') === 'bytes */0'
     if (answer.status !== 206 && answer.status !== 200 && !none) throw new Error(String(answer.status))
-    const bytes = none ? new Uint8Array() : new Uint8Array(await answer.arrayBuffer()), whole = answer.status !== 206
+    const packed = asked !== url && answer.status === 200 && answer.headers.get('content-type') === PACKED && answer.headers.has('content-range')
+    const body = none ? new ArrayBuffer() : await answer.arrayBuffer()
+    const bytes = new Uint8Array(packed ? await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : body)
+    const whole = answer.status !== 206 && !packed
     const total = whole ? bytes.length : Number(/\/(\d+)$/.exec(answer.headers.get('content-range') ?? '')?.[1] ?? NaN)
     if (Number.isNaN(total) || (!whole && !bytes.length)) throw new Error('No such part')
-    return { bytes, total, type: answer.headers.get('content-type') ?? '', whole }
+    return { bytes, total, type: packed ? '' : answer.headers.get('content-type') ?? '', whole }
   } catch (e) {
     throw late ? new Late() : e
   } finally {
@@ -49,6 +54,8 @@ export async function askPart(url: string, from: number, to: number, signal: Abo
     signal.removeEventListener('abort', end)
   }
 }
+/** The type of an answer the page unpacks for itself (src/http.ts). */
+const PACKED = 'application/gzip'
 const pause = (failures: number) => Math.min(8000, 250 * 2 ** failures)
 
 /** What may take several tries on a weak line, or `tries` of them. `told`: whether the line does not answer. */
@@ -147,7 +154,7 @@ export class Arrival {
     this.asks.add(ask)
     const began = performance.now()
     try {
-      const { bytes, total, type, whole } = await askPart(this.url, from, to, ask.signal)
+      const { bytes, total, type, whole } = await askPart(this.url, from, to, ask.signal, true)
       if (ask.signal.aborted) return
       this.type = type
       // Never more than twice what was tried: a short part says little of a long one.

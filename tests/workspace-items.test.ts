@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type CategoryChannel, type Interaction, type TextChannel, type ThreadChannel } from 'discord.js'
 import WebSocket from 'ws'
@@ -143,6 +144,25 @@ test('the films and pictures of a page are under its own signed link, in ranges,
   await fetch(`${t.origin()}/hub/workspace/${thread}/items/one`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
   expect(fs.existsSync(folder)).toBe(false)
   expect((await get(address)).status).toBe(404)
+})
+
+test('a part of a text goes out packed to a page that unpacks it, and of nothing else', async () => {
+  const thread = await session('long-words')
+  const long = `<!doctype html><title>Long</title>${Array.from({ length: 3000 }, (_, i) => `<p>Row ${i} of the long report, a table in words.</p>`).join('')}`
+  await put(thread.id, 'long', long, { 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': 'Long' })
+  await put(thread.id, 'notes', long, { 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'Notes' })
+  const list = ((await owner.json(`/client/threads/${thread.id}/workspace`)) as { items: Item[] }).items, size = Buffer.byteLength(long)
+  for (const id of ['long', 'notes']) {
+    const url = `${list.find((i) => i.id === id)!.versions[0]!.url}${id === 'long' ? '&page=1' : ''}`
+    const got = await owner.fetch(`${url}&packed=100-65635`, { headers: { range: 'bytes=100-65635' } }), body = Buffer.from(await got.arrayBuffer())
+    expect([got.status, got.headers.get('content-type'), got.headers.get('content-range')]).toEqual([200, 'application/gzip', `bytes 100-65635/${size}`])
+    expect(body.length).toBeLessThan(65536 / 4)
+    expect(zlib.gunzipSync(body).equals(Buffer.from(long).subarray(100, 65636))).toBe(true)
+    // Past the end only what there is; asked for wrongly, or too much at once, the range as it always was.
+    expect((await owner.fetch(`${url}&packed=${size - 10}-${size + 500}`)).headers.get('content-range')).toBe(`bytes ${size - 10}-${size - 1}/${size}`)
+    for (const wrong of ['x', `${size}-${size + 1}`, '9-2']) expect((await owner.fetch(`${url}&packed=${wrong}`, { headers: { range: 'bytes=0-9' } })).status).toBe(206)
+    expect((await fetch(`${t.origin()}${url.split('?')[0]}?packed=0-9`)).status).not.toBe(200)
+  }
 })
 
 test('looked at on one of his devices is looked at on all of them, and on nobody else’s', async () => {

@@ -64,7 +64,7 @@ export function sendUnkept(res: http.ServerResponse, status: number, value: unkn
 }
 
 /** The type of an answer that the page unpacks for itself (web/src/api.ts). */
-const PACKED = 'application/gzip'
+export const PACKED = 'application/gzip'
 
 function writeJson(res: http.ServerResponse, status: number, body: string, headers: Record<string, string>) {
   const base = { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
