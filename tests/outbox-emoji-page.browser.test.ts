@@ -17,9 +17,10 @@ const write = async (p: Page, text: string) => {
   await box(p).fill(text)
   await box(p).press('Enter')
 }
+// What he wrote: the demo bot may have answered with his words by then.
 const onHub = (p: Page, channel: string, mark: string) => p.evaluate(async ([channel, mark]) =>
-  ((await (await fetch(`/client/channels/${channel}/messages?limit=50`)).json()) as { messages: Array<{ content: string }> }).messages
-    .map(m => m.content).filter(c => c.includes(mark!)), [channel!, mark!])
+  ((await (await fetch(`/client/channels/${channel}/messages?limit=50`)).json()) as { messages: Array<{ content: string; author: { bot?: boolean } }> }).messages
+    .filter(m => !m.author.bot).map(m => m.content).filter(c => c.includes(mark!)), [channel!, mark!])
 const kept = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('outbox:send:')).length)
 const rows = (p: Page, mark: string) => p.locator('.messages .message').filter({ hasText: mark })
 const PARTY = { json: [{ id: '900123400', name: 'party', animated: false }] }
