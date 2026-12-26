@@ -225,10 +225,13 @@ function choicesOf(m: LiteMessage): Choice[] | undefined {
   })
 }
 
+/** Whether he can still answer a message by a press on it. */
+const answerable = (m: Pick<LiteMessage, 'keys' | 'components'>) => Boolean(m.keys) || hasOpenComponents(m.components)
+
 // Whether a bot's message asks something of the owner that is still open: buttons or a menu to
 // answer (a permission request is one), a question put as one, or the agent naming him, in its own words.
 function asks(m: LiteMessage, ownerId: string) {
-  if (m.keys || hasOpenComponents(m.components)) return true
+  if (answerable(m)) return true
   // A provider's error that happens to name him, or reads as a question, asks nothing.
   if (canResume(m.components)) return false
   const card = containerText(m.components)
@@ -239,12 +242,16 @@ function asks(m: LiteMessage, ownerId: string) {
 const line = (whole: string) => plainText(permissionWords(whole) ?? whole)
 const asked = (m: LiteMessage, ownerId: string) => text(m).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')
 
-// What came after the owner's last message. A message he sent to fork is answered in another
-// thread, and one that waits (queued, or added to the run) has not been read: neither starts a turn
-// here until its bot says it was delivered (a fork never does).
+// A message he sent to fork is answered in another thread, and one that waits (queued, or added to the
+// run) has not been read: neither starts a turn here until its bot says it was delivered (a fork never does).
+const startsTurn = (m: Pick<LiteMessage, 'authorId' | 'type' | 'delivery' | 'outcome'>, ownerId: string) =>
+  m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery !== 'fork' && m.outcome === 'delivered'))
+const isWaiting = (m: Pick<LiteMessage, 'delivery' | 'outcome'>) => Boolean(m.delivery) && m.delivery !== 'fork' && !m.outcome
+const inTurn = (m: LiteMessage) => m.bot && (m.type === 0 || m.type === 19)
+// What came after the owner's last message.
 function currentTurn(messages: LiteMessage[], ownerId: string) {
-  const lastOwner = messages.findLastIndex((m) => m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery !== 'fork' && m.outcome === 'delivered')))
-  return { lastOwner, turn: messages.slice(lastOwner + 1).filter((m) => m.bot && (m.type === 0 || m.type === 19)) }
+  const lastOwner = messages.findLastIndex((m) => startsTurn(m, ownerId))
+  return { lastOwner, turn: messages.slice(lastOwner + 1).filter(inTurn) }
 }
 
 // The message with a question's words. An agent often asks him by name and sends its buttons as a message of their
@@ -332,6 +339,7 @@ const COMING_BACK_MS = 10_000
 // Between two looks nobody waits for: the hub answers meanwhile.
 const UNHURRIED_MS = 20
 const TYPING_MS = 12_000
+const idAt = (ms: number) => String((BigInt(ms) - 1420070400000n) << 22n)
 
 export class Sessions {
   readonly activity: ThreadActivity
@@ -348,6 +356,8 @@ export class Sessions {
   private models = new Map<string, ThreadModel | null>()
   // Thread -> the model an older line named (lookOlder), null once looked and none found.
   private older = new Map<string, ThreadModel | null>()
+  // Thread -> what can still be answered in this turn further up than recent() reads, newest first, and up to where that was looked for.
+  private asked = new Map<string, { upTo: string; ids: string[] }>()
   // Thread -> until when its bot is typing, on the monotonic clock (a short wait, not a stamp).
   private typing = new Map<string, number>()
   private timers = new Map<string, NodeJS.Timeout>()
@@ -548,7 +558,7 @@ export class Sessions {
   // so nothing at start (remote machines connecting) waits for it.
   async warm(comingBackMs = COMING_BACK_MS) {
     // Threads active in the last 30 days; an older one joins when something happens in it.
-    const since = String((BigInt(Date.now() - WARM_DAYS * 86_400_000) - 1420070400000n) << 22n)
+    const since = idAt(Date.now() - WARM_DAYS * 86_400_000)
     const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, OR: [{ type: { in: [...THREAD_TYPES] } }, { id: { in: this.hub.agentChats.all() } }], archived: false }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && compareSnowflakes(t.lastMessageId, since) >= 0).sort((a, b) => compareSnowflakes(b.lastMessageId!, a.lastMessageId!))
     // Most were left by the last hub, with nobody at work and nothing said since: those stand. An update may
     // read them otherwise, so they are looked at too, once whoever comes back has been answered.
@@ -757,9 +767,9 @@ export class Sessions {
     return job
   }
 
-  // The thread's recent conversation, oldest first.
-  private async recent(channelId: string): Promise<LiteMessage[]> {
-    const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT, select: READ })
+  // The thread's recent conversation, oldest first: to its end, or up to one message.
+  private async recent(channelId: string, upTo?: string): Promise<LiteMessage[]> {
+    const found = await this.prisma.message.findMany({ where: { channelId, ...(upTo && { id: { lte: upTo } }) }, orderBy: { id: 'desc' }, take: RECENT, select: READ })
     // A board carrier is not part of the conversation.
     const carriers = this.hub.boards.carriers(found.map((r) => r.id))
     // Nor is a Workspace card (workspace-items.ts): the hub posts it for the agent, it says nothing of the run.
@@ -780,11 +790,43 @@ export class Sessions {
     }))
   }
 
+  // An agent goes on after it has asked. What he can answer by a press stays open, however much came after it, until he does
+  // or writes: past what recent() read it is looked for here, once for each stretch of the turn, and handed over with the
+  // words above it. The newest one, or the one named.
+  private async askedAbove(channelId: string, messages: LiteMessage[], one?: string): Promise<LiteMessage[]> {
+    const { ownerUserId } = this.hub.options.config, oldest = messages[0]?.id
+    if (!oldest || messages.some((m) => startsTurn(m, ownerUserId))) {
+      this.asked.delete(channelId)
+      return []
+    }
+    const known = this.asked.get(channelId), since = idAt(Date.now() - ASK_TTL)
+    let ids = known?.ids.filter((id) => id > since) ?? [], upTo = oldest
+    if (known?.upTo !== oldest) {
+      const rows = await this.aside<{ id: string; authorId: string; type: number; components: string; extra: string | null }>(`SELECT id, authorId, type, components, extra FROM Message
+        WHERE channelId = ? AND id >= ? AND id < ? AND (authorId = ? OR components LIKE '%"custom_id"%' OR extra LIKE '%"secret_ask":{%') ORDER BY id DESC`, [channelId, known?.upTo ?? since, oldest, ownerUserId])
+      const his = rows.findIndex((r) => startsTurn({ ...r, ...deliveryOf(r.extra) }, ownerUserId))
+      const turn = rows.slice(0, his < 0 ? undefined : his)
+      const found = turn.filter((r) => answerable({ components: safeJson(r.components), keys: askState(r.extra) === 'open' || undefined })).map((r) => r.id)
+      ids = his < 0 ? [...found, ...ids.filter((id) => !known || id < known.upTo)] : found
+      // One of his that still waits starts a turn once it is delivered: from there on it is read again until then.
+      upTo = turn.findLast((r) => r.authorId === ownerUserId && isWaiting(deliveryOf(r.extra)))?.id ?? oldest
+    }
+    this.asked.set(channelId, { upTo, ids })
+    for (const id of ids.filter((i) => !one || i === one)) {
+      const above = await this.recent(channelId, id), asking = above.at(-1)
+      if (asking?.id === id && inTurn(asking) && answerable(asking)) return above
+      ids.splice(ids.indexOf(id), 1)
+    }
+    return []
+  }
+
   // The words of one question of a thread while it is open: null once it is answered or gone, also
   // when a newer one is open beside it.
   async question(channelId: string, messageId: string): Promise<string | null> {
     const { ownerUserId } = this.hub.options.config
-    const { turn } = currentTurn(await this.recent(channelId), ownerUserId)
+    const recent = await this.recent(channelId)
+    const above = recent.some((m) => m.id === messageId) ? [] : await this.askedAbove(channelId, recent, messageId)
+    const { turn } = currentTurn([...above, ...recent], ownerUserId)
     const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId) && !answered(turn, ownerUserId)(m))
     if (!open) return null
     const choices = choicesOf(open)
@@ -816,6 +858,7 @@ export class Sessions {
       this.published.delete(channelId)
       this.models.delete(channelId)
       this.older.delete(channelId)
+      this.asked.delete(channelId)
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
       return
     }
@@ -827,7 +870,10 @@ export class Sessions {
     // (kept on the monotonic clock) is handed to it as a wall time.
     const now = Date.now()
     const typingLeft = (this.typing.get(channelId) ?? 0) - performance.now()
-    const derived = deriveState(messages, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
+    const derive = (said: LiteMessage[]) => deriveState(said, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
+    let derived = derive(messages)
+    const above = derived.state === 'waiting' ? [] : await this.askedAbove(channelId, messages)
+    if (above.length) derived = derive([...above, ...messages])
     const model = this.modelOf(channelId, messages)
     const machine = this.behind(thread, messages, category?.name)
     if (!machine && category?.name && this.hub.gone.has(machineName(category.name, [...this.hub.gone.names], this.aliases))) this.left.add(channelId)

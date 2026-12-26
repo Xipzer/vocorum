@@ -69,6 +69,75 @@ test('after a restart the threads that stand as they were are looked at last, wh
   looked.mockRestore()
 }, 40_000)
 
+test('a question he can press stays open however much its agent says after it, until he presses or writes', async () => {
+  const general = [...bot.channels.cache.values()].find((c) => 'name' in c && c.name === 'general') as TextChannel
+  const thread = (await general.threads.create({ name: 'The boat' })) as ThreadChannel
+  const press = (label: string) => [{ type: 1, components: [{ type: 2, style: 2, label, custom_id: label.toLowerCase() }] }]
+  const goOn = async () => { for (let i = 0; i < 35; i++) await thread.send(`Plank ${i} is in.`) }
+  const alerts = vi.spyOn(hub.notifications as unknown as { deliver(...args: unknown[]): Promise<void> }, 'deliver')
+  const { sessions } = hub, now = () => sessions.summaryOf(thread.id)
+  const settled = async () => { await sessions.recompute(thread.id); await sessions.questionSettled(thread.id) }
+  // As a hub that has just started, which has read nothing of the thread yet.
+  const anew = async () => { (sessions as unknown as { asked: Map<string, unknown> }).asked.clear(); await settled() }
+
+  await hub.twin.simulateUserMessage({ channelId: thread.id, userId: t.config.ownerUserId, content: 'Build it.' })
+  await thread.send('Which wood for the hull, **Larch** or oak?')
+  const wood = await thread.send({ components: press('Larch') })
+  await goOn()
+  await settled()
+  const larch = { state: 'waiting', ask: { messageId: wood.id, before: 'Which wood for the hull, Larch or oak?', choices: [{ label: 'Larch' }] } }
+  expect(now()).toMatchObject(larch)
+  expect(await sessions.question(thread.id, wood.id)).toContain('Which wood')
+  await anew()
+  expect(now()).toMatchObject(larch)
+
+  const paint = await thread.send({ content: 'And which paint?', components: press('Blue') })
+  await goOn()
+  await settled()
+  expect(now()).toMatchObject({ state: 'waiting', ask: { messageId: paint.id, text: 'And which paint?' } })
+  expect(await sessions.question(thread.id, wood.id), 'the one before it is open beside it').toContain('Which wood')
+  await paint.edit({ content: '-# clicked "Blue"', components: [] })
+  await settled()
+  expect(now(), 'his press leaves the other one').toMatchObject(larch)
+  expect(await sessions.question(thread.id, paint.id)).toBeNull()
+  await hub.notifications.flush()
+  expect(alerts.mock.calls.filter((call) => (call[2] as { kind: string }).kind === 'needs_you')).toHaveLength(2)
+
+  await hub.twin.simulateUserMessage({ channelId: thread.id, userId: t.config.ownerUserId, content: 'Oak, and go on.' })
+  for (const look of [settled, goOn, settled, anew]) {
+    await look()
+    expect(now()?.state).not.toBe('waiting')
+  }
+  expect(await sessions.question(thread.id, wood.id)).toBeNull()
+  alerts.mockRestore()
+}, 60_000)
+
+test('a question further up ends with his message that waited, also where that is delivered only long after; what no turn holds hides none', async () => {
+  const general = [...bot.channels.cache.values()].find((c) => 'name' in c && c.name === 'general') as TextChannel
+  const thread = (await general.threads.create({ name: 'The mast' })) as ThreadChannel
+  const press = (label: string) => [{ type: 1, components: [{ type: 2, style: 2, label, custom_id: label.toLowerCase() }] }]
+  const goOn = async () => { for (let i = 0; i < 35; i++) await thread.send(`Rope ${i} is up.`) }
+  const { sessions } = hub, now = () => sessions.summaryOf(thread.id)
+  const settled = async () => { await sessions.recompute(thread.id); await sessions.questionSettled(thread.id) }
+  const his = (content: string, extra?: Record<string, unknown>) => hub.twin.simulateUserMessage({ channelId: thread.id, userId: t.config.ownerUserId, content, ...(extra && { extra }) })
+
+  await his('Raise it.')
+  const mast = await thread.send({ content: 'One mast or two?', components: press('Two') })
+  await goOn()
+  // An answer to a command is no part of the turn.
+  const menu = await thread.send({ content: 'Pick a model', components: press('Small') })
+  await hub.twin.prisma.message.update({ where: { id: menu.id }, data: { type: 20 } })
+  const { id } = await his('Two, please.', { delivery: 'queue' })
+  await goOn()
+  await settled()
+  expect(now()).toMatchObject({ state: 'waiting', ask: { messageId: mast.id } })
+
+  await hub.twin.prisma.message.update({ where: { id }, data: { extra: JSON.stringify({ delivery: 'queue', delivery_outcome: 'delivered' }) } })
+  await settled()
+  expect(now()?.state).not.toBe('waiting')
+  expect(await sessions.question(thread.id, mast.id)).toBeNull()
+}, 60_000)
+
 test('relayed prompts mark no thread and alert nobody, before and after a restart of the hub; a real question does', async () => {
   const owner = t.config.ownerUserId
   const phone = await pairedDevice(hub, 'phone')
