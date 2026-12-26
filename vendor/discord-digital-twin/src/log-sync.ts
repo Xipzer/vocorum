@@ -28,8 +28,13 @@ const UNASKED_MS = 50
 // SQLite moves what its log holds into the file after 1000 pages, inside a commit, and waits for the
 // disk while it does. Here the second thread does it (aside.ts), after this many commits. A log that
 // still grows past the pages below is cleaned by SQLite itself, as ever.
-const CLEAN_AFTER = 100
-const CLEAN_ITSELF_PAGES = 8000
+// The first commit after that begins the log again, and there SQLite does wait, on the one thread that answers
+// everyone: some 15 ms, or a second and more while other programs keep the disk busy. So it is seldom, and put
+// off while the last flush was slow, for as long as the log may still grow.
+const CLEAN_AFTER = 300
+const CLEAN_AT_LAST = 900
+const QUICK_MS = 25
+const CLEAN_ITSELF_PAGES = 24_000
 // How soon a log another program was reading is asked for again.
 const BUSY_AGAIN_MS = 2000
 
@@ -191,12 +196,12 @@ export class LogSync {
   }
 
   private async flush() {
-    const upTo = this.made
+    const upTo = this.made, began = performance.now()
     try {
       await datasync(this.fd)
       // close() may have covered more meanwhile: an older count would start one more flush, on a file that is closed.
       this.kept = Math.max(this.kept, upTo)
-      this.clean()
+      this.clean(performance.now() - began < QUICK_MS)
     } catch (error) {
       this.refuse(error as Error)
     } finally {
@@ -208,8 +213,8 @@ export class LogSync {
     refuse(this.db, (this.refused = refusal(this.file, cause)))
   }
 
-  private clean() {
-    if (this.cleaning || this.kept - this.cleaned < CLEAN_AFTER) return
+  private clean(quick: boolean) {
+    if (this.cleaning || this.kept - this.cleaned < (quick ? CLEAN_AFTER : CLEAN_AT_LAST)) return
     this.cleaning = true
     this.cleaned = this.kept
     readAside(this.file, 'PRAGMA wal_checkpoint(PASSIVE)')

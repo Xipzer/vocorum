@@ -59,14 +59,26 @@ test('when that thread ends in the middle, the search is still answered, and the
   expect(here).toEqual([])
 })
 
-test('the log is folded into the file beside the hub, not in a write', async () => {
-  const before = fs.statSync(t.paths.hubDb).size
+test('the log is folded into the file beside the hub, not in a write, and not while the disk is slow', async () => {
+  const size = () => fs.statSync(t.paths.hubDb).size, before = size()
   const line = 'x'.repeat(4000)
+  const write = async (n: number) => { for (let i = 0; i < n; i++) await t.hub.store.db.execute({ sql: 'INSERT INTO filler (line) VALUES (?)', args: [line] }) }
   await t.hub.store.db.execute('CREATE TABLE filler (n INTEGER PRIMARY KEY, line TEXT)')
-  for (let i = 0; i < 150; i++) await t.hub.store.db.execute({ sql: 'INSERT INTO filler (line) VALUES (?)', args: [line] })
-  // Far below the 8000 pages at which a write would do it itself.
+  // The commit after it begins the log again and waits for the disk, on the thread that answers everyone.
+  const flush = fs.fdatasync
+  const slow = vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => void setTimeout(() => flush(fd, done), 60)) as typeof fs.fdatasync)
+  await write(350)
   await settled()
-  await waitFor(() => fs.statSync(t.paths.hubDb).size > before + 100 * 4096)
+  await new Promise((done) => setTimeout(done, 300))
+  expect(size()).toBeLessThan(before + 100 * 4096)
+  slow.mockRestore()
+  // Far below the pages at which a write would do it itself.
+  await waitFor(async () => { await write(1); await settled(); return size() > before + 300 * 4096 })
+  // A disk that stays slow does not let the log grow for ever.
+  vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => void setTimeout(() => flush(fd, done), 60)) as typeof fs.fdatasync)
+  await write(950)
+  await settled()
+  await waitFor(() => size() > before + 1200 * 4096)
 })
 
 test('a stopped hub leaves whole files and no log: the second thread let go of them first', async () => {
