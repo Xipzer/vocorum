@@ -6,7 +6,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { pipeline } from 'node:stream/promises'
@@ -591,6 +591,9 @@ async function mediaSize(data: Buffer, contentType: string): Promise<{ width: nu
   }
 }
 
+const SAYS_OPUS = /codecs\s*=\s*"?[^";]*opus/i
+const AS_OPUS = ['-c:a', 'libopus', '-b:a', '32k', '-compression_level', '5']
+
 // Voice notes: browsers record webm (Chrome) or mp4 (iOS Safari). Discord's
 // voice messages are ogg/opus, so convert when ffmpeg exists, else keep the
 // original. ffmpeg only gets a known container and may not open anything else.
@@ -610,7 +613,7 @@ export async function toOggOpus(data: Buffer, contentType: string): Promise<{ da
     // AAC) is encoded, at half of libopus's effort: a third of the time, and speech at 32 kbit/s
     // sounds the same. Either way the note must not hold its own upload up.
     const copied =
-      /codecs\s*=\s*"?[^";]*opus/i.test(contentType) &&
+      SAYS_OPUS.test(contentType) &&
       (await promisify(execFile)(ffmpeg, [...read, '-c:a', 'copy', output], { timeout: 20_000 }).then(async () => {
         // Ogg takes other codecs too: only a first page that says OpusHead is what was asked for.
         const handle = await fs.promises.open(output, 'r')
@@ -622,13 +625,36 @@ export async function toOggOpus(data: Buffer, contentType: string): Promise<{ da
           await handle.close()
         }
       }, () => false))
-    if (!copied) await promisify(execFile)(ffmpeg, [...read, '-c:a', 'libopus', '-b:a', '32k', '-compression_level', '5', output], { timeout: 20_000 })
+    if (!copied) await promisify(execFile)(ffmpeg, [...read, ...AS_OPUS, output], { timeout: 20_000 })
     return { data: await fs.promises.readFile(output), contentType: 'audio/ogg', ext: '.ogg' }
   } catch {
     return null
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true })
   }
+}
+
+// The same while the recording still arrives, so that it is done with its last byte: phones write theirs in pieces that can be
+// read as they come. `next`: its bytes, in their order. `end`: the finished file, or null for one that must be read as a whole
+// (its index is at its end, or ffmpeg says anything about it). None at once for what is Opus already: moving that takes no time.
+export type Ahead = { next: (bytes: Buffer) => void; end: () => Promise<Buffer | null>; stop: () => void; over: Promise<unknown> }
+export async function oggOpusAhead(contentType: string): Promise<Ahead | null> {
+  const format = RECORDED_FORMATS[contentType.split(';')[0]!.trim().toLowerCase()]
+  if (!format || SAYS_OPUS.test(contentType)) return null
+  const ffmpeg = await findFfmpeg()
+  if (!ffmpeg) return null
+  const tool = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'pipe', '-f', format, '-i', 'pipe:0', '-vn', ...AS_OPUS, '-f', 'ogg', 'pipe:1'])
+  const out: Buffer[] = []
+  let said = false
+  tool.stdout.on('data', (bytes: Buffer) => out.push(bytes))
+  tool.stderr.on('data', () => (said = true))
+  tool.stdin.on('error', () => (said = true))
+  const over = new Promise<Buffer | null>((resolve) => tool.on('error', () => resolve(null)).on('close', (code) => resolve(code === 0 && !said && out.length ? Buffer.concat(out) : null)))
+  const stop = () => void tool.kill('SIGKILL')
+  // A phone that is put away sends nothing for hours.
+  const quiet = setTimeout(stop, 20_000).unref()
+  void over.then(() => clearTimeout(quiet))
+  return { next: (bytes) => (quiet.refresh(), tool.stdin.write(bytes)), end: () => (quiet.refresh(), tool.stdin.end(), over), stop, over }
 }
 
 async function startsWith(file: string, magic: string) {

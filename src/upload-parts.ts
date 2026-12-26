@@ -10,7 +10,7 @@ import type http from 'node:http'
 import type { Readable } from 'node:stream'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
-import { toOggOpus, type AttachmentStore } from './attachments.ts'
+import { oggOpusAhead, toOggOpus, type Ahead, type AttachmentStore } from './attachments.ts'
 
 const KEPT_MS = 24 * 3600_000
 const SWEEP_MS = 3600_000
@@ -20,6 +20,8 @@ const OPEN_MAX = 50
 // disk a photo still goes where a film does not.
 const KEEP_FREE = { least: 100e6, most: 1e9 }
 const CONVERT_MOST = 100e6
+// Each is a process of its own; the others are made once they are whole.
+const AHEAD_MAX = 4
 
 /** What a voice note says of itself: such an upload becomes what Discord's are (attachments.ts `toOggOpus`). */
 export type Spoken = { durationSecs: number | null; waveform: string | null }
@@ -29,6 +31,8 @@ export const spokenAs = (secs: unknown, wave: unknown): Spoken => ({
 })
 // `made`: the file it became, beside the bytes that came (`<id>.made`), until it is in its place.
 type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string; named?: string; voice?: Spoken; made?: { size: number; filename: string; type: string } }
+
+type Being = { fed: number; into: Ahead; made?: Promise<Buffer | null> }
 
 // A request with a part of a file, or a file out of one that brings several (left-behind.ts).
 type Arriving = Readable & Partial<Pick<http.IncomingMessage, 'headers' | 'complete'>>
@@ -41,6 +45,8 @@ export class UploadParts {
   // never closes by itself.
   private readonly writing = new Map<string, Arriving>()
   private readonly turn = new Map<string, Promise<unknown>>()
+  // Voice notes that are made into what they become while they arrive, and how many of their bytes went into that.
+  private readonly ahead = new Map<string, Being>()
   // Whose the uploads are that were begun and not finished, read from the disk once.
   private begun: Promise<Map<string, string>> | null = null
   private swept = 0
@@ -63,6 +69,7 @@ export class UploadParts {
   stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    for (const { into } of this.ahead.values()) into.stop()
   }
 
   private file(id: string) {
@@ -205,12 +212,13 @@ export class UploadParts {
     this.writing.get(id)?.destroy()
     this.writing.set(id, req)
     return this.alone(id, async () => {
-      const { size, attachment } = await this.about(id, device)
+      const { size, attachment, voice, type } = await this.about(id, device)
       if (await this.attachments.known(attachment)) return { ok: again || at === size, have: size }
       const have = await this.have(id)
       if (again ? at > have : at !== have) return { ok: false, have }
       if (Number(req.headers?.['content-length'] ?? 0) > size - at) throw new HttpError(400, `This part is longer than what is missing (${size - at} bytes)`)
       if (req.destroyed) return { ok: false, have }
+      if (voice && !have && size <= CONVERT_MOST) await this.begins(id, type)
       const whole = await this.write(id, req, size - have, have - at).then(() => true, (error: unknown) => {
         if (error instanceof HttpError || !req.destroyed || req.complete) throw error
         return false
@@ -234,10 +242,34 @@ export class UploadParts {
         if (chunk.length > room) throw new HttpError(400, 'This part is longer than what is missing')
         await file.writeFile(chunk)
         room -= chunk.length
+        const ahead = this.ahead.get(id)
+        if (!ahead) continue
+        ahead.fed += chunk.length
+        ahead.into.next(chunk)
+        if (!room) ahead.made = ahead.into.end()
       }
     } finally {
       await file.close()
     }
+  }
+
+  private async begins(id: string, type: string) {
+    this.ahead.get(id)?.into.stop()
+    this.ahead.delete(id)
+    const into = this.ahead.size < AHEAD_MAX ? await oggOpusAhead(type) : null
+    if (!into) return
+    const ahead: Being = { fed: 0, into }
+    this.ahead.set(id, ahead)
+    void into.over.then(() => !ahead.made && this.ahead.get(id) === ahead && this.ahead.delete(id))
+  }
+
+  // What was made while it arrived; null where that was not all of it.
+  private async madeAhead(id: string, size: number): Promise<Buffer | null> {
+    const ahead = this.ahead.get(id)
+    this.ahead.delete(id)
+    if (ahead?.fed === size && ahead.made) return ahead.made
+    ahead?.into.stop()
+    return null
   }
 
   async done(id: string, device: string) {
@@ -273,7 +305,8 @@ export class UploadParts {
   // None where it stays as it was recorded: no ffmpeg, one that cannot read it, or a note of hours, which would be in memory whole.
   private async made(id: string, about: About): Promise<About['made']> {
     if (about.size > CONVERT_MOST) return undefined
-    const file = await toOggOpus(await fs.promises.readFile(this.file(id)), about.type)
+    const ahead = await this.madeAhead(id, about.size)
+    const file = ahead ? { data: ahead, contentType: 'audio/ogg', ext: '.ogg' } : await toOggOpus(await fs.promises.readFile(this.file(id)), about.type)
     if (!file) return undefined
     await fs.promises.writeFile(`${this.file(id)}.made`, file.data, { mode: 0o600 })
     const made = { size: file.data.length, filename: `voice-message${file.ext}`, type: file.contentType }
@@ -288,6 +321,7 @@ export class UploadParts {
   }
 
   private async remove(id: string) {
+    void this.madeAhead(id, -1)
     for (const rest of ['', '.made', '.json']) await fs.promises.rm(this.file(id) + rest, { force: true })
     ;(await this.unfinished()).delete(id)
   }

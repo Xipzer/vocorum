@@ -6,6 +6,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { backup } from '../src/backup.ts'
+import { toOggOpus } from '../src/attachments.ts'
 import { UploadParts } from '../src/upload-parts.ts'
 import { LOGIN, memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -133,6 +134,43 @@ test.skipIf(!ffmpeg)('a voice note in parts becomes the file it becomes in one r
   const again = await (await speaks('draft:note-1', note.length)).json() as { have: number; attachment: string }
   expect(again.have).toBe(0)
   expect(again.attachment).not.toBe(saved.id)
+})
+
+// As the app and iOS write theirs: an index first, then a piece for each quarter of a second.
+const inPieces = (name: string, seconds: number) => {
+  const recorded = path.join(t.paths.root, name)
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=300:duration=${seconds}`, '-c:a', 'aac', '-movflags', 'empty_moov+default_base_moof', '-frag_duration', '250000', recorded])
+  return fs.readFileSync(recorded)
+}
+const sound = (file: string) => crypto.createHash('sha256').update(execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-map', '0:a', '-c', 'copy', '-f', 'data', 'pipe:1'])).digest('hex')
+
+test.skipIf(!ffmpeg)('a voice note is made while it arrives: its last byte does not begin the work, and the sound is the same', async () => {
+  const note = inPieces('pieces.mp4', 9), third = Math.floor(note.length / 3)
+  const { id } = await (await speaks('draft:note-3', note.length)).json() as { id: string }
+  const read = vi.spyOn(fs.promises, 'readFile')
+  try {
+    await put(id, 0, note.subarray(0, third))
+    await put(id, third, note.subarray(third, 2 * third))
+    await put(id, 2 * third, note.subarray(2 * third))
+    const saved = await (await done(id)).json() as { id: string }
+    expect(saved).toMatchObject({ filename: 'voice-message.ogg', content_type: 'audio/ogg' })
+    expect(read.mock.calls.filter(([file]) => file === path.join(parts(), id))).toEqual([])
+    const whole = await toOggOpus(note, 'audio/mp4')
+    fs.writeFileSync(path.join(t.paths.root, 'whole.ogg'), whole!.data)
+    expect(sound(path.join(t.paths.attachments, saved.id, 'voice-message.ogg'))).toBe(sound(path.join(t.paths.root, 'whole.ogg')))
+  } finally { read.mockRestore() }
+})
+
+test.skipIf(!ffmpeg)('a note whose line is cut, whose hub stops or whose maker ends goes on and is whole', async () => {
+  const note = inPieces('cut.mp4', 9), half = Math.floor(note.length / 2)
+  const { id } = await (await speaks('draft:note-4', note.length)).json() as { id: string }
+  await put(id, 0, note.subarray(0, half))
+  t.hub.attachments.parts.stop()
+  await put(id, half, note.subarray(half))
+  const saved = await (await done(id)).json() as { id: string }
+  const whole = await toOggOpus(note, 'audio/mp4')
+  fs.writeFileSync(path.join(t.paths.root, 'whole-2.ogg'), whole!.data)
+  expect(sound(path.join(t.paths.attachments, saved.id, 'voice-message.ogg'))).toBe(sound(path.join(t.paths.root, 'whole-2.ogg')))
 })
 
 test('a voice note the hub cannot read stays as it was recorded', async () => {
