@@ -7,7 +7,7 @@ import { chromium, type Browser, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, iosApp, IOS_USER_AGENT, overlayOn, webDir } from './fold-kit.ts'
-import { NO_CHAT } from './helpers.ts'
+import { inTurn, NO_CHAT } from './helpers.ts'
 
 const check = test.skipIf(!behaviour)
 const origin = 'http://127.0.0.1:9876'
@@ -246,9 +246,11 @@ const LOSSES = {
   Usage: ['machine', 'registration', 'state', 'overview', 'plan-usage', 'unchanged'],
   Logs: ['machine', 'registration', 'state', 'overview', 'sibling', 'machine-log', 'unchanged'],
 } as const
+// The slides are many and alike: a round has eight of each kind in turn. Who may still see what is in every round.
+const slides: Array<[name: string, run: () => Promise<void>, ms?: number]> = []
 for (const phone of ['browser', 'app'] as const) for (const tab of TABS) {
   for (const loss of LOSSES[tab]) {
-    for (const code of loss === 'machine' ? [200, 403] : [200]) check(`machine slide: ${phone}, ${tab}, ${loss} ${code}`, async () => {
+    for (const code of loss === 'machine' ? [200, 403] : [200]) slides.push([`machine slide: ${phone}, ${tab}, ${loss} ${code}`, async () => {
       const s = await scene(tab, true, phone)
       const { p, panel, reads } = s
       await s.poll(22)
@@ -311,9 +313,10 @@ for (const phone of ['browser', 'app'] as const) for (const tab of TABS) {
       await s.poll(88)
       await s.shown(88)
       if (tab === 'Stats') expect(await s.history()).toEqual(removed ? [2, 4] : loss === 'sibling' ? [4, 2] : again ? [2, 2] : [4, 4])
-    }, 15000)
+    }, 15000])
   }
 }
+for (const [name, run, ms] of inTurn(slides.splice(0), 8)) check(name, run, ms)
 
 for (const who of ['owner', 'device']) for (const tab of ['Stats', 'Usage'] as const) check(`a new ${who} during Back clears ${tab} before the first frame`, async () => {
   const s = await scene(tab, true)
@@ -713,7 +716,7 @@ for (const picker of [false, true]) {
   const where = picker ? 'the machine' : 'the account'
   const phone = picker ? 'app' : 'browser'
   for (const loss of ['plan-account', 'plan-usage', 'registration', 'omission', 'unchanged'] as const) {
-    check(`account slide: ${where} queued selection after ${loss}`, async () => {
+    slides.push([`account slide: ${where} queued selection after ${loss}`, async () => {
       const s = await controls(phone)
       if (picker) await s.pick()
       else await s.more('Spare')
@@ -722,8 +725,8 @@ for (const picker of [false, true]) {
       await resume()
       await finish()
       expect(s.writes).toEqual(loss === 'unchanged' ? [['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]] : [])
-    })
-    check(`account slide: ${where} confirmation after ${loss}`, async () => {
+    }])
+    slides.push([`account slide: ${where} confirmation after ${loss}`, async () => {
       const s = await controls(phone)
       if (picker) await s.paid()
       else await s.signOut()
@@ -736,8 +739,8 @@ for (const picker of [false, true]) {
       const expected = picker ? ['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]
         : ['DELETE', '/client/usage/plans/Spare', { machines: ['maple'] }]
       expect(s.writes).toEqual(loss === 'unchanged' ? [expected] : [])
-    })
-    check(`account slide: ${where} delayed answer after ${loss}`, async () => {
+    }])
+    slides.push([`account slide: ${where} delayed answer after ${loss}`, async () => {
       const s = await controls(phone)
       s.hold()
       if (picker) { await s.pick(); await s.item('Spare').click() }
@@ -750,8 +753,8 @@ for (const picker of [false, true]) {
       await finish()
       expect(await answer.count()).toBe(Number(loss === 'unchanged'))
       expect(s.writes).toHaveLength(1)
-    })
-    check(`account slide: ${where} visible feedback and delayed readback after ${loss}`, async () => {
+    }])
+    slides.push([`account slide: ${where} visible feedback and delayed readback after ${loss}`, async () => {
       const s = await controls(phone)
       if (picker) { await s.pick(); await s.item('Spare').click() }
       else { await s.more('Spare'); await s.item('Make active on Maple').click() }
@@ -770,10 +773,10 @@ for (const picker of [false, true]) {
       expect(await s.view.locator('.db-account[aria-label*="on Maple: Current"]').count()).toBe(1)
       expect(await s.view.locator('.db-account[aria-label*="on Cedar: Other"]').count()).toBe(1)
       expect(s.writes).toHaveLength(1)
-    })
+    }])
   }
   for (const loss of ['registration', 'omission'] as const) {
-    check(`account slide: ${where} Cedar confirmation survives Maple ${loss}`, async () => {
+    slides.push([`account slide: ${where} Cedar confirmation survives Maple ${loss}`, async () => {
       const s = await controls(picker ? 'browser' : 'app')
       const sibling = await s.view.locator('.db-runs[aria-label="Cedar"]').elementHandle()
       const account = await s.row('Other').elementHandle()
@@ -788,8 +791,8 @@ for (const picker of [false, true]) {
       expect(s.writes).toEqual([])
       await button.click()
       await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Backup/activate', { machines: ['cedar'], confirmed_paid: true }]])
-    })
-    check(`account slide: ${where} independent Cedar answer survives Maple ${loss}`, async () => {
+    }])
+    slides.push([`account slide: ${where} independent Cedar answer survives Maple ${loss}`, async () => {
       const s = await controls(phone)
       s.hold()
       await s.more('Backup'); await s.item('Make active').click()
@@ -802,10 +805,10 @@ for (const picker of [false, true]) {
       await finish()
       expect(await answer.innerText()).toContain('Backup is now active on Cedar')
       expect(s.writes).toHaveLength(1)
-    })
+    }])
   }
   for (const loss of ['plan-account', 'plan-usage', 'registration', 'omission'] as const) {
-    check(`account slide: ${where} old suggested switch after ${loss}`, async () => {
+    slides.push([`account slide: ${where} old suggested switch after ${loss}`, async () => {
       const s = await controls(picker ? 'browser' : 'app')
       s.rows[0]!.status = 'limited'
       await s.refresh()
@@ -816,8 +819,8 @@ for (const picker of [false, true]) {
       expect(s.writes).toEqual([])
       await s.view.locator('.db-switch').evaluate(el => (el as HTMLElement).click())
       await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]])
-    })
-    check(`account slide: ${where} queued paid choice after restored report for ${loss}`, async () => {
+    }])
+    slides.push([`account slide: ${where} queued paid choice after restored report for ${loss}`, async () => {
       const s = await controls(phone)
       await s.pick()
       const resume = await deferChoice(s, 'Paid')
@@ -826,8 +829,8 @@ for (const picker of [false, true]) {
       await resume()
       expect(await s.sheet.count()).toBe(0)
       expect(s.writes).toEqual([])
-    })
-    check(`account slide: ${where} old readback before fresh reply after ${loss}`, async () => {
+    }])
+    slides.push([`account slide: ${where} old readback before fresh reply after ${loss}`, async () => {
       const s = await controls(phone)
       const stale = s.rows.map(a => a.id === 'Current' ? { ...a, account: 'Outdated' } : a)
       await s.p.route('**/client/usage/plans', r => r.fulfill({ headers: { 'x-held': '1' }, json: { accounts: stale } }), { times: 1 })
@@ -848,9 +851,10 @@ for (const picker of [false, true]) {
       fresh.resolve()
       await done
       await s.row('Current').waitFor()
-    })
+    }])
   }
 }
+for (const [name, run, ms] of inTurn(slides.splice(0), 8)) check(name, run, ms)
 
 for (const change of ['owner', 'device', 'scope', 'removal', 'refresh']) check(`account controls: queued login choice after ${change}`, async () => {
   const s = await controls()
