@@ -127,8 +127,9 @@ pub mod away {
     Earlier(String),
     /// iOS sends this without having asked.
     Began(String),
-    /// iOS is done with this, however it ended: the hub's answer or 0, and a line about it for the hub's log, or none.
-    Over(String, u16, String),
+    /// iOS is done with this, however it ended: the hub's answer or 0, the bytes sent, the seconds it was made to wait, and a
+    /// line about it for the hub's log, or none.
+    Over(String, u16, u64, u64, String),
   }
 
   static TOLD: OnceLock<Box<dyn Fn(News) + Send + Sync>> = OnceLock::new();
@@ -203,9 +204,9 @@ pub mod away {
   }
 
   #[no_mangle]
-  unsafe extern "C" fn vocorum_away_over(which: *const c_char, status: u16, line: *const c_char) {
+  unsafe extern "C" fn vocorum_away_over(which: *const c_char, status: u16, sent: u64, waited: u64, line: *const c_char) {
     if let (Some(told), Ok(which), Ok(line)) = (TOLD.get(), CStr::from_ptr(which).to_str(), CStr::from_ptr(line).to_str()) {
-      told(News::Over(which.into(), status, line.into()));
+      told(News::Over(which.into(), status, sent, waited, line.into()));
     }
   }
 }

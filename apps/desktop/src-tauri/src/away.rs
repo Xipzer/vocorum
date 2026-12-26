@@ -30,8 +30,9 @@ const PATH: &str = "/client/uploads/parts/";
 /// Where the hub takes what he left behind (its src/left-behind.ts), and how that is called here: no upload has such an id.
 const BEHIND_PATH: &str = "/client/left-behind";
 const BEHIND: &str = "left behind";
-/// When iOS begins what it has given up just before.
-const LATER: Duration = Duration::from_secs(15);
+/// When iOS begins what it has given up just before, in seconds: twice as long each time, or a hub that is off all night would
+/// wake the app over and over.
+const LATER: std::ops::RangeInclusive<u64> = 15..=900;
 /// A piece of a file the page puts aside.
 const PIECE: usize = 1024 * 1024;
 
@@ -719,7 +720,7 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option
   let (at, rest) = written.map_err(|e| format!("not written: {:?} {}", e.kind(), e.raw_os_error().unwrap_or(0)))?;
   let mut job = (up.ask)(at, rest.clone()).await;
   if let (Ok(job), true) = (&mut job, later) {
-    job["later"] = json!(LATER.as_secs());
+    job["later"] = json!(waits().get(&up.name).unwrap_or(LATER.start()));
   }
   let asked = given_to_ios(up, leaving, job);
   if asked.is_err() {
@@ -760,6 +761,7 @@ fn tell(which: &str, line: &str) {
 fn leaves() {
   if !AWAY.swap(true, Ordering::SeqCst) {
     LEAVINGS.fetch_add(1, Ordering::SeqCst);
+    waits().clear();
     eprintln!("[vocorum] he leaves, {} for iOS", ups().len());
   }
   may_come();
@@ -815,8 +817,21 @@ fn began(which: &str) {
   }
 }
 
-/// iOS is done with it, however it ended. `status`: the hub's answer, or 0.
-fn over(which: &str, status: u16) {
+/// By `name`, how long iOS waits the next time (`LATER`), since he left.
+fn waits() -> std::sync::MutexGuard<'static, HashMap<String, u64>> {
+  static WAITS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+  WAITS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// iOS is done with it, however it ended. `status`: the hub's answer, or 0. `sent`: the bytes that went out. `waited`: the
+/// seconds it was made to wait, which the request itself knows, for the app may have been ended since.
+fn over(which: &str, status: u16, sent: u64, waited: u64) {
+  {
+    let mut waits = waits();
+    // The line is there.
+    let before = if status == 0 && sent > 0 { 0 } else { waits.get(which).copied().unwrap_or(0).max(waited * 2) };
+    waits.insert(which.into(), before.clamp(*LATER.start(), *LATER.end()));
+  }
   if earlier_ones().remove(which) {
     turned();
   }
@@ -870,8 +885,8 @@ mod system {
       News::Back => super::back(),
       News::Earlier(which) => super::earlier(&which),
       News::Began(which) => super::began(&which),
-      News::Over(which, status, line) => {
-        super::over(&which, status);
+      News::Over(which, status, sent, waited, line) => {
+        super::over(&which, status, sent, waited);
         super::tell(&which, &line);
       }
     });
@@ -898,7 +913,7 @@ mod system {
   }
 
   pub fn send(job: &serde_json::Value) -> bool {
-    note(format!("send {}{}", job["name"].as_str().unwrap_or_default(), if job["later"].is_null() { "" } else { " later" }));
+    note(format!("send {}{}", job["name"].as_str().unwrap_or_default(), job["later"].as_u64().map(|s| format!(" later {s}")).unwrap_or_default()));
     true
   }
   pub fn go(which: &str) {
@@ -933,6 +948,10 @@ mod tests {
     *LAST.lock().unwrap() = None;
     system::SAID.lock().unwrap().clear();
     one
+  }
+
+  fn over(which: &str, status: u16) {
+    super::over(which, status, 0, 0);
   }
 
   fn said() -> Vec<String> {
@@ -1032,7 +1051,7 @@ mod tests {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(asked(), 1);
     ends();
-    within(1, || has("send t later")).await;
+    within(1, || has("send t later 15")).await;
     // iOS wakes the app for a moment to say that it gave up again.
     over("t", 503);
     within(1, || asked() == 3).await;
@@ -1046,6 +1065,36 @@ mod tests {
     there.store(true, Ordering::SeqCst);
     done(runs).await;
     assert_eq!(asked(), 3);
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_is_off_all_night_wakes_the_app_less_and_less() {
+    let _one = alone().await;
+    let later = || said().iter().rev().find_map(|said| said.strip_prefix("send w later ")?.parse::<u64>().ok());
+    gone();
+    ends();
+    // Each request says how long it had waited: iOS may have ended the app in between, and what it knew is gone.
+    let _going = film("w");
+    for (status, sent, waited, next) in [(0, 0, 0, 15), (0, 0, 15, 30), (503, 9, 30, 60), (0, 0, 480, 900), (0, 0, 900, 900), (0, 5, 900, 15), (0, 0, 15, 30)] {
+      ups().get("w").unwrap().given.store(true, Ordering::SeqCst);
+      system::SAID.lock().unwrap().clear();
+      super::over("w", status, sent, waited);
+      within(1, || later().is_some()).await;
+      assert_eq!(later(), Some(next), "after {waited} s, {status}, {sent} bytes");
+    }
+    // Asked by an app that began anew and is awake, it still waits as long as before once that app sleeps.
+    ups().get("w").unwrap().given.store(true, Ordering::SeqCst);
+    system::SAID.lock().unwrap().clear();
+    over("w", 0);
+    within(1, || later() == Some(30)).await;
+    // He was back.
+    back();
+    gone();
+    ends();
+    ups().get("w").unwrap().given.store(true, Ordering::SeqCst);
+    system::SAID.lock().unwrap().clear();
+    over("w", 0);
+    within(1, || later() == Some(15)).await;
   }
 
   #[tokio::test]

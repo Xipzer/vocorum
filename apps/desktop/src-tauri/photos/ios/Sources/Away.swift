@@ -44,6 +44,8 @@ private struct AwayMark: Codable {
   var made: Double?
   var after: Int?
   var front: Bool?
+  /// How many seconds iOS was to wait with it.
+  var later: Double?
 }
 
 final class Away: NSObject, URLSessionDataDelegate {
@@ -206,8 +208,8 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   fileprivate func send(_ job: AwayJob) {
     let isFront = UIApplication.shared.applicationState != .background, now = Date()
-    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront)
-    guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, 0, "") }
+    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later)
+    guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, 0, 0, 0, "") }
     var request = URLRequest(url: url)
     request.httpMethod = job.method
     job.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
@@ -238,11 +240,11 @@ final class Away: NSObject, URLSessionDataDelegate {
   }
 
   /// `line`: for the hub's log, or empty.
-  private func over(_ upload: String, _ file: String, _ status: Int, _ line: String, _ request: Int? = nil) {
+  private func over(_ upload: String, _ file: String, _ status: Int, _ sent: Int64, _ waited: Double, _ line: String, _ request: Int? = nil) {
     try? FileManager.default.removeItem(atPath: file)
     if let request, let last = newest[upload], last != request { return }
     newest[upload] = nil
-    upload.withCString { name in line.withCString { vocorumAwayOver(name, UInt16(clamping: status), $0) } }
+    upload.withCString { name in line.withCString { vocorumAwayOver(name, UInt16(clamping: status), UInt64(clamping: sent), UInt64(waited), $0) } }
   }
 
   /// Readable while the phone is locked, once it was opened since its start: iOS sends then. A film of the library may have come
@@ -313,7 +315,7 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let id = task.taskIdentifier, status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-    if let mark = Away.mark(task) { over(mark.upload, mark.file, status, line(task, mark, status, error as NSError?), id) }
+    if let mark = Away.mark(task) { over(mark.upload, mark.file, status, task.countOfBytesSent, mark.later ?? 0, line(task, mark, status, error as NSError?), id) }
     ours.remove(id)
     standing.remove(id)
     (asked[id], steps[id], metrics[id]) = (nil, nil, nil)
@@ -340,7 +342,7 @@ private func vocorumAwayEarlier(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_began")
 private func vocorumAwayBegan(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_over")
-private func vocorumAwayOver(_ which: UnsafePointer<CChar>, _ status: UInt16, _ line: UnsafePointer<CChar>)
+private func vocorumAwayOver(_ which: UnsafePointer<CChar>, _ status: UInt16, _ sent: UInt64, _ waited: UInt64, _ line: UnsafePointer<CChar>)
 
 @_cdecl("vocorum_away_start")
 func vocorumAwayStart() { Away.shared.start() }
