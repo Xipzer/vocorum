@@ -1624,9 +1624,11 @@ select.settings-input {
 @keyframes settings-rise { from { transform: translateY(100%); } }
 @keyframes settings-fall { to { transform: translateY(100%); } }
 :where([data-motion='reduce']) :is(.settings-layer.phone.rises, .settings-dim) { animation: none; }
+/* How far in the arrow of a phone's head stands: one number, for his settings and for a channel's. */
+.settings-layer.phone { --head-inset: 20px; }
 .menu-drawer .settings-phone-head {
   height: 84px;
-  padding: 8px 20px 0;
+  padding: 8px var(--head-inset) 0;
   gap: 20px;
   grid-template-columns: 44px minmax(0, 1fr) 0;
   border: 0;
@@ -1671,7 +1673,7 @@ select.settings-input {
    43pt down. */
 .settings-layer.phone.as-sheet .settings-phone-head {
   height: 74px;
-  padding-top: 12px;
+  padding: 12px var(--head-inset) 0;
 }
 .settings-layer.phone.as-sheet .settings-phone-head h1 {
   font-size: 18px;

@@ -166,3 +166,32 @@ test.skipIf(!ready)('with motion reduced they change places at once', async () =
     await expect.poll(() => place(p, chat)).toEqual(rest)
   } finally { await p.context().close() }
 }, 60_000)
+
+// Two sheets, one arrow: it stood 16pt further out on a channel's settings than on his own. The title keeps the middle.
+test.skipIf(!ready)('the arrow of a channel\'s settings stands where that of his own settings does', async () => {
+  const sign = async (p: Page) => {
+    await p.locator(`${layer} .settings-phone-row`).first().tap()
+    await p.locator(`${layer} .settings-push.page .settings-phone-head svg`).waitFor()
+    await quiet(p)
+    return p.locator(`${layer} .settings-push.page .settings-phone-head`).evaluate((head) => {
+      const words = document.createRange(), middle = (r: DOMRect) => r.left + r.width / 2
+      words.selectNodeContents(head.querySelector('h1')!)
+      return { arrow: middle(head.querySelector('svg')!.getBoundingClientRect()), title: middle(words.getBoundingClientRect()) }
+    })
+  }
+  const p = await page(), own = await f.page('phone', { theme: 'dark' }, { ios: true })
+  try {
+    await press(p, gear)
+    await go(p)
+    await quiet(p)
+    const channel = await sign(p)
+    expect(Math.abs(channel.title - p.viewportSize()!.width / 2)).toBeLessThanOrEqual(1)
+    await f.go(own, `#/c/${f.demo.kimaki.id}`)
+    await own.getByRole('button', { name: 'Channels' }).first().tap()
+    await own.locator('.user-panel-me').tap()
+    await own.locator('.profile-dock button').tap()
+    await own.locator('.menu-drawer .settings-phone-list').waitFor()
+    await quiet(own)
+    expect((await sign(own)).arrow).toBe(channel.arrow)
+  } finally { await p.context().close(); await own.context().close() }
+}, 60_000)
