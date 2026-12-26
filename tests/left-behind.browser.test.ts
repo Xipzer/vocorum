@@ -62,7 +62,8 @@ async function scene(name: string) {
   const say = async (words: string) => { await box(p).fill(words); await p.locator('.composer .send').click(); await expect.poll(() => box(p).inputValue()).toBe('') }
   const head = () => app.body && JSON.parse(app.body.subarray(4, 4 + app.body.readUInt32BE()).toString()) as Head
   const words = () => head()?.messages.map((m) => m.content) ?? []
-  const whole = () => { const h = head(); return Boolean(h && app.body!.length === 4 + app.body!.readUInt32BE() + h.files.reduce((sum, x) => sum + x.size, 0)) }
+  // The words come first, and a moment later the same with the bytes of its files.
+  const whole = () => { const h = head(); return Boolean(h?.files.length && app.body!.length === 4 + app.body!.readUInt32BE() + h.files.reduce((sum, x) => sum + x.size, 0)) }
   // The app sends it, on a line of its own, as the device it is.
   const brings = async () => {
     const r = await context.request.post(`${f.origin}/client/left-behind`, { data: app.body!, headers: { 'content-type': 'application/octet-stream', origin: f.origin } })
