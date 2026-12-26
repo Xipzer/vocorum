@@ -21,8 +21,8 @@ import { writeWhole } from './whole-file.ts'
 
 export type ServerRef = { id: string; name: string }
 export type BotServers = { bot: { id: string; name: string }; at: string; servers: ServerRef[] }
-// missing: his, not in the hub. own: the hub's own (a home it made, or the Admin server).
-// live-only: in the hub, its history never imported. importing / stopped: an import of it is
+// missing: his, not in the hub. own: the hub's own (a home it made, the Admin server, one he made here).
+// live-only: on Discord too, by his list or a bot's, and its history never imported. importing / stopped: an import of it is
 // running / ended before every channel was complete. gaps: complete, but messages or files did not
 // all arrive. complete: everything arrived. imported: its history came in an earlier import, whose
 // report is gone (counts unknown).
@@ -62,12 +62,12 @@ const STATE_MS = 10 * 60_000
 const api = () => process.env['VOCORUM_DISCORD_API'] || 'https://discord.com/api/v10'
 const SNOWFLAKE = /^\d{15,21}$/
 
-function stateOf(id: string, inHub: boolean, own: boolean, imports: ImportState): Pick<ServerRow, 'state' | 'channels_discord' | 'gaps' | 'files_left'> {
+function stateOf(id: string, inHub: boolean, own: boolean, onDiscord: boolean, imports: ImportState): Pick<ServerRow, 'state' | 'channels_discord' | 'gaps' | 'files_left'> {
   const none = { channels_discord: null, gaps: null, files_left: null }
   if (!inHub) return { state: 'missing', ...none }
   if (own) return { state: 'own', ...none }
   const r = imports.report?.guilds[id]
-  if (!r) return { state: imports.imported.has(id) ? 'imported' : 'live-only', ...none }
+  if (!r) return { state: imports.imported.has(id) ? 'imported' : onDiscord ? 'live-only' : 'own', ...none }
   const total = r.channels + r.threads
   const counts = { channels_discord: total, gaps: Object.keys(r.gaps ?? {}).length, files_left: r.files_failed ?? 0 }
   if (r.complete < total) return { state: imports.running && !imports.report?.finished ? 'importing' : 'stopped', ...counts }
@@ -90,15 +90,16 @@ export function serverRows(input: {
     const h = held.get(id)
     const mine = his.get(id)
     const own = input.own.includes(id)
+    const reach = input.bots.filter((b) => b.servers.some((s) => s.id === id)).map((b) => ({ machine: null, bot: b.bot }))
     return {
       id,
       name: h?.name ?? mine!.name,
       icon_url: h?.icon ? `/client/guild-icons/${id}?v=${h.icon}` : null,
       owner: mine ? mine.owner === true : null,
       in_hub: Boolean(h),
-      ...stateOf(id, Boolean(h), own, input.imports),
+      ...stateOf(id, Boolean(h), own, Boolean(mine) || reach.length > 0, input.imports),
       channels_hub: h ? (input.hubChannels.get(id) ?? 0) : null,
-      reach: input.bots.filter((b) => b.servers.some((s) => s.id === id)).map((b) => ({ machine: null, bot: b.bot })),
+      reach,
     }
   })
   const order = (r: ServerRow) => (r.in_hub ? 1 : 0)

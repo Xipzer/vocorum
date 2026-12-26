@@ -81,7 +81,7 @@ test('one row per server, his and the hub\'s, with what the import left', () => 
     running: true,
     imported: new Set([ID(8)]),
   }
-  const rows = serverRows({ owner: HIS, hub, bots: [{ bot, at: '', servers: [{ id: ID(2), name: 'Workshop' }] }], own: [ID(9)], imports, hubChannels: new Map([[ID(1), 5], [ID(7), 3]]) })
+  const rows = serverRows({ owner: HIS, hub, bots: [{ bot, at: '', servers: [{ id: ID(2), name: 'Workshop' }, { id: ID(4), name: 'Live' }] }], own: [ID(9)], imports, hubChannels: new Map([[ID(1), 5], [ID(7), 3]]) })
   const by = Object.fromEntries(rows.map((r) => [r.name, r]))
   expect(rows.map((r) => r.name)).toEqual(['Friends', 'Workshop', 'Halted', 'Holes', 'Home', 'Live', 'Old', 'Playground', 'Running'])
   expect(by['Workshop']).toEqual({ id: ID(2), name: 'Workshop', icon_url: null, owner: true, in_hub: false, state: 'missing', channels_discord: null, channels_hub: null, gaps: null, files_left: null, reach: [{ machine: null, bot }] })
@@ -95,7 +95,10 @@ test('one row per server, his and the hub\'s, with what the import left', () => 
   expect([by['Running']!.state, by['Halted']!.state]).toEqual(['importing', 'importing'])
   const after = serverRows({ owner: null, hub, bots: [], own: [], imports: { ...imports, running: false }, hubChannels: new Map() })
   expect(after.find((r) => r.id === ID(5))).toMatchObject({ state: 'stopped', channels_discord: 4, owner: null })
-  expect(serverRows({ owner: null, hub, bots: [], own: [], imports: none, hubChannels: new Map() }).map((r) => r.state)).toEqual(Array(7).fill('live-only'))
+  // One he made here is on no list of Discord's: there is no history to bring over.
+  const states = (owner: typeof HIS | null, bots: Array<{ bot: typeof bot; at: string; servers: Array<{ id: string; name: string }> }>) => serverRows({ owner, hub, bots, own: [], imports: none, hubChannels: new Map() }).filter((r) => r.in_hub).map((r) => `${r.name}: ${r.state}`)
+  expect(states(null, []).filter((s) => !s.endsWith(': own'))).toEqual([])
+  expect(states([{ id: ID(4), name: 'Live', owner: true }], [{ bot, at: '', servers: [{ id: ID(7), name: 'Holes' }] }]).filter((s) => !s.endsWith(': own'))).toEqual(['Holes: live-only', 'Live: live-only'])
 })
 
 test('his own sign-in lists every server of his the hub does not hold, and which bot is in it', async () => {
