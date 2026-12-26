@@ -1,5 +1,5 @@
-// A chat opened for the first time while the hub is away (R154): it says its messages could not be read, with Retry,
-// and they come by themselves once the hub is back. So does the older page a chat could not get.
+// A chat opened for the first time while the hub is away (R154): its outlines stand there, and its messages
+// come by themselves once the hub is back. Nothing failed, so nothing says so: the notice at the top says why it waits. So does the older page a chat could not get.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ChannelType, type TextChannel } from 'discord.js'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
@@ -22,22 +22,22 @@ beforeAll(async () => {
 afterAll(async () => { await f?.stop() })
 
 const SIZES = { desktop: ['desktop', {}], phone: ['phone', { ios: true }], ipad: [{ width: 1180, height: 820 }, { ios: true, touch: true }] } as const
-for (const [name, [size, options]] of Object.entries(SIZES)) test.skipIf(!behaviour)(`${name}: a chat never read says so while the hub is away, and comes by itself when it is back`, async () => {
+for (const [name, [size, options]] of Object.entries(SIZES)) test.skipIf(!behaviour)(`${name}: a chat never read keeps its outlines while the hub is away, and comes by itself when it is back`, async () => {
   const p = await f.page(size, {}, options)
   const gap = await hubGap(f, p, 'ios' in options)
   await f.go(p, `#/c/${f.demo.website.id}`)
   await waitFor(() => gap.hellos() > 0)
   await gap.away()
   await p.evaluate((id) => { location.hash = `#/c/${id}` }, unread.id)
-  const note = p.locator('.chat').getByRole('alert').filter({ hasText: "Couldn't load the messages." })
-  await note.getByRole('button', { name: 'Retry' }).waitFor()
+  const note = p.locator('.chat').getByRole('alert').filter({ hasText: "Couldn't load the messages." }), outlines = p.locator('.chat:not([data-covered]) .history-skeleton')
+  await outlines.waitFor()
+  await p.locator('.offline-notice').waitFor()
+  await p.waitForTimeout(1500)
+  expect([await outlines.count(), await note.count()], 'its outlines, its errors').toEqual([1, 0])
   if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${name}-never-read.png` })
-  // Pressed while the hub is still away, it says the same again.
-  await note.getByRole('button', { name: 'Retry' }).click()
-  await note.waitFor()
   await gap.back()
   await p.locator('.chat').getByText('Here it is.').waitFor()
-  expect(await note.count()).toBe(0)
+  expect([await outlines.count(), await note.count()]).toEqual([0, 0])
   await p.context().close()
 }, 60_000)
 

@@ -108,15 +108,16 @@ export const onReconnect = (run: () => void) => {
 /**
  * Runs `run` each time the hub is back after a gap, and each time he comes back to the app: the page
  * is shown again, or the app says it is at the front again (`vocorum:resumed`). What failed while he
- * was away or offline is asked for again then, once each time, never in a loop while it still fails. The hub's
- * first answer counts (line-back.ts): its events can need a while more.
+ * was away or offline is asked for again then, once each time, never in a loop while it still fails. `early`: the hub's
+ * first answer counts too (line-back.ts), and its events can need a while more. Only for what is read anew as they come:
+ * what was asked before them can be let go as they do, and would not be asked again.
  */
-export const onBack = (run: () => void) => {
+export const onBack = (run: () => void, early = false) => {
   const shown = () => void (document.visibilityState === 'visible' && run())
   const off = onReconnect(run)
   document.addEventListener('visibilitychange', shown)
   window.addEventListener('vocorum:resumed', run)
-  window.addEventListener('vocorum:line-heard', run)
+  if (early) window.addEventListener('vocorum:line-heard', run)
   return () => {
     off()
     window.removeEventListener('vocorum:line-heard', run)

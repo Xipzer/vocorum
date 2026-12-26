@@ -3211,7 +3211,7 @@ export function Chat({
   // By itself too, when the hub or he is back.
   const firstFailed = Boolean(entry?.initialFailed), again = useRef(readFirst)
   again.current = readFirst
-  useEffect(() => (firstFailed ? onBack(() => again.current()) : undefined), [firstFailed])
+  useEffect(() => (firstFailed ? onBack(() => again.current(), true) : undefined), [firstFailed])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
   // even if that was the bottom, and the jump bar takes them to the newest. Not when they have read
   // past it already (on another device, or here after the page the device kept was saved) or have just

@@ -9,8 +9,9 @@ import { tellGap } from './load-record.ts'
 import { appCan, freshHub, native } from './native.ts'
 import { store } from './store.ts'
 
-/** From the loss on, how far apart the questions go out: often while it is most likely to end, seldom once it lasts. */
-const PACE: Array<[until: number, every: number]> = [[30_000, 500], [120_000, 1000], [600_000, 3000], [Infinity, 15_000]]
+/** From the loss on, or his last touch, how far apart the questions go out: often while it is most likely to end or he
+ *  waits for it, seldom once it lasts. */
+const PACE: Array<[until: number, every: number]> = [[180_000, 500], [600_000, 3000], [Infinity, 15_000]]
 // A weak line can take seconds to answer. A browser has six connections at most, and his own questions need them too.
 const LIMIT_MS = 4000, MOST = native ? 8 : 3
 // An answer holds this long: the events have that time to come, undisturbed by more questions.
@@ -55,6 +56,8 @@ let timer: number | undefined
 let answering = 0, last = -Infinity, holds = -Infinity, tried = -Infinity
 // Since when nothing has answered, and when the app was last asked for new lines. No network at all: nothing is asked.
 let silent = 0, renewed = -Infinity, down = false
+// What the pace counts from.
+let wanted = 0
 const asking = new Set<Promise<unknown>>()
 
 const inView = () => document.visibilityState === 'visible'
@@ -68,10 +71,10 @@ const ask = () => {
   asking.add(one)
   if (gap) gap.asked++
 }
-const pace = () => { const gone = performance.now() - (gap?.at ?? 0); return PACE.find(([until]) => gone < until)![1] }
+const pace = () => { const gone = performance.now() - wanted; return PACE.find(([until]) => gone < until)![1] }
 const renew = () => {
   const now = performance.now()
-  if (!native || appCan('line-back') || now - silent < RENEW.after || now - renewed < (pace() > 1000 ? RENEW.late : RENEW.apart)) return
+  if (!native || appCan('line-back') || now - silent < RENEW.after || now - renewed < (pace() > PACE[0]![1] ? RENEW.late : RENEW.apart)) return
   renewed = now
   void freshHub().catch(() => {})
 }
@@ -123,7 +126,7 @@ export const alarmSaid = (said: boolean) => {
 const watch = () => {
   if (lost()) {
     if (gap) return
-    silent = performance.now()
+    silent = wanted = performance.now()
     gap = { at: silent, asked: 0, pill: 0, untrue: 0, left: !inView() }
     return inView() ? next() : undefined
   }
@@ -142,7 +145,7 @@ const watch = () => {
 const anew = () => {
   if (!lost() || !inView() || down) return
   last = holds = -Infinity
-  silent = performance.now()
+  silent = wanted = performance.now()
   hope(RETURN_MS)
   ask()
   next()
@@ -155,6 +158,13 @@ if (typeof document !== 'undefined') {
     down = false
     anew()
   })
+  // He does something here after a long gap: it is looked for as at its beginning.
+  window.addEventListener('pointerdown', () => {
+    if (!lost() || down) return
+    const slow = pace() > PACE[0]![1]
+    wanted = performance.now()
+    if (slow) (ask(), next())
+  }, { capture: true, passive: true })
   for (const sign of ['vocorum:resumed', 'online']) window.addEventListener(sign, () => { down = false; anew() })
   // iOS says "down" when there is no network at all, and "up" when there is one.
   window.addEventListener('vocorum:network', (e) => {
