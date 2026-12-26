@@ -4,6 +4,7 @@ import type { Page } from 'playwright-core'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Interaction, type Message, type MessageReaction, type ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
@@ -52,7 +53,9 @@ const step = async (p: Page, what: string, run: () => Promise<unknown>, near?: s
   for (const l of found) seen.push(`${what}: ${l.x} ${l.y} px, ${l.count}, ${l.what}`)
 }
 
-for (const size of Object.keys(SIZES) as Array<keyof typeof SIZES>) for (const place of ['at the end', 'further up'] as const) test.skipIf(!behaviour)(`what changes in a chat leaves all in its place or moves it once, ${size}, ${place}`, async () => {
+// Two of the six in a round before a release: each walks thirty changes at their own pace.
+const CASES = (Object.keys(SIZES) as Array<keyof typeof SIZES>).flatMap((size) => (['at the end', 'further up'] as const).map((place) => ({ size, place })))
+for (const { size, place } of inTurn(CASES, 2)) test.skipIf(!behaviour)(`what changes in a chat leaves all in its place or moves it once, ${size}, ${place}`, async () => {
   const s = await scene(size, place), { p, thread, at, own, row, menu } = s
   let on!: MessageReaction
   try {
