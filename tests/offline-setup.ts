@@ -2,9 +2,12 @@
 // address fails, naming it (keepBrowsersOffline in helpers.ts). Its hubs are reached as Tailscale
 // Serve puts them, and a call whose microphone could not start (its worklet script refused) fails
 // the test (serveLikeTailscale). SLOW_PAGE=8 slows its pages, to prove a fix for a failure that
-// comes with load (slowPages in helpers.ts). It begins when it has a place (browser-place.ts).
-import { afterAll, afterEach, beforeAll, expect } from 'vitest'
+// comes with load (slowPages in helpers.ts). It begins when it has a place (browser-place.ts). Every test file, of any kind,
+// is ended when it stands still (hang-watch.ts).
+import path from 'node:path'
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest'
 import { browserPlace, sayWaiting } from './browser-place.ts'
+import { watchForHangs } from './hang-watch.ts'
 
 // Hubs in tests never fetch a link preview from the internet (link-previews.ts).
 process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
@@ -19,6 +22,16 @@ process.env['VOCORUM_PORT'] ??= '9'
 // one named runs last.
 if (expect.getState().testPath?.includes('.browser.')) afterAll(await browserPlace({ wait: sayWaiting }))
 
+let browsers: () => Iterable<import('playwright-core').Browser> = () => []
+const watch = watchForHangs({ name: path.relative(process.cwd(), expect.getState().testPath ?? 'a test'), browsers: () => browsers() })
+afterAll(watch.over)
+for (const how of ['log', 'info', 'warn', 'error'] as const) {
+  const say = console[how]
+  console[how] = (...words: unknown[]) => { watch.sign(); say.apply(console, words) }
+}
+beforeEach((context) => watch.begins(expect.getState().currentTestName ?? context.task.name, context))
+afterEach(watch.ends)
+
 let take: (() => string[]) | undefined
 let refusedWorklets: (() => string[]) | undefined
 
@@ -26,6 +39,7 @@ beforeAll(async () => {
   if (!expect.getState().testPath?.includes('.browser.')) return
   const helpers = await import('./helpers.ts')
   await helpers.keepBrowsersOffline()
+  browsers = () => helpers.launched
   await helpers.slowPages()
   take = helpers.takeOutside
   await helpers.serveLikeTailscale()

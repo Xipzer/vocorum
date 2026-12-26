@@ -222,6 +222,9 @@ function noteOutside(url: string) {
 type Watchable = { on(event: 'requestfailed', fn: (r: { url(): string; failure(): { errorText: string } | null }) => void): unknown; on(event: 'page', fn: (p: { on(event: 'websocket', fn: (ws: { url(): string }) => void): unknown }) => void): unknown }
 
 // Patches playwright-core's chromium.launch, and the contexts its browsers make, for this test file.
+/** The browsers this file started, for the picture of one that stands still (hang-watch.ts). */
+export const launched = new Set<import('playwright-core').Browser>()
+
 export async function keepBrowsersOffline() {
   const { chromium } = await import('playwright-core')
   const type = Object.getPrototypeOf(chromium) as { launch: typeof chromium.launch; offline?: true }
@@ -230,6 +233,8 @@ export async function keepBrowsersOffline() {
   const launch = type.launch
   type.launch = async function (this: typeof chromium, options = {}) {
     const browser = await launch.call(this, { ...options, args: offlineArgs(options.args ?? []) })
+    launched.add(browser)
+    browser.once('disconnected', () => launched.delete(browser))
     const proto = Object.getPrototypeOf(browser) as { newContext: typeof browser.newContext; offline?: true }
     if (!proto.offline) {
       proto.offline = true

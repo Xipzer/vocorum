@@ -8,6 +8,7 @@ import { findSecrets } from '../src/discord/local.ts'
 import { PLAIN_MAX, plainText } from '../src/sessions.ts'
 import { maskSecrets } from '../src/mask-secrets.ts'
 import { maskBlocks as masked } from './masked-blocks.ts'
+import { inTurn } from './helpers.ts'
 
 // The largest text the hub masks at once.
 const TEXT_BYTES = 1024 * 1024
@@ -361,7 +362,7 @@ const hostile: Record<string, Shape> = {
   'a block that is one long escaped string': fenced('\\u0041', '{"label":"', '"}', 'step'),
 }
 
-test.each(Object.entries(hostile))('masking time grows with the size of the board, not its square: %s', (_, shape) => {
+test.each(inTurn(Object.entries(hostile), 80))('masking time grows with the size of the board, not its square: %s', (_, shape) => {
   expect(growth((text) => void masked(text), shape, TEXT_BYTES)).toBeLessThan(NEAR_LINEAR)
 }, 600_000)
 
