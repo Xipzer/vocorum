@@ -74,17 +74,27 @@ export const chatStack = {
 // first frame.
 const ROOT = /(^|,\s*)(?:html|:root)((?:\[[^\]]*\]|:not\((?:[^()]|\([^()]*\))*\)|\.[\w-]+)*)(?![\w-])/g
 const hosted = (selector: string) => selector.replace(ROOT, (_, lead: string, rest: string) => `${lead}${rest ? `:host(${rest})` : ':host'}`)
-const ruleText = (rule: CSSRule): string => {
-  if (rule instanceof CSSStyleRule && !rule.cssRules?.length) return `${hosted(rule.selectorText)} { ${rule.style.cssText} }`
-  if (rule instanceof CSSMediaRule) return `@media ${rule.conditionText} { ${[...rule.cssRules].map(ruleText).join('\n')} }`
-  if (rule instanceof CSSSupportsRule) return `@supports ${rule.conditionText} { ${[...rule.cssRules].map(ruleText).join('\n')} }`
-  return rule.cssText
+// A rule in another (`html:not([data-desktop]) { & .pin {} }`) is written out on its own: the root its selector hangs on
+// is the outer one's.
+const within = (inner: string, outer: string) => (inner.includes('&') ? inner.replaceAll('&', outer) : `${outer} ${inner}`)
+const ruleText = (rule: CSSRule, outer?: string): string => {
+  if (rule instanceof CSSKeyframesRule) return rule.cssText
+  const inner = (rule as CSSGroupingRule).cssRules
+  if (rule instanceof CSSStyleRule) {
+    const selector = outer ? within(rule.selectorText, outer) : rule.selectorText
+    const own = rule.style.length ? `${hosted(selector)} { ${rule.style.cssText} }` : ''
+    return inner?.length ? [own, ...[...inner].map((r) => ruleText(r, /,/.test(selector) ? `:is(${selector})` : selector))].join('\n') : own
+  }
+  // Words of the outer rule that stand after a rule in it, or in a condition there.
+  if (outer && 'style' in rule) return `${hosted(outer)} { ${(rule as CSSStyleRule).style.cssText} }`
+  // @media, @supports, @container, @layer: as it is, around its rules.
+  return inner ? `${rule.cssText.slice(0, rule.cssText.indexOf('{'))} { ${[...inner].map((r) => ruleText(r, outer)).join('\n')} }` : rule.cssText
 }
 let sheet: { count: number; sheet: CSSStyleSheet } | null = null
 function styles(): CSSStyleSheet {
   const all = [...document.styleSheets]
   if (sheet?.count === all.length) return sheet.sheet
-  const text = all.map((s) => { try { return [...s.cssRules].map(ruleText).join('\n') } catch { return '' } }).join('\n')
+  const text = all.map((s) => { try { return [...s.cssRules].map((r) => ruleText(r)).join('\n') } catch { return '' } }).join('\n')
   const next = new CSSStyleSheet()
   next.replaceSync(text)
   sheet = { count: all.length, sheet: next }

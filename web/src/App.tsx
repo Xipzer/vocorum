@@ -55,7 +55,7 @@ import { invitesHere } from './SettingsKit.tsx'
 import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
-import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
+import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, drawerGoes, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
@@ -112,7 +112,7 @@ import { reducedMotion } from './motion.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
-import { lift, lower, navSlide, navSliding, pageCovered, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
+import { lift, lower, navSlide, navSliding, pageCovered, pageGoes, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
 import { readNearest } from './next-chats.ts'
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
@@ -3099,6 +3099,8 @@ function Main() {
   useLayoutEffect(() => () => { opening.current++ }, [])
   const popping = useRef<{ to: string; over?: HTMLElement; under?: HTMLElement } | null>(null)
   const leaving = useRef<LeftList | null>(null)
+  /** Of one that is still on its way out. */
+  const going = useRef<LeftList | null>(null)
   const leftList = useRef<LeftList | null>(null)
   const reopenList = (l: LeftList) => {
     leftList.current = null
@@ -3157,8 +3159,18 @@ function Main() {
   /** Called before the address is changed: that can draw the new chat at once. */
   const closeFor = (to: string) => {
     uncover()
-    const over = to === current && !drawer ? undefined : pageOverAll()
-    if (over) {
+    const over = pageOverAll(), here = to === current && !drawer
+    // For something in the chat it lay over, it goes off that as it does on Back.
+    if (here && motion() !== 'auto') {
+      if (over) {
+        const copy = ghost(over)
+        show(copy, 60)
+        pageGoes(copy, over)
+      } else {
+        going.current = leaving.current
+        if (drawerGoes()) return
+      }
+    } else if (over && !here) {
       covered.current = { copy: leaving.current?.copy ?? ghost(over), to }
       show(covered.current.copy, to === current ? 30 : 60)
       // An address that is refused brings no chat: never left standing over the app.
@@ -3721,8 +3733,8 @@ function Main() {
   // of its own, so Back has a step to take. Only the last such list; another list opened drops it.
   useLayoutEffect(() => {
     panelNow.current = panel
-    const l = leaving.current
-    leaving.current = null
+    const l = leaving.current ?? going.current
+    leaving.current = going.current = null
     if (panel) {
       if (leftList.current && panel !== leftList.current.panel) leftList.current = null
       return
@@ -4064,7 +4076,8 @@ function Main() {
             if (!isPhone() && current === pageOf) returnTitle.current = document.querySelector('.app > .chat .chat-header .chat-title')
             setPanel(null)
           }}
-          onJump={(c, m) => { jump(c, m); setPanel(null) }}
+          // On a phone the jump sends it on its way (closeFor).
+          onJump={(c, m) => { jump(c, m); if (!isPhone()) setPanel(null) }}
           onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }}
           onOpenThread={openThread}
           onCreate={() => startThread(pageOf)}

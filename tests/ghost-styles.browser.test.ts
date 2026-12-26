@@ -50,3 +50,45 @@ test.skipIf(!ready)('the copy of a chat has its looks in every frame, as another
     expect(await seen(), 'on its way off').toEqual([real])
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('the copy of a page going off its chat is the page itself, also where a rule stands in another', async () => {
+  const c = await f.demo.kimaki.threads.create({ name: 'Cellar' })
+  await (await c.send('Pears: turn them on 12 July')).pin()
+  const p = await f.page({ width: 820, height: 1180 }, {}, { touch: true, ios: true })
+  try {
+    await p.addInitScript(() => {
+      const w = window as unknown as { roots: ShadowRoot[] }, attach = Element.prototype.attachShadow
+      w.roots = []
+      Element.prototype.attachShadow = function (how) {
+        const root = attach.call(this, { ...how, mode: 'open' })
+        w.roots.push(root)
+        return root
+      }
+    })
+    await f.go(p, `#/c/${c.id}`)
+    await p.reload()
+    await p.locator('.app > .chat .chat-header button.chat-title').first().tap()
+    await p.locator('.channel-panel').getByRole('tab', { name: 'Pins' }).tap()
+    const pin = p.locator('.pin-text')
+    await pin.waitFor()
+    await p.waitForTimeout(500)
+    await p.evaluate(() => {
+      const w = window as unknown as { roots: ShadowRoot[]; differs?: string[] }
+      const all = (page: Element) => [...page.querySelectorAll('.pin, .pin *')].map((el) => {
+        const { width, height } = el.getBoundingClientRect(), { display, fontSize, fontWeight, color, gap } = getComputedStyle(el)
+        return `${el.className} ${Math.round(width)} ${Math.round(height)} ${display} ${fontSize} ${fontWeight} ${color} ${gap}`
+      })
+      const was = all(document.querySelector('.channel-panel')!)
+      const look = () => {
+        const page = w.roots.find((r) => r.host.isConnected && r.querySelector('.pin'))
+        if (!page) return requestAnimationFrame(look)
+        const now = all(page.querySelector('.app')!)
+        w.differs = was.length === now.length ? was.flatMap((x, i) => (x === now[i] ? [] : [`${x} -> ${now[i]}`])) : ['another page']
+      }
+      look()
+    })
+    await pin.tap()
+    await p.waitForFunction(() => (window as unknown as { differs?: string[] }).differs)
+    expect(await p.evaluate(() => (window as unknown as { differs?: string[] }).differs)).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)

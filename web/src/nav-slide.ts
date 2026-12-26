@@ -155,6 +155,10 @@ function beneath(page: HTMLElement): HTMLElement[] {
     }
     return [parent.page]
   }
+  return app(page)
+}
+// What of the app itself is under a page.
+function app(page: HTMLElement): HTMLElement[] {
   if (isPhone()) {
     // The list or the chat: where a slide still under way is going, else where he is.
     const list = navRun?.then ? navRun.to === 1 : document.querySelector('.sidebar.open') !== null
@@ -204,6 +208,11 @@ export function pageSlide(page: HTMLElement, out: boolean, child = false, stays?
   if (was && child) parents.set(page, was)
   if (!(navMs('--page') > 0) || (was && !child) || (stands && !out)) return null
   return new Promise((done) => slidePage(page, beneath(page), out ? 0 : 1, out ? 1 : 0, 0, done, stays))
+}
+/** `copy` stands for `page`, which is about to be taken away for something in what it lay over: it goes off as the page
+ *  would on Back, and what is beneath comes back with it. */
+export function pageGoes(copy: HTMLElement, page: HTMLElement) {
+  slidePage(copy, app(page), 0, 1, 0, () => copy.remove())
 }
 function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void, stays?: () => void) {
   const same = navRun?.page === page, was = navUnder(), at = navStop()

@@ -391,9 +391,23 @@ export const OverPage = createContext(false)
 function PanelShield({ dashboard, close, at }: { dashboard?: boolean; close?: () => void; at?: Ref<HTMLDivElement> }) {
   return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => { e.stopPropagation(); close?.() }} />
 }
+const drawers = new Set<() => void>()
+/** Sends the sheet a panel stands in on its way, as its own Back does. Whether there is one. */
+export const drawerGoes = () => { for (const goes of drawers) goes(); return drawers.size > 0 }
 export function PanelDrawer({ title, place, under, onClose, children }: { title: string; /** See SheetSpec.place. */ place: string; /** A panel it opened lies over it. */ under?: boolean; onClose: () => void; children: ReactNode }) {
-  const spec: SheetSpec = { title, place, groups: [], cardClass: `panel-sheet whole${under ? ' under-panel' : ''}`, card: (finish) => <InDrawer.Provider value={() => finish(() => {})}>{children}</InDrawer.Provider> }
-  return <><PanelShield /><Sheet spec={spec} onClose={onClose} /></>
+  const close = useRef(() => {})
+  const spec: SheetSpec = { title, place, groups: [], cardClass: `panel-sheet whole${under ? ' under-panel' : ''}`, card: (finish) => {
+    close.current = () => finish(() => {})
+    return <InDrawer.Provider value={close.current}>{children}</InDrawer.Provider>
+  } }
+  useLayoutEffect(() => {
+    const goes = () => close.current()
+    drawers.add(goes)
+    return () => void drawers.delete(goes)
+  }, [])
+  // The app drawn again while it goes is no other page: another one would come up over it.
+  const opening = useRef(spec)
+  return <><PanelShield /><Sheet spec={spec} opening={opening.current} onClose={onClose} /></>
 }
 
 // A page's way back at the start of its head (SheetDismiss). The same in a drawer as on a page.

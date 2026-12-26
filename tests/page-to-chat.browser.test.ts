@@ -71,6 +71,57 @@ test.skipIf(!behaviour)('a phone: a result in the chat he is in leaves no copy b
     await p.locator('.search-page-field input').fill('Cormorant')
     await p.locator(`[data-result="${found}"]`).tap()
     await p.locator('.search-page-field').waitFor({ state: 'detached' })
-    expect(await p.locator('.chat-ghost').count()).toBe(0)
+    await expect.poll(() => p.locator('.chat-ghost').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+const LEAVES = [
+  ['phone', 'Search', 'phone'],
+  ['iPad', 'Search', { width: 820, height: 1180 }],
+  ['phone', 'Pins', 'phone'],
+  ['iPad', 'Pins', { width: 820, height: 1180 }],
+] as const
+for (const [device, list, size] of LEAVES) {
+  test.skipIf(!behaviour)(`${device}: ${list} goes off the chat as on Back when he opens a message of that chat from it`, async () => {
+    const c = await f.demo.kimaki.threads.create({ name: `Harbour log ${device} ${list}` })
+    for (let i = 0; i < 40; i++) await c.send(i === 30 ? `Cormorant ${c.name}` : `Tide ${i}`)
+    await (await c.messages.fetch({ limit: 50 })).find((x) => x.content.startsWith('Cormorant'))!.pin()
+    const p = await f.page(size, {}, { touch: true, ios: true })
+    try {
+      await f.go(p, `#/c/${c.id}`)
+      await p.locator('.app > .chat .message').first().waitFor()
+      const row = list === 'Search' ? p.locator('[data-result]').first() : p.locator('.pin-text').first()
+      if (list === 'Search') {
+        await p.keyboard.press('Control+Shift+F')
+        await p.locator('.search-page-field input').fill(`Cormorant ${c.name}`)
+      } else {
+        await p.locator('.app > .chat .chat-header button.chat-title').first().tap()
+        await p.locator('.channel-panel').getByRole('tab', { name: 'Pins' }).tap()
+      }
+      await row.waitFor()
+      await p.waitForTimeout(600)
+      await p.evaluate(() => {
+        const w = window as unknown as { seen: Array<[at: number, over: number]> }
+        w.seen = []
+        let n = 0
+        const look = () => {
+          w.seen.push([performance.now(), document.querySelectorAll('.chat-ghost, .sheet-layer[data-leaving]').length])
+          if (++n < 90) requestAnimationFrame(look)
+        }
+        look()
+      })
+      await row.tap()
+      await expect.poll(() => p.evaluate(() => (window as unknown as { seen: number[] }).seen.length)).toBe(90)
+      const seen = await p.evaluate(() => (window as unknown as { seen: Array<[number, number]> }).seen), goes = seen.filter(([, over]) => over)
+      expect((goes.at(-1)?.[0] ?? 0) - (goes[0]?.[0] ?? 0), 'ms in which it goes').toBeGreaterThan(80)
+      expect(seen.at(-1)![1]).toBe(0)
+      expect(await p.locator('.app > .chat').evaluate((el) => [getComputedStyle(el).transform, getComputedStyle(el).filter])).toEqual(['none', 'none'])
+      const text = p.locator('.app > .chat .message', { hasText: 'Cormorant' }).first()
+      expect(await text.evaluate((el) => { const b = el.getBoundingClientRect(); return b.top > 0 && b.bottom < innerHeight })).toBe(true)
+      // And Back brings the list he left.
+      if (device === 'phone') await p.locator('.app > .chat .chat-header button').first().tap()
+      else await p.goBack()
+      await row.waitFor()
+    } finally { await p.context().close() }
+  }, 60_000)
+}
