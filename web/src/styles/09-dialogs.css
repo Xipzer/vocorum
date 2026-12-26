@@ -8,7 +8,8 @@
   /* Over settings (55), under menus (60): a dialog opened from a shortcut while settings is
      up is seen, and is the one Escape closes. */
   z-index: var(--z-dialog);
-  padding: 16px;
+  --overlay-pad: 16px;
+  padding: var(--overlay-pad);
   animation: fade var(--backdrop-in) var(--pop-ease);
 }
 /* Opened from a sheet that stays (Dialog.tsx): it comes after it in the page, so it lies over it. */

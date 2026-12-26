@@ -1037,6 +1037,8 @@ html[data-kb-overlay] .chat > .chat-header {
 html[data-kb-overlay] .sheet-layer.phone,
 html[data-kb-overlay] .sidebar.open > .user-panel {
   translate: 0 calc(-1 * var(--kb-over, var(--kb-up, 0px)));
+}
+html[data-kb-overlay] .sheet-layer.phone {
   transition: translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
 }
 /* Any other surface that holds the focused field (a page, a dialog's layer, Settings, search:
@@ -1046,17 +1048,67 @@ html[data-kb-overlay] .sidebar.open > .user-panel {
 html[data-kb-overlay] [data-kb-room] {
   margin-bottom: var(--kb-up, 0px);
 }
-/* Keep the frame fixed. Both scrollers follow the same curve as the bar,
-   including on the way down when the room marker is removed. */
-html[data-kb-overlay] .sidebar.open[data-kb-room] { margin-bottom: 0; }
-html[data-kb-overlay] .sidebar.open > :is(.rail, .side-main) {
-  --kb-up: inherit;
-  margin-bottom: var(--kb-up);
-  transition: margin-bottom var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
+/* A dialog's layer keeps its size, and its dimming what lies behind the keyboard: it was bright there as the card rose. */
+html[data-kb-overlay] .overlay[data-kb-room] {
+  margin-bottom: 0;
+  padding-bottom: calc(var(--overlay-pad) + var(--kb-up, 0px));
 }
-/* The rail fade travels with the dock. A covered server must not be a
-   touch target through the gaps around the floating card. */
-html[data-kb-overlay] .sidebar.open.with-rail > .side-main::before { pointer-events: auto; }
+/* The phone's list under the keyboard: the rail and the list keep their boxes, so no row is laid out again while the
+   keyboard moves. What ends them at the account bar is a piece of the list's ground that rises with the bar, by the
+   same `translate`, over the rows. (Shortened by a margin, the list came some frames after the bar, which the system
+   moves by itself: rows showed under it on the way up, and an empty strip over it on the way down.) No transition
+   here: beside keyboard.ts's own move WebKit drew neither, and the bar leapt up once the keyboard had come. Their last rows
+   scroll clear of the bar by room at their ends. */
+html[data-kb-overlay] .sidebar.open[data-kb-room] { margin-bottom: 0; }
+html[data-kb-overlay] .sidebar.open :is(.rail, .side-main, .channel-list, .list-pill-dock.bottom, .list-ground, .list-ground > i) { --kb-up: inherit; }
+html[data-kb-overlay] .sidebar.open > .rail,
+html[data-kb-overlay] .sidebar.open > .side-main > .channel-list {
+  padding-bottom: calc(var(--end-room) + var(--kb-up));
+}
+/* Coming up, that room lies under the bar and the keyboard: it is there at once. Going, the rows come down with them. */
+html[data-kb-overlay][data-kb='closed'] .sidebar.open > .rail,
+html[data-kb-overlay][data-kb='closed'] .sidebar.open > .side-main > .channel-list {
+  transition: padding-bottom var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
+}
+html[data-kb-overlay] .sidebar.open > .rail { --end-room: var(--dock-space); scroll-padding-bottom: calc(var(--dock-space) + var(--kb-up)); }
+html[data-kb-overlay] .sidebar.open > .side-main > .channel-list { --end-room: 12px; scroll-padding-bottom: calc(var(--list-reveal, 0px) + var(--kb-up)); }
+/* (The bar for several picked threads stands under the list, in the column itself.) */
+html[data-kb-overlay] .sidebar.open > .side-main:has(> .bulk-bar) { margin-bottom: var(--kb-up); }
+html[data-kb-overlay] .sidebar.open > .side-main:has(> .bulk-bar) > .channel-list { padding-bottom: var(--end-room); }
+.list-ground { display: none; }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  html[data-kb-overlay] .sidebar.with-rail > .side-main::before { display: none; }
+  /* From where the rail fades into the list (phone-list.css) to far below the screen: a keyboard has round corners and lets some of what is behind it through. */
+  html[data-kb-overlay] .list-ground {
+    --rail: var(--rail-w, 72px);
+    --below: 100vh;
+    display: block;
+    position: absolute;
+    z-index: 6;
+    left: 0;
+    right: 0;
+    bottom: calc(-1 * var(--below));
+    height: calc(var(--rail-blend-top) + var(--below));
+    overflow: clip;
+    clip-path: polygon(0 0, var(--rail) 0, var(--rail) var(--phone-gap), 100% var(--phone-gap), 100% 100%, 0 100%);
+    -webkit-mask: var(--rail-blend-mask) 0 0 / var(--rail) 100% no-repeat, linear-gradient(#000 0 0) var(--rail) 0 / 100% 100% no-repeat;
+    mask: var(--rail-blend-mask) 0 0 / var(--rail) 100% no-repeat, linear-gradient(#000 0 0) var(--rail) 0 / 100% 100% no-repeat;
+  }
+  html[data-kb-overlay] .sidebar:not(.with-rail) > .list-ground { --rail: 0px; }
+  /* The ground itself stands still: a colour theme's gradient goes on through it. */
+  html[data-kb-overlay] .list-ground > i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--below);
+    height: 100vh;
+    background: var(--rail-blend);
+    --rises: 1;
+  }
+  html[data-kb-overlay] .sidebar.open :is(.list-ground, .list-ground > i, .list-pill-dock.bottom) {
+    translate: 0 calc(var(--rises, -1) * var(--kb-up));
+  }
+}
 
 /* The model a new thread starts on (NewThreadModel.tsx), at the top of a project channel's box: the
    provider's mark in a round bubble and the model's name in a pill, one line, cut short before wrapping.

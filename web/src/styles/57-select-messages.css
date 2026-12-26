@@ -71,7 +71,7 @@
   animation: card-in var(--card-in) var(--pop-ease);
 }
 /* Centred on phones too: a two-button confirmation, not a bottom sheet. */
-.overlay.confirm-layer { place-items: center; padding: 16px; }
+.overlay.confirm-layer { place-items: center; --overlay-pad: 16px; }
 .confirm-card h2 { margin: 0; font: 600 18px/24px var(--font); }
 .confirm-card p { margin: 8px 0 0; color: var(--text-muted); }
 .confirm-card > .modal-footer { padding: 20px 0 0; }

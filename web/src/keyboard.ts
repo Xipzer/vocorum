@@ -274,13 +274,15 @@ export function installKeyboardOverlay() {
   // themselves (above) and are not given it twice. Once the keyboard has settled, the field is
   // brought into view above it: the app keeps the whole screen, so WebKit sees nothing to scroll.
   let roomed: HTMLElement | null = null
-  // Start the scrollers and floating bar together. Waiting for the chat's
-  // animation to settle leaves an empty band above the descending bar.
+  // The phone's list: the account bar, and what ends the list at it (composer.css). Returns their ways, for go() to
+  // run on the keyboard's own clock, and room() where the keyboard stands still.
   const dock = () => {
     const bar = document.querySelector<HTMLElement>('.sidebar > .user-panel')
     const side = bar?.parentElement
-    if (!bar || !side) return
+    if (!bar || !side) return []
     const open = side.matches('.open')
+    const parts = open ? [bar, ...side.querySelectorAll<HTMLElement>(':scope > .list-ground, :scope > .list-ground > i, :scope > .side-main > .list-pill-dock.bottom')] : []
+    const from = parts.map((el) => el.matches('i') ? -lifted(el.parentElement) : lifted(el))
     const up = keyboard > 0 && open && side.contains(document.activeElement)
     // Override the old settled height until room() drops its marker. Pass
     // it to both scrollers explicitly for WebKit (pass-down.ts).
@@ -293,24 +295,61 @@ export function installKeyboardOverlay() {
     }
     if (up) bar.style.setProperty('--kb-over', `${keyboard}px`)
     else bar.style.removeProperty('--kb-over')
+    const to = up ? keyboard : 0
+    return parts.map((el, i) => ({ el, way: [from[i]!, el.matches('i') ? -to : to] })).filter(({ way: [a, b] }) => a !== b)
+  }
+  const surfaceOf = (field: Element | null) => {
+    if (!(field instanceof HTMLElement) || field === document.body || field.closest(MOVED)) return null
+    for (let el: HTMLElement | null = field; el?.parentElement; el = el.parentElement) {
+      if (el.parentElement.matches(FRAME)) return el.matches(FRAME) ? null : el
+    }
+    return null
   }
   const room = (reveal: boolean) => {
     const field = document.activeElement
-    let surface: HTMLElement | null = null
-    if (keyboard > 0 && field instanceof HTMLElement && field !== document.body && !field.closest(MOVED)) {
-      for (let el: HTMLElement | null = field; el?.parentElement; el = el.parentElement) {
-        if (el.parentElement.matches(FRAME)) { surface = el.matches(FRAME) ? null : el; break }
-      }
-    }
+    const surface = keyboard > 0 ? surfaceOf(field) : null
     if (surface !== roomed) {
-      if (roomed?.matches('.sidebar')) passDown(roomed, '--kb-up', null)
+      if (roomed) passDown(roomed, '--kb-up', null)
       roomed?.removeAttribute('data-kb-room')
       surface?.setAttribute('data-kb-room', '')
       roomed = surface
     }
-    if (surface?.matches('.sidebar:not(.open)')) passDown(surface, '--kb-up', `${keyboard}px`)
+    if (surface && !surface.matches('.sidebar.open')) passDown(surface, '--kb-up', `${keyboard}px`)
     if (surface && reveal) field!.scrollIntoView({ block: 'nearest' })
-    dock()
+    for (const { el, way } of dock()) {
+      if (reducedMotion() || el.getAnimations().some((a) => a.id === 'kb-move')) continue
+      const [first, last] = way.map((up) => ({ translate: `0 ${-up!}px` }))
+      el.animate([first!, last!], { duration: px('--kb-duration') || 250, easing: curve() || 'ease', id: 'kb-move' })
+    }
+  }
+  // The app takes the home bar's room back as it announces the keyboard: a card that kept it was that much lower until it
+  // set off. It keeps what it has while its field is there, until the keyboard has it.
+  let footed: HTMLElement | null = null
+  const freeFoot = () => { footed?.style.removeProperty('padding-bottom'); footed = null }
+  const holdFoot = (field: Element) => {
+    freeFoot()
+    footed = surfaceOf(field)?.querySelector<HTMLElement>(':scope > .modal') ?? null
+    footed?.style.setProperty('padding-bottom', getComputedStyle(footed).paddingBottom)
+  }
+  // The field's surface has something that sets off with the keyboard: the channel list's bar, a dialog's card.
+  const rides = () => { const s = surfaceOf(document.activeElement); return Boolean(s?.matches('.sidebar.open') || s?.querySelector(':scope > .modal')) }
+  // What moves with the keyboard on such a surface as it sets off. A dialog's card has its new place at once and is
+  // drawn on its way there. A page is given its whole height back as the keyboard leaves, and what the keyboard
+  // uncovers is the page; it ends at the keyboard's top once that has come, which hides the change.
+  const roomWay = () => {
+    const surface = keyboard > 0 ? surfaceOf(document.activeElement) : roomed
+    const card = surface?.matches('.sidebar') ? null : surface?.querySelector<HTMLElement>(':scope > .modal')
+    if (!card) {
+      if (!keyboard) room(false)
+      return []
+    }
+    // By its top: the room it keeps for the home bar goes with the keyboard. One still coming in goes on from there.
+    const from = card.getBoundingClientRect().top
+    for (const a of card.getAnimations()) if (a.id === 'kb-move' || (keyboard && a instanceof CSSAnimation)) a.cancel()
+    freeFoot()
+    room(false)
+    const by = card.getBoundingClientRect().top - from
+    return by ? [{ el: card, way: [by, 0] }] : []
   }
   // A field focused while the keyboard is up (the next field of a form): the keyboard does not move.
   // One focused while the page took the keyboard for going (a field had let go, or the box had set
@@ -319,6 +358,7 @@ export function installKeyboardOverlay() {
   const focused = (e: FocusEvent) => {
     if (e.target instanceof Element && e.target.matches(FIELD)) {
       fieldLeft = 0
+      if (!keyboard) holdFoot(e.target)
       if (!keyboard && root.dataset['kb'] === 'open' && px('--kb-height') > 0) go()
       else if (keyboard > 0) sheets(keyboard)
     }
@@ -327,13 +367,16 @@ export function installKeyboardOverlay() {
   // A field let go while its keyboard was up, to no other field (a frame may hold one of its own).
   const left = (e: FocusEvent) => {
     const to = e.relatedTarget
+    if (!keyboard) freeFoot()
     if (!(keyboard > 0 && e.target instanceof Element && e.target.matches(FIELD)) || (to instanceof Element && to.matches(`${FIELD}, iframe`))) return
     fieldLeft = Date.now()
   }
-  // A sheet open over the chat rises with the keyboard (composer.css): its layer is given the height.
+  // A sheet open over the chat rises with the keyboard (composer.css): its layer is given the height. One that a
+  // dialog with the keyboard's field lies over stays where it is.
   const sheets = (height: number) => {
     sheetUp = height
-    for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${height}px`)
+    const up = surfaceOf(document.activeElement)?.matches('.overlay') ? 0 : height
+    for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${up}px`)
   }
   // A message edited where it stands rises with its list, and from the screen's upper half it rose out of
   // view. At rest it is brought back; once the keyboard is gone the list goes back as far, unless he moved it.
@@ -429,7 +472,6 @@ export function installKeyboardOverlay() {
     if (!own) {
       keyboard = kb
       if (soft >= THRESHOLD) remember(soft)
-      dock()
       sheets(kb)
     }
     window.dispatchEvent(new Event(KEYBOARD_EVENT))
@@ -451,44 +493,56 @@ export function installKeyboardOverlay() {
     })
     const still = reducedMotion()
     const runs: Animation[] = []
-    for (const { chat, foot, list, from, to, spacer } of moves) {
-      for (const a of foot?.getAnimations() ?? []) if (a.id === 'kb-move') a.cancel()
-      const way = trade(chat, list, from, to, spacer)
-      if (still || from === to) continue
-      const timing: KeyframeAnimationOptions = { ...(own ? (to < from ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
-      // The keyboard and the two layers share the fraction of travel, not a
-      // constant gap. Their resting insets differ at the two ends.
-      const run = (el: HTMLElement, lifts: number[]) => {
-        const [first, last] = lifts.map(lift => ({ translate: `0 ${-lift}px` }))
-        if (!early) return runs.push(el.animate([first!, last!], timing))
-        // Standing still is a part of the move: one that has yet to begin (a delay) WebKit keeps for itself until it does.
-        const whole = LED + Number(timing.duration)
-        runs.push(el.animate([first!, { ...first, offset: LED / whole, easing: timing.easing! }, last!], { ...timing, duration: whole, easing: 'linear' }))
-      }
-      if (foot) run(foot, [from, to])
-      if (list && way.some(Boolean)) run(list, way)
-    }
-    if (rises && runs.length) cursor(document.activeElement)
-    // The keyboard set off when the app announced it, some milliseconds before this page heard:
-    // the app says when (data-kb-at, in Date.now() terms), and the box's move is dated from then,
-    // so it is drawn first where the keyboard already is. An announcement from long ago (the
-    // sheet's own move, a page that was held up) dates nothing.
     const said = Number(root.dataset['kbAt'])
-    const late = own || early ? 0 : wall - said
-    const began = heard - (late > 0 && late < 150 ? late : 0)
     // Coming up, the keyboard sets off some time after it is announced: 10 to 30 ms, and about
     // 90 ms the first time after the app starts, then plays its curve as if begun about 28 ms
     // before its first move (Simulator traces). An app that says when it first moved
     // (data-kb-moving) has the box wait for that, still, and set off on the same curve from the
     // same moment, so the box is never ahead of it. Going down the keyboard keeps to its
     // announcement, and so does the box. With no word within 150 ms it goes as announced.
-    const waits = !own && runs.length > 0 && moves.some(m => m.to > m.from) && appCan('keyboard-moving') && said > 0 && !(Number(root.dataset['kbMoving']) >= said)
+    const waits = !own && (moves.some(m => m.to > m.from) || (rises && rides())) && appCan('keyboard-moving') && said > 0 && !(Number(root.dataset['kbMoving']) >= said)
+    const run = (el: HTMLElement, lifts: number[], down = false) => {
+      const timing: KeyframeAnimationOptions = { ...(own ? (down ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
+      const [first, last] = lifts.map(lift => ({ translate: `0 ${-lift}px` }))
+      if (!early) return runs.push(el.animate([first!, last!], timing))
+      // Standing still is a part of the move: one that has yet to begin (a delay) WebKit keeps for itself until it does.
+      const whole = LED + Number(timing.duration)
+      runs.push(el.animate([first!, { ...first, offset: LED / whole, easing: timing.easing! }, last!], { ...timing, duration: whole, easing: 'linear' }))
+    }
+    for (const { chat, foot, list, from, to, spacer } of moves) {
+      for (const a of foot?.getAnimations() ?? []) if (a.id === 'kb-move') a.cancel()
+      const way = trade(chat, list, from, to, spacer)
+      if (still || from === to) continue
+      // The keyboard and the two layers share the fraction of travel, not a
+      // constant gap. Their resting insets differ at the two ends.
+      if (foot) run(foot, [from, to], to < from)
+      if (list && way.some(Boolean)) run(list, way, to < from)
+    }
+    // The list's parts and a dialog's card are taken from where they are drawn as the keyboard sets off, and their move
+    // begins right: of one it has begun to draw, or holds, WebKit keeps the clock it had, and they came late.
+    const ride = () => {
+      for (const { el, way } of [...dock(), ...roomWay()]) {
+        for (const a of el.getAnimations()) if (a.id === 'kb-move') a.cancel()
+        if (!still) run(el, way)
+      }
+    }
+    if (!own && (!waits || still)) ride()
+    // (The list's own field stands still.)
+    if (rises && (runs.length || waits) && !document.activeElement?.closest('.sidebar')) cursor(document.activeElement)
+    // The keyboard set off when the app announced it, some milliseconds before this page heard:
+    // the app says when (data-kb-at, in Date.now() terms), and the box's move is dated from then,
+    // so it is drawn first where the keyboard already is. An announcement from long ago (the
+    // sheet's own move, a page that was held up) dates nothing.
+    const late = own || early ? 0 : wall - said
+    const began = heard - (late > 0 && late < 150 ? late : 0)
+    let gone = () => {}
+    const set = waits && !still ? new Promise<void>((resolve) => { gone = resolve }) : Promise.resolve()
     led = null
     if (early) {
       const goes = performance.now() + LED_GOES
       for (const a of runs) a.startTime = goes - LED
       if (runs.length) led = { runs, goes }
-    } else if (!waits) for (const a of runs) a.startTime = began
+    } else if (!waits || still) for (const a of runs) a.startTime = began
     else {
       for (const a of runs) { a.pause(); a.currentTime = 0 }
       const off = (moving: number | null) => {
@@ -498,6 +552,10 @@ export function installKeyboardOverlay() {
         const since = moving === null ? (late > 0 && late < 150 ? said : wall) : Math.max(said, moving - KEYBOARD_LEAD)
         const at = performance.now() - (Date.now() - since)
         for (const a of runs) if (a.playState === 'paused') a.startTime = at
+        const held = runs.length
+        ride()
+        for (const a of runs.slice(held)) a.startTime = at
+        gone()
       }
       start = off
       const timer = window.setTimeout(() => off(null), 150)
@@ -514,9 +572,9 @@ export function installKeyboardOverlay() {
       room(true)
       writtenIn()
     }
-    if (!runs.length) return done()
+    if (!runs.length && (!waits || still)) return done()
     setOff(performance.now() - heard)
-    void Promise.all(runs.map((a) => a.finished)).then(done, () => { if (move === mine) cursor() })
+    void set.then(() => Promise.all(runs.map((a) => a.finished))).then(done, () => { if (move === mine) cursor() })
   }
   // iOS draws the text cursor itself and places it once, by where the box stands as it sets off: it hung 25 px under
   // the box until the keyboard was up (on an iPhone). The field asks for none on the way. A plain style, never

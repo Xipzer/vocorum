@@ -15,7 +15,7 @@ const TAKERS: Record<string, string> = {
   '--kb-lift': ':scope > .chat-foot',
   '--kb-list': ':scope > .chat-history',
   '--kb-spacer': ':scope > .chat-history',
-  '--kb-up': ':scope > :is(.rail, .side-main)',
+  '--kb-up': ':scope > :is(.rail, .side-main, .list-ground), .list-ground > i, .side-main > :is(.channel-list, .list-pill-dock.bottom)',
   '--attach-down': '.attach-bar, .emoji-drawer, .emoji-body, .emoji-rail',
   '--sheet-dy': '.emoji-body, .emoji-rail',
 }

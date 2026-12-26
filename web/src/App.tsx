@@ -2558,6 +2558,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
       </>
       )}
       </div>
+      <div className="list-ground" aria-hidden="true"><i /></div>
       <ShellMark place="list" current={current} onOpen={onOpen} />
       <VoiceStrip state={state} onOpen={onOpen} />
       <FullAccessLine />

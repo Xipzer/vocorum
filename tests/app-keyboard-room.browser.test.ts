@@ -7,7 +7,7 @@
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { searchServer } from './whole-server-search.ts'
 
 let f: Fold
@@ -148,6 +148,90 @@ for (const [name, size] of SIZES)
       await expect.poll(() => card.locator('.profile-bubble').innerText()).toBe('Support has arrived')
     } finally { await p.evaluate(() => fetch('/client/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ custom_status: null }) })).catch(() => {}); await p.context().close() }
   }, 90_000)
+
+// The keyboard's move, slowed down and held on its way.
+const slow = (p: Page, keyboard: number) => p.evaluate((k) => { const r = document.documentElement; r.dataset['kbAt'] = String(Date.now()); r.style.setProperty('--kb-duration', '20000ms'); r.style.setProperty('--kb-height', `${k}px`); r.style.setProperty('--kb-cover', `${k}px`); r.dataset['kb'] = k ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) }, keyboard)
+const cardAt = (p: Page, share: number) => p.evaluate((share) => {
+  const card = document.querySelector<HTMLElement>('.overlay > .modal')!, run = card.getAnimations().find((a) => a.id === 'kb-move')
+  if (!run) return null
+  run.pause()
+  run.currentTime = 20_000 * share
+  return { way: run.effect!.getComputedTiming().progress!, bottom: card.getBoundingClientRect().bottom }
+}, share)
+for (const [name, size, keyboard] of SIZES)
+  test.skipIf(!behaviour)(`as the app on ${name}: a dialog rides up and down with the keyboard, and a sheet behind it stays`, async () => {
+    const p = await app(size)
+    try {
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      const dialog = await customStatus(p, size)
+      await p.waitForTimeout(700)
+      const bottom = () => dialog.evaluate((el) => el.getBoundingClientRect().bottom)
+      const behind = () => p.evaluate(() => [...document.querySelectorAll('.sheet-layer.phone')].map((el) => Math.round(el.getBoundingClientRect().bottom)))
+      const low = await bottom(), under = await behind()
+      const high = size === 'phone' ? low - keyboard : low - keyboard / 2
+      for (const [to, from, end] of [[keyboard, low, high], [0, high, low]] as const) {
+        await slow(p, to)
+        await expect.poll(() => cardAt(p, 0.02)).not.toBe(null)
+        for (const share of [0.05, 0.2, 0.5]) {
+          const at = (await cardAt(p, share))!
+          expect(Math.abs(at.bottom - (from + (end - from) * at.way)), `to ${to}, at ${share}`).toBeLessThanOrEqual(1.5)
+          expect(await behind(), 'the sheet behind it').toEqual(under)
+          expect(await p.evaluate(() => document.querySelector('.overlay:has(> .modal)')!.getBoundingClientRect().bottom - innerHeight), 'the dimming, whole').toBe(0)
+        }
+        await p.evaluate(() => { for (const a of document.getAnimations()) a.finish() })
+        await expect.poll(async () => Math.abs(await bottom() - end)).toBeLessThanOrEqual(1.5)
+      }
+    } finally { await p.context().close() }
+  }, 90_000)
+
+// The app takes the home bar's room away as it announces the keyboard, and the keyboard moves a moment later.
+test.skipIf(!behaviour || engine !== 'chromium')('as the app on a phone: a dialog never drops before it rises, also one still coming in', async () => {
+  for (const opening of [false, true]) {
+    const p = await app('phone')
+    try {
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      const cdp = await p.context().newCDPSession(p)
+      const home = (px: number) => cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { bottom: px, bottomMax: 34 } } as never)
+      await home(34)
+      const dialog = await customStatus(p, 'phone')
+      if (!opening) await p.waitForTimeout(700)
+      else await dialog.evaluate((el) => { const a = el.getAnimations().find((a) => a instanceof CSSAnimation); a?.cancel(); el.style.animationDuration = '4s'; el.style.animationName = 'none'; void el.getBoundingClientRect(); el.style.animationName = '' })
+      await dialog.locator('input').first().focus()
+      const top = () => dialog.evaluate((el) => el.getBoundingClientRect().top)
+      const was = await top()
+      await p.evaluate(() => { const r = document.documentElement; r.dataset['kbAt'] = String(Date.now()); r.style.setProperty('--kb-duration', '400ms'); r.style.setProperty('--kb-height', '336px'); r.style.setProperty('--kb-cover', '336px'); r.dataset['kb'] = 'open' })
+      await home(0)
+      expect(await top()).toBeLessThanOrEqual(was + 0.5)
+      const tops = await dialog.evaluate(async (el) => {
+        const tops: number[] = []
+        document.documentElement.dataset['kbMoving'] = String(Date.now())
+        const until = performance.now() + 900
+        while (performance.now() < until) { await new Promise((ok) => requestAnimationFrame(ok)); tops.push(el.getBoundingClientRect().top) }
+        return tops
+      })
+      for (let i = 1; i < tops.length; i++) expect(tops[i]!, `${opening ? 'opening' : 'standing'}, frame ${i}`).toBeLessThanOrEqual(tops[i - 1]! + 0.5)
+      expect(Math.max(...tops.slice(1).map((t, i) => tops[i]! - t)), 'no leap').toBeLessThan(200)
+      expect(await dialog.evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(336)
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
+test.skipIf(!behaviour)('as the app on a phone: a page over the chat has its whole height as the keyboard leaves, and nothing of the chat shows under it', async () => {
+  const p = await app('phone')
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await searchServer(p)
+    await p.getByRole('textbox', { name: 'Search messages' }).focus()
+    await say(p, 336)
+    const foot = () => p.evaluate(() => Math.round(document.querySelector('[data-kb-room], .search-page')!.getBoundingClientRect().bottom))
+    const height = await p.evaluate(() => innerHeight)
+    await expect.poll(foot).toBe(height - 336)
+    await slow(p, 0)
+    await p.waitForTimeout(100)
+    expect(await p.evaluate(() => document.querySelectorAll('[data-kb-room]').length)).toBe(0)
+    expect(await p.evaluate((h) => Boolean(document.elementFromPoint(150, h - 100)?.closest('.chat')), height)).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)
 
 // The chat lifts its own foot over the keyboard (keyboard.ts): with a field focused beside it (the channel
 // list's search on an iPad) the foot stands where it does for the chat's own box, and the chat keeps the

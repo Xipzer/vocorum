@@ -104,7 +104,7 @@
   }
   .overlay {
     place-items: end stretch;
-    padding: 0;
+    --overlay-pad: 0px;
     background: none;
   }
   /* Its dim by itself: it clears as the card is drawn down, and the card stays as it is. */
@@ -136,6 +136,8 @@
     box-shadow: none;
     animation: sheet-in var(--sheet-move) var(--sheet-ease);
   }
+  /* The room it kept for the home bar is gone as the keyboard comes: its ground goes on under the keyboard, which lets some of it through. */
+  html[data-kb-overlay] .overlay[data-kb-room] > .modal { box-shadow: 0 34px var(--float-bg, var(--sheet)); }
   /* The sheet keeps its own compact metrics; the centred dialog above follows Discord's. */
   .modal-header {
     padding: 14px 12px 4px 16px;
