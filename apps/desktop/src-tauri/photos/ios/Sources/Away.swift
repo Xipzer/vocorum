@@ -89,6 +89,19 @@ final class Away: NSObject, URLSessionDataDelegate {
     center.addObserver(self, selector: #selector(wakes), name: Notification.Name("TaoBackgroundSession"), object: nil)
   }
 
+  /// From here on the app hears of it. iOS may have started it from behind, and nothing else says then that he is not here,
+  /// nor what iOS still has.
+  fileprivate func told() {
+    if UIApplication.shared.applicationState == .background { gone() }
+    session.getAllTasks { tasks in
+      DispatchQueue.main.async { [self] in
+        for task in tasks where task.state == .running && !ours.contains(task.taskIdentifier) {
+          Away.mark(task)?.upload.withCString { vocorumAwayEarlier($0) }
+        }
+      }
+    }
+  }
+
   // With the session its earlier requests are there again, and what became of them is told.
   @objc private func launched() { _ = session }
 
@@ -319,6 +332,8 @@ final class Away: NSObject, URLSessionDataDelegate {
 // Defined by the plugin's Rust side (photos/src/lib.rs), linked into the same app.
 @_silgen_name("vocorum_away")
 private func vocorumAway(_ news: UInt8)
+@_silgen_name("vocorum_away_earlier")
+private func vocorumAwayEarlier(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_began")
 private func vocorumAwayBegan(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_over")
@@ -326,6 +341,9 @@ private func vocorumAwayOver(_ which: UnsafePointer<CChar>, _ status: UInt16, _ 
 
 @_cdecl("vocorum_away_start")
 func vocorumAwayStart() { Away.shared.start() }
+
+@_cdecl("vocorum_away_told")
+func vocorumAwayTold() { DispatchQueue.main.async { Away.shared.told() } }
 
 /// `job`: an AwayJob as JSON. False: it cannot be read, and nothing goes.
 @_cdecl("vocorum_away_send")

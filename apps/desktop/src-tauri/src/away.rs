@@ -12,7 +12,7 @@
 
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -148,6 +148,14 @@ fn turned() {
   turns().send_replace(());
 }
 
+/// By `name`, what iOS still sends for an earlier start of the app. It ended the app and started it again from behind, to ask
+/// about the hub's certificate: the page then begins its files anew, and at the hub a newer part ends the one before it. So the
+/// app leaves these to iOS until it is done with them, or he is back.
+fn earlier_ones() -> std::sync::MutexGuard<'static, HashSet<String>> {
+  static EARLIER: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+  EARLIER.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// By `name`: two hubs may call an upload alike.
 fn all() -> &'static Mutex<HashMap<String, Arc<Up>>> {
   static ALL: OnceLock<Mutex<HashMap<String, Arc<Up>>>> = OnceLock::new();
@@ -197,7 +205,7 @@ impl Going {
   /// One request of it, only while the app sends it itself: dropped when it is iOS's turn, and made again after that.
   /// The hub then says where it is. `lost`: the hub was not reached.
   pub async fn here<T, F: Future<Output = T>>(&self, lost: impl Fn(&T) -> bool, request: impl Fn() -> F) -> T {
-    here(|| self.0.handed.load(Ordering::SeqCst), |said| lost(said) && self.0.give_way(), request).await
+    here(|| self.0.handed.load(Ordering::SeqCst) || earlier_ones().contains(&self.0.name), |said| lost(said) && self.0.give_way(), request).await
   }
 }
 
@@ -313,7 +321,7 @@ pub async fn part<T, F: Future<Output = T>>(home: &Home, path_and_query: &str, l
   let part = path_and_query.strip_prefix(PATH).and_then(|rest| rest.split_once('?'));
   let Some((name, query)) = part.map(|(upload, query)| (name(home, upload), query)) else { return here(sleeping, |_| false, request).await };
   let up = || ups().get(&name).cloned();
-  let said = here(|| sleeping() || up().is_some_and(|up| up.handed.load(Ordering::SeqCst)), |said| lost(said) && up().is_some_and(|up| up.give_way()), request).await;
+  let said = here(|| sleeping() || up().is_some_and(|up| up.handed.load(Ordering::SeqCst)) || earlier_ones().contains(&name), |said| lost(said) && up().is_some_and(|up| up.give_way()), request).await;
   if let Some(at) = query.split('&').find_map(|part| part.strip_prefix("at=")?.parse::<u64>().ok()).filter(|_| taken(&said)) {
     if let Some(up) = up() {
       up.have.fetch_max(at + length as u64, Ordering::SeqCst);
@@ -642,7 +650,7 @@ async fn awake() {
     while AWAY.load(Ordering::SeqCst) && !sleeping() {
       // Asked first: a file that becomes whole after this is found below or in the next round.
       let (more, leaving) = (more(), LEAVINGS.load(Ordering::SeqCst));
-      let going: Vec<_> = ups().values().filter(|up| up.have.load(Ordering::SeqCst) < up.size && up.tried.load(Ordering::SeqCst) != leaving).cloned().collect();
+      let going: Vec<_> = ups().values().filter(|up| up.have.load(Ordering::SeqCst) < up.size && up.tried.load(Ordering::SeqCst) != leaving && !earlier_ones().contains(&up.name)).cloned().collect();
       futures_util::future::join_all(going.iter().map(|up| give(up, leaving))).await;
       if !more && GONE.load(Ordering::SeqCst) {
         break;
@@ -774,6 +782,7 @@ fn front() {
 
 fn back() {
   AWAY.store(false, Ordering::SeqCst);
+  earlier_ones().clear();
   front();
   // iOS says of each request that it has let go of it (`over`). Should it not, the app does not wait for ever.
   tauri::async_runtime::spawn(async {
@@ -782,6 +791,14 @@ fn back() {
       from_ios(|_| true);
     }
   });
+}
+
+/// iOS has a request of it from an earlier start of the app. Not of what was left behind: a new one takes its place.
+fn earlier(which: &str) {
+  if AWAY.load(Ordering::SeqCst) && !which.ends_with(BEHIND) {
+    earlier_ones().insert(which.into());
+    turned();
+  }
 }
 
 /// iOS sends it, unasked: it had a line to the hub already.
@@ -793,6 +810,9 @@ fn began(which: &str) {
 
 /// iOS is done with it, however it ended. `status`: the hub's answer, or 0.
 fn over(which: &str, status: u16) {
+  if earlier_ones().remove(which) {
+    turned();
+  }
   let up = ups().get(which).cloned();
   if let Some(up) = up {
     if up.given.swap(false, Ordering::SeqCst) && up.own.is_some() && ends_it(status) {
@@ -821,6 +841,7 @@ mod system {
       News::Ends => super::ends(),
       News::Front => super::front(),
       News::Back => super::back(),
+      News::Earlier(which) => super::earlier(&which),
       News::Began(which) => super::began(&which),
       News::Over(which, status, line) => {
         super::over(&which, status);
@@ -968,6 +989,40 @@ mod tests {
     over("a", 0);
     assert!(!done(runs).await);
     assert_eq!(made.load(Ordering::SeqCst), 2);
+  }
+
+  #[tokio::test]
+  async fn ios_started_the_app_anew_from_behind_and_keeps_what_it_has() {
+    let _one = alone().await;
+    // iOS ended the app, and starts it to ask about the certificate of what it has. The page begins its films again.
+    gone();
+    earlier("e");
+    let (kept, new, there) = (Arc::new(film("e")), Arc::new(film("n")), Arc::new(AtomicBool::new(true)));
+    let ((runs, made), (others, _)) = (sends(&kept, &there, false), sends(&new, &there, false));
+    done(others).await;
+    within(2, || has("send n")).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(made.load(Ordering::SeqCst) == 0 && !has("send e"), "the app cuts off what iOS sends: {:?}", said());
+    over("e", 200);
+    done(runs).await;
+    assert_eq!(made.load(Ordering::SeqCst), 1);
+  }
+
+  #[tokio::test]
+  async fn in_front_the_app_goes_on_with_what_ios_had_from_an_earlier_start() {
+    let _one = alone().await;
+    gone();
+    earlier("f");
+    let (going, there) = (Arc::new(film("f")), Arc::new(AtomicBool::new(true)));
+    let (runs, _) = sends(&going, &there, false);
+    front();
+    back();
+    done(runs).await;
+    // Of a leaving after that nothing is left over.
+    let (runs, _) = sends(&going, &Arc::new(AtomicBool::new(false)), false);
+    leaves();
+    within(2, || has("send f")).await;
+    runs.abort();
   }
 
   #[tokio::test]

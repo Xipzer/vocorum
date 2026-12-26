@@ -104,6 +104,7 @@ pub mod away {
 
   extern "C" {
     fn vocorum_away_start();
+    fn vocorum_away_told();
     fn vocorum_away_send(job: *const c_char) -> bool;
     fn vocorum_away_go(which: *const c_char);
     fn vocorum_away_hold();
@@ -122,6 +123,8 @@ pub mod away {
     Front,
     /// He can use it, and iOS lets go of every request.
     Back,
+    /// iOS has a request of this from an earlier start of the app.
+    Earlier(String),
     /// iOS sends this without having asked.
     Began(String),
     /// iOS is done with this, however it ended: the hub's answer or 0, and a line about it for the hub's log, or none.
@@ -137,6 +140,7 @@ pub mod away {
 
   pub fn watch(told: impl Fn(News) + Send + Sync + 'static) {
     let _ = TOLD.set(Box::new(told));
+    unsafe { vocorum_away_told() }
   }
 
   pub fn send(job: &serde_json::Value) -> bool {
@@ -181,6 +185,13 @@ pub mod away {
         3 => News::Front,
         _ => News::Back,
       });
+    }
+  }
+
+  #[no_mangle]
+  unsafe extern "C" fn vocorum_away_earlier(which: *const c_char) {
+    if let (Some(told), Ok(which)) = (TOLD.get(), CStr::from_ptr(which).to_str()) {
+      told(News::Earlier(which.into()));
     }
   }
 
