@@ -17,7 +17,7 @@ const PLAIN = { SCENES: '^(message-menu|create-channel|chat-approvals|chat-top|i
 // At night (max/scripts/nightly-full.sh gives a file 45 minutes) as many surfaces as there is time for, and the next night on from there.
 const night = Number(process.env['VOCORUM_TEST_MOST'] ?? 0) >= 40 && !process.env['SCENES'], day = Math.floor(Date.now() / 86_400_000)
 const all = night || Boolean(process.env['SCENES']), filter = (name: string, plain: string) => new RegExp(process.env[name] ?? (all ? '.' : plain))
-const onlyScenes = filter('SCENES', PLAIN.SCENES), onlySizes = new RegExp(process.env['SIZES'] ?? '^(desktop|phone-390)$'), onlyWays = filter('WAYS', PLAIN.WAYS)
+const onlyScenes = filter('SCENES', PLAIN.SCENES), onlySizes = new RegExp(process.env['SIZES'] ?? (night ? '^(desktop|phone-390|tablet)$' : '^(desktop|phone-390)$')), onlyWays = filter('WAYS', PLAIN.WAYS)
 const onlyPresses = filter('PRESS', PLAIN.PRESS.source), via = new RegExp(process.env['VIA'] ?? (all && !process.env['PRESS'] ? '.' : '^$'))
 const out = process.env['FAILS_OUT'], DEPTH = Number(process.env['DEPTH'] ?? 3)
 
@@ -285,7 +285,9 @@ const MEANT: Array<{ press: RegExp; only: RegExp }> = [
   // The app's own errand beside what he pressed.
   { press: /Terminal on /, only: /^nothing told/ },
   // What he pressed is gone, and the mouse lies over another row of the list, whose tools come out as ever.
-  { press: /inbox-place |cm-jump |Hide Muted Channels /, only: /^jumps: (svg ""|span\.badge\.num "[^"]*") at \d+ ms by -?\d+, 0$/ },
+  { press: /inbox-place |cm-jump |Hide Muted Channels /, only: /^jumps: (svg "" in [\w.-]+|span\.badge\.num "[^"]*") at \d+ ms by -?\d+, 0$/ },
+  // Without the hub nobody knows that he is online: the arrow stands behind the word that says so, and the word is a longer one.
+  { press: /./, only: /^jumps: svg "" in button\.profile-presence at \d+ ms by \d+, 0$/ },
 ]
 const TOLD = /couldn['’]t|could not|can['’]t|cannot|didn['’]t|did not|don['’]t|no longer|was not|were not|not \w+ed\b|^No code|^Not |^You (still|are still|do not|have not)|still show|has no|try again|Retry|waiting (for the hub|to send)/i
 const BROKEN = /ENOENT|\/srv\/|openSync|HTTP \d|\b50[0-4]\b|TypeError|undefined|\[object|Unknown (Message|\w+$)|That didn.t work/

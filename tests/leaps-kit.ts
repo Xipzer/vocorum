@@ -57,7 +57,7 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
   // What moves others along with it (in its own column, or its layer), and what moves only what it is on.
   const ROOM = ['height', 'maxHeight', 'minHeight', 'width', 'maxWidth', 'gridTemplateRows', 'gridTemplateColumns', 'margin', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'padding', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'flexBasis', 'flexGrow', 'top', 'bottom', 'left', 'right', 'inset', 'gap']
   const DRAWN = ['transform', 'translate', 'scale', 'rotate']
-  const label = (el: Element) => `${el.localName}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 32)}"`
+  const label = (el: Element) => `${el.localName}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 32)}"${el.localName === 'svg' && el.parentElement ? ` in ${el.parentElement.localName}${[...el.parentElement.classList].slice(0, 1).map((c) => `.${c}`).join('')}` : ''}`
   type Seen = { x: number; y: number; w: number; h: number; scroll: number }
   // How far, and in how many frames one after the other, a thing has moved since it last stood still.
   type Move = { x: number; y: number; frames: number; at: number; led: boolean }
