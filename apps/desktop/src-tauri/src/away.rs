@@ -83,9 +83,9 @@ impl Up {
     turned();
   }
 
-  /// The app got nowhere with it. Whether iOS has it now.
+  /// The app got nowhere with it. Whether iOS has it now: only while he is away, for in front iOS sends nothing.
   fn give_way(&self) -> bool {
-    let given = self.given.load(Ordering::SeqCst);
+    let given = AWAY.load(Ordering::SeqCst) && self.given.load(Ordering::SeqCst);
     if given && !self.handed.load(Ordering::SeqCst) {
       self.hand(true);
       system::go(&self.name);
@@ -421,7 +421,7 @@ fn bring(up: Arc<Up>) {
       };
       let sends = async {
         loop {
-          let said = here(|| sleeping() || up.handed.load(Ordering::SeqCst), |said: &Option<u16>| said.is_none() && up.give_way(), own).await;
+          let said = here(|| !wanted() || sleeping() || up.handed.load(Ordering::SeqCst), |said: &Option<u16>| said.is_none() && up.give_way(), own).await;
           if let Some(status) = said.filter(|status| ends_it(*status)) {
             return status;
           }
@@ -643,12 +643,19 @@ async fn awake() {
       }
       tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    if sleeping() {
+    if AWAY.load(Ordering::SeqCst) {
+      let now = || (sleeping(), LEAVINGS.load(Ordering::SeqCst));
+      let was = now();
+      if !sleeping() {
+        // Nobody here sends any more.
+        to_ios(|up| up.given.load(Ordering::SeqCst));
+      }
       // The last words get out: that a request is ended, and the app's to iOS.
       tokio::time::sleep(Duration::from_secs(1)).await;
-    } else if AWAY.load(Ordering::SeqCst) {
-      // Nobody here sends any more.
-      to_ios(|up| up.given.load(Ordering::SeqCst));
+      // He was back, or something more came: this hold is not over.
+      if now() != was || (!sleeping() && more()) {
+        continue;
+      }
     }
     // Back in the app, Away.swift has ended it already; he may have left again since.
     if sleeping() || AWAY.load(Ordering::SeqCst) {
@@ -970,7 +977,11 @@ mod tests {
     done(runs).await;
     drop(going);
     assert_eq!((made.load(Ordering::SeqCst), has("stop b")), (1, true));
-    within(4, || has("rest")).await;
+    within(4, || has("go")).await;
+    // The word gets out before the app may be stopped.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(!has("rest"));
+    within(2, || has("rest")).await;
     let said = said();
     assert!(said.iter().position(|s| s == "stop b") < said.iter().position(|s| s == "go"), "{said:?}");
     assert!(!sleeping(), "what the page begins in a call goes on");
@@ -990,6 +1001,36 @@ mod tests {
     there.store(true, Ordering::SeqCst);
     done(runs).await;
     assert_eq!(made.load(Ordering::SeqCst), 1);
+  }
+
+  #[tokio::test]
+  async fn back_and_away_again_in_the_last_second_the_new_hold_stays() {
+    let _one = alone().await;
+    let (going, there) = (Arc::new(film("h")), Arc::new(AtomicBool::new(false)));
+    let (runs, _) = sends(&going, &there, false);
+    leaves();
+    gone();
+    within(2, || has("send h")).await;
+    ends();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    back();
+    over("h", 0);
+    leaves();
+    gone();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!has("rest"), "{:?}", said());
+    there.store(true, Ordering::SeqCst);
+    done(runs).await;
+  }
+
+  #[tokio::test]
+  async fn a_line_lost_in_front_is_told_and_not_left_to_ios() {
+    let _one = alone().await;
+    let going = Arc::new(film("i"));
+    // iOS has not said yet that it let go of it.
+    going.0.given.store(true, Ordering::SeqCst);
+    let (runs, _) = sends(&going, &Arc::new(AtomicBool::new(true)), true);
+    assert!(done(runs).await);
   }
 
   #[tokio::test]

@@ -115,7 +115,7 @@ pub fn export_cancel(home: Home, token: String) {
 #[cfg(target_os = "ios")]
 mod ios {
   use super::*;
-  use crate::photos::{call, held};
+  use crate::photos::call;
   use serde_json::{json, Value};
 
   #[derive(serde::Deserialize)]
@@ -137,7 +137,7 @@ mod ios {
   pub async fn export(home: &Home, path: &str, name: &str, news: &Channel<Value>) -> Result<(), String> {
     let device = home.signed_in().ok_or("hub")?.config.device_id.clone();
     let hub = || home.signed_in().filter(|hub| hub.config.device_id == device);
-    let _held = held(&home.app).await;
+    let _busy = crate::away::busy();
     let place: Place = call(&home.app, "exportPlace", json!({})).await?;
     let file = Path::new(&place.path).join(name);
     let mut folder = Folder(Some(place.path.into()));

@@ -121,11 +121,13 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   @objc private func back() {
     isAway = false
+    // Not what a leaving right after this gives iOS.
+    let mine = ours
     vocorumAway(News.back.rawValue)
     rest()
     session.getAllTasks { tasks in
       DispatchQueue.main.async { [self] in
-        for task in tasks where ours.contains(task.taskIdentifier) {
+        for task in tasks where mine.contains(task.taskIdentifier) {
           step(task, "he was back")
           task.cancel()
         }
