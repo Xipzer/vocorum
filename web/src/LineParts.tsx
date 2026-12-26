@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, type ReactNode, type RefObject } from 'react'
 import { isMark, nextLine, type LineState, type Now, type Says } from './line-state.ts'
 import { motionAt, moved, reducedMotion } from './motion.ts'
+import { playOver } from './still.ts'
 import { TAP_GLIDE } from './text.ts'
 
 // What the run's dots stand for: they empty in place when it rests and its work goes on, and fill when it is back.
@@ -64,7 +65,7 @@ export function useLineMotion(slot: RefObject<HTMLElement | null>, thing: string
     if (was && el && !document.hidden && !reducedMotion()) {
       const { ms: duration, ease: easing } = motionAt(root, '--move', '--ease-out')
       inStep(el)
-      dotsOf(el).forEach((dot, i) => was.dots[i] && dot.animate([was.dots[i]!, {}], { duration, easing }))
+      dotsOf(el).forEach((dot, i) => was.dots[i] && playOver(dot, [was.dots[i]!, {}], { duration, easing }))
       // Its words go where they stand and the next come there, a moment behind them.
       const tail = tailOf(root, was.words), fade = { duration, easing: 'ease-in-out' }
       was.words.querySelector<HTMLElement>('.run-mark')!.style.visibility = 'hidden'

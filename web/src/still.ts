@@ -26,6 +26,30 @@ const NEAR = '200px'
 
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
 
+// React listens for every event at its root, asked for or not. Once anything hears an animation's rounds end, Chromium
+// brings the page in for some four frames at the end of each, for every endless one, also those its compositor runs
+// alone. Nothing here asks for it (tests/stylesheets.test.ts), so the page never listens. Before React's root is made.
+export function hearNoRounds() {
+  const add = HTMLElement.prototype.addEventListener
+  HTMLElement.prototype.addEventListener = function (this: HTMLElement, type: string, ...rest: [EventListenerOrEventListenerObject, (boolean | AddEventListenerOptions)?]) {
+    if (!/^(webkit)?animationiteration$/i.test(type)) add.call(this, type, ...rest)
+  }
+}
+
+/**
+ * A short animation over an element that has an endless one, on the same properties. Chromium takes the endless one out
+ * of the compositor meanwhile and leaves it out: the page then works out its styles anew at each frame for as long as it
+ * runs. It looks again when the time is set, to what it was, and only once the short one is off the element.
+ */
+export function playOver(el: Element, frames: Keyframe[], timing: KeyframeAnimationOptions) {
+  const run = el.animate(frames, timing)
+  run.onfinish = () => {
+    run.cancel()
+    for (const a of el.getAnimations()) if (endless(a) && a.playState === 'running') a.startTime = a.startTime
+  }
+  return run
+}
+
 export function installStill(root: HTMLElement = document.documentElement) {
   // Each animation taken over, with the clock time and its own time when it was last stepped.
   const held = new Map<Animation, { at: number; time: number }>()

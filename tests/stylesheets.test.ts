@@ -207,6 +207,11 @@ test('every endless animation is held still with the window', () => {
   expect(loose).toEqual([])
 })
 
+// The page listens to no animation's rounds (hearNoRounds in still.ts): a handler for them would never be called.
+test('nothing asks to hear the rounds of an animation', () => {
+  expect(files.filter((f) => /\.tsx?$/.test(f) && f !== 'still.ts' && /animationiteration/i.test(fs.readFileSync(path.join(dir, f), 'utf8')))).toEqual([])
+})
+
 // A layer fixed to the window starts at --window-top, the one bound under the desktop app's
 // title bar (0 in a browser): pinned to the window's own top it would sit behind the title bar,
 // its header and buttons out of reach (the Workspace's full screen, Dec 2026). A rule that pins

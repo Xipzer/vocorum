@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let alex: string
@@ -307,6 +307,31 @@ test.skipIf(!behaviour)('a run that rests while its work goes on, and goes on it
     expect((await line.read()).marks).toEqual([])
   } finally { line.stop(); await p.context().close() }
 }, 120_000)
+
+test.skipIf(!behaviour)('dots that filled again go on in step, and moving they cost the page nothing', async () => {
+  const p = await f.page('desktop')
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const line = await lineOf(p)
+  try {
+    // What moves on each dot, and whether the three are at one place of their round, a frame or two aside.
+    const dots = () => p.evaluate(() => {
+      const all = [...document.querySelectorAll('.status-line .working-dots i')].map((dot) => dot.getAnimations())
+      const from = all.flat().map((a) => Number(a.startTime))
+      return [...all.map((on) => on.map((a) => a instanceof CSSAnimation ? a.playState : 'more').join()), Math.max(...from) - Math.min(...from) < 40]
+    })
+    const cdp = engine === 'webkit' ? null : await p.context().newCDPSession(p)
+    await cdp?.send('Performance.enable')
+    const styles = async () => (await cdp!.send('Performance.getMetrics')).metrics.find((m) => m.name === 'RecalcStyleCount')!.value
+    for (const say of [{ working: true }, { background: 2 }, { working: true, background: 2 }]) {
+      line.say(say)
+      await expect.poll(dots).toEqual(say.working ? ['running', 'running', 'running', true] : ['', '', '', true])
+      if (!cdp || !say.working) continue
+      // One round of the dots, once the page has settled. It was 15 and more in each as they first came, and 40 once they had filled again.
+      const round = async () => { const before = await styles(); await p.waitForTimeout(1200); return await styles() - before }
+      await expect.poll(round, { timeout: 12_000 }).toBeLessThan(8)
+    }
+  } finally { line.stop(); await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('dots and words are one: the mark takes both at once, and with no end told they go down together', async () => {
   const p = await f.page('phone', {}, { ios: true })
