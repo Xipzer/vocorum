@@ -107,7 +107,7 @@ export function useConnectComputer(): Connecting | null {
   }
   const named = machineName(local.machine ?? local.computer)
   const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${named} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
-  const line = failed ? 'The hub could not start this. Try again.'
+  const line = failed && !working ? 'The hub could not start this. Try again.'
       : working && local.saved != null ? `Kimaki is downloaded. Saving it on this computer: ${Math.floor(100 * local.saved)}%.`
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
       : local.short && !stopped && (!again || local.failed === 'install') ? `There is not enough space on ${named}: your agent needs ${local.short.needMb} MB, and ${local.short.freeMb} MB are free.`

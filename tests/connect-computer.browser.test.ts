@@ -51,6 +51,24 @@ test.skipIf(!behaviour)('a computer without room for the agent says so, before a
   }
 })
 
+test.skipIf(!behaviour)('a press the hub refused is over once it goes on all the same', async () => {
+  const p = await f.page('desktop')
+  try {
+    const s = await machine(p, {})
+    await p.route('**/client/setup/machine', (r) => r.request().method() === 'POST' ? r.fulfill({ status: 500, json: {} }) : r.fallback())
+    await f.go(p, `#/c/${home}`)
+    const card = p.locator('.welcome-connect')
+    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect.poll(() => card.innerText()).toContain('The hub could not start this. Try again.')
+    // Begun from another device; heard here when the line is back.
+    s.local = { ...s.local, state: 'setup', stage: 'install', machine: 'studio-pc', gotMb: 60 }
+    for (const socket of f.hub.events['sockets'].keys()) socket.terminate()
+    await expect.poll(() => card.innerText(), { timeout: 20_000 }).toContain('60 of 190 MB')
+    expect(await card.innerText()).not.toContain('could not start')
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be tried again', async () => {
   const p = await f.page('desktop')
   try {
