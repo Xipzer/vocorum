@@ -1,0 +1,134 @@
+// A press counts for what the finger went down on. A browser presses a control only if that same control is still under
+// the finger as it comes up: one that a new message, a sheet or a list pushed on in those 80 ms gets nothing (WebKit on iOS
+// sends no click at all, a computer sends it to whatever holds both places), and nothing tells the page. It is settled here
+// once, for every control there is: where the click did not come, or went past it, the control he pressed is pressed.
+//
+// A control that acts as the finger comes down, and then moves, gets this press on top: let it act on one of the two.
+//
+// Not pressed after all: what is gone, disabled or on its way out, what something else has come to lie over, a field (only
+// the system can give it a keyboard), a touch the app itself refused, and a tap that stopped a gliding list, which presses
+// nothing in it on iOS. What lies over the list and does not glide with it is pressed.
+//
+// Each such tap is told to who listens (telemetry.ts): which control, why, and whether it was pressed here, and a tap beside
+// a control that he then hit. Nothing is measured while a finger is down, nor for a tap whose click came.
+import { FIELD } from './own-press.ts'
+import { listen } from './perf.ts'
+
+// Read off each element on the way up: a selector of all this costs a tenth of a millisecond at every touch.
+const TAGS = new Set(['BUTTON', 'A', 'SUMMARY', 'LABEL', 'INPUT', 'TEXTAREA', 'SELECT'])
+const ROLES = new Set(['button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'switch', 'checkbox', 'radio', 'textbox', 'combobox'])
+const controlOf = (from: Element | null) => {
+  for (let el = from; el; el = el.parentElement) if (TAGS.has(el.tagName) || ROLES.has(el.getAttribute('role')!)) return el
+  return null
+}
+// As the app's own gestures know a tap (telemetry.ts).
+const SLOP = 10, HOLD_MS = 500
+// A click comes within a frame or two of the finger's lift. One that comes later still belongs to it, until CLICK_LATE_MS.
+const CLICK_MS = 150, CLICK_LATE_MS = 700
+// A list that scrolled this short before the finger came down was gliding.
+const GLIDE_MS = 120
+const BESIDE_MS = 1500, BESIDE_PX = 44
+
+/** `glide`: it stopped a gliding list; `lost`: the control stood there all the time; `moved`, `covered`; `gone`, `anew`: off the
+ *  page, `anew` with its like in its place; `off`: disabled; `leaving`; `beside`: the tap before this one fell just beside it. */
+export type DeadWhy = 'glide' | 'lost' | 'moved' | 'covered' | 'gone' | 'anew' | 'off' | 'leaving' | 'beside'
+/** `at`: the page's clock as the finger came down. `c`: 1 if it was pressed here after all; for `beside` how many px off. */
+export type DeadTap = { k: 'dead-tap'; at: number; el: Element; s: DeadWhy; ms: number; c: number }
+const listeners = new Set<(r: DeadTap) => void>()
+export function onDeadTap(fn: (r: DeadTap) => void) {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
+}
+const tell = (r: Omit<DeadTap, 'k'>) => { for (const fn of listeners) fn({ k: 'dead-tap', ...r }) }
+
+type Press = { id: number; mouse: boolean; target: Element; control: Element | null; x: number; y: number; at: number; touches: Event[]; up?: number; slid?: boolean; pressed?: true; timer?: number }
+
+const under = (p: Press) => document.elementFromPoint(p.x, p.y)
+const scrolled = new WeakMap<EventTarget, number>()
+const glided = (p: Press) => {
+  for (let el = p.control; el; el = el.parentElement) if (p.at - (scrolled.get(el) ?? -Infinity) < GLIDE_MS) return true
+  return false
+}
+function why(p: Press, el: Element): Exclude<DeadWhy, 'beside'> {
+  const now = under(p)
+  if (!el.isConnected) {
+    const like = now && controlOf(now)
+    return like && like.tagName === el.tagName && like.className === el.className ? 'anew' : 'gone'
+  }
+  if (el.matches(':disabled')) return 'off'
+  if (el.closest('[inert], [aria-hidden=true]')) return 'leaving'
+  if (now && el.contains(now)) return !p.mouse && glided(p) ? 'glide' : 'lost'
+  const r = el.getBoundingClientRect()
+  if (!r.width || !r.height) return 'leaving'
+  return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom ? 'covered' : 'moved'
+}
+/** The click he meant, where his finger was. */
+function pressAfterAll(p: Press) {
+  p.pressed = true
+  const to = p.target.isConnected ? p.target : p.control!
+  to.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, detail: 1, clientX: p.x, clientY: p.y, view: window }))
+}
+
+let press: Press | null = null
+// The last tap that fell on no control.
+let missed: Press | null = null
+
+function noClick(p: Press) {
+  if (p.touches.some((e) => e.defaultPrevented)) return
+  const el = p.control
+  if (!el) return void (missed = p)
+  const s = why(p, el), saves = (s === 'moved' || s === 'lost') && !el.matches(FIELD)
+  tell({ at: p.at, el, s, ms: Math.round(p.up! - p.at), c: saves ? 1 : 0 })
+  if (saves) pressAfterAll(p)
+}
+
+if (typeof window !== 'undefined') {
+  const heard = { capture: true, passive: true }
+  window.addEventListener('pointerdown', (e) => {
+    // A second finger makes neither of them a tap.
+    if (press && !press.up) return void (press = null)
+    press = null
+    if (!e.isTrusted || !e.isPrimary || e.button !== 0 || !(e.target instanceof Element)) return
+    press = { id: e.pointerId, mouse: e.pointerType === 'mouse', target: e.target, control: controlOf(e.target), x: e.clientX, y: e.clientY, at: e.timeStamp, touches: [] }
+  }, heard)
+  // Whether the app refused the touch is known once everyone has heard it.
+  const touch = (e: Event) => { press?.touches.push(e) }
+  listen(window, 'touchstart', touch, heard)
+  listen(window, 'touchend', touch, heard)
+  window.addEventListener('pointercancel', () => (press = null), heard)
+  window.addEventListener('pointerup', (e) => {
+    const p = press
+    if (!p || p.id !== e.pointerId) return
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP || (!p.mouse && e.timeStamp - p.at >= HOLD_MS)) return void (press = null)
+    p.up = e.timeStamp
+    p.slid = e.clientX !== p.x || e.clientY !== p.y
+    const last = missed
+    missed = null
+    if (last && p.at - last.at < BESIDE_MS && !last.control) {
+      const px = Math.round(Math.hypot(p.x - last.x, p.y - last.y)), el = px <= BESIDE_PX && p.control
+      if (el) tell({ at: p.at, el, s: 'beside', ms: Math.round(p.at - last.at), c: px })
+    }
+    p.timer = window.setTimeout(() => noClick(p), CLICK_MS)
+  }, heard)
+  window.addEventListener('click', (e) => {
+    const p = press
+    // A key's click and a script's are nobody's finger.
+    if (!p?.up || !e.isTrusted || !e.detail || e.timeStamp - p.up > CLICK_LATE_MS) return
+    clearTimeout(p.timer)
+    press = null
+    const swallow = () => { e.stopImmediatePropagation(); e.preventDefault() }
+    if (p.pressed) return swallow()
+    const el = p.control
+    if (!el) return void (missed = p)
+    if (el.contains(e.target as Node)) return
+    const s = why(p, el), there = s === 'lost' || s === 'glide', saves = (s === 'moved' || there) && !el.matches(FIELD)
+    // A mouse that slid off its edge, or let go on what the press itself brought: as the browser has it.
+    if (there && (p.mouse ? p.slid : !controlOf(e.target as Element))) return
+    tell({ at: p.at, el, s, ms: Math.round(p.up - p.at), c: saves ? 1 : 0 })
+    // Nor does the press go to a neighbour that has come into its place.
+    if (saves || (!p.mouse && s !== 'anew' && controlOf(e.target as Element))) swallow()
+    if (saves) pressAfterAll(p)
+  }, true)
+  // What scrolls once the finger is down is no glide it stopped.
+  listen(window, 'scroll', (e) => { if (e.target && (!press || press.up)) scrolled.set(e.target, performance.now()) }, heard)
+}
