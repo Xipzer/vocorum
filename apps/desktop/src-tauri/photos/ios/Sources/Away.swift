@@ -190,7 +190,7 @@ final class Away: NSObject, URLSessionDataDelegate {
   fileprivate func send(_ job: AwayJob) {
     let isFront = UIApplication.shared.applicationState != .background, now = Date()
     let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront)
-    guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, "") }
+    guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, 0, "") }
     var request = URLRequest(url: url)
     request.httpMethod = job.method
     job.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
@@ -219,11 +219,11 @@ final class Away: NSObject, URLSessionDataDelegate {
   }
 
   /// `line`: for the hub's log, or empty.
-  private func over(_ upload: String, _ file: String, _ line: String, _ request: Int? = nil) {
+  private func over(_ upload: String, _ file: String, _ status: Int, _ line: String, _ request: Int? = nil) {
     try? FileManager.default.removeItem(atPath: file)
     if let request, let last = newest[upload], last != request { return }
     newest[upload] = nil
-    upload.withCString { name in line.withCString { vocorumAwayOver(name, $0) } }
+    upload.withCString { name in line.withCString { vocorumAwayOver(name, UInt16(clamping: status), $0) } }
   }
 
   private static func mark(_ task: URLSessionTask) -> AwayMark? {
@@ -287,7 +287,7 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let id = task.taskIdentifier, status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-    if let mark = Away.mark(task) { over(mark.upload, mark.file, line(task, mark, status, error as NSError?), id) }
+    if let mark = Away.mark(task) { over(mark.upload, mark.file, status, line(task, mark, status, error as NSError?), id) }
     ours.remove(id)
     standing.remove(id)
     (asked[id], steps[id], metrics[id]) = (nil, nil, nil)
@@ -312,7 +312,7 @@ private func vocorumAway(_ news: UInt8)
 @_silgen_name("vocorum_away_began")
 private func vocorumAwayBegan(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_over")
-private func vocorumAwayOver(_ which: UnsafePointer<CChar>, _ line: UnsafePointer<CChar>)
+private func vocorumAwayOver(_ which: UnsafePointer<CChar>, _ status: UInt16, _ line: UnsafePointer<CChar>)
 
 @_cdecl("vocorum_away_start")
 func vocorumAwayStart() { Away.shared.start() }

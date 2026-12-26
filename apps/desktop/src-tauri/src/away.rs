@@ -7,7 +7,8 @@
 // (`again=1`), since iOS sends the same request again after a cut line.
 //
 // The app's own uploads (parts.rs) are here for as long as they run. A file the page sends itself is put aside by the
-// page (`away_keep`): nobody else can read it, and the page stands still while the app is away.
+// page (`away_keep`): nobody else can read it, and the page stands still while the app is away. What he sent and the hub has
+// not heard of, the page leaves here as one body (`away_left`): the app brings that itself as soon as he leaves, or iOS.
 
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
@@ -26,12 +27,18 @@ use tokio::sync::watch;
 use crate::homes::Home;
 
 const PATH: &str = "/client/uploads/parts/";
+/// Where the hub takes what he left behind (its src/left-behind.ts), and how that is called here: no upload has such an id.
+const BEHIND_PATH: &str = "/client/left-behind";
+const BEHIND: &str = "left behind";
 /// A piece of a file the page puts aside.
 const PIECE: usize = 1024 * 1024;
 
 /// What iOS is asked to do with the file it is given, which begins at this place of the upload. An error: why not, in fixed
 /// words and numbers, for the hub's log.
 type Ask = Box<dyn Fn(u64, PathBuf) -> BoxFuture<'static, Result<Value, String>> + Send + Sync>;
+
+/// The app's own request with all of it: the hub's status, or none where it was not reached.
+type Own = Box<dyn Fn() -> BoxFuture<'static, Option<u16>> + Send + Sync>;
 
 struct Up {
   name: String,
@@ -51,6 +58,9 @@ struct Up {
   handed: AtomicBool,
   /// The leaving in which iOS was last asked.
   tried: AtomicU64,
+  /// Of what the page left behind: the app sends that itself while he is away, once at a time.
+  own: Option<Own>,
+  brings: AtomicBool,
 }
 
 impl Up {
@@ -60,11 +70,12 @@ impl Up {
       let (of, name, path) = (of.clone(), named.clone(), format!("{PATH}{id}?at={at}&again=1"));
       Box::pin(async move { asks(&of, &name, "PUT", &path, "application/octet-stream", &rest).await }) as BoxFuture<'static, _>
     };
-    Up::of(name(home, upload), file, from, size, have, Box::new(ask), (folder(home), upload.into()))
+    Up::of(name(home, upload), file, from, size, have, Box::new(ask), (folder(home), upload.into()), None)
   }
 
-  fn of(name: String, file: &Path, from: u64, size: u64, have: u64, ask: Ask, rest: (PathBuf, String)) -> Arc<Up> {
-    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into() })
+  #[allow(clippy::too_many_arguments)]
+  fn of(name: String, file: &Path, from: u64, size: u64, have: u64, ask: Ask, rest: (PathBuf, String), own: Option<Own>) -> Arc<Up> {
+    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into() })
   }
 
   fn hand(&self, to_ios: bool) {
@@ -80,6 +91,21 @@ impl Up {
       system::go(&self.name);
     }
     given
+  }
+
+  /// It is at the hub, or not wanted any more. Whether it still stood here: another try may stand in its place by now.
+  fn done(self: &Arc<Up>) -> bool {
+    let mut ups = ups();
+    let here = ups.get(&self.name).is_some_and(|now| Arc::ptr_eq(now, self));
+    if here {
+      ups.remove(&self.name);
+      if self.given.load(Ordering::SeqCst) {
+        system::stop(&self.name, || ());
+      }
+    }
+    drop(ups);
+    turned();
+    here
   }
 }
 
@@ -177,16 +203,7 @@ impl Going {
 
 impl Drop for Going {
   fn drop(&mut self) {
-    let mut ups = ups();
-    // Another try of the same upload may stand in its place by now.
-    if ups.get(&self.0.name).is_some_and(|now| Arc::ptr_eq(now, &self.0)) {
-      ups.remove(&self.0.name);
-      if self.0.given.load(Ordering::SeqCst) {
-        system::stop(&self.0.name, || ());
-      }
-    }
-    drop(ups);
-    turned();
+    self.0.done();
   }
 }
 
@@ -303,6 +320,173 @@ pub async fn part<T, F: Future<Output = T>>(home: &Home, path_and_query: &str, l
     }
   }
   said
+}
+
+// MARK: what the page leaves behind
+
+/// By `behind`: the last one of each hub's page.
+static VERSIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+fn behind(home: &Home) -> String {
+  format!("{} {BEHIND}", home.label)
+}
+
+/// A piece of all that he sent and the hub has not heard of, as one body for BEHIND_PATH: a later version takes the place of
+/// the one before once it is whole, an older one is refused, and one of no size says that nothing is left.
+pub async fn left(home: &Home, version: u64, at: u64, size: u64, bytes: &[u8]) -> Result<(), String> {
+  let (name, folder, of) = (behind(home), folder(home), home.clone());
+  let up = |file: &Path| {
+    let (named, own, body) = (name.clone(), of.clone(), file.to_path_buf());
+    let ask = move |_, rest: PathBuf| {
+      let (of, name) = (of.clone(), named.clone());
+      Box::pin(async move { asks(&of, &name, "POST", BEHIND_PATH, "application/octet-stream", &rest).await }) as BoxFuture<'static, _>
+    };
+    let own = move || Box::pin(bring_behind(own.clone(), body.clone(), size)) as BoxFuture<'static, _>;
+    Up::of(name.clone(), file, 0, size, 0, Box::new(ask), (folder.clone(), BEHIND.into()), Some(Box::new(own)))
+  };
+  left_in(&name, &folder, version, at, size, bytes, up).await
+}
+
+async fn left_in(name: &str, folder: &Path, version: u64, at: u64, size: u64, bytes: &[u8], up: impl FnOnce(&Path) -> Arc<Up>) -> Result<(), String> {
+  if bytes.len() > PIECE || at.checked_add(bytes.len() as u64).is_none_or(|end| end > size) {
+    return Err("Not a piece of it.".into());
+  }
+  let last = |is: &dyn Fn(&mut u64) -> bool| is(VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().entry(name.into()).or_default());
+  if !last(&|last| {
+    *last = version.max(*last);
+    *last == version
+  }) {
+    return Err("A later one is here.".into());
+  }
+  let file = folder.join(format!("{BEHIND}-{version}.kept"));
+  if size > 0 {
+    if at == 0 {
+      forget(&mut ups(), name, &file);
+    }
+    if add(&file, at, bytes).map_err(|e| e.to_string())? < size {
+      return Ok(());
+    }
+  }
+  // What an earlier start of the app gave iOS ends too: two of them would cut each other's files at the hub.
+  let old = ups().remove(name);
+  turned();
+  let ended = stopped(name).await;
+  drop(old);
+  if !last(&|last| *last == version) {
+    return Ok(());
+  }
+  for old in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| size == 0 || *f != file) {
+    if old.extension().is_some_and(|e| e == "kept") && old.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(BEHIND)) {
+      let _ = std::fs::remove_file(old);
+    }
+  }
+  if size == 0 {
+    return ended;
+  }
+  let up = up(&file);
+  ups().insert(name.into(), up.clone());
+  if AWAY.load(Ordering::SeqCst) {
+    bring(up);
+  }
+  Ok(())
+}
+
+/// The hub has said what becomes of it, and the same body would hear the same again.
+fn ends_it(status: u16) -> bool {
+  !matches!(status, 0 | 401 | 408 | 429 | 500..)
+}
+
+/// It is up to the hub now.
+fn taken(up: &Arc<Up>) {
+  if up.done() {
+    let _ = std::fs::remove_file(&up.file);
+  }
+}
+
+/// While he is away the app sends it itself, again as long as the hub says nothing, and iOS once the app is not to.
+fn bring(up: Arc<Up>) {
+  if up.own.is_none() || up.brings.swap(true, Ordering::SeqCst) {
+    return;
+  }
+  let busy = busy();
+  tauri::async_runtime::spawn(async move {
+    let Some(own) = &up.own else { return };
+    let wanted = || AWAY.load(Ordering::SeqCst) && ups().get(&up.name).is_some_and(|now| Arc::ptr_eq(now, &up));
+    loop {
+      let mut turn = turns().subscribe();
+      let unwanted = async {
+        while wanted() {
+          let _ = turn.changed().await;
+        }
+      };
+      let sends = async {
+        loop {
+          let said = here(|| sleeping() || up.handed.load(Ordering::SeqCst), |said: &Option<u16>| said.is_none() && up.give_way(), own).await;
+          if let Some(status) = said.filter(|status| ends_it(*status)) {
+            return status;
+          }
+          tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+      };
+      tokio::select! {
+        biased;
+        _ = unwanted => {}
+        status = sends => {
+          tell(&up.name, &format!("status {status}, sent by the app; {} bytes", up.size));
+          taken(&up);
+        }
+      }
+      up.brings.store(false, Ordering::SeqCst);
+      // He may have left again meanwhile.
+      if !wanted() || up.brings.swap(true, Ordering::SeqCst) {
+        break;
+      }
+    }
+    drop(busy);
+  });
+}
+
+async fn bring_behind(home: Home, file: PathBuf, size: u64) -> Option<u16> {
+  let hub = home.signed_in()?;
+  // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
+  let token = hub.proved_token().await.ok()?;
+  let file = std::fs::File::open(file).ok()?;
+  let body = futures_util::stream::try_unfold(file, |mut file| async move {
+    let read = tokio::task::spawn_blocking(move || {
+      let mut piece = vec![0u8; PIECE];
+      file.read(&mut piece).map(|n| {
+        piece.truncate(n);
+        (n > 0).then(|| (bytes::Bytes::from(piece), file))
+      })
+    });
+    read.await.map_err(std::io::Error::other)?
+  });
+  let request = hub.transfers.post(hub.url(BEHIND_PATH)).bearer_auth(token).header(crate::hub::KEY_HEADER, &hub.config.key_id);
+  let request = request.header("content-type", "application/octet-stream").header("content-length", size).body(reqwest::Body::wrap_stream(body));
+  let said = async {
+    let response = request.send().await.ok()?;
+    let status = response.status().as_u16();
+    response.bytes().await.ok().map(|_| status)
+  };
+  tokio::select! {
+    said = said => said,
+    _ = hub.gone() => None,
+  }
+}
+
+/// Log Out, or a hub that knows this device no more: nothing of his waits for it here, nor with iOS.
+pub fn empty(home: &Home) {
+  let mut names = vec![behind(home)];
+  names.extend(ups().keys().filter(|name| name.strip_prefix(&home.label).is_some_and(|rest| rest.starts_with(' ')) && **name != names[0]).cloned().collect::<Vec<_>>());
+  for name in names {
+    ups().remove(&name);
+    system::stop(&name, || ());
+  }
+  turned();
+  if let Some(versions) = VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+    versions.remove(&behind(home));
+  }
+  let _ = std::fs::remove_dir_all(folder(home));
 }
 
 /// What a page left here that has ended since: it puts its files aside anew. What iOS was given goes away when iOS says
@@ -551,6 +735,8 @@ fn leaves() {
   }
   may_come();
   stay_awake();
+  let left: Vec<_> = ups().values().filter(|up| up.own.is_some()).cloned().collect();
+  left.into_iter().for_each(bring);
 }
 
 fn gone() {
@@ -590,10 +776,13 @@ fn began(which: &str) {
   }
 }
 
-/// iOS is done with it, however it ended.
-fn over(which: &str) {
-  if let Some(up) = ups().get(which) {
-    up.given.store(false, Ordering::SeqCst);
+/// iOS is done with it, however it ended. `status`: the hub's answer, or 0.
+fn over(which: &str, status: u16) {
+  let up = ups().get(which).cloned();
+  if let Some(up) = up {
+    if up.given.swap(false, Ordering::SeqCst) && up.own.is_some() && ends_it(status) {
+      taken(&up);
+    }
     up.hand(false);
   }
 }
@@ -618,8 +807,8 @@ mod system {
       News::Front => super::front(),
       News::Back => super::back(),
       News::Began(which) => super::began(&which),
-      News::Over(which, line) => {
-        super::over(&which);
+      News::Over(which, status, line) => {
+        super::over(&which, status);
         super::tell(&which, &line);
       }
     });
@@ -715,7 +904,7 @@ mod tests {
         Box::pin(async move { Ok(json!({ "name": name })) })
       }
     });
-    let up = Up::of(name.into(), &folder.join("film"), 0, 10, 4, ask, (folder, "u".into()));
+    let up = Up::of(name.into(), &folder.join("film"), 0, 10, 4, ask, (folder, "u".into()), None);
     ups().insert(name.into(), up.clone());
     Going(up)
   }
@@ -761,7 +950,7 @@ mod tests {
     back();
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!runs.is_finished(), "iOS has not let go of it");
-    over("a");
+    over("a", 0);
     assert!(!done(runs).await);
     assert_eq!(made.load(Ordering::SeqCst), 2);
   }
@@ -818,7 +1007,7 @@ mod tests {
     let other = film("e");
     began("e");
     assert!(other.0.handed.load(Ordering::SeqCst));
-    over("d");
+    over("d", 0);
     assert!(!done(runs).await);
   }
 
@@ -833,6 +1022,101 @@ mod tests {
     assert_eq!(line, "tell not made: not written: NotFound 2; 6 of 10 bytes left");
     assert!(line.chars().all(|c| c.is_ascii_alphanumeric() || " .,:;()-".contains(c)));
     assert!(!going.0.handed.load(Ordering::SeqCst) && !going.0.given.load(Ordering::SeqCst));
+  }
+
+  /// What the page left behind, of ten bytes: each request of the app's own for it is one of `answers` (0: none).
+  async fn leave_behind(of: &str, version: u64, answers: &Arc<Mutex<Vec<u16>>>) -> Result<(), String> {
+    let folder = std::env::temp_dir().join(format!("vocorum-behind-{}-{of}", std::process::id()));
+    let up = |file: &Path| {
+      let (name, rest, answers) = (of.to_string(), (folder.clone(), BEHIND.to_string()), answers.clone());
+      let named = name.clone();
+      let ask = move |_, _| {
+        let name = named.clone();
+        Box::pin(async move { Ok(json!({ "name": name })) }) as BoxFuture<'static, _>
+      };
+      let own = move || {
+        let answers = answers.clone();
+        Box::pin(async move {
+          system::SAID.lock().unwrap().push("own".into());
+          let said = answers.lock().unwrap().pop();
+          match said {
+            Some(said) => Some(said).filter(|s| *s > 0),
+            None => std::future::pending().await,
+          }
+        }) as BoxFuture<'static, _>
+      };
+      Up::of(name, file, 0, 10, 0, Box::new(ask), rest, Some(Box::new(own)))
+    };
+    left_in(of, &folder, version, 0, 10, &[version as u8; 4], up).await?;
+    left_in(of, &folder, version, 4, 10, &[version as u8; 6], up).await
+  }
+
+  fn behind_files(of: &str) -> Vec<Vec<u8>> {
+    let folder = std::env::temp_dir().join(format!("vocorum-behind-{}-{of}", std::process::id()));
+    std::fs::read_dir(folder).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "kept")).map(|f| std::fs::read(f.path()).unwrap()).collect()
+  }
+
+  fn counted(what: &str) -> usize {
+    said().iter().filter(|s| *s == what).count()
+  }
+
+  #[tokio::test]
+  async fn what_he_left_behind_the_app_brings_at_once_and_the_later_one_counts() {
+    let _one = alone().await;
+    let answers = Arc::new(Mutex::new(vec![200, 503, 0]));
+    leave_behind("l1", 1, &answers).await.unwrap();
+    leave_behind("l1", 3, &answers).await.unwrap();
+    assert!(leave_behind("l1", 2, &answers).await.is_err());
+    assert_eq!((behind_files("l1"), counted("own")), (vec![vec![3; 10]], 0));
+    leaves();
+    // No answer, and one that passes: the same again.
+    within(4, || counted("own") == 3).await;
+    within(2, || has("tell status 200, sent by the app; 10 bytes")).await;
+    assert!(behind_files("l1").is_empty() && ups().is_empty(), "{:?}", said());
+    // A new one while he is away.
+    answers.lock().unwrap().push(409);
+    leave_behind("l1", 4, &answers).await.unwrap();
+    within(2, || has("tell status 409, sent by the app; 10 bytes")).await;
+    assert!(ups().is_empty());
+  }
+
+  #[tokio::test]
+  async fn what_he_left_behind_goes_to_ios_when_the_app_sleeps_and_back_to_the_app_with_him() {
+    let _one = alone().await;
+    let answers = Arc::new(Mutex::new(vec![]));
+    leave_behind("l2", 1, &answers).await.unwrap();
+    leaves();
+    gone();
+    within(2, || has("send l2") && has("own")).await;
+    ends();
+    within(2, || has("rest")).await;
+    // Cut on the way: it stays, for the next time.
+    over("l2", 503);
+    assert_eq!(behind_files("l2").len(), 1);
+    back();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!((counted("own"), ups().get("l2").unwrap().brings.load(Ordering::SeqCst)), (1, false), "{:?}", said());
+    leaves();
+    gone();
+    within(2, || counted("send l2") == 2 && counted("own") == 2).await;
+    ends();
+    over("l2", 200);
+    assert!(ups().is_empty() && behind_files("l2").is_empty());
+  }
+
+  #[tokio::test]
+  async fn nothing_left_behind_any_more_ends_it_everywhere() {
+    let _one = alone().await;
+    let answers = Arc::new(Mutex::new(vec![]));
+    leave_behind("l3", 1, &answers).await.unwrap();
+    leaves();
+    within(2, || has("send l3") && has("own")).await;
+    let folder = ups().get("l3").unwrap().rest.0.clone();
+    system::SAID.lock().unwrap().clear();
+    left_in("l3", &folder, 2, 0, 0, &[], |_| unreachable!()).await.unwrap();
+    assert!(has("stop l3") && ups().is_empty() && behind_files("l3").is_empty());
+    assert!(leave_behind("l3", 1, &answers).await.is_err());
+    assert!([200, 400, 404, 409, 413].into_iter().all(ends_it) && ![0, 401, 408, 429, 500, 503].into_iter().any(ends_it));
   }
 
   #[tokio::test]
@@ -852,7 +1136,7 @@ mod tests {
     std::fs::create_dir_all(&folder).unwrap();
     let film: Vec<u8> = (0..100).collect();
     std::fs::write(folder.join("film"), &film).unwrap();
-    let up = Up::of("r".into(), &folder.join("film"), 0, 100, 0, Box::new(|_, _| Box::pin(async { Err(String::new()) })), (folder.clone(), "u".into()));
+    let up = Up::of("r".into(), &folder.join("film"), 0, 100, 0, Box::new(|_, _| Box::pin(async { Err(String::new()) })), (folder.clone(), "u".into()), None);
     let of = |have| {
       let (at, rest) = rest_for(&up, have).unwrap();
       assert_eq!(std::fs::read(&rest).unwrap(), film[at as usize..]);

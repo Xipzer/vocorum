@@ -890,6 +890,21 @@ async fn away_let_go(home: Home, upload: String) -> Result<(), String> {
   away::let_go(&home, &upload).await
 }
 
+/// A piece (raw bytes, up to 1 MB) of all he sent that the hub has not heard of, as the one body the hub takes at
+/// /client/left-behind (feature "away-left"): the app sends it once he has left, or iOS does. Headers: "x-version", larger
+/// for each new one (an older one is refused); "x-at", the piece's place; "x-size", all of it, or 0 when nothing is left.
+#[tauri::command]
+async fn away_left(home: Home, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+  let number = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).ok_or(format!("no {name}"));
+  let (version, size) = (number("x-version")?, number("x-size")?);
+  let bytes = match request.body() {
+    tauri::ipc::InvokeBody::Raw(bytes) => bytes.as_slice(),
+    _ if size == 0 => &[],
+    _ => return Err("no bytes".into()),
+  };
+  away::left(&home, version, if size == 0 { 0 } else { number("x-at")? }, size, bytes).await
+}
+
 #[tauri::command]
 async fn hub_socket_close(home: Home, id: u64) -> Result<(), String> {
   home.sockets.close(id).await;
@@ -1517,6 +1532,7 @@ pub fn run() {
       hub_socket_send,
       away_keep,
       away_let_go,
+      away_left,
       hub_socket_close,
       hub_fresh,
       #[cfg(feature = "dock")]

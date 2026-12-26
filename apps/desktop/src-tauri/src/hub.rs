@@ -663,6 +663,11 @@ impl Hub {
     }
   }
 
+  /// Once another connection has taken the place of this one.
+  pub async fn gone(&self) {
+    let _ = self.dead.subscribe().wait_for(|dead| *dead).await;
+  }
+
   // One request with the bearer token; on 401 sign in once more and retry.
   // The body is shared, not copied, when a refused token makes it go again (an upload can be large).
   pub async fn send(&self, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: impl Into<bytes::Bytes>) -> Result<Carried, HubError> {

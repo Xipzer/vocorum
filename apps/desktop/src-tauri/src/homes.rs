@@ -421,6 +421,7 @@ impl Home {
   pub fn empty(&self) {
     #[cfg(desktop)]
     crate::films::forget(self);
+    crate::away::empty(self);
     self.pieces.forget();
     self.kept.empty();
   }
