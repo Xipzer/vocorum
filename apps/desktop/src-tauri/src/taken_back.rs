@@ -7,7 +7,7 @@
 
 #![cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -25,6 +25,8 @@ struct Inner {
   runs: bool,
   /// Asked for once more while it ran: the hub may be there by now.
   again: bool,
+  /// By the key, which of its tries is the newest.
+  tries: HashMap<String, u64>,
 }
 
 pub struct TakenBack {
@@ -61,6 +63,14 @@ impl TakenBack {
     self.write(&inner);
   }
 
+  /// He took back this try of it (`mine`, from `wanted`). It may hear of that late, on a slow line: once a newer one goes up
+  /// under the same key, the upload is that one's.
+  pub fn ended(&self, upload: &str, key: &str, mine: u64) {
+    if self.inner().tries.get(key) == Some(&mine) {
+      self.add(upload, key);
+    }
+  }
+
   /// This device leaves the hub.
   pub fn empty(&self) {
     let mut inner = self.inner();
@@ -68,8 +78,8 @@ impl TakenBack {
     self.write(&inner);
   }
 
-  /// The upload with this key is to begin again.
-  pub async fn wanted(&self, key: &str) {
+  /// The upload with this key is to begin, perhaps again. The number of this try of it.
+  pub async fn wanted(&self, key: &str) -> u64 {
     let mut turn = self.turn.subscribe();
     loop {
       {
@@ -81,7 +91,9 @@ impl TakenBack {
           if inner.open.len() < before {
             self.write(&inner);
           }
-          return;
+          let mine = inner.tries.entry(key.into()).or_default();
+          *mine += 1;
+          return *mine;
         }
       }
       let _ = turn.changed().await;
@@ -216,6 +228,18 @@ mod tests {
     wanted.await;
     says.await.unwrap();
     assert_eq!(asked(&TakenBack::new(&dir), |_| panic!("he wants them all")).await, [""; 0]);
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[tokio::test]
+  async fn a_try_that_hears_late_that_he_took_it_back_does_not_end_the_one_after_it() {
+    let dir = folder("late");
+    let back = TakenBack::new(&dir);
+    let (first, second) = (back.wanted("key1").await, back.wanted("key1").await);
+    back.ended("upload1", "key1", first);
+    assert_eq!(asked(&back, |_| panic!("the second one is on its way")).await, [""; 0]);
+    back.ended("upload1", "key1", second);
+    assert_eq!(asked(&back, |_| Ok(serde_json::Value::Null)).await, ["upload1"]);
     std::fs::remove_dir_all(dir).unwrap();
   }
 

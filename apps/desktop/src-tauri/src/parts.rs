@@ -85,13 +85,13 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
   }
   named(&mut headers, file.key);
   let key = format!("sha256-{key}");
-  tokio::select! {
-    _ = async {
+  let mine = tokio::select! {
+    mine = async {
       away::may_begin(&home.label, &key).await;
-      home.taken_back.wanted(&key).await;
-    } => {}
+      home.taken_back.wanted(&key).await
+    } => mine,
     _ = stop.ended() => return Err(CANCELLED.into()),
-  }
+  };
   let begun = ask(home, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
   let id = begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).ok_or("The hub answered with no upload.")?.to_string();
   let at = format!("/client/uploads/parts/{id}");
@@ -129,7 +129,7 @@ pub async fn send(home: &Home, mut file: File<'_>, sent: impl Fn(&str, Option<u6
         going.leave();
       } else {
         // He does not want it: the hub need not keep what it has.
-        home.taken_back.add(&id, &key);
+        home.taken_back.ended(&id, &key, mine);
         crate::taken_back::say_soon(home);
       }
       Err(CANCELLED.into())
