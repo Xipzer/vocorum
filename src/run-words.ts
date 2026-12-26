@@ -1,6 +1,7 @@
 // A run that stopped, or waits to try again, as a line elsewhere says it: a list, an alert, a reminder, Agents.
 // The chat keeps the provider's own words. Read from Kimaki's Resume controls alone, ordinary components whose
 // custom_id is `run-resume:<attempt>:<cause>`, a model button adding `:<providerID/modelID>`; never from the error text.
+import { messageWords } from './message-words.ts'
 import { modelWords } from './thread-model.ts'
 
 export type ResumeCause = 'network' | 'blocked' | 'login' | 'request' | 'wait' | 'account' | 'model'
@@ -29,8 +30,9 @@ export function resumeControl(customId: unknown): ResumeControl | null {
 // "-# retrying in 2m (attempt 3): …", its time written out or as <t:…> markup.
 const RETRY = /^\s*(?:-#\s+)?retrying\s+(in \d+[dhms](?: \d+[hms])?)[^(]*\(attempt #?(\d+)\)/
 
-/** `content` as a line elsewhere says it: `components` are the message's, parsed or as stored. Only a bot's message has any. */
-export const runWords = (components: unknown, content: string) => stopWords(components, content) ?? modelWords(content)
+/** `content` as a line elsewhere says it: `components` are the message's, parsed or as stored. Only a bot's message has any,
+ *  and one that has no text of its own says theirs. */
+export const runWords = (components: unknown, content: string) => stopWords(components, content) ?? modelWords(messageWords({ content, components }))
 
 function stopWords(components: unknown, content: string): string | null {
   if (typeof components === 'string') {

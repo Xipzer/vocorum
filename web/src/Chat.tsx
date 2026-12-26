@@ -71,7 +71,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, dayMonth, fullStamp, headDay, headTime, lineWords, longDay, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, dayMonth, fullStamp, headDay, headTime, lineText, longDay, messageWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
@@ -1557,7 +1557,7 @@ const MessageItem = memo(function MessageItem({
       at,
       title: 'Pin message?',
       confirm: true,
-      subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || `Message from ${name}`,
+      subtitle: plain(messageWords(message), ctx.userName, ctx.channelName).slice(0, 80) || `Message from ${name}`,
       groups: [[{ label: 'Pin', icon: 'pin', run: apply }, { label: 'Cancel', icon: 'close', run: () => {} }]],
     })
   }
@@ -1651,7 +1651,7 @@ const MessageItem = memo(function MessageItem({
           <Emoji immediate emoji={emoji} />
         </button>
       )),
-      subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
+      subtitle: plain(messageWords(message), ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [
         !mayReact ? [] : [
           { label: W.addReaction, icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
@@ -1687,7 +1687,7 @@ const MessageItem = memo(function MessageItem({
       at,
       title: 'Delete message?',
       confirm: true,
-      subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
+      subtitle: plain(messageWords(message), ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => { setGoing(true); void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch((e: Error) => { setGoing(false); onError(e) }) } }]],
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
@@ -2256,7 +2256,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
   // Only with its writer shown: the words of a message he may not read stay out, as its writer does.
   const content = (author && tip?.content) || session?.lastStep || ''
   // Use the same non-interactive, spoiler-safe text as the DM list.
-  const words = plain(lineWords(content, author?.writer), ctx.userName, ctx.channelName)
+  const words = lineText({ content, writer: author?.writer, attachments: (author && tip?.attachments) || 0 }, ctx.userName, ctx.channelName)
   return (
     <>
     {/* Discord's spine: from under the avatar (or the "started a thread" glyph) round into the card. */}

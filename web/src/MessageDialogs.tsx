@@ -14,7 +14,7 @@ import { can, channelIcon, P } from './perms.ts'
 import { SendButton } from './SendButton.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
-import { plain } from './text.ts'
+import { messageWords, plain } from './text.ts'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 import { threadsFrom } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -25,7 +25,7 @@ const MAX_TARGETS = 5
 
 // The message being acted on, as one quoted line.
 function Quote({ message, name, ctx }: { message: Message; name: string; ctx: MarkdownContext }) {
-  const text = plain(message.content, ctx.userName, ctx.channelName) || (message.attachments.length ? `${message.attachments.length} attachment${message.attachments.length > 1 ? 's' : ''}` : '')
+  const text = plain(messageWords(message), ctx.userName, ctx.channelName) || (message.attachments.length ? `${message.attachments.length} attachment${message.attachments.length > 1 ? 's' : ''}` : '')
   return (
     <div className="message-quote">
       <strong>{name}</strong>

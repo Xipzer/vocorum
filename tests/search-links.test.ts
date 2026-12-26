@@ -46,6 +46,7 @@ const SENT: Array<[name: string, message: object, link: boolean]> = [
   ['code, then a real address', words('Run `curl http://127.0.0.1:8080/` then open https://example.com/live'), true],
   ['an address in a card', card('Report: https://example.com/report'), true],
   ['an address as code in a card', card('Try `http://localhost:5173` in a browser'), false],
+  ['an address between two marks that are not one code', { flags: 1 << 15, components: [{ type: 10, content: 'A ` at https://example.com/one' }, { type: 10, content: 'and ` alone' }] }, true],
   ['a preview with its own address', { embeds: [{ title: 'A post', url: 'https://example.com/post' }] }, true],
   ["an address only in a preview's words", { embeds: [{ title: 'Note', description: 'see https://example.com/inside' }] }, false],
   ['a scheme with nothing after it', words('the scheme is https:// and nothing else'), false],

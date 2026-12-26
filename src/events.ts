@@ -787,7 +787,7 @@ export class ClientEvents {
     if ((event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK') && data.channel_id && this.hub.dms.get(data.channel_id)) data = { ...data, last_message: await this.hub.dms.lastMessage(data.channel_id) }
     const payload = this.hub.relativize(JSON.stringify({ t: event, d: data }))
     // Viewing the channel alone does not grant access to its earlier messages.
-    const historyPayload = previous && JSON.stringify({ t: event, d: { ...data, ...previous } })
+    const historyPayload = previous && this.hub.relativize(JSON.stringify({ t: event, d: { ...data, ...previous } }))
     // The shared payload never carries a receipt. Look it up only for an
     // authorised author and reuse that version across their devices.
     let authorPayload: string | undefined

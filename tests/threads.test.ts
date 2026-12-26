@@ -68,3 +68,19 @@ test('a thread from a message has the message id, and the message carries the th
   expect((await phone.json('/client/state')).threads.find((c: { id: string }) => c.id === thread.id)).toMatchObject(expected)
   ws.close()
 })
+
+test('what a deletion brings back to a card has the hub\'s own files by the address every message has them by', async () => {
+  const thread = await general.threads.create({ name: 'Charts' })
+  const events: Array<{ t: string; d: any }> = []
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: phone.origin, cookie: phone.cookie!, 'tailscale-user-login': LOGIN } })
+  ws.on('message', (data) => events.push(JSON.parse(String(data))))
+  await new Promise((resolve) => ws.once('open', resolve))
+  await thread.send(`The chart: ${t.hub.localUrl}/attachments/1/chart.png`)
+  const last = await thread.send('Done.')
+  await last.delete()
+  const gone = await waitFor(() => events.find((e) => e.t === 'MESSAGE_DELETE' && e.d.id === last.id))
+  const now = (await phone.json('/client/state')).threads.find((c: { id: string }) => c.id === thread.id).last_message
+  expect(now.content).toBe('The chart: /attachments/1/chart.png')
+  expect(gone.d.last_message).toEqual(now)
+  ws.close()
+})

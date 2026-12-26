@@ -7,7 +7,7 @@ import { useDeleteState } from './deferred-delete.ts'
 import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
-import { plain } from './text.ts'
+import { messageWords, plain } from './text.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -111,7 +111,7 @@ export function PickRow({ message, allowed, selection, children }: { message: Me
   if (deleting === 'waiting' || deleting === 'sent') return children
   const name = message.author.global_name ?? message.author.username
   const file = listedFiles(message)[0]
-  const excerpt = plain(message.content).slice(0, 100) || (file && shownFileName(file)) || message.embeds[0]?.title || 'Message'
+  const excerpt = plain(messageWords(message)).slice(0, 100) || (file && shownFileName(file)) || message.embeds[0]?.title || 'Message'
   return <div className={`pick-row${checked ? ' picked' : ''}${allowed ? '' : ' unavailable'}`}>
     <div inert>{children}</div>
     {allowed && <button className="message-choice" role="checkbox" aria-checked={checked} aria-label={`${name}: ${excerpt}`} data-pick-id={message.id} disabled={selection.busy} onClick={(e) => selection.toggle(e.currentTarget, e.shiftKey)}>

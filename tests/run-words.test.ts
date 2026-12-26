@@ -1,4 +1,6 @@
 // How a run that stopped reads outside its chat: its cause in a few words, never the provider's own (src/run-words.ts).
+// And a message whose words are only inside its components, a table's or a callout's: those (src/message-words.ts).
+import { MessageFlags } from 'discord.js'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { PushPayload } from '../src/notifications.ts'
 import { messagePreview } from '../src/preview-text.ts'
@@ -16,6 +18,20 @@ test('a cause in a few words; a retry with its time; everything else as it is', 
   expect(runWords(control('wait'), '-# retrying <t:1766400000:R>, at <t:1766400000:t> (attempt 2): sample')).toBe('Waiting to try again.')
   for (const c of [undefined, null, [], '[]', '{broken run-resume:', control('later'), [{ type: 1, components: [{ type: 2, custom_id: 'other' }] }]]) expect(runWords(c, raw)).toBe(raw)
   expect(messagePreview({ id: '1', authorId: '2', content: raw, attachments: '[]', components: JSON.stringify(control('login')), extra: null }).content).toBe('The model’s login expired.')
+})
+
+const box = (...texts: string[]) => ({ type: 17, components: texts.map((content) => ({ type: 10, content })) })
+
+test('a message without a text of its own says what stands inside its components; a covered box says only that it is one', () => {
+  const table = [box('## Left out', '901: a comma'), { type: 9, components: [{ type: 10, content: '902: no date' }], accessory: { type: 2, style: 2, label: 'Open', custom_id: 'open' } }]
+  for (const components of [table, JSON.stringify(table)]) {
+    expect(runWords(components, '')).toBe('## Left out\n901: a comma\n902: no date')
+    expect(runWords(components, 'Two rows:')).toBe('Two rows:')
+  }
+  expect(messagePreview({ id: '1', authorId: '2', content: '', attachments: '[]', components: JSON.stringify(table), extra: null }).content).toBe('## Left out\n901: a comma\n902: no date')
+  expect(runWords([{ ...box('901: a comma'), spoiler: true }], '')).toBe('Spoiler')
+  const picture = [{ type: 12, items: [{ media: { url: 'https://example.com/a.png' } }] }]
+  for (const none of [undefined, null, [], '[]', '{broken', control('later'), picture, [box(' ')]]) expect(runWords(none, '')).toBe('')
 })
 
 let t: Awaited<ReturnType<typeof startTestHub>>, demo: Awaited<ReturnType<typeof startDemoBot>>, owner: TestDevice
@@ -53,4 +69,16 @@ test('the newest message of a thread and its state say the cause, and an error t
   const state = await owner.json('/client/state')
   expect(state.threads.find((c: { id: string }) => c.id === thread.id).last_message.content).toBe('Out of credit or at its limit.')
   await expect.poll(() => t.hub.sessions.summaryOf(thread.id)).toMatchObject({ state: 'failed', error: 'Out of credit or at its limit.' })
+})
+
+test('a table is said on its thread\'s card, in the list of reminders and when one is due', async () => {
+  const thread = await demo.kimaki.threads.create({ name: 'Rows left out' })
+  const m = await thread.send({ flags: MessageFlags.IsComponentsV2, components: [box('901: a comma')] } as never)
+  const state = await owner.json('/client/state')
+  expect.soft(state.threads.find((c: { id: string }) => c.id === thread.id).last_message).toMatchObject({ id: m.id, content: '901: a comma' })
+  const r = await owner.json('/client/reminders', { method: 'POST', json: { channel_id: thread.id, message_id: m.id, at: Date.now() + 3_600_000 } })
+  const row = (await owner.json('/client/schedules')).schedules.find((s: { id: string }) => s.id === r.id)
+  expect.soft(row.message.content).toBe('901: a comma')
+  await t.hub.schedules.runDue(r.at)
+  expect.soft(notices.filter((n) => n.message_id === m.id && n.kind === 'reminder').map((n) => n.body)).toEqual(['901: a comma'])
 })

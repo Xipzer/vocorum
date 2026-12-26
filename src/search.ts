@@ -6,6 +6,7 @@ import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { mediaType } from './media-type.ts'
+import { componentText } from './message-words.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './hidden-words.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
@@ -176,15 +177,6 @@ const HIDDEN = '\uE000'
 
 const CODE = /```[\s\S]*?```|`[^`\n]+`/g
 const ADDRESS = /\[[^\]\n]+\]\(<?(https?:\/\/[^\s)>]+)>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])/g
-type Part = { type?: unknown; content?: unknown; components?: unknown; accessory?: unknown } | null
-
-function componentText(components: unknown): string {
-  if (!Array.isArray(components)) return ''
-  return (components as Part[])
-    .flatMap((c) => (c && typeof c === 'object' ? [c.type === 10 && typeof c.content === 'string' ? c.content : '', componentText(c.components), c.accessory ? componentText([c.accessory]) : ''] : []))
-    .filter(Boolean)
-    .join(' ')
-}
 export function hasLink(message: { content: string; components?: unknown; embeds?: Array<{ url?: unknown } | null> }): boolean {
   const text = `${message.content}\n${componentText(message.components)}`.replace(CODE, ' ')
   return [...text.matchAll(ADDRESS)].some((m) => wholeAddress((m[1] ?? m[2] ?? m[3])!)) || (message.embeds ?? []).some((e) => typeof e?.url === 'string' && /^https?:\/\//i.test(e.url))

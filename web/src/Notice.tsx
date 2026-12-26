@@ -15,7 +15,7 @@ import { can, P } from './perms.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { frameOf } from './guests/frames.ts'
 import { authorName, byId, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES, useStore, writerMachine } from './store.ts'
-import { plain } from './text.ts'
+import { messageWords, plain } from './text.ts'
 import { handling } from './perf.ts'
 import { focusHome } from './live-rows.ts'
 
@@ -173,7 +173,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
   const machine = writerMachine(message.author, machineOf(state, channel))
   const name = authorName(state.machine_bots, message.author, machine)
   const color = state.users.find((u) => u.id === message.author.id)?.color
-  const text = plain(message.content ?? '') || (message.attachments?.length ? 'Sent a file' : message.embeds?.[0]?.title ?? message.embeds?.[0]?.description ?? 'Sent a message')
+  const text = plain(messageWords(message)) || (message.attachments?.length ? 'Sent a file' : message.embeds?.[0]?.title ?? message.embeds?.[0]?.description ?? 'Sent a message')
   const where = isDm(channel) ? null : thread ? (
     <>
       <Icon name="thread" size={14} />

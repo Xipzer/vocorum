@@ -1,7 +1,7 @@
 // Plain text for places that cannot render markdown: session titles, reply
 // previews, sheet headers. Mentions become names, markdown marks go away.
 
-import type { Component, Message } from './api.ts'
+import type { DmPreview, Message } from './api.ts'
 import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { CHAT_LINKS } from '../../src/chat-link.ts'
@@ -9,6 +9,7 @@ import { displayText } from '../../src/hidden-words.ts'
 import { mediaType } from '../../src/media-type.ts'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { modelWords } from '../../src/thread-model.ts'
+import { componentText } from '../../src/message-words.ts'
 import { WRITTEN } from '../../src/source-line.ts'
 import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
@@ -96,15 +97,8 @@ export function sessionLine(text: string, here: string, userName: (id: string) =
     .replace(/#\u0001/g, 'another session')
 }
 
-// The text a message carries inside its components (Discord's text displays, at any depth).
-export function componentText(components: Component[] | undefined): string {
-  return (components ?? [])
-    .flatMap((c) => [c.type === 10 && typeof c['content'] === 'string' ? c['content'] : '', componentText(c['components']), c['accessory'] ? componentText([c['accessory']]) : ''])
-    .filter(Boolean)
-    .join(' ')
-}
-
 export { askWords, saidIn, together } from '../../src/ask-words.ts'
+export { messageWords } from '../../src/message-words.ts'
 
 // What a message with no text carries, named for a one-line preview.
 function carried(message: Pick<Message, 'attachments' | 'components' | 'flags' | 'voice_note' | 'local_voice'>): string {
@@ -190,6 +184,10 @@ export function agentWords(content: string, notes = false): string {
 
 /** The words of a message for one line: what an agent asks to be allowed as its card says it, another agent's without the marks of the bot that wrote them out, also when it is not known which one it was. */
 export const lineWords = (content: string, writer?: object) => permissionWords(content) ?? (writer || WRITTEN.test(content) ? agentWords(content) : content)
+
+/** What a list's line says of a chat's last message, in the Messages list and on a thread's card: its words, else how many files it has. */
+export const lineText = (last: Pick<DmPreview, 'content' | 'attachments' | 'writer'>, userName?: Name, channelName?: Name) =>
+  plain(lineWords(last.content, last.writer), userName, channelName) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
 
 // Scrolls glide unless reduced motion is asked for.
 export const motion = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')
