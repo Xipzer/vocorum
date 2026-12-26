@@ -4,15 +4,20 @@
 // for a paired device of the hub's owner on the private listener of a hub at security level 3 or
 // more, and ends after 15 minutes without input or 2 hours in all. When the app goes (closed, reloaded,
 // a phone put away), the shell waits two minutes for the same device to come back, which needs no new
-// confirm. The hub passes the bytes on and stores none of them: the last of what the shell showed is
+// confirm. When the line between hub and machine goes (every update restarts the hub), a bot that says "terminal-keep"
+// holds the shell for a minute and takes no input for it; the hub knows it again by a secret of which it keeps the
+// hash alone. The hub passes the bytes on and stores none of them: the last of what the shell showed is
 // held in memory, to draw its screen again, and goes with it. It records who opened a session, when, and each command line the machine's
 // shell ran (reported by the bot, masked).
 //
 // The machine's bot opens its own socket out to the hub when asked (TERMINAL_RELAY over the
 // gateway): GET /hub/terminal/relay. Over it:
-//   hub -> bot  TERMINAL_OPEN {session, cols, rows}, TERMINAL_RESIZE {session, cols, rows}
-//   bot -> hub  TERMINAL_READY {session}, TERMINAL_COMMAND {session, line}
+//   hub -> bot  TERMINAL_OPEN {session, cols, rows, keep?}, TERMINAL_RESIZE {session, cols, rows}
+//   bot -> hub  TERMINAL_READY {session}, TERMINAL_COMMAND {session, line} or {session, missing}
 //   both        TERMINAL_END {session, code?, error?}
+//   bot -> hub  TERMINAL_HELD {keep, open_ms, idle_ms, away_ms, ended?}, or {} for none: its first word, with "terminal-keep"
+//   hub -> bot  TERMINAL_KEPT {session, keep}: goes on under this number, with a new secret. The bot sends what the shell
+//               showed, the lines that ran meanwhile, then TERMINAL_READY. TERMINAL_END {held}: it is over.
 //   both        bytes as binary frames: 4 bytes session number (uint32 big-endian), then the bytes
 // The app's stream is a WebSocket, /client/terminal?session=&token=: binary frames are the bytes,
 // text frames {t: "resize", cols, rows} and {t: "end"} from the app, and from the hub {t: "live"} after what the shell
@@ -28,11 +33,14 @@ import type { Viewer } from './client-api.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { maskSecrets } from './mask-secrets.ts'
+import { botTokenKey } from './store.ts'
 
 export const TERMINAL_FEATURE = 'terminal'
 // A machine whose own switch the owner turns from the app (TERMINAL_SWITCH {request, at, on}); an older one is turned there.
 const SWITCH_FEATURE = 'terminal-switch'
 const SWITCH_MS = 10_000
+// A machine whose bot holds a shell while the line to the hub is gone.
+const KEEP_FEATURE = 'terminal-keep'
 export const TERMINAL_RELAY_PATH = '/hub/terminal/relay'
 export const TERMINAL_CLIENT_PATH = '/client/terminal'
 const DISPATCH = 'TERMINAL_RELAY'
@@ -42,13 +50,19 @@ export const IDLE_MS = 15 * 60_000
 export const TOTAL_MS = 2 * 3600_000
 // How long a shell waits for the app that left it.
 export const AWAY_MS = 2 * 60_000
+// How long a shell waits for the hub, from the last word on its line. A restart takes a few seconds, a slow one twenty.
+export const KEEP_MS = 60_000
 // What of the shell's output is held to draw its screen again.
 const SHOWN_BYTES = 256 * 1024
 // The app has this long to open its stream once a session is made.
 const STREAM_MS = 60_000
 const SWEEP_MS = 15_000
 
-type Link = { ws: WebSocket; next: number }
+/** `heard`: its last word, by the wall clock. `said`: it has told what it holds, and `told`: once, which is all that counts. */
+type Link = { ws: WebSocket; next: number; machine: string; key: string; heard: number; told: boolean; said: PromiseWithResolvers<void> }
+/** A shell whose line is gone, as it stands in terminal_open: wall clocks, for the hub that comes after this one.
+ *  `left`: since when no app was on it. `over`: why it was ended, whoever is asking about it. */
+type Wait = { id: string; machine: string; deviceId: string; deviceName: string; userId: string; keep: string | null; openedAt: number; inputAt: number; leftAt: number | null; heardAt: number; since: number; claimed: boolean; over: string | null }
 type Session = {
   id: string
   num: number
@@ -71,6 +85,10 @@ type Session = {
   shownBytes: number
   // Since when no app is on it, once one was.
   leftAt: number | null
+  // The hash of the secret its bot holds it by; null where the bot cannot hold one.
+  keep: string | null
+  // It runs, and its bot has said all it owed.
+  ready: boolean
 }
 type Refusal = 'hub_off' | 'machine_off' | 'offline' | 'level' | 'not_private'
 
@@ -84,8 +102,11 @@ export class Terminal {
   private links = new Map<string, Link>()
   private waiting = new Map<string, Array<() => void>>()
   private sessions = new Map<string, Session>()
+  private waits = new Map<string, Wait>()
+  private loaded = Promise.withResolvers<void>()
   private server = new WebSocketServer({ noServer: true, maxPayload: 0 })
   private timer: NodeJS.Timeout | null = null
+  private stopping = false
   // Sessions that test code may end early (now: a later time).
   constructor(private readonly hub: Hub) {}
 
@@ -106,15 +127,40 @@ export class Terminal {
       at INTEGER NOT NULL
     )`)
     await this.db.execute('CREATE INDEX IF NOT EXISTS terminal_audit_machine ON terminal_audit (machine, at)')
+    await this.db.execute(`CREATE TABLE IF NOT EXISTS terminal_open (
+      session TEXT PRIMARY KEY,
+      machine TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      device TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      keep TEXT,
+      opened_at INTEGER NOT NULL,
+      input_at INTEGER NOT NULL,
+      left_at INTEGER,
+      heard_at INTEGER NOT NULL
+    )`)
+    const since = performance.now()
+    for (const r of (await this.db.execute('SELECT * FROM terminal_open')).rows) {
+      const w: Wait = { id: String(r['session']), machine: String(r['machine']), deviceId: String(r['device_id']), deviceName: String(r['device']), userId: String(r['user_id']), keep: r['keep'] === null ? null : String(r['keep']), openedAt: Number(r['opened_at']), inputAt: Number(r['input_at']), leftAt: r['left_at'] === null ? null : Number(r['left_at']), heardAt: Number(r['heard_at']), since, claimed: false, over: null }
+      this.waits.set(w.id, w)
+      if (w.keep === null) await this.endWait(w, 'The hub stopped')
+    }
+    this.loaded.resolve()
     this.timer = setInterval(() => void this.sweep().catch((error) => console.warn('[terminal] sweep failed:', error)), SWEEP_MS)
     this.timer.unref()
   }
 
-  // Nothing is kept to resume: every session ends with the hub.
-  stop() {
+  // A shell its bot can hold waits for the next hub; any other ends with this one.
+  async stop() {
+    // A shell is not taken back by a hub that goes.
+    this.stopping = true
     if (this.timer) clearInterval(this.timer)
     this.timer = null
-    for (const s of [...this.sessions.values()]) void this.end(s, 'The hub is restarting')
+    const quiet = (error: unknown) => console.warn('[terminal] not written at the stop:', error)
+    for (const link of this.links.values()) link.heard = Date.now()
+    for (const s of [...this.sessions.values()]) await (s.keep && s.ready ? this.wait(s) : this.end(s, 'The hub is restarting')).catch(quiet)
+    for (const link of this.links.values()) link.ws.close(1012, 'restart')
+    await Promise.all(this.writes).catch(quiet)
   }
 
   // --- the rules
@@ -160,16 +206,24 @@ export class Terminal {
   upgradeBot(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
     const machine = this.hub.botMachine(req.headers.authorization)?.toLowerCase()
     if (!machine) return void socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n')
+    if (this.stopping) return void socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n')
     this.server.handleUpgrade(req, socket, head, (ws) => {
-      this.links.get(machine)?.ws.close(4000, 'replaced')
-      const link: Link = { ws, next: 1 }
+      const link: Link = { ws, next: 1, machine, key: botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, '')), heard: Date.now(), told: false, said: Promise.withResolvers() }
+      const before = this.links.get(machine)
       this.links.set(machine, link)
+      if (before) {
+        this.cut(before)
+        before.ws.close(4000, 'replaced')
+      }
       ws.on('error', () => ws.terminate())
+      const heard = () => { link.heard = Date.now() }
+      ws.on('pong', heard).on('ping', heard).on('message', heard)
       keepPulse(ws)
       ws.on('message', (raw, binary) => this.fromBot(link, raw as Buffer, binary))
       ws.on('close', () => {
         if (this.links.get(machine) === link) this.links.delete(machine)
-        for (const s of [...this.sessions.values()]) if (s.link === link) void this.end(s, 'The machine went offline', false)
+        link.said.resolve()
+        this.cut(link)
       })
       for (const done of this.waiting.get(machine) ?? []) done()
       this.waiting.delete(machine)
@@ -177,6 +231,18 @@ export class Terminal {
   }
 
   private async link(machine: string): Promise<Link | null> {
+    // Once more where its line was replaced meanwhile.
+    for (let tries = 0; tries < 2; tries++) {
+      const link = await this.dial(machine)
+      if (!link) return null
+      // What it holds is claimed or over before a new shell gets its number.
+      if (this.hub.queues.hasFeature(machine, KEEP_FEATURE, link.key)) await Promise.race([link.said.promise, new Promise((resolve) => setTimeout(resolve, CONNECT_MS))])
+      if (link.ws.readyState === link.ws.OPEN) return link
+    }
+    return null
+  }
+
+  private async dial(machine: string): Promise<Link | null> {
     const open = this.links.get(machine)
     if (open) return open
     let asked = 0
@@ -214,20 +280,157 @@ export class Terminal {
     } catch {
       return
     }
+    if (message.t === 'TERMINAL_HELD') return void this.held(link, message.d ?? {}).catch((error) => console.warn('[terminal] a held shell was not taken back:', error)).finally(() => link.said.resolve())
     const s = this.sessionOf(link, Number(message.d?.['session']))
     if (!s) return
     if (message.t === 'TERMINAL_READY') s.started.resolve(true)
+    else if (message.t === 'TERMINAL_COMMAND' && message.d?.['missing'] === true) void this.audit(s, 'note', 'More ran while the line was gone than could be kept')
     else if (message.t === 'TERMINAL_COMMAND' && typeof message.d?.['line'] === 'string') void this.audit(s, 'command', maskSecrets(String(message.d['line']).slice(0, 8192)))
-    else if (message.t === 'TERMINAL_END') void this.end(s, typeof message.d?.['error'] === 'string' ? `The shell ended: ${message.d['error']}` : 'The shell ended', false)
+    else if (message.t === 'TERMINAL_END') this.ends(this.end(s, message.d?.['error'] === 'away' ? GONE : typeof message.d?.['error'] === 'string' ? `The shell ended: ${message.d['error']}` : 'The shell ended', false))
   }
 
   private toBot(s: Session, t: string, d: Record<string, unknown>) {
     if (s.link.ws.readyState === s.link.ws.OPEN) s.link.ws.send(JSON.stringify({ t, d: { session: s.num, ...d } }))
   }
 
+  // --- a shell whose line is gone
+
+  private writes = new Set<Promise<unknown>>()
+  /** An end nobody waits for. */
+  private ends(done: Promise<unknown>) {
+    const it: Promise<unknown> = done.catch((error) => console.warn('[terminal] an end was not written:', error)).finally(() => this.writes.delete(it))
+    this.writes.add(it)
+  }
+
+  /** The line is gone: what its bot can hold waits, anything else is over. */
+  private cut(link: Link) {
+    for (const s of [...this.sessions.values()]) if (s.link === link) this.ends(s.keep && s.ready ? this.wait(s) : this.end(s, 'The machine went offline', false))
+  }
+
+  private async wait(s: Session) {
+    if (s.ended) return
+    s.ended = true
+    s.shown = []
+    this.sessions.delete(s.id)
+    const w: Wait = { ...this.row(s), since: performance.now(), claimed: false, over: null }
+    this.waits.set(w.id, w)
+    // The app goes to look for it, as for any stream that broke.
+    const app = s.client
+    s.client = null
+    app?.close(1012, 'the line is gone')
+    await this.write(w)
+  }
+
+  /** By the wall clock, which the next hub has too. */
+  private row(s: Session): Omit<Wait, 'since' | 'claimed' | 'over'> {
+    const now = performance.now(), wall = Date.now(), at = (tick: number) => Math.round(wall - (now - tick))
+    return { id: s.id, machine: s.machine, deviceId: s.deviceId, deviceName: s.deviceName, userId: s.userId, keep: s.keep, openedAt: s.openedAt, inputAt: at(s.lastInput), leftAt: s.leftAt === null ? wall : at(s.leftAt), heardAt: s.link.heard }
+  }
+
+  // Never puts a row back that an end took away. How many it wrote.
+  private async write(w: Omit<Wait, 'since' | 'claimed' | 'over'>) {
+    return (await this.db.execute({ sql: 'UPDATE terminal_open SET keep = ?, input_at = ?, left_at = ?, heard_at = ? WHERE session = ?', args: [w.keep, w.inputAt, w.leftAt, w.heardAt, w.id] })).rowsAffected
+  }
+
+  private async forget(id: string) {
+    await this.db.execute({ sql: 'DELETE FROM terminal_open WHERE session = ?', args: [id] })
+  }
+
+  /** Over, also for one that is being asked about just now. It stays in the list until the row is gone, so that who ends it can try again. */
+  private async endWait(w: Wait, reason: string) {
+    w.over = reason
+    await this.forget(w.id)
+    if (!this.waits.delete(w.id)) return
+    // Its bot was not heard again: the history says what it cannot know.
+    if (w.keep !== null) await this.audit(w, 'note', 'What ran after the line to the hub was gone is not known').catch(() => {})
+    await this.audit(w, 'close', reason).catch(() => {})
+    this.hub.events.send('TERMINAL_UPDATE', { machine: w.machine }, { hubOwner: true })
+  }
+
+  private awayFor = (w: Wait) => Date.now() - w.heardAt
+  /** Its bot can still hold it. A row from the future says the clock was set back: nothing is known of its age. */
+  private holds = (w: Wait) => w.over === null && this.awayFor(w) <= KEEP_MS && this.awayFor(w) > -1000
+
+  /** The bot's first word on a new line: the shell it holds, if it holds one. */
+  private async held(link: Link, d: Record<string, unknown>) {
+    if (link.told) return
+    link.told = true
+    const came = performance.now()
+    await this.loaded.promise
+    const over = () => { if (link.ws.readyState === link.ws.OPEN) link.ws.send(JSON.stringify({ t: 'TERMINAL_END', d: { held: true } })) }
+    const keep = typeof d['keep'] === 'string' ? hash(d['keep']) : null
+    const its = () => [...this.waits.values()].filter((w) => w.machine === link.machine)
+    // Its line before this one may still be asked about, and lets go as it sees that it is gone.
+    while (link.ws.readyState === link.ws.OPEN && its().some((w) => w.claimed)) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (link.ws.readyState !== link.ws.OPEN) return
+    const mine = its()
+    const w = keep === null ? undefined : mine.find((x) => x.over === null && x.keep !== null && crypto.timingSafeEqual(Buffer.from(x.keep), Buffer.from(keep)))
+    // Before anything is awaited: no second socket finds it.
+    if (w) w.claimed = true
+    // One that cannot be written as over is over all the same: the next look tries again.
+    for (const other of mine) if (other !== w) await this.endWait(other, 'The shell ended').catch(() => {})
+    if (!w) return keep === null ? undefined : over()
+    const count = (name: string) => (typeof d[name] === 'number' && d[name] >= 0 ? d[name] : Infinity)
+    const wall = Date.now()
+    const ages = { open: Math.max(count('open_ms'), wall - w.openedAt), idle: Math.max(count('idle_ms'), wall - w.inputAt) }
+    // One that ended meanwhile only says what it still owes.
+    const why = typeof d['ended'] === 'string' ? null : await this.refused(w, link, ages, count('away_ms'), came).catch(() => 'The hub could not check it')
+    // Nothing is awaited from here until it is a session again.
+    if (this.stopping || link.ws.readyState !== link.ws.OPEN) return void (w.claimed = false)
+    if (w.over !== null) return over()
+    if (why !== null) {
+      over()
+      return this.endWait(w, why)
+    }
+    const now = performance.now(), secret = crypto.randomBytes(32).toString('base64url')
+    const s: Session = { id: w.id, num: link.next, machine: w.machine, link, deviceId: w.deviceId, deviceName: w.deviceName, userId: w.userId, token: null, client: null, openedAt: w.openedAt, openedTick: now - Math.min(ages.open, TOTAL_MS), lastInput: now - Math.min(ages.idle, IDLE_MS), started: Promise.withResolvers(), ended: false, shown: [], shownBytes: 0, leftAt: now - Math.max(0, Date.now() - (w.leftAt ?? w.heardAt)), keep: hash(secret), ready: false }
+    link.next += 2
+    this.waits.delete(w.id)
+    this.sessions.set(s.id, s)
+    // An end that came meanwhile took the row.
+    if (await this.write(this.row(s)).catch(() => 0) === 0 || s.ended) {
+      over()
+      return this.end(s, 'The shell could not be taken back', false)
+    }
+    this.toBot(s, 'TERMINAL_KEPT', { keep: secret })
+    link.said.resolve()
+    if (!(await this.starts(s))) return this.end(s, 'The machine did not hold the shell')
+    await this.audit(s, 'note', 'The line to the hub was gone for a moment; the shell went on')
+    this.hub.events.send('TERMINAL_UPDATE', { machine: s.machine }, { hubOwner: true })
+  }
+
+  /** Why a held shell is not taken back; null when all that would end it is fine. */
+  private async refused(w: Wait, link: Link, ages: { open: number; idle: number }, away: number, came: number): Promise<string | null> {
+    if (this.awayFor(w) <= -1000) return 'The clock of the hub was set back'
+    // Just started, this hub may not have its private address yet, nor this bot's hello: that is no no, and no yes.
+    for (;;) {
+      if (Math.max(this.awayFor(w), away + (performance.now() - came)) > KEEP_MS) return GONE
+      if (w.over !== null || link.ws.readyState !== link.ws.OPEN) return GONE
+      if (this.levelOk() && this.hub.queues.hasFeature(w.machine, TERMINAL_FEATURE, link.key)) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    if (ages.idle > IDLE_MS) return 'Ended after 15 minutes without input'
+    if (ages.open > TOTAL_MS) return 'Ended after 2 hours'
+    if (Date.now() - (w.leftAt ?? w.heardAt) > AWAY_MS) return 'The app was away for two minutes'
+    if (!(await this.hubOn(w.machine))) return 'The terminal was turned off'
+    const device = await this.hub.store.getDevice(w.deviceId)
+    if (!device || device.revokedAt) return 'The device was removed'
+    if (this.hub.userOf(device) !== w.userId || !this.hub.access.isHubOwner(w.userId)) return 'The device is no longer the owner\'s'
+    return null
+  }
+
+  /** The machine has this long to say that its shell runs. */
+  private async starts(s: Session) {
+    const timer = setTimeout(() => s.started.resolve(false), READY_MS)
+    const started = await s.started.promise
+    clearTimeout(timer)
+    s.ready = started && !s.ended
+    return s.ready
+  }
+
   // --- sessions
 
-  private async audit(s: Session, kind: 'open' | 'command' | 'close', text: string | null) {
+  private async audit(s: Pick<Session, 'id' | 'machine' | 'deviceName' | 'userId'>, kind: 'open' | 'command' | 'close' | 'note', text: string | null) {
     await this.db.execute({ sql: 'INSERT INTO terminal_audit (session, machine, device, user_id, kind, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [s.id, s.machine, s.deviceName, s.userId, kind, text, Date.now()] })
   }
 
@@ -237,6 +440,9 @@ export class Terminal {
     s.shown = []
     s.started.resolve(false)
     this.sessions.delete(s.id)
+    // First of all: what was ended is never taken back. The bot and the app hear of it even where that failed.
+    const gone = this.forget(s.id)
+    await gone.catch(() => {})
     if (tellBot) this.toBot(s, 'TERMINAL_END', {})
     if (s.client && s.client.readyState === s.client.OPEN) {
       s.client.send(JSON.stringify({ t: 'end', reason }))
@@ -244,11 +450,18 @@ export class Terminal {
     }
     await this.audit(s, 'close', reason).catch(() => {})
     this.hub.events.send('TERMINAL_UPDATE', { machine: s.machine }, { hubOwner: true })
+    await gone
+  }
+
+  /** Every shell this is true of, running or waiting. */
+  private async endWhere(which: (s: { id: string; machine: string; deviceId: string }) => boolean, reason: string) {
+    const all = [...[...this.sessions.values()].filter(which).map((s) => this.end(s, reason)), ...[...this.waits.values()].filter(which).map((w) => this.endWait(w, reason))]
+    for (const done of await Promise.allSettled(all)) if (done.status === 'rejected') throw done.reason
   }
 
   /** Signed out: at once, not at the next look. */
   async disconnectDevice(id: string) {
-    for (const s of [...this.sessions.values()]) if (s.deviceId === id) await this.end(s, 'The device was removed')
+    await this.endWhere((s) => s.deviceId === id, 'The device was removed')
   }
 
   // Idle, too long, a device no longer paired, the level dropped, a switch went off.
@@ -261,6 +474,13 @@ export class Terminal {
       else if (!this.levelOk()) await this.end(s, 'The hub is no longer private enough for a terminal')
       else if (!(await this.hubOn(s.machine)) || !this.machineOn(s.machine)) await this.end(s, 'The terminal was turned off')
       else if ((await this.hub.store.getDevice(s.deviceId))?.revokedAt) await this.end(s, 'The device was removed')
+      else await this.write({ ...this.row(s), leftAt: s.leftAt === null ? null : this.row(s).leftAt })
+    }
+    for (const w of [...this.waits.values()]) {
+      if (w.claimed) continue
+      if (w.over !== null) await this.endWait(w, w.over)
+      // Its bot has ended it by now, and may still owe what ran: it gets that long again.
+      else if (!this.holds(w) && now - w.since > 2 * KEEP_MS) await this.endWait(w, GONE)
     }
   }
 
@@ -271,6 +491,7 @@ export class Terminal {
     const method = req.method ?? 'GET'
     let params: Record<string, string> | null
     this.owner(v)
+    await this.loaded.promise
     if ((params = match('/client/machines/:m/terminal', pathname))) {
       const machine = decodeURIComponent(params['m']!).toLowerCase()
       await this.known(machine)
@@ -284,7 +505,7 @@ export class Terminal {
           await this.db.execute({ sql: 'INSERT INTO terminal_switches (machine, on_since, by_device) VALUES (?, ?, ?) ON CONFLICT(machine) DO NOTHING', args: [machine, Date.now(), v.device.id] })
         } else if (body['on'] === false) {
           await this.db.execute({ sql: 'DELETE FROM terminal_switches WHERE machine = ?', args: [machine] })
-          for (const s of [...this.sessions.values()]) if (s.machine === machine) await this.end(s, 'The terminal was turned off')
+          await this.endWhere((s) => s.machine === machine, 'The terminal was turned off')
         } else throw new HttpError(400, 'on is true or false')
         // The hub's own switch has changed whether or not the machine's follows: his other devices hear it either way.
         try { await this.turn(machine, body['on']) } finally { this.hub.events.send('TERMINAL_UPDATE', { machine }, { hubOwner: true }) }
@@ -316,7 +537,10 @@ export class Terminal {
     }
     if ((params = match('/client/machines/:m/terminal/close', pathname)) && method === 'POST') {
       const machine = decodeURIComponent(params['m']!).toLowerCase()
-      for (const s of [...this.sessions.values()]) if (s.machine === machine) await this.end(s, 'Ended from the app')
+      // The app names its own, so an End that reaches the hub late takes no other shell with it.
+      const id = (await readJson(req))['session']
+      if (typeof id === 'string') await this.db.execute({ sql: 'DELETE FROM terminal_open WHERE session = ? AND machine = ?', args: [id, machine] })
+      await this.endWhere((s) => s.machine === machine && (typeof id !== 'string' || s.id === id), 'Ended from the app')
       return this.state(machine)
     }
     if ((params = match('/client/machines/:m/terminal/history', pathname)) && method === 'GET') {
@@ -329,6 +553,8 @@ export class Terminal {
 
   private async state(machine: string, v?: Viewer) {
     const s = [...this.sessions.values()].find((x) => x.machine === machine)
+    const w = s ? undefined : [...this.waits.values()].find((x) => x.machine === machine && this.holds(x))
+    const left = s ? s.leftAt !== null && s.deviceId === v?.device.id : w?.deviceId === v?.device.id
     return {
       machine,
       hub_on: await this.hubOn(machine),
@@ -339,25 +565,35 @@ export class Terminal {
       level_ok: this.levelOk(),
       ...(!this.levelOk() && { level_commands: this.hub.options.config.privateListener ? ['vocorum config set localAccess off', 'vocorum restart'] : ['vocorum setup'] }),
       // `left`: this device's own, waiting for it to come back.
-      session: s ? { opened_at: s.openedAt, device: s.deviceName, ...(s.leftAt !== null && s.deviceId === v?.device.id && { left: true }) } : null,
+      session: s || w ? { opened_at: (s ?? w)!.openedAt, device: (s ?? w)!.deviceName, ...(left && { left: true }) } : null,
     }
   }
 
   private async open(v: Viewer, machine: string, cols: number, rows: number) {
     // One session per machine: a new confirm takes it over.
-    for (const s of [...this.sessions.values()]) if (s.machine === machine) await this.end(s, 'Taken over by a new session')
+    await this.endWhere((s) => s.machine === machine, 'Taken over by a new session')
     const link = await this.link(machine)
     if (!link) throw new TerminalRefused('offline', 'The machine is offline')
     const now = Date.now()
     const tick = performance.now()
-    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, openedTick: tick, lastInput: tick, started: Promise.withResolvers(), ended: false, shown: [], shownBytes: 0, leftAt: null }
+    const secret = this.hub.queues.hasFeature(machine, KEEP_FEATURE, link.key) ? crypto.randomBytes(32).toString('base64url') : null
+    const s: Session = { id: crypto.randomBytes(12).toString('base64url'), num: link.next, machine, link, deviceId: v.device.id, deviceName: v.device.name, userId: v.userId, token: crypto.randomBytes(24).toString('base64url'), client: null, openedAt: now, openedTick: tick, lastInput: tick, started: Promise.withResolvers(), ended: false, shown: [], shownBytes: 0, leftAt: null, keep: secret && hash(secret), ready: false }
     link.next += 2
     this.sessions.set(s.id, s)
-    this.toBot(s, 'TERMINAL_OPEN', { cols, rows })
-    const timer = setTimeout(() => s.started.resolve(false), READY_MS)
-    const started = await s.started.promise
-    clearTimeout(timer)
-    if (!started) {
+    const r = this.row(s)
+    try {
+      await this.db.execute({ sql: 'INSERT INTO terminal_open (session, machine, device_id, device, user_id, keep, opened_at, input_at, left_at, heard_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)', args: [r.id, r.machine, r.deviceId, r.deviceName, r.userId, r.keep, r.openedAt, r.inputAt, r.heardAt] })
+    } catch (error) {
+      this.ends(this.end(s, 'It could not be written down'))
+      throw error
+    }
+    // Ended before its row was there.
+    if (s.ended) {
+      await this.forget(s.id)
+      throw new TerminalRefused('offline', 'The machine did not start a shell')
+    }
+    this.toBot(s, 'TERMINAL_OPEN', { cols, rows, ...(secret && { keep: secret }) })
+    if (!(await this.starts(s))) {
       await this.end(s, 'The machine did not start a shell')
       throw new TerminalRefused('offline', 'The machine did not start a shell')
     }
@@ -372,6 +608,9 @@ export class Terminal {
   private async back(v: Viewer, machine: string) {
     await this.sweep()
     const s = [...this.sessions.values()].find((x) => x.machine === machine && x.deviceId === v.device.id && x.userId === v.userId && (x.client || x.leftAt !== null))
+    // Its line is gone or was a moment ago: asked again shortly.
+    const soon = s ? !s.ready : [...this.waits.values()].some((x) => x.machine === machine && x.deviceId === v.device.id && x.userId === v.userId && this.holds(x))
+    if (soon) throw new HttpError(503, 'The machine is on its way back')
     if (!s) throw new HttpError(404, 'No shell of this device is open there')
     // The stream it had may not have been missed yet (a phone that changed networks).
     const old = s.client
@@ -436,7 +675,7 @@ export class Terminal {
             const m = JSON.parse(String(raw)) as { t?: unknown; cols?: unknown; rows?: unknown }
             if (m.t === 'resize') this.toBot(s, 'TERMINAL_RESIZE', { cols: size(m.cols, 80), rows: size(m.rows, 24) })
             // Before the stream's own close, which says only that the app went.
-            else if (m.t === 'end') void this.end(s, 'Ended from the app')
+            else if (m.t === 'end') this.ends(this.end(s, 'Ended from the app'))
           } catch {}
         })
         // The app went: the shell waits for it a while (sweep).
@@ -453,5 +692,7 @@ export class Terminal {
   }
 }
 
+const GONE = 'The line to the hub was gone for more than a minute'
+const hash = (secret: string) => crypto.createHash('sha256').update(secret).digest('hex')
 const opened = (tag: string, from: string) => ({ kind: 'security' as const, title: `Terminal opened on ${tag.slice('terminal:'.length)}`, body: `From ${from}`, tag, url: '/', channel_id: '', guild_id: null, message_id: null })
 const size = (value: unknown, fallback: number) => (Number.isInteger(value) && (value as number) >= 2 && (value as number) <= 1000 ? (value as number) : fallback)

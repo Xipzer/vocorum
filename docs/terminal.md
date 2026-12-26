@@ -9,7 +9,8 @@ Terminal is a page of its own (`#/x/terminal`), opened from a machine's card. Un
 says the one next step: Turn on (a passkey), then Open; for an older Kimaki the command for the machine's own switch comes between.
 A running shell has a red bar with the time left and End. It goes on while the owner looks at something
 else in the app, with a red mark and End in the channel list, and on a phone under the page's header. It waits two
-minutes for an app that closed, reloaded or lost its network, and the app picks it up again by itself. What ran, with secrets masked, is one button away. On a touch screen a row of keys has
+minutes for an app that closed, reloaded or lost its network, and the app picks it up again by itself. A restart of the
+hub is such a moment too, where the machine's Kimaki can hold a shell. What ran, with secrets masked, is one button away. On a touch screen a row of keys has
 Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with what is selected on the screen, or its last
 30 lines; nothing is sent before Send.
 
@@ -23,15 +24,21 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
 - **Private network only**, on a hub at security level 3 or more (every browser pairs). Checked at every
   open; a session ends if the level drops.
 - **Short-lived.** A session ends after 15 minutes without input, 2 hours in all, two minutes after the app went,
-  when the device is removed, when a switch goes off, or when the hub restarts. One session per machine:
+  when the device is removed, when a switch goes off, or when its machine's Kimaki restarts. One session per machine:
   a new confirm takes it over. Ending it kills the shell's whole process group.
 - **Two minutes to come back.** Only the device that opened a session finds it again, over the private network, with
   its own sign-in and no new confirm: everything that ends a session is asked first. It gets a new stream token, good
   once, and the older stream is cut.
+- **A minute for the hub.** When the line between hub and machine goes (every update restarts the hub), a bot that said
+  `terminal-keep` holds the shell for 60 s from the hub's last word, and takes no input for it. The hub knows it again by a
+  random secret, new each time, of which it stores the SHA-256 alone, and only from the machine that had it. Before that it
+  asks all that ends a session: both switches, the level, the device, its owner, 15 minutes, 2 hours, two minutes without
+  the app, by the longer count of hub and bot. Whatever is ended meanwhile never comes back, nor does a shell from a backup.
+  While no hub is there, the machine's own switch (`kimaki terminal off`) ends it. With an older Kimaki the shell ends with the line.
 - **Recorded, not kept.** The hub relays the bytes and stores none of them: the last 256 KB the shell showed are held
   in memory while it runs, to draw its screen again. It records who opened a
   session, when, from which device, when it ended and why, and each command line the machine's shell
-  ran, as the machine reports it, through the secret masker. What a no-echo prompt reads is never sent.
+  ran, as the machine reports it, through the secret masker, also what ran while the line was gone, or that this is not known. What a no-echo prompt reads is never sent.
 - **Told.** Every open notifies the owner's other devices.
 
 ## Bot side (machine credential, as every /hub route)
@@ -43,8 +50,8 @@ features it has.
 
 ### Terminal relay
 - The hub dispatches `TERMINAL_RELAY {}` over the gateway; the bot opens a WebSocket
-  `GET /hub/terminal/relay` with its credential (as the site relay). A newer socket replaces an older.
-- hub -> bot `{t: "TERMINAL_OPEN", d: {session, cols, rows}}`: spawn a PTY as the user (login shell,
+  `GET /hub/terminal/relay` with its credential (as the site relay). A newer socket replaces an older (closed with 4000).
+- hub -> bot `{t: "TERMINAL_OPEN", d: {session, cols, rows, keep?}}`: spawn a PTY as the user (login shell,
   home folder), its own process group. Answer `TERMINAL_READY {session}` or `TERMINAL_END {session, error}`.
 - Bytes both ways as binary frames: 4 bytes session number (uint32 big-endian), then the bytes.
 - hub -> bot `TERMINAL_RESIZE {session, cols, rows}`.
@@ -52,6 +59,15 @@ features it has.
   nothing else. Never keystrokes, never what a no-echo prompt reads. The hub masks and keeps it.
 - Either side `TERMINAL_END {session, code?, error?}`. On the hub's END the bot kills the whole group.
 - The bot also ends a session by itself after 15 min with no input or 2 h in all (the hub does too).
+
+A bot that said `terminal-keep` gets a `keep` with each open, and holds that shell when its line goes: closed with 1012
+(the hub restarts) or without a word, or nothing heard for 45 s. Closed with 4000, or opened without a `keep`: it ends.
+- It dials the relay itself as soon as the hub is back. Its first word on every socket is
+  `TERMINAL_HELD {keep, open_ms, idle_ms, away_ms, ended?}` (`ended`: why the shell ended meanwhile), or `{}` when it holds none.
+- hub -> bot `TERMINAL_KEPT {session, keep}`: the shell goes on under this new number, with a new `keep`. The bot sends the last
+  256 KB it showed, a `TERMINAL_COMMAND` for each line that ran meanwhile (`{session, missing: true}` when there were
+  more than it keeps), then `TERMINAL_READY`, or `TERMINAL_END` for one that ended.
+- hub -> bot `TERMINAL_END {held: true}`: it is over. Without either answer the 60 s run on.
 
 ### Machine numbers
 - When someone opens Machines the hub dispatches `MACHINE_STATS {every_s: 1}`, so the first numbers
@@ -88,9 +104,9 @@ features it has.
 | `PUT /client/machines/:m/terminal {on, ...confirm}` | turning on needs the confirm (`terminal-switch:<m>`); off needs none. A machine that said `terminal-switch` (`switches`) has its own switch turned with it, by `TERMINAL_SWITCH {request, at, on}`, which the machine takes once and for 60 s; it says so with a hello, for which the hub waits up to 10 s (504 when it was to go on) |
 | `POST /client/machines/:m/terminal/open {...confirm, cols, rows}` | `{session, token}`; purpose `terminal:<m>`; ends a session already open there |
 | WebSocket `/client/terminal?session=&token=` | the stream: binary = bytes; text `{t: "resize", cols, rows}` from the app; from the hub `{t: "live"}` after what the shell showed before (the app answers no program's question from there), and `{t: "end", reason}`, with `moved` when another window has it now |
-| `POST /client/machines/:m/terminal/back` | `{session, token, open_ms}` for the device that opened it, while it waits; 404 when there is none. `session.left` in the state says there is |
-| `POST /client/machines/:m/terminal/close` | ends the open session |
-| `GET /client/machines/:m/terminal/history` | `{entries: [{session, kind: "open"\|"command"\|"close", text, device, at}]}`, newest first |
+| `POST /client/machines/:m/terminal/back` | `{session, token, open_ms}` for the device that opened it, while it waits; 503 while its machine is on the way back to the hub (ask again), 404 when there is none. `session.left` in the state says there is |
+| `POST /client/machines/:m/terminal/close {session?}` | ends the open session, also one that waits; with its number that one alone, so the app can say it again until the hub has answered |
+| `GET /client/machines/:m/terminal/history` | `{entries: [{session, kind: "open"\|"command"\|"note"\|"close", text, device, at}]}`, newest first |
 
 Refusals: 403 not the owner; 409 `{reason}` for `hub_off`, `machine_off`, `offline`, `level` (security
 level below 3), `not_private` (not on the private listener). The stream token is good once, for that

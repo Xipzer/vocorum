@@ -321,14 +321,17 @@ async function ownTalkBot(paths: HubPaths): Promise<string | null> {
   return readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN']?.split(':')[0] || null
 }
 
-// A code to add a computer that was open when the backup was made (add-computer.ts) opens nothing here.
+// A code to add a computer that was open when the backup was made (add-computer.ts) opens nothing here, and a shell
+// that ran then (terminal.ts) is not taken back.
 async function voidLines(root: string) {
   const { openSqlite } = await import('./sqlite.ts')
   const db = openSqlite(`file:${path.join(root, 'hub.db')}`)
   try {
     // One that cannot be read is said by the counts.
-    const { rows } = await db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'computer_lines'").catch(() => ({ rows: [] }))
-    if (rows.length) await db.execute({ sql: 'UPDATE computer_lines SET ended_at = ? WHERE used_at IS NULL AND ended_at IS NULL', args: [Date.now()] })
+    const { rows } = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('computer_lines', 'terminal_open')").catch(() => ({ rows: [] }))
+    const has = (table: string) => rows.some((r) => r['name'] === table)
+    if (has('terminal_open')) await db.execute('UPDATE terminal_open SET keep = NULL')
+    if (has('computer_lines')) await db.execute({ sql: 'UPDATE computer_lines SET ended_at = ? WHERE used_at IS NULL AND ended_at IS NULL', args: [Date.now()] })
   } finally {
     db.close()
   }

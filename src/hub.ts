@@ -781,7 +781,7 @@ export class Hub {
     await this.passes.stop()
     this.workspace.mail.stop()
     this.copyAlarm.stop()
-    this.terminal.stop()
+    await this.terminal.stop()
     this.machineLive.stop()
     await this.files.stop()
     this.attachments.parts.stop()
@@ -1612,7 +1612,7 @@ export class Hub {
   disconnectDevice(deviceId: string) {
     this.events.disconnectDevice(deviceId)
     this.voice.disconnectDevice(deviceId)
-    void this.terminal.disconnectDevice(deviceId)
+    void this.terminal.disconnectDevice(deviceId).catch((error) => console.error('[terminal] a shell of a signed-out device was not written as over:', error))
   }
 
   // CLI: the same as End access in the owner's app.

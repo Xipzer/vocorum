@@ -62,7 +62,9 @@ afterAll(async () => {
 })
 
 test('a backup restores into an empty folder with everything, and checks itself against its manifest', async () => {
+  await t.hub.store.db.execute("INSERT INTO terminal_open (session, machine, device_id, device, user_id, keep, opened_at, input_at, heard_at) VALUES ('open', 'desk', 'd', 'phone', 'u', 'hash', 1, 1, 1)")
   const made = await backup(t.paths, path.join(work, 'b1'))
+  await t.hub.store.db.execute('DELETE FROM terminal_open')
   expect(made.manifest.counts).toMatchObject({ messages: 23, attachments: 1, devices: 1, bots: 1, kimaki_sessions: 1 })
   expect(fs.existsSync(path.join(work, 'b1', 'kimaki-data', 'kimaki.db'))).toBe(true)
   if (process.platform !== 'win32') expect(fs.statSync(path.join(work, 'b1', 'admin-token')).mode & 0o777).toBe(0o600)
@@ -75,6 +77,10 @@ test('a backup restores into an empty folder with everything, and checks itself 
   const file = fs.readFileSync(path.join(target.root, 'attachments', '1575100000000000001', 'notes.txt'))
   expect(crypto.createHash('sha256').update(file).digest('hex')).toBe(fileHash)
   expect(fs.existsSync(path.join(target.root, 'manifest.json'))).toBe(false)
+  // A shell that ran then is taken back by nobody.
+  const db = createClient({ url: `file:${path.join(target.root, 'hub.db')}` })
+  expect((await db.execute('SELECT keep FROM terminal_open')).rows.map((r) => r['keep'])).toEqual([null])
+  db.close()
 })
 
 test("the Talk that was set up here comes back as off, as its key is in no backup; one set up by hand stays", async () => {
