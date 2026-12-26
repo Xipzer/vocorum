@@ -107,8 +107,9 @@ export function chatDrawn(view: object, id: string, from: 'kept' | 'hub' | null 
   shown(() => {
     if (opening !== now) return
     opening = undefined
-    tell({ k: 'chat-open', at: now.at, s, ms: since(now.at), c: count() })
-    if (newest) tell({ k: 'chat-newest', at: now.at, s, ms: since(now.at) })
+    const ms = since(now.at)
+    tell({ k: 'chat-open', at: now.at, s, ms, c: count() })
+    if (newest) tell({ k: 'chat-newest', at: now.at, s, ms })
   })
 }
 const shown = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(then))
