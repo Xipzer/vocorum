@@ -148,7 +148,7 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   // What a key's agents spent stands with its limits (it was on the Dashboard alone).
   expect(await signedIn(page, 'Agents key').locator('.pl-limit', { hasText: 'Spent' }).innerText()).toBe('Spent\n$231.64 this month, $4.20 today')
   // A key with nothing to report says why, and shows its state alone.
-  expect(await signedIn(page, 'Spare key').locator('.pl-limits').innerText()).toBe('A key reports no limits. Its state is from the last request made with it.')
+  expect(await signedIn(page, 'Spare key').locator('.pl-limits').innerText()).toBe('A key reports no limits')
   // Nothing reported is said, never drawn as an empty bar.
   expect(await account(page, 'Lumen Pro').locator('.pl-limits').innerText()).toBe('No limits reported')
   expect(await account(page, 'Lumen Pro').locator('.pl-track').count()).toBe(0)

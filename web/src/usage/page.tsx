@@ -16,7 +16,7 @@ import { useRowsGlide } from '../rows-glide.ts'
 import { Switch } from '../Switch.tsx'
 import { Waits } from '../WaitRing.tsx'
 import { RANGES, type UsageReport } from '../../../src/usage/allow.ts'
-import { actionName, MINUTES_NOTE, minutes, perDay, share, startedText, surfaceName } from '../../../src/usage/report.ts'
+import { actionName, perDay, share, spent, startedText, surfaceName } from '../../../src/usage/report.ts'
 import { addedSurfaces, flushNow } from './observer.ts'
 import { Plans } from './plans-view.tsx'
 import { onUsageView, setCounting, takeUsageView, useUsageState } from './state.ts'
@@ -52,6 +52,7 @@ function Table({ label, head, children }: { label: string; head: string[]; child
           <tr>
             {head.map((h, i) => (
               <th key={i} scope="col" className={i === 0 ? undefined : !h ? 'bar' : h.endsWith('/day') ? 'n per' : 'n'}>
+                {(h === 'In use' || h === 'In view') && <i className={`us-key${h === 'In view' ? ' watched' : ''}`} />}
                 {h.endsWith('/day') ? 'Per day' : h}
               </th>
             ))}
@@ -63,11 +64,10 @@ function Table({ label, head, children }: { label: string; head: string[]; child
   )
 }
 
-function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="ov-section">
       <h3>{title}</h3>
-      {note && <p className="us-note">{note}</p>}
       {children}
     </div>
   )
@@ -80,40 +80,44 @@ function Tables({ report }: { report: UsageReport }) {
   const mostActed = Math.max(1, ...report.actions.map((a) => a.n))
   const split = (t: { dwell: number; watch: number }) => (
     <>
-      <td className="n num">{minutes(t.dwell)}</td>
-      <td className="n num quiet">{t.watch ? minutes(t.watch) : ''}</td>
+      <td className="n num">{spent(t.dwell)}</td>
+      <td className="n num quiet">{t.watch ? spent(t.watch) : ''}</td>
       <td className="n num">{share(t.dwell + t.watch, all)}%</td>
       <td className="bar"><Bar front={t.dwell} watched={t.watch} whole={all} /></td>
     </>
   )
   return (
     <>
-      <Section title="Where the time goes" note={MINUTES_NOTE}>
-        <Table label="Where the time goes" head={['Where', 'Opens', 'Opens/day', 'In front', 'In front/day', 'Watched', '']}>
+      <Section title="Where the time goes">
+        <Table label="Where the time goes" head={['Where', 'Opens', 'Opens/day', 'In use', 'In use/day', 'In view', '']}>
           {report.surfaces.map((s) => (
             <tr key={s.surface}>
               <th scope="row">{surfaceName(s.surface, added)}</th>
               <td className="n num">{s.opens}</td>
               <td className="n num quiet per">{perDay(s.opens, report.counted)}</td>
-              <td className="n num">{s.dwell ? minutes(s.dwell) : ''}</td>
-              <td className="n num quiet per">{s.dwell ? perDay(s.dwell / 60, report.counted) : ''}</td>
-              <td className="n num quiet">{s.watch ? minutes(s.watch) : ''}</td>
+              <td className="n num">{s.dwell ? spent(s.dwell) : ''}</td>
+              <td className="n num quiet per">{s.dwell ? spent(s.dwell / Math.max(1, report.counted)) : ''}</td>
+              <td className="n num quiet">{s.watch ? spent(s.watch) : ''}</td>
               <td className="bar">{s.dwell + s.watch > 0 && <Bar front={s.dwell} watched={s.watch} whole={most} />}</td>
             </tr>
           ))}
         </Table>
       </Section>
       {all > 0 && (
-        <Section title="Window width" note="Share of those minutes, in front and watched together, by the width of the window in CSS pixels.">
-          <Table label="Window width" head={['Width', 'In front', 'Watched', 'Share', '']}>
+        <Section title="Window width">
+          <Table label="Window width" head={['Width', 'In use', 'In view', 'Share', '']}>
             {report.viewports.map((v) => (
               <tr key={v.viewport}>
-                <th scope="row" className="num">{v.viewport === 'phone' ? 'Phone layout' : v.viewport}</th>
+                <th scope="row" className="num">{v.viewport === 'phone' ? 'Phone' : `${v.viewport} px`}</th>
                 {split(v)}
               </tr>
             ))}
           </Table>
-          <Table label="Device" head={['Device', 'In front', 'Watched', 'Share', '']}>
+        </Section>
+      )}
+      {all > 0 && (
+        <Section title="Devices">
+          <Table label="Devices" head={['Device', 'In use', 'In view', 'Share', '']}>
             {report.devices.map((d) => (
               <tr key={d.device}>
                 <th scope="row">{d.device[0]!.toUpperCase() + d.device.slice(1)}</th>
@@ -202,7 +206,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
             <Icon name="poll" size={20} className="title-icon" />
             Usage
           </span>
-          <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : view === 'timeline' || view === 'speed' ? 'What your devices recorded, for you alone' : 'Counted on this hub, for you alone'}</span>
+          <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : view === 'timeline' || view === 'speed' ? 'What your devices recorded, for you alone' : 'How you use Vocorum'}</span>
         </div>
       </header>
       <div ref={body} className="messages">
@@ -237,15 +241,13 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
                 </p>
               )}
               {report && report.total.rows > 0 && <Tables report={report} />}
-              {report && report.total.rows > 0 && <p className="us-note us-since">{report.since && startedText(report.since)} Per day is over {report.counted === 1 ? 'the 1 day' : `the ${report.counted} days`} counted in this range.</p>}
+              {report && report.total.rows > 0 && report.since && <p className="us-note us-since">{startedText(report.since)}</p>}
               <div className="ov-section us-controls">
                 <h3>Counting</h3>
                 <div className="settings-item">
                   <div className="settings-item-text">
                     <div className="settings-label">Count what I use</div>
-                    <div className="settings-item-note">
-                      Which page, panel or control, on what width of window, added up by day. Never text, names, which conversation or what time of day. It stays on this hub.
-                    </div>
+                    <div className="settings-item-note">Kept on your hub only, without your words.</div>
                   </div>
                   <div className="settings-item-control">
                     <Switch label="Count what I use" checked={on} disabled={!state} saving={busy} onChange={toggle} />
@@ -254,11 +256,10 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
                 <div className="settings-item">
                   <div className="settings-item-text">
                     <div className="settings-label">Clear usage data</div>
-                    <div className="settings-item-note">Deletes every count on the hub. Counting carries on from then if it is on.</div>
                   </div>
                   <div className="settings-item-control">
-                    <button className="button soft-danger" disabled={busy || !report || report.total.rows === 0} onClick={() => setClearing(true)}>
-                      Clear usage data
+                    <button className="button soft-danger" aria-label="Clear usage data" disabled={busy || !report || report.total.rows === 0} onClick={() => setClearing(true)}>
+                      Clear
                     </button>
                   </div>
                 </div>
@@ -283,7 +284,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
             </>
           )}
         >
-          <p className="us-confirm">Every daily total on the hub is deleted. This cannot be undone.</p>
+          <p className="us-confirm">This cannot be undone.</p>
         </Dialog>
       )}
     </section>

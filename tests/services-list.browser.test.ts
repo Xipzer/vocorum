@@ -204,7 +204,7 @@ test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is
   try {
     await broken(p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
     const question = p.locator('.sheet-layer')
-    expect(await words(question.locator('.sheet-head'))).toBe('Clear bench-h102? Takes its failure off this list. Nothing is started or stopped.')
+    expect(await words(question.locator('.sheet-head'))).toBe('Clear bench-h102? Only takes it off this list.')
     await question.getByRole('menuitem', { name: 'Clear' }).click()
     await broken(p, 'bench-h102').waitFor({ state: 'detached' })
     // The question went with the row it was about, and does not come back.

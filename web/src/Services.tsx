@@ -96,13 +96,13 @@ const reasonOf = (s: Service, all: readonly Service[]) => (jobOf(s, all) ?? s).l
 function question(s: Service, verb: ServiceVerb, job: boolean): { title: string; label: string; subtitle: string; icon: 'pause' | 'stop' | 'play' | 'retry' | 'clear'; red: boolean } {
   const name = short(s.unit)
   if (s.kind === 'timer') return job
-    ? { title: `Run ${name} now?`, label: 'Run now', subtitle: 'Runs it once, now. The schedule stays as it is.', icon: 'play', red: false }
+    ? { title: `Run ${name} now?`, label: 'Run now', subtitle: 'The schedule stays as it is.', icon: 'play', red: false }
     : verb === 'stop'
-      ? { title: `Pause the schedule of ${name}?`, label: 'Pause schedule', subtitle: 'It does not run again until you resume it. A run in progress finishes.', icon: 'pause', red: false }
+      ? { title: `Pause the schedule of ${name}?`, label: 'Pause schedule', subtitle: 'A run in progress finishes.', icon: 'pause', red: false }
       : { title: `Resume the schedule of ${name}?`, label: 'Resume schedule', subtitle: 'It runs on its schedule again.', icon: 'play', red: false }
-  if (verb === 'clear') return { title: `Clear ${name}?`, label: 'Clear', subtitle: 'Takes its failure off this list. Nothing is started or stopped.', icon: 'clear', red: false }
+  if (verb === 'clear') return { title: `Clear ${name}?`, label: 'Clear', subtitle: 'Only takes it off this list.', icon: 'clear', red: false }
   const up = s.status === 'running' && s.since ? `Up for ${lasted(Date.now() - Date.parse(s.since))}.` : s.status === 'restarting' ? 'It keeps crashing.' : ''
-  const hub = s.unit === 'vocorum.service' && verb !== 'start' ? 'This is the hub itself: the app reconnects when it is back.' : ''
+  const hub = s.unit === 'vocorum.service' && verb !== 'start' ? 'The app reconnects when it is back.' : ''
   const label = verb === 'start' ? 'Start' : verb === 'stop' ? 'Stop' : 'Restart'
   return { title: `${label} ${name}?`, label, subtitle: [up, hub].filter(Boolean).join(' ') || 'On the hub’s machine.', icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'retry', red: verb === 'stop' }
 }

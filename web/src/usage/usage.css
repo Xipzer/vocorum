@@ -62,7 +62,7 @@
   font-weight: 400;
   color: var(--text-muted);
 }
-/* Two tables under one heading keep one set of columns. */
+/* The tables of a few columns keep one set of them. */
 .us-table:not(.wide) thead th:first-child { width: 30%; }
 /* The bar takes what the columns leave. */
 .us-table .bar {
@@ -85,6 +85,9 @@
   height: 100%;
   background: var(--accent);
 }
+/* The bar's two colours, at the heads they stand for. */
+.us-key { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--accent); }
+.us-key.watched { background: rgb(var(--accent-rgb) / 0.32); }
 /* Watched, not in front: the same accent, dimmer. */
 .us-bar i.watched {
   background: rgb(var(--accent-rgb) / 0.32);
@@ -106,6 +109,7 @@
     min-width: 56px;
   }
   /* On a phone the widest table keeps its totals: no bars, no per-day columns. */
+  .us-table.wide .us-key,
   .us-table.wide .bar,
   .us-table.wide .per {
     display: none;

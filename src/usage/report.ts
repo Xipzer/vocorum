@@ -1,5 +1,6 @@
 // The usage report in words: names for what is counted, and its numbers as the Usage page shows them.
 
+import { duration } from '../duration.ts'
 import type { Surfaces } from './allow.ts'
 
 const NAMES: Record<string, string> = {
@@ -25,12 +26,13 @@ export function surfaceName(surface: string, added: readonly Surfaces[] = []): s
   if (NAMES[surface]) return NAMES[surface]
   if (surface.startsWith('panel-')) return `Panel: ${words(surface.slice(6))}`
   if (surface.startsWith('settings-')) return `Settings: ${words(surface.slice(9))}`
-  return surface
+  return words(surface).replace(/^./, (c) => c.toUpperCase())
 }
 
 export const actionName = (action: string) => ACTIONS[action] ?? words(action)
 
-export const minutes = (seconds: number) => Math.round(seconds / 60)
+/** Time spent: "<1m", "12m", "1h 45m". */
+export const spent = (seconds: number) => (seconds < 30 ? '<1m' : duration(seconds * 1000, 'minute'))
 
 // One decimal under ten, whole numbers above: "0.4", "3.5", "42".
 export function perDay(total: number, days: number): string {
@@ -45,6 +47,3 @@ export function startedText(since: string): string {
   const [year, month, day] = since.split('-').map(Number) as [number, number, number]
   return `Counting started on ${new Date(year, month - 1, day, 12).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}.`
 }
-
-// What the two kinds of minutes mean, in the page's words.
-export const MINUTES_NOTE = 'In front: minutes the window was visible and you were working in it. Watched: minutes it was visible while you worked in another window. Nothing counts while it is hidden. If two windows are visible at once, each one counts, so watched can add up to more than the clock.'

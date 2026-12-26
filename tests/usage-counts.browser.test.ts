@@ -321,16 +321,14 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
     await report.click()
     // The page opens on Limits; a hub that reports none yet says so. What was counted is its second view.
     await page.getByRole('tab', { name: 'Limits', selected: true }).waitFor()
-    await page.getByText('No login or API key has reported its limits yet.').waitFor()
+    await page.getByText('No limits reported yet').waitFor()
     expect(page.url()).toBe(`${origin}/#/x/usage`)
     await page.getByRole('tab', { name: 'Activity' }).click()
     const table = page.getByRole('table', { name: 'Where the time goes' })
     await table.getByRole('row', { name: /Thread/ }).waitFor()
-    // Opens, per day, minutes in front, per day, minutes watched; the bar has a dimmer part for the watching.
-    expect(await table.getByRole('row', { name: /Thread/ }).innerText()).toMatch(/^Thread\s+\d+\s+[\d.]+\s+\d+\s+[\d.]+\s+\d+/)
+    // Opens, per day, time in use, per day, time in view; the bar has a dimmer part for the watching.
+    expect(await table.getByRole('row', { name: /Thread/ }).innerText()).toMatch(/^Thread\s+\d+\s+[\d.]+(\s+(<?\d+m|\d+h( \d+m)?)){3}/)
     expect(await table.getByRole('row', { name: /Thread/ }).locator('.us-bar i.watched').count()).toBe(1)
-    await page.getByText('In front: minutes the window was visible and you were working in it.').waitFor()
-    await page.getByText('If two windows are visible at once, each one counts, so watched can add up to more than the clock.').waitFor()
     await page.getByRole('table', { name: 'Top actions' }).getByRole('row', { name: /Message box sent/ }).waitFor()
     await page.getByRole('table', { name: 'Window width' }).getByRole('row', { name: /1100-1600/ }).waitFor()
     await page.getByRole('table', { name: 'Window width' }).getByRole('row', { name: /2400-3200/ }).waitFor()

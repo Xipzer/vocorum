@@ -152,7 +152,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
             </span>
           </div>
         )}
-        {account.limits.length === 0 && !account.extra && !account.balance && !spent && !account.spend_limit && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits. Its state is from the last request made with it.' : 'No limits reported'}</p>}
+        {account.limits.length === 0 && !account.extra && !account.balance && !spent && !account.spend_limit && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits' : 'No limits reported'}</p>}
       </div>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
     </li>
@@ -208,7 +208,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   if (accounts.length === 0)
     return (
       <p className="ov-empty" role="status">
-        No login or API key has reported its limits yet. They appear here once an agent on one of your machines has answered.
+        No limits reported yet
       </p>
     )
   const ordered = inOrder(accounts)
@@ -228,7 +228,6 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
         <h3>Signed out · {signedOut.length}</h3>
         {signedOut.map((a) => <Away key={a.id} account={a} all={accounts} now={now} onOpen={onOpen} />)}
       </section>}
-      <p className="us-note pl-foot">As each provider last reported it to your agents. A key is shown by its last characters only.</p>
     </div>
   )
 }

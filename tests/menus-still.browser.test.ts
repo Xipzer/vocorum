@@ -1,4 +1,4 @@
-// Agents, Machines and Usage: with a hub that answers late, each tab is opened and each kind of its buttons pressed once,
+// Agents, Machines, Usage and the Inbox: with a hub that answers late, each tab is opened and each kind of its buttons pressed once,
 // and what he sees is read frame by frame (leaps-kit.ts). Nothing in them leaps: it stands, or goes there in one glide.
 // SURFACES=, SIZES= are regexes; LEAPS_OUT=<dir> writes all that was found there.
 import fs from 'node:fs'
@@ -9,13 +9,24 @@ import type { Ask } from '../src/asks-types.ts'
 import type { Service } from '../web/src/api.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { ready, startFold, type Fold } from './fold-kit.ts'
-import { inTurn, rewriteState } from './helpers.ts'
+import { inTurn, pairedDevice, rewriteState } from './helpers.ts'
 import { leaps, watchLeaps, type Leap } from './leaps-kit.ts'
 
 const filter = (name: string) => new RegExp(process.env[name] || '.')
 const LATE = 400, MIN = 60_000, H = 60 * MIN, DAY = 24 * H, MB = 1e6
-let f: Fold
-beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 120_000)
+let f: Fold, inbox: { mentions: Array<{ message: { id: string } }> }, bookmarks: Array<{ message: { id: string } }>
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold({ motion: true })
+  const owner = await pairedDevice(f.hub, 'menus')
+  for (const n of [1, 2, 3, 4]) {
+    const said = await f.demo.website.send(`<@${f.owner}> Part ${n} is back from the binder and all of its pages were read again, so nothing is left to do here`)
+    if (n < 4) await owner.fetch(`/client/bookmarks/${f.demo.website.id}/${said.id}`, { method: 'PUT' })
+  }
+  await f.hub.events.flush()
+  // Each page has them all, whatever was pressed on the one before.
+  ;[inbox, { bookmarks }] = await Promise.all([owner.json('/client/inbox'), owner.json('/client/bookmarks')])
+}, 120_000)
 afterAll(async () => { await f?.stop() })
 
 const iso = (ago: number) => new Date(Date.now() - ago).toISOString()
@@ -38,17 +49,25 @@ const ACCOUNTS = [login('Claude', 'casey', 62), login('Claude', 'robin', 12, { a
 
 type Size = { id: string; width: number; height: number; touch: boolean }
 const SIZES: Size[] = [{ id: 'computer', width: 1440, height: 900, touch: false }, { id: 'tablet', width: 1376, height: 1032, touch: true }, { id: 'phone', width: 390, height: 844, touch: true }]
-type Surface = { name: string; go: (p: Page, touch: boolean) => Promise<unknown>; there: string }
+type Surface = { name: string; only?: string; go: (p: Page, touch: boolean) => Promise<unknown>; there: string }
 const tab = (name: string, there: string, title = name): Surface => ({ name, there, go: (p, touch) => openDashboardTab(p, title as 'Stats', touch) })
 const view = (name: string, there: string): Surface => ({ name: `usage ${name}`, there, go: async (p, touch) => {
   await p.evaluate(() => { location.hash = '#/x/usage' })
   const at = p.locator('.usage').getByRole('tab', { name })
   await (touch ? at.tap() : at.click())
 } })
+// A phone and a tablet have one list, with two of them behind their own buttons.
+const box = (name: string, there: string, only?: string): Surface => ({ name: `inbox ${name}`, there, ...(only && { only }), go: async (p, touch) => {
+  const button = p.locator('.inbox-button:visible').first(), panel = p.locator('.inbox-panel')
+  await (touch ? button.tap() : button.click())
+  if (!touch) await panel.getByRole('tab', { name }).click()
+  else if (name !== 'For you') await panel.getByRole('button', { name, exact: true }).tap()
+} })
 const SURFACES: Surface[] = [
   tab('Today', '.today-row'), tab('Asked', '.asked-row'), tab('Running', '.agents-panel .ov-section'), tab('Waiting', '.agents-panel .ov-item'), tab('Failed', '.agents-panel .ov-item'), tab('Scheduled', '.scheduled-list'),
   tab('Stats', '.db-meter[role=meter]'), tab('Logs', '.log-row'), tab('Services', '.machines-panel button.service-row'), tab('accounts', '.machines-panel .db-account', 'Usage'),
   view('Limits', '.pl-account'), view('Activity', '.us-table'), view('Timeline', '.tl-lane'), view('Speed', '.sp-rows'),
+  box('For you', '.inbox-panel :is(.notif, .mention-row)'), box('Unreads', '.inbox-panel .cm-jump', 'computer'), box('Mentions', '.inbox-panel .mention-row', 'computer'), box('Bookmarks', '.inbox-panel .reminder-row'), box('Reminders', '.inbox-panel .reminder-row'),
 ]
 
 async function app(size: Size) {
@@ -59,7 +78,7 @@ async function app(size: Size) {
     const reply = of(r.request().method(), new URL(r.request().url()), () => r.request().postDataJSON())
     await (reply === undefined ? r.fallback() : r.fulfill({ json: reply })).catch(() => {})
   })
-  await rewriteState(p, (s) => ({ ...s, machines: ['studio', 'laptop', 'attic'], features: [...new Set([...(s.features ?? []), 'asks', 'today', 'machine-log', 'plan-usage', 'telemetry-timeline', 'telemetry-speed'])], telemetry: true, threads: [...s.threads, ...chats.map((id, i) => ({ ...s.threads[0]!, id, name: `Piece of work ${i + 1}` }))] }))
+  await rewriteState(p, (s) => ({ ...s, machines: ['studio', 'laptop', 'attic'], features: [...new Set([...(s.features ?? []), 'asks', 'today', 'machine-log', 'plan-usage', 'telemetry-timeline', 'telemetry-speed'])], telemetry: true, read: { ...s.read, ...Object.fromEntries(chats.map((id) => [id, '1'])) }, threads: [...s.threads, ...chats.map((id, i) => ({ ...s.threads[0]!, id, name: `Piece of work ${i + 1}` }))] }))
   const session = (i: number, state: string, more = {}) => ({ id: chats[i], title: `Piece of work ${i + 1}`, state, since: iso((i + 3) * MIN), machine: i % 2 ? 'studio' : 'laptop', project: 'library', projectId: null, lastMessageId: '900', ...more })
   const words = 'Two of them are drawn, one with a frame and one without, and they do not go together on one page. Which of them should go out tomorrow?'
   await json('**/client/overview*', () => ({
@@ -80,6 +99,19 @@ async function app(size: Size) {
     return { ask: asks.find((a) => a.id === id) }
   })
   await json('**/client/schedules*', (method) => (method === 'GET' ? { schedules: ['First of them', 'Second of them', 'Third of them'].map((content, i) => ({ id: `90${i}`, kind: i ? 'message' : 'reminder', channel_id: other, message_id: null, content, cron: null, next_at: Date.now() + (i + 1) * H, last_run_at: null, status: 'pending', error: null, created_at: Date.now() - DAY, message: null })) } : undefined))
+  await json('**/client/channels/80090*/messages**', (_, url) => { const id = url.pathname.split('/')[3]!; return { messages: inbox.mentions.slice(0, 2).map((m, i) => ({ ...m.message, id: `${BigInt(m.message.id) + BigInt(i + 1)}`, channel_id: id })), hasMore: false } })
+  const gone = new Set<string>()
+  await json('**/client/inbox*', (method) => (method === 'GET' ? { mentions: inbox.mentions.filter((m) => !gone.has(m.message.id)) } : undefined))
+  await json('**/client/mentions/*', (_, url, body) => {
+    const ids = (body() as { message_ids: string[] }).message_ids
+    for (const id of ids) if (url.pathname.endsWith('restore')) gone.delete(id); else gone.add(id)
+    return { message_ids: ids, mentions: {} }
+  })
+  await json('**/client/bookmarks**', (method, url) => {
+    const id = url.pathname.split('/')[4]
+    if (id) { if (method === 'DELETE') gone.add(`saved ${id}`); else gone.delete(`saved ${id}`) }
+    return id ? bookmarks.find((b) => b.message.id === id) ?? {} : { bookmarks: bookmarks.filter((b) => !gone.has(`saved ${b.message.id}`)) }
+  })
   await json('**/client/machines/live', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, cpu: [30, 50], mem: { used: 18e9, total: 64e9 }, disk: { used: 580e9, total: 1e12 }, at: Date.now() })) }))
   let list = services(thread)
   await json('**/client/services', () => ({ available: true, services: list, host: { machine: 'studio', memory: 62e9 } }))
@@ -110,8 +142,10 @@ async function app(size: Size) {
   await p.waitForTimeout(700)
   return p
 }
-const SCOPE = '.machines-panel, .agents-panel, .usage'
+const SCOPE = '.machines-panel, .agents-panel, .usage, .inbox-panel'
 const LEFT = /^(close|channels|back)$|open menu/i
+// Takes every row away: the last one pressed.
+const ALL = /all (as )?read/i
 const buttons = (p: Page) => p.evaluate((scope) => {
   const count = new Map<string, number>()
   return [...document.querySelectorAll<HTMLElement>(scope)].flatMap((root) => [...root.querySelectorAll<HTMLElement>('button, summary, [role=switch]')]).flatMap((el, at) => {
@@ -142,7 +176,7 @@ const astray = (p: Page) => p.evaluate((scope) => [...document.querySelectorAll(
   return mids.length && off > 2.5 ? [`${row.className} > ${svg.parentElement!.className}: ${off.toFixed(1)}`] : []
 })), SCOPE)
 
-const CASES = SIZES.filter((s) => filter('SIZES').test(s.id)).flatMap((size) => SURFACES.filter((s) => filter('SURFACES').test(s.name)).map((surface) => ({ size, surface })))
+const CASES = SIZES.filter((s) => filter('SIZES').test(s.id)).flatMap((size) => SURFACES.filter((s) => filter('SURFACES').test(s.name) && (s.only ?? size.id) === size.id).map((surface) => ({ size, surface })))
 for (const { size, surface } of inTurn(CASES, 3))
   test.skipIf(!ready)(`${size.id}, ${surface.name}: nothing leaps as it loads or at a press`, async () => {
     const found: Array<{ press: string } & Leap> = [], missed: string[] = [], pressed = new Set<string>()
@@ -163,7 +197,7 @@ for (const { size, surface } of inTurn(CASES, 3))
       expect(await astray(p)).toEqual([])
       for (let n = 0; n < 40; n++) {
         p ??= await open(false)
-        const next = (await buttons(p)).find((b) => !pressed.has(b.key) && !LEFT.test(b.name))
+        const left = (await buttons(p)).filter((b) => !pressed.has(b.key) && !LEFT.test(b.name)), next = left.find((b) => !ALL.test(b.name)) ?? left[0]
         if (!next) break
         pressed.add(next.key)
         const what = `${next.key} ${next.name}`, before = await where(p), button = p.locator(`[data-leap-at="${next.at}"]`).first()

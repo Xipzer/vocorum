@@ -230,12 +230,6 @@ button.pl-uses:hover {
   font: 400 13px/20px var(--font);
   color: var(--text-faint);
 }
-.pl-foot {
-  margin: 4px 0 0;
-  padding: 14px 0 0 14px;
-  border-top: 1px solid var(--line-card);
-  color: var(--text-faint);
-}
 
 /* Limits · Activity · Timeline: the page's views, a segmented control at its top. */
 .us-views {
@@ -368,8 +362,5 @@ button.pl-uses:hover {
   .pl-plain .pl-wide {
     grid-column: auto;
     text-align: right;
-  }
-  .pl-foot {
-    padding-left: 12px;
   }
 }

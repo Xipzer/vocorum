@@ -226,7 +226,7 @@ test('the report sums the days: opens, minutes in front and watched, widths and 
   // The day counting started, and no time of day.
   expect(startedText(report.since!)).toBe('Counting started on 10 Mar 2031.')
   expect(surfaceName('panel-pins')).toBe('Panel: pins')
-  expect([surfaceName('garden-beds', [COUNTED]), surfaceName('garden-beds'), actionName('act')]).toEqual(['Garden: beds', 'garden-beds', 'used'])
+  expect([surfaceName('garden-beds', [COUNTED]), surfaceName('garden-beds'), surfaceName('chat'), actionName('act')]).toEqual(['Garden: beds', 'Garden beds', 'Chat', 'used'])
 })
 
 test('the toggle on the page stops writes and tells his other devices', async () => {
