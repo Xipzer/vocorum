@@ -2,7 +2,7 @@
 // Save Image, then Copy Media Link and Open Media Link. A right click on a picture stops here
 // and never opens its message's menu (Chat.tsx skips targets inside [data-media-menu]).
 
-import { fetchFile } from './api.ts'
+import { wholeFile } from './api.ts'
 import { useRef, useState, type ReactNode } from 'react'
 import { beginCopy, showCopyResult } from './clipboard.tsx'
 import { attachmentPath, exportFile, saveInApp } from './media-export.tsx'
@@ -29,7 +29,7 @@ export const readable = (url: string) => /^(blob|data):/.test(url) || new URL(ur
 // bytes from there it has the picture no longer. What opens from it (the viewer, the editor) stood empty then until it had come
 // once more. The hub takes no notice of the word added.
 async function bytesOf(url: string): Promise<Blob> {
-  const response = await fetchFile(url.startsWith('/attachments/') ? `${url}${url.includes('?') ? '&' : '?'}bytes=1` : url)
+  const response = await wholeFile(url.startsWith('/attachments/') ? `${url}${url.includes('?') ? '&' : '?'}bytes=1` : url)
   if (!response.ok) throw new Error('Could not load this image')
   return response.blob()
 }

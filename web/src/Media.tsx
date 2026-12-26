@@ -7,7 +7,7 @@ import { createPortal, flushSync } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { cardFiles } from './card-files.ts'
 import { playOnOpen } from './display.ts'
-import { api, ApiError, fetchFile } from './api.ts'
+import { api, ApiError, fetchFile, wholeFile } from './api.ts'
 import { store, useAccessScope, useStore } from './store.ts'
 import { can, P } from './perms.ts'
 import { Dialog } from './Dialog.tsx'
@@ -1491,7 +1491,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
   const rendered = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const request = new AbortController()
-    fetchFile(a.url, { redirect: 'error', cache: 'no-store', signal: request.signal })
+    wholeFile(a.url, { redirect: 'error', cache: 'no-store', signal: request.signal })
       .then(async response => {
         const data = response.ok ? await response.arrayBuffer() : undefined
         if (request.signal.aborted) return

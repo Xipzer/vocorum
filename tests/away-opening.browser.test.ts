@@ -61,7 +61,8 @@ test.skipIf(!behaviour)("a thread's first message that could not be read stands 
   const p = await f.page('desktop')
   const gap = await hubGap(f, p)
   let cut = true
-  await p.route((u) => u.pathname === `/client/channels/${long.id}/messages` && u.searchParams.get('limit') === '1', (r) => (cut ? r.abort() : r.fallback()))
+  // Nor by the chat beside the list, which reads on to its first message.
+  await p.route((u) => u.pathname === `/client/channels/${long.id}/messages` && u.searchParams.has('before'), (r) => (cut ? r.abort() : r.fallback()))
   await f.go(p, `#/c/${long.id}`)
   await p.locator('.chat-header').getByRole('button', { name: 'Threads', exact: true }).click()
   const row = p.locator('.panel-thread').filter({ hasText: 'From the first line' })

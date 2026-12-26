@@ -43,6 +43,8 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
   const ctx = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', hasTouch: phone,
     viewport: phone ? { width: 390, height: 844 } : { width: 1340, height: 900 } })
   let ws: WebSocketRoute, seq = 0, viewer = me, reads = 0
+  // A read that broke off is asked for once more by itself before the page says so: that one breaks off too.
+  let again = 0
   let channels = [home, other]
   // Initial state and HELLO each load the inbox before the user opens anything.
   const startup = 2
@@ -89,9 +91,10 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
       users: [viewer], hub_owner: false, machines: [], channels, threads: [], commands: [], features: [],
       read: {}, roles: {}, members: {}, favourites: [] } })
     if (key === '/client/schedules' && !url.search) {
+      if (again) { again--; return r.abort() }
       const id = ++reads
       const result = id <= startup ? initial : await new Promise<Result>(resolve => replies.set(id - startup, resolve))
-      if (result === 'offline') return r.abort()
+      if (result === 'offline') { again++; return r.abort() }
       if (result === 'denied') return r.fulfill({ status: 403, json: { error: 'Private refusal detail' } })
       return r.fulfill({ json: { schedules: result } })
     }
@@ -115,6 +118,7 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
   await p.locator('.chat-header').waitFor()
   const frames = () => p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect.poll(() => reads).toBe(startup)
+  await expect.poll(() => again, { timeout: 3000 }).toBe(0)
   await frames()
   const panel = p.locator('.agents-panel')
   const list = p.locator('.scheduled-list'), empty = list.getByText('Nothing scheduled', { exact: true })

@@ -523,17 +523,23 @@ const pause = (ms: number, signal: AbortSignal | null | undefined) => new Promis
   signal?.addEventListener('abort', end, { once: true })
   between.add(go)
 })
-/** Asks until there is an answer, or the hub is out of reach. For what may be asked twice, by the same account. */
+// The answer did not come, or not to its end: the browser's own error for a file, status 0 for what `ask` reads.
+const brokeOff = (error: unknown) => error instanceof ApiError ? error.status === 0 : error instanceof TypeError
+/** Asks until there is an answer, or the hub is out of reach; once more where an answer broke off. For what may be asked
+ *  twice, by the same account. */
 async function patiently<T>(ask: () => Promise<T>, signal?: AbortSignal | null): Promise<T> {
   const asker = writer(), until = Date.now() + PATIENCE_MS, began = performance.now()
+  let broke = false
   for (let n = 0, turn = 0; ; n++) {
     try {
       const found = await ask()
-      if (n) loadWaited(began, n + 1)
+      if (n) loadWaited(broke ? 'cut' : 'line', began, n + 1)
       return found
     } catch (error) {
       const over = () => signal?.aborted || away() || Date.now() > until
-      if (noConnection(error) && !over()) {
+      const again = noConnection(error) || (!broke && brokeOff(error))
+      if (brokeOff(error)) broke = true
+      if (again && !over()) {
         turn = (await pause(TURN_MS[Math.min(turn, TURN_MS.length - 1)]!, signal)) ? 0 : turn + 1
         if (!over() && writer() === asker && (!asker || currentInput())) continue
       }
@@ -542,13 +548,19 @@ async function patiently<T>(ask: () => Promise<T>, signal?: AbortSignal | null):
     }
   }
 }
-/** A file of the hub's, asked for as `fetch` does. */
-export const fetchFile = (url: string, init: RequestInit = {}) => patiently(async () => {
+const fileOnce = async (url: string, init: RequestInit) => {
   const response = await fetch(url, { credentials: 'same-origin', ...init })
   if (![502, 503, 504].includes(response.status)) return response
   const said = await response.clone().text().catch(() => '')
   try { answer(response.status, false, said) } catch (error) { if (noConnection(error)) throw error }
   return response
+}
+/** A file of the hub's, asked for as `fetch` does. */
+export const fetchFile = (url: string, init: RequestInit = {}) => patiently(() => fileOnce(url, init), init.signal)
+/** The same with all its bytes here, for who reads it whole: asked for once more where they broke off. */
+export const wholeFile = (url: string, init: RequestInit = {}) => patiently(async () => {
+  const response = await fileOnce(url, init)
+  return response.ok ? new Response(await response.blob(), response) : response
 }, init.signal)
 
 const read = <T>(path: string, { once, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> =>
@@ -638,11 +650,18 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
     unpacks = false
     return asksPacked && (init.method ?? 'GET') === 'GET' ? askNow<T>(path, { began, ...init }, expectedStatus) : lost()
   }
+  const reads = (init.method ?? 'GET') === 'GET'
+  // Broken off within its headers, which Chromium takes for whole: the hub answers no question with a 200 and no word.
+  if (reads && response.status === 200 && !text) lost()
   // A matching body alone cannot turn an accepted or partial response into a receipt.
   if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
   }
-  return answer<T>(response.status, response.ok, text)
+  try { return answer<T>(response.status, response.ok, text) } catch (error) {
+    // An app may hand on half an answer as if it were whole. A page of HTML is something else in the hub's place.
+    if (error instanceof SyntaxError && reads && !text.trimStart().startsWith('<')) lost()
+    throw error
+  }
 }
 
 /** Asks the hub something that must come to an end: a request it never answers (the connection died without

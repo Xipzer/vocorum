@@ -2,7 +2,7 @@
 // since he looked, then the rest by day. It stands in the shared Sheet: a card hung from the Workspace's title on a
 // computer and an iPad, a sheet on a phone. (In the plain menu this was, forms that waited were missed.)
 
-import { fetchFile } from './api.ts'
+import { wholeFile } from './api.ts'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon, type IconName } from './icons.tsx'
 import { formAsks } from './open-forms.ts'
@@ -51,7 +51,7 @@ const wordsOf = (url: string) => {
   const file = url.split('?')[0]!
   let words = read.get(file)
   if (!words) {
-    words = fetchFile(url).then(async (r) => {
+    words = wholeFile(url).then(async (r) => {
       if (!r.ok) throw new Error(String(r.status))
       return (await r.text()).slice(0, 2000).replace(/^---\n[\s\S]*?\n---\n/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(?:#+|>|[-*+]|\d+\.)[ \t]+/gm, '').replace(/[*_`]+/g, '').replace(/[|\s]*\n[|\s]*/g, '\n').replace(/[| \t]{2,}/g, ' ').trim().slice(0, 220)
     })
@@ -80,7 +80,7 @@ const wavesOf = (url: string) => {
   const file = url.split('?')[0]!
   let bars = drawnWaves.get(file)
   if (!bars) {
-    bars = fetchFile(url).then(async (r) => {
+    bars = wholeFile(url).then(async (r) => {
       if (!r.ok) throw new Error(String(r.status))
       return waveBars(new Uint8Array(await r.arrayBuffer()), barCount(WAVES)).map((v) => Math.round(barHeight(v) * TALLER)).join(' ')
     })

@@ -137,3 +137,56 @@ test('an app that cannot unpack what came whole is asked for plain answers from 
   expect(await call('/client/search?q=heron')).toEqual({ found: 1 })
   expect(packs).toEqual(['gzip', null, null])
 })
+
+const broken = (): Response => { throw new TypeError('Failed to fetch') }
+const half = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"found":')); setTimeout(() => c.error(new TypeError('network error')), 10) } }))
+const short = () => new Response('{"found":')
+const none = () => new Response('')
+test.each([['before its first byte', broken], ['within its headers', none], ['in the middle', half], ['in the middle, unsaid', short]] as const)('an answer that broke off %s is asked for once more, and only then is it an error', async (_, cut) => {
+  answers = [cut, () => new Response('{"found":1}')]
+  const { call, told, seen } = await page(), it = outcome(call('/client/search?q=heron'))
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(it).toEqual({ found: { found: 1 } })
+  expect(asked).toHaveLength(2)
+  expect(told).toMatchObject([{ k: 'load-wait', s: 'cut', c: 2 }])
+  answers = [cut]
+  asked = []
+  const twice = outcome(call('/client/search?q=heron'))
+  await vi.advanceTimersByTimeAsync(900)
+  expect(twice).toEqual({ failed: 0 })
+  expect(asked).toHaveLength(2)
+  seen({} as Element)
+  expect(told.at(-1)).toMatchObject({ k: 'load-error', s: 'cut', c: 2 })
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(asked).toHaveLength(2)
+})
+
+test('an answer that broke off is not asked for again by a change, a look whether the hub is there, one called off, or with the hub away', async () => {
+  answers = [half]
+  const { call, is } = await page(), stop = new AbortController()
+  const all = [outcome(call('/client/x', { method: 'PUT', json: {} })), outcome(call('/client/x', { method: 'DELETE' })), outcome(call('/client/auth/status', { once: true })), outcome(call('/client/a', { signal: stop.signal }))]
+  await vi.advanceTimersByTimeAsync(100)
+  stop.abort()
+  await vi.advanceTimersByTimeAsync(20_000)
+  for (const one of all) expect(one).toHaveProperty('failed')
+  expect(asked).toHaveLength(4)
+  is.away = true
+  expect(outcome(call('/client/b'))).toEqual({})
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(asked).toHaveLength(5)
+})
+
+test('a file read whole is asked for once more where its bytes broke off, and a page of HTML in place of an answer is not', async () => {
+  answers = [half, () => new Response('all of it', { headers: { 'content-type': 'text/plain' } })]
+  const { call, wholeFile } = await page()
+  const file = wholeFile('/attachments/1/a.txt')
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(await (await file).text()).toBe('all of it')
+  expect((await file).headers.get('content-type')).toBe('text/plain')
+  answers = [() => new Response('<!doctype html>')]
+  asked = []
+  const html = outcome(call('/client/unknown'))
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(html).toHaveProperty('failed')
+  expect(asked).toHaveLength(1)
+})
