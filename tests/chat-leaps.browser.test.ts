@@ -1,6 +1,6 @@
 // What a press, an answer or something that loads changes in a chat leaves everything in its place or moves it in one
 // glide, wherever in the chat it is (tests/leaps-kit.ts): only what changed in the last message glided, the rest leapt.
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Interaction, type Message, type MessageReaction, type ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -101,6 +101,103 @@ for (const { size, place } of inTurn(CASES, 2)) test.skipIf(!behaviour)(`what ch
     expect(seen.join('\n')).toBe('')
   } finally { seen.length = 0; await p.context().close() }
 }, 120_000)
+
+// Picking messages is a state of the chat he is in: every message was made anew for it, and again as it was over. The list was
+// nearly empty for a moment and stood at its first message then, what he had unfolded was shut, what played had stopped.
+const WAYS = [
+  ...(['computer', 'iPad', 'phone'] as const).flatMap((size) => (['at the end', 'in the middle'] as const).flatMap((place) => (['a message', 'the header'] as const).map((from) => ({ size, place, from, split: false })))),
+  ...(['at the end', 'in the middle'] as const).map((place) => ({ size: 'computer' as const, place, from: 'a message' as const, split: true })),
+]
+for (const { size, place, from, split } of inTurn(WAYS, 4)) test.skipIf(!behaviour)(`picking messages, and done with it, the chat is the same and stands where it stood: ${size}, ${place}, from ${from}${split ? ', beside another chat' : ''}`, async () => {
+  const touch = size !== 'computer', atEnd = place === 'at the end'
+  const name = `Picks ${place} ${from} ${size}`, card = split ? await f.demo.kimaki.send('Who has the soundings?') : undefined
+  const thread = await (card ? card.startThread({ name }) : f.demo.kimaki.threads.create({ name })) as ThreadChannel
+  // On a touch screen a short one is as tall as a finger needs it only while he picks.
+  const log = async (n: number) => { for (let i = 0; i < n; i++) await thread.send(i % 3 ? `Sounding ${i}: sand.` : tide(i)) }
+  await log(36)
+  const long = await thread.send(relay)
+  await log(atEnd ? 3 : 30)
+  const p = await f.page(SIZES[size], {}, { touch, ios: touch })
+  try {
+    await f.go(p, `#/c/${split ? f.demo.kimaki.id : thread.id}`)
+    if (card) await p.locator(`#m-${card.id} .thread-card`).click()
+    const chat = split ? '.chat.split' : '.app > .chat'
+    const pane = p.locator(`${chat} .chat-history`), row = p.locator(`${chat} #m-${long.id}`), dock = p.getByRole('region', { name: 'Message selection' })
+    const press = (at: Locator) => (touch ? at.tap() : at.click())
+    const scroll = (by: number | 'to it') => row.evaluate((el, by) => {
+      const list = el.closest('.chat-history')!
+      list.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
+      list.scrollTop += by === 'to it' ? el.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2 : by
+    }, by).then(() => p.waitForTimeout(900))
+    await row.waitFor({ state: 'attached' })
+    await p.waitForTimeout(1500)
+    if (!atEnd) await scroll('to it')
+    await press(row.locator('.relay-toggle').first())
+    await p.waitForTimeout(700)
+    await pane.evaluate((el) => { (window as unknown as { was: Element[] }).was = [...el.querySelectorAll('.message')] })
+    // Every message in view, and where it stands; which of those there were are gone, and whether what he unfolded is open.
+    const stands = () => pane.evaluate((el) => {
+      const view = el.getBoundingClientRect(), rows = [...el.querySelectorAll('.message')].map((m) => ({ id: m.id, box: m.getBoundingClientRect() }))
+      return {
+        rows: rows.filter(({ box }) => box.bottom > view.top && box.top < view.bottom).map(({ id, box }) => ({ id, y: Math.round(box.top), whole: box.top >= view.top })),
+        gone: (window as unknown as { was: Element[] }).was.filter((m) => !m.isConnected).map((m) => m.id),
+        open: el.querySelector('.relay-toggle')?.getAttribute('aria-expanded') === 'true',
+        end: el.scrollHeight - el.clientHeight - el.scrollTop <= 1,
+      }
+    })
+    const does = async (what: string, run: () => Promise<unknown>, shown: boolean, gone: string[] = []) => {
+      await watchLeaps(p, `${chat} .chat-history > div > *, ${chat} > .chat-foot, ${chat} > .chat-header`, true)
+      await run()
+      await dock.waitFor({ state: shown ? 'visible' : 'detached' })
+      await p.waitForTimeout(700)
+      expect((await leaps(p)).found, what).toEqual([])
+      const now = await stands()
+      expect({ gone: now.gone, open: now.open }, what).toEqual({ gone, open: !gone.length })
+      return now
+    }
+    const picks = () => does('picks', async () => {
+      if (from === 'a message') {
+        await row.locator('.markdown').first().click({ button: 'right' })
+        return press(p.getByRole('menuitem', { name: 'Select Messages', exact: true }))
+      }
+      await press(touch ? p.locator(`${chat} > .chat-header .chat-title`) : p.locator(`${chat} > .chat-header`).getByRole('button', { name: 'More', exact: true }))
+      if (touch) await press(p.getByRole('button', { name: 'More options' }))
+      await press(p.getByText('Select Messages', { exact: true }))
+    }, true)
+    const done = () => does('done', () => press(dock.getByRole('button', { name: 'Cancel' })), false)
+    // The message he pressed for it, or else the one at the line the list keeps (reading-place.ts).
+    const read = ({ rows }: Awaited<ReturnType<typeof stands>>) => (from === 'a message' && rows.find(({ id }) => id === `m-${long.id}`)) || (touch ? rows.at(-1)! : rows.find(({ whole }) => whole)!)
+    const before = await stands()
+    const picking = await picks()
+    if (atEnd && from === 'the header') expect(picking.end).toBe(true)
+    else expect(picking.rows).toContainEqual(read(before))
+    expect(await done()).toEqual(before)
+    // He goes on reading while he picks.
+    await picks()
+    await scroll(-150)
+    const reads = await stands()
+    expect((await done()).rows).toContainEqual(read(reads))
+    // He is left where he reads, or followed again once he is back.
+    if (atEnd) await scroll(10_000)
+    const next = await thread.send('The lead is stowed.')
+    await p.locator(`${chat} #m-${next.id}`).waitFor({ state: 'attached' })
+    await p.waitForTimeout(700)
+    expect((await stands()).end).toBe(atEnd)
+    // What he deletes leaves the rest where it was, but for its own room and what a finger needed of the next.
+    if (!atEnd) await scroll('to it')
+    const kept = await stands()
+    await picks()
+    const box = p.locator(`${chat} button[data-pick-id="${long.id}"]`)
+    if (from === 'the header') await press(box)
+    const room = (await box.boundingBox())!.height, under = kept.rows[kept.rows.findIndex(({ id }) => id === `m-${long.id}`) + 1]!
+    const now = await does('deletes', async () => {
+      await press(dock.getByRole('button', { name: 'Delete' }))
+      await press(p.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }))
+    }, false, [`m-${long.id}`])
+    expect(now.end).toBe(atEnd)
+    expect(Math.abs(now.rows.find(({ id }) => id === under.id)!.y - under.y)).toBeLessThanOrEqual(room + 44)
+  } finally { await p.context().close() }
+}, 90_000)
 
 test.skipIf(!behaviour)('a card unfolded at the end of a chat that nearly fills the pane: the rows make room in one move', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'A short log' }) as ThreadChannel

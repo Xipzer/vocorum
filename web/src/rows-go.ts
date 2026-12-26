@@ -102,10 +102,11 @@ export class RowsGo {
   }
 
   /** The list has just been laid out anew and stands at its place. `rose`: how far its last rows go up by a way of their
-   *  own (rise), kept at the end; null: he is not at the end, and the way is what the screen shows. */
-  go(rose: number | null) {
+   *  own (rise), kept at the end; null: he is not at the end, and the way is what the screen shows. `turned`: all of it went
+   *  into another state, its foot too (reading-place.ts): the way is what the screen shows, wherever he is. */
+  go(rose: number | null, turned = false) {
     const was = this.note, { pane } = this
-    if (!was || was.width !== pane.clientWidth || (rose === null && was.height !== pane.clientHeight)) return this.stands()
+    if (!was || was.width !== pane.clientWidth || (rose === null && !turned && was.height !== pane.clientHeight)) return this.stands()
     const kept = was.rows.filter(({ row }) => row.isConnected && row.parentElement === this.rows)
     const last = kept.at(-1)
     if (!last || reducedMotion() || document.visibilityState !== 'visible') return this.stands()

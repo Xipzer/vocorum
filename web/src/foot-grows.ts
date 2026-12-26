@@ -75,9 +75,11 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, placed: () =
     placed()
   }
   const changes = new MutationObserver((records) => {
-    // The bar of picked messages takes the place of the whole foot, or gives it back: nearly as tall as it.
+    // The bar of picked messages takes the place of the whole foot, or gives it back. The rows go by themselves then (Chat.tsx),
+    // and with them what stands over the box.
     if (records.some((r) => r.target === foot && [...r.addedNodes, ...r.removedNodes].some((n) => n instanceof Element && n.matches('.selection-dock')))) {
-      if (!reducedMotion() && glides()) lift(high, foot.offsetHeight)
+      const dock = foot.querySelector(':scope > .jump-dock.bottom'), by = foot.offsetHeight - high
+      if (dock && Math.abs(by) >= 1 && !reducedMotion() && glides()) run(dock, [{ translate: `0 ${by}px` }, { translate: '0 0' }], false)
       return
     }
     let came: HTMLElement[] = [], gone: HTMLElement[] = [], from: Element | null = null

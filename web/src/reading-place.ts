@@ -35,7 +35,8 @@ export class ReadingPlace {
   // The message he last pressed (a button, a menu, the row itself) is the one kept for a while after, not
   // the row at the line: what his press brings (words under a button, the answer drawn in) changes that
   // message, and it is the one his eyes are on (reviewer, batch552 D1). Till his own scroll, or 10 s.
-  private press: { id: string; until: number } | null = null
+  // `picks`: he picks messages, and it is kept as long as he does (turned).
+  private press: { id: string; until: number; picks?: true } | null = null
   // What changes moved under his hand (follow.moves), to put back when it has gone: checked again each
   // moment until then. Only for a view still his at rest then: a placement, a jump, the end, his finger or
   // a coast in the meantime (each takes the view as it is) lets the debt go.
@@ -55,6 +56,8 @@ export class ReadingPlace {
     this.off = off
   }
 
+  // Where the row stands, also while it is still drawn on its way there.
+  private topOf(row: Element) { return row.getBoundingClientRect().top - this.off(row) }
   /** The row (`m-<id>`) across the line. */
   get reading() { return this.across?.id }
   /** The rows he is kept at, the first of them first. */
@@ -82,10 +85,27 @@ export class ReadingPlace {
     }
     this.note(el)
   }
+  /** The whole list has gone into another state (he picks messages), or comes back from it: on a touch screen its rows are
+   *  taller at once, and its foot can be. What he pressed for it stays where it stood, else its end, else what he reads; it is
+   *  kept till he is done, so that the list then stands as it did before. */
+  turned(el: HTMLElement, into: boolean) {
+    const { follow } = this, end = follow.state === 'end' && !(into && this.press)
+    // Asked of this list alone: a thread beside its channel shows the same message.
+    const rowOf = ({ id }: { id: string }) => el.querySelector(`#${CSS.escape(id)}`)
+    const held = end ? undefined : this.stood?.rows.find(rowOf)
+    if (held) follow.scroll(el, el.scrollTop + this.topOf(rowOf(held)!) - listTop(el) - held.top)
+    else if (end) follow.scroll(el, el.scrollHeight)
+    this.press = into && held ? { id: held.id, until: Infinity, picks: true } : null
+    // What is still to come above him is measured from here.
+    for (const row of this.page?.rows ?? []) row.y = this.topOf(row.node) + el.scrollTop - listTop(el)
+    follow.settle(el)
+    this.note(el)
+  }
   sized(el: HTMLElement) {
     this.pane = { height: el.clientHeight, fromEnd: fromEnd(el) }
   }
   pressed(el: HTMLElement, id: string | undefined) {
+    if (this.press?.picks) return
     this.press = id ? { id, until: performance.now() + 10_000 } : null
     if (id) this.stand(el, this.atLine(el))
   }
@@ -98,15 +118,18 @@ export class ReadingPlace {
   }
 
   // The first message whose foot is past the line: the one across it, or else the next.
-  private atLine(el: HTMLElement) {
-    const rows = el.getElementsByClassName('message'), line = readingLine(el)
+  private past(rows: HTMLCollectionOf<Element>, line: number) {
     let lo = 0, hi = rows.length
     while (lo < hi) {
       const mid = (lo + hi) >> 1
       if (rows[mid]!.getBoundingClientRect().bottom > line) hi = mid
       else lo = mid + 1
     }
-    return { rows, line, lo }
+    return lo
+  }
+  private atLine(el: HTMLElement) {
+    const rows = el.getElementsByClassName('message'), line = readingLine(el)
+    return { rows, line, lo: this.past(rows, line) }
   }
   private mark(el: HTMLElement) {
     const found = this.atLine(el), { rows, line, lo } = found
@@ -133,12 +156,22 @@ export class ReadingPlace {
       const row = rows[i], box = row?.getBoundingClientRect()
       if (row?.id.startsWith('m-') && box!.top < Math.min(line, bottom) && box!.bottom > view && (!outline || box!.bottom <= bottom + 1)) held.push({ id: row.id, top: box!.top - view - this.off(row) })
     }
-    if (this.press && (this.follow.reading(el) || performance.now() > this.press.until)) this.press = null
+    if (this.press?.picks) held.unshift(...this.nearest(el, this.press, view, bottom))
+    else if (this.press && (this.follow.reading(el) || performance.now() > this.press.until)) this.press = null
     else if (this.press) {
-      const row = el.ownerDocument.getElementById(this.press.id), box = row?.getBoundingClientRect()
+      const row = el.querySelector(`#${CSS.escape(this.press.id)}`), box = row?.getBoundingClientRect()
       if (row && box!.bottom > view && box!.top < bottom) held.unshift({ id: row.id, top: box!.top - view - this.off(row) })
     }
     this.stood = { rows: held, scroll: el.scrollTop, width: el.clientWidth, height: el.clientHeight }
+  }
+
+  // All he sees, the pressed one first and then the nearest to it: it can be among those he deletes, and the next is kept.
+  private nearest(el: HTMLElement, press: { id: string }, view: number, bottom: number) {
+    press.id = [press.id, ...this.kept].find((id) => el.querySelector(`#${CSS.escape(id)}`)) ?? press.id
+    const rows = el.getElementsByClassName('message'), seen: Stood['rows'] = []
+    for (let i = this.past(rows, view); i < rows.length && rows[i]!.getBoundingClientRect().top < bottom; i++) if (rows[i]!.id.startsWith('m-')) seen.push({ id: rows[i]!.id, top: this.topOf(rows[i]!) - view })
+    const at = seen.findIndex(({ id }) => id === press.id)
+    return at < 0 ? [] : seen.map((row, i) => ({ row, far: Math.abs(i - at) })).sort((a, b) => a.far - b.far).map(({ row }) => row)
   }
 
   // Every write of this file but a new width's. The next comparison can come in the same commit: it starts from
@@ -272,7 +305,7 @@ export class ReadingPlace {
     const nearby = index < 0 ? [row] : nodes.slice(index, index + 3)
     if (nearby.length === 1 && index > 0) nearby.push(nodes[index - 1]!)
     const offset = el.scrollTop - listTop(el)
-    return { rows: nearby.map(node => ({ node, y: node.getBoundingClientRect().top + offset })) }
+    return { rows: nearby.map(node => ({ node, y: this.topOf(node) + offset })) }
   }
   /** A page is on its way: these rows stay where they are as it lands, and the browser's own anchoring is off. */
   pageDue(el: HTMLElement, held: Held) {
@@ -300,7 +333,7 @@ export class ReadingPlace {
         if (!replacement) continue
         held.node = replacement
       }
-      const y = held.node.getBoundingClientRect().top + offset
+      const y = this.topOf(held.node) + offset
       delta ??= y - held.y
       held.y = y
     }

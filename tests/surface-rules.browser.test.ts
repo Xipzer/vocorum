@@ -397,7 +397,7 @@ for (const screen of ['computer', 'iPad', 'phone'] as const) test.skipIf(!classi
       const mark = row.querySelector('.pick-mark')!.getBoundingClientRect(), words = row.querySelector('.author, .message.compact .markdown, .message.system strong')!, line = document.createRange()
       line.selectNodeContents(words)
       const first = line.getClientRects()[0]!
-      return [row.querySelector('.message')!.className, Math.round(Math.abs(mark.y + mark.height / 2 - first.y - first.height / 2))]
+      return [row.className.replace(/ (pick-row|picked|unavailable)\b/g, ''), Math.round(Math.abs(mark.y + mark.height / 2 - first.y - first.height / 2))]
     })))
   }, /^message$/)
   expect(off).toEqual({ message: expect.any(Number), 'message you': expect.any(Number), 'message needs mentioned': expect.any(Number), 'message compact': expect.any(Number), 'message system': expect.any(Number) })

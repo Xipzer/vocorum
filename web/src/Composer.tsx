@@ -1462,7 +1462,8 @@ export function Composer({
   const previousText = useRef('')
   fit.current = (typed) => {
     const el = textarea.current
-    if (!el) return
+    // Not drawn now (he picks messages), it has no width to measure in: it is fitted as it is shown again.
+    if (!el?.clientWidth) return
     // Skip the measuring copy only for an append that still fits. Replacing a
     // selection can remove whole lines even when there are more characters.
     const previous = previousText.current

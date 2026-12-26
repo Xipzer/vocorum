@@ -91,7 +91,7 @@ import { switchesDirect } from './models.ts'
 import { oldestNeeded, useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar, useShiftHeld } from './useMessageToolbar.ts'
 import { deleteAfterUndo, showInlineUndo, undoDelete, useDeleteState } from './deferred-delete.ts'
-import { PickRow, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
+import { MessageRow, Picking, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
 import { PermissionCard } from './Permission.tsx'
 import { parsePermission } from '../../src/permission-ask.ts'
 import { memberRows, RequestCard } from './Panels.tsx'
@@ -1831,7 +1831,8 @@ const MessageItem = memo(function MessageItem({
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {inBox && createPortal(editBox, inBox)}
-    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goesUp ? ' uploading' : ' sending') : ''}${replying || inBox ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <MessageRow message={message} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goesUp ? ' uploading' : ' sending') : ''}${replying || inBox ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} {...focusHome} data-row-action="" {...warm}
+      acts={{ 'data-reply': !reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined, ...(privateReply ? {} : { ...press, onKeyDown: onKey, onClick: (e) => (markOnAlt(e), tapTwice(e)) }), onPointerMove: handling('pointermove', moved), tabIndex: -1, role: 'article' }}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
@@ -1981,7 +1982,7 @@ const MessageItem = memo(function MessageItem({
           <Icon name="more" size={20} />
         </button>
       </div>}
-    </div>
+    </MessageRow>
     </MessagePlace.Provider></ScopeChannel.Provider>
   )
 })
@@ -2183,7 +2184,7 @@ function MissingReply({ channelId, target, onJump }: { channelId: string; target
 // A message that cannot be drawn: who wrote it and its words, so nothing said is lost.
 function PlainMessage({ message, name }: { message: Message; name: string }) {
   return (
-    <div id={`m-${message.id}`} className="message system">
+    <MessageRow message={message} className="message system">
       <Icon name="warn" size={16} />
       <span className="system-rename">
         <strong>{name}</strong>{' '}
@@ -2191,7 +2192,7 @@ function PlainMessage({ message, name }: { message: Message; name: string }) {
         <em>Some of this message could not be shown.</em>
       </span>
       <SystemTime timestamp={message.timestamp} />
-    </div>
+    </MessageRow>
   )
 }
 
@@ -2203,10 +2204,10 @@ function SystemTime({ timestamp }: { timestamp: string }) {
 // A line about the chat (joined, pinned, renamed): its words wrap like a message's, and the time ends them.
 function SystemLine({ message, icon, tone, lit, children }: { message: Message; icon: IconName; tone?: string; lit: boolean; children: ReactNode }) {
   return (
-    <div id={`m-${message.id}`} className={`message system${tone ? ` ${tone}` : ''}${lit ? ' highlight' : ''}`}>
+    <MessageRow message={message} className={`message system${tone ? ` ${tone}` : ''}${lit ? ' highlight' : ''}`}>
       <Icon name={icon} size={20} />
       <span className="system-rename"><span>{children}</span><SystemTime timestamp={message.timestamp} /></span>
-    </div>
+    </MessageRow>
   )
 }
 
@@ -2218,7 +2219,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
   const known = useStore((d) => Boolean(d.state))
   const threadName = plain(thread?.name ?? message.content, ctx.userName, ctx.channelName)
   return (
-    <div id={`m-${message.id}`} className={`message system thread-created${lit ? ' highlight' : ''}`}>
+    <MessageRow message={message} className={`message system thread-created${lit ? ' highlight' : ''}`}>
       {/* The thread glyph a thread's header carries, as Discord's row has, not a message bubble. */}
       <Icon name="threadCrumb" size={14} />
       <div className="clip">
@@ -2229,7 +2230,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
         <SystemTime timestamp={message.timestamp} />
         {id && (thread || !known) && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
       </div>
-    </div>
+    </MessageRow>
   )
 }
 
@@ -2899,7 +2900,7 @@ export function Chat({
         [
           ...(isThread && !dm ? [...giveAction(channel, at, open), ...passAction(channel, at, open)] : []),
           ...(list.length ? [{ label: W.jumpToTop, icon: 'arrowUp' as const, run: inChat(() => void toTop()) }] : []),
-          ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select Messages', icon: 'check' as const, run: inChat(() => selection.start()) }] : []),
+          ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select Messages', icon: 'check' as const, run: inChat(() => startsAt()) }] : []),
         ],
         // Everywhere the header holds only the title and Search: a phone and a touch tablet.
         guest ? (isDesktop() || page ? [] : [{ label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) }]) : (!isDesktop()
@@ -3000,6 +3001,17 @@ export function Chat({
   const [spot] = useState(() => new ReadingPlace(follow, (el) => placing.current(el), (row) => go.current?.off(row) ?? 0))
   placing.current = (el) => Boolean(place.current || travellingList(el) || hasDestination || waitingJump.current || catchingUp() || el.closest('[aria-hidden="true"]') || document.visibilityState !== 'visible')
   useEffect(() => () => spot.forget(), [channel.id, spot])
+  // He begins to pick messages, or is done with it: seen to before anything else measures the rows.
+  const picks = Boolean(selection.picked), picked = useRef(picks)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (picked.current === picks || !el) return
+    picked.current = picks
+    spot.turned(el, picks)
+    noteLast(el)
+    if (performance.now() - openedAt.current > OPENING_MS) go.current?.go(null, true)
+    else go.current?.stands()
+  }, [picks])
   const history = useMessageHistory(channel.id, entry, scroller, follow, spot, () => late.on || veiled || isWaiting(entry), late.few)
   const seeking = useRef<object>(undefined)
   const [, gaveUp] = useState(0)
@@ -3701,7 +3713,8 @@ export function Chat({
       if (whole) goes(el)
       noteLast(el)
       underLine(el)
-      // What changes elsewhere than at the end goes there too, unless it is on a way of its own already, or his.
+      // What changes elsewhere than at the end goes there too, unless it is on a way of its own already, or his. Of a list that
+      // came to its end only by the change (its last messages deleted) the last rows go so as well.
       const words = [...written.current], risen = rose.current
       written.current.clear()
       rose.current = 0
@@ -3710,7 +3723,7 @@ export function Chat({
       if (own) {
         going.stop()
         going.stands()
-      } else going.go(follow.state === 'end' ? risen : null)
+      } else going.go(follow.state === 'end' && before.rows.length ? risen : null)
     }
     const moved = watch.current = new ReadWatch(el, inner, follow, () => spot.kept, () => !drawn.current || placing.current(el))
     fit.current = () => { if (going.tall === inner.offsetHeight) fitted() }
@@ -4008,8 +4021,13 @@ export function Chat({
 
   // Row callbacks that never change identity, so a memoised row skips redrawing when
   // nothing it shows has changed. They call the latest versions of these functions.
-  const latest = useRef({ jump, onPins, onResult, start: selection.start, runCommand })
-  latest.current = { jump, onPins, onResult, start: selection.start, runCommand }
+  const startsAt = (id?: string) => {
+    const el = scroller.current
+    if (el) { spot.pressed(el, id && `m-${id}`); spot.note(el) }
+    selection.start(id)
+  }
+  const latest = useRef({ jump, onPins, onResult, start: startsAt, runCommand })
+  latest.current = { jump, onPins, onResult, start: startsAt, runCommand }
   const commandNames = useStore(() => store.commandsFor(channel.id).map((c) => c.name).join(' ')).split(' ')
   const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant'), hasLogin = commandNames.includes('login') && can(P.ADMINISTRATOR, channel)
   // Kimaki takes a login from the server's owner or an administrator alone.
@@ -4041,7 +4059,7 @@ export function Chat({
   // A day that begins with it is new too: the line stands above its date.
   const lineAt = rows[newAt - 1]?.kind === 'day' && !gapBars.has(newAt - 1) ? newAt - 1 : newAt
   const readAt = lineAt - 1
-  const readRow = newAt > 0 && !gapBars.has(readAt) && !selection.picked ? rows[readAt] : undefined
+  const readRow = newAt > 0 && !gapBars.has(readAt) ? rows[readAt] : undefined
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   // On a phone what lies above his place is drawn once the chat has slid in.
   const from = !late.on ? 0 : late.from(rows, rowId, place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length)
@@ -4051,17 +4069,15 @@ export function Chat({
   const unseen = useHeldRows(scroller, follow, rowIds, Math.max(lineAt, ...gapBars.keys()), late.on || placeholder || output || hasDestination || Boolean(reveal || selection.picked))
   unseenWhole.current = unseen.whole
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
-    const allowed = selectable(m)
-    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
-    const key = rowKey(m.id)
-    const row = <Failsafe key={key} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, writerMachine(m.author, botName))} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
-    return selection.picked ? <PickRow key={key} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
+    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={selectable(m) ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
+    return <Failsafe key={rowKey(m.id)} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, writerMachine(m.author, botName))} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
   }
 
   return (
     <ModelChangeContext.Provider value={modelChange}>
     <LoginContext.Provider value={login}>
     <ReplyPickerContext.Provider value={replyPicker}>
+    <Picking.Provider value={selection.picked && { selection, allowed: selectable }}>
     <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
       // As Discord: Page Up and Page Down in the message box page the messages, the browser's own step and glide.
       const el = scroller.current
@@ -4291,7 +4307,8 @@ export function Chat({
           if (drawn.current && follow.handOn()) left()
           else if (drawn.current && was === 'end' && !end) entering.current = false
           if (end && was !== 'end') {
-            noteLast(el)
+            // Not when a change that is still to be seen to brought him there (fitted): it goes by where the rows stood.
+            if (go.current?.tall === content.current?.offsetHeight) noteLast(el)
             if (document.hasFocus()) setCaughtUp(true)
           }
           readVisibleEnd()
@@ -4476,6 +4493,7 @@ export function Chat({
       </div>
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
+    </Picking.Provider>
     </ReplyPickerContext.Provider>
     </LoginContext.Provider>
     </ModelChangeContext.Provider>

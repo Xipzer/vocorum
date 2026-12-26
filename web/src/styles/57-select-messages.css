@@ -1,15 +1,17 @@
 /* Select messages borrows the avatar gutter and the composer dock. Neither
    the text column nor its drag-to-copy behaviour changes in ordinary chat. */
 .picking > .chat-foot > :is(.footer, .archived-bar, .output-bar) { display: none; }
-.pick-row { position: relative; }
-.pick-row, .pick-row .message .markdown { -webkit-user-select: none; user-select: none; }
-.pick-row.picked { background: var(--fill-picked); }
-.pick-row.unavailable .message { opacity: .62; }
-.pick-row:not(.unavailable) :is(.message-head .avatar.inline, .message.system > svg, .reply-spine),
+.message.pick-row { isolation: isolate; }
+.message.pick-row, .message.pick-row .markdown { -webkit-user-select: none; user-select: none; }
+.message.pick-row.unavailable { opacity: .62; }
+.pick-row:not(.unavailable) :is(.message-head .avatar.inline, .reply-spine),
+.pick-row.system:not(.unavailable) > svg,
 .pick-row .message-actions { visibility: hidden; }
+/* As large as its row and behind its words, which let a press through (inert): their colours stay as they are. */
 .message-choice {
   position: absolute;
   inset: 0;
+  z-index: -1;
   width: 100%;
   padding: 0;
   text-align: start;
@@ -28,6 +30,7 @@
   border-radius: var(--r-inline);
   color: var(--accent-ink);
 }
+.picked > .message-choice { background-image: linear-gradient(var(--fill-picked) 0 0); }
 .picked .pick-mark { border-color: var(--accent-mark); background: var(--accent-mark); }
 /* The tick draws in with Discord's small overshoot, where there is a pointer to watch it. */
 @media (hover: hover) {
@@ -39,7 +42,7 @@
   to { transform: scale(1); }
 }
 .message-choice:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -2px; }
-@media (hover: hover) { .message-choice:hover { background: var(--fill-hover); } }
+@media (hover: hover) { .message-choice:hover { background-color: var(--fill-hover); } }
 .selection-dock {
   flex: none;
   margin: 8px;
@@ -52,7 +55,7 @@
    (.bulk-bar, 67-thread-card-bulk.css) stands over the user panel and keeps the size above. */
 .selection-dock:not(.bulk-bar) {
   min-height: var(--dock-h);
-  margin: 8px var(--dock-edge) var(--float-foot);
+  margin: 0 var(--dock-edge) var(--float-foot);
   background: var(--composer-fill);
   border-color: var(--composer-rule);
   border-radius: var(--dock-r);
@@ -77,10 +80,10 @@
 .confirm-card p { margin: 8px 0 0; color: var(--text-muted); }
 .confirm-card > .modal-footer { padding: 20px 0 0; }
 @media (pointer: coarse) {
-  .pick-row .message { min-height: 44px; align-items: flex-start; }
+  .message.pick-row { min-height: 44px; align-items: flex-start; }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .selection-dock:not(.bulk-bar) { margin: 8px var(--page-inset) max(10px, env(safe-area-inset-bottom)); border-radius: var(--float-r); }
+  .selection-dock:not(.bulk-bar) { margin: 0 var(--page-inset) max(10px, env(safe-area-inset-bottom)); border-radius: var(--float-r); }
 }
 
 /* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */

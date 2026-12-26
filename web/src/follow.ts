@@ -424,19 +424,21 @@ export class Following {
   private keeping(el: HTMLElement) {
     const selection = el.ownerDocument?.getSelection()
     return (this.coasting && this.handOn()) ||
-      Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode)) || Boolean(el.parentElement?.classList.contains('picking'))
+      Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode))
   }
 
   // A stream can grow without a scroll event. Yield before the first automatic
   // write, including a footer resize in the same frame. An ordinary tap with no
   // growth leaves follow intact. A selection can outlive the finger that made it.
   // Under a hand that has not moved the list nothing is written, and the end stays its place (lifted).
+  // Messages he picks stay under his hand too: what comes at the end does not move them. What changes above
+  // them is put right as for any reader.
   reading(el: HTMLElement) {
     this.heard(el)
     // A wheel can have moved before its scroll event arrives. A wheel at the lower
     // limit that did not move this list leaves it following the newest message.
     const wheeled = this.wheel && (this.state === 'free' || el.scrollTop < this.at)
-    const left = (this.held && !this.resting(el)) || this.keeping(el) || (wheeled && this.handOn())
+    const left = (this.held && !this.resting(el)) || this.keeping(el) || Boolean(el.parentElement?.classList.contains('picking')) || (wheeled && this.handOn())
     if (left && fromEnd(el) > (wheeled ? 0 : 1)) this.release('his')
     return left || this.held
   }
