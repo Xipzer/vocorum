@@ -349,7 +349,7 @@
   }
   .search-pages button:enabled:hover { background: var(--fill-control-hover); }
   .search-toolbar .reverse { transform: rotate(180deg); }
-  .search-panel .search-body { padding: var(--r-control) 16px 16px; }
+  .search-panel .search-body { padding: var(--r-control) calc(16px - var(--lane)) 16px 16px; }
   .search-panel .result {
     padding: var(--control-pad) 0 var(--r-control);
     gap: var(--r-control);

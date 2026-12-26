@@ -2,10 +2,11 @@
 // back (recurring faults 13, 20 and 24): no scrollbar where nothing scrolls or beside a page, no list with
 // fewer rows to a screen than Discord's, no button taller than Discord's and no icon too large for its words.
 // SURFACES (a pattern of the names in surfaces-kit.ts) walks only some of them.
-import { ActionRowBuilder, StringSelectMenuBuilder } from 'discord.js'
+import { ActionRowBuilder, AttachmentBuilder, StringSelectMenuBuilder } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { pdf } from './pdf-kit.ts'
 import { drawnButtons, fillSurfaces, walkSurfaces, type Filled, type Screen } from './surfaces-kit.ts'
 import { askew, BARS, grown, SAID } from './row-lines-kit.ts'
 
@@ -80,6 +81,7 @@ for (const [name, size] of [['a wide window', { width: 1440, height: 900 }], ['a
 // A bar that takes room takes it out of the list's own inset: the rows end as far in as they begin, and do not move
 // as the list grows too long for its box.
 test.skipIf(!classic)('a list keeps its rows in place with and without a scrollbar', async () => {
+  await f.demo.website.send({ content: 'The garden plan', files: [new AttachmentBuilder(pdf(2), { name: 'garden-plan.pdf' })] })
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   const sides = (list: string, inner?: string) => p.locator(list).last().evaluate((el, inner) => {
     const read = () => {
@@ -111,6 +113,14 @@ test.skipIf(!classic)('a list keeps its rows in place with and without a scrollb
     await p.keyboard.press('Control+k')
     await look('quick switcher', '.switcher-list', 20)
     await shut('.switcher-list')
+    await p.keyboard.press('Control+f')
+    await p.getByRole('textbox', { name: 'Search messages' }).first().fill('garden')
+    await p.locator('.search-body .result').first().waitFor()
+    await look('what Search found', '.search-body', 16, '.search-message')
+    await shut('.search-panel')
+    await p.locator('.app > .chat').getByRole('button', { name: /garden-plan\.pdf/ }).first().click()
+    await p.locator('.pdf-page').first().waitFor()
+    await look('a PDF', '.pdf-pages', 12, '.pdf-page')
     await p.locator('.sidebar .side-title').click()
     await p.getByRole('menuitem', { name: /^Create Channel$/i }).click()
     await look('a dialog', '.modal-body', 24)

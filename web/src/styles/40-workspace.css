@@ -144,13 +144,13 @@ svg.flip {
 .pdf-pages {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: auto var(--lane-y);
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  padding: 12px 12px 56px;
+  padding: 12px calc(12px - var(--lane)) 56px 12px;
 }
 .pdf-page {
   display: block;
