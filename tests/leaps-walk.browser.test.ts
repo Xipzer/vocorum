@@ -4,9 +4,9 @@
 // SCENES=. walks them all, and all that is in the window; SCENES=, SIZES= are regexes; LEAPS_OUT=<dir> writes all that was found there.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Page } from 'playwright-core'
+import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { ready, type Fold } from './fold-kit.ts'
+import { engine, ready, type Fold } from './fold-kit.ts'
 import { leaps, watchLeaps, watchOpening, type Leap } from './leaps-kit.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
 
@@ -16,8 +16,8 @@ const [onlyScenes, onlySizes] = [filter('SCENES') ?? new RegExp(`^(${Object.keys
 const boxOf = (scene: Scene) => (process.env['SCENES'] ? 'body' : PLAIN[scene.name]!)
 const out = process.env['LEAPS_OUT']
 const LATE = 450
-// These end the window, or ask for what a test has none of.
-const LEFT = /log out|sign out|revoke|forget|reload|restart|refresh the app|upload|choose a file|attach/i
+// These end the window, ask for what a test has none of, or open another server, whose list and header are another view.
+const LEFT = /^rail |log out|sign out|revoke|forget|reload|restart|refresh the app|upload|choose a file|attach/i
 
 let fold: { f: Fold; s: Seed } | undefined
 beforeAll(async () => {
@@ -36,7 +36,8 @@ async function opened(scene: Scene, size: Size, watch: boolean) {
   const { f, s } = fold!
   const p = await f.page({ width: size.width, height: size.height }, scene.storage ?? {}, { touch: size.touch, windows: Boolean(scene.windows), motion: true })
   p.setDefaultTimeout(15_000)
-  const cdp = await p.context().newCDPSession(p)
+  // WebKit has no such session: there the phone has no notch, and all else is the same.
+  const cdp = engine === 'chromium' ? await p.context().newCDPSession(p) : { send: async () => ({}) } as unknown as CDPSession
   if (size.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { ...size.insets, topMax: size.insets.top, bottomMax: size.insets.bottom } } as never)
   await p.clock.setFixedTime(NOW)
   if (scene.signedOut) await p.context().clearCookies()
@@ -44,7 +45,13 @@ async function opened(scene: Scene, size: Size, watch: boolean) {
   for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
   await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))
   if (watch) await watchOpening(p, boxOf(scene))
-  await scene.run({ p, cdp, f, s, size, phone: size.kind === 'phone', touch: size.touch })
+  try {
+    await scene.run({ p, cdp, f, s, size, phone: size.kind === 'phone', touch: size.touch })
+  } catch (e) {
+    if (out) { fs.mkdirSync(out, { recursive: true }); await p.screenshot({ path: path.join(out, `${size.id}-${scene.name}-missed.png`) }).catch(() => {}) }
+    await p.context().close()
+    throw e
+  }
   return p
 }
 // What can be pressed and is not covered, each with a name that is the same wherever it stands.
@@ -68,6 +75,14 @@ const buttons = (p: Page, box: string) => p.evaluate((within) => {
 }, box)
 const surface = (p: Page) => p.evaluate(() => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .side-panel, .overlay').length}`)
 
+/** A chat puts everything in its place at once in its first second, on purpose: he has not begun to read. */
+const rest = (p: Page) => p.waitForTimeout(1100)
+/** The same, once a busy computer has drawn it at all. */
+async function drawn(p: Page) {
+  await p.waitForFunction(() => (window as unknown as { leaps?: { frames: number } }).leaps!.frames > 3).catch(() => {})
+  await rest(p)
+}
+
 async function walk(scene: Scene, size: Size) {
   const say = (press: string | null, list: Leap[]) => { for (const l of list) {
     const key = `${size.id} ${l.what} ${l.x} ${l.y}`
@@ -78,10 +93,18 @@ async function walk(scene: Scene, size: Size) {
   let p: Page | null = null
   try {
     p = await opened(scene, size, true)
-    await p.waitForTimeout(900)
+    await drawn(p)
     say(null, (await leaps(p)).found)
     for (let n = 0; n < 60; n++) {
-      p ??= await opened(scene, size, false)
+      if (!p) {
+        // Opened and looked at once, and answered since: it does not come again.
+        p = await opened(scene, size, false).catch(() => null)
+        if (!p) {
+          missed.push(`${size.id} ${scene.name} again: it did not open`)
+          break
+        }
+        await rest(p)
+      }
       const next = (await buttons(p, boxOf(scene))).find((b) => !pressed.has(`${size.kind} ${b.key}`) && !LEFT.test(b.key))
       if (!next) break
       pressed.add(`${size.kind} ${next.key}`)
@@ -126,6 +149,23 @@ test.skipIf(!ready)('a jump is seen, the same way as one move is not', async () 
   }
 }, 60_000)
 
+test.skipIf(!ready)('a bare box round what glides is not seen to leap', async () => {
+  const p = await fold!.f.page('desktop', {}, { motion: true })
+  try {
+    await p.setContent('<main style="padding:80px"><div id="above"></div><div id="bare"><p>One</p><p>Two</p></div></main>')
+    await watchLeaps(p)
+    await p.waitForTimeout(100)
+    await p.evaluate(() => {
+      document.getElementById('above')!.style.height = '40px'
+      for (const el of document.querySelectorAll('p')) el.animate([{ transform: 'translateY(-40px)' }, { transform: 'none' }], { duration: 300, easing: 'ease-out' })
+    })
+    await p.waitForTimeout(500)
+    expect((await leaps(p)).found).toEqual([])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!ready)('an eye that is shut says so, and is never taken for a page in which nothing leaps', async () => {
   const p = await fold!.f.page('desktop')
   try {
@@ -147,16 +187,25 @@ test.skipIf(!ready)('an eye that is shut says so, and is never taken for a page 
   }
 }, 60_000)
 
-for (const size of SIZES.filter((s) => (onlySizes ? onlySizes.test(s.id) : s.id === 'desktop' || s.id === 'phone-390')))
+const WAIT = ['modal', 'select-open', 'chat-approvals'], wait = (s: Scene) => (WAIT.indexOf(s.name) + 4) % 4
+const walked = SIZES.filter((s) => (onlySizes ? onlySizes.test(s.id) : s.id === 'desktop' || s.id === 'phone-390'))
+for (const size of walked)
   test.skipIf(!ready)(`nothing leaps at a press or an answer: ${size.id}`, async () => {
-    for (const scene of SCENES) if (onlyScenes.test(scene.name) && (!scene.on || scene.on(size))) {
+    // What is pressed is used up (an answer given, an approval), for the next size too: each has a hub of its own, and those
+    // that wait for an answer come first.
+    if (size !== walked[0]) {
+      await fold!.f.stop()
+      fold = (await foldsWithScenes(1))[0]
+    }
+    // (In WebKit the kit's page is signed in on every request, so there is no sign-in to see.)
+    for (const scene of [...SCENES].sort((a, b) => wait(a) - wait(b))) if (onlyScenes.test(scene.name) && (!scene.on || scene.on(size)) && !(scene.signedOut && engine === 'webkit')) {
       await walk(scene, size)
       if (out) {
         fs.mkdirSync(out, { recursive: true })
         fs.writeFileSync(path.join(out, `${size.id}.json`), JSON.stringify({ pressed: [...pressed], missed, found: found.filter((x) => x.size === size.id) }, null, 1))
       }
     }
-    // A press or a view the eye was shut at counts as missed, and as no proof.
-    expect(missed.filter((x) => x.includes('The eye for leaps was shut'))).toEqual([])
+    // A view that did not open, or that the eye was shut at, is no proof.
+    expect(missed.filter((x) => x.startsWith(`${size.id} `) && (x.includes('The eye for leaps was shut') || /^\S+ \S+: /.test(x)))).toEqual([])
     expect(found.filter((x) => x.size === size.id)).toEqual([])
   }, 3_600_000)

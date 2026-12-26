@@ -23,7 +23,7 @@ export async function leaps(page: Page) {
   const { found, frames, open } = await page.evaluate(async () => {
     const s = (window as unknown as { leaps: State }).leaps, planted = document.createElement('i'), frames = s.frames
     planted.dataset['planted'] = ''
-    planted.style.cssText = 'position: fixed; left: 8px; top: 8px; width: 8px; height: 8px; z-index: 2147483647; pointer-events: none; transition: none; animation: none'
+    planted.style.cssText = 'background: rgb(1 1 1); position: fixed; left: 8px; top: 8px; width: 8px; height: 8px; z-index: 2147483647; pointer-events: none; transition: none; animation: none'
     document.body.append(planted)
     const frame = () => new Promise((done) => requestAnimationFrame(done))
     for (let n = 0; n < 60 && !s.open; n++) {
@@ -65,6 +65,18 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
     for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') { const box = up.getBoundingClientRect(); if (y < box.top || y > box.bottom) return false }
     return !top || el.contains(top) || top.contains(el) || getComputedStyle(el).pointerEvents === 'none'
   }
+  // A bare box round others is not seen itself: what stands in it is asked by itself.
+  const clear = (colour: string) => colour === 'transparent' || /[,/] ?0\)$/.test(colour)
+  const paints = (el: Element) => {
+    if (/^(img|svg|video|canvas|input|textarea|select|iframe|hr|progress|meter)$/.test(el.localName)) return true
+    if ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())) return true
+    return [undefined, '::before', '::after'].some((part) => {
+      const c = getComputedStyle(el, part)
+      if (part && (c.content === 'none' || c.content === 'normal')) return false
+      return !clear(c.backgroundColor) || c.backgroundImage !== 'none' || c.boxShadow !== 'none' || Boolean(part && c.content !== '""')
+        || (['Top', 'Right', 'Bottom', 'Left'] as const).some((side) => parseFloat(c[`border${side}Width`]) > 0 && !clear(c[`border${side}Color`]))
+    })
+  }
   // The fill of a bar moves nothing but itself.
   const leads = (el: Element | null | undefined) => (el?.closest('[role=progressbar]') ? [] : [el?.closest('.app > *, body > *') ?? document.body])
   // On a busy computer a whole glide can lie between two drawings: it is heard of all the same.
@@ -72,12 +84,14 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
   const glides = (e: TransitionEvent) => { if (ROOM.includes(e.propertyName.replace(/-(.)/g, (_, c: string) => c.toUpperCase()))) glided.push(...leads(e.target as Element)) }
   document.addEventListener('transitionrun', glides, true)
   const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, open: false, stop: () => { running = false; document.removeEventListener('input', types, true); document.removeEventListener('transitionrun', glides, true) } }
-  let columns = document.querySelectorAll('.app > .side-panel').length
-  let running = true, ledBefore: Element[] = [], drawnBefore: Element[] = []
+  let columns = document.querySelectorAll('.app > [data-column]:not([data-leaves])').length
+  let running = true, ledBefore: Element[][] = [], drawnBefore: Element[] = []
   // Read as the frame is drawn: after what the page puts right as it hears of new sizes (observers are told in the order they
   // were made, and this one is made last), and before anything that comes after the frame. A press that lands between a frame
   // and a message sent from it was read half done.
   const next = () => { requestAnimationFrame(() => {
+    // A page that begins has no root yet.
+    if (!document.documentElement) return next()
     const last = new ResizeObserver(() => { last.disconnect(); look() })
     last.observe(document.documentElement)
   }) }
@@ -111,7 +125,7 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
       if (r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < high && r.right > 0 && r.left < wide) now.set(el, { x: r.left, y: r.top, w: r.width, h: r.height, scroll })
     }
     // A column that slides in or out beside the chat gives it its new width at once, one time.
-    const beside = document.querySelectorAll('.app > .side-panel').length
+    const beside = document.querySelectorAll('.app > [data-column]:not([data-leaves])').length
     if (beside !== columns) for (const el of before.keys()) if (el.closest('.app > .chat')) before.delete(el)
     columns = beside
     const leapt: Array<[Element, Move]> = []
@@ -126,13 +140,13 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
         go.x += x
         go.y += y
         go.frames++
-        go.led ||= [...led, ...ledBefore, ...drawn, ...drawnBefore].some((d) => d.contains(el))
+        go.led ||= [...led, ...ledBefore.flat(), ...drawn, ...drawnBefore].some((d) => d.contains(el))
         moving.set(el, go)
       } else if (m) {
         moving.delete(el)
         if (el instanceof HTMLElement && 'planted' in el.dataset) { state.open ||= !m.led && Math.abs(m.y) > 2; continue }
         // Over in up to three frames: nobody followed it.
-        if (!m.led && m.frames <= 3 && (Math.abs(m.x) > 2 || Math.abs(m.y) > 2) && performance.now() - typed > 700 && seen(el)) leapt.push([el, m])
+        if (!m.led && m.frames <= 3 && (Math.abs(m.x) > 2 || Math.abs(m.y) > 2) && performance.now() - typed > 700 && paints(el) && seen(el)) leapt.push([el, m])
       }
     }
     for (const el of moving.keys()) if (!now.has(el)) moving.delete(el)
@@ -145,7 +159,8 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
       w.tellLeap?.(leap)
     }
     before = now
-    ledBefore = led
+    // WebKit calls a move over a frame or two before it lays its last stretch out.
+    ledBefore = [led, ...ledBefore].slice(0, 3)
     drawnBefore = drawn
     state.frames++
     next()
