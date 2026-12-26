@@ -15,7 +15,7 @@
     "dev:web": "vite --config web/vite.config.ts",
     "test": "vitest",
     "test:shell": "(test -f apps/desktop/dist/index.html || pnpm build:app-web) && cd apps/desktop/src-tauri && cargo test --locked --lib",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.dom.json && tsc --noEmit -p web",
+    "typecheck": "node scripts/typecheck.mjs",
     "build": "pnpm build:web && node scripts/build.mjs",
     "build:server": "node scripts/build.mjs"
   },
@@ -50,7 +50,8 @@
     "playwright-webkit": "npm:playwright-core@1.58.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "^5.9.2",
+    "typescript": "^7.1.2",
+    "typescript-ast": "npm:typescript@5.9.3",
     "vite": "^7.1.4",
     "vitest": "^5.1.1"
   },

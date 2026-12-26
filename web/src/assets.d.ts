@@ -5,3 +5,6 @@ declare module '*?url' {
   const url: string
   export default url
 }
+
+// A stylesheet is imported for what it does to the page: it gives nothing back.
+declare module '*.css' {}

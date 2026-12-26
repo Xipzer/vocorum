@@ -5,7 +5,7 @@
 // Bold that ends with . : , ? is a heading or a sentence, and so is what starts a line in the pages for agents.
 import fs from 'node:fs'
 import path from 'node:path'
-import ts from 'typescript'
+import ts from 'typescript-ast'
 import { expect, test } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '..')

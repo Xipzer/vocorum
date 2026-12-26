@@ -7,7 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import ts from 'typescript'
+import ts from 'typescript-ast'
 import { preprocessCSS, resolveConfig, type CSSOptions } from 'vite'
 import { expect, test } from 'vitest'
 

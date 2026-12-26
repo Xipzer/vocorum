@@ -167,10 +167,10 @@ order by position then id.
 ## Packaging differences (vendoring only, not proposed)
 
 `package.json` here drops `files`, the `build`, `generate` and `prepublishOnly` scripts
-and the `prisma` dev dependency, pins `discord-api-types` 0.38.49, moves vitest to 5,
-and sets `private`. `src/generated` is committed already generated from `schema.prisma`,
-and `src/schema.sql` carries hand-written comments on the new indexes, so running
-`pnpm generate` upstream regenerates both and drops those comments.
+and the `prisma` dev dependency, pins `discord-api-types` 0.38.49, moves vitest to 5
+and typescript to 7, and sets `private`. `src/generated` is committed already generated
+from `schema.prisma`, and `src/schema.sql` carries hand-written comments on the new
+indexes, so running `pnpm generate` upstream regenerates both and drops those comments.
 
 The twin builds and tests on its own: with its own `tsconfig.json`, `tsc --noEmit` is clean,
 and `vitest run` passes 63 tests in 8 files. Upstream needs Node 22.16 or newer for
