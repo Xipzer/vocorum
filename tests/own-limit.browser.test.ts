@@ -68,9 +68,9 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(await p.locator('.db-accounts-past').count()).toBe(0)
     await expect.poll(() => row(p, 'harbour').count(), { timeout: 15_000 }).toBe(1)
     await ask('sam'); await field('All computers').fill('30'); await field('Laptop').fill(''); await save()
-    await expect.poll(() => p.locator('.db-accounts-past').allTextContents()).toEqual(['All Claude logins are at your limit. Agents go on with sam.'])
+    await expect.poll(() => p.locator('.db-accounts-past').allTextContents()).toEqual(['All Claude logins are at your limit, so agents go on with sam.'])
     await f.go(p, '#/x/usage')
-    await expect.poll(() => p.locator('.pl-headline').textContent()).toContain('All Claude logins are at your limit.')
+    await expect.poll(() => p.locator('.pl-headline').textContent()).toContain('All Claude logins are at your limit, so agents go on with sam.')
     const account = (who: string) => p.locator('.pl-account', { hasText: who })
     expect(await account('sam').locator('.pl-track > b').evaluateAll((all) => all.map((e) => (e as HTMLElement).style.left))).toEqual(['30%'])
     // The same dialog from the page; both taken off again.
@@ -98,7 +98,7 @@ test.skipIf(!behaviour)('what is typed stays while another machine reads the log
     await dialog.getByRole('button', { name: 'Save' }).click(); await dialog.waitFor({ state: 'detached' })
     await account.getByRole('button', { name: 'Limit 70%, Laptop 50%' }).waitFor()
     await bots[0]!.report([login('harbour', 72, true)])
-    await expect.poll(() => account.locator('.pl-where').textContent()).toBe('Saved on Laptop')
+    await expect.poll(() => account.locator('.pl-row-name').allTextContents()).toEqual(['Laptop'])
     await account.getByRole('button', { name: /^Limit/ }).click()
     expect(await field('Use up to').inputValue()).toBe('50')
   } finally { await p.context().close() }

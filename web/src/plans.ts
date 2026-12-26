@@ -157,7 +157,7 @@ export function inFleetOrder(machines: string[], fleet: readonly string[]): stri
   return [...machines].sort((a, b) => at(a) - at(b) || a.localeCompare(b))
 }
 /** Each account with its computers in that order. */
-export const placed = (accounts: PlanAccount[], fleet: readonly string[]) => accounts.map((a) => ({ ...a, machines: inFleetOrder(a.machines, fleet), ...(a.active_on && { active_on: inFleetOrder(a.active_on, fleet) }) }))
+export const placed = (accounts: PlanAccount[], fleet: readonly string[]) => accounts.map((a) => ({ ...a, machines: inFleetOrder(a.machines, fleet), ...(a.active_on && { active_on: inFleetOrder(a.active_on, fleet) }), ...(a.own_limit_on && { own_limit_on: inFleetOrder(a.own_limit_on, fleet) }) }))
 
 /** What a share of 100 says by itself. */
 export const stateAt = (used: number): PlanState => (used >= 100 ? 'stopped' : used >= CLOSE ? 'close' : 'ok')
@@ -385,13 +385,21 @@ export function lineName(a: PlanAccount, all: PlanAccount[]) {
 /** Under the name: what kind of account it is. */
 export const kindLine = (a: PlanAccount) => (a.kind === 'key' ? `${a.provider} API key${a.hint ? ` · ${a.hint}` : ''}` : (a.account ?? a.hint) ? `${plain(a)} login` : 'Login')
 
-/** With all of a maker's logins at his limit, agents go on with the one that has most left: which, said once a maker. */
-export function pastOwnLimits(accounts: PlanAccount[]): string {
-  const using = new Map<string, Set<string>>()
-  // One just reached is still in use for a moment, while another has room.
-  const allOn = (provider: string, m: string) => accounts.every((b) => b.kind !== 'plan' || b.provider !== provider || !b.machines.includes(m) || !usable(onMachine(b, m)) || atOwnLimit(b, m))
-  for (const a of accounts) if (a.kind === 'plan' && activeOn(a).some((m) => atOwnLimit(a, m) && allOn(a.provider, m))) using.set(a.provider, (using.get(a.provider) ?? new Set()).add(lineName(a, accounts)))
-  return [...using].map(([provider, names]) => `All ${provider} logins are at your limit. Agents go on with ${[...names].join(' and ')}.`).join(' ')
+/** With all of a maker's logins at his limit, agents go on with the one that has most left: which, in one sentence a
+ *  maker, and on which machines (by their names, `nameOf`) where it is not so on all that use one. */
+export function pastOwnLimits(accounts: PlanAccount[], nameOf: (machine: string) => string): string {
+  const plans = accounts.filter((a) => a.kind === 'plan')
+  return [...new Set(plans.map((a) => a.provider))].flatMap((provider) => {
+    const logins = plans.filter((a) => a.provider === provider), there = (m: string) => logins.filter((a) => a.machines.includes(m) && usable(onMachine(a, m)))
+    const running = [...new Set(logins.flatMap(activeOn))]
+    // One just reached is still in use for a moment, while another has room.
+    const past = running.filter((m) => logins.some((a) => activeOn(a).includes(m) && atOwnLimit(a, m)) && there(m).every((a) => atOwnLimit(a, m)))
+    if (!past.length) return []
+    const on = past.length < running.length ? `On ${past.map(nameOf).join(' and ')}, ` : ''
+    if (new Set(past.flatMap(there)).size === 1) return `${on ? `${on}y` : 'Y'}our ${provider} login is at your limit, and agents go on with it.`
+    const names = new Set(logins.filter((a) => activeOn(a).some((m) => past.includes(m))).map((a) => lineName(a, accounts)))
+    return `${on ? `${on}a` : 'A'}ll ${provider} logins are at your limit, so agents go on with ${[...names].join(' and ')}.`
+  }).join(' ')
 }
 
 /** The sentence at the top: who has room, and when the next tight limit frees up. */

@@ -122,6 +122,20 @@ test('wrong numbers, unknown machines and anyone but the owner are refused, and 
   expect(await line()).not.toHaveProperty('own_limit')
 })
 
+test('a computer that is removed takes its report and its own number with it: one added by its name starts with neither', async () => {
+  expect((await put(String((await line())['id']), { all: 70, on: { Desk: 90, laptop: 50 } })).status).toBe(200)
+  await bots['laptop']!.client.destroy()
+  await t.hub.store.revokeBot('laptop'); await t.hub.reload()
+  await expect.poll(async () => (await t.hub.store.db.execute('SELECT machine FROM plan_usage ORDER BY machine')).rows.map((r) => r['machine'])).toEqual(['desk', 'older'])
+  expect(await line()).toMatchObject({ own_limit: { all: 70, on: { Desk: 90 } } })
+  const b = await t.hub.store.addBot('laptop'); bots['laptop'] = { credential: `${b.clientId}:${b.secret}`, client: null!, told: [] }
+  await t.hub.reload(); await connect('laptop', ['plan-account', 'own-limit'])
+  expect(bots['laptop'].told).toEqual([{}])
+  expect((await line())['machines']).toEqual(['Desk', 'older'])
+  await report('laptop', [login('claude:lap', 'sam', 60)])
+  await expect.poll(() => bots['laptop']!.told.at(-1)).toEqual({ 'claude:lap': 70 })
+})
+
 test('the week is the longest window over every model', () => {
   const at = (id: string, window?: number) => ({ id, ...(window && { window }) })
   expect(theWeek([at('five_hour', 5), at('seven_day', 168), at('seven_day_big', 168)])?.id).toBe('seven_day')

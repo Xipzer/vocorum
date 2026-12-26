@@ -184,7 +184,7 @@ function Away({ account, all, ...rest }: Parameters<typeof Account>[0]) {
 
 export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const [accounts, setAccounts] = useState<PlanAccount[] | null>(() => { const was = kept.get(''); return was ? asOf(was, Date.now()) : null })
-  const fleet = useFleetOrder()
+  const fleet = useFleetOrder(), nameOf = useMachineName()
   const [error, setError] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
   const [now, setNow] = useState(Date.now())
@@ -224,14 +224,14 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   if (!accounts) return error ? failed : <Outlines of="card" label="Loading the limits" />
   if (accounts.length === 0)
     return <NoPlan />
-  const all = placed(accounts, fleet), ordered = inOrder(all)
+  const all = placed(accounts, fleet), ordered = inOrder(all), past = pastOwnLimits(all, nameOf)
   // One he has to sign in to again stands with the others, first of them; what nothing runs on is folded away.
   const signedOut = ordered.filter((a) => a.status === 'login' && !actionNeeded(a))
   return (
     <div className="pl">
       {failed}
       <p className="pl-headline" role="status">
-        {headline(accounts, now)} {pastOwnLimits(accounts)}
+        {accounts.length === 1 && past ? past : `${headline(accounts, now)} ${past}`}
       </p>
       <ul className="pl-list" aria-label="Limits">
         {ordered.filter((a) => !signedOut.includes(a)).map((a) => (

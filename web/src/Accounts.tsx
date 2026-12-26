@@ -239,7 +239,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
     const name = named(a, accounts)
     controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a)) })
   }
-  const room = accounts.filter(hasRoom).length, past = pastOwnLimits(accounts)
+  const room = accounts.filter(hasRoom).length, past = pastOwnLimits(accounts, machineName)
   return (
     <section className="db-accounts" aria-label="Accounts">
       <AccountsHead name="Accounts" count={accounts.length}>{room} with room</AccountsHead>

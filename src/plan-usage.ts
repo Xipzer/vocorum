@@ -313,9 +313,15 @@ export class PlanUsage {
     return { accounts: accounts.length }
   }
 
-  /** Its logins and keys went with it: another computer by that name begins with none of them. */
+  /** Its logins and keys went with it, and what was set for it alone: another computer by that name begins with none of them. */
   async computerGone(name: string) {
     await this.hub.store.db.execute({ sql: 'DELETE FROM plan_usage WHERE machine = ?', args: [name] })
+    for (const [login, { all, on }] of [...this.ownLimits]) {
+      if (on?.[name] === undefined) continue
+      const { [name]: _, ...others } = on
+      await this.keepOwnLimit(login, { ...(all !== undefined && { all }), ...(Object.keys(others).length > 0 && { on: others }) })
+    }
+    this.told.delete(name)
     if (!this.reports.delete(name)) return
     this.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
     await this.logins.check()
@@ -466,14 +472,21 @@ export class PlanUsage {
     }
     const on = [...kept]
     const next: OwnLimit | null = all === undefined && !on.length ? null : { ...(all !== undefined && { all }), ...(on.length > 0 && { on: Object.fromEntries(on) }) }
-    if (!next) await this.hub.store.db.execute({ sql: 'DELETE FROM own_limits WHERE login = ?', args: [key] })
-    else await this.hub.store.db.execute({ sql: 'INSERT INTO own_limits (login, limits) VALUES (?, ?) ON CONFLICT(login) DO UPDATE SET limits = excluded.limits', args: [key, JSON.stringify(next)] })
-    if (!next) this.ownLimits.delete(key)
-    else this.ownLimits.set(key, next)
+    await this.keepOwnLimit(key, next ?? {})
     console.log(`[usage] ${userId} ${next ? 'set a limit of their own on' : 'took their own limit off'} ${a.id}`)
     for (const machine of active.keys()) this.tellOwnLimits(machine)
     this.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
     return next
+  }
+
+  private async keepOwnLimit(login: string, next: OwnLimit) {
+    if (next.all === undefined && !next.on) {
+      await this.hub.store.db.execute({ sql: 'DELETE FROM own_limits WHERE login = ?', args: [login] })
+      this.ownLimits.delete(login)
+    } else {
+      await this.hub.store.db.execute({ sql: 'INSERT INTO own_limits (login, limits) VALUES (?, ?) ON CONFLICT(login) DO UPDATE SET limits = excluded.limits', args: [login, JSON.stringify(next)] })
+      this.ownLimits.set(login, next)
+    }
   }
 
   // Agents put on an expired sign-in stop, so no machine is asked for that.

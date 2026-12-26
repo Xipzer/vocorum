@@ -4,7 +4,7 @@
 import { expect, test } from 'vitest'
 import { limitWindow, limitWords } from '../src/limit-window.ts'
 import { saveTimeFormat } from '../web/src/time-format.ts'
-import { asOf, balanceText, called, headline, inOrder, kindLine, lastLimited, limitState, moment, partly, placed, resets, runsOutAt, share, shortMoment, slots, stateOf, stateText, title, usedLeft, type PlanAccount, type PlanLimit } from '../web/src/plans.ts'
+import { asOf, balanceText, called, headline, inOrder, kindLine, lastLimited, limitState, moment, partly, pastOwnLimits, placed, resets, runsOutAt, share, shortMoment, slots, stateOf, stateText, title, usedLeft, type PlanAccount, type PlanLimit } from '../web/src/plans.ts'
 
 saveTimeFormat('24')
 const MIN = 60_000
@@ -143,4 +143,19 @@ test('a limit told by its length alone gets words and a window', () => {
   expect(['720 hour', '720_hour', '168_hour', '5_hour', '36 hour', 'seven_day', 'Weekly limit'].map(limitWords)).toEqual(['30-day limit', '30-day limit', 'Weekly limit', '5-hour limit', '36-hour limit', undefined, undefined])
   expect([limitWindow('720 hour'), limitWindow('Weekly limit')]).toEqual([30 * DAY, undefined])
   expect(stateText(account('a', [], { status: 'limited', limited_by: { limit: '720_hour' } }), NOW)).toBe('Limited \u00b7 30-day limit')
+})
+
+test('with every login of a maker at his limit, one sentence says which one agents go on with, and where', () => {
+  const week = limit(80, 7 * DAY, DAY, { id: 'seven_day', label: 'Weekly limit' })
+  const login = (who: string, on: string[], at: string[], extra: Partial<PlanAccount> = {}) => account(who, [week], { account: `${who}@example.com`, machines: ['desk', 'loft'], active_on: on, own_limit_on: ['desk', 'loft'], at_own_limit: at, ...extra })
+  const both = ['desk', 'loft'], say = (...all: PlanAccount[]) => pastOwnLimits(all, (m) => m.toUpperCase())
+  expect(say(login('sam', both, both), login('kim', [], both))).toBe('All Studio logins are at your limit, so agents go on with sam.')
+  expect(say(login('sam', ['desk'], both), login('kim', ['loft'], both))).toBe('All Studio logins are at your limit, so agents go on with sam and kim.')
+  // One still has room: nothing is said, also in the moment before agents move to it.
+  expect(say(login('sam', both, both), login('kim', [], []))).toBe('')
+  // Only one of the computers has none left.
+  expect(say(login('sam', both, ['loft']), login('kim', [], ['loft']))).toBe('On LOFT, all Studio logins are at your limit, so agents go on with sam.')
+  expect(say(login('sam', both, both))).toBe('Your Studio login is at your limit, and agents go on with it.')
+  // What cannot be used at all is not one that has room; a key is never taken for this.
+  expect(say(login('sam', both, both), login('kim', [], [], { status: 'login' }), account('key', [], { kind: 'key', machines: both }))).toBe('Your Studio login is at your limit, and agents go on with it.')
 })

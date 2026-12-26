@@ -329,6 +329,7 @@ button.pl-uses {
   /* What it is and what uses it on one line, a dot between; when it was last limited under them. */
   .pl-who > .pl-uses::before {
     content: '·';
+    content: '·' / '';
     display: inline-block;
     margin-right: 6px;
     color: var(--text-faint);

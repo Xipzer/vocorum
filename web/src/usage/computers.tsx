@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import { endThere } from '../Accounts.tsx'
 import { Icon } from '../icons.tsx'
 import { MachineFace } from '../MachineFace.tsx'
-import { activeOn, type PlanAccount } from '../plans.ts'
+import { activeOn, AT_OWN_LIMIT, atOwnLimit, type PlanAccount } from '../plans.ts'
 import { useRowsGlide } from '../rows-glide.ts'
 import { signInAt } from '../login.tsx'
 import { useMachineName, useStore } from '../store.ts'
@@ -57,7 +57,7 @@ export function InRows({ account, all: accounts, now, onThreads }: Props) {
     return (
       <>
         {n > 0 && <button className="pl-uses" aria-haspopup="menu" aria-label={`${threadCount(n)} on ${name(m)}`} onClick={(e) => onThreads(e.currentTarget, threads(m), name(m))}>{threadCount(n)}</button>}
-        {again.includes(m) ? <button className="pl-uses pl-again" aria-label={`Sign in again on ${name(m)}`} onClick={() => signInAt(m)?.()}>Sign in again</button> : bad ? <span className="pl-wrong">{bad}</span> : n > 0 ? null : using.includes(m) ? 'In use' : <span className="pl-quiet">Saved</span>}
+        {again.includes(m) ? <button className="pl-uses pl-again" aria-label={`Sign in again on ${name(m)}`} onClick={() => signInAt(m)?.()}>Sign in again</button> : bad ? <span className="pl-wrong">{bad}</span> : n > 0 ? null : using.includes(m) ? 'In use' : <span className="pl-quiet">{atOwnLimit(account, m) && !atOwnLimit(account) ? AT_OWN_LIMIT : 'Saved'}</span>}
       </>
     )
   }
