@@ -14,7 +14,7 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { await f?.stop() })
 
 const APP = [...IOS_APP_FEATURES, 'hub-fresh']
-const alarm = '.offline-notice:not(.restarting, .leaving)'
+const alarm = '.offline-notice:not(.restarting):not(.leaving):not([data-says="back"])'
 
 async function open(app: boolean, more: string[] = []) {
   const p = await f.page('phone', { theme: 'dark' }, { touch: true, ...(app && { ios: [...APP, ...more] }) })
