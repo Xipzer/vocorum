@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
-import type { HubConfig, HubPaths } from './config.ts'
+import { type HubConfig, hubPaths, type HubPaths } from './config.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { BEST_COST, bestObstacle, card } from './talk-best.ts'
 import { chooseVoice, COST, hasOwnBot, lacking, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
@@ -22,7 +22,7 @@ export type TalkSetupState = {
   strength: TalkStrength | null
   percent?: number
   why?: string
-  /** Its Talk was set up by hand: nothing of it is chosen here. */
+  /** Its Talk was set up by hand: its strength is not chosen here. */
   by_hand?: true
   /** The voice he hears (talk/voices.ts), where one can be chosen. */
   voice?: string
@@ -86,6 +86,8 @@ function endGroup(pid: number) {
 }
 
 const BY_HAND = 'Talk was set up by hand on this hub, and is changed there.'
+/** Only its voice is chosen here too, where a link of this name in the hub's folder leads to the folder it runs in. */
+const byHandPaths = (paths: HubPaths) => talkPaths(hubPaths(path.join(paths.root, 'talk-by-hand')))
 
 let looked: { at: number; card: ReturnType<typeof card> } | null = null
 /** The card changes seldom, and its driver's tool takes its time. */
@@ -104,7 +106,8 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   const general = byHand ? BY_HAND : (talkObstacles(lacking(at, 'light') ? { free } : {}).join(' ') || null)
   const off = { light: general, best: general ?? bestObstacle(await theCard(), runsBest(at) || (loading && progress?.strength === 'best')) ?? (loading ? null : roomForBest(at, free)) }
   const option = (id: TalkStrength, memory: { memory_gb: number; card_gb?: number }) => ({ id, recommended: off[id] === null && (id === 'best' || off.best !== null), off: off[id], download_gb: Math.round(lacking(at, id) / 1e8) / 10, ...memory })
-  const voice = status.set_up ? voiceNow(at) : null
+  const byHandAt = byHand ? byHandPaths(paths) : null
+  const voice = status.set_up ? voiceNow(at) : byHandAt && fs.existsSync(byHandAt.root) ? voiceNow(byHandAt) : null
   const known = { options: [option('best', { memory_gb: BEST_COST.memoryGb, card_gb: BEST_COST.cardGb }), option('light', { memory_gb: COST.memoryGb })], ...(voice && { voice }) }
   if (loading) return { state: 'loading', strength: progress!.strength, percent: progress!.percent ?? 0, ...known }
   if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, ...known }
@@ -145,7 +148,7 @@ export function chooseTalkVoice(paths: HubPaths, bots: Bots, id: unknown): Promi
     if (!voice) throw new HttpError(400, `voice: ${VOICES.map((v) => v.id).join(', ')}`)
     const now = await talkChoice(paths, bots)
     if (!now.voice) throw new HttpError(409, now.by_hand ? BY_HAND : 'Talk has no voice to choose here.')
-    await chooseVoice(talkPaths(paths), voice).catch((error: Error) => {
+    await chooseVoice(now.by_hand ? byHandPaths(paths) : talkPaths(paths), voice).catch((error: Error) => {
       console.error('[talk]', error.message)
       throw new HttpError(502, `${voice.name} could not be downloaded. Try again.`)
     })

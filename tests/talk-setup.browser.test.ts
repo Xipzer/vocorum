@@ -218,6 +218,12 @@ test.skipIf(!ready || !behaviour)('set up by hand: it says so once, and offers n
   expect(await group.getByText(off).count()).toBe(1)
   expect(await group.getByRole('radio').count()).toBe(0)
   await p.close()
+  // Its voice can be chosen where the hub is shown its folder.
+  const voiced = await page('desktop', { state: 'on', strength: null, by_hand: true, why: `On. ${off}`, options: [{ ...best, recommended: false, off }, { ...light, off }], voice: 'af_heart' })
+  await voiced.p.getByRole('radiogroup', { name: 'Talk voice' }).getByText('Michael (male)').click()
+  await expect.poll(() => voiced.chosen).toEqual(['am_michael'])
+  expect(await voiced.group.getByRole('radio').count()).toBe(0)
+  await voiced.p.close()
 })
 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`among the first steps, once the agent is there: ${size}`, async () => {

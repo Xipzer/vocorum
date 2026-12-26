@@ -12,7 +12,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { bestObstacle } from '../src/talk-best.ts'
 import { readEnv } from '../src/platform.ts'
 import { chosenVoice, fetchFile, files, makeBot, talkKilled, talkObstacles, talkPaths, talkReadiness, talkSlow, talkRemove, talkSetup, talkTerms, voiceNow } from '../src/talk-setup.ts'
-import { chooseTalk, talkChoice } from '../src/talk-choice.ts'
+import { chooseTalk, chooseTalkVoice, talkChoice } from '../src/talk-choice.ts'
 import { thisProcess, writePid } from '../src/folder-owner.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
@@ -196,6 +196,17 @@ test('the app: the owner alone sees and chooses; what cannot run is refused with
     await expect(chooseTalk(paths, t.hub.store, 'light')).rejects.toThrow(/set up by hand/)
     await expect(chooseTalk(paths, t.hub.store, 'none')).rejects.toThrow(/set up by hand/)
     expect(other.by_hand).toBe(true)
+    // Its voice is chosen in the app where the hub is shown the folder it runs in, and nothing else of it.
+    expect(other.voice).toBeUndefined()
+    await expect(chooseTalkVoice(paths, t.hub.store, 'am_puck')).rejects.toThrow(/set up by hand/)
+    const its = path.join(paths.root, 'elsewhere'), puck = path.join(its, 'talk/models/kokoro-am-puck.bin')
+    fs.mkdirSync(path.dirname(puck), { recursive: true })
+    fs.writeFileSync(puck, Buffer.alloc(522_240))
+    fs.symlinkSync(its, path.join(paths.root, 'talk-by-hand'))
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ by_hand: true, strength: null, voice: 'af_heart' })
+    expect(await chooseTalkVoice(paths, t.hub.store, 'am_puck')).toMatchObject({ by_hand: true, voice: 'am_puck' })
+    expect([(await talkChoice(paths, t.hub.store)).voice, chosenVoice(talkPaths(hubPaths(its))), fs.existsSync(at.root)]).toEqual(['am_puck', 'am_puck', false])
+    await expect(chooseTalk(paths, t.hub.store, 'none')).rejects.toThrow(/set up by hand/)
     expect((await t.hub.store.listBots()).some((b) => b.machine === 'talk' && !b.revokedAt)).toBe(true)
   } finally {
     await t.cleanup()
