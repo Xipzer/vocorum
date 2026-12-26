@@ -1,6 +1,7 @@
 // The page and the hub together: a file in the message box goes up in parts; with the line cut in the middle, or the
 // page loaded again there, it goes on where it stopped (web/src/upload-parts.ts and src/upload-parts.ts).
 import crypto from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -23,7 +24,7 @@ for (const how of ['the line is cut', 'the page is loaded again'] as const) {
       if (from.length === 3) {
         had = took.have
         cut = true
-        req.socket.destroy()
+        ;(req as IncomingMessage).socket.destroy()
       }
       return took
     }
