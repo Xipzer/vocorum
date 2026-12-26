@@ -7,7 +7,7 @@ import zlib from 'node:zlib'
 import { AttachmentBuilder, ChannelType, type Guild, type Message, type TextChannel, type ThreadChannel } from 'discord.js'
 import type { CDPSession, Locator, Page } from 'playwright-core'
 import { vi } from 'vitest'
-import { startFold, type Fold } from './fold-kit.ts'
+import { engine, startFold, type Fold } from './fold-kit.ts'
 import { friendly } from './friends-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 
@@ -80,6 +80,12 @@ async function toTop({ p }: Stage) {
 }
 // A finger held on a row until what it opens is there.
 async function hold({ p, cdp }: Stage, target: Locator, opens: Locator) {
+  // WebKit's kit has no finger that stays down: it gets the event that a held one ends in.
+  if (engine === 'webkit') {
+    await target.dispatchEvent('contextmenu')
+    await opens.waitFor()
+    return p.waitForTimeout(500)
+  }
   const b = (await target.boundingBox())!
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: Math.round(b.x + Math.min(b.width / 2, 120)), y: Math.round(b.y + Math.min(b.height / 2, 20)) }] })
   await opens.waitFor()
