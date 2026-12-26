@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
-import { pairedDevice, NO_CHAT } from './helpers.ts'
+import { pairedDevice, NO_CHAT, inTurn } from './helpers.ts'
 
 let f: Fold
 const shots = process.env['HUB_SCREENSHOTS']
@@ -73,7 +73,7 @@ async function kept(size: 'desktop' | 'phone' = 'desktop') {
   return { p, refuse, lose: async () => { away = true; await p.route(HUB, (r) => r.abort()) }, back: async () => { away = false; await p.unroute(HUB) } }
 }
 
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`with no hub in reach the app opens on his last chat, and what he writes goes once when it is back (${size})`, async () => {
+for (const size of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behaviour)(`with no hub in reach the app opens on his last chat, and what he writes goes once when it is back (${size})`, async () => {
   const { p, lose, back } = await kept(size)
   await lose()
   await p.reload()

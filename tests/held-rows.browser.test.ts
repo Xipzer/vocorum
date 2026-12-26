@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -39,7 +40,7 @@ const wheel = async (p: Page, by: number) => {
 // (the newest rows are always drawn).
 const drawn = (p: Page, id: string) => p.locator(`#m-${id}`).waitFor({ state: 'attached', timeout: 90_000 })
 
-for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${device}: rows he has not seen are not all drawn, and are there as he comes down`, async () => {
+for (const device of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behaviour)(`${device}: rows he has not seen are not all drawn, and are there as he comes down`, async () => {
   const th: ThreadChannel = await f.demo.kimaki.threads.create({ name: `Long stay ${device}` })
   let n = 0
   let newest = ''

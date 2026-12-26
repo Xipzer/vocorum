@@ -15,6 +15,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, startFold, type Fold } from './fold-kit.ts'
 import { coasted, fling as coast, slowing } from './fling-kit.ts'
+import { inTurn } from './helpers.ts'
 
 let f: Fold
 let n = 0
@@ -146,7 +147,7 @@ test.skipIf(!behaviour)('a phone, as the app: the newest page alone, a fling tow
 // it, arrived. The page had stood still for more than the moment that parts one scroll of a fling from the next
 // (steps coming in), so the fling was taken to be over, and nothing ended it as he pressed. The iPhone runs a fling
 // without the page: one that has gone quiet has not stopped.
-for (const [name, far, stalls, grows] of [['toward the newest', 3000, 1, false], ['toward older messages', -2600, 1, false], ['toward the newest, twice', 3000, 2, false], ['toward the newest, as the list grows under it', 3000, 1, true], ['toward older messages, as the list grows under it', -2600, 1, true]] as const) {
+for (const [name, far, stalls, grows] of inTurn([['toward the newest', 3000, 1, false], ['toward older messages', -2600, 1, false], ['toward the newest, twice', 3000, 2, false], ['toward the newest, as the list grows under it', 3000, 1, true], ['toward older messages, as the list grows under it', -2600, 1, true]] as const, 2)) {
   test.skipIf(!behaviour)(`a phone, as the app: the page stands still on the way of a fling ${name}, and the arrow pressed after that still ends at the last message`, { timeout: 120_000 }, async () => {
     const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
     const sent = []
@@ -195,7 +196,7 @@ for (const [name, far, stalls, grows] of [['toward the newest', 3000, 1, false],
 // He catches a list that still glides, holds it, throws it on and presses the arrow (in the iPhone
 // Simulator: 7,500 to 20,000 px short). WebKit there tells the page nothing of that finger, so nothing said there was
 // a fling to end. And the same as the page stands still from the throw to the press: not one scroll of it was told.
-for (const [name, far, quiet] of [['toward the newest', 3000, false], ['toward older messages', -2600, false], ['toward older messages, the page standing still since', -2600, true]] as const) {
+for (const [name, far, quiet] of inTurn([['toward the newest', 3000, false], ['toward older messages', -2600, false], ['toward older messages, the page standing still since', -2600, true]] as const, 1)) {
   test.skipIf(!behaviour)(`an iPhone: a fling ${name} of which the page is told no touch, and the arrow pressed as it runs ends at the last message`, { timeout: 120_000 }, async () => {
     const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
     const sent = []

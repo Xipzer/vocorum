@@ -7,6 +7,7 @@ import type { Message, ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, keyboardSaid, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { inTurn } from './helpers.ts'
 
 let f: Fold, thread: ThreadChannel
 const rows: Message[] = []
@@ -146,7 +147,8 @@ async function reader(at: 'the newest message' | 'an older one', steps: Act[][],
   } finally { await p.context().close(); await more?.delete() }
 }
 
-for (const at of ['the newest message', 'an older one'] as const) for (const [i, one] of ACTS.entries()) for (const two of ACTS.slice(i + 1))
+const PAIRS = (['the newest message', 'an older one'] as const).flatMap((at) => ACTS.flatMap((one, i) => ACTS.slice(i + 1).map((two) => ({ at, one, two }))))
+for (const { at, one, two } of inTurn(PAIRS, 6))
   test.skipIf(!behaviour)(`at ${at}: ${one} and ${two} in one frame leave him where they do one after the other`, async () => {
     const what = one === 'a jump' || two === 'a jump' ? 'target' : at === 'the newest message' ? 'short' : 'here'
     const [ab, ba] = [await reader(at, [[one], [two]]), await reader(at, [[two], [one]])]
