@@ -39,6 +39,8 @@ export async function sendParts(file: Blob, key: string, headers: Record<string,
   const at = `/client/uploads/parts/${encodeURIComponent(known.id)}`
   // The device writes that down: on a phone it took longer than the first bytes, which need not wait for it.
   const written = hub?.(known.id, known.have, (ask) => void ask(at, { method: 'DELETE' }).catch(() => {}), known.attachment)
+  // A part that fails first ends this, and nobody waits for it then.
+  void Promise.resolve(written).catch(() => {})
   let have = known.have, size = SMALLEST
   // The hub can say that it has less, or more, than it said before (an answer got lost); not without an end.
   for (let corrected = 0; ;) {

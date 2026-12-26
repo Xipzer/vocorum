@@ -130,3 +130,16 @@ test('the bytes go while the device still writes the upload down, and the hub is
   written()
   expect(await sent).toMatchObject({ size: 100_000 })
 })
+
+test('a part fails while the device still writes, and then the write fails too: the upload says the first, and nothing is left unhandled', async () => {
+  const h = hub(), unhandled: unknown[] = [], heard = (e: unknown) => { unhandled.push(e) }
+  process.on('unhandledRejection', heard)
+  try {
+    h.on((method) => (method === 'PUT' ? 'lost' : undefined))
+    let fails = (_: Error) => {}
+    await expect(sendParts(new Blob([bytes(1_000)]), 'note-2', {}, h.ask, () => {}, undefined, (_id, _have, drop) => drop && new Promise<void>((_, reject) => { fails = reject }))).rejects.toMatchObject({ status: 0 })
+    fails(new Error('The device is full.'))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(unhandled).toEqual([])
+  } finally { process.off('unhandledRejection', heard) }
+})
