@@ -11,7 +11,7 @@ import { leaps, watchLeaps, watchOpening, type Leap } from './leaps-kit.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
 
 const filter = (name: string) => (process.env[name] ? new RegExp(process.env[name]!) : null)
-const PLAIN: Record<string, string> = { forum: '.app > .chat', inbox: '.side-panel', 'inbox-unreads': '.side-panel', 'create-channel': '[role=dialog]' }
+const PLAIN: Record<string, string> = { forum: '.app > .chat', inbox: '.side-panel', 'inbox-unreads': '.side-panel', 'create-channel': '[role=dialog]', 'sign-in': '.login' }
 const [onlyScenes, onlySizes] = [filter('SCENES') ?? new RegExp(`^(${Object.keys(PLAIN).join('|')})$`), filter('SIZES')]
 const boxOf = (scene: Scene) => (process.env['SCENES'] ? 'body' : PLAIN[scene.name]!)
 const out = process.env['LEAPS_OUT']

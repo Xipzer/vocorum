@@ -191,10 +191,13 @@ function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void
       setBusy(false)
     }
   }
+  // Another way in has other fields: what stays goes to its place in one short move.
+  const page = useRef<HTMLDivElement>(null)
+  useRowsGlide(page)
   if (native) return <NativeLogin again={again} onBack={onBack} onDone={onDone} />
   const pairError = error?.on === 'pair' ? error.text : null
   return (
-    <div className="login">
+    <div className="login" ref={page}>
       <div className="login-card">
         <div className="login-head">
           <h1>{pairing ? 'Pair this device' : 'Vocorum'}</h1>

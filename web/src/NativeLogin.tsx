@@ -7,6 +7,7 @@
 
 import { whyOut } from './signout.ts'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
+import { useRowsGlide } from './rows-glide.ts'
 import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
@@ -243,8 +244,11 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       {label}
     </button>
   )
+  // Another step has other fields: what stays goes to its place in one short move.
+  const page = useRef<HTMLDivElement>(null)
+  useRowsGlide(page)
   return (
-    <div className="login">
+    <div className="login" ref={page}>
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? called || 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
