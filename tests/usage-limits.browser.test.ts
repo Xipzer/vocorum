@@ -111,11 +111,11 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   const drawn = await page.locator('.pl-account').evaluateAll((els) => els.map((e) => { const s = getComputedStyle(e); return [s.backgroundColor, s.boxShadow, s.borderRadius, getComputedStyle(e, '::before').width].join(' ') }))
   expect(drawn.slice(0, 2)).toEqual(['rgba(0, 0, 0, 0) none 0px auto', 'rgba(0, 0, 0, 0) none 0px 2px'])
   expect(new Set(drawn.slice(2))).toEqual(new Set(['rgba(0, 0, 0, 0) none 0px auto']))
-  // The columns: who is 240px, every bar starts and ends on the same edges, the numbers and the resets each on one edge.
+  // The columns: who is 276px, every bar starts and ends on the same edges, the numbers and the resets each on one edge.
   for (const [selector, side] of [['.pl-who', 'left'], ['.pl-label', 'left'], ['.pl-track', 'left'], ['.pl-track', 'right'], ['.pl-numbers', 'left'], ['.pl-when', 'right'], ['.pl-state', 'right']] as const) expect(await edges(page, selector, side), `${selector} ${side}`).toHaveLength(1)
   expect(await edges(page, '.pl-when', 'right')).toEqual(await edges(page, '.pl-state', 'right'))
   const [head, limits] = await Promise.all([page.locator('.pl-account').first().boundingBox(), page.locator('.pl-limits').first().boundingBox()])
-  expect(Math.round(limits!.x - head!.x)).toBe(14 + 240 + 24)
+  expect(Math.round(limits!.x - head!.x)).toBe(14 + 276 + 24)
   // A bar is 6px, the text's grey at rest, the warning colour from 80% and the danger colour when spent: never the accent.
   const bar = (kind: string, label: string) => account(page, kind).locator('.pl-limit', { hasText: label }).locator('.pl-track > i')
   const colour = (kind: string, label: string) => bar(kind, label).evaluate((el) => getComputedStyle(el).backgroundColor)
@@ -135,11 +135,11 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   // The bar says its pace on hover: how much is used against how much of the window has passed.
   expect(await row('Atelier Pro', '5-hour').getByRole('meter').getAttribute('title')).toBe('84% used, 60% of the window gone')
   expect(await signedIn(page, 'Agents key').locator('.pl-limit', { hasText: 'Requests' }).getByRole('meter').getAttribute('title')).toBe('12 of 50')
-  expect(await account(page, 'Studio Team').locator('.pl-who').innerText()).toBe('Studio Team login\nnot in use\nSaved on Workstation')
+  expect(await account(page, 'Studio Team').locator('.pl-who').innerText()).toBe('Studio Team login\nW\nWorkstation\nSaved')
   // Refused for one model only: the state names it in the warning colour, with no rule on the left; a window not yet used says so.
   const other = signedIn(page, 'other@example.com')
   expect(await other.locator('.pl-state').getAttribute('class')).toBe('pl-state close')
-  expect(await other.locator('.pl-who').innerText()).toBe('Studio Max login\nin use\nSaved on Workstation')
+  expect(await other.locator('.pl-who').innerText()).toBe('Studio Max login\nW\nWorkstation\nIn use')
   expect(await other.locator('.pl-limit', { hasText: 'Weekly Sonnet' }).innerText()).toBe('Weekly Sonnet\n0% used · 100% left\nnot used yet')
   // Paid use beyond the plan as a bar of its own, or a word when it is off; a login's credit as a plain line.
   expect(await account(page, 'Studio Max').locator('.pl-limit', { hasText: 'Extra usage' }).innerText()).toBe('Extra usage\n12 of 50 · 38 left\nthis month')
@@ -153,7 +153,7 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   expect(await account(page, 'Lumen Pro').locator('.pl-limits').innerText()).toBe('No limits reported')
   expect(await account(page, 'Lumen Pro').locator('.pl-track').count()).toBe(0)
   // What uses it: a count that lists the threads; one opens from its name.
-  expect(await account(page, 'Studio Team').locator('.pl-uses').innerText()).toBe('not in use')
+  expect(await account(page, 'Studio Team').locator('.pl-rows .pl-quiet').innerText()).toBe('Saved')
   await account(page, 'Atelier Pro').getByRole('button', { name: '5 threads' }).click()
   expect(await page.locator('.sheet-item .sheet-item-text').allInnerTexts()).toEqual(['One thread', 'Two thread', 'Three thread', 'Four thread', 'Five thread'])
   await page.keyboard.press('Escape')
@@ -209,14 +209,15 @@ test.skipIf(!ready)('one email on two machines is one login; its machine tells o
       const page = await open(phone, theme)
       const rows = page.locator('.pl-away summary')
       await expect.poll(() => rows.count()).toBe(5)
-      const said = await rows.evaluateAll((all) => all.map((r) => [r.querySelector('b')!.textContent, r.querySelector('b + span')!.textContent]))
-      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Saved on Mac, Workstation'], ['Shop', 'Saved on Workstation'], ['Shop', 'Saved on Mac'], ['Film', 'Saved on Mac'], ['Film (2)', 'Saved on Mac']]))
+      const said = await rows.evaluateAll((all) => all.map((r) => [r.querySelector('b')!.textContent, ...[...r.querySelectorAll('.pl-side > li')].map((li) => li.lastChild!.textContent)]))
+      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Mac', 'Workstation'], ['Shop', 'Workstation'], ['Shop', 'Mac'], ['Film', 'Mac'], ['Film (2)', 'Mac']]))
       // Signed out on the Mac alone, it is still the account it was, and says where.
       const other = signedIn(page, 'other@example.com')
-      expect([await other.locator('.pl-state').innerText(), await other.locator('.pl-where').allInnerTexts()]).toEqual(['Opus limited until Sun 14:42', ['Saved on Workstation', 'Signed out on Mac']])
+      const computers = (of: typeof other) => of.locator('.pl-rows > li').evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name')!.textContent, li.lastChild!.textContent]))
+      expect([await other.locator('.pl-state').innerText(), await computers(other)]).toEqual(['Opus limited until Sun 14:42', [['Workstation', 'In use'], ['Mac', 'Signed out']]])
       // Signed in, it says so under what it is, and nothing runs off the screen.
       const group = signedIn(page, 'work@example.com')
-      expect(await group.locator('.pl-where').allInnerTexts()).toEqual(['Saved on Workstation'])
+      expect((await computers(group)).map(([name]) => name)).toEqual(['Workstation'])
       for (const d of await page.locator('.pl-away details').all()) await d.evaluate((el) => { (el as HTMLDetailsElement).open = true })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll('.pl *')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5))).toBe(true)
       const shots = process.env['USAGE_SHOTS']

@@ -1,5 +1,5 @@
 /* Limits on the Usage page: a ledger on the page's own ground, accounts split by
-   hairlines, no cards. Three fixed columns, so every row lines up down the page: who (240px),
+   hairlines, no cards. Three fixed columns, so every row lines up down the page: who (276px),
    its limits (the rest), when they reset (150px, right-aligned). Nothing here uses the accent:
    automatic resets use warning, only an actionable credit problem uses danger. */
 .usage .us.plans {
@@ -15,7 +15,7 @@
 .pl-away summary::-webkit-details-marker { display: none; }
 .pl-away .pl-state { color: var(--text-muted); }
 .pl {
-  --pl-who: 240px;
+  --pl-who: 276px;
   --pl-when: 150px;
   --pl-gap: 24px;
   --pl-label: 104px;
@@ -118,6 +118,34 @@
   font: inherit;
   color: var(--text);
 }
+/* The computers it is saved on (computers.tsx), under what it is: each by its picture with its name. */
+:is(.pl-side, .pl-rows) {
+  align-self: stretch;
+  flex: none;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.pl-wrong { flex: none; color: var(--danger-text); }
+.pl-side { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.pl-side > li { display: flex; gap: 6px; min-width: 0; max-width: 100%; }
+.pl-side > li > :nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+/* One under the other, what it does there at the end of its line. The room round a row's picture is a part of the distance to what stands over and under them. */
+.pl-rows { display: grid; margin-block: 5px -5px; }
+.pl-rows > li { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; text-align: left; }
+.pl-row-name { flex: 1; min-width: 0; padding-block: 4px; overflow-wrap: anywhere; }
+.pl-row-name > small { display: block; font: 400 12px/16px var(--font); }
+.pl-quiet { color: var(--text-faint); }
+/* A finger has the whole line for it. */
+.pl-rows .pl-uses:only-of-type::after { content: ''; position: absolute; inset: 0; }
+.pl-again { color: var(--danger-text); }
+@media (pointer: coarse) { .pl-rows > li { min-height: 36px; } }
+.pl-more { flex: 1; align-self: stretch; display: flex; align-items: center; gap: 8px; min-width: 0; font: inherit; color: var(--text-muted); text-align: left; }
+.pl-more > svg { flex: none; margin: 0 2px; color: var(--text-faint); }
+.pl-more[aria-expanded='true'] > svg { transform: rotate(180deg); }
 button.pl-uses {
   text-decoration: underline;
   text-decoration-color: var(--line-raised);
@@ -304,13 +332,13 @@ button.pl-uses {
     margin-right: 6px;
     color: var(--text-faint);
   }
-  .pl-last, .pl-where {
+  .pl-last, .pl-side, .pl-rows {
     flex-basis: 100%;
   }
   .pl-limits {
     grid-column: 1;
     row-gap: 12px;
-    margin-top: 10px;
+    margin-top: 8px;
     padding-left: calc(var(--pl-mark) + var(--pl-mark-gap));
   }
   .pl-limit {

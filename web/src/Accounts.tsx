@@ -70,11 +70,20 @@ function brief(a: PlanAccount, now: number) {
 }
 /** Where a login or key is, in words. */
 export const savedOn = (machines: string[], how = 'Saved') => `${how} on ${listed(machines)}`
+const endWay = (e: NonNullable<PlanAccount['ends']>[number], a: PlanAccount, all: PlanAccount[], now: number) => {
+  const then = all.find((b) => b.id === e.then)
+  return [endWords(e, now), then ? `then ${named(then, all)}` : `the last ${a.provider} login there`] as const
+}
+/** On one computer, in a row of its own: "Ends Sun 14:20, then harbour@example.com". */
+export const endThere = (a: PlanAccount, all: PlanAccount[], now: number, machine: string) => {
+  const e = a.ends?.find((e) => e.machine === machine && e.at > now)
+  return e && endWay(e, a, all, now).join(', ')
+}
 /** All of it, and what its machines go on with then: "Ends Sun 14:20 on Studio, then harbour@example.com". */
-export function endLines(a: PlanAccount, all: PlanAccount[], now: number, machine?: string): string[] {
+function endLines(a: PlanAccount, all: PlanAccount[], now: number, machine?: string): string[] {
   const on = new Map<string, string[]>()
   for (const e of a.ends ?? []) if (e.at > now && (!machine || e.machine === machine)) {
-    const then = all.find((b) => b.id === e.then), key = JSON.stringify([endWords(e, now), then ? `then ${named(then, all)}` : `the last ${a.provider} login there`])
+    const key = JSON.stringify(endWay(e, a, all, now))
     on.set(key, [...(on.get(key) ?? []), e.machine])
   }
   return [...on].map(([key, machines]) => { const [ends, then] = JSON.parse(key) as [string, string]; return `${ends} on ${listed(machines)}, ${then}` })

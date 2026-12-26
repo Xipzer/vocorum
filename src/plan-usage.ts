@@ -298,12 +298,13 @@ export class PlanUsage {
   async read(): Promise<{ accounts: PlanAccount[] }> {
     const now = Date.now()
     const lines = this.lines(await this.machines(), now).map((held) => {
-      const readings = new Map<string, Reading>(), threads = new Map<string, boolean | undefined>()
-      for (const { a } of held) {
+      const readings = new Map<string, Reading>(), threads = new Map<string, { machine: string; working?: boolean }>()
+      // The newest report last: a thread that went to another machine is on that one.
+      for (const { a, machine } of [...held].sort((x, y) => x.at - y.at)) {
         for (const l of a.limits) {
           if (a.read_at >= (readings.get(l.id)?.at ?? 0)) readings.set(l.id, { room: (l.used / (l.limit || 100)) * 100 < ROOM_BELOW, at: a.read_at })
         }
-        for (const thread of a.threads) threads.set(thread.id, thread.working ?? threads.get(thread.id))
+        for (const thread of a.threads) threads.set(thread.id, { machine, working: thread.working ?? threads.get(thread.id)?.working })
       }
       return { held, readings, threads }
     })
@@ -341,7 +342,7 @@ export class PlanUsage {
         ...(out.length > 0 && { out }),
         ...(ends.length > 0 && { ends }),
         // Threads the hub still has; working as the bot said, else as the hub sees the thread.
-        threads: [...threads].flatMap(([id, working]) => (names.has(id) ? [{ id, name: names.get(id)!, working: working ?? this.hub.sessions.summaryOf(id)?.state === 'busy' }] : [])),
+        threads: [...threads].flatMap(([id, { machine, working }]) => (names.has(id) ? [{ id, name: names.get(id)!, machine, working: working ?? this.hub.sessions.summaryOf(id)?.state === 'busy' }] : [])),
       }
     })
     return { accounts }

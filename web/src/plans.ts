@@ -53,7 +53,8 @@ export type PlanAccount = {
   balance?: { amount: number; unit?: string }
   /** Paid use beyond the plan: on or off, and this month's use against its cap. */
   extra?: { enabled: boolean; used?: number; limit?: number }
-  threads: Array<{ id: string; name: string; working?: boolean }>
+  /** `machine`: where each runs, by the names in `machines`; an older hub does not say. */
+  threads: Array<{ id: string; name: string; working?: boolean; machine?: string }>
   /** The last refusal: when, for how long (when its end is known), and what it covered. */
   last_limited?: { at: number; ms?: number; limit?: string; model?: string } | null
   /** When these numbers were read. */

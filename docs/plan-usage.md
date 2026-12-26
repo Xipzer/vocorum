@@ -55,7 +55,7 @@ masked, never whole.
 `GET /client/usage/plans` answers `{accounts}`: one line per account, with `machines` (every machine
 that reported it), the numbers of the machine that read them last, a key's `spend` added up over the
 machines (a figure sent on an earlier UTC day or month is left out of `today` or `month`), and
-`threads` as `{id, name, working}` for threads the hub has. A limit or an empty credit one machine met stands for the
+`threads` as `{id, name, machine, working}` for threads the hub has (`machine`: where it runs). A limit or an empty credit one machine met stands for the
 account until that machine reports again, its `until` has passed (not every machine tracks refusals),
 or the limit was lifted early: a reading of that same limit, by any machine and newer than the refusal's
 `since`, is under 95% (right after a refusal a provider can still read 98 or 99%). A refusal of one `model` is lifted only by that model's own limit, and one that

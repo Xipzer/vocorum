@@ -52,8 +52,8 @@ test('two machines report; the owner reads one list, an account on both as one l
   expect(list).toHaveLength(2)
   const login = list.find((a) => a['id'] === max.id)!
   expect(login).toMatchObject({ provider: 'Claude', kind: 'plan', name: 'Max', hint: 'someone@example.com', status: 'ok', machines: ['desk', 'laptop'], read_at: 2000, limits: [{ id: '5h', label: '5-hour limit', used: 55 }] })
-  // Threads by name, only those the hub has.
-  expect(login['threads']).toEqual([{ id: thread.id, name: 'Deploy Fixer', working: true }])
+  // Threads by name and where each runs, only those the hub has.
+  expect(login['threads']).toEqual([{ id: thread.id, name: 'Deploy Fixer', machine: 'desk', working: true }])
   expect(list.find((a) => a['id'] === key.id)).toMatchObject({ kind: 'key', status: 'credit', since: 500, until: null, machines: ['desk'], limits: [{ id: '0', label: 'Requests per minute', used: 30, limit: 50, unit: 'requests' }], last_limited: { at: 400, ms: 60_000 }, spend: { today: 1.5, month: 20 } })
   // A machine's new report replaces its last: the key is gone from it.
   await report([max])

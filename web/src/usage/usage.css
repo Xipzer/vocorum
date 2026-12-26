@@ -55,6 +55,13 @@
 .us-table tbody tr:where(:not(:first-child)) > * {
   border-top: 1px solid var(--line);
 }
+/* A device by its sign, as a computer by its picture on Limits. */
+.us-device {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.us-device > svg { flex: none; color: var(--text-muted); }
 .us-table .n {
   text-align: right;
 }

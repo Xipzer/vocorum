@@ -10,7 +10,7 @@ import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
 import { couldNotRead, failureText } from '../failure.ts'
-import { Icon } from '../icons.tsx'
+import { Icon, type IconName } from '../icons.tsx'
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { useRowsGlide } from '../rows-glide.ts'
 import { Switch } from '../Switch.tsx'
@@ -30,6 +30,8 @@ const VIEWS = [['plans', 'Limits'], ['activity', 'Activity'], ['timeline', 'Time
 type View = (typeof VIEWS)[number][0]
 
 const kept = known<UsageReport>()
+
+const SIGNS: Record<string, IconName> = { phone: 'handset', tablet: 'tablet', desktop: 'monitor' }
 
 // In front as the accent, watched beside it as the same colour, dimmer.
 function Bar({ front, watched = 0, whole }: { front: number; watched?: number; whole: number }) {
@@ -64,10 +66,11 @@ function Table({ label, head, children }: { label: string; head: string[]; child
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <div className="ov-section">
       <h3>{title}</h3>
+      {note && <p className="us-note">{note}</p>}
       {children}
     </div>
   )
@@ -88,7 +91,7 @@ function Tables({ report }: { report: UsageReport }) {
   )
   return (
     <>
-      <Section title="Where the time goes">
+      <Section title="Where the time goes" note="In use: you work in it. In view: on screen while you work elsewhere.">
         <Table label="Where the time goes" head={['Where', 'Opens', 'Opens/day', 'In use', 'In use/day', 'In view', '']}>
           {report.surfaces.map((s) => (
             <tr key={s.surface}>
@@ -120,7 +123,7 @@ function Tables({ report }: { report: UsageReport }) {
           <Table label="Devices" head={['Device', 'In use', 'In view', 'Share', '']}>
             {report.devices.map((d) => (
               <tr key={d.device}>
-                <th scope="row">{d.device[0]!.toUpperCase() + d.device.slice(1)}</th>
+                <th scope="row"><span className="us-device"><Icon name={SIGNS[d.device] ?? 'monitor'} size={16} />{d.device[0]!.toUpperCase() + d.device.slice(1)}</span></th>
                 {split(d)}
               </tr>
             ))}

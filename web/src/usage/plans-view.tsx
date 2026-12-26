@@ -6,8 +6,8 @@
 
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
-import { actionNeeded, capped, endLines, limitMoney, NoPlan, savedOn, spendText } from '../Accounts.tsx'
-import { listed, signIns } from '../account-actions.ts'
+import { actionNeeded, capped, limitMoney, NoPlan, spendText } from '../Accounts.tsx'
+import { signIns } from '../account-actions.ts'
 import { signInAt } from '../login.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
@@ -17,6 +17,7 @@ import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
 import { store, useMachineName, useStore } from '../store.ts'
 import { asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
+import { InRows, SideBySide, threadCount } from './computers.tsx'
 
 type Answer = { accounts: PlanAccount[] }
 
@@ -89,42 +90,45 @@ function Month({ label, limit, used, left, title, past }: { label: string; limit
   )
 }
 
-function Account({ account, all, now, onOpen }: { account: PlanAccount; all: PlanAccount[]; now: number; onOpen: (id: string) => void }) {
+// `away`: opened under "Signed out", where its line has said its name and its computers.
+function Account({ account, all, now, away, onOpen }: { account: PlanAccount; all: PlanAccount[]; now: number; away?: boolean; onOpen: (id: string) => void }) {
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
   const state = stateOf(account)
-  const n = account.threads.length, spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
-  const on = account.machines.map(machineName).join(', '), away = signedOutOn(account), saved = account.machines.filter((m) => !away.includes(m))
-  const again = useStore(() => (account.status === 'login' ? account.machines : away).filter((m) => signInAt(m)).join('\n')).split('\n').filter(Boolean)
+  const spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
+  const on = account.machines.map(machineName).join(', ')
+  // Each computer's row has its own; what an older hub does not place stands with what the account is.
+  const threads = !away ? account.threads.filter((t) => !t.machine || !account.machines.includes(t.machine)) : account.threads
+  // Else a computer's own row says it.
+  const again = useStore(() => (!away ? [] : account.status === 'login' ? account.machines : signedOutOn(account)).filter((m) => signInAt(m)).join('\n')).split('\n').filter(Boolean)
+  // Of one computer the title names it; of several each thread does.
+  const list = (at: Element, of: PlanAccount['threads'], where?: string) => setMenu({ title: where ? `In use on ${where}` : 'In use by', at: below(at, 'start'), groups: [of.map((t) => {
+    const sub = [!where && t.machine && machineName(t.machine), t.working && 'working'].filter(Boolean).join(' · ')
+    return { label: t.name, ...(sub && { sub }), icon: 'thread' as const, run: () => onOpen(t.id) }
+  })] })
   return (
     <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
       <div className="pl-head">
         <span className="pl-mark" aria-hidden="true">
           <ProviderMark model={{ id: account.provider.toLowerCase(), provider: account.provider.toLowerCase() }} size={18} />
         </span>
-        <h3 className="pl-name" title={name}>
+        {!away && <h3 className="pl-name" title={name}>
           {name}
-        </h3>
+        </h3>}
         <span className={`pl-state ${state}`}>{stateText(account, now)}</span>
       </div>
       <div className="pl-who">
         <span className="pl-kind">{kindLine(account)}</span>
-        {n > 0 ? (
-          <button
-            className="pl-uses"
-            aria-haspopup="menu"
-            onClick={(e) => setMenu({ title: on ? `In use on ${on}` : 'In use by', at: below(e.currentTarget, 'start'), groups: [account.threads.map((t) => ({ label: t.name, ...(t.working && { sub: 'working' }), icon: 'thread' as const, run: () => onOpen(t.id) }))] })}
-          >
-            {n === 1 ? '1 thread' : `${n} threads`}
+        {threads.length > 0 ? (
+          <button className="pl-uses" aria-haspopup="menu" onClick={(e) => list(e.currentTarget, threads)}>
+            {threadCount(threads.length)}
           </button>
         ) : (
-          <span className="pl-uses none">{account.active ? 'in use' : 'not in use'}</span>
+          away && <span className="pl-uses none">{account.active ? 'in use' : 'not in use'}</span>
         )}
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
-        {saved.length > 0 && <span className="pl-where">{savedOn(saved)}</span>}
-        {away.length > 0 && <span className="pl-where">Signed out on {listed(away)}</span>}
+        {!away && <InRows account={account} all={all} now={now} onThreads={list} />}
         {again.length > 0 && <span className="pl-where"><button type="button" className="pl-uses" aria-haspopup={again.length > 1 ? 'menu' : undefined} onClick={(e) => (again.length > 1 ? setMenu({ title: name, at: below(e.currentTarget, 'start'), groups: [signIns(again)] }) : signInAt(again[0])?.())}>Sign in again</button></span>}
-        {endLines(account, all, now).map((line) => <span key={line} className="pl-where">{line}</span>)}
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (
@@ -168,8 +172,8 @@ function Away({ account, all, ...rest }: Parameters<typeof Account>[0]) {
   const [open, setOpen] = useState(false)
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary onClick={(e) => { e.preventDefault(); setOpen(!open) }}><span><b>{named(account, all)}</b><span>{savedOn(account.machines)}</span></span><small>{account.provider}</small></summary>
-      {open && <ul className="pl-list"><Account account={account} all={all} {...rest} /></ul>}
+      <summary onClick={(e) => { e.preventDefault(); setOpen(!open) }}><span><b>{named(account, all)}</b><SideBySide account={account} /></span><small>{account.provider}</small></summary>
+      {open && <ul className="pl-list"><Account account={account} all={all} away {...rest} /></ul>}
     </details>
   )
 }
