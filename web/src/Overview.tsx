@@ -154,7 +154,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
   const body = (
     <>
-      <button className="ov-main" data-opens={formsOnly ? undefined : session.id} onClick={open}>
+      <button className="ov-main" data-opens={formsOnly ? undefined : session.id} data-chat-of={session.id} onClick={open}>
         <i className={`st ${session.state}`} />
         <span className="ov-title">
           {title}

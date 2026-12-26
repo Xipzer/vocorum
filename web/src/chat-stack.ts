@@ -199,6 +199,8 @@ export function show(host: HTMLElement, z: number) {
 // The copy of each chat taken as it was left, for a swipe back to show beneath: of the last three, and as long as the chat
 // itself would be shown there. A line that was lost and came back changes nothing of that.
 export const snapshots = known<HTMLElement>(3)
-/** So the page the chat was opened from, of all the chats it had rows of. */
+/** So the page the chat was opened from, of all the chats it had words of. */
 export const pageCopy = known<HTMLElement>(1)
-export const chatsIn = (page: Element) => [...new Set([...page.querySelectorAll<HTMLElement>('[data-opens]')].map((row) => row.dataset['opens']!).filter(Boolean))]
+/** `data-chat-of`: a row or a picture of that chat where a press does not open it. `own`: the chat the page itself is about. */
+export const chatsIn = (page: Element, own?: string) =>
+  [...new Set([own, ...[...page.querySelectorAll<HTMLElement>('[data-opens], [data-chat-of]')].flatMap((row) => [row.dataset['opens'], row.dataset['chatOf']])])].filter((id): id is string => Boolean(id))

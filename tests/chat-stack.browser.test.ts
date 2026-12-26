@@ -401,7 +401,7 @@ test.skipIf(!ready)('after the line was lost and is back, the chat before still 
   const page = await phone(a, false, async (page) => {
     await page.addInitScript(() => {
       const Real = window.WebSocket
-      window.WebSocket = class extends Real { constructor(...of: ConstructorParameters<typeof WebSocket>) { super(...of); Object.assign(window, { line: this, lines: ((window as unknown as { lines?: number }).lines ?? 0) + 1 }) } }
+      window.WebSocket = class extends Real { constructor(url: string | URL, of?: string | string[]) { super((window as unknown as { away?: boolean }).away ? 'ws://127.0.0.1:9' : url, of); Object.assign(window, { line: this, lines: ((window as unknown as { lines?: number }).lines ?? 0) + 1 }) } }
     })
   })
   // A finger that rests on its way: how far down the copy beneath stands. One of nothing stands at 0.
@@ -416,11 +416,14 @@ test.skipIf(!ready)('after the line was lost and is back, the chat before still 
     await settled(page)
     return copy
   }
-  const lose = async () => {
-    const lines = await page.evaluate(() => { const w = window as unknown as { line: WebSocket; lines: number }; w.line.close(); return w.lines })
-    await page.waitForFunction((n) => { const w = window as unknown as { line: WebSocket; lines: number }; return w.lines > n && w.line.readyState === 1 }, lines)
+  const lose = async (meanwhile?: () => Promise<unknown>) => {
+    const lines = await page.evaluate(() => { const w = window as unknown as { line: WebSocket; lines: number; away: boolean }; w.away = true; w.line.close(); return w.lines })
+    await meanwhile?.()
+    await page.evaluate(() => { (window as unknown as { away: boolean }).away = false })
+    await page.waitForFunction((n) => { const w = window as unknown as { line: WebSocket; lines: number }; return w.lines > n && w.line.readyState === 1 }, lines, { timeout: 30_000 })
     await page.waitForTimeout(800)
   }
+  const other = await demo.kimaki.guild.channels.create({ name: 'stack-spare', parent: demo.kimaki.parentId }), spare = (await other.send('Bravo elsewhere')).id
   const stood = await page.locator('.chat-history').evaluate((el) => el.scrollTop)
   expect(stood).toBeGreaterThan(0)
   await link(page, `#/c/${b}`)
@@ -430,12 +433,16 @@ test.skipIf(!ready)('after the line was lost and is back, the chat before still 
   // The same with Search, a result of which he opened in this chat.
   await page.keyboard.press('Control+Shift+F')
   await page.locator('.search-page-field input').fill('Bravo')
-  await page.locator('[data-result]').first().tap()
+  await page.locator(`[data-result="${spare}"]`).waitFor()
+  await page.locator(`[data-result][data-opens="${b}"]`).first().tap()
   await page.locator('.search-page-field').waitFor({ state: 'detached' })
   await settled(page)
   expect((await beneath())[1]).toBe(true)
   await lose()
   expect((await beneath())[1]).toBe(true)
+  // A chat it has words of goes while nobody can tell the page: the copy goes with it.
+  await lose(() => other.delete())
+  expect((await beneath())[1]).toBe(false)
   await page.context().close()
 })
 

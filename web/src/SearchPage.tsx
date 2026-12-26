@@ -675,7 +675,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const placeRow = (c: Channel) => {
     const thread = THREAD_TYPES.has(c.type)
     return (
-      <button key={c.id} data-opens={thread ? c.id : undefined} className="search-place" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
+      <button key={c.id} data-opens={thread ? c.id : undefined} data-chat-of={c.id} className="search-place" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
         <Icon name={thread ? 'threadCrumb' : channelIcon(c)} />
         <span>
           <b>{plain(c.name ?? '')}</b>

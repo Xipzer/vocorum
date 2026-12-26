@@ -3905,7 +3905,7 @@ function Main() {
   const leaveList = (channelId: string) => {
     if (panel && RETURNING.has(panel.kind)) {
       const page = isPhone() ? pageOverAll() : undefined
-      leaving.current = { panel, route: current, to: channelId, entry: entries.at, same: channelId === current, listed: isPhone() && drawer, page: Boolean(page), copy: page && ghost(page), chats: page && chatsIn(page) }
+      leaving.current = { panel, route: current, to: channelId, entry: entries.at, same: channelId === current, listed: isPhone() && drawer, page: Boolean(page), copy: page && ghost(page), chats: page && chatsIn(page, 'channelId' in panel ? panel.channelId : undefined) }
     }
   }
   // A thread picked in a channel's Threads. A computer's popout is no place to come back to.
