@@ -104,8 +104,9 @@ export function under(s: Updates): Under | null {
 
 // --- what the hub says
 
-// Since when this page knows the version the hub runs.
-let version = { commit: '', at: 0 }
+// The version the hub runs, and since when (wall time) this page knows it, or the one before it that ended for the update:
+// what a new version still has to come with is waited for once, not again on each page.
+let version = cameBack?.version ?? { commit: '', at: Date.now() }
 // Whether the app was asked since the hub last changed: its own update comes from there.
 let appKnown = false
 let poll: number | undefined
@@ -119,7 +120,7 @@ function receive(hub: HubUpdate) {
   revision++
   heard = performance.now()
   const commit = hub.checked?.supported ? hub.checked.current.commit : ''
-  if (commit !== version.commit) version = { commit, at: heard }
+  if (commit !== version.commit) version = { commit, at: Date.now() }
   const running = hub.run?.status === 'running'
   const completed = !running && ((hubRunning(state) && hub.run?.status === 'done') || (pending(state.hub).length > 0 && !pending(hub).length))
   if (completed) appKnown = false
@@ -232,7 +233,7 @@ function change(patch: Partial<UpdatePress>) {
 // The page ends for the update: the next one opens where he is now. `entry`: what the address's entry in the history holds.
 function keepPlace(entry: unknown = null) {
   const { back, drawn } = placeNow()
-  change({ share: Math.max(state.press!.share, drawn ?? 0), back: { ...back, hub: state.hub, devices: knownDevices.get('') ?? null, state: entry } })
+  change({ share: Math.max(state.press!.share, drawn ?? 0), back: { ...back, hub: state.hub, devices: knownDevices.get('') ?? null, version, state: entry } })
 }
 /** One more place shows it, until what this returns is called. */
 export function showsUpdate() {
@@ -306,7 +307,7 @@ async function askHub() {
 async function throughScreens(on: On) {
   for (; ; await on(turn(500))) {
     const ready = await on(otherScreens(true)), { screens, ui } = state.hub?.reach ?? {}
-    const shell = native && screens && screens !== 'none' && performance.now() - version.at < SOON ? (await on(appInfo().catch(() => null)))?.ui : undefined
+    const shell = native && screens && screens !== 'none' && Date.now() - version.at < SOON ? (await on(appInfo().catch(() => null)))?.ui : undefined
     if (shell && (screens === 'coming' || ((shell.running ?? shell.builtin) !== ui?.seq && ready !== `ui:${ui?.seq}`))) {
       begin('screens')
       if (screens === 'coming') await on(refreshHub())

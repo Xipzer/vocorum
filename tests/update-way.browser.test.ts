@@ -1,6 +1,8 @@
 // One press on an update does all of it by itself: the hub, its new screens and, on a computer, the app. The page comes back to
 // where it was and says that it is up to date. On a made-up hub, with a made-up app around the page (update-way-kit.ts).
 // Both engines (FOLD_ENGINE=webkit).
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import type { HubPaths } from '../src/config.ts'
@@ -26,7 +28,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 afterAll(() => way?.stop())
-const check = (name: string, run: () => Promise<void>) => test.skipIf(!behaviour)(name, run, 120_000)
+const check = (name: string, run: () => Promise<void>, ms = 120_000) => test.skipIf(!behaviour)(name, run, ms)
 
 /** What stands on the page, or in the dialog, whenever it changes. `held`: the picture of the page before lies over it. */
 type Frame = { ms: number; page: number; held: boolean; shown: boolean; label: string; note: string; says: string; on: boolean; bar: number | null; /** How clearly the bar shows, 1 at its clearest. */ clear: number; news: boolean; here: string; pill: boolean; /** His own profile, a card under Settings on a phone. */ under: string; at: Record<string, number> }
@@ -277,6 +279,26 @@ for (const [kind, kept] of [['computer', true], ['linux', false]] as const)
     expect(shell.applied).toBe(1)
     expect(await shell.page.evaluate(() => localStorage.getItem('test:picture'))).toBe(String(kept))
   })
+
+check('a press waits a minute for the screens of its version, and not one more on each page it moves to', async () => {
+  way.times.signed = 'never'
+  const { page } = await open('computer', { offer: '0.2.80' })
+  await openUpdates(page)
+  await press('Update now')
+  await expect.poll(() => way.runs, { timeout: 40_000 }).toBe(NEWS[0]!.commit)
+  await says('Loading the new version.')
+  const known = Date.now()
+  // Newer screens than its own are out, but not those of the version the hub runs, which stay on their way.
+  const index = path.join(way.app[SCREENS.new]!, 'index.html'), html = fs.readFileSync(index, 'utf8')
+  fs.writeFileSync(index, `${html}<!-- others -->`)
+  try {
+    way.sign(SCREENS.new, NEWS[0]!.commit)
+    await expect.poll(() => shell.applied, { timeout: 70_000 }).toBe(1)
+    await expect.poll(() => shell.installed, { timeout: 15_000 }).toBe(1)
+    await says(/^Vocorum is up to date\nUpdated just now\.$/, 15_000)
+    expect(Date.now() - known).toBeLessThan(85_000)
+  } finally { fs.writeFileSync(index, html) }
+}, 200_000)
 
 check('a hub that is away for longer is said by the update alone, and not by the connection over it as well', async () => {
   way.times.away = 13_000

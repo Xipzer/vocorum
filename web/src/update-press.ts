@@ -18,6 +18,8 @@ export type Back = {
   /** What the page had heard, so that all of it stands at once. */
   hub: HubUpdate | null
   devices: DeviceInfo[] | null
+  /** The version its hub ran, and since when the page knew it (wall time, ms). */
+  version?: { commit: string; at: number }
   /** The address, and what its entry in the history holds: nothing where the app itself starts again. */
   url: string
   state: unknown
@@ -65,7 +67,7 @@ export function keepPress(press: UpdatePress | null) {
 /** How much of a bar is drawn (percent). */
 export const drawn = (fill: HTMLElement) => fill.offsetWidth / (fill.parentElement!.clientWidth || 1) * 100
 /** Where he is now, and how far the bar is, if there is one. */
-export function placeNow(): { back: Omit<Back, 'hub' | 'devices' | 'state'>; drawn: number | null } {
+export function placeNow(): { back: Omit<Back, 'hub' | 'devices' | 'version' | 'state'>; drawn: number | null } {
   const page = document.querySelector('.updates-page'), bar = document.querySelector<HTMLElement>('.update-progress > i')
   let top = 0
   for (let el: Element | null = page; el && !top; el = el.parentElement) top = el.scrollTop
