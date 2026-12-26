@@ -1196,6 +1196,7 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   const off = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: stored })
   const q = await off.newPage()
   await q.routeWebSocket(/client\/events/, (ws) => ws.close())
+  await q.route('**/client/auth/status', (r) => (r.request().method() === 'HEAD' ? r.abort() : r.fallback()))
   await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
   await q.locator('.message').last().waitFor()
   await q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' }).waitFor({ timeout: 8000 })

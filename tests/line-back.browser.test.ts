@@ -16,8 +16,8 @@ afterAll(async () => { await f?.stop() })
 const APP = [...IOS_APP_FEATURES, 'hub-fresh']
 const alarm = '.offline-notice:not(.restarting, .leaving)'
 
-async function open(app: boolean) {
-  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ...(app && { ios: APP }) })
+async function open(app: boolean, more: string[] = []) {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ...(app && { ios: [...APP, ...more] }) })
   await p.addInitScript(() => {
     const w = window as any
     w.__fresh = [], w.__told = [], w.__view = 'visible'
@@ -31,7 +31,7 @@ async function open(app: boolean) {
     }
     new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true })
   })
-  const hub = await hubGap(f, p, app ? APP : false, { refuse: true })
+  const hub = await hubGap(f, p, app ? [...APP, ...more] : false, { refuse: true })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.locator('.message').last().waitFor()
   const told = () => p.evaluate(() => (window as any).__told as { at: number; up: boolean }[])
@@ -82,6 +82,20 @@ test.skipIf(!behaviour)('the app: an answer takes the notice away and asks the a
     await p.locator(alarm).waitFor({ state: 'detached' })
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('an app that looks for the line itself is asked, and never told to begin anew', async () => {
+  const { p, hub, gone, fresh } = await open(true, ['line-back'])
+  try {
+    await hub.away()
+    await p.locator(alarm).waitFor({ timeout: 8000 })
+    await p.waitForTimeout(4000)
+    const at = Date.now()
+    await hub.near()
+    expect(await gone(at), 'ms until the notice is gone').toBeLessThan(1500)
+    await p.waitForTimeout(1500)
+    expect(await fresh()).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('the app: he comes back to it, and what the notice said before is not said until it is asked', async () => {
   const { p, hub, told } = await open(true)

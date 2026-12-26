@@ -105,7 +105,8 @@ const heard = () => {
   if (first) lineHeard()
   else lineBack()
   window.dispatchEvent(new Event('vocorum:line-heard'))
-  if (!first && now - tried < TRY_MS) return next(HOLDS_MS)
+  // An app that says "line-back" has heard the answer too, and is trying: a renewal would end that.
+  if (appCan('line-back') || (!first && now - tried < TRY_MS)) return next(HOLDS_MS)
   tried = now
   void Promise.race([Promise.allSettled(asking), new Promise((r) => setTimeout(r, TOGETHER_MS))]).then(() => { if (lost()) void reconnectNow() })
   next(HOLDS_MS)

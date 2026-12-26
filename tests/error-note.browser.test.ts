@@ -70,8 +70,9 @@ test.skipIf(!behaviour)('the hub out of reach: one small pill on one line, and i
   // A phone's browser: the iPhone app's events come through its own bridge, not this socket.
   const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true })
   try {
-    // The events socket refused from the start, while the case says so.
+    // The events socket refused from the start, while the case says so, and the questions whether the hub is there (line-back.ts).
     let refuse = true
+    await p.route('**/client/auth/status', (r) => (refuse && r.request().method() === 'HEAD' ? r.abort() : r.fallback()))
     await p.routeWebSocket(/client\/events/, (ws) => { if (refuse) ws.close(); else ws.connectToServer() })
     const cut = Date.now()
     await f.go(p, `#/c/${f.demo.thread.id}`)
