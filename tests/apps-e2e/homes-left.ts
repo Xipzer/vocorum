@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import tls from 'node:tls'
 import { his, line } from './homes-away.ts'
 import { IOS_SAID } from './ios.ts'
 import type { Kit } from './homes.ts'
@@ -22,7 +23,7 @@ const WAYS: Way[] = ['another app in front', 'the phone locked']
 
 export async function left(kit: Kit, sh: (script: string) => string) {
   const { A, work, on, until, sleep, check, open: start, signedIn, stop } = kit
-  const { messages, back: front, kill, picture, box, hashes } = his(kit, sh)
+  const { messages, back: front, kill, picture, box, hashes, hashOf } = his(kit, sh)
   const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]!.split('|') : ['']
 
   // The phone's side button (ios-hand).
@@ -41,6 +42,8 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     /opt/homebrew/bin/ffmpeg -v error -y -f lavfi -i testsrc=size=1280x720:rate=30:duration=4 -pix_fmt yuv420p "$f" </dev/null
     /usr/bin/python3 -c 'import os, struct, sys; f = open(sys.argv[1], "ab"); n = ${size} - f.tell(); f.write(struct.pack(">I", n) + b"free" + os.urandom(n - 8))' "$f"
     xcrun simctl addmedia "$udid" "$f" >/dev/null; shasum -a 256 "$f" | cut -d' ' -f1; rm "$f"; sleep 1`)
+  // As large as a phone's own photos, and older than the two small ones.
+  const large = [picture(1420), picture(1420), picture(1420)]
   const pictured = [picture(640), picture(640)]
   const sound = `/tmp/vocorum-left-${process.pid}.m4a`
   const ffmpeg = process.env['FFMPEG'] ?? 'ffmpeg'
@@ -173,6 +176,26 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       return `${gone}, the hub told after ${told} s, in the chat after ${took} s; ${carried()}`
     })
 
+    // Two at a time use the line, and the third is iOS's all the same. Under iOS the line breaks once.
+    await test(`three photos of 6 MB, and the line breaks after 45 s, ${way}`, async () => {
+      line.is(250_000)
+      const text = `THREE ${way}`
+      await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
+      setTimeout(() => { line.gone(true); setTimeout(() => line.gone(false), 3000) }, 45_000)
+      // All three have their place at the hub while the app still runs.
+      const begun = await within('the three begun', 20, async () => {
+        const [row] = (await A.hub.store.db.execute({ sql: 'SELECT body, device_id FROM waiting_sends WHERE body LIKE ?', args: [`%${text}%`] })).rows as unknown as { body: string; device_id: string }[]
+        const names = row ? (JSON.parse(row.body) as { attachmentIds: string[] }).attachmentIds : []
+        const ids = await Promise.all(names.map((name) => (name.startsWith('named:') ? A.hub.attachments.parts.byName(row!.device_id, name.slice('named:'.length)) : name)))
+        return ids.length === 3 && ids.every(Boolean)
+      }).catch((e: unknown) => { back(way); throw e })
+      const took = await within(text, 400, () => inChat(text)).finally(() => back(way))
+      const gone = await leftAfter(), lines = said(); await once(text)
+      assert.deepEqual((await files(text)).sort(), [...large].sort())
+      for (const n of [1, 2, 3]) assert.ok(lines.some((l) => l.includes(`file ${n} of 3; made in front`)), `iOS never had file ${n} from in front: ${lines.join(' | ')}`)
+      return `${gone}, all three begun after ${begun} s, in the chat after ${took} s; ${carried()}`
+    })
+
     // The app sends it for as long as iOS lets it, and iOS the rest; the second time the line breaks while iOS has it.
     const breaks = way === 'the phone locked'
     await test(`a film of 200 MB${breaks ? ', and the line breaks after 40 s' : ''}, ${way}`, async () => {
@@ -256,6 +279,86 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     await sleep(8000)
     assert.equal(await atHub(text), false)
     assert.deepEqual(await box.rows(text), [])
+  })
+
+  // From Files, the camera or pasted: only the page can read them, and it puts them aside one after the other.
+  await test('four files of 20 MB the page holds, another app in front: how much the app has as he leaves', async () => {
+    const text = 'HELD', size = 20_000_000, way = 'another app in front'
+    line.is(1_000_000)
+    await box.write(text)
+    for (let n = 0; n < 4; n++) {
+      await box.file(`held-${n}.bin`, size + n)
+      await until('the files in the box', () => on('own', `document.querySelectorAll('.upload-row > .upload-thumb').length === ${n + 1} ? 1 : 0`))
+    }
+    sh(`(for i in $(seq 400); do echo "$(/usr/bin/python3 -c 'import time; print(int(time.time() * 1000))') $(find config/away -name '*.kept' -not -name 'left behind*' -exec stat -f %z {} + 2>/dev/null | tr '\n' ' ')"; sleep 0.1; done) >${HAND}/aside 2>&1 &`)
+    await sendAndLeave(way, box.press)
+    const took = await within(text, 900, () => inChat(text)).finally(() => back(way))
+    const gone = await leftAfter(), pressed = Number(await on<string>('own', `localStorage.getItem('pressed')`))
+    const seen = sh(`cat ${HAND}/aside`).split('\n').map((l) => l.trim().split(' ').map(Number)).map(([at, ...sizes]) => ({ ms: at! - pressed, sum: sizes.reduce((a, b) => a + b, 0), files: sizes.length }))
+    const left = words('he leaves').find((l) => l.time > pressed)!.time - pressed
+    const most = Math.max(...seen.map((s) => s.sum)), then = seen.filter((s) => s.ms <= left).at(-1)
+    await once(text)
+    assert.deepEqual((await files(text)).sort(), [0, 1, 2, 3].map((n) => hashOf(size + n)).sort())
+    return `${gone}; aside as he left: ${Math.round((then?.sum ?? 0) / 1e6)} MB in ${then?.files ?? 0} files; at most ${Math.round(most / 1e6)} MB, by ${seen.find((s) => s.sum === most)!.ms} ms; in the chat after ${took} s`
+  })
+
+  await test('three photos, away and back at once, and taken back: nothing of them stays with iOS', async () => {
+    const text = 'BACK SOON', way = 'another app in front'
+    line.is(125_000)
+    await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
+    await back(way); await sleep(1000)
+    await until('Cancel', () => box.cancel(text))
+    await sleep(3000)
+    const up = line.up()
+    // He leaves again: what iOS was to begin half a minute after the first time would show now.
+    sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
+    await sleep(45_000)
+    const more = line.up() - up
+    front(); await until('the page', () => on('own', '1'), 30)
+    assert.equal(await inChat(text), false)
+    assert.ok(more < 100_000, `${more} bytes went up after he took it back`)
+    assert.equal(sh('find config/away -name "*.rest" 2>/dev/null | wc -l').trim(), '0')
+    return `${more} bytes went up in the 45 s after`
+  })
+
+  // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
+  await test('another computer answers at the address as iOS begins: the log says who ended it, and it arrives in the end', async () => {
+    const text = 'STRANGER', way = 'another app in front', folder = fs.mkdtempSync('/tmp/vocorum-stranger-')
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=example.com', '-keyout', `${folder}/key`, '-out', `${folder}/cert`], { stdio: 'ignore' })
+    const stranger = tls.createServer({ key: fs.readFileSync(`${folder}/key`), cert: fs.readFileSync(`${folder}/cert`) }, (socket) => socket.on('error', () => {})).on('tlsClientError', () => {})
+    await new Promise<void>((resolve) => stranger.listen(0, '127.0.0.1', resolve))
+    line.is(125_000)
+    try {
+      await box.write(text); await box.library('Photo', 1, 2); await sendAndLeave(way, box.press)
+      // Not before the app has stopped: it knows a stranger too, and would tell him.
+      await sleep(28_000 - (Date.now() - at))
+      line.leads((stranger.address() as { port: number }).port)
+      await until('iOS has asked', () => said().some((l) => l.includes('refused')), 60)
+    } finally { line.leads(0) }
+    const took = await within(text, 400, () => inChat(text)).finally(() => back(way))
+    stranger.close(); fs.rmSync(folder, { recursive: true })
+    const lines = said(), refused = lines.find((l) => l.includes('refused'))!
+    assert.match(refused, /-999.*refused: certificate -?\d+/)
+    assert.ok(!/he was back|the app was done|a newer one stands/.test(refused), refused)
+    return `in the chat after ${took} s; ${refused}`
+  })
+
+  // As a phone takes them: HEIC of 12 megapixels, which the app sends as JPEG. Ten more pictures from here on.
+  for (const count of [3, 10]) await test(`${count} photos picked and sent at once, another app in front: how long the app takes to have them ready`, async () => {
+    const text = `READY ${count}`, way = 'another app in front'
+    sh(`for i in $(seq ${count}); do f=${HAND}/photo-$i
+      /opt/homebrew/bin/ffmpeg -v error -y -f lavfi -i "testsrc2=size=4032x3024:rate=1:duration=1,noise=alls=12:allf=t:all_seed=$((i * 7 + ${count}))" -frames:v 1 "$f.png" </dev/null
+      sips -s format heic "$f.png" --out "$f.heic" >/dev/null; xcrun simctl addmedia "$udid" "$f.heic" >/dev/null; rm "$f.png" "$f.heic"; done; sleep 2`)
+    line.is(GOOD)
+    await box.write(text); await box.library('Photo', count); await sendAndLeave(way, box.press)
+    const took = await within(text, 400, () => inChat(text)).finally(() => back(way))
+    const gone = await leftAfter(), pressed = Number(await on<string>('own', `localStorage.getItem('pressed')`))
+    const made = [...words('ready before Send'), ...words('written for an upload')].sort((a, b) => a.time - b.time)
+    const each = made.map((l) => Number(/(\d+) ms/.exec(l.text)![1])), lines = said()
+    await once(text)
+    assert.equal((await messages(text))[0]!.attachments.length, count)
+    for (let n = 1; n <= count; n++) assert.ok(lines.some((l) => l.includes(`file ${n} of ${count};`)) || took < 5, `iOS never had file ${n}: ${lines.join(' | ')}`)
+    return `${gone}; ${made.filter((l) => l.time <= pressed).length} ready before Send, the last ${Math.max(0, made.at(-1)!.time - pressed)} ms after it; ${Math.min(...each)} to ${Math.max(...each)} ms each; in the chat after ${took} s`
   })
 
   // Over a line that is there already iOS may begin without asking the app about the certificate (Away.swift).

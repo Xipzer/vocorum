@@ -15,12 +15,14 @@ const open = new Set<net.Socket>()
 let flowed = 0
 /** No line at all: what is open breaks, and nothing new is taken. */
 let dead = false
+/** Where the line leads instead, for a while. */
+let elsewhere = 0
 
 /** The port of a slow line to `port`. */
 export async function slowed(port: number) {
   const server = net.createServer((from) => {
     if (dead) return void from.destroy()
-    const to = net.connect(port, '127.0.0.1')
+    const to = net.connect(elsewhere || port, '127.0.0.1')
     open.add(from)
     from.on('data', (bytes) => {
       flowed += bytes.length
@@ -44,6 +46,8 @@ export const line = {
   up: () => flowed,
   cut: cutLines,
   gone(is: boolean) { dead = is; if (is) cutLines() },
+  /** Another computer answers at the hub's address; 0: the hub again. */
+  leads(port: number) { elsewhere = port; cutLines() },
 }
 
 /** The phone in his hand, and the page's own message box. */
