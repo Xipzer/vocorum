@@ -243,16 +243,17 @@ test.skipIf(!behaviour)('at the minimum iPad column width Search and Add Friends
   } finally { await p.context().close() }
 })
 
-// Enough channels that the last one lies below the fold (made once, for both modes).
-let last = ''
+// Enough channels that the last ones lie below the fold (made once). Each mode has one of its own: the pill is for a row
+// that turns unread, not for one he has been told of.
+const below: string[] = []
 inBoth('the NEW pill: a small pill in the middle of the list, clear of the You bar, floating over the rows', async (app) => {
   // Something unread in the last channel.
   const guildId = f.hub.options.config.guildId
-  if (!last) for (let i = 0; i < 30; i++) last = (await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name: `room-${String(i).padStart(2, '0')}` })).id
+  if (!below.length) for (let i = 0; i < 30; i++) below.push((await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name: `room-${String(i).padStart(2, '0')}` })).id)
   const p = await list(app)
   await p.locator('.channel-list .channel', { hasText: 'room-00' }).waitFor()
   await p.locator('.channel-list').evaluate((el) => { el.scrollTop = 0 })
-  await f.hub.twin.simulateUserMessage({ channelId: last, userId: f.hub.options.config.botUserId, content: 'a note below the fold' })
+  await f.hub.twin.simulateUserMessage({ channelId: below.pop()!, userId: f.hub.options.config.botUserId, content: 'a note below the fold' })
   await p.locator('.list-pill').waitFor()
   await p.waitForTimeout(400)
   const pill = await box(p, '.list-pill'), bar = await box(p, '.user-panel'), main = await box(p, '.side-main'), face = await box(p, '.user-panel .avatar')
