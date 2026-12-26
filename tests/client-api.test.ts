@@ -211,6 +211,31 @@ test('voice notes carry the voice flag, duration and waveform', async () => {
   })
 })
 
+test('a voice note takes files with it, and says when one of them was tapped', async () => {
+  const upload = async (name: string, type: string, voice = false) => {
+    const form = new FormData()
+    form.append('file', new Blob([Buffer.from('some bytes')], { type }), name)
+    if (voice) for (const [key, value] of [['voice', '1'], ['durationSecs', '9'], ['waveform', Buffer.alloc(32, 7).toString('base64')]] as const) form.append(key, value)
+    return (await phone.json('/client/uploads', { method: 'POST', body: form })).id as string
+  }
+  const note = async () => await upload('voice-message.ogg', 'audio/ogg', true)
+  const send = async (attachmentIds: string[], more: object = {}) => await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: '', attachmentIds, voice: true, ...more } })
+  const two = [await upload('one.png', 'image/png'), await upload('two.png', 'image/png')]
+  const posted = await send([await note(), ...two], { marks: [{ at: 1.234, n: 2 }, { at: 3, n: 1 }, { at: 4, n: 3 }, { at: -1, n: 1 }, { at: 5, n: 0 }, { at: 'x', n: 1 }, null, { at: 6, n: 1.5 }] })
+  const marks = [{ at: 1.23, n: 2 }, { at: 3, n: 1 }]
+  expect(posted).toMatchObject({ flags: 1 << 13, voice_marks: marks, attachments: [{ filename: 'voice-message.ogg', duration_secs: 9 }, { filename: 'one.png' }, { filename: 'two.png' }] })
+  // Its agent's bot is given them too, by the address it asks.
+  expect(await bot.rest.get(`/channels/${general}/messages/${posted.id}`)).toMatchObject({ voice_marks: marks })
+  const alone = await send([await note()], { marks: [{ at: 1, n: 1 }] })
+  expect(alone.flags).toBe(1 << 13)
+  expect(alone).not.toHaveProperty('voice_marks')
+  // Only the first file is the recording: anything else makes it a message with files, as before.
+  const other = await send([await upload('three.png', 'image/png'), await note()], { marks: [{ at: 1, n: 1 }] })
+  expect(other.flags ?? 0).toBe(0)
+  expect(other).not.toHaveProperty('voice_marks')
+  expect((await phone.json('/client/state')).features).toContain('voice-with-files')
+})
+
 test('a silent message keeps SUPPRESS_NOTIFICATIONS and nothing else the client asks for', async () => {
   const posted = await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'quiet update', flags: (1 << 12) | (1 << 2) | (1 << 15) } })
   expect(posted.flags).toBe(1 << 12)

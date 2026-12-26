@@ -449,7 +449,7 @@ export class SearchIndex {
           row.authorId,
           bot ? 1 : 0,
           row.timestamp.getTime(),
-          !voice && (kinds.includes('file') || media.includes('"type":13')) ? 1 : 0,
+          kinds.filter((kind) => kind === 'file').length > (voice ? 1 : 0) || (!voice && media.includes('"type":13')) ? 1 : 0,
           kinds.includes('image') || (gallery && !galleryVideo) ? 1 : 0,
           kinds.includes('video') || galleryVideo ? 1 : 0,
           voice ? 1 : 0,

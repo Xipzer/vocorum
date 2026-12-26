@@ -155,6 +155,9 @@ test('a voice note is not a file: has:file leaves it out, and audio sent as a fi
 
   expect(await ids('has:attachment')).toEqual([recording.id, note.id])
   expect(await ids('voice-message')).toEqual([note.id])
+
+  const both = await phone.json(`/client/channels/${room.id}/messages`, { method: 'POST', json: { content: '', attachmentIds: [await upload('voice-message.ogg'), await upload('interview.ogg')], voice: true } })
+  expect(await ids('has:file')).toEqual([both.id, recording.id])
 })
 
 test('an M4A from a bot comes as video/mp4: Search has it with the files, also one it kept as a video before', async () => {

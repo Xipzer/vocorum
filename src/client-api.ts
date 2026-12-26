@@ -120,6 +120,12 @@ const nonceOf = (value: unknown): string | null => {
   if (!text || text.length > 25) throw new HttpError(400, 'nonce must be a string or whole number of at most 25 characters')
   return text
 }
+// `at`: seconds into the recording. `n`: which of the files after it, from 1. What is no such pair is left out: the message
+// goes with the rest.
+const marksOf = (value: unknown, files: number): Array<{ at: number; n: number }> => (Array.isArray(value) ? value : []).slice(0, 100).flatMap((mark) => {
+  const { at, n } = (mark ?? {}) as Body
+  return typeof at === 'number' && at >= 0 && at < 86_400 && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= files ? [{ at: Math.round(at * 100) / 100, n: n as number }] : []
+})
 type InteractionAnswer = { interactionId: string; acknowledged: boolean; type: number | null; data: unknown }
 
 // A message was asked to carry a file the hub does not hold whole: it has no row for it (the upload
@@ -158,6 +164,9 @@ const SEND_WHEN_UPLOADED_FEATURE = 'send-when-uploaded'
 const SEND_IN_ORDER_FEATURE = 'send-in-order'
 // A voice note can come in parts too, so a message can come before it (upload-parts.ts `voice`).
 const VOICE_IN_PARTS_FEATURE = 'voice-in-parts'
+// A voice note may carry more files, the recording first, and `marks`: when one of them was tapped while it was spoken.
+// An older hub makes such a message one with loose files.
+const VOICE_WITH_FILES_FEATURE = 'voice-with-files'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
 
 // What the headers of a raw upload say of its file.
@@ -1202,7 +1211,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, VOICE_IN_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, VOICE_IN_PARTS_FEATURE, VOICE_WITH_FILES_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       ...(this.hub.passes.on && this.hub.access.isHubOwner(userId) && { passes: this.hub.passes.names(userId) }),
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
@@ -1858,7 +1867,9 @@ export class ClientApi {
     const content = messageText(grown?.content ?? body['content'])
     const attachments = await this.attachmentsFor(v, body['attachmentIds'], body['descriptions'])
     if (!content.trim() && attachments.length === 0) throw new HttpError(400, 'Empty message')
-    const voice = body['voice'] === true && attachments.length === 1 && attachments[0]!.content_type?.startsWith('audio/')
+    // The recording comes first; pictures may come with it, as they do not on Discord.
+    const voice = body['voice'] === true && attachments[0]?.content_type?.startsWith('audio/') === true
+    const marks = voice ? marksOf(body['marks'], attachments.length - 1) : []
     // Discord's message_reference and allowed_mentions.replied_user (pings by default, off when
     // allowed_mentions leaves it out); replyTo is the older field.
     const replyTo = typeof reference?.['message_id'] === 'string' ? reference['message_id'] : typeof body['replyTo'] === 'string' ? body['replyTo'] : null
@@ -1884,7 +1895,7 @@ export class ClientApi {
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replied && { type: MessageType.Reply, messageReference: { message_id: replied.id, channel_id: replied.channelId, guild_id: channel.guildId ?? undefined } }),
-      ...((delivery || spoken) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }) } }),
+      ...((delivery || spoken || marks.length) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }), ...(marks.length && { voice_marks: marks }) } }),
       ...(nonce !== null && { nonce, once }),
       ...(grown && { inPlaceOf: grown.inPlaceOf }),
       ...(forItsBot && { forItsBot }),

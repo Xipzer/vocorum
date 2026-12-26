@@ -32,6 +32,8 @@ export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export const RETRYING_FEATURE = 'session-retrying'
 /** Said by an agent that, after a sign-in, moves its chats off the free model and asks the question its limit stopped again (web/src/Resume.tsx). */
 export const GOES_ON_FEATURE = 'first-plan-goes-on'
+// Its Kimaki puts the number of a picture tapped during a voice note into the words (`voice_marks`).
+export const VOICE_MARKS_FEATURE = 'voice-marks'
 export type Choice = { customId: string; label: string; style: number }
 // Left to the next hub, which may be a newer version (carried.ts): another form of it needs another VERSION there.
 export type SessionSummary = {
@@ -67,7 +69,7 @@ export type SessionSummary = {
 export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, ...state }: SessionSummary): SessionSummary {
   return { ...state, ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
-// features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE).
+// features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE).
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
 
 export type LiteMessage = {
@@ -864,7 +866,8 @@ export class Sessions {
       const here = this.hub.queues.connected(name)
       const reads = here ? this.hub.threadReading.offered(name, key) : then?.features?.includes(READS_THREADS_FEATURE)
       const goesOn = here ? this.hub.queues.hasFeature(name, GOES_ON_FEATURE, key) : then?.features?.includes(GOES_ON_FEATURE)
-      const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : []), ...(goesOn ? [GOES_ON_FEATURE] : [])]
+      const marks = here ? this.hub.queues.hasFeature(name, VOICE_MARKS_FEATURE, key) : then?.features?.includes(VOICE_MARKS_FEATURE)
+      const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : []), ...(goesOn ? [GOES_ON_FEATURE] : []), ...(marks ? [VOICE_MARKS_FEATURE] : [])]
       return {
         name,
         online: key ? connected.has(key) || this.hub.carried.holds(name) : null,

@@ -56,6 +56,18 @@ test('the message goes out by itself with its files in his order, once, and the 
   expect(await sent('two from the bus')).toHaveLength(1)
 })
 
+test('a voice note over pictures goes out as one, with what he tapped', async () => {
+  const picture = await begin()
+  const { id: note } = await phone.json('/client/uploads/parts?voice=1&durationSecs=2.5', { method: 'POST', headers: { 'content-type': 'audio/ogg', 'x-filename': 'voice-message.ogg', 'x-size': String(file.length), 'x-upload-key': 'the-note' } }) as { id: string }
+  const res = await phone.fetch(`/client/channels/${general}/messages/when-uploaded`, { method: 'POST', headers: json, body: JSON.stringify({ content: '', nonce: 'n-spoken', enforce_nonce: true, attachmentIds: [`upload:${note}`, `upload:${picture}`], voice: true, marks: [{ at: 1.5, n: 1 }] }) })
+  expect(res.status).toBe(202)
+  await put(picture, 0, file)
+  await put(note, 0, file)
+  const spoken = async () => ((await phone.json(`/client/channels/${general}/messages`)).messages as Array<Record<string, any>>).find((m) => m['nonce'] === 'n-spoken')
+  await waitFor(async () => Boolean(await spoken()))
+  expect(await spoken()).toMatchObject({ flags: 1 << 13, voice_marks: [{ at: 1.5, n: 1 }], attachments: [{ filename: 'voice-message.ogg', duration_secs: 2.5 }, { filename: 'photo.jpg' }] })
+})
+
 test('all is here before the message comes: it is sent at once; and the page that is quicker sends it once', async () => {
   const id = await begin()
   await put(id, 0, file)
