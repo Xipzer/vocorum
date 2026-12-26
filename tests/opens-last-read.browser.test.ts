@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { listedThread } from './helpers.ts'
+import { inTurn, listedThread } from './helpers.ts'
 
 let f: Fold
 let n = 0
@@ -83,7 +83,7 @@ async function left(size: Size, had: number) {
   return { th, p, before, last: before.at(-1)! }
 }
 
-for (const size of Object.keys(SIZES) as Size[]) {
+for (const size of inTurn(Object.keys(SIZES) as Size[], 1)) {
   test.skipIf(!behaviour)(`${size}: more new than a screen holds opens at the message he read last, nothing read ahead; the arrow takes him to the newest`, async () => {
     const { th, p, last } = await left(size, 40)
     try {
@@ -147,7 +147,7 @@ const KEPT = {
   // an older page: he read on on another device, and more than a page came after that too.
   'an older page than he read elsewhere': { had: 60, since: 240, elsewhere: 90 },
 }
-for (const size of ['phone', 'desktop'] as const) for (const [kept, { had, since, elsewhere: on }] of Object.entries(KEPT))
+for (const [size, kept, { had, since, elsewhere: on }] of inTurn((['phone', 'desktop'] as const).flatMap((size) => Object.entries(KEPT).map(([kept, how]) => [size, kept, how] as const)), 1))
   test.skipIf(!behaviour)(`${size}, started anew with ${kept}: far more new than a page opens at the message he read last, and the newest is not shown first`, async () => {
     const { th, p, before } = await left(size, had)
     try {
@@ -272,7 +272,7 @@ async function starts(size: Size, had = 30) {
 }
 const stands = (p: Page, last: string, newest: string) => expect.poll(() => view(p, last, newest), { timeout: 5000 }).toMatchObject({ off: 0, line: true, newest: false })
 
-for (const size of ['phone', 'desktop'] as const) for (const greets of [false, true])
+for (const [size, greets] of inTurn((['phone', 'desktop'] as const).flatMap((size) => [false, true].map((greets) => [size, greets] as const)), 2))
   test.skipIf(!behaviour)(`${size}: a start into a chat with more new than one page is at his place with the first answer, ${greets ? 'the greeting before it' : 'before the greeting'}`, async () => {
     const { p, last, later, asked, states, line, page, end } = await starts(size)
     try {
