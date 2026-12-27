@@ -968,6 +968,13 @@ const placeOf = (src: string) => src.split('#')[0]!.split('?')[0]!
 
 type PlaybackOptions = { autoPlay?: boolean; poster?: string; firstFrame?: boolean }
 
+/** Puts a still on a player, also one it had before. WebKit keeps the last one as it is taken off, and draws nothing for that
+ *  address again; with another between it does, and asks anew for one that did not come. What stands there stays in sight. */
+const putStill = (video: HTMLVideoElement, still: string) => {
+  video.poster = 'data:,'
+  video.poster = still
+}
+
 function playback(video: HTMLVideoElement, src: string, position: Position, { autoPlay = false, poster, firstFrame }: PlaybackOptions) {
   const viewer = video.closest('.lightbox')
   const pane = video.closest('.app > section, .app > .sidebar')
@@ -978,7 +985,12 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
   // (still.ts), and goes on from there.
   // `due`: it is to play and does not yet: held, or still loading as a chat comes and goes.
   let due = false
-  const began = () => { if (!video.paused) due = false }
+  // Whether it may have fetched any of the film since it got its address.
+  let fetched = false
+  const began = () => {
+    fetched = true
+    if (!video.paused) due = false
+  }
   const unused = () => autoPlay && video.loop && !document.hasFocus()
   const hold = () => {
     if (!video.hasAttribute('src')) return
@@ -1004,7 +1016,8 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     video.pause()
     video.removeAttribute('src')
     video.removeAttribute('poster')
-    video.load()
+    // One that waits as a still holds nothing. Emptied all the same, WebKit fetches the film with its next address, `preload` or not.
+    if (fetched || video.readyState || video.error) video.load()
   }
   const refresh = () => {
     if (document.hidden || !video.isConnected || root?.hasAttribute('aria-hidden') || pane?.matches('[inert], [aria-hidden="true"]') ||
@@ -1013,12 +1026,13 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     // A lazy player can report the saved time without decoding it and stall on
     // Play in WebKit. Load the paused frame for a return, but only a still at first.
     if (lazy) video.preload = position.time ? 'metadata' : 'none'
-    if (poster && !(lazy && position.time)) video.poster = poster
+    if (poster && !(lazy && position.time)) putStill(video, poster)
     due = start
     video.autoplay = start && !unused()
     video.muted = position.muted
     video.volume = position.volume
     video.defaultPlaybackRate = video.playbackRate = position.rate
+    fetched = video.preload !== 'none'
     // WebKit applies a media fragment after the initial seek. Only ask for a poster
     // frame on a fresh start, and never append it to a fragment the source supplied.
     video.src = firstFrame && !position.time && !src.includes('#') ? `${src}#t=0.1` : src
@@ -1036,7 +1050,7 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     window.addEventListener('pagehide', release)
     window.addEventListener('pageshow', refresh)
     if (autoPlay) for (const e of ['focus', 'blur']) window.addEventListener(e, hold)
-    if (autoPlay) video.addEventListener('play', began)
+    video.addEventListener('play', began)
     refresh()
   }
   const leave = () => {
@@ -1085,10 +1099,7 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
       if (video.error) {
         video.preload = 'metadata'
         video.load()
-      } else if (poster && video.hasAttribute('poster') && !video.readyState) {
-        video.removeAttribute('poster')
-        video.poster = poster
-      }
+      } else if (poster && video.hasAttribute('poster') && !video.readyState) putStill(video, poster)
     })
     return () => {
       again(); inlinePlayers.delete(video); stop()
