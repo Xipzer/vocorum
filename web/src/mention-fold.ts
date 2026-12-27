@@ -46,8 +46,8 @@ export function normalise(text: string): string {
 /** Text that is the same alert again: same author, same chat, same words once normalised. */
 export const repeatKey = (m: Mention) => `${m.channel.id}|${m.message.author.id}|${normalise(m.message.content)}`
 
-/** Lines that say something: Kimaki's footer (-# …) and empty lines left out. */
-const lines = (content: string) => content.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('-#'))
+/** Lines that say something: Kimaki's footer (-# …), empty lines and the fences of a block of code left out. */
+const lines = (content: string) => content.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('-#') && !/^`{3,}\S*$/.test(l))
 
 /** The first line, as one plain line (the row), with people and channels named as the chat names them; the whole text is shown when opened. */
 export const firstLine = (content: string) => plain(lines(hideSpoilers(displayText(content)))[0] ?? '')

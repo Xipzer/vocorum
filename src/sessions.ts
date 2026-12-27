@@ -25,7 +25,8 @@ import { ownWords, speaksTo } from './own-words.ts'
 import { ALWAYS, permissionButton, permissionWords } from './permission-ask.ts'
 import { runWords } from './run-words.ts'
 import { askState } from './secret-asks.ts'
-import { dropMarks, holdLiterals } from './plain-marks.ts'
+import { apostrophes } from './apostrophes.ts'
+import { dropLineMarks, dropMarks, holdLiterals } from './plain-marks.ts'
 import { displayText } from './hidden-words.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
@@ -106,10 +107,10 @@ const BUSY_TTL = 60 * 60_000
 export const PLAIN_MAX = 16_000
 // A spoiler's words are hidden, not only its bars removed (spoiler-text.ts), and so are passwords and keys (hidden-words.ts).
 export function plainText(text: string): string {
-  const { body, restore } = holdLiterals(hideSpoilers(displayText(cutText(text, PLAIN_MAX))))
-  return restore(dropMarks(body
+  const { body, restore } = holdLiterals(hideSpoilers(apostrophes(displayText(cutText(text, PLAIN_MAX)))))
+  return restore(dropMarks(dropLineMarks(body)
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
-    .replace(/^\s{0,3}(#{1,3}|-#|>{1,3}|[-*]|\d+\.)\s+/gm, '')))
+    .replace(/^\s{0,3}([-*]|\d+\.)\s+/gm, '')))
     .replace(/\s+/g, ' ')
     .trim()
 }

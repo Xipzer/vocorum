@@ -9,7 +9,9 @@ import { MENTIONS_AT_MOST } from './mention-limit.ts'
 import { callOf } from './dm-calls.ts'
 import { componentText } from './message-words.ts'
 import { isVoice } from './mirror-voice.ts'
+import { apostrophes } from './apostrophes.ts'
 import { displayText } from './hidden-words.ts'
+import { dropLineMarks } from './plain-marks.ts'
 import { counts as raises, mutedNow, named } from './red-number.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { instantAt } from './schedule-contract.ts'
@@ -203,7 +205,7 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
   const worded = (text: string) => text.replaceAll(HIDDEN, SPOILER_WORD)
   body = (typeof body === 'string' ? [body] : body).map((part) => (part === null ? HIDDEN : hideSpoilers(part.replaceAll(HIDDEN, ''), HIDDEN))).join('\n').trim()
 
-  body = displayText(body).replace(
+  body = apostrophes(displayText(body)).split(/(```[\s\S]*?```)/).map((part, i) => (i % 2 ? part : dropLineMarks(part))).join('').trim().replace(
     /\\(?:_|[^\w\s])|```([\s\S]*?)```|(`{1,2})([\s\S]*?[^`])\2(?!`)|\*\*|__|~~|`+/gu,
     (part, block?: string, _ticks?: string, inline?: string) => {
       if (part.startsWith('\\')) return part

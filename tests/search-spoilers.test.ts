@@ -36,3 +36,12 @@ test('a spoilered file is hidden whole, name and all', () => {
   expect(snippet(['the gate plan', null], parseQuery('gate'))).toBe('the **gate** plan\nSpoiler')
   expect(snippet([null], parseQuery('plan'))).toBe(SPOILER_WORD)
 })
+
+test('a result says the words: no sign of small text, a quote, a notice or a table, and an apostrophe typed as a backtick', () => {
+  const read = (text: string) => snippet(text, parseQuery('gate'))
+  expect(read('-# **Fern:** the gate is open\n> # Beds')).toBe('Fern: the **gate** is open\nBeds')
+  expect(read('<callout accent="#f59e0b">\nThe shop`s gate is open.\n</callout>')).toBe("The shop's **gate** is open.")
+  expect(read('| Place | Open |\n|---|---|\n| gate | yes |')).toBe('Place | Open · **gate** | yes')
+  // In a block of code the same signs are its own.
+  expect(read('```sh\n# the gate\n> x\n```')).toBe('sh\n# the **gate**\n> x\n')
+})

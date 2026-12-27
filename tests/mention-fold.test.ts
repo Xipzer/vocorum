@@ -90,6 +90,7 @@ test('groups: one per chat, by newest mention, repeats folded inside', () => {
   ])
   expect(groupByChat(list, false).map((g) => g.folds.length)).toEqual([2, 1])
   expect(firstLine('**Done.** Pushed it\nsecond line')).toBe('Done. Pushed it')
+  expect(firstLine('```sh\nmake beds\n```\nDone')).toBe('make beds')
 })
 
 test('routine: a bot line folded 3 times or more that asks nothing', () => {

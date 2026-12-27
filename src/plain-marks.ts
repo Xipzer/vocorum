@@ -2,7 +2,8 @@
 // (web/src/markdown.tsx): a name keeps the _, *, ~ and ` that are its own. Used by the hub and the app.
 
 // An escaped sign is itself, _ too: Kimaki writes test\_laps\_v2.json.
-const LITERAL = /\\(_|[^\w\s])|```[\s\S]*?```|(`{1,2})([\s\S]*?[^`])\2(?!`)|[\u{f0000}-\u{ffffd}]/gu
+// Code ends with its paragraph, as in the chat: a backtick left open takes no line of its own with it.
+const LITERAL = /\\(_|[^\w\s])|```[\s\S]*?```|(`{1,2})((?:(?!\n[ \t]*(?:\n|(?:-#|#{1,3}|>{1,3}|[-*]|\d+\.) ))[\s\S])*?[^`])\2(?!`)|[\u{f0000}-\u{ffffd}]/gu
 const SLOT = /[\u{f0000}-\u{ffffd}]/gu
 
 /** What the marks are not read in (an escaped sign, code, and what the caller saves) held apart, one private-use character
@@ -22,6 +23,17 @@ export function holdLiterals(text: string) {
 const MARKS = /(\*\*|__|\*(?!(?!(?:[-./][^\s*]*[^\s*/]|\.{3}[^*\n]*[^\s*])\*(?![\w*./]))[-.,;:/)\]]|\*(?!\*))|~~|\|\||`)(?=\S)([\s\S]*?\S)\1|(?<!\w)_(?=[^\s_])([\s\S]*?[^\s_])_(?!\w)/g
 // One whose end was cut away with the rest of the line. In src/**/*.ts it is no mark.
 const LEFT = /(?<![^\s([{"'])(?:\*\*(?![\s/*.]|$)|``?(?=\S))/g
+
+const HEAD = /^[ \t]{0,3}(?:(?:#{1,3}|-#|>{1,3})[ \t]+)+/gm
+const NOTICE = /^<callout\b[^>\n]*>(?=\s*$|[\s\S]*<\/callout>\s*$)|<\/callout>[ \t]*$/gm
+// Its head, the line under it that makes it a table, and its rows.
+const TABLE = /^[ \t]*\|[^\n]*\|[ \t]*\n[ \t]*\|(?=[ \t:|]*-)[ \t:|-]*$(?:\n[ \t]*\|[^\n]*\|[ \t]*$)*/gm
+
+/** `text` without what stands at the head of its lines (a heading, a quote, small text), its notices' marks and its tables' edges. */
+export const dropLineMarks = (text: string) => text
+  .replace(HEAD, '')
+  .replace(NOTICE, '')
+  .replace(TABLE, (table) => table.split('\n').filter((_, i) => i !== 1).map((row) => row.trim().slice(1, -1).trim()).join(' · '))
 
 /** `text` without its bold, italic, underline, strike, spoiler and code marks, one in another too. */
 export function dropMarks(text: string): string {

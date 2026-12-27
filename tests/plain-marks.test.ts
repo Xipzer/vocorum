@@ -51,3 +51,30 @@ test('a star that stands for any name is no italic, in the chat and on one line'
     expect(read('the list */etc/hosts* is read, *...and so on*')).toBe('the list /etc/hosts is read, ...and so on')
   }
 })
+
+test('what stands at the head of a line is a sign on no one line: a quote in small text, a notice, a table', () => {
+  for (const read of [plain, plainText]) {
+    expect(read('-# > **Ferns** first\n> # Then ivy')).toBe('Ferns first Then ivy')
+    expect(read('-# <callout accent="#f59e0b">Two are left.</callout>\nWater them.')).toBe('Two are left. Water them.')
+    expect(read('<callout>\nTwo are left.\n</callout>')).toBe('Two are left.')
+    expect(read('| Bed | Pots |\n|:---|---:|\n| Fern | **12** |\n| Ivy | 3 |\nThat is all.')).toBe('Bed | Pots · Fern | 12 · Ivy | 3 That is all.')
+    // Commands and words about the mark are words.
+    expect(read('a || b\n| c')).toBe('a || b | c')
+    expect(read('A <callout> is a box')).toBe('A <callout> is a box')
+    const from = performance.now()
+    for (const part of ['|-', '| ', '> ', '-# ', '|a|\n', '|-|\n', '<callout>\n']) read(part.repeat(8000))
+    expect(performance.now() - from).toBeLessThan(2000)
+  }
+})
+
+test('an apostrophe typed as a backtick opens no code on a line of the hub either', () => {
+  expect(plainText('The shop`s **page** is up.\n-# See `fern`')).toBe("The shop's page is up. See fern")
+})
+
+test('a backtick left open spoils its own line alone', () => {
+  for (const read of [plain, plainText]) {
+    expect(read('One is ` open\n-# **Beds:** `fern` and ivy')).toMatch(/^One is ` ?open Beds: fern and ivy$/)
+    expect(read('One is ` open\n\n**Beds** are `fern`')).toMatch(/^One is ` ?open Beds are fern$/)
+    expect(read('see `fern\nivy` here')).toBe('see fern ivy here')
+  }
+})
