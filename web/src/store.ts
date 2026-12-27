@@ -595,6 +595,12 @@ class Store {
   setFriends(friends: Friend[] | undefined) { this.set({ friends }) }
   setFriendLinks(friendLinks: FriendLink[] | undefined) { this.set({ friendLinks }) }
 
+  /** What the hub answered. It says mostly what is here already (a return, the second round of a start): that stays the
+   *  object it was, and where all of it does, nobody is told. */
+  private land(patch: Partial<Data>) {
+    const news = Object.entries(patch).map(([key, read]) => [key, keepSame(this.data[key as keyof Data] as unknown, read)] as const).filter(([key, kept]) => kept !== this.data[key as keyof Data])
+    if (news.length) this.set(Object.fromEntries(news))
+  }
   private set(patch: Partial<Data>) {
     this.data = { ...this.data, ...patch }
     // What was read ahead counts for the access it was asked on: with another one, or another person, none of it stays.
@@ -1180,7 +1186,8 @@ class Store {
         else delete counts[row.id]
       }
       this.counts.replace(counts)
-      this.present.replace(presence ?? {})
+      const present = keepSame(this.presences, presence ?? {})
+      if (present !== this.presences) this.present.replace(present)
       // Navigation replaces the subscription when the viewer changes. Its
       // first greeting must be its own, not the former viewer's.
       if (previous && (switched || previous.device.id !== state.device.id)) {
@@ -1219,7 +1226,8 @@ class Store {
       const held = this.data.state && !handoff ? this.data.state : undefined
       if (held) for (const key of Object.keys(state) as Array<keyof HubState>) if (key !== 'history' && key !== 'user_status') Object.assign(state, { [key]: keepSame(held[key], state[key]) })
       // A hub that has just started leaves the links out and sends them when it knows them.
-      this.set({ state, keptAt: kept?.at, seen, favourites: state.favourites ?? [], serverOrder: state.server_order ? { kept: state.server_order, steps: switched ? [] : this.data.serverOrder?.steps ?? [] } : null, closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
+      this.set({ state, keptAt: kept?.at })
+      this.land({ seen, favourites: state.favourites ?? [], serverOrder: state.server_order ? { kept: state.server_order, steps: switched ? [] : this.data.serverOrder?.steps ?? [] } : null, closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
       if (handoff) {
         forgetRuns()
         for (const reset of this.viewerCaches) reset()
@@ -1274,16 +1282,14 @@ class Store {
     // A guest has no machines, sessions, reminders or bookmarks to ask for.
     if (isGuest(state)) return
     void this.loadOverview()
-    void this.loadInboxList('reminders').catch(() => {})
-    void this.loadInboxList('bookmarks').catch(() => {})
+    this.batch(() => { for (const list of ['reminders', 'bookmarks', ...(state.hub_owner !== false ? ['requests'] as const : [])] as const) void this.loadInboxList(list).catch(() => {}) })
     const viewer = this.data.viewerVersion
     void this.insist(() => api.routines().then(({ machines }) => {
-      if (viewer === this.data.viewerVersion) this.set({ routines: machines })
+      if (viewer === this.data.viewerVersion) this.land({ routines: machines })
     }))
     // Services and machine health are the hub owner's alone.
     if (state.hub_owner !== false) {
       void this.insist(() => this.loadServices())
-      void this.loadInboxList('requests').catch(() => {})
     } else {
       this.inboxLoads.delete('requests')
       this.set({ services: null, servicesHost: undefined, replicas: undefined, requests: [], inboxReads: { ...this.data.inboxReads, requests: 'ready' } })
@@ -1319,7 +1325,7 @@ class Store {
             const row = merged.get(current.id)
             if (!before.has(current) || (row?.status === 'pending' && current.status !== 'pending')) merged.set(current.id, current)
           }
-          this.set({ requests: [...merged.values()].sort((a, b) => b.created_at - a.created_at) })
+          this.land({ requests: [...merged.values()].sort((a, b) => b.created_at - a.created_at) })
         }
       } else {
         // Preserve changes that arrived after this read began, including removals.
@@ -1339,7 +1345,7 @@ class Store {
             }), ...previous.filter(s => changed.has(s.id))]
           }
           const reminders = untouched.filter(s => s.kind === 'reminder' && s.status !== 'cancelled' && s.status !== 'dismissed')
-          this.set({
+          this.land({
             ...this.refreshedReminders(merge(this.data.reminders ?? [], reminders.map(toReminder))),
             scheduled: sortScheduled(merge(this.data.scheduled, untouched.filter(waiting))),
           })
@@ -1363,7 +1369,7 @@ class Store {
   private setFleet(machines: MachineSummary[], sessions?: Data['sessions']) {
     const before = this.data.machines
     this.batch(() => {
-      this.set({ machines, ...(sessions && { sessions, sessionsRead: true, sessionsFailed: false }) })
+      this.land({ machines, ...(sessions && { sessions, sessionsRead: true, sessionsFailed: false }) })
       if (machines === before || !this.fleetListeners.size || !this.ownsFleet()) return
       const next = new Map(machines.map(m => [m.name, m.registration_id]))
       const removed = new Set<string>()
@@ -2232,7 +2238,7 @@ class Store {
       const to = page.read?.id ?? page.read_to
       if (this.firstState && asked && to && snowflakeGt(to, this.data.seen[channelId])) this.apply('MESSAGE_ACK', { channel_id: channelId, message_id: to })
       const now = this.data.messages[channelId]
-      if (page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
+      if (page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.land({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
       // A page cut off by Jump to present cannot acknowledge anything.
       if (older && now?.list[0]?.id !== before) return this.setMessages(channelId, { ...now, list: now?.list ?? [], hasMore: now?.hasMore ?? true, loading: false })
       // Use the actual response boundaries even if every row was deleted
@@ -4212,7 +4218,7 @@ class Store {
         break
       }
       case 'PRESENCE_UPDATE': {
-        if (this.data.state) this.present.set(d.user_id, d)
+        if (this.data.state) this.present.set(d.user_id, keepSame(this.presence(d.user_id), d))
         break
       }
       case 'USER_SETTINGS_UPDATE': {
@@ -4499,7 +4505,7 @@ class Store {
     }
     if (this.inboxLoads.get('bookmarks') !== key) return this.saves.fail(asked)
     this.bookmarkReads++
-    this.set({ bookmarks: this.saves.land(asked, list) })
+    this.land({ bookmarks: this.saves.land(asked, list) })
   }
   private bookmarkReads = 0
 
@@ -4696,7 +4702,7 @@ class Store {
     if (!current()) return
     const { services, host, replicas } = reply
     this.serviceLanded = read
-    if (heard === this.servicesHeard) this.set({ services, servicesHost: host, ...(copies === this.replicasHeard && { replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) }) })
+    if (heard === this.servicesHeard) this.land({ services, servicesHost: host, ...(copies === this.replicasHeard && { replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) }) })
     else {
       this.set({ servicesHost: host })
       // What it heard meanwhile was of a few of them: the rest is as old as before.
@@ -4730,7 +4736,7 @@ class Store {
       const { links } = await api.links(channelId)
       if (!this.stands(access) || (access !== this.data.accessVersion && !this.channel(channelId)) || this.linkReads.get(channelId) !== read) return
       const counts = { ...this.data.links, [channelId]: links.length }
-      this.set({ linked: { ...this.data.linked, [channelId]: links }, links: counts })
+      this.land({ linked: { ...this.data.linked, [channelId]: links }, links: counts })
     } finally {
       if (this.linkReads.get(channelId) === read) this.linkReads.delete(channelId)
     }
@@ -4789,7 +4795,7 @@ class Store {
     for (const id of this.shown.keys()) if (this.data.linked[id] || this.data.links[id]) links.add(id)
     const from = this.data.accessVersion, to = (from ?? 0) + 1
     if (start) this.start = { from, to }
-    this.set({ accessVersion: to, opened: {} })
+    this.set({ accessVersion: to, ...(Object.keys(this.data.opened).length && { opened: {} }) })
     if (!start) this.askBeside()
     const beside = [...this.beside]
     forgetMissingImages()
@@ -5271,6 +5277,19 @@ export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => bo
     if (!kept.current || !same(kept.current.value, value)) kept.current = { value }
     return kept.current.value
   })
+}
+/** Runs `run` each time `is` comes to hold, and now if it does. For what is done and not shown: asked beside the page, which
+ *  is not drawn for it. */
+export function onceHeld(is: (data: Data) => boolean, run: () => void) {
+  let was = false
+  const look = () => {
+    const now = is(store.data), came = now && !was
+    was = now
+    if (came) run()
+  }
+  look()
+  const off = store.subscribe(look)
+  return () => void off()
 }
 // `history` is the store's own, and his status another object each time the hub says it.
 export function sameShown(a: HubState | null, b: HubState | null) {

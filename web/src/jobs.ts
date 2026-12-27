@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { askMore } from './ahead.ts'
+import { keepSame } from './keep-same.ts'
 import { ApiError, call } from './api.ts'
 import { STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
 import { lastOwner } from './kept-owner.ts'
@@ -105,7 +106,9 @@ function tell(key: string) {
   // Retire the data now, but let the chat redraw with the rest of the store.
   listeners.get(key)?.forEach((notify) => store.whenTold(notify))
 }
-function replace(thread: string, jobs: Job[]) {
+function replace(thread: string, read: Job[]) {
+  // All are told, also where it is the same: a card the device kept goes once the whole list is read.
+  const jobs = keepSame(lists.get(thread) ?? NONE, read)
   for (const old of lists.get(thread) ?? NONE) {
     if (!old.run_id || !requests.has(attempt(old))) continue
     const current = jobs.find(j => j.id === old.id && j.run_id === old.run_id)

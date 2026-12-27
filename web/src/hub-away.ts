@@ -116,8 +116,8 @@ export const useLineHoped = () => useSyncExternalStore(onLineHoped, lineHoped)
 /** Whether it has answered since, and only its events are not there yet. */
 export const useLineAnswers = () => useSyncExternalStore(onLineHoped, lineAnswers)
 
-/** Whether the hub's events are gone: what cannot be read now has not failed, it comes as they do. */
-export const useHubGone = () => useStore((d) => !d.online)
+/** Whether the hub's events are gone: what cannot be read now has not failed, it comes as they do. `on` false: this one does not ask. */
+export const useHubGone = (on = true) => useStore((d) => on && !d.online)
 
 /** Runs `run` each time the hub is back after a gap. Returns the way to stop. */
 export const onReconnect = (run: () => void) => {

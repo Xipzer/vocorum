@@ -7,8 +7,8 @@
 // user changed (their picture arrived) asks again.
 
 import { friendIn } from './friends/connect.ts'
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { dmName, dmUser, givenBack, machineOf, sameShown, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { dmName, dmUser, givenBack, machineOf, onceHeld, sameShown, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
@@ -151,18 +151,15 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
   const loaded = here || picture === src
   const [retry, setRetry] = useState(0)
   const [late, setLate] = useState(false)
-  const online = useStore((d) => d.online), away = useStore((d) => d.keptAt !== undefined)
-  // Back online: anything that didn't finish (a request cut by a hub restart) loads again.
-  useEffect(() => {
-    if (!online) return
-    if (!loaded) {
-      setFailed(null)
-      setRetry((n) => n + 1)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online])
+  const away = useStore((d) => d.keptAt !== undefined)
   // Kept as it shows, and a newer version loaded behind the one that is drawn.
-  useEffect(() => { if (online && loaded) keepFace(src) })
+  const keep = () => { if (store.data.online && loaded) keepFace(src) }, back = useRef(keep)
+  useEffect(() => {
+    keep()
+    // Back online: anything that didn't finish (a request cut by a hub restart) loads again.
+    back.current = loaded ? keep : () => { setFailed(null); setRetry((n) => n + 1) }
+  })
+  useEffect(() => onceHeld((d) => d.online, () => back.current()), [])
   useEffect(() => {
     if (loaded) return setLate(false)
     const timer = window.setTimeout(() => setLate(true), LETTER_MS)

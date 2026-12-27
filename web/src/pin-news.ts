@@ -64,7 +64,7 @@ store.onEvent((type, data) => {
 // Panels, command cards and pinned output must all discard the old response
 // before a permissions change can show private content (known.ts says what a lost connection leaves).
 export function usePins(channelId: string, key = '', acknowledge = false) {
-  const access = useStore(d => d.accessVersion)
+  const access = useStore(d => (channelId ? d.accessVersion : undefined))
   const [attempt, setAttempt] = useState(0)
   const [view, setView] = useState<{ channelId: string; access?: number; pins?: Message[]; error?: string }>()
   useEffect(() => {

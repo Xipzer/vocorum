@@ -79,7 +79,7 @@ import { ShareHost } from './guests/ShareWith.tsx'
 import { ConnectHost } from './friends/Connect.tsx'
 import { friendBy, mayConnect, openConnect } from './friends/connect.ts'
 import { stateCount, stateWord } from './state-words.ts'
-import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
+import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, onceHeld, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
 import { digitOf, keyOf, writes } from './shortcut-keys.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
@@ -747,20 +747,19 @@ function useAppBadge(count: number | null) {
 
 // What the page counts beside his chats, for the hub, which goes on with it when this window is closed (icon-number.ts).
 function useWaitsTold({ beside, rows }: ReturnType<typeof useInboxCount>) {
-  const known = useCountKnown(), threads = rows.map((r) => r.id).join(' ')
-  useEffect(() => { if (known) reportWaits(beside, threads ? threads.split(' ') : []) }, [known, beside, threads])
+  const threads = rows.map((r) => r.id).join(' ')
+  useEffect(() => onceHeld(countKnown, () => reportWaits(beside, threads ? threads.split(' ') : [])), [beside, threads])
 }
 
 // Everything the count is made of has been read.
-const useCountKnown = () => useStore((d) => {
+const countKnown = (d: typeof store.data) => {
   const read = (list: 'requests' | 'reminders') => !!d.inboxReads?.[list] && d.inboxReads[list] !== 'loading'
   return d.online && !d.pendingAccess && d.sessionsRead && read('reminders') && (d.state?.hub_owner === false || read('requests'))
-})
+}
 // From when the icon has the page's number. While a page that opens still reads, its number begins at nothing: a move to a new
 // build while he is away (fresh.ts) took it off the icon for a moment. With no hub it is what this device kept, and a guest has mentions alone.
 function useIconCounts() {
-  const known = useCountKnown(), all = useStore((d) => d.keptAt !== undefined || isGuest(d.state)), counted = useRef(false)
-  return counted.current ||= known || all
+  return useStore((d) => countKnown(d) || d.keptAt !== undefined || isGuest(d.state), (was) => was)
 }
 
 // The three marks of the user panel say what their counts count, the same three ways: a mouse's
@@ -782,13 +781,11 @@ function PanelMark({ kind, label, icon, onOpen, at, children }: { kind: string; 
 function useSwell(count: number) {
   const button = useRef<HTMLButtonElement>(null), was = useRef<number | null>(null)
   const desktop = useDesktop()
-  const known = useCountKnown()
-  useEffect(() => {
-    if (!known) return
+  useEffect(() => onceHeld(countKnown, () => {
     const more = was.current !== null && count > was.current
     was.current = count
     if (more && desktop && !reducedMotion()) button.current?.animate({ scale: [1, 1.35, 1] }, { duration: 600, easing: 'ease-in-out', id: 'inbox-swell' })
-  }, [count, known])
+  }), [count])
   return button
 }
 
@@ -2053,7 +2050,6 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   useRowsGlide(listRef, `${scope}:${q}`)
   useOpenRowInSight(listRef, scope, current, Boolean(q), searchState.stood)
   drawn('sidebar')
-  const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
   const machines = useStore((d) => d.machines.map(m => ({ name: m.name, online: m.online, projects: liveFleet(d) && offersProjects(m) })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.projects === b[i]!.projects && m.online === b[i]!.online))
   const favourites = useStore((d) => d.favourites)
@@ -3075,7 +3071,7 @@ function ServicesForView({ page, channel, ...props }: { page?: ClientExtension; 
 // Reset the active navigation before mounting another viewer's controls. A
 // permission refresh alone is not a different viewer. Never inherit the old
 // URL merely because the new server happens to have the same channel ID.
-function Navigation() {
+const Navigation = memo(function Navigation() {
   const viewer = useStore(d => navigationViewer(d.state))
   const [active, setActive] = useState(viewer)
   useLayoutEffect(() => {
@@ -3085,7 +3081,7 @@ function Navigation() {
     setActive(viewer)
   }, [active, viewer])
   return active === viewer ? <Main key={viewer} /> : null
-}
+})
 
 // Lists a message is opened from that come back on Back (Main, leftList).
 const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links', 'asked'])
@@ -3708,7 +3704,7 @@ function Main() {
     if (current && current !== 'inbox' && routeListed) rememberVisit(current)
   }, [current, routeListed])
   // A link to a chat no list shows opens it by id rather than another channel.
-  const lookupAccess = useStore(d => d.accessVersion)
+  const lookupAccess = useStore(d => (routeListed ? undefined : d.accessVersion))
   useLayoutEffect(() => {
     if (!panel || !('channelId' in panel) || !panel.channelId || panel.kind === 'workspace') return
     if (!store.channel(panel.channelId)) setPanel(null)

@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react'
 import { faceLost, keepFace, useFace } from './kept-faces.ts'
-import { useStore } from './store.ts'
+import { onceHeld, store, useStore } from './store.ts'
 
 /** A picture on its way this long is no longer about to come: letters stand until it does. */
 export const LETTER_MS = 400
+
+const isOnline = (d: typeof store.data) => d.online
 
 /** A picture's address, or null where there is none or it did not load, so its letters stand instead; asked for again
  *  when the hub is back. One this device keeps is drawn from there (kept-faces.ts). The second part goes on the image. */
 export function usePicture(src: string | null | undefined): [string | null, () => void] {
   const [failed, setFailed] = useState<string | null>(null)
   const [slow, setSlow] = useState<string | null>(null)
-  const online = useStore((d) => d.online), away = useStore((d) => d.keptAt !== undefined)
-  useEffect(() => { if (online) setFailed(null) }, [online])
+  const away = useStore((d) => d.keptAt !== undefined)
   const url = useFace(src)
-  useEffect(() => { if (src && online) keepFace(src) })
+  useEffect(() => { if (src && store.data.online) keepFace(src) })
+  useEffect(() => onceHeld(isOnline, () => {
+    setFailed(null)
+    if (src) keepFace(src)
+  }), [src])
   // One that takes its time, the first time it is seen: letters meanwhile, not an empty tile.
   useEffect(() => {
     if (!src || url !== src) return
