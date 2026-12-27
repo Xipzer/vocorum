@@ -7,7 +7,7 @@ import zlib from 'node:zlib'
 import { AttachmentBuilder, ChannelType, type Guild, type Message, type TextChannel, type ThreadChannel } from 'discord.js'
 import type { CDPSession, Locator, Page } from 'playwright-core'
 import { vi } from 'vitest'
-import { engine, startFold, type Fold } from './fold-kit.ts'
+import { backToList, engine, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 import { drawAt, holdRow } from './hold-kit.ts'
 
@@ -128,7 +128,7 @@ async function chat(stage: Stage, id: string) {
 async function list(stage: Stage, id = stage.s.gallery.id) {
   await chat(stage, id)
   if (stage.phone) {
-    await stage.p.getByRole('button', { name: 'Channels' }).first().tap()
+    await backToList(stage.p)
     await stage.p.locator('.sidebar.open .user-panel').waitFor()
   }
 }

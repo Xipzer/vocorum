@@ -10,7 +10,7 @@ import type { Schedule, ServiceEvent, StartedProgram } from '../web/src/api.ts'
 import type { Pass, PassList, PassQuestion } from '../web/src/pass-list.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { change, dock, fake, list, mac, samsMac, standIn } from './dock-kit.ts'
-import { atRest, IOS_APP_FEATURES, type Fold } from './fold-kit.ts'
+import { atRest, backToList, IOS_APP_FEATURES, type Fold } from './fold-kit.ts'
 import { friendly } from './friends-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
@@ -132,7 +132,7 @@ export const chat = async ({ p, f }: Walk, id: string) => {
 }
 export const channels = async (at: Walk, id = at.f.demo.website.id) => {
   await chat(at, id)
-  if (at.screen === 'phone') { await at.p.getByRole('button', { name: 'Channels' }).first().tap(); await at.p.locator('.sidebar.open').waitFor() }
+  if (at.screen === 'phone') { await backToList(at.p); await at.p.locator('.sidebar.open').waitFor() }
 }
 /** A row's menu, with all of it, and one of its lines. */
 export const menu = async ({ p, touch }: Walk, on: Locator) => {

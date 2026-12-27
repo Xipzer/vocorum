@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Interaction } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
-import { engine, startFold, type Fold } from './fold-kit.ts'
+import { backToList, engine, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
 import { fillSurfaces, fleet, kept, noAgent, people, SCREENS, type Filled, type Screen, type Walk } from './surfaces-kit.ts'
 import { allOfIt } from './thread-menu.ts'
@@ -57,7 +57,7 @@ const TOUCH: Screen[] = ['phone', 'iPad'], WIDE: Screen[] = ['computer', 'iPad']
 const chat = (id: () => string) => async ({ p }: At) => { await f.go(p, `#/c/${id()}`); await p.locator('.app > .chat .message').last().waitFor() }
 const list = (id: () => string) => async (at: At) => {
   await chat(id)(at)
-  if (at.screen === 'phone') { await at.p.getByRole('button', { name: 'Channels' }).first().tap(); await at.p.locator('.sidebar.open').waitFor() }
+  if (at.screen === 'phone') { await backToList(at.p); await at.p.locator('.sidebar.open').waitFor() }
 }
 const website = () => f.demo.website.id, kimaki = () => f.demo.kimaki.id, footer = () => f.demo.thread.id
 const row = ({ p }: At, id: string) => p.locator(`.sidebar [data-nav="${id}"]`).first()
