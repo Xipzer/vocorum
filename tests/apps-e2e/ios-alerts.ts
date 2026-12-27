@@ -268,8 +268,12 @@ try {
   await said()
   await until(() => told.length)
   check('back, the app tells the hub when it set each', told.length === 3 && told.every(([order, ms]) => Math.abs(ms - Date.now()) < 600_000 && order > 1e12), JSON.stringify(told))
-  const back = await truth()
-  check('and the icon has what waits, also after an order from later', back > 0 && Boolean(await until(() => icon() === back)), `${icon()} of ${back}`)
+  // The page reads the chat it opens, so the hub is asked again with each look: a number from before that would be waited for in vain.
+  await until(() => hub.hub.events.connections().some((c) => c.deviceId === device && c.visible && c.channelId === chat.id))
+  await sleep(3000)
+  let back = [0, 0]
+  const right = await until(async () => { back = [await truth(), icon() ?? 0]; return back[0]! > 0 && back[0] === back[1] })
+  check('and the icon has what waits, also after an order from later', Boolean(right), `${back[1]} of ${back[0]}`)
 
   // In front the app's own 0 holds at once, with an alert about no chat still there. The number held back before is over too.
   hub.hub.events.notifyApps({ ...again, alert_id: 'e2e-three', body: 'about no chat', tag: 'e2e', channel_id: null }, { devices: new Set([device!]) }, new Set())
