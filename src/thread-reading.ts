@@ -590,7 +590,7 @@ export class ThreadReading {
       const thread = await this.channel(id)
       if (thread && (await this.may(asking, thread)) === 'pointed') rows.unshift({ id, ...covered({ name: thread.name ?? '' }), shared: true, sure: true } as never)
     }
-    return { threads: rows }
+    return { threads: rows, ...(others(asking) && { limited: true }) }
   }
 }
 

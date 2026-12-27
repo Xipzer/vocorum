@@ -197,6 +197,7 @@ test('by name: over all his computers, with a small mistake, and two of one name
   const one = await thread(laptop, 'Invoice Export Builder', 'export runs')
   await api(laptop, `/channels/${one}/messages`, { content: '-# garden ⋅ 3s' })
   const twins = [await thread(desk, 'Newsletter Sender'), await thread(laptop, 'Newsletter Sender')]
+  expect((await find(desk, 'the invoce export thread', from)).body).not.toHaveProperty('limited')
   const hit = (await find(desk, 'the invoce export thread', from)).body.threads
   expect(hit).toHaveLength(1)
   expect(hit[0]).toMatchObject({ id: one, name: 'Invoice Export Builder', project: 'garden', computer: 'laptop', sure: true, last: { text: 'export runs' } })
@@ -275,6 +276,8 @@ test('by name where others read: what they may see, and what he named there hims
   await write(owner, from, 'go talk to the surprise party planner!')
   // Its number and its name, nothing more.
   expect((await find(desk, 'anything', from)).body.threads).toEqual([{ id: hidden, name: 'Surprise Party Planner', sure: true, shared: true }])
+  // Its agent is told that others were left out; where only the owner reads nothing is.
+  expect((await find(desk, 'anything', from)).body.limited).toBe(true)
   expect((await read(desk, hidden, from)).body.messages[0].content).toBe('cake')
   // Only his last message names one.
   await write(owner, from, 'and be quick')

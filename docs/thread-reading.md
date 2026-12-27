@@ -14,7 +14,7 @@ With the machine's hub bot credential, both `GET`:
   not silent for a week longer than the newest of these. A whole name goes before a longer one that has it in it,
   and before work. Work is how many of a thread's messages of the last 60 days have these words; a thread that only mentions them is
   offered, never `sure`. The asking chat's own project and what was worked in lately count too.
-  Two of them are for the person to choose from. In a chat others read, only threads that all of them may read are looked through;
+  Two of them are for the person to choose from. In a chat others read, only threads that all of them may read are looked through (`limited`: true);
   a thread that somebody named there himself comes with its number and name alone. `unasked`: it may be read, but its agent takes
   no question from here until somebody names it here himself (`questions.md`, 2). `read_by`: who reads it and not this chat, by name.
 
