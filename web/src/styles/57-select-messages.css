@@ -126,7 +126,7 @@
 }
 /* A voice note on its way plays from the recording on this device. */
 .message.sending .voice-message { pointer-events: auto; }
-/* A message whose files are still going up (UploadingState): dimmed as one on its way, its line live. */
+/* A message whose files are still going up (UploadState): dimmed as one on its way, its line live. */
 .message.uploading { pointer-events: none; }
 .message.uploading :is(.upload-state, .upload-failed-note) { pointer-events: auto; }
 /* Its line stays clear until the hub has the message, and each file brightens as its own tick is drawn. */
@@ -153,7 +153,7 @@
 :where(html:not([data-motion='reduce'])) .upload-bar > span { transition: width var(--move) linear; }
 :where(html:not([data-motion='reduce'])) .upload-state:not([aria-hidden]) { animation: line-in var(--move) var(--ease-out); }
 @keyframes line-in { from { opacity: 0; } }
-/* Gone (UploadedState): over the receipt that comes in under it, or closing its own space. */
+/* Gone (UploadState): over the receipt that comes in under it, or closing its own space. */
 .upload-state.leaving { overflow: clip; overflow-clip-margin: 8px; animation: line-out var(--move) var(--ease-out) var(--since) both; }
 @keyframes line-out { to { height: 0; margin: 0; opacity: 0; } }
 .upload-state.leaving:not(.over) { height: 16px; }

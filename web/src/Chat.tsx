@@ -777,7 +777,7 @@ export const doubleTapEmoji = () => localStorage.getItem(DOUBLE_TAP_KEY) ?? QUIC
 const setDoubleTap = (emoji: string) => localStorage.setItem(DOUBLE_TAP_KEY, emoji)
 
 /** Whether this row of his waits for the hub: its sender says so, or the hub is away and the note at the top says so.
- *  Files on their way up say it on their own line (UploadingState). */
+ *  Files on their way up say it on their own line (UploadState). */
 const useWaits = (message: Message) => useAwaySaid(Boolean(message.local) && !goingUp(message)) || message.local_waiting === true
 
 // A row of his own that the hub does not have, as Discord's: it stays in the chat. Waiting: the hub
@@ -846,7 +846,7 @@ const sizes = (sent: number, all: number) => `${(sent / 1_048_576).toFixed(1)} o
 // A message whose files are still going up (uploads.ts), as Discord's: each file has its own ring, and under them
 // one line exactly as wide as they are: how far, a bar, and Cancel, which puts it all back in the box. Under a narrow
 // picture the bar goes below the words. Files that failed are the shared error: Retry sends them alone.
-function useFilesWidth() {
+function useFilesWidth(failed: boolean) {
   const line = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = line.current, files = el?.parentElement?.querySelector(':scope .attachments')
@@ -856,14 +856,44 @@ function useFilesWidth() {
     const seen = new ResizeObserver(fit)
     for (const child of files.children) seen.observe(child)
     return () => seen.disconnect()
-  }, [])
+  }, [failed])
   return line
 }
-function UploadingState({ message }: { message: Message }) {
-  const line = useFilesWidth()
-  const up = useSendingFiles(message)
+// The line of files that have just come up stays, its bar full, until the hub has the message; then it fades and the
+// agent's receipt comes in where it was, or its space closes. Nothing of it snaps in or out. It is one line from the
+// first to the last: another in its place has no height for a moment in WebKit, and a list near its end moved by that.
+const LINE_OUT_MS = 200
+function UploadState({ message, goes, followed }: { message: Message; /** They still go up. */ goes: boolean; followed: boolean }) {
+  const up = useSendingFiles(message), failed = Boolean(goes && up?.failed.length)
+  const line = useFilesWidth(failed)
   const restarting = useHubRestarting()
+  const receipts = useStore((d) => d.state?.features?.includes('delivery-state'))
   const total = message.attachments.length, files = total === 1 ? 'file' : 'files'
+  // One time for a message, however often its row is drawn anew.
+  const id = `line:${message.attachments[0]?.id}`
+  if (!goes && !message.local) cameUp([id])
+  const since = goes ? undefined : upSince(id), [over, setOver] = useState(false)
+  const [delay] = useState(() => (since === undefined ? 0 : since - performance.now()))
+  useEffect(() => {
+    if (since === undefined) return
+    // By its own word, not the clock's once more: a timer may come a moment early, and the line would stay for good.
+    const timer = window.setTimeout(() => setOver(true), Math.max(0, since + LINE_OUT_MS - performance.now()))
+    return () => window.clearTimeout(timer)
+  }, [since])
+  const behind = useBehind(message)
+  if (!goes) {
+    // Its files are up, and it waits for the message above it: BehindState says so in this line's place.
+    if (behind || over || (since !== undefined && performance.now() >= since + LINE_OUT_MS)) return null
+    return (
+      <div ref={line} className={`send-waiting upload-state fitted${since === undefined ? '' : ` leaving${followed && receipts ? ' over' : ''}`}`} aria-hidden="true" style={{ '--since': `${Math.min(0, Math.round(delay))}ms` } as CSSProperties}>
+        {null}
+        <span className="upload-lines">
+          <span className="upload-line-text num">Uploading {total > 1 ? `${total} of ${total} files` : '100%'}</span>
+          <span className="upload-bar"><span style={{ width: '100%' }} /></span>
+        </span>
+      </div>
+    )
+  }
   // Another window sends them.
   if (!up) return <div className="send-waiting upload-state" role="status"><span className="upload-line-text">Uploading {total} {files}</span></div>
   const cancel = () => cancelSend(message.nonce!)
@@ -884,36 +914,6 @@ function UploadingState({ message }: { message: Message }) {
       </span>
       {up.waiting && <button className="link-button upload-line-act" onClick={() => up.files.forEach(retryFile)}>Retry</button>}
       <button className="link-button upload-line-act" onClick={cancel}>Cancel</button>
-    </div>
-  )
-}
-
-// The line of files that have just come up stays, its bar full, until the hub has the message; then it fades and the
-// agent's receipt comes in where it was, or its space closes. Nothing of it snaps in or out.
-const LINE_OUT_MS = 200
-function UploadedState({ message, followed }: { message: Message; followed: boolean }) {
-  const line = useFilesWidth()
-  const receipts = useStore((d) => d.state?.features?.includes('delivery-state'))
-  const total = message.attachments.length
-  // One time for a message, however often its row is drawn anew.
-  const id = `line:${message.attachments[0]!.id}`
-  if (!message.local) cameUp([id])
-  const since = upSince(id), [over, setOver] = useState(false)
-  const [delay] = useState(() => (since === undefined ? 0 : since - performance.now()))
-  useEffect(() => {
-    if (since === undefined) return
-    // By its own word, not the clock's once more: a timer may come a moment early, and the line would stay for good.
-    const timer = window.setTimeout(() => setOver(true), Math.max(0, since + LINE_OUT_MS - performance.now()))
-    return () => window.clearTimeout(timer)
-  }, [since])
-  // Its files are up, and it waits for the message above it: BehindState says so in this line's place.
-  if (useBehind(message) || over || (since !== undefined && performance.now() >= since + LINE_OUT_MS)) return null
-  return (
-    <div ref={line} className={`send-waiting upload-state fitted${since === undefined ? '' : ` leaving${followed && receipts ? ' over' : ''}`}`} aria-hidden="true" style={{ '--since': `${Math.min(0, Math.round(delay))}ms` } as CSSProperties}>
-      <span className="upload-lines">
-        <span className="upload-line-text num">Uploading {total > 1 ? `${total} of ${total} files` : '100%'}</span>
-        <span className="upload-bar"><span style={{ width: '100%' }} /></span>
-      </span>
     </div>
   )
 }
@@ -1928,8 +1928,7 @@ const MessageItem = memo(function MessageItem({
             : <ErrorNote key={nonce} className="reaction-failed" retry={() => void react(emoji, on, nonce)} onDismiss={drop}>{emoji} was not {on ? 'added' : 'removed'}.</ErrorNote>
         })}
         {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} onSheet={onSheet} />}
-        {goesUp && <UploadingState message={message} />}
-        {mine && message.local_failed === undefined && !waits && justUp(message) && <UploadedState message={message} followed={Boolean(message.inbox)} />}
+        {(goesUp || (mine && message.local_failed === undefined && !waits && justUp(message))) && <UploadState message={message} goes={goesUp} followed={Boolean(message.inbox)} />}
         {message.local && message.local_failed === undefined && !waits && !goesUp && <BehindState message={message} />}
         {mine && (message.local ? message.local_failed === undefined && !waits && !goesUp && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {(components || ask || resume || note) && <PressesWaiting channelId={channelId} messageId={message.id} />}
