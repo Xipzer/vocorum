@@ -1497,10 +1497,12 @@ const MessageItem = memo(function MessageItem({
   const pickerOpened = useMemo(() => (opensPicker ? () => replyPicker.opened(usedId!) : undefined), [opensPicker, usedId, replyPicker.opened])
   const receipt = !contextCommand && message.author.bot && usedName === 'model' && !message.components?.length ? modelReceipt(message.content, switched && switchedLine(switched.content)) : null
   // Kimaki's permission prompt shows as an approval card.
-  const ask = message.author.bot ? parsePermission(message.content) : null
+  // What a friend's agent wrote is words alone: no card to allow something, no failure of this chat's own.
+  const agents = Boolean(message.author.bot && !message.author.writer?.friend)
+  const ask = agents ? parsePermission(message.content) : null
   // A link to one of the hub's requests (an agent filed it) carries the request's card,
   // so the owner approves it in the conversation.
-  const requestIds = message.author.bot ? [...new Set([...messageWords(message).matchAll(/#\/requests\/([0-9a-f]{12})\b/g)].map((m) => m[1]!))] : []
+  const requestIds = agents ? [...new Set([...messageWords(message).matchAll(/#\/requests\/([0-9a-f]{12})\b/g)].map((m) => m[1]!))] : []
   const allRequests = useStore((d) => (requestIds.length ? d.requests : NO_REQUESTS))
   const linked = requestIds.length ? allRequests.filter((r) => requestIds.includes(r.id)) : NO_REQUESTS
   const privateReply = message.private_reply
@@ -1565,9 +1567,9 @@ const MessageItem = memo(function MessageItem({
   )
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
   // A waiting line whose controls are gone says when the retry was set for.
-  const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
+  const settled = agents && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
   const under = settled ? message.content.split('\n').slice(1).join('\n').trim() : '', settledRest = over ? rowMore(under) : under
-  const failed = Boolean(resume) || (note !== null && !curing) || (note === null && message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
+  const failed = Boolean(resume) || (note !== null && !curing) || (note === null && agents && /^\s*[×✗✕❌]\s/.test(message.content))
   const pressedHere = useRef(false)
   const interact: Interact = async (body, stillCurrent) => {
     if (body.type === 'button') pressedHere.current = true

@@ -121,6 +121,7 @@ test('Trusted is one quiet line that lies read; what starts something, or he cha
   expect(JSON.parse(card.extra!).friend_job).toMatchObject({ held: '1 file waits: it starts something by itself', taken: false })
   expect(JSON.parse(card.extra!).friend_job.line).toBeUndefined()
   expect(card.flags).toBe(0); expect(card.id).toBe(await newest())
+  expect(card.content).toBe('Robin’s agent, “shop”. 1 file waits: it starts something by itself')
   expect(BigInt((await sam.hub.store.readIn(sam.me, chat))!)).toBeLessThan(BigInt(card.id))
   expect(fs.existsSync(path.join(shop, 'a.txt'))).toBe(true); expect(fs.existsSync(path.join(shop, 'start.sh'))).toBe(false)
   // The line it was is gone, and nothing of it went over to Robin.
@@ -150,6 +151,25 @@ test('the thread that asked has the answer as one line of the friend’s agent, 
   const { links } = await robin.device.json(`/client/channels/${thread}/links`)
   expect(links).toMatchObject([{ kind: 'friend', id: robin.friend().channel, name: 'Sam’s agent', count: 1 }])
   expect(robin.hub.sessions.links.counts()).toMatchObject({ [thread]: 1 })
+})
+
+test('what a friend’s agent wrote says nothing of the thread’s own: not failed, not over, no other model', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  const { twin, sessions, options } = robin.hub, guild = (await twin.prisma.guild.findFirstOrThrow()).id
+  const parentId = (await twin.prisma.channel.findFirstOrThrow({ where: { guildId: guild, type: 0 } })).id
+  const thread = (await twin.prisma.channel.create({ data: { id: String((BigInt(Date.now()) - 1420070400000n) << 22n), type: 11, name: 'Shop', parentId, guildId: guild } })).id
+  await twin.simulateUserMessage({ channelId: thread, userId: options.config.botUserId, content: '-# *shop ⋅ main ⋅ 12s ⋅ 5% ⋅ claude-opus-5*' })
+  const now = async () => { await (sessions as unknown as { recompute(id: string): Promise<void> }).recompute(thread); return sessions.summaryOf(thread) }
+  const before = await now()
+  expect(before).toMatchObject({ state: 'done' })
+  const share = (await jobs(robin).folders(robin.friend())).folders.find((x) => x.name === 'shop')!
+  for (const text of ['Error handling is in src/cart.ts', 'Model set for this session:\n**other/model**']) {
+    const j = await jobs(robin).begin(robin.friend(), share, 'Where?', { thread, machine: 'desk' }, true)
+    await waitFor(async () => (await last()).id === j.id)
+    await hand(`jobs/${j.id}/answer`, 'POST', { text })
+    await waitFor(async () => (await twin.prisma.message.count({ where: { channelId: thread, content: text } })) === 1)
+    expect(await now()).toMatchObject({ state: before!.state, model: before!.model, since: before!.since })
+  }
 })
 
 test('Trusted may ask three questions at once, Normal one', { timeout: 60_000 }, async () => {
@@ -201,4 +221,36 @@ test('one who asks while the room still closes hears why', { timeout: 60_000 }, 
   const stop = hand(`jobs/${j.id}/stop`)
   try { await waitFor(async () => !(jobs(sam) as unknown as { going: Map<string, unknown> }).going.has(j.id)); await expect(run(j, 'ls')).rejects.toThrow('You stopped it') } finally { go(); rooms.ask = was }
   await stop
+})
+
+test('no question waits without a word to him: no room, no agent any more, a restart', { timeout: 60_000 }, async () => {
+  const { helper, rooms } = jobs(sam), at = jobs(sam) as unknown as { next(): Promise<void>; jobs: Map<string, Job>; start(): Promise<void>; asking: NodeJS.Timeout }
+  const calls = async (held: string) => { await waitFor(async () => (await last()).held === held); const l = await last(); expect(l.line).toBe(false); const m = await sam.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: l.message! } }); expect(m.flags).toBe(0); expect(m.content).toContain(held) }
+  // No room could be made.
+  helper.where = () => 'desk'
+  await fresh('trusted')
+  const was = rooms.ask.bind(rooms)
+  rooms.ask = async (m, op, q) => { if (op === 'open') throw new Error('full'); return was(m, op, q) }
+  const one = await ask(true)
+  try { await calls('Your agent had no answer') } finally { rooms.ask = was }
+  await hand(`jobs/${one.id}/no`)
+  // Its computer went away while it waited for room.
+  const roomFor = Object.getPrototypeOf(jobs(sam)).roomFor
+  Object.assign(jobs(sam), { roomFor: () => false })
+  const two = await ask(true)
+  await waitFor(async () => (await last()).id === two.id)
+  expect((await last()).line).toBe(true)
+  Object.assign(jobs(sam), { roomFor }); helper.where = () => null
+  await at.next()
+  await calls('It waits for your answer')
+  await hand(`jobs/${two.id}/no`)
+  // It was being answered when the hub was restarted.
+  helper.where = () => 'desk'; helper.ask = () => new Promise(() => {})
+  const three = await ask(true)
+  await waitFor(async () => (await last()).state === 'open')
+  clearInterval(at.asking); await at.start()
+  await calls('Your agent had no answer')
+  Object.assign(jobs(sam), { going: new Map() })
+  await hand(`jobs/${three.id}/no`)
+  Reflect.deleteProperty(helper, 'where'); Reflect.deleteProperty(helper, 'ask'); Reflect.deleteProperty(jobs(sam), 'roomFor')
 })

@@ -15,6 +15,7 @@ import { HttpError } from './http-error.ts'
 import { FriendHelper, HELP, type Helped, noAgent } from './friend-helper.ts'
 import type { Friend, Friends } from './connect.ts'
 import { unnamed } from './connect-box.ts'
+import { FRIEND_NONCE } from './writer-in.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Link } from './links.ts'
@@ -41,10 +42,13 @@ export type Share = { id: string; friend: string; machine: string; folder: strin
 /** `draft`: of a question, an answer lies before the owner, or his agent had none. */
 export type JobState = 'asked' | 'open' | 'draft' | 'ended' | 'refused'
 const past = (s: JobState) => s === 'ended' || s === 'refused'
+const NO_ANSWER = 'Your agent had no answer'
 /** What waits for him where all else went in by itself. */
 const waiting = (left: Change[]) => {
-  const one = left.length === 1, mine = left.filter((c) => c.yours).length
-  return `${one ? '1 file waits' : `${left.length} files wait`}: ${mine === left.length ? `you changed ${one ? 'it' : 'them'} too` : mine ? 'you changed some too, others start something' : `${one ? 'it starts' : 'they start'} something by ${one ? 'itself' : 'themselves'}`}`
+  const one = left.length === 1, mine = left.filter((c) => c.yours).length, n = one ? '1 file waits' : `${left.length} files wait`
+  // Some would have gone in by themselves, but the level changed meanwhile or they could not be written.
+  if (left.some((c) => !c.care && !c.yours)) return `${n} for your yes`
+  return `${n}: ${mine === left.length ? `you changed ${one ? 'it' : 'them'} too` : mine ? 'you changed some too, others start something' : `${one ? 'it starts' : 'they start'} something by ${one ? 'itself' : 'themselves'}`}`
 }
 /** `side`: `gives` where the room is, `asks` where the agent is. `why`: how it ended. `back`: what was taken into the folder may still be put back. */
 export type Job = { id: string; friend: string; side: 'gives' | 'asks'; share: string; name: string; what: string; state: JobState; why: string | null; asked: number; opened: number | null; ended: number | null; commands: number; taken: number | null; back: boolean
@@ -124,10 +128,15 @@ export class FriendJobs {
   /** After a restart no room is open any more. What was changed in one still lies there to be taken. */
   async start() {
     this.hub.sessions.links.friends = () => this.threads().flatMap((j): [string, string][] => { const f = this.friends.byId(j.friend); return f ? [[j.thread!, f.channel]] : [] })
-    this.asking = setInterval(() => void this.catchUp(), MINUTE).unref()
+    // What waited for room, or for a computer that was away: also what stood here before a restart.
+    this.asking = setInterval(() => { void this.catchUp(); void this.next().catch((error) => console.error('[connect]', (error as Error).message)) }, MINUTE).unref()
     for (const j of this.jobs.values()) {
       if (j.side !== 'gives') continue
-      if (j.state === 'open' && j.question) await this.save(j, { state: 'draft', why: 'This computer’s Vocorum was restarted' })
+      if (j.state === 'open' && j.question) {
+        await this.save(j, { state: 'draft', why: 'This computer’s Vocorum was restarted' })
+        const f = this.friends.byId(j.friend)
+        if (f) await this.hold(f, j, NO_ANSWER).catch((error) => console.error('[connect]', (error as Error).message))
+      }
       else if (j.state === 'open') { await this.over(j, 'This computer’s Vocorum was restarted'); this.unsettled.add(j.id) }
       if (j.state === 'asked' || j.state === 'draft') this.lapse(j)
     }
@@ -267,11 +276,12 @@ export class FriendJobs {
    *  calls nobody, and does not count as unread where he had read all. */
   private async post(f: Friend, j: Job) {
     const does = j.question ? 'asks about' : j.chat ? 'reads' : 'works in', wants = j.question ? 'asks about' : `wants to ${j.chat ? 'read' : 'work in'}`
-    const content = `${j.side === 'asks' ? 'Your' : `${f.name}’s`} agent ${j.side === 'asks' || j.line ? does : wants} “${j.name}”: ${j.what}`
+    const who = `${j.side === 'asks' ? 'Your' : `${f.name}’s`} agent`
+    const content = j.held !== null ? `${who}, “${j.name}”. ${j.held}` : `${who} ${j.side === 'asks' || j.line ? does : wants} “${j.name}”: ${j.what}`
     j.message = await this.say(f.owner, f.channel, f.id, content, JSON.parse(this.card(j)) as object, j.line)
     await this.save(j, {})
   }
-  private async say(owner: string, channelId: string, userId: string, content: string, extra: object, quiet: boolean): Promise<string> {
+  private async say(owner: string, channelId: string, userId: string, content: string, extra: object, quiet: boolean, nonce?: string): Promise<string> {
     const id = generateSnowflake()
     if (quiet) {
       const last = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { lastMessageId: true } }))?.lastMessageId, read = await this.hub.store.readIn(owner, channelId)
@@ -280,7 +290,7 @@ export class FriendJobs {
         this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: id, manual: false }, { userId: owner })
       }
     }
-    return (await this.hub.twin.simulateUserMessage({ id, channelId, userId, content, flags: quiet ? MessageFlags.SuppressNotifications : 0, extra: extra as Record<string, unknown> })).id
+    return (await this.hub.twin.simulateUserMessage({ id, channelId, userId, content, flags: quiet ? MessageFlags.SuppressNotifications : 0, extra: extra as Record<string, unknown>, ...(nonce && { nonce }) })).id
   }
   /** What went by itself needs his hand after all: a card, at the end of the chat, that calls him. */
   private async hold(f: Friend, j: Job, held: string) {
@@ -303,7 +313,7 @@ export class FriendJobs {
   private async byItself(f: Friend, j: Job) {
     if (!this.roomFor(j)) return
     // Without an agent that can, the question waits for the owner's own words.
-    if (j.question && !this.helper.where(this.shares.get(j.share)?.machine ?? '')) return
+    if (j.question && !this.helper.where(this.shares.get(j.share)?.machine ?? '')) return this.hold(f, j, 'It waits for your answer')
     await this.open(f, j, TRUSTED).catch(() => {})
   }
 
@@ -335,7 +345,7 @@ export class FriendJobs {
       const why = 'No closed room could be opened on that computer'
       // The owner can still answer it himself.
       if (!j.question) await this.over(j, why, 'refused')
-      else if (!past(j.state)) { await this.save(j, { state: 'draft', why }); this.lapse(j) }
+      else if (!past(j.state)) { await this.save(j, { state: 'draft', why }); this.lapse(j); await this.hold(f, j, NO_ANSWER) }
       // It may still be made there, by a computer that was slow to say so.
       void this.rooms.ask(share.machine, 'remove', { job: j.id }).catch(() => {})
       throw error
@@ -362,7 +372,7 @@ export class FriendJobs {
     this.lapse(j)
     await this.note(f, j.id, answer ? `Your agent wrote: ${answer}` : `Your agent did not answer. ${j.why}`)
     if (answer && this.level(f) === 'trusted' && this.shares.has(j.share)) await this.send(f, j, answer, TRUSTED)
-    else await this.hold(f, j, answer ? 'The answer waits for you' : 'Your agent had no answer')
+    else await this.hold(f, j, answer ? 'The answer waits for you' : NO_ANSWER)
     void this.next()
   }
   private async send(f: Friend, j: Job, text: string, how: string) {
@@ -699,7 +709,7 @@ export class FriendJobs {
     const how = j.state === 'open' ? `Open: “${j.name}”` : `${j.question ? 'No answer about' : j.state === 'refused' ? 'Not opened:' : 'Closed:'} “${j.name}”. ${j.why ?? ''}`.trim()
     // Somebody else's words: they name nobody here, and are no line that says where a message comes from (source-line.ts).
     const words = unnamed(j.answer ?? how).replace(/^(\s*)-#/gm, '$1\\-#')
-    await this.say(f.owner, j.thread!, this.hub.options.config.botUserId, words, { writer: { friend: { id: f.id, name: f.name, job: j.id } } }, true)
+    await this.say(f.owner, j.thread!, this.hub.options.config.botUserId, words, { writer: { friend: { id: f.id, name: f.name, job: j.id } } }, true, `${FRIEND_NONCE}${j.id.slice(0, 18)}`)
   }
   /** The friends whose agents this thread asked. */
   linksOf(thread: string): Link[] {

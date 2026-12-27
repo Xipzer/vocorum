@@ -146,7 +146,7 @@ export function tryingSince(list: Message[], same: (a: Message, b: Message) => b
   return since
 }
 
-export const isFailure = (m: Message) => m.author.bot && FAILURE.test(m.content)
+export const isFailure = (m: Message) => m.author.bot && !m.author.writer?.friend && FAILURE.test(m.content)
 
 // A run that ended because of his AI plan, in OpenCode's or a provider's own words, which Kimaki passes on with no
 // control of its own. `free`: its free model takes no more, often the first answer a new hub gets, before he has signed

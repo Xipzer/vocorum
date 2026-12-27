@@ -16,6 +16,7 @@ import { Links } from './links.ts'
 import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
+import { fromFriend } from './writer-in.ts'
 import { RUN_FOOTER, threadModel, type ThreadModel } from './thread-model.ts'
 import { SIGN_IN_FEATURE } from './sign-ins.ts'
 import { READS_THREADS_FEATURE } from './thread-reading.ts'
@@ -848,7 +849,7 @@ export class Sessions {
     const carriers = this.hub.boards.carriers(found.map((r) => r.id))
     // Nor is a Workspace card (workspace-items.ts): the hub posts it for the agent, it says nothing of the run.
     // One that asks for keys counts while it waits for them.
-    const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{') && askState(r.extra) !== 'over')
+    const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{') && askState(r.extra) !== 'over' && !fromFriend(r.extra))
     const authors = await this.hub.twin.users.get(rows.map((r) => r.authorId))
     return rows.reverse().map((r) => ({
       id: r.id,
@@ -1001,7 +1002,7 @@ export class Sessions {
     const authors = this.agentAuthors()
     const since = new Date(Date.now() - OLDER_DAYS * 86_400_000).toISOString().replace('Z', '+00:00')
     const newest = (lines: string, take: number) => this.hub.twin.readBeside<{ id: string; content: string }>(`SELECT id, content FROM Message
-      WHERE channelId = ? AND authorId IN (${authors.map(() => '?').join()}) AND timestamp >= ? AND (${lines}) ORDER BY id DESC LIMIT ${take}`, [channelId, ...authors, since])
+      WHERE channelId = ? AND authorId IN (${authors.map(() => '?').join()}) AND timestamp >= ? AND (extra IS NULL OR extra NOT LIKE '%"writer":{"friend"%') AND (${lines}) ORDER BY id DESC LIMIT ${take}`, [channelId, ...authors, since])
     const [footer, named] = await Promise.all([
       newest(`content LIKE '-# *%' AND content LIKE '% ⋅ %'`, 1),
       newest(`content LIKE '-# *using %' OR content LIKE 'Model set for this session:%' OR content LIKE '-# Switched model to %'

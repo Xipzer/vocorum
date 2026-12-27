@@ -11,6 +11,7 @@ import type { Viewer } from './client-api.ts'
 import { HttpError } from './auth.ts'
 import { match } from './http.ts'
 import type { Hub } from './hub.ts'
+import { fromFriend } from './writer-in.ts'
 import { envelopeSource, withoutLines } from './writers.ts'
 import { maskSecrets, REDACTED } from './mask-secrets.ts'
 import { displayText } from './hidden-words.ts'
@@ -100,6 +101,7 @@ export class Today {
     if (rows[0]?.id !== footer) return null
     let said: (typeof rows)[number] | undefined
     for (const row of rows.slice(1)) {
+      if (fromFriend(row.extra)) continue
       if (!authors.has(row.authorId) || (row.type !== 0 && row.type !== 19) || envelopeSource(row.embeds) || /^-# » /.test(row.content)) break
       const m = lite(row)
       if (isToolOnly(m) || (RUN_FOOTER.test(row.content) && row.content.startsWith('-# *'))) break

@@ -5480,7 +5480,7 @@ function anotherBot(id: string | undefined, machine: string) {
   return Boolean(id && state && id !== state.bot.id && id !== state.machine_bots?.[machine]?.discord_user_id && Object.values(state.guild_machines ?? {}).includes(machine))
 }
 /** Whether one person, or one agent, wrote both. */
-export const sameWriter = ({ author: a }: Message, { author: b }: Message) => a.id === b.id && !a.writer === !b.writer && a.writer?.machine === b.writer?.machine && a.writer?.thread === b.writer?.thread
+export const sameWriter = ({ author: a }: Message, { author: b }: Message) => a.id === b.id && !a.writer === !b.writer && a.writer?.machine === b.writer?.machine && a.writer?.thread === b.writer?.thread && a.writer?.friend?.id === b.writer?.friend?.id
 /** The name of the thread an agent wrote from, where it is not the chat's own. */
 export const writerThread = (state: HubState | null | undefined, writer: Writer | undefined) => (writer?.thread && state ? byId(state.threads, writer.thread)?.name ?? null : null)
 /** A message's author as the chat names it, wherever the message is shown or named outside its row
