@@ -206,7 +206,6 @@ const ended = async (paths: HubPaths) => { for (let i = 0; i < 50 && folderOwner
 /** Stops the hub in this folder and its agents, services included; `vocorum setup` starts them again. */
 export async function stopAll(config: HubConfig | null, paths: HubPaths, repo: string) {
   await uninstall(config, paths, { execute: true, deleteData: false, repo, stopOnly: true })
-  await ended(paths)
 }
 
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
@@ -215,6 +214,17 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
+  const { endJobs, updating, workingJobs } = await import('./background-jobs.ts')
+  // It starts the hub again when it is done, from files it is about to change.
+  if (execute && updating(paths)) throw new Error('Vocorum is being updated. Try again when that is done.')
+  const steps: Array<{ step: string; detail: string; done: boolean }> = []
+  const step = async (s: string, detail: string, action: () => Promise<void> | void) => {
+    if (execute) await action()
+    steps.push({ step: s, detail, done: execute })
+  }
+  // First what sets something up: it would start what is stopped below. Its own list of agents is read after that.
+  const working = await workingJobs(paths)
+  if (working.length) await step('process', `stop what works in the background (${working.join(', ')})`, () => endJobs(paths))
   const hubUnit = serviceName(paths)
   const units = [hubUnit, hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`, `kimaki-${hubUnit}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')]
   if (!stopOnly) units.push(`${hubUnit}-awake`)
@@ -225,11 +235,6 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     { what: 'Kimaki', name: units[1]!, pid: path.join(paths.root, 'kimaki.pid'), port: lockPort(envs.find((f) => f !== admin.envFile && lockPort(f))) },
     { what: 'the admin agent', name: units[2]!, pid: admin.pid, port: lockPort(admin.envFile) },
   ]
-  const steps: Array<{ step: string; detail: string; done: boolean }> = []
-  const step = async (s: string, detail: string, action: () => Promise<void> | void) => {
-    if (execute) await action()
-    steps.push({ step: s, detail, done: execute })
-  }
   // Services: the agents first, then the hub.
   const { discordPeer } = await import('./discord/side.ts')
   // His own Kimaki starts again once nothing here can take its OpenCode away.
@@ -297,6 +302,11 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     const { pidOnPort } = await import('./platform.ts')
     const pid = await pidOnPort(config.port)
     if (pid) await step('process', `stop the hub (pid ${pid})`, () => run('taskkill', ['/PID', String(pid), '/T', '/F']))
+  }
+  if (execute) {
+    await ended(paths)
+    // While it ran it may have gone on with one that was ended (goes-on.ts).
+    await endJobs(paths)
   }
   // The vocorum command, when it is the one setup made for this checkout.
   // The command only ever belongs to the usual hub (~/.vocorum).

@@ -9,6 +9,8 @@ import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { openSqlite } from '../sqlite.ts'
 import { HttpError } from '../auth.ts'
+import { recordJob } from '../background-jobs.ts'
+import { startedAt } from '../folder-owner.ts'
 import { REHEARSAL_REFUSES, rehearsal } from '../rehearsal.ts'
 import { outsideWriter } from '../switch-fence.ts'
 import { readSecret, type HubConfig, type HubPaths } from '../config.ts'
@@ -208,30 +210,8 @@ export async function detach(paths: HubPaths, name: string, argv: string[], { cl
     child.unref()
     pid = child.pid ?? null
   }
-  recordJob(paths, { name, unit: null, pid, log, started: new Date().toISOString() })
+  recordJob(paths, { name, unit: null, pid, mark: pid === null ? null : startedAt(pid), log, started: new Date().toISOString() })
   return `Running in the background (pid ${pid}). Follow it with: vocorum discord status (log: ${log})`
 }
 
-export type Job = { name: string; unit: string | null; pid: number | null; log: string; started: string }
-
-function recordJob(paths: HubPaths, job: Job) {
-  const file = path.join(paths.root, 'jobs.json')
-  writeJson(file, [...readJson<Job[]>(file, []).filter((j) => j.name !== job.name), job])
-}
-
-// Background jobs and whether they still run; a stopped one shows its last log line.
-export async function jobs(paths: HubPaths): Promise<Array<Job & { running: boolean; last: string }>> {
-  const { spawnSync } = await import('node:child_process')
-  return readJson<Job[]>(path.join(paths.root, 'jobs.json'), []).map((job) => {
-    let running = false
-    if (job.unit) running = spawnSync('systemctl', ['--user', 'is-active', job.unit], { encoding: 'utf8' }).stdout.trim() === 'active'
-    else if (job.pid) {
-      try {
-        process.kill(job.pid, 0)
-        running = true
-      } catch {}
-    }
-    const lines = fs.existsSync(job.log) ? fs.readFileSync(job.log, 'utf8').trim().split('\n') : []
-    return { ...job, running, last: lines.at(-1) ?? '' }
-  })
-}
+export { jobs, type Job } from '../background-jobs.ts'

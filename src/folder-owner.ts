@@ -38,6 +38,9 @@ function startOf(pid: number): string | null | 'gone' {
   }
 }
 
+/** When another process started, for stillRuns later. */
+export const startedAt = (pid: number): string | null => { const at = startOf(pid); return at === 'gone' ? null : at }
+
 let mine: Owner['started'] | undefined
 function myStart() {
   if (mine === undefined) {

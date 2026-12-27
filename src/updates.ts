@@ -20,6 +20,7 @@ import type http from 'node:http'
 import path from 'node:path'
 import { pnpmPath } from '../bin/pnpm.mjs'
 import { HttpError } from './auth.ts'
+import { lockFile, updating } from './background-jobs.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { diskFull, freeMb, FULL, LEAST_MB } from './disk-room.ts'
 import { updateSources } from './extensions.ts'
@@ -667,16 +668,7 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
 // working, and a second updater would remove its half-written backup and race it to the restart.
 // The lock names its updater (its pid alone, from a version before this one); one whose updater is gone
 // is taken over, also when its pid now belongs to another program, as after a power cut.
-const lockFile = (paths: HubPaths) => path.join(paths.root, 'update.lock')
-// Whether an updater works on this hub now: what else changes its version or restarts it waits.
-export function updating(paths: HubPaths): boolean {
-  try {
-    const holder = JSON.parse(fs.readFileSync(lockFile(paths), 'utf8')) as number | { pid: number; started: string | null }
-    return stillRuns(typeof holder === 'number' ? { pid: holder, started: null } : holder)
-  } catch {
-    return false
-  }
-}
+export { updating }
 function lock(paths: HubPaths): () => void {
   const file = lockFile(paths)
   for (let attempt = 0; ; attempt++) {

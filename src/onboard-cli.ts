@@ -648,6 +648,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       console.error('Stopping the hub that runs here.')
       await (await import('./leave.ts')).stopAll(loadConfig(paths), paths, repo)
     }
+    // A setup goes on without its hub.
+    else if (flags['replace'] === true) await (await import('./background-jobs.ts')).endJobs(paths)
     const result = await restore(paths, path.resolve(from), { replace: flags['replace'] === true }).catch((error: unknown) => {
       if (ran) {
         // On a full disk the hub still starts, without its agent.
