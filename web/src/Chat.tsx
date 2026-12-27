@@ -4145,7 +4145,12 @@ export function Chat({
   const newCount = Math.max(cut?.count ?? 0, unread?.length ?? 0)
   const firstNewAt = cut ? cut.at : firstNew ? byId.get(firstNew)?.timestamp : undefined
   began.current = firstNew ? { id: firstNew, count: newCount, at: firstNewAt } : undefined
-  lineAhead.current = firstNew !== lineSeen && !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
+  const ahead = lineAhead.current = firstNew !== lineSeen && !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
+  // A message in view that he marks unread has its line there at once, with no move of the list: the bar blinked over it.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (ahead && el && !placing.current(el)) measure(el)
+  }, [ahead])
   const markRead = () => {
     setCaughtUp(true)
     store.markSeen(channel.id)
