@@ -769,3 +769,32 @@ for (const [how, read] of [['refuses', () => Promise.reject(new Error('lost'))],
   await expect.poll(() => files.list('draft:a')[0]?.error, { timeout: 20_000 }).toBe('gone')
   expect(sent).toHaveLength(1)
 }, 30_000)
+
+test('the storage gives its bytes back: a file that waited for them goes up once, whoever reads them first', async () => {
+  for (const first of ['upload', 'page']) {
+    const disk = new Map<string, KeptFile[]>(), ups: number[] = [], reads: Array<() => void> = []
+    let held = false
+    const files = createDraftFiles({
+      upload: async (file) => { ups.push((await file.arrayBuffer().catch(() => { throw new UnreadableFile('gone') })).byteLength); return new Promise(() => {}) },
+      fetchBack: async () => null,
+      keep: {
+        load: async (d) => { if (held) await new Promise<void>((go) => reads.push(go)); return disk.get(d) },
+        save: async (d, f) => void disk.set(d, f.map((k) => ({ ...k, blob: new File([new Uint8Array(9)], 'a.png', { type: 'image/png', lastModified: 1 }) }))),
+      },
+    } as Parameters<typeof createDraftFiles>[0])
+    const settle = () => new Promise((r) => setTimeout(r, 5))
+    const gone = new File([new Uint8Array(9)], 'a.png', { type: 'image/png', lastModified: 1 })
+    gone.arrayBuffer = () => Promise.reject(new DOMException('The I/O read operation failed.', 'NotReadableError'))
+    gone.slice = () => gone
+    files.add('draft:a', [gone])
+    held = true
+    await files.flushed()
+    await settle()
+    expect([ups, reads.length], first).toEqual([[], 1])
+    void files.renew()
+    await settle()
+    expect(reads.length, first).toBe(2)
+    for (const read of first === 'upload' ? reads : [...reads].reverse()) { read(); await settle() }
+    expect(ups, first).toEqual([9])
+  }
+})

@@ -901,7 +901,9 @@ export function createDraftFiles(deps: {
           const file = fileOf(k.blob, k.file)
           if (u.preview) URL.revokeObjectURL(u.preview)
           patch(at, k.key, { file, preview: visual(file.type) ? URL.createObjectURL(file) : undefined })
-          if (!u.attachment) start(at, k.key, true)
+          // One that waited for the same bytes may be on its way with them already.
+          const goes = copies.has(k.key) && jobs.has(k.key) && !u.waiting
+          if (!u.attachment && !goes) start(at, k.key, true)
         }
       }))
     },
