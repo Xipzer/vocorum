@@ -210,6 +210,16 @@
   --step-read: #045eff;
   --step-web: #8e6606;
   --step-agent: #d60064;
+  /* What is measured, each in a hue of its own (styles/68-measures.css), darkened to 3:1 on a card. */
+  --measure-deep: #4450dc;
+  --measure-speed: #0a9bd0;
+  --measure-context: #7d5bdc;
+  --measure-memory: #0a9181;
+  --measure-cpu: #0f82cc;
+  --measure-gpu: #9553d0;
+  --measure-disk: #5f6ce0;
+  --measure-first: #bf3fa2;
+  --measure-cache: #0a8ea6;
   /* Native controls, scrollbars and form fields draw for a light page. */
   color-scheme: light;
 }

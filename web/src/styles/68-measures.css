@@ -1,0 +1,36 @@
+/* What is measured, wherever a page tells of it: how fast, how full, how long. One language of colour for every number.
+   1. A measure has a hue of its own, the same on every page (--measure-*, in every theme file), and all are cool: warm ones
+      warn. Amber and red are no measure's hue; they take its place where something is wrong and one can or must do something.
+   2. Colour does not go out at rest. That something is past is said in words, and by its light going out.
+   3. Grey is what is off, empty or not known.
+   4. All begin in one deep blue and run to their own hue. A speed goes by its scale: as far along in colour as in length.
+   5. No colour says a thing alone, and no word is in a measure's hue. */
+[data-measure] { --hue: var(--measure-speed); }
+[data-measure='context'] { --hue: var(--measure-context); }
+[data-measure='memory'] { --hue: var(--measure-memory); }
+[data-measure='cpu'] { --hue: var(--measure-cpu); }
+[data-measure='gpu'] { --hue: var(--measure-gpu); }
+[data-measure='disk'] { --hue: var(--measure-disk); }
+[data-measure='first'] { --hue: var(--measure-first); }
+[data-measure='cache'] { --hue: var(--measure-cache); }
+/* A speed (--part of its scale) by the colour of its place on that. */
+[data-measure='speed'][data-scale] { --hue: color-mix(in oklab, var(--measure-speed) calc(var(--part, 0) * 100%), var(--measure-deep)); }
+/* Something is wrong, or soon will be (`warn`): all that tells of it is of that one colour. */
+[data-measure][data-wrong] { --hue: var(--danger-icon); --measure-deep: var(--hue); }
+[data-measure][data-wrong='warn'] { --hue: var(--warn-text); }
+
+/* How much of something (--part, 0 to 1), lying. Its track has a breath of the hue: an empty one is still that measure's. */
+.measure-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--hue) 17%, transparent); overflow: hidden; }
+.measure-bar > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part, 0) * 100%); min-width: 6px; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklab, var(--hue) 38%, var(--measure-deep)), var(--hue)); transition: width calc(var(--move) * 3) ease-out; }
+.measure-bar[data-none] { background: var(--fill-control-hover); }
+.measure-bar[data-none] > i { display: none; }
+/* By the scale of a speed: the colour of a place on it is that place's own, however much of it is filled. */
+.measure-bar[data-scale] > i { background: linear-gradient(90deg, var(--measure-deep), var(--hue)) 0 / calc(100% / max(var(--part, 0), 0.01)) 100%; }
+
+/* A sign or a number drawn small, on a tile of its hue (Measure.tsx). */
+.measure-tile { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; color: var(--hue); background: color-mix(in srgb, var(--hue) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 20%, transparent); }
+.measure-tile[data-none] { --hue: var(--text-faint); }
+.measure-tile > .drawn { display: block; width: 100%; height: 100%; fill: currentColor; }
+.measure-tile :is(.track, .part) { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; }
+.measure-tile :is(.track, .well) { opacity: 0.26; }
+.measure-tile .part { transition: stroke-dasharray calc(var(--move) * 3) ease-out; }

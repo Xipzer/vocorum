@@ -103,6 +103,17 @@ for (const { id, name, file } of THEMES) {
     expect(new Set(['--step-write', '--step-read', '--step-web', '--step-agent'].map((step) => v[step])).size).toBe(4)
   })
 
+  // styles/68-measures.css: a measure is known by its hue, so each has its own, and amber and red are left to what is wrong.
+  test(`${name}: each measure has a cool hue of its own, seen on a card`, () => {
+    const v = values(file, id), hues = [...v].filter(([token]) => token.startsWith('--measure-'))
+    expect(new Set(hues.map(([, hue]) => hue)).size).toBe(9)
+    for (const [token, hue] of hues) {
+      expect(contrast(hue, v.get('--group')!)!, `${token} ${hue} on --group ${v.get('--group')}`).toBeGreaterThanOrEqual(3)
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hue.slice(i, i + 2), 16))
+      expect(b! / Math.max(r!, g!), `${token} ${hue} is a warm one`).toBeGreaterThan(0.8)
+    }
+  })
+
   // Code colours: readable on the code block, comments aside (Discord draws them quieter).
   test(`${name}: code colours are readable on the code block`, () => {
     const v = Object.fromEntries(values(file, id))

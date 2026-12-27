@@ -198,6 +198,16 @@
   --step-read: #8ab4ff;
   --step-web: #e5a50a;
   --step-agent: #ff7ab8;
+  /* What is measured, each in a hue of its own (styles/68-measures.css); every one of them begins in the deep one. */
+  --measure-deep: #5562f5;
+  --measure-speed: #56d9ff;
+  --measure-context: #ae90ff;
+  --measure-memory: #2bd3b5;
+  --measure-cpu: #4ab6ff;
+  --measure-gpu: #c98df8;
+  --measure-disk: #97a5ff;
+  --measure-first: #f285d6;
+  --measure-cache: #38cfe0;
 }
 
 /* Discord's iPad app is its iPhone app on a larger screen, and so are its colours (measured from both:
