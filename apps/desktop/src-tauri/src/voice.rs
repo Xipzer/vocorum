@@ -16,13 +16,13 @@
 // unknown __voice on as a text frame without `op`, which voice.ts ignores).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::json;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
@@ -122,12 +122,17 @@ fn closed(page: &Channel<InvokeResponseBody>, code: u16, reason: &str) {
 }
 
 impl Voice {
+  /// Held for a moment only, never over an await: whoever asks waits for the answer instead of guessing it.
+  fn inner(&self) -> MutexGuard<'_, Inner> {
+    self.0.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
   // Opens a call; any call before it ends. `query` is the page's own (channel=...&format=...).
   /// `over`: told when it has ended by itself.
   pub async fn open(&self, hub: Arc<Hub>, query: String, page: Channel<InvokeResponseBody>, over: impl FnOnce() + Send + 'static) {
     let (tx, rx) = mpsc::unbounded_channel::<Message>();
     let call = {
-      let mut inner = self.0.lock().await;
+      let mut inner = self.inner();
       inner.call += 1;
       inner.why = None;
       inner.outbox = Some(tx);
@@ -137,13 +142,14 @@ impl Voice {
     let voice = self.clone();
     tauri::async_runtime::spawn(async move {
       let ended = voice.session(&hub, &query, &page, rx).await;
-      let mut inner = voice.0.lock().await;
-      if inner.call != call {
-        return;
-      }
-      inner.outbox = None;
-      let why = inner.why.take();
-      drop(inner);
+      let why = {
+        let mut inner = voice.inner();
+        if inner.call != call {
+          return;
+        }
+        inner.outbox = None;
+        inner.why.take()
+      };
       CHANGED.notify_one();
       match ended {
         _ if why.is_some() => closed(&page, 1000, why.unwrap_or_default()),
@@ -158,25 +164,19 @@ impl Voice {
   }
 
   pub async fn send(&self, message: Message) -> Result<(), String> {
-    let inner = self.0.lock().await;
+    let inner = self.inner();
     let outbox = inner.outbox.as_ref().ok_or("Not in a call")?;
     outbox.send(message).map_err(|_| "Not in a call".into())
   }
 
   /// Whether a call runs or is being joined.
   pub fn busy(&self) -> bool {
-    self.0.try_lock().map_or(true, |inner| inner.outbox.is_some())
-  }
-
-  /// The same, once a call that is just changing has done so.
-  #[cfg(desktop)]
-  pub async fn runs(&self) -> bool {
-    self.0.lock().await.outbox.is_some()
+    self.inner().outbox.is_some()
   }
 
   /// The app itself ends the call, and its page hears why: "" when he did it.
   pub async fn give_way(&self, why: &'static str) {
-    let mut inner = self.0.lock().await;
+    let mut inner = self.inner();
     if let Some(outbox) = inner.outbox.take() {
       inner.why = Some(why);
       let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })));
@@ -185,7 +185,7 @@ impl Voice {
   }
 
   pub async fn close(&self) {
-    let mut inner = self.0.lock().await;
+    let mut inner = self.inner();
     inner.call += 1;
     if let Some(outbox) = inner.outbox.take() {
       let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })));
@@ -353,6 +353,23 @@ mod tests {
     // Half a second later the first half of that second has played: half a second fits.
     let (keep, _) = playout.admit(&vec![Some("a"); 40], t0 + ms(5500));
     assert_eq!(keep.iter().filter(|k| **k).count(), 25);
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+  async fn with_no_call_it_is_not_busy_whoever_else_asks() {
+    let voice = Voice::default();
+    let other = voice.clone();
+    let asks = tokio::spawn(async move {
+      for _ in 0..100_000 {
+        other.close().await;
+      }
+    });
+    let mut busy = 0;
+    while !asks.is_finished() {
+      busy += usize::from(voice.busy());
+    }
+    asks.await.unwrap();
+    assert_eq!(busy, 0);
   }
 
   #[test]

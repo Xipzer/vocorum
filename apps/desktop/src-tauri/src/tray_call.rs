@@ -45,10 +45,7 @@ pub fn watch(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
   tauri::async_runtime::spawn(async move {
     loop {
       crate::voice::CHANGED.notified().await;
-      let mut runs = false;
-      for home in shell(&app).all() {
-        runs |= home.voice.runs().await;
-      }
+      let runs = shell(&app).all().iter().any(|home| home.voice.busy());
       if RUNS.swap(runs, Ordering::AcqRel) == runs {
         continue;
       }
