@@ -32,8 +32,8 @@ for (const phone of [false, true]) {
       const initial = await hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: garden.id, type: 0 } })
       await hub.twin.prisma.channel.delete({ where: { id: initial.id } })
       const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' }, phone ? { ios: true } : { windows: true })
-      // Whether this computer could run Talk is not asked here (talk-setup.browser.test.ts).
-      await p.route('**/client/talk/setup', (r) => r.fulfill({ status: 404, json: {} }))
+      // What else this computer could do is not asked here (extras.browser.test.ts).
+      await p.route('**/client/{talk/setup,setup/extras}', (r) => r.fulfill({ status: 404, json: {} }))
       const here = `#/c/${home.id}`
       await f.go(p, here)
       const box = p.locator('.composer textarea')
@@ -69,7 +69,8 @@ for (const phone of [false, true]) {
       await invite.click()
       await told.waitFor()
       await close()
-      expect((await (await pairedDevice(hub, 'name')).fetch('/client/me', { method: 'PATCH', json: { global_name: 'Sam' } })).status).toBe(200)
+      // From this device: a second one ends the first steps, as soon as the app reads its state again.
+      expect(await p.evaluate(() => fetch('/client/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ global_name: 'Sam' }) }).then((r) => r.status))).toBe(200)
       await expect.poll(() => step.count()).toBe(0)
       await invite.click()
       await p.getByRole('textbox', { name: 'Username' }).waitFor()
