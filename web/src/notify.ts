@@ -256,7 +256,11 @@ export async function enablePush(): Promise<string> {
   const reg = await navigator.serviceWorker.ready
   const existing = await reg.pushManager.getSubscription()
   check()
-  const sub = existing ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }))
+  // What the browser says of it is meant for programmers.
+  const sub = existing ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }).catch((error: Error) => {
+    console.warn('push', error)
+    throw new Error('This browser could not set up alerts. Try again, or use another browser.')
+  }))
   check()
   await api.pushSubscribe(sub.toJSON())
   check()

@@ -23,7 +23,7 @@ import { native } from './native.ts'
 import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { Group, message, Page } from './SettingsKit.tsx'
-import { ExtrasGroup } from './Extras.tsx'
+import { ExtrasGroup, offersAlerts } from './Extras.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Fold } from './Fold.tsx'
 import { MoveRows, useMove } from './MoveFromDiscord.tsx'
@@ -179,6 +179,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   const move = useMove()
   const checked = useMachineCheck()
   const none = useStore(noAgentYet)
+  const here = useStore((d) => (offersAlerts(d) ? d.state?.device.id : null))
   // Nothing is connected, or this computer's own agent is down: what this page can do about it, in
   // place of what to do elsewhere.
   const mends = connect !== null && (none || connect.mends)
@@ -191,6 +192,8 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   // A server that works together with Discord has its row from there.
   const together = new Set(move?.servers.flatMap((id) => [`discord-server ${id}`, `discord-side ${id}`, 'discord-import']))
   if (move?.rows.some((r) => r.id === 'discord-phone')) together.add('devices')
+  // And so have this device's alerts, in the list of what is not on yet.
+  if (here) together.add(`alerts ${here}`)
   const checks = health?.rows.filter((r) => !together.has(r.id)).map(r => r.id === 'bots' ? machine : r) ?? []
   if (health && !checks.some(r => r.id === 'bots')) checks.push(machine)
   const ignore = (row: SetupHealthRow, ignored: boolean) => {

@@ -31,6 +31,10 @@ const size = (gb: number) => `${gb.toFixed(1)} GB`
 // What this hub said last, as this device heard it: where it stood before it stands from the first frame, and is asked again.
 const heard = lastRead<Extra[]>('extras')
 
+/** The list has a row for the alerts of this device: they are off, and can be on. */
+export const offersAlerts = (d: typeof store.data) =>
+  d.state?.hub_owner === true && d.state.features?.includes('extras') === true && d.state.notifications?.push_subscribed !== true && pushSupported() && !alertsUnwanted()
+
 function useExtras() {
   const offered = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('extras') === true)
   const online = useStore((d) => d.online)

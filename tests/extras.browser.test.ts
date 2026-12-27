@@ -139,6 +139,24 @@ test.skipIf(!behaviour || engine === 'webkit')('alerts the system refuses: its r
   expect(given.pressed).toEqual([['updates']])
   expect(await card.locator('.feedback, .form-error').count()).toBe(0)
   await still(p, 'extras-alerts-refused')
+  // Allowed, and the browser has no service for them: not in its own words.
+  await p.evaluate(() => {
+    Notification.requestPermission = async () => 'granted'
+    // The app's worker is not there in these tests, and alerts wait for it.
+    const pushManager = { getSubscription: async () => null, subscribe: async () => { throw new DOMException('Registration failed - push service not available', 'AbortError') } }
+    Object.defineProperty(navigator.serviceWorker, 'ready', { value: Promise.resolve({ pushManager }) })
+  })
+  await row('alerts').getByRole('button').click()
+  await expect.poll(() => row('alerts').innerText()).toContain('This browser could not set up alerts. Try again, or use another browser.')
+  // The hub's own check of this device says the same: it stands in Setup and health once, beside other devices'.
+  const device = await p.evaluate(() => fetch('/client/state').then((r) => r.json()).then((s) => s.device.id as string))
+  const alerts = (id: string, title: string) => ({ id: `alerts ${id}`, group: 'hub', state: 'todo', title, line: 'It gets none.', ignorable: true })
+  await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [alerts(device, 'Alerts on this one'), alerts('p2', 'Alerts on Tablet')] } }))
+  await health(p, 'desktop')
+  await p.locator('.settings-health-row', { hasText: 'Alerts on Tablet' }).waitFor()
+  await row('alerts').waitFor()
+  expect(await p.getByText('Alerts on this one').count()).toBe(0)
+  await p.keyboard.press('Escape')
   await p.evaluate(() => localStorage.setItem('alertsOff', 'on'))
   await p.reload()
   await p.locator('.welcome-all-on').waitFor()
