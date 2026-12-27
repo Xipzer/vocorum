@@ -115,7 +115,7 @@ mod ios {
   use tauri::ipc::Channel;
   use tauri::{AppHandle, Manager, Wry};
 
-  use crate::forms::Form;
+  use crate::forms::{Form, Shown};
   use crate::homes::Home;
   use crate::parts::Stop;
   use crate::ready::Rooms;
@@ -186,10 +186,15 @@ mod ios {
     call::<Stamp>(app, "stamp", json!({ "id": id })).await.ok()?.text
   }
 
+  fn shown() -> &'static Shown {
+    static SHOWN: OnceLock<Shown> = OnceLock::new();
+    SHOWN.get_or_init(Default::default)
+  }
+
   /// All that lie in the message boxes of this page (ready.rs). Nothing is fetched from iCloud for that.
   pub fn ready(home: &Home, ids: Vec<String>, form: Form) {
     // In another form it is another one to prepare.
-    picked().want(&home.label, &ids.iter().map(|id| form.mark(id)).collect::<Vec<_>>());
+    picked().want(&home.label, &ids.iter().map(|id| shown().form(id, form).mark(id)).collect::<Vec<_>>());
     let app = home.app.clone();
     tauri::async_runtime::spawn(async move {
       picked()
@@ -258,7 +263,9 @@ mod ios {
   }
 
   pub async fn items(app: &AppHandle, command: &str, payload: Value) -> Result<Vec<Value>, String> {
-    Ok(call::<Items>(app, command, payload).await?.items)
+    let items = call::<Items>(app, command, payload).await?.items;
+    shown().add(&items);
+    Ok(items)
   }
 
   pub async fn thumb(app: &AppHandle, id: &str, size: u32, edit: bool) -> Option<Vec<u8>> {
@@ -324,7 +331,7 @@ mod ios {
   async fn send(home: &Home, id: &str, form: Form, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, place: &crate::away::Place, stop: &Stop) -> Result<Value, UploadFailure> {
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
     let forms = &home.taken_back.forms;
-    let form = parts.as_ref().map_or(form, |name| forms.goes(name, form));
+    let form = shown().form(id, parts.as_ref().map_or(form, |name| forms.goes(name, form)));
     let (file, _room) = tokio::select! {
       file = file(home, id, form, filename.as_deref(), token, parts.is_some()) => file?,
       _ = stop.ended() => return Err(CANCELLED.into()),

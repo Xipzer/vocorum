@@ -8,7 +8,7 @@
 
 #![cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -53,6 +53,30 @@ impl Form {
       (Some(longest), Some(quality)) => (id, Form { longest: Some(longest), quality }),
       _ => (id, Form::default()),
     }
+  }
+}
+
+/// The longer side of each photo the page has been shown of the library; 0 for what always goes up as it is, a film or a PNG.
+/// The page names one form for all that lies in the message boxes, and none for these as it sends them: without this each was
+/// read out and hashed a second time after Send, and again each time the line changed.
+#[derive(Default)]
+pub struct Shown(Mutex<HashMap<String, u64>>);
+
+impl Shown {
+  /// `items`: photos and films as the page gets them. One without a size (Picker.swift) is not known here.
+  pub fn add(&self, items: &[serde_json::Value]) {
+    let longer = |item: &serde_json::Value| {
+      let photo = item["kind"] == "image" && item["name"].as_str().is_some_and(|name| name.to_ascii_lowercase().ends_with(".jpg"));
+      if photo { item["width"].as_u64().max(item["height"].as_u64()).filter(|side| *side > 0) } else { Some(0) }
+    };
+    let known = items.iter().filter_map(|item| Some((item["id"].as_str()?.to_string(), longer(item)?)));
+    self.0.lock().unwrap_or_else(|e| e.into_inner()).extend(known);
+  }
+
+  /// `wanted`, where that makes another file of it.
+  pub fn form(&self, id: &str, wanted: Form) -> Form {
+    let side = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(id).copied();
+    if side.zip(wanted.longest).is_some_and(|(side, longest)| side <= u64::from(longest)) { Form::default() } else { wanted }
   }
 }
 
@@ -119,6 +143,23 @@ impl Forms {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn what_goes_up_as_it_is_has_no_form() {
+    let (shown, small) = (Shown::default(), Form::of(Some(3840), Some(0.8)));
+    let item = |id: &str, kind: &str, name: &str, width: u32, height: u32| serde_json::json!({ "id": id, "kind": kind, "name": name, "width": width, "height": height });
+    shown.add(&[
+      item("film", "video", "a.mov", 3840, 2160),
+      item("shot", "image", "a.png", 1320, 6000),
+      item("fits", "image", "a.jpg", 2880, 3840),
+      item("large", "image", "a.JPG", 4536, 8064),
+      item("picked", "image", "a.jpg", 0, 0),
+    ]);
+    let forms = ["film", "shot", "fits", "large", "picked", "never shown"].map(|id| shown.form(id, small));
+    assert_eq!(forms, [Form::default(), Form::default(), Form::default(), small, small, small]);
+    assert_eq!(shown.form("fits", Form::of(Some(2560), Some(0.8))), Form::of(Some(2560), Some(0.8)));
+    assert_eq!(shown.form("large", Form::default()), Form::default());
+  }
 
   #[test]
   fn what_has_begun_goes_on_in_its_form_also_after_a_new_start_until_it_is_whole() {
