@@ -5,7 +5,6 @@
 // move to a new build by itself (busy.ts).
 
 import { useSyncExternalStore } from 'react'
-import { duration } from '../../src/duration.ts'
 import { typed } from '../../src/terminal-typed.ts'
 import { ApiError, call } from './api.ts'
 import { hold } from './busy.ts'
@@ -13,6 +12,7 @@ import { hubSocket } from './native.ts'
 import { confirmed } from './step-up.ts'
 import { machineName, store } from './store.ts'
 import type { Screen } from './terminal-widget.ts'
+import { timeLeft } from './time-format.ts'
 
 export const TERMINAL_FEATURE = 'terminal'
 export const TERMINAL_ROUTE = 'x:terminal'
@@ -64,7 +64,7 @@ export function pickShell(machine: string | null) {
 const IDLE = 15 * 60_000, TOTAL = 2 * 3600_000
 export function shellLeft(s: Shell): string {
   const now = performance.now(), total = TOTAL - (now - s.startedAt), idle = IDLE - (now - (inner.get(s.machine)?.typedAt ?? now))
-  return idle < total && idle < 5 * 60_000 ? `ends in ${duration(idle, 'minute')} without a key` : `${duration(total, 'minute')} left`
+  return idle < total && idle < 5 * 60_000 ? `ends in ${timeLeft(idle)} without a key` : `${timeLeft(total)} left`
 }
 
 function drop(machine: string) {

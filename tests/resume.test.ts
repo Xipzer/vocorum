@@ -93,7 +93,7 @@ test('a wait is over an hour after its time, and only a wait', () => {
 
 test('the wait reads short and stays honest once due', () => {
   const m = 60_000
-  expect([0, -5, 20_000, 39 * m, 60 * m, 159 * m, 10 * 60 * m, 58 * 60 * m + 39 * m, 80 * 60 * m].map(waitFor)).toEqual(['now', 'now', 'in under a minute', 'in 39m', 'in 1h', 'in 2h 39m', 'in 10h', 'in 2d 10h', 'in 3d 8h'])
+  expect([0, -5, 20_000, 39 * m, 60 * m, 159 * m, 10 * 60 * m, 58 * 60 * m + 39 * m, 80 * 60 * m].map(waitFor)).toEqual(['now', 'now', 'in under a minute', 'in 39m', 'in 1h', 'in 2h 39m', 'in 10h', 'in 2d 11h', 'in 3d 8h'])
   expect([waitFor(-60_000), waitFor(-3_600_000)]).toEqual(['now', 'overdue'])
 })
 

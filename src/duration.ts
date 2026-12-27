@@ -1,5 +1,5 @@
 /** A length of time, as Kimaki's closing line writes it: "58s", "2m 4s", "1h 35m", "3d 18h". `least: 'minute'`: with no
- *  seconds in it ("1m", "38m"), for one that is not watched second by second. Cut, never rounded, as every age (web/src/time-format.ts). */
+ *  seconds in it ("1m", "38m"), for one that is not watched second by second. Cut, never rounded, as every age; what is still left of one is rounded up (timeLeft, web/src/time-format.ts). */
 export function duration(ms: number, least: 'second' | 'minute' = 'second'): string {
   const two = (whole: number, part: number, big: string, small: string) => `${whole}${big}${part ? ` ${part}${small}` : ''}`
   if (least === 'second') {

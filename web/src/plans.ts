@@ -70,7 +70,7 @@ export type PlanAccount = {
 
 import { duration } from '../../src/duration.ts'
 import { limitWords } from '../../src/limit-window.ts'
-import { agoIn, clock, dayMonth, formatted } from './time-format.ts'
+import { agoIn, clock, dayMonth, formatted, timeLeft } from './time-format.ts'
 import { ownLimitOn, theWeek, type OwnLimit } from '../../src/own-limit.ts'
 import { makerName, makerOf, type Maker } from './makers.ts'
 
@@ -238,7 +238,7 @@ export function resets(l: PlanLimit, now: number): { words: string; at: string }
   // A window that has not started (nothing used in it yet) has no reset to tell.
   if (!l.resets_at) return l.window && share(l) === 0 ? { words: 'not used yet', at: '' } : null
   if (l.resets_at <= now) return null
-  return { words: `${share(l) >= 100 ? 'back' : 'resets'} in ${duration(l.resets_at - now, 'minute')}`, at: moment(l.resets_at, now) }
+  return { words: `${share(l) >= 100 ? 'back' : 'resets'} in ${timeLeft(l.resets_at - now)}`, at: moment(l.resets_at, now) }
 }
 
 const short = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n))
@@ -415,5 +415,5 @@ export function headline(accounts: PlanAccount[], now: number): string {
   }
   const next = waits.sort((x, y) => x.at - y.at)[0]
   if (!next) return first
-  return next.whole ? `${first} ${next.what} is back in ${duration(next.at - now, 'minute')}.` : `${first} The next limit to free up is ${next.what}, in ${duration(next.at - now, 'minute')}.`
+  return next.whole ? `${first} ${next.what} is back in ${timeLeft(next.at - now)}.` : `${first} The next limit to free up is ${next.what}, in ${timeLeft(next.at - now)}.`
 }

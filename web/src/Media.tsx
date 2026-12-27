@@ -22,7 +22,7 @@ import type { DraftFile } from './draft.ts'
 import { hubShown, keepFrame, pictureLost, sentFilm, sentPicture, uploadKey, upSince } from './sent-files.ts'
 import { useSendingFile } from './uploads.ts'
 import { SendMark } from './SendMark.tsx'
-import { clock, leave, nearDay, shortDate } from './text.ts'
+import { clock, leave, leftIn, nearDay, shortDate } from './text.ts'
 import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { playingFile } from './VoiceMini.tsx'
@@ -2197,15 +2197,6 @@ export function Stickers({ items }: { items: StickerItem[] }) {
   )
 }
 
-function left(expiry: string | null): string {
-  if (!expiry) return ''
-  const s = Math.round((new Date(expiry).getTime() - Date.now()) / 1000)
-  if (s <= 0) return 'Poll closed'
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m left`
-  if (s < 86_400) return `${Math.round(s / 3600)}h left`
-  return `${Math.round(s / 86_400)}d left`
-}
-
 type PollProps = { initial: Poll; channel: string; message: string; readOnly: boolean }
 
 export function PollCard(props: PollProps) {
@@ -2317,8 +2308,8 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
       </div>
       <div className="poll-foot num">
         {total} {total === 1 ? 'vote' : 'votes'}
-        {!closed && poll.expiry && <span className="embed-dot"> • </span>}
-        {closed ? <span className="embed-dot"> • Poll closed</span> : left(poll.expiry)}
+        {!closed && poll.expiry && <><span className="embed-dot"> • </span>{leftIn(Date.parse(poll.expiry) - Date.now())} left</>}
+        {closed && <span className="embed-dot"> • Poll closed</span>}
       </div>
     </div>
   )

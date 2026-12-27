@@ -25,7 +25,7 @@ import { isPhone } from './viewport.ts'
 import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
 import { useWish } from './wish.ts'
-import { dayTime } from './text.ts'
+import { clockLeft, dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
@@ -1665,7 +1665,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
           <QrCode text={code.qr} />
           <div className="settings-add-text">
             <p className="settings-add-code">
-              <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
+              <code aria-label="Code">{shown}</code> · {clockLeft(left)} left
             </p>
             <p>Scan this with the new device, in the Vocorum app or with its camera.</p>
             <p>
@@ -1725,7 +1725,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
           <QrCode text={code.qr} />
           <div className="settings-add-text">
             <p className="settings-add-code">
-              <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
+              <code aria-label="Code">{shown}</code> · {clockLeft(left)} left
             </p>
             <p>Scan this with the new device, in the Vocorum app or with its camera.</p>
             <p>

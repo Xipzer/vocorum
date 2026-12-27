@@ -189,7 +189,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           // Red, as a failure: the message's red band, a red clock and headline.
           expect(await line.evaluate((el) => el.classList.contains('failed'))).toBe(true)
           expect(await resume.locator('.resume-when-label').innerText()).toBe('Retrying')
-          expect(await resume.locator('.wait-badge').allInnerTexts()).toEqual(scene === 'plain' ? ['in 58h 39m', written('').match(/at (.+) \(attempt/)![1], 'attempt 2'] : scene === 'login' ? ['in 2d 10h', day, 'attempt 2', 'login expired'] : ['in 2d 10h', day, 'attempt 2'])
+          expect(await resume.locator('.wait-badge').allInnerTexts()).toEqual(scene === 'plain' ? ['in 58h 39m', written('').match(/at (.+) \(attempt/)![1], 'attempt 2'] : scene === 'login' ? ['in 2d 11h', day, 'attempt 2', 'login expired'] : ['in 2d 11h', day, 'attempt 2'])
           expect(await resume.locator('.resume-why').innerText()).toBe(scene === 'login' ? "The model's login expired. Log in again, then Retry now, or carry on with another model." : WAITING)
           // The bot's own explanation for Discord is not repeated, and no control is drawn twice.
           expect(await line.getByText('It retries by itself at that time').count()).toBe(0)

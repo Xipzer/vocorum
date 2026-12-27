@@ -38,8 +38,8 @@ const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 
 function until(iso: string | null): string {
   if (!iso) return ''
-  const s = (Date.parse(iso) - Date.now()) / 1000
-  return s < 60 ? 'due now' : `next ${s < 3600 ? ahead(iso) : clock(iso)}`
+  const ms = Date.parse(iso) - Date.now()
+  return ms <= 0 ? 'due now' : `next ${ms < 3_600_000 ? ahead(iso) : clock(iso)}`
 }
 
 // A scheduled job in one line: how often, and how its last run went ("Runs every 2 hours · last

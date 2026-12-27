@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ageIn, agoIn, ahead, clock, dateTime, dayLine, dayMonth, dayYear, englishFor, fromTime, listAgo, longDay, nearDay, relative, seenTime, shortAgo } from '../web/src/time-format.ts'
+import { ageIn, agoIn, ahead, clock, clockLeft, dateTime, dayLine, dayMonth, dayYear, englishFor, fromTime, leftIn, listAgo, longDay, nearDay, relative, seenTime, shortAgo, timeLeft } from '../web/src/time-format.ts'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(15, 0, 20)) })
@@ -39,8 +39,25 @@ test('one moment has one number: every age is cut, never rounded', () => {
   for (const ms of [5000, 5 * MIN]) expect([ageIn(-ms), agoIn(Date.now() + ms), relative(Date.now() + ms), shortAgo(Date.now() + ms)]).toEqual(['now', 'just now', 'just now', 'now'])
 })
 
-test('what is ahead is cut too, so it never comes sooner than said', () => {
-  expect([20_000, 5 * MIN, 5 * MIN + 59_000, 3 * HOUR, 26 * HOUR, 3 * DAY].map((ms) => ahead(Date.now() + ms))).toEqual(['now', 'in 5 min', 'in 5 min', 'in 3 h', 'in 1 day', 'in 3 days'])
+test('what has passed is cut and what is left is rounded up, both at the smallest unit shown', () => {
+  expect([2 * HOUR - 1000, 2 * HOUR].map((ms) => [ageIn(ms), leftIn(ms)])).toEqual([['1h', '2h'], ['2h', '2h']])
+  for (const [ms, two, one, words] of [
+    [20_000, '1m', '1m', 'in 1 min'],
+    [5 * MIN + 20_000, '6m', '6m', 'in 6 min'],
+    [59 * MIN + 30_000, '1h', '1h', 'in 1 h'],
+    // A shell for two hours, just opened, and a minute later.
+    [2 * HOUR - 1000, '2h', '2h', 'in 2 h'],
+    [2 * HOUR - 61_000, '1h 59m', '2h', 'in 2 h'],
+    [23 * HOUR + 59 * MIN + 30_000, '1d', '1d', 'in 1 day'],
+    // The hour that is said stays until it is over.
+    [6 * DAY + HOUR, '6d 1h', '7d', 'in 7 days'],
+    [6 * DAY + 10 * MIN, '6d 1h', '7d', 'in 7 days'],
+    [6 * DAY, '6d', '6d', 'in 6 days'],
+    // This device's clock is two seconds behind the hub's: a day that has just begun is one.
+    [DAY + 2000, '1d', '1d', 'in 1 day'],
+  ] as const) expect([timeLeft(ms), leftIn(ms), ahead(Date.now() + ms)]).toEqual([two, one, words])
+  expect([0, -MIN].map((ms) => ahead(Date.now() + ms))).toEqual(['now', 'now'])
+  expect([10 * MIN, 10 * MIN - 1, 9 * MIN + 59_000, 4200, 0, -5].map(clockLeft)).toEqual(['10:00', '10:00', '9:59', '0:05', '0:00', '0:00'])
 })
 
 test('a month back it is the day itself, but for the list of messages, which counts on', () => {
@@ -74,9 +91,10 @@ test('no file works out for itself which day was yesterday', () => {
   expect(lines.filter((l) => byHand.test(l.line)).map((l) => l.at), 'ask nearDay of time-format.ts').toEqual([])
 })
 
-test('no file counts for itself how long ago a thing was', () => {
-  const byHand = /\$\{[^{}]*\} ?(?:[mhd]|mins?|hrs?|hours?|days?|minutes?) ago|\bin \$\{[^{}]*\} ?(?:[mhd]|mins?|hrs?|hours?|days?|minutes?)\b/
-  expect(byHand.test('`${n} min ago`') && byHand.test('`next in ${s}m`') && !byHand.test('`${relative(at)}`')).toBe(true)
+test('no file counts for itself how long ago a thing was or how long it still takes, nor cuts what is left', () => {
+  const byHand = /\$\{[^{}]*\} ?(?:[mhd]|mins?|hrs?|hours?|days?|minutes?) (?:ago|left)|\bin \$\{[^{}]*\} ?(?:[mhd]|mins?|hrs?|hours?|days?|minutes?)\b|\bin \$\{duration\(|\$\{duration\([^{}]*\} left/
+  expect(['`${n} min ago`', '`next in ${s}m`', '`${h}h left`', "`resets in ${duration(ms, 'minute')}`", "`${duration(ms, 'minute')} left`"].filter((line) => !byHand.test(line))).toEqual([])
+  expect(['`${relative(at)}`', '`resets in ${timeLeft(ms)}`', "`Working for ${duration(ms, 'minute')}`"].filter((line) => byHand.test(line))).toEqual([])
   // "Active 14 days ago" in a phone's search is Discord's own.
-  expect(lines.filter((l) => byHand.test(l.line) && l.file !== 'SearchPage.tsx').map((l) => l.at), 'write it with ageIn, agoIn or relative of time-format.ts').toEqual([])
+  expect(lines.filter((l) => byHand.test(l.line) && l.file !== 'SearchPage.tsx').map((l) => l.at), 'write what has passed with ageIn, agoIn or relative of time-format.ts, and what is left with ahead, timeLeft or leftIn').toEqual([])
 })

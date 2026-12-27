@@ -2,6 +2,7 @@
 // words read by the hub's own tests use it too. text.ts gives these to the app.
 
 import { useSyncExternalStore } from 'react'
+import { duration } from '../../src/duration.ts'
 
 // The app speaks English, so its months, weekdays and figures do too, whatever the browser speaks. Every date and number asks
 // this one place which English that is (tests/time-words.test.ts holds it): an English browser keeps its own, and any other has
@@ -117,7 +118,8 @@ export const dayLine = (t: When) => nearDay(t) || longDay(t)
 // The whole date and time, as Discord's tooltip on a message's time and its <t:…:F> stamps read.
 export const fullStamp = (iso: string) => formatted(new Date(iso), 'full')
 
-// How long ago, and how long until. One count for all of it, cut and never rounded, so one moment has one number wherever it is shown.
+// How long ago, and how long until. One count for all of it, so one moment has one number wherever it is shown. What has passed is
+// cut and what is left is rounded up, both at the smallest unit shown: two hours are "2h" ago once they are over, and "2h" left until then.
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, MONTH = 30 * DAY
 const count = (ms: number): [number, 'm' | 'h' | 'd'] | null => (ms < MINUTE ? null : ms < HOUR ? [Math.floor(ms / MINUTE), 'm'] : ms < DAY ? [Math.floor(ms / HOUR), 'h'] : [Math.floor(ms / DAY), 'd'])
 /** An age in a row: "now", "4m", "3h", "2d". */
@@ -135,8 +137,18 @@ export function relative(t: When, now = Date.now()): string {
   const ms = now - at(t).getTime()
   return ms < MINUTE ? 'just now' : ms < MONTH ? `${inWords(ms)} ago` : longAgo(t, now)
 }
+// This device's clock may be some seconds behind the hub's: a day that has just begun is not two for that.
+const BEHIND = 5000
+const up = (ms: number, unit: number) => Math.max(1, Math.ceil((ms - BEHIND) / unit)) * unit
+const oneUnit = (ms: number) => (up(ms, MINUTE) < HOUR ? up(ms, MINUTE) : up(ms, HOUR) < DAY ? up(ms, HOUR) : up(ms, DAY))
+/** How long something still takes, or stays: "5m", "1h 59m", "2d 10h". */
+export const timeLeft = (ms: number) => duration(up(ms, up(ms, MINUTE) < DAY ? MINUTE : HOUR), 'minute')
+/** The same in one unit, as on a poll of Discord's: "5m", "2h", "3d". */
+export const leftIn = (ms: number) => ageIn(oneUnit(ms))
+/** The same on a clock that is watched: "9:41". */
+export const clockLeft = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 /** How long until, in a sentence: "now", "in 5 min", "in 3 h", "in 2 days". */
-export const ahead = (t: When, now = Date.now()) => { const ms = at(t).getTime() - now; return ms < MINUTE ? 'now' : `in ${inWords(ms)}` }
+export const ahead = (t: When, now = Date.now()) => { const ms = at(t).getTime() - now; return ms <= 0 ? 'now' : `in ${inWords(oneUnit(ms))}` }
 /** How long ago in a list, as Discord's has it: "now", "5m", "2h", "3d", "4 Dec". */
 export const shortAgo = (t: When, now = Date.now()) => (now - at(t).getTime() < MONTH ? ageIn(now - at(t).getTime()) : dayMonth(t))
 /** As Discord's Messages list: a month of days, then months ("2mo") and years ("1y"). */

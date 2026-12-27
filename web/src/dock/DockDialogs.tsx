@@ -10,7 +10,7 @@ import { PasteField } from '../PasteField.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { Waits } from '../WaitRing.tsx'
 import { Icon, type IconName } from '../icons.tsx'
-import { untilTime } from '../text.ts'
+import { clockLeft, untilTime } from '../text.ts'
 import { DeviceRow, whoReads } from './DockParts.tsx'
 import { act, deviceName, linkHub, openAsk, personOf, pick, rename, run, said, show, startAnew, theirs, useDock, useDocked, watch } from './dock.ts'
 import type { Dock, Invite } from './shapes.ts'
@@ -65,13 +65,12 @@ function DigitsDialog() {
     return () => window.clearInterval(timer)
   }, [digits])
   if (!digits) return null
-  const left = Math.max(0, Math.ceil((digits.until - Date.now()) / 1000))
   const stop = () => void act('stop').catch(() => {})
   return (
     <Dialog title={ACTS[digits.act ?? ''] ?? 'Confirm on another device'} className="dock-dialog dock-digits" onClose={stop} footer={<button className="button" onClick={stop}>Cancel</button>}>
       <p>Open Vocorum on your phone or Mac and type this number.</p>
       <output className="num">{digits.digits}</output>
-      <span className="num">{`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}</span>
+      <span className="num">{clockLeft(digits.until - Date.now())}</span>
     </Dialog>
   )
 }

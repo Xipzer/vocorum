@@ -4,9 +4,8 @@
 // and a "Switch model" select with the same id.
 
 import type { Component, Message } from './api.ts'
-import { duration } from '../../src/duration.ts'
 import { perMessage, sentAt } from './per-message.ts'
-import { plain } from './text.ts'
+import { plain, timeLeft } from './text.ts'
 import { CAUSES, resumeControl, type ResumeCause } from '../../src/run-words.ts'
 export { resumeControl, type ResumeCause, type ResumeControl } from '../../src/run-words.ts'
 
@@ -99,9 +98,9 @@ export const waitOver = (content: string, controls: Component[], now = Date.now(
   return at != null && now - at > OVER
 }
 
-/** How long until a retry, short: "in 39m", "in 2h 39m", "in 2d 10h"; "now" once due. */
+/** How long until a retry, short: "in 39m", "in 2h 39m", "in 2d 11h"; "now" once due. */
 // Long past, nothing tried again: the computer that would have is off, or its agent is.
-export const waitFor = (ms: number) => ms < -120_000 ? 'overdue' : ms <= 0 ? 'now' : ms < 60_000 ? 'in under a minute' : `in ${duration(ms, 'minute')}`
+export const waitFor = (ms: number) => ms < -120_000 ? 'overdue' : ms <= 0 ? 'now' : ms < 60_000 ? 'in under a minute' : `in ${timeLeft(ms)}`
 
 const FAILURE = /^\s*(-#\s+)?[×✗✕❌]\uFE0F?\s/u
 

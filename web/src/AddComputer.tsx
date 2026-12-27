@@ -16,7 +16,7 @@ import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
 import { sessionActions } from './session-actions.ts'
 import { store, useStore } from './store.ts'
-import { clock, dateTime, machineLabel } from './text.ts'
+import { clock, clockLeft, dateTime, machineLabel } from './text.ts'
 import { isMobile } from './viewport.ts'
 import { Waits, WaitLine } from './WaitRing.tsx'
 import { every } from './seconds.ts'
@@ -127,7 +127,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
             <button type="button" className="button add-computer-share" onClick={() => share(command!)}><Icon name="share" size={16} /> Share</button>
           </>}
           <p>It asks for this code, which works once.</p>
-          <p className="settings-add-code"><code aria-label="Code">{line.code.slice(0, 3)} {line.code.slice(3)}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left</p>
+          <p className="settings-add-code"><code aria-label="Code">{line.code.slice(0, 3)} {line.code.slice(3)}</code> · {clockLeft(left)} left</p>
           {!page.tailscale && <p className="add-computer-note">If the hub's address at home changes, make a new line and paste it there.</p>}
           <p role="status"><WaitLine>{now.line?.asking ? `${now.line.asking} is getting its agent` : 'Waiting for the computer'}</WaitLine></p>
           <Feedback text={feedback.text} />
