@@ -145,11 +145,11 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
   await expect.poll(() => folds.count()).toBe(2)
   if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-long.png`) }) }
   expect(await words.nth(1).textContent()).toMatch(/^@\S+ The first line\.\s*Point 1.*its own\.$/s)
-  // Without the room over the first line for the marks of a letter (--marks), which moves nothing.
-  const before = await words.first().evaluate((e) => e.getBoundingClientRect().height - parseFloat(getComputedStyle(e).paddingTop))
-  expect(before).toBeLessThanOrEqual(111)
+  const before = (await words.first().boundingBox())!.height
+  // Five lines, and over the first the room for the marks of a letter, which moves nothing.
+  expect(before - await words.first().evaluate((e) => parseFloat(getComputedStyle(e).paddingTop))).toBeLessThanOrEqual(111)
   // A finger presses its words, a mouse the arrow.
-  if (view === 'phone') await words.first().tap({ position: { x: 60, y: 30 }, force: true })
+  if (view === 'phone') await words.first().tap({ position: { x: 150, y: 70 }, force: true }) // Clear of the name in its first line, which has a press of its own.
   else await folds.first().click()
   await expect.poll(async () => (await words.first().boundingBox())!.height).toBeGreaterThan(before * 2)
   expect(await folds.first().textContent()).toBe('Show less')
