@@ -18,8 +18,8 @@ without it nobody can open that backup. You can see it again in **Settings, Back
 
 - It is made after 03:30, or soon after the next start if the computer was off. Seven nights and four weeks are kept.
 - A drive that is not plugged in is no fault: the next night catches up.
-- The hub tells you when none has worked for three days. **Machines, Stats** says it as soon as one failed, and when the
-  folder you chose has had none for two weeks.
+- The hub tells you when none has worked for three days, and when the folder you chose has had none for two weeks.
+  **Machines, Stats** says so too, and as soon as one failed.
 - What you delete, a message or a secret, stays in the nightly backups for up to five weeks, and the one on the hub's
   computer is not locked.
 - `vocorum backup --nightly` says the same in a terminal. There you can also choose another computer that you reach

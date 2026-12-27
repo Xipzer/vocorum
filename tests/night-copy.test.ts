@@ -226,10 +226,14 @@ test.skipIf(!ready)('also in a folder of his: locked with a key, with the stored
   expect(await days(40, 60, { folder: drive })).toBeUndefined()
   writeState(t.paths, away)
   expect(fs.readdirSync(drive)).toEqual([])
+  // That he was told of the gap stays until one there has worked.
+  writeState(t.paths, { ...away, there: { ...away.there!, said: true } })
+  await go()
+  expect(readState(t.paths).there).toMatchObject({ why: 'away', said: true })
   fs.rmdirSync(drive)
   fs.renameSync(at('unplugged'), drive)
   await go()
-  expect(readState(t.paths).there!.why).toBeUndefined()
+  expect(readState(t.paths).there!.why ?? readState(t.paths).there!.said).toBeUndefined()
 
   // The store of another hub is left as it is.
   const other = at('others-drive')
@@ -478,6 +482,54 @@ test.skipIf(process.platform === 'win32')('a stop of the hub ends the job and wh
   expect(performance.now() - began).toBeLessThan(3000)
   const lives = (pid: string) => { try { return !/^\S+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')) } catch { return false } }
   await vi.waitFor(() => expect(fs.readFileSync(pids, 'utf8').split(' ').filter(lives)).toEqual([]))
+}, 60_000)
+
+test('a chosen place without a backup for 14 days is told once, to the owner alone: again only after one there worked and they stopped', async () => {
+  const own = await startTestHub(), DAY = 86_400_000
+  try {
+    const told = vi.spyOn(own.hub.notifications, 'tellOwner').mockResolvedValue({ sent: 1, failed: 0 })
+    const choice = (more: object) => fs.writeFileSync(path.join(own.paths.root, 'backup.json'), JSON.stringify(more))
+    const place = 'sftp:sam@attic:/backups'
+    // A night that ended with this. A new one of the class each time: the hub was started again in between.
+    const night = async (there: { at?: number; why?: string }, folder = place) => {
+      const { there: was } = readState(own.paths)
+      const { at: _, why: __, ...kept } = was ?? {}
+      writeState(own.paths, { tried: Date.now(), here: { at: Date.now() }, there: { ...(there.why && was?.folder === folder && kept), folder, ...there } } as never)
+      told.mockClear()
+      await (new NightCopies(own.hub) as unknown as { warn(): Promise<void> }).warn()
+      return told.mock.calls.map(([notice]) => notice.title)
+    }
+    const ago = (days: number) => Date.now() - days * DAY
+    choice({ folder: place, since: ago(60) })
+    expect(await night({ at: ago(13), why: 'away' })).toEqual([])
+    // Nobody heard it: he is told the next night.
+    told.mockResolvedValueOnce({ sent: 0, failed: 0 })
+    expect(await night({ at: ago(14), why: 'away' })).toEqual(['No backup on Attic for 14 days'])
+    expect(await night({ at: ago(14.5), why: 'away' })).toEqual(['No backup on Attic for 14 days'])
+    expect(told.mock.calls[0]![0]).toMatchObject({ body: sayThere('away', place), url: '/#/settings/backup' })
+    expect(told.mock.calls[0]![1]()).toBe(true)
+    expect(await night({ at: ago(15), why: 'away' })).toEqual([])
+    expect(await night({ at: ago(30), why: 'full' })).toEqual([])
+    // Worked, and stopped again.
+    expect(await night({ at: Date.now() })).toEqual([])
+    expect(await night({ at: ago(16), why: 'away' })).toEqual(['No backup on Attic for 16 days'])
+    // Taken away, or another chosen lately.
+    choice({})
+    expect(await night({ at: ago(20), why: 'away' })).toEqual([])
+    choice({ folder: '/media/sam/drive', name: 'drive', since: ago(3) })
+    expect(await night({ why: 'away' }, '/media/sam/drive')).toEqual([])
+    choice({ folder: '/media/sam/drive', name: 'drive', since: ago(14) })
+    expect(await night({ why: 'away' }, '/media/sam/drive')).toEqual(['No backup on drive for 14 days'])
+    // The hub ends, and with it the job of a computer that was off for weeks: that night has not had its chance.
+    choice({ folder: place, since: ago(60) })
+    writeState(own.paths, { there: { folder: place, at: ago(22), why: 'away' } } as never)
+    told.mockClear()
+    const copies = new NightCopies(own.hub, [process.execPath, '-e', 'setInterval(() => {}, 1000)', '--'])
+    await copies.run()
+    await copies.stop()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(told).not.toHaveBeenCalled()
+  } finally { await own.cleanup() }
 }, 60_000)
 
 test.skipIf(process.platform === 'win32')('restic is fetched whole and as it should be, or not at all', async () => {

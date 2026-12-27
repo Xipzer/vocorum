@@ -24,10 +24,11 @@ import { diskFull, freeMb, FULL, LOW_MB } from './disk-room.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import type { BackupView } from './night-copy-types.ts'
+import { placeOf, type BackupView } from './night-copy-types.ts'
 import { serviceManager } from './platform.ts'
 import { rehearsal } from './rehearsal.ts'
 import { fetchRestic, IN_FOLDER, nightsOf, remote, restic, StoreError, storeIn, type Store, type Why } from './restic.ts'
+import { machineLabel } from './shown-name.ts'
 import { updating } from './updates.ts'
 import { writeWhole } from './whole-file.ts'
 
@@ -39,8 +40,8 @@ const PARTS = 10
 type Root = Pick<HubPaths, 'root'>
 /** Neither: on this computer alone. since: when the folder was chosen. */
 export type Choice = { off?: true; folder?: string; name?: string; since?: number }
-/** How the last one went into a store. at, bytes: the last that worked. */
-export type Went = { at?: number; bytes?: number; why?: Why; tidied?: number; part?: number }
+/** How the last one went into a store. at, bytes: the last that worked. said: he was told that it has long had none. */
+export type Went = { at?: number; bytes?: number; why?: Why; tidied?: number; part?: number; said?: true }
 /** failing: since when no store has one that worked. said: he was told. */
 export type State = { run?: { pid: number; started: string | null }; tried?: number; here?: Went; there?: Went & { folder: string }; failing?: number; said?: true }
 
@@ -79,6 +80,7 @@ async function keep(program: string, store: Store, went: Went, cwd: string, sign
   // changes when a file was last touched (ctime), not what is in it.
   await run('backup', '.', '--host', 'vocorum', '--group-by', '', '--ignore-ctime', '--ignore-inode', '--quiet', '--json')
   went.at = Date.now()
+  delete went.said
   await run('forget', '--group-by', '', '--keep-daily', '7', '--keep-weekly', '4', '--quiet')
   if (Date.now() - (went.tidied ?? 0) >= WEEK) {
     await run('prune', '--quiet')
@@ -360,18 +362,38 @@ export class NightCopies {
           console.error('[backup]', (error as Error).message)
         }
       }
-      void this.warn().catch((error: Error) => console.error('[backup]', error.message))
+      // Ended with the hub, it had no chance.
+      if (!this.stopping) void this.warn().catch((error: Error) => console.error('[backup]', error.message))
     }
     job.once('error', (error) => { console.error(`[backup] It did not start: ${error.message}`); over(true) })
     job.once('exit', (code) => over(code !== 0))
   }
 
-  // Once, when for three days none has worked.
+  // Each once. A new one comes only after one there has worked again; what was said is kept with the state.
   private async warn() {
+    await this.warnOfPlace()
     const state = readState(this.paths)
     if (!state.failing || state.said || Date.now() - state.failing < WARN_MS) return
     const { sent } = await this.hub.notifications.tellOwner({ title: 'No backup for three days', body: sayHere(state.here?.why ?? 'other'), tag: 'backup', url: '/#/settings/backup' }, () => !!readState(this.paths).failing)
     if (sent) writeState(this.paths, { ...readState(this.paths), said: true })
+  }
+
+  private async warnOfPlace() {
+    const choice = readChoice(this.paths), { here, there } = readState(this.paths), days = daysWithout(choice, { here, there })
+    if (!days || !there || there.said) return
+    const [machines, bots] = [(await this.hub.sessions.machines()).map((m) => m.name), await this.hub.mirror.machineBots()]
+    const { place } = placeOf(choice, machines, (name) => {
+      const own = machines.find((m) => m.toLowerCase() === name.toLowerCase()) ?? name
+      return bots[own]?.name ?? machineLabel(own)
+    })
+    const mark = (said: boolean) => {
+      const { there: now, ...state } = readState(this.paths)
+      if (now?.folder === there.folder) writeState(this.paths, { ...state, there: { ...now, said: said || undefined } })
+    }
+    // Before he is told: a hub that ends in between does not tell him twice. Nobody heard it: the next night says it again.
+    mark(true)
+    const { sent } = await this.hub.notifications.tellOwner({ title: `No backup on ${place} for ${days} days`, body: there.why ? sayThere(there.why, there.folder) : sayHere(here!.why!), tag: 'backup-place', url: '/#/settings/backup' }, () => daysWithout(readChoice(this.paths), readState(this.paths)) !== undefined)
+    if (!sent) mark(false)
   }
 
   /** Looks for them behind an answer, never before one: view() has what was found so far. */
