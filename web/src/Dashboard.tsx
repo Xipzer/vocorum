@@ -15,7 +15,7 @@ import { OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import { AskedBody, hasAsked } from './Asked.tsx'
 import { hasToday, TodayBody } from './Today.tsx'
 import { liveRows } from './live-rows.ts'
-import { useScrollAnchor } from './scroll-anchor.ts'
+import { StillRows } from './StillRows.tsx'
 import { useRowsGlide } from './rows-glide.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
 import { FailedBackup, HubCopies, useCopyTrouble } from './Replicas.tsx'
@@ -274,12 +274,8 @@ function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?:
 }
 
 type DashboardActions = { onClose: () => void; onOpen: Open; onForm: (form: OpenForm) => void; onJump: Jump; show: (view: DashboardView) => void }
-// What arrives or leaves by itself does not move the rows he is reading.
 function AgentList({ list, onOpen, onForm, onJump }: { list: Exclude<AgentTab, 'scheduled'> } & Pick<DashboardActions, 'onOpen' | 'onForm' | 'onJump'>) {
-  const body = useRef<HTMLDivElement>(null)
-  useScrollAnchor(body)
-  useRowsGlide(body)
-  return <div ref={body} className="panel-body" {...liveRows}>{list === 'today' ? <TodayBody onOpen={onOpen} onForm={onForm} onJump={onJump} /> : list === 'asked' ? <AskedBody onOpen={onOpen} onJump={onJump} /> : <OverviewBody only={list} onOpen={onOpen} onForm={onForm} />}</div>
+  return <StillRows className="panel-body" {...liveRows}>{list === 'today' ? <TodayBody onOpen={onOpen} onForm={onForm} onJump={onJump} /> : list === 'asked' ? <AskedBody onOpen={onOpen} onJump={onJump} /> : <OverviewBody only={list} onOpen={onOpen} onForm={onForm} />}</StillRows>
 }
 
 function AgentTabs({ view, onOpen, onForm, onJump, onClose, show }: DashboardActions & { view: Extract<DashboardView, { kind: 'agents' }> }) {

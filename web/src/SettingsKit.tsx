@@ -8,6 +8,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { cardGrows } from './card-grows.ts'
 import { useRowsGlide } from './rows-glide.ts'
+import { scrollerOf } from './scroller.ts'
 import { focusNow, openerNow, useBackEntry } from './layers.ts'
 import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
@@ -42,13 +43,6 @@ export const showsGuild = (state: HubState, id: string, first = false) => { if (
 /** Whether an invite opened away from any server (Messages) has its form: it opens in this one. */
 export const invitesHere = (state: HubState | null) => state !== null && canInvite(currentGuild(state).id)
 
-
-// `stacked`: its groups stay one under the other at every width, where a wide window would
-// otherwise flow a page's groups into columns (settings.css).
-const scrollerOf = (el: HTMLElement | null) => {
-  for (let at = el?.parentElement; at; at = at.parentElement) if (/(auto|scroll)/.test(getComputedStyle(at).overflowY)) return at
-  return null
-}
 /** A page that opens one of its rows as an editor in its place (a role): Back comes back to the list
  *  where he left it, with focus on what opened the editor. The list is drawn again, so its place is the
  *  scroller's offset, and the opener is found again by what it is (layers.ts). `leave(list)` as the
@@ -66,7 +60,7 @@ export function useEditorReturn() {
   })
   return {
     leave: (list: HTMLElement | null) => {
-      const scroller = scrollerOf(list)
+      const scroller = list && scrollerOf(list)
       left.current = { top: scroller?.scrollTop ?? 0, scroller, opener: focusNow() }
     },
     back: () => { if (left.current) left.current.back = true },
@@ -86,6 +80,8 @@ export function useInnerPage(title: string, back: () => void) {
   useBackEntry(head !== null, back)
 }
 
+// `stacked`: its groups stay one under the other at every width, where a wide window would
+// otherwise flow a page's groups into columns (settings.css).
 export function Page({ title, stacked, children }: { title: string; stacked?: boolean; children: ReactNode }) {
   return (
     <>

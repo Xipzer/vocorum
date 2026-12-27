@@ -19,7 +19,8 @@ import { authorName, grantGuard, machineOf, store, useGrant, useStore } from './
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { Outlines, type OutlineOf } from './Outlines.tsx'
-import { keepFrom, scrollerOf, usePlaceBack } from './list-place.ts'
+import { keepFrom, usePlaceBack } from './list-place.ts'
+import { scrollerOf } from './scroller.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
 
 export type FindKind = 'media' | 'links' | 'files'

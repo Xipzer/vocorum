@@ -17,6 +17,7 @@ import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
+import { useStill } from './StillRows.tsx'
 import { STATE_WORDS } from './state-words.ts'
 import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { failureText } from './failure.ts'
@@ -239,9 +240,7 @@ const DONE_SHOWN = 4
 // `before`: only what finished before then, as the last part of Today, which says itself when there is nothing.
 export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only, before }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; only: List; before?: number }) {
   drawn('overview')
-  const { sessions, read: how } = useSessionsRead()
-  const failed = useFleetFailed(), away = useAwaySaid()
-  const seen = useStore((d) => d.seen)
+  const { sessions, read: how, failed, away, seen, waitsNow } = useStill({ ...useSessionsRead(), failed: useFleetFailed(), away: useAwaySaid(), seen: useStore((d) => d.seen), waitsNow: useWaits().rows })
   const users = useStore((d) => d.state?.users)
   // Mentions in a session's text as names. The same function until a name can have changed (the
   // channel list itself is replaced by every message), so rows are not drawn again for nothing.
@@ -273,7 +272,6 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
       store.fail(e)
     })
   } })
-  const { rows: waitsNow } = useWaits()
   // Before the hub's answer the forms are known and his agents' questions are those of earlier.
   const waits = useMemo(() => how === 'now' ? waitsNow : byAge([...waitsNow, ...Object.values(sessions).filter((s) => s.state === 'waiting' && visible(s) && !waitsNow.some((w) => w.id === s.id)).map((s): Wait => ({ id: s.id, at: s.since, session: s, forms: NO_FORMS }))]), [waitsNow, sessions, how])
   const now = only === 'waiting' ? [] : Object.values(sessions)

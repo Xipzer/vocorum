@@ -24,6 +24,7 @@ import { failureLine } from './retrying.ts'
 import { STATE_WORDS } from './state-words.ts'
 import { sampledEnds } from './run-clock.ts'
 import { useStable } from './stable.ts'
+import { useStill } from './StillRows.tsx'
 import { nameVersion, readable, snowflakeGt, store, useStore } from './store.ts'
 import { RunTime, Tally } from './Tally.tsx'
 import { ageIn, plain } from './text.ts'
@@ -167,10 +168,9 @@ const SHOWN = 12
 
 export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; onJump: Jump }) {
   drawn('today')
-  const { sessions, read: how } = useSessionsRead()
-  const { rows: waits } = useWaits(), { failed: broken } = useNeedsYou()
-  const { day, earlier, failed: noDay } = useDay()
-  const noFleet = useFleetFailed(), away = useAwaySaid(), noAgents = useStore(agentless)
+  const { failed, ...told } = useDay()
+  const { sessions, read: how, waits, broken, day, earlier, noDay, noFleet, away } = useStill({ ...useSessionsRead(), ...told, waits: useWaits().rows, broken: useNeedsYou().failed, noDay: failed, noFleet: useFleetFailed(), away: useAwaySaid() })
+  const noAgents = useStore(agentless)
   const seen = useStore((d) => d.seen), users = useStore((d) => d.state?.users), named = useStore((d) => nameVersion(d.state))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const names = useCallback((text: string) => plain(text), [users, named])

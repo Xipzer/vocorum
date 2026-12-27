@@ -1,14 +1,13 @@
 // The rows of a list that changes by itself, held while he presses on it: with a finger or the mouse button down
-// nothing comes, goes or moves under it, and what changed meanwhile is drawn once it is let go. (Scrolled down, the
-// rows in view keep their place in every list: scroll-anchor.ts.)
-import { useEffect, useImperativeHandle, useReducer, useRef, type ComponentProps } from 'react'
+// nothing comes, goes or moves under it, and what changed meanwhile is drawn once it is let go, and has come to rest
+// if he sent it on. (Scrolled down, the rows in view keep their place in every list: scroll-anchor.ts.)
+import { createContext, useContext, useEffect, useImperativeHandle, useReducer, useRef, useState, type ComponentProps } from 'react'
 import { followTouch } from './gesture.ts'
 import { listen } from './perf.ts'
 import { useRowsGlide } from './rows-glide.ts'
+import { CLICK_MS, whenListRests } from './scroll-anchor.ts'
 
-// The click a lift makes comes a moment after it, and must still find the row that was pressed.
-const CLICK_MS = 120
-type Held = { body: () => HTMLElement | null; hold: () => void; letGo: () => void; draw: () => void }
+type Held = { body: () => HTMLElement | null; hold: () => void; letGo: () => void; draw: () => void; pressed: () => boolean; waits: Set<() => void> }
 const lists = new Set<Held>()
 
 const press = (target: EventTarget | null) => {
@@ -23,7 +22,14 @@ const press = (target: EventTarget | null) => {
       for (const list of under) list.letGo()
     }
     const draw = () => { for (const list of under) list.draw() }
-    const timer = window.setTimeout(() => { over(); draw() }, CLICK_MS)
+    const timer = window.setTimeout(() => {
+      heard.abort()
+      for (const list of under) {
+        const go = () => { list.letGo(); list.draw() }, body = list.body()
+        if (body) whenListRests(body, go)
+        else go()
+      }
+    }, CLICK_MS)
     // Let go as the click begins, so what the click itself changes shows at once; what waited, after it.
     window.addEventListener('click', () => { over(); window.setTimeout(draw) }, { capture: true, signal: heard.signal })
   }
@@ -45,6 +51,25 @@ if (typeof window !== 'undefined') {
   }, true)
 }
 
+const Still = createContext<Held | null>(null)
+/** For what stands in such a list and reads by itself what it draws (the agents' states): `now`, or while he presses what it was before. */
+export function useStill<T>(now: T): T {
+  const list = useContext(Still), [, draw] = useReducer((n: number) => n + 1, 0)
+  const shown = useRef(now), late = useRef(false)
+  if (list?.pressed()) late.current = true
+  else {
+    shown.current = now
+    late.current = false
+  }
+  useEffect(() => {
+    if (!list) return
+    const again = () => { if (late.current) draw() }
+    list.waits.add(again)
+    return () => void list.waits.delete(again)
+  }, [list])
+  return shown.current
+}
+
 /** A panel's body whose rows change by themselves. */
 export function StillRows({ ref, children, ...box }: ComponentProps<'div'>) {
   const [, draw] = useReducer((n: number) => n + 1, 0)
@@ -52,17 +77,23 @@ export function StillRows({ ref, children, ...box }: ComponentProps<'div'>) {
   useImperativeHandle(ref, () => body.current!)
   const presses = useRef(0), rows = useRef(children), latest = useRef(children)
   latest.current = children
+  const [list] = useState<Held>(() => ({
+    body: () => body.current,
+    hold: () => void presses.current++,
+    letGo: () => void presses.current--,
+    draw: () => {
+      if (presses.current) return
+      if (rows.current !== latest.current) draw()
+      for (const again of list.waits) again()
+    },
+    pressed: () => presses.current > 0,
+    waits: new Set(),
+  }))
   useEffect(() => {
-    const list: Held = {
-      body: () => body.current,
-      hold: () => void presses.current++,
-      letGo: () => void presses.current--,
-      draw: () => { if (!presses.current && rows.current !== latest.current) draw() },
-    }
     lists.add(list)
     return () => void lists.delete(list)
   }, [])
   if (!presses.current) rows.current = children
   useRowsGlide(body)
-  return <div ref={body} {...box}>{rows.current}</div>
+  return <Still.Provider value={list}><div ref={body} {...box}>{rows.current}</div></Still.Provider>
 }

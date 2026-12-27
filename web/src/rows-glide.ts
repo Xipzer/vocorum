@@ -2,9 +2,11 @@
 // The list has its new shape at once, so its scroll and its places are true; what he sees goes from where it stood to
 // where it stands, by transform, in the time a new message glides in, and what is new comes up in its place. In one frame
 // all of it leaped, and nothing said which row was which. A box that changes as a whole: card-grows.ts. A chat: follow.ts.
+// Only what he sees goes: scrolled down, his rows are held (scroll-anchor.ts) and what changed above or below them just stands there.
 import { useLayoutEffect, type RefObject } from 'react'
 import { byTheClock, reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
+import { onPlaced, scrollerOf, scrolls, stoodAt } from './scroller.ts'
 import { TAP_GLIDE } from './text.ts'
 
 /** The time and the curve of it, for what is no row and goes along. */
@@ -12,8 +14,8 @@ export const GLIDE = { duration: TAP_GLIDE.ms, easing: 'cubic-bezier(0.42, 0, 0.
 /** How many boxes deep a row may stand in its list. */
 const DEEP = 5
 
-/** Where one stands in its list, and how wide it is. */
-type Place = { x: number; y: number; wide: number }
+/** Where one stands in its list, and its size. */
+type Place = { x: number; y: number; wide: number; tall: number }
 type Way = { x: number; y: number }
 
 const gliding = new Set<Element>()
@@ -41,16 +43,19 @@ const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !
 
 export function rowsGlide(list: HTMLElement): () => void {
   lists.add(list)
+  // What scrolls it: styles are read for that only while the one known does not.
+  let scroller = scrollerOf(list)
   // Where each stood in the list, and how far the list was scrolled. What still comes in stands nowhere yet (null).
-  let stood = new Map<Element, Place | null>(), scrolled = list.scrollTop, came: Promise<unknown> | undefined, parts: Element[] = []
+  let stood = new Map<Element, Place | null>(), scrolled = scroller.scrollTop, edgeAt = 0, came: Promise<unknown> | undefined, parts: Element[] = []
   // A sheet, a menu or a dialog of a row is drawn beside it in the page and lies over all of it: none of the rows. It comes and
   // stands by its own rules. Taken for a new row it faded in, the only sheets of the app that did.
   let over = new Set<Element>()
   const runs = new Map<Element, Animation>()
   const note = () => {
-    const edge = list.getBoundingClientRect(), now = new Map<Element, Place | null>()
+    if (!scrolls(scroller)) scroller = scrollerOf(list)
+    const edge = scroller.getBoundingClientRect(), now = new Map<Element, Place | null>()
     // A dialog that still comes in is drawn smaller, and its rows nearer to one another than they stand.
-    const size = edge.width / parseFloat(getComputedStyle(list).width), drawn = Math.abs(size - 1) > 0.001 ? size : 1
+    const size = list.getBoundingClientRect().width / parseFloat(getComputedStyle(list).width), drawn = Math.abs(size - 1) > 0.001 ? size : 1
     const coming = new Map(list.getAnimations({ subtree: true }).filter(comes).map((a) => [(a.effect as KeyframeEffect).target!, a.finished]))
     over = new Set()
     parts = []
@@ -67,13 +72,14 @@ export function rowsGlide(list: HTMLElement): () => void {
         // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
         // which the glide would take from it.
         const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
-        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) { const at = el.getBoundingClientRect(); now.set(el, { x: (at.left - edge.left) / drawn - by.x, y: (at.top - edge.top) / drawn + list.scrollTop - by.y, wide: at.width / drawn }) }
+        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) { const at = el.getBoundingClientRect(); now.set(el, { x: (at.left - edge.left) / drawn - by.x, y: (at.top - edge.top) / drawn + scroller.scrollTop - by.y, wide: at.width / drawn, tall: at.height / drawn }) }
         if (goesIn(el, deep)) each(el, deep + 1, by)
       }
     }
     each(list, 1, NONE)
     stood = now
-    scrolled = list.scrollTop
+    scrolled = scroller.scrollTop
+    edgeAt = edge.top
     const all = came = Promise.allSettled(coming.values())
     if (coming.size) void all.then(() => { if (!away && came === all) note() })
   }
@@ -89,8 +95,9 @@ export function rowsGlide(list: HTMLElement): () => void {
     watched = now
   }
   watch()
-  const scrolls = () => { scrolled = list.scrollTop }
-  const offScroll = listen(list, 'scroll', scrolls, { passive: true })
+  // Heard at the page: another box can scroll the list from one moment to the next.
+  const offScroll = listen(document, 'scroll', (e) => { if (e.target === scroller) scrolled = scroller.scrollTop }, { capture: true, passive: true })
+  const offPlaced = onPlaced((el) => { if (el === scroller) note() })
   // Words he writes find other rows: those are there at once.
   let typed = false
   const types = () => { typed = true; setTimeout(() => { typed = false }) }
@@ -110,13 +117,32 @@ export function rowsGlide(list: HTMLElement): () => void {
       gliding.delete(el)
     }
     runs.clear()
-    const was = stood, before = scrolled
+    const was = stood, by = scroller, at = stoodAt.get(scroller) ?? scrolled, edge = edgeAt
     note()
+    // Scrolled by another box from now on (it is long enough for that), they stood where they were on the screen.
+    const before = scroller === by ? at : at - edge + edgeAt
     watch()
     if (typed || reducedMotion() || document.hidden || !was.size) return
     // Another list altogether.
     if (![...stood.keys()].some((el) => was.has(el))) return
-    const high = list.clientHeight
+    const high = scroller.clientHeight
+    // `y`: from the top of what he sees.
+    const seen = (y: number, tall: number) => y < high && y + tall > 0
+    // One that begins above what he sees went where the first of it went that he sees: one that only got longer up there stands.
+    const went = (box: Element): number | undefined => {
+      for (const el of box.children) {
+        const old = was.get(el), now = stood.get(el)
+        if (!old || !now) { if (goesIn(el, 0)) { const by = went(el); if (by !== undefined) return by } continue }
+        const from = old.y - before, to = now.y - scrolled
+        if (!seen(from, old.tall) || !seen(to, now.tall)) continue
+        return (from < 0 && to < 0 ? went(el) : undefined) ?? from - to
+      }
+    }
+    // It went past one he sees, from or to where he sees nothing.
+    const past = (el: Element, from: number, to: number) => [...el.parentElement!.children].some((other) => {
+      const old = was.get(other), now = stood.get(other)
+      return other !== el && old && now && seen(old.y - before, old.tall) && seen(now.y - scrolled, now.tall) && (old.y - before - from) * (now.y - scrolled - to) < 0
+    })
     // What holds an open sheet does not move, its rows go by themselves: it would take the sheet along, as the box it is in.
     const holds = (el: Element) => [...over].some((sheet) => el.contains(sheet))
     const go = (box: Element, deep: number, led: Way, drawn: Way) => {
@@ -129,14 +155,20 @@ export function rowsGlide(list: HTMLElement): () => void {
         }
         if (!now || old === null) continue
         if (old === undefined) {
-          if (now.y - scrolled < high && now.y - scrolled > -high && !holds(el)) run(el, [{ opacity: 0 }, {}])
+          if (seen(now.y - scrolled, now.tall) && !holds(el)) run(el, [{ opacity: 0 }, {}])
           continue
         }
-        const mine = off.get(el), off_ = both(drawn, mine), y = old.y - before + off_.y - (now.y - scrolled) - led.y
+        const mine = off.get(el), off_ = both(drawn, mine), from = old.y - before + off_.y, to = now.y - scrolled, y = from - to - led.y
         // What finds no room in its line any more, or finds it again, stands somewhere else in the other: it goes there from where
         // it stood. Within its line it is moved at once, by words beside it or a pointer that rests there, which no change tells.
         const x = Math.abs(y) >= 1 || Math.abs(mine?.x ?? 0) >= 1 ? aside(old.x + off_.x - now.x - led.x, now.wide - old.wide) : 0
-        const moved = Math.abs(y) >= 1 || Math.abs(x) >= 1, goes = moved && Math.min(old.y - before, now.y - scrolled) < high && !holds(el)
+        const moved = Math.abs(y) >= 1 || Math.abs(x) >= 1, saw = seen(from, old.tall), sees = seen(to, now.tall)
+        let goes = moved && (saw || sees) && !holds(el)
+        if (goes && from < 0 && to < 0) { const by = went(el); if (by !== undefined && Math.abs(by + off_.y - (from - to)) >= 1) goes = false }
+        if (goes && saw !== sees && past(el, from, to)) {
+          if (sees) run(el, [{ opacity: 0 }, {}])
+          continue
+        }
         if (goes) run(el, [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }])
         if (goesIn(el, deep)) go(el, deep + 1, moved && !goes ? led : both(led, { x, y }), off_)
       }
@@ -153,6 +185,7 @@ export function rowsGlide(list: HTMLElement): () => void {
     changes.disconnect()
     sizes.disconnect()
     offScroll()
+    offPlaced()
     document.removeEventListener('input', types, true)
     for (const [el, a] of [...runs]) { a.cancel(); gliding.delete(el) }
   }

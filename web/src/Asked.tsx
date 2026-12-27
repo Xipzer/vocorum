@@ -15,6 +15,7 @@ import { useMessageAge } from './message-age.ts'
 import { Panel, type Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { useStable } from './stable.ts'
+import { useStill } from './StillRows.tsx'
 import { STATE_WORDS } from './state-words.ts'
 import { machineName, nameVersion, store, useStore } from './store.ts'
 import { ageIn, plain } from './text.ts'
@@ -94,7 +95,7 @@ export function AskedPanel({ thread, onClose, onJump }: { thread: string; onClos
 
 export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen: (id: string) => void; onJump: Jump }) {
   drawn('asked')
-  const { reply, earlier, failed, again } = useAsks(thread), away = useAwaySaid()
+  const { again, ...told } = useAsks(thread), { reply, earlier, failed, away } = useStill({ ...told, away: useAwaySaid() })
   const users = useStore((d) => d.state?.users), named = useStore((d) => nameVersion(d.state))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const names = useCallback((text: string) => plain(text), [users, named])

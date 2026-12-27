@@ -4,6 +4,7 @@
 // taken once, by the list it names. Not a copy of the message and not an absolute scroll alone: the
 // row's id and its offset in the list's body.
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { scrollerOf } from './scroller.ts'
 import { grantOf, store } from './store.ts'
 import { TAB_MEMORY_MS } from './tab-memory.ts'
 
@@ -34,14 +35,6 @@ export const placeFor = <T = undefined>(list: string) => kept?.list === list && 
 /** Put a kept row back where it stood in `body`, or the list where it was when the row is gone. */
 export function restorePlace(body: HTMLElement, place: { id: string; y: number; top: number }, row: Element | null) {
   body.scrollTop = row ? body.scrollTop + (row.getBoundingClientRect().top - body.getBoundingClientRect().top) - place.y : place.top
-}
-
-/** What scrolls a list's body: itself, or on a chat's own page the page around it. */
-export function scrollerOf(body: HTMLElement) {
-  for (let el: HTMLElement | null = body; el; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el
-  }
-  return body
 }
 
 /** The row `id` was picked: its row is the nearest `[data-place]` around `from`, in that list's body. */
