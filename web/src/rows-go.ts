@@ -29,6 +29,8 @@ export class RowsGo {
   private timer = 0
   // What is on a way of its own to another height, and how tall it was when last seen.
   private growing = new Map<HTMLElement, number>()
+  // By how much all of it has grown since the rows were noted; undefined: nothing did.
+  private more?: number
 
   constructor(private pane: HTMLElement, private rows: HTMLElement) {}
 
@@ -124,6 +126,7 @@ export class RowsGo {
       if (height === undefined) return false
       were.set(part, height)
     }
+    this.more = were.size ? 0 : undefined
     // One that has gone out of the list on its last frame had nothing left to give, or that is a change like any other.
     for (const [part, height] of were) if (part.isConnected) this.grew(part, part.offsetHeight - height)
     return true
@@ -132,6 +135,7 @@ export class RowsGo {
     const { note } = this, at = note?.rows.findIndex(({ row }) => row.contains(part)) ?? -1
     if (!note || !by) return
     note.tall += by
+    this.more = (this.more ?? 0) + by
     // Above all that is noted: the rows all go with it.
     if (at < 0) {
       if (note.rows[0] && part.compareDocumentPosition(note.rows[0].row) & Node.DOCUMENT_POSITION_FOLLOWING) for (const row of note.rows) row.y += by
@@ -157,11 +161,16 @@ export class RowsGo {
     const was = this.note, { pane } = this
     if (!was || was.width !== pane.clientWidth || (rose === null && !turned && was.height !== pane.clientHeight)) return this.stands()
     // Two heights rounded to a pixel each.
-    const least = this.growing.size ? 2 : 1
+    const least = this.more === undefined ? 1 : 2
     const kept = was.rows.filter(({ row }) => row.isConnected && row.parentElement === this.rows)
     const last = kept.at(-1)
     if (!last || reducedMotion() || document.visibilityState !== 'visible') return this.stands()
-    const base = rose === null ? was.scroll - pane.scrollTop : last.y - last.row.offsetTop
+    let base = rose === null ? was.scroll - pane.scrollTop : last.y - last.row.offsetTop
+    // Above his place, what grows by itself has the list placed anew for it in each frame: nothing on the screen moved by that.
+    if (rose === null && this.more) {
+      const off = (by: number) => kept.reduce((sum, { row, y }) => sum + (y + row.offsetHeight > was.scroll && y < was.scroll + was.height ? Math.abs(y - row.offsetTop - by) : 0), 0)
+      if (off(base + this.more) < off(base)) base += this.more
+    }
     const ways = new Map<HTMLElement, number>()
     for (const { row, y } of kept) ways.set(row, y - row.offsetTop - base)
     const grown = kept.filter(({ row, h }) => Math.abs(row.offsetHeight - h) >= least && (row !== last.row || rose === null || Math.abs(row.offsetHeight - h - rose) < 2 || row.offsetHeight < h))
