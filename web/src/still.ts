@@ -92,6 +92,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
   // reduced each rule takes its animation away (tests/stylesheets.test.ts).
   const long = new WeakSet<Animation>()
   const lengthen = (animations: Animation[]) => {
+    const longer: Array<() => void> = []
     for (const a of animations) {
       if (!(a instanceof CSSAnimation) || long.has(a) || !endless(a) || a.playState === 'idle') continue
       const effect = a.effect as KeyframeEffect
@@ -100,10 +101,14 @@ export function installStill(root: HTMLElement = document.documentElement) {
       if (direction !== 'normal' || rounds < 2 || !Number.isFinite(rounds)) continue
       const one = effect.getKeyframes()
       if (one.some((frame) => /^step/.test(frame.easing))) continue
-      effect.setKeyframes(Array.from({ length: rounds }, (_, r) => one.map(({ computedOffset, ...frame }) => ({ ...frame, offset: (r + computedOffset) / rounds }))).flat())
-      effect.updateTiming({ duration: Number(duration) * rounds })
       long.add(a)
+      longer.push(() => {
+        effect.setKeyframes(Array.from({ length: rounds }, (_, r) => one.map(({ computedOffset, ...frame }) => ({ ...frame, offset: (r + computedOffset) / rounds }))).flat())
+        effect.updateTiming({ duration: Number(duration) * rounds })
+      })
     }
+    // All are read before one is written: what is read of the next would have the page's styles worked out anew.
+    for (const write of longer) write()
   }
   // Those that belong together (a run's three dots, rising from behind the box) come into sight a few frames apart: one
   // that stood for a moment only goes on where it would be had it not, so they stay in step.
@@ -149,15 +154,25 @@ export function installStill(root: HTMLElement = document.documentElement) {
   }
   // A CSS animation announces itself when it starts, paused or not; its element's own animations
   // and its pseudo-elements' are taken then.
+  // Rows that load start theirs by the dozen in one frame. They are taken together at the end of the events, before it is drawn.
+  const begun = new Set<Element>()
+  let taking = 0
   const started = (e: Event) => {
-    const el = e.target
-    if (!(el instanceof Element)) return
-    const animations = el.getAnimations({ subtree: true })
-    const pane = el.closest('[data-covered]')
-    if (pane && under.has(pane)) goUnder(animations)
-    watch(animations)
-    lengthen(animations)
-    take(animations)
+    if (!(e.target instanceof Element)) return
+    begun.add(e.target)
+    taking ||= requestAnimationFrame(() => {
+      taking = 0
+      const all = new Set<Animation>()
+      for (const el of begun) {
+        const animations = el.getAnimations({ subtree: true }), pane = el.closest('[data-covered]')
+        if (pane && under.has(pane)) goUnder(animations)
+        for (const a of animations) all.add(a)
+      }
+      begun.clear()
+      watch([...all])
+      lengthen([...all])
+      take([...all])
+    })
   }
   // The display's rate, read again each time the window comes into use, since it may be on another screen.
   const measure = () => {
@@ -202,6 +217,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
     release()
     view.disconnect()
     document.removeEventListener('animationstart', started, true)
+    cancelAnimationFrame(taking)
     window.removeEventListener('focus', update)
     window.removeEventListener('blur', update)
     document.removeEventListener('visibilitychange', update)

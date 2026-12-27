@@ -164,3 +164,27 @@ test.skipIf(!behaviour).each(['60 Hz', 'fast'])('endless motion out of view hold
   expect(await time()).toBeLessThan(held + 1200)
   await p.context().close()
 })
+
+// A list that loads starts two motions on each of its shapes in one frame. Read and written one by one, each had the
+// page's styles worked out anew.
+test.skipIf(!behaviour)('motions that start together are all read before one of them is changed', async () => {
+  const p = await open(f, busy)
+  try {
+    const told = await p.evaluate(async () => {
+      const told: string[] = [], proto = KeyframeEffect.prototype, { getKeyframes, setKeyframes } = proto
+      proto.getKeyframes = function () { told.push('r'); return getKeyframes.call(this) }
+      proto.setKeyframes = function (frames) { told.push('w'); setKeyframes.call(this, frames) }
+      const room = document.createElement('div')
+      room.style.cssText = 'position:fixed;inset:0 auto auto 0;z-index:99'
+      room.innerHTML = '<div class="working-dots"><i></i><i></i><i></i></div>'.repeat(4)
+      document.body.append(room)
+      // A row's dots begin one after the other, and the first of each row in the same frame.
+      while (told.filter((t) => t === 'w').length < 12) { told.push(' '); await new Promise((r) => requestAnimationFrame(r)) }
+      room.remove()
+      Object.assign(proto, { getKeyframes, setKeyframes })
+      return told.join('').split(' ').filter(Boolean)
+    })
+    expect(told.filter((frame) => !/^r+w+$/.test(frame)), 'frames in which one was read after another was written').toEqual([])
+    expect(Math.max(...told.map((frame) => frame.length)), 'more than one in a frame').toBeGreaterThan(2)
+  } finally { await p.context().close() }
+}, 60_000)
