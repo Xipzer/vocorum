@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import http2 from 'node:http2'
 import https from 'node:https'
-import type net from 'node:net'
+import net from 'node:net'
 import type tls from 'node:tls'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
@@ -216,11 +216,11 @@ test('a far sender is not stopped after each 64 KB, and the hub holds no more th
   const open: http2.ServerHttp2Stream[] = []
   const listener = new PrivateListener({ address: '127.0.0.1', port: 0, httpPort: null, names: [NAME], allowedCidrs: ['127.0.0.0/8'] }, t.paths.ca, {
     // A disk that takes nothing: what the hub was sent stays in memory.
-    attach: (server) => void server.on('request', (req) => open.push((req as unknown as http2.Http2ServerRequest).stream)),
+    attach: (server) => void server.on('request', (req, res) => (req.method === 'GET' ? res.end('ok') : open.push((req as unknown as http2.Http2ServerRequest).stream))),
     tailscaleLogins: () => new Map(),
   })
   await listener.start()
-  const s = http2.connect(`https://127.0.0.1:${listener.port}`, { ca, servername: NAME })
+  const s = http2.connect(`https://127.0.0.1:${listener.port}`, { ca, servername: NAME, maxSessionMemory: 1000 })
   s.on('error', () => {}).setMaxListeners(0)
   const held = () => open.reduce((sum, stream) => sum + stream.readableLength, 0)
   const upload = () => void s.request({ ':method': 'POST', ':path': '/' }).on('error', () => {}).end(Buffer.alloc(2 * WIDE))
@@ -239,6 +239,8 @@ test('a far sender is not stopped after each 64 KB, and the hub holds no more th
     expect(one).toBeLessThanOrEqual(WIDE + 64 * 1024)
     for (let i = 1; i <= WIDE_UPLOADS; i++) upload()
     await settled(WIDE_UPLOADS + 1)
+    // A message on the same connection is still answered.
+    expect(await Promise.race([new Promise((resolve) => s.request({ ':path': '/' }).on('end', () => resolve('answered')).resume()), new Promise((resolve) => setTimeout(resolve, 5000))])).toBe('answered')
     // From here on each more adds little.
     const before = held()
     for (let i = 0; i < 20; i++) upload()
@@ -248,6 +250,73 @@ test('a far sender is not stopped after each 64 KB, and the hub holds no more th
     await vi.waitFor(() => expect(s.remoteSettings.initialWindowSize).toBe(WIDE), 5000)
     upload()
     expect(await settled(1)).toBeGreaterThan(WIDE / 2)
+  } finally {
+    s.destroy()
+    await listener.stop()
+  }
+})
+
+test('a message does not wait behind the photos on a weak line', async () => {
+  const listener = new PrivateListener({ address: '127.0.0.1', port: 0, httpPort: null, names: [NAME], allowedCidrs: ['127.0.0.0/8'] }, t.paths.ca, {
+    attach: (server) => void server.on('request', (req, res) => { req.on('end', () => res.end('ok')).resume() }),
+    tailscaleLogins: () => new Map(),
+  })
+  await listener.start()
+  // What the device sends stands in a queue without an end and leaves it at 400 KB a second.
+  const line = net.createServer((device) => {
+    const hub = net.connect(listener.port, '127.0.0.1'), queue: Buffer[] = []
+    let last = performance.now()
+    const drain = setInterval(() => {
+      let room = (performance.now() - last) * 400
+      last = performance.now()
+      while (queue.length && room > 0) {
+        const part = queue[0]!.subarray(0, Math.ceil(room))
+        room -= part.length
+        hub.write(part)
+        if (part.length === queue[0]!.length) queue.shift()
+        else queue[0] = queue[0]!.subarray(part.length)
+      }
+    }, 5)
+    const end = () => { clearInterval(drain); device.destroy(); hub.destroy() }
+    device.on('data', (bytes: Buffer) => queue.push(bytes)).on('error', end).on('close', end)
+    hub.on('data', (bytes) => device.write(bytes)).on('error', end).on('close', end)
+  })
+  await new Promise<void>((resolve) => line.listen(0, '127.0.0.1', () => resolve()))
+  const s = http2.connect(`https://127.0.0.1:${(line.address() as net.AddressInfo).port}`, { ca, servername: NAME })
+  s.on('error', () => {})
+  const ask = (method: string, body?: Buffer) => new Promise<number>((resolve, reject) => {
+    const began = performance.now()
+    s.request({ ':method': method, ':path': '/' }).on('error', reject).on('end', () => resolve(performance.now() - began)).resume().end(body)
+  })
+  try {
+    await ask('GET')
+    const photos = Promise.all([1, 2, 3].map(() => ask('POST', Buffer.alloc(1 << 20)))), waits: number[] = []
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      waits.push(await ask('GET'))
+    }
+    // All three in the queue at once: more than four seconds.
+    expect(Math.max(...waits), String(waits)).toBeLessThan(2500)
+    await photos
+  } finally {
+    s.destroy()
+    line.close()
+    await listener.stop()
+  }
+})
+
+test('while the answer to a small request takes long the hub does not go on measuring', async () => {
+  const listener = new PrivateListener({ address: '127.0.0.1', port: 0, httpPort: null, names: [NAME], allowedCidrs: ['127.0.0.0/8'] }, t.paths.ca, {
+    attach: (server) => void server.on('request', (req, res) => { req.on('end', () => setTimeout(() => res.end('ok'), 1500)).resume() }),
+    tailscaleLogins: () => new Map(),
+  })
+  await listener.start()
+  const s = http2.connect(`https://127.0.0.1:${listener.port}`, { ca, servername: NAME })
+  let pings = 0
+  s.on('error', () => {}).on('ping', () => pings++)
+  try {
+    await new Promise((resolve, reject) => s.request({ ':method': 'POST', ':path': '/' }).on('error', reject).on('end', resolve).resume().end('ten letters'))
+    expect(pings).toBeLessThan(10)
   } finally {
     s.destroy()
     await listener.stop()

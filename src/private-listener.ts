@@ -22,7 +22,7 @@ import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, s
 import type { PrivateListenerConfig } from './config.ts'
 import { listenAt } from './open-door.ts'
 import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
-import { AT_ONCE, WIDE, wideUploads } from './upload-window.ts'
+import { AT_ONCE, HELD_MB, WIDE, wideUploads } from './upload-window.ts'
 
 const WILDCARD = new Set(['0.0.0.0', '::', '', '*'])
 const RETRY_MS = 5000
@@ -497,7 +497,8 @@ export class PrivateListener {
     }
     // HTTP/2 for the apps that offer it in ALPN, HTTP/1.1 for everything else (WebSockets too).
     // The compatibility request and response stand in for http's, so every handler is the same.
-    const tls = http2.createSecureServer({ ...options, allowHTTP1: true, settings: { initialWindowSize: WIDE, maxConcurrentStreams: AT_ONCE } })
+    // Node stops a whole connection once 10 MB of it lie in memory, messages too: more than all its uploads may leave there.
+    const tls = http2.createSecureServer({ ...options, allowHTTP1: true, maxSessionMemory: HELD_MB, settings: { initialWindowSize: WIDE, maxConcurrentStreams: AT_ONCE } })
     wideUploads(tls)
     // The way out if a line ever does worse with it: off, and one restart of the hub.
     if (process.env['VOCORUM_PACED'] !== 'off') paced(tls)
