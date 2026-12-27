@@ -42,7 +42,7 @@ export type Share = { id: string; friend: string; machine: string; folder: strin
 export type JobState = 'asked' | 'open' | 'draft' | 'ended' | 'refused'
 const past = (s: JobState) => s === 'ended' || s === 'refused'
 /** A reason as it stands there speaks to that owner; here it is about him. */
-const asTheirs = (why: string, name: string) => why.replace(/^You (?=said|stopped)/, `${name} `).replace(/^This computer(?=’s Vocorum)/, name)
+const asTheirs = (why: string, name: string) => why.replace(/^You (?=said|stopped)/, () => `${name} `).replace(/^This computer(?=’s Vocorum)/, () => name)
 const NO_ANSWER = 'Your agent had no answer'
 /** What waits for him where all else went in by itself. */
 const waiting = (left: Change[]) => {
