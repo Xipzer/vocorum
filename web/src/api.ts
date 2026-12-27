@@ -470,6 +470,7 @@ export class ApiError extends Error {
 const UPLOAD_PIECE = 1024 * 1024
 
 import { itsTurn } from './chat-first.ts'
+import { askedAhead } from './ahead.ts'
 import { heldAnswer, hold, holds } from './held-answers.ts'
 import { currentInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
@@ -708,8 +709,9 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   const reads = (init.method ?? 'GET') === 'GET', keeps = reads && holds(path), had = keeps ? heldAnswer(path) : undefined
   if (keeps) headers.set('x-vocorum-had', had?.tag ?? '')
   const lost = () => { throw new ApiError(0, LOST) }
+  const send = () => fetch(path, { ...init, headers, body, credentials: 'same-origin' })
   const asked = performance.now()
-  const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
+  const response = await (reads ? askedAhead(path, headers, init.signal, send) : send()).catch(lost)
   if (response.ok) for (const heard of answered) heard(asked)
   began?.()
   // The connection can also drop, or the request be ended, part of the way through the answer.

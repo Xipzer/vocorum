@@ -1,6 +1,7 @@
 // Applies this device's theme and accent before the first paint, so a reload never flashes the default look.
 // What a guest sees (view.js) is a page of its own: its script comes in before every other part, and only there.
-if (/^\/view-as\/|[?&]view=\d/.test(location.pathname + location.search)) document.write('<script src="/view.js"></scr' + 'ipt>')
+var guest = /^\/view-as\/|[?&]view=\d/.test(location.pathname + location.search)
+if (guest) document.write('<script src="/view.js"></scr' + 'ipt>')
 try {
   var root = document.documentElement
   // Any theme by its id (themes.ts); a build without that theme's sheet shows Vocorum and corrects itself.
@@ -57,3 +58,23 @@ try {
     document.head.appendChild(document.createElement('style')).textContent = '@view-transition { navigation: auto }'
   }
 } catch (e) {}
+// What every start asks the hub first goes now, while the page's big script is still being read: who is signed in, the state,
+// and the chat in the address. The page takes an answer only where it would have asked the same, word for word (ahead.ts).
+// Not in a guest's page: its door to the hub (view.js) is not there yet.
+if (!guest) (function () {
+  var asked = window.askedAhead = {}
+  var ask = function (path, headers) {
+    if ('__TAURI_INTERNALS__' in window && typeof DecompressionStream !== 'undefined') headers['x-vocorum-packed'] = 'gzip'
+    var stop = new AbortController(), answer = fetch(path, { headers: headers, credentials: 'same-origin', signal: stop.signal })
+    answer.catch(function () {})
+    asked[path] = { headers: headers, answer: answer, stop: stop }
+  }
+  try {
+    var owner = localStorage.getItem('messagesOwner'), next = JSON.parse(localStorage.getItem('askAhead'))
+    if (!owner || !next || next.owner !== owner) return
+    ask('/client/auth/status', {})
+    ask('/client/state', { 'x-vocorum-state': next.state })
+    var chat = /^#\/c\/(\d+)$/.exec(location.hash), seen = JSON.parse(localStorage.getItem('seen:' + owner)) || {}
+    if (chat) ask('/client/channels/' + chat[1] + '/messages?limit=50&read=' + (seen[chat[1]] || '0'), { 'x-vocorum-had': '' })
+  } catch (e) {}
+})()

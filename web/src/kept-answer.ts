@@ -7,6 +7,8 @@
 
 import { ANSWER, database, settled, written } from './kept-start.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
+import { asTags } from '../../src/state-pieces.ts'
+import { askAhead } from './ahead.ts'
 import type { Held, Keep, KeptAnswer } from './state-reader.ts'
 
 type Head = { owner: string; at: number; whose: Held['whose']; steps: string; order: KeptAnswer['order'] }
@@ -56,6 +58,7 @@ async function put(held: Held) {
     if (!still()) return tx.abort()
     store.put({ owner, at: Date.now(), whose: held.whose, steps: held.steps, order: held.pieces.map(({ key, print }) => [key, print]) } satisfies Head, HEAD)
     await done
+    askAhead(asTags(held.steps, held.pieces.map(({ print }) => print)))
   } finally { db.close() }
 }
 
