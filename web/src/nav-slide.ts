@@ -208,8 +208,9 @@ export function pageHold(page: HTMLElement) {
 }
 /** Another page is still on its way in over this one: a finger beside that one is not for this. */
 export const pageCovered = (page: Element) => Boolean(navRun?.page && navRun.page !== page && !navRun.to)
-/** The page is on its way off: Back, or a finger's let-go. */
-export const pageOff = (page: Element | null) => Boolean(page && navRun?.page === page && navRun.to)
+const off = new WeakSet<Element>()
+/** The page is on its way off (Back, or a finger's let-go), or off already and only not taken out of the app yet. */
+export const pageOff = (page: Element | null) => Boolean(page && (navRun?.page === page ? navRun.to : off.has(page)))
 /** A finger draws the page down, off what it was opened from. Still on its way in, it goes on to its place from where it is,
  *  and what lies beneath with it. */
 export function pageDrawn(page: HTMLElement) {
@@ -259,6 +260,7 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
   const root = document.documentElement
   const settle = () => {
     delete root.dataset['paging']
+    if (to) off.add(page); else off.delete(page)
     // A page that has gone stays off the screen until it is taken away, and what it was opened from until it is back.
     page.style.transform = to && page.isConnected ? pageFrame(1).page.transform : ''
     for (const el of under) el.style.transform = el.style.filter = ''

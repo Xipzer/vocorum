@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { slower } from './flash-kit.ts'
+import { answersLate, slower } from './flash-kit.ts'
 import { behaviour, engine, MODES } from './fold-kit.ts'
 import { inTurn } from './helpers.ts'
 import { boxOf, f, hold, leaves, midway, OVERS, s, startOvers, WAYS, type At, type Over } from './overs-kit.ts'
@@ -320,6 +320,26 @@ test.skipIf(!behaviour)('as a page goes, the second tap of a quick double one on
     await p.locator(one.is).waitFor({ state: 'detached' })
     await rest()
     expect(await heardOf(p), 'the row of Notifications he saw').toEqual([`page: ${id}`])
+
+    // Swiped off, and still in the page: the app hears of it only now, and is busy. A press then does not send it off once more.
+    await answersLate(p, 500)
+    const last = over('Notifications')
+    await p.goto('about:blank')
+    await last.from(at)
+    const bell = (await last.by(at).boundingBox())!
+    await press(last.by(at))
+    await p.locator(last.is).waitFor()
+    await rest()
+    await leaves(at, last, 'swiped', await boxOf(p, last))
+    expect(await p.evaluate(async ({ is, x, y }) => {
+      const page = document.querySelector(is)!, frame = () => new Promise((done) => requestAnimationFrame(done)), off = () => page.getBoundingClientRect().left >= innerWidth - 1
+      while (!off() || page.getAnimations().some((a) => a.playState === 'running')) await frame()
+      const there = page.isConnected
+      document.elementFromPoint(x, y)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }))
+      while (page.isConnected && off()) await frame()
+      return { there, cameBack: page.isConnected }
+    }, { is: last.is, x: bell.x + bell.width / 2, y: bell.y + bell.height / 2 })).toEqual({ there: true, cameBack: false })
+    await p.locator(last.is).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
 
