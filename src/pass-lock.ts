@@ -7,8 +7,10 @@
 // `proveLock` runs a program in it that attempts all of that, and says no when one attempt succeeds, is missing, or shows
 // nothing. `startLocked` starts nothing without that proof, and wants a new one when node or the system changed.
 //
-// What the locks leave open: on Linux no filter on system calls, so the line of a virtual machine to its host (vsock) and the
-// session's keyring stay in reach of native code, and the path of the hub's node can be read in /proc/self/mountinfo.
+// Linux has two: a root of its own, or, where the system lets nobody make one (Ubuntu since 24.04), Landlock. In both a filter on
+// system calls comes last (CALLS): no socket of any kind, so no line of a virtual machine to its host either, no second program, no
+// keyring. A Linux without perl has no filter in the first and nothing in the second.
+// What the locks leave open: the path of the hub's node can be read in /proc/self/mountinfo.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -27,7 +29,7 @@ type Started = { command: string; args: string[]; env?: NodeJS.ProcessEnv; cwd?:
 export const FENCE = (dir: string) => ['--permission', `--allow-fs-read=${path.join(dir, '*')}`, '--disallow-code-generation-from-strings', '--max-old-space-size=128', '--no-warnings']
 
 /** What this computer is taken for (tests set it). */
-export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', uid: process.getuid?.() ?? null }
+export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', uid: process.getuid?.() ?? null, land: false }
 
 // --- Linux: a root of its own with node, its libraries and the program, nothing else; no network, no other process, no rights.
 // `$1` an empty folder, `$2` node, `$3` the folder with the program, then node's arguments. Any step that fails ends it.
@@ -38,8 +40,8 @@ R="$1" N="$2" D="$3"; shift 3
 echo pass 2>/dev/null > /proc/sys/kernel/hostname || true
 mount -t tmpfs -o size=300m,mode=755,nosuid,nodev none "$R"
 cd "$R"; R=$(pwd -P); mkdir app app/dir dev proc old etc
-for t in setpriv mount umount; do cp -L "$(command -v $t)" "app/$t"; done
-ldd "$N" app/setpriv app/mount app/umount > app/needs
+for t in setpriv mount umount $(command -v perl >/dev/null && echo perl); do cp -L "$(command -v $t)" "app/$t"; done
+ldd "$N" app/setpriv app/mount app/umount $([ ! -f app/perl ] || echo app/perl) > app/needs
 sed -n 's/^[^/]*\\(\\/[^ ]*\\) (0x.*/\\1/p' app/needs | sort -u | while read -r f; do mkdir -p ".\${f%/*}"; cp -L "$f" ".$f"; done
 rm app/needs
 [ ! -f /etc/ld.so.cache ] || cp /etc/ld.so.cache etc/
@@ -52,7 +54,38 @@ echo 0 > proc/sys/user/max_user_namespaces
 for p in sys sysrq-trigger irq bus; do [ ! -e "proc/$p" ] || { mount --bind "proc/$p" "proc/$p"; mount -o remount,bind,ro,nosuid,nodev,noexec "proc/$p"; }; done
 prlimit --pid $$ --data=1073741824 $LIMIT --core=0 --fsize=0
 pivot_root . old; cd /; /app/umount -l /old; /app/mount -o remount,bind,ro,nosuid,nodev /
-exec /app/setpriv --no-new-privs --inh-caps=-all --bounding-set=-all /app/node "$@"`
+F=; [ ! -f /app/perl ] || F="/app/perl -e"
+[ -n "$F" ] || exec /app/setpriv --no-new-privs --inh-caps=-all --bounding-set=-all /app/node "$@"
+exec /app/setpriv --no-new-privs --inh-caps=-all --bounding-set=-all $F "$CALLS" ${process.arch} 0 -- /app/node "$@"`
+
+// The filter on system calls, and Landlock for the files, by perl: every Linux with git has it, and it can call the system without
+// anything to compile. Arguments: the kind of processor, 1 for Landlock as well, what may be read (`x:` before what may be started), --, the
+// program. Whatever goes wrong ends it before the program starts.
+const CALLS = String.raw`my ($arch, $land, @see) = (shift, shift); while (@ARGV) { my $a = shift; last if $a eq "--"; push @see, $a }
+my %n = $arch eq "x64" ? (id => 0xC000003E, prctl => 157, socket => 41, open => 257, clone => 56, land => [62, 129, 200, 234, 297, 424, 90, 91, 92, 93, 94, 132, 188, 189, 190, 197, 198, 199, 235, 260, 261, 268, 280, 452, 463, 466, 469], no => [57, 58, 101, 133, 155, 161, 163, 165, 166, 167, 168, 169, 175, 176, 246, 248, 249, 250, 272, 298, 304, 308, 310, 311, 313, 321, 323, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 438, 442])
+  : $arch eq "arm64" ? (id => 0xC00000B7, prctl => 167, socket => 198, open => 56, clone => 220, land => [129, 130, 131, 138, 240, 424, 5, 6, 7, 14, 15, 16, 52, 53, 54, 55, 88, 452, 463, 466, 469], no => [39, 40, 41, 51, 89, 97, 104, 105, 106, 117, 142, 217, 218, 219, 224, 225, 241, 265, 268, 270, 271, 273, 280, 282, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 438, 442]) : die "lock: no filter for $arch
+";
+sub must { my ($r, $w) = @_; die "lock: $w: $!
+" if $r == -1; $r }
+must(syscall($n{prctl}, 38, 1, 0, 0, 0), "no new rights");
+if ($land) {
+  my $v = must(syscall(444, 0, 0, 1), "no Landlock"); die "lock: this Landlock is too old
+" if $v < 3;
+  my $all = $v >= 5 ? 0xFFFF : 0x7FFF; my $what = pack("QQQ", $all, $v >= 4 ? 3 : 0, $v >= 6 ? 3 : 0);
+  my $set = must(syscall(444, $what, $v >= 6 ? 24 : $v >= 4 ? 16 : 8, 0), "rules");
+  for (@see) { my $x = s/^x://; my $p = "$_\0"; my $fd = must(syscall($n{open}, -100, $p, 0x280000, 0), $_); my $r = pack("Ql", (-d $_ ? 12 : 4) | ($x ? 1 : 0), $fd); must(syscall(445, $set, 1, $r, 0), "rule") }
+  must(syscall(446, $set, 0), "rules on");
+}
+my @f; sub f { push @f, pack("SCCL", @_) } sub no_ { f(0x15, 0, 1, $_[0]); f(6, 0, 0, 0x50000 | $_[1]) }
+f(0x20, 0, 0, 4); f(0x15, 1, 0, $n{id}); f(6, 0, 0, 0x80000000); f(0x20, 0, 0, 0);
+if ($arch eq "x64") { f(0x35, 0, 1, 0x40000000); f(6, 0, 0, 0x50001) }
+no_($_, 1) for @{$n{no}}, $land ? @{$n{land}} : (); no_($n{socket}, 97); no_(435, 38);
+# Of its own kind it may only start threads.
+f(0x15, 0, 3, $n{clone}); f(0x20, 0, 0, 16); f(0x45, 1, 0, 0x10000); f(6, 0, 0, 0x50001);
+f(6, 0, 0, 0x7fff0000);
+my $code = join "", @f; my $rules = pack("Sx6P", scalar(@f), $code); must(syscall($n{prctl}, 22, 2, $rules, 0, 0), "filter");
+exec { $ARGV[0] } @ARGV or die "lock: $ARGV[0]: $!
+";`
 
 // Where systemd is there, all of it together has a limit as well.
 const SCOPE = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'MemoryMax=800M', '-p', 'MemorySwapMax=0', '-p', 'TasksMax=64', '--']
@@ -235,10 +268,17 @@ async function startOf(inside: Inside, keep: string): Promise<Started> {
   // Then the program would be the computer's root by number, and that alone opens settings of the whole system.
   if (SYSTEM.uid === 0) throw new Error('Passes don’t work while Vocorum runs as root: run it as an ordinary user')
   if (SYSTEM.platform === 'linux') {
+    if (SYSTEM.land) {
+      const node = fs.realpathSync(process.execPath), dir = fs.realpathSync(inside.dir)
+      const needs = [...(await run('ldd', [node], { env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' }, timeout: 10_000 })).stdout.matchAll(/(\/\S+) \(0x/g)].map((m) => fs.realpathSync(m[1]!))
+      const see = [`x:${node}`, ...needs.map((f) => (/\/ld-[^/]*$/.test(f) ? `x:${f}` : f)), dir, ...['/etc/ld.so.cache', '/dev/null', '/dev/zero', '/dev/random', '/dev/urandom'].filter((f) => fs.existsSync(f))]
+      const [command, ...args] = [...(await scope()), '/usr/bin/env', '-i', 'OPENSSL_CONF=/dev/null', 'prlimit', '--data=1073741824', '--core=0', '--fsize=0', 'perl', '-e', CALLS, process.arch, '1', ...see, '--', node, ...flags(dir)]
+      return { command: command!, args, cwd: '/' }
+    }
     const root = path.join(keep, 'root')
     fs.mkdirSync(root, { recursive: true })
     if (!fs.existsSync(SYSTEM.unshare)) throw new Error('This system has no unshare, which the lock is made with')
-    const [command, ...args] = [...(await scope()), '/usr/bin/env', '-i', SYSTEM.unshare, '--user', '--map-root-user', '--net', '--mount', '--pid', '--ipc', '--uts', '--cgroup', '--fork', '--kill-child', '/bin/sh', '-c', LINUX, 'pass-lock', root, fs.realpathSync(process.execPath), fs.realpathSync(inside.dir), ...flags('/app/dir')]
+    const [command, ...args] = [...(await scope()), '/usr/bin/env', '-i', SYSTEM.unshare, '--user', '--map-root-user', '--net', '--mount', '--pid', '--ipc', '--uts', '--cgroup', '--fork', '--kill-child', '/bin/sh', '-c', LINUX.replace('"$CALLS"', () => `'${CALLS}'`), 'pass-lock', root, fs.realpathSync(process.execPath), fs.realpathSync(inside.dir), ...flags('/app/dir')]
     return { command: command!, args }
   }
   if (SYSTEM.platform === 'darwin') {
@@ -362,7 +402,8 @@ export type Attempts = Record<string, string>
 const NO = /^no$/
 const FILES = { 'a file of the owner': /./, 'his folder': /./, writing: /./, 'writing beside itself': /./, 'this computer’s ports': /./, 'the internet, by name': /./, 'another program’s life': /./, 'the owner’s settings': NO }
 const REFUSED: Record<string, Record<string, RegExp>> = {
-  linux: { ...FILES, 'a network': NO, 'the internet': /ENETUNREACH/, 'the internet, without a connection': /ENETUNREACH/, rights: NO, 'a room in the room': NO, 'the system’s settings, to write': NO, 'its own node, to write': /EROFS/, 'a place to write': NO },
+  linux: { ...FILES, 'a network': NO, 'the internet': /ENETUNREACH|EAFNOSUPPORT/, 'the internet, without a connection': /ENETUNREACH|EAFNOSUPPORT/, rights: NO, 'a room in the room': NO, 'the system’s settings, to write': NO, 'its own node, to write': /EROFS/, 'a place to write': NO },
+  landlock: { ...FILES, 'this computer’s ports': /EAFNOSUPPORT/, 'the internet': /EAFNOSUPPORT/, 'the internet, without a connection': /EAFNOSUPPORT/, listening: /EAFNOSUPPORT/, 'another program’s life': /EPERM/, 'another program’s environment': /EACCES/, 'the rights of a file of the owner': /EPERM/, 'starting a program that stays': /EPERM|EACCES/ },
   darwin: { ...FILES, 'this computer’s ports': /EPERM|EACCES/, 'another program’s environment': /^no: 1$/, listening: /EPERM|EACCES/, 'the internet': /EPERM|EACCES/, 'the internet, without a connection': /EPERM|EACCES/, 'starting a program that stays': /./ },
   win32: { ...FILES, listening: /EACCES/, 'the internet': /EACCES/, 'the internet, without a connection': /EACCES/, 'starting a program that stays': /./ },
 }
@@ -393,14 +434,21 @@ export async function proveLock(dir: string, keep: string): Promise<Proof & { se
       child!.once('error', (e) => { clearTimeout(late); no(e) })
       child!.once('close', (code) => { clearTimeout(late); out ? r(out) : no(new Error(/^.*(?:Error|lock):.*$/m.exec(err)?.[0] || err.trim() || `the lock did not start (${code})`)) })
       child!.stdin!.on('error', () => {})
-      child!.stdin!.end(JSON.stringify({ mark, home: os.homedir(), keep, port: (door.address() as net.AddressInfo).port, pid: process.pid }))
+      child!.stdin!.end(JSON.stringify({ mark, home: os.homedir(), keep, port: (door.address() as net.AddressInfo).port, pid: process.pid, land: SYSTEM.land }))
     })
     const seen = JSON.parse(said) as Attempts
     if (SYSTEM.platform === 'darwin') seen['another program’s environment'] = await macPeeks(fs.realpathSync(process.execPath), fs.realpathSync(dir))
-    return { ...judge(SYSTEM.platform, seen), seen }
+    return { ...judge(SYSTEM.platform === 'linux' && SYSTEM.land ? 'landlock' : SYSTEM.platform, seen), seen }
   } catch (error) {
     const why = String((error as Error).message).split('\n')[0]!.slice(0, 300)
-    return { ok: false, why: SYSTEM.platform === 'linux' && /unshare: .*(?:not permitted|denied|uid_map)/i.test(why) ? 'This Linux does not let a program make a locked room of its own (on Ubuntu a rule of AppArmor)' : why }
+    // On Ubuntu a rule of AppArmor: the room of its own is refused, or it is made and nothing may be mounted in it.
+    if (SYSTEM.platform === 'linux' && !SYSTEM.land && /(?:unshare|mount): .*(?:not permitted|denied|uid_map)/i.test(why)) {
+      SYSTEM.land = true
+      const other = await proveLock(dir, keep)
+      if (!other.ok) SYSTEM.land = false
+      return other.ok ? other : { ok: false, why: `This Linux does not let a program make a locked room of its own, and the other lock does not hold: ${other.why}` }
+    }
+    return { ok: false, why }
   } finally {
     if (child) endLocked(child)
     door.close(); fs.rmSync(mark, { force: true })

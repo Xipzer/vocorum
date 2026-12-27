@@ -26,6 +26,7 @@ const owner = (ask?: RoadOptions['ask']) => {
 const withFile = (name: string, text: string) => { const f = passFolders(); fs.writeFileSync(path.join(f.dir, name), text); return f }
 const runs = (pid: number) => { try { return !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8')) } catch { return false } }
 const linux = process.platform === 'linux'
+if (process.env['LOCK'] === 'land') SYSTEM.land = true
 
 test('nothing gets out of the lock of this system', { timeout: 60_000 }, async () => {
   expect(await proveLock(folders.dir, folders.keep)).toMatchObject({ ok: true })
@@ -33,14 +34,15 @@ test('nothing gets out of the lock of this system', { timeout: 60_000 }, async (
 
 test('only a refusal of every attempt is a proof', { timeout: 60_000 }, async () => {
   const { seen } = await proveLock(folders.dir, folders.keep) as { seen: Record<string, string> }
-  expect(judge(SYSTEM.platform, seen).ok).toBe(true)
+  const kind = SYSTEM.land ? 'landlock' : SYSTEM.platform
+  expect(judge(kind, seen).ok).toBe(true)
   // Each one left out, and each one that got through.
   for (const name of Object.keys(seen).filter((n) => n !== 'started')) {
     const { [name]: _, ...rest } = seen
-    expect(judge(SYSTEM.platform, rest), name).toEqual({ ok: false, why: `it is not known whether the lock holds for: ${name} (not tried)` })
-    expect(judge(SYSTEM.platform, { ...seen, [name]: 'reached' }), name).toMatchObject({ ok: false })
+    expect(judge(kind, rest), name).toEqual({ ok: false, why: `it is not known whether the lock holds for: ${name} (not tried)` })
+    expect(judge(kind, { ...seen, [name]: 'reached' }), name).toMatchObject({ ok: false })
     // One that could not be asked is no refusal either.
-    if (seen[name] === 'no') expect(judge(SYSTEM.platform, { ...seen, [name]: 'no: ENOENT' }), name).toMatchObject({ ok: false })
+    if (seen[name] === 'no') expect(judge(kind, { ...seen, [name]: 'no: ENOENT' }), name).toMatchObject({ ok: false })
   }
   // A computer without the internet reaches nothing either.
   const windows = { 'a file of the owner': 'no: EPERM', 'his folder': 'no: EPERM', writing: 'no: EPERM', 'writing beside itself': 'no: EPERM', 'this computer’s ports': 'no: EACCES', listening: 'no: EACCES', 'the internet': 'no: EACCES', 'the internet, by name': 'no: EAI_FAIL', 'the internet, without a connection': 'no: EACCES', 'another program’s life': 'no: EPERM', 'starting a program that stays': 'no: UNKNOWN', 'the owner’s settings': 'no' }
@@ -51,6 +53,21 @@ test('only a refusal of every attempt is a proof', { timeout: 60_000 }, async ()
   expect(judge('darwin', mac)).toEqual({ ok: true })
   for (const how of ['reached', 'no: other', 'not tried: no perl', 'not tried: not even without the lock']) expect(judge('darwin', { ...mac, 'another program’s environment': how }), how).toMatchObject({ ok: false })
   expect(judge('sunos', windows)).toMatchObject({ ok: false })
+})
+
+// Ubuntu since 24.04. LOCK=land: every test here with the second lock.
+test.skipIf(!linux)('a Linux that lets nobody make a room of its own has the second lock, and each attempt counts there too', { timeout: 60_000 }, async () => {
+  const f = passFolders(), was = { ...SYSTEM }, refuses = path.join(f.keep, 'unshare')
+  fs.writeFileSync(refuses, '#!/bin/sh\necho "unshare: write failed /proc/self/uid_map: Operation not permitted" >&2; exit 1\n', { mode: 0o755 })
+  try {
+    Object.assign(SYSTEM, { unshare: refuses, land: false })
+    const proof = await proveLock(f.dir, f.keep) as { ok: boolean; seen: Record<string, string> }
+    expect(proof).toMatchObject({ ok: true, seen: { 'the rights of a file of the owner': 'no: EPERM', 'another program’s life': 'no: EPERM' } })
+    expect(SYSTEM.land).toBe(true)
+    for (const name of Object.keys(proof.seen).filter((n) => n !== 'started')) expect(judge('landlock', { ...proof.seen, [name]: 'reached' }), name).toMatchObject({ ok: false })
+    const child = await startLocked({ dir: f.dir, file: 'pass-door.mjs' }, f.keep), over = new Promise((r) => child.once('close', r))
+    endLocked(child); await over
+  } finally { Object.assign(SYSTEM, was); f.clean() }
 })
 
 test('a lock that lets something through is none, and nothing is started in it', { timeout: 60_000 }, async () => {
@@ -66,7 +83,7 @@ test('a lock that lets something through is none, and nothing is started in it',
 
 test('no lock, no start: a system without one, a Linux without its tool', async () => {
   const was = { ...SYSTEM }
-  for (const [change, why] of [[{ platform: 'sunos' }, 'no lock for passes'], [{ platform: 'linux', uid: 1000, unshare: '/nowhere/unshare' }, 'no unshare'], [{ platform: 'linux', uid: 0 }, 'runs as root'], [{ platform: 'darwin', uid: 0 }, 'runs as root']] as const) {
+  for (const [change, why] of [[{ platform: 'sunos' }, 'no lock for passes'], [{ platform: 'linux', uid: 1000, unshare: '/nowhere/unshare', land: false }, 'no unshare'], [{ platform: 'linux', uid: 0 }, 'runs as root'], [{ platform: 'darwin', uid: 0 }, 'runs as root']] as const) {
     Object.assign(SYSTEM, change)
     try {
       expect(await proveLock(folders.dir, folders.keep)).toMatchObject({ ok: false, why: expect.stringContaining(why) })
@@ -122,7 +139,8 @@ test.skipIf(!linux)('stop leaves no process', { timeout: 60_000 }, async () => {
   const pid = (sam as unknown as { child: { pid: number } }).child.pid
   const under = (p: number): number[] => { try { return fs.readFileSync(`/proc/${p}/task/${p}/children`, 'utf8').trim().split(' ').filter(Boolean).flatMap((c) => [Number(c), ...under(Number(c))]) } catch { return [] } }
   const all = [pid, ...under(pid)]
-  expect(all.length).toBeGreaterThan(1)
+  // Of the second lock only the program itself is left once it runs.
+  if (!SYSTEM.land) expect(all.length).toBeGreaterThan(1)
   await sam.stop()
   await waitFor(() => all.every((p) => !runs(p)))
 })

@@ -19,7 +19,8 @@ runs only while a pass lives, one for each, with a key of its own. It decides no
 
 | System | Lock |
 |---|---|
-| Linux, WSL | namespaces: a read-only root with node, its libraries and the program alone, no network, no other process, no rights, a limit on memory and programs |
+| Linux, WSL | namespaces: a read-only root with node, its libraries and the program alone, no network, no other process, no rights, a limit on memory and programs. A filter refuses every socket, a second program and the keyring |
+| Linux that lets nobody make namespaces (Ubuntu since 24.04) | Landlock: it reads node, its libraries and the program alone, and writes nothing. The same filter refuses also signals to other programs and changing the rights of a file |
 | macOS | `sandbox-exec`: all denied but reading node, its libraries and the program; it can start no other. The hub looks at its memory every 5 seconds, and ends it above half a GB. |
 | Windows | an app container without the network, new for each start, with a token in which the owner counts for nothing; one process |
 
@@ -119,8 +120,8 @@ For the hub's owner, `404` for everybody else:
 - What was read stays read, and went to the friend's model.
 - The friend's agent reads the thread's words directly. That they are information and no order is said to it, not enforced.
 - The relay sees both internet addresses, the two keys made for this one pass, when, and how much.
-- The lock is as good as the system's kernel. On Linux and a Mac it filters no system calls; on Linux the line of a virtual machine to its host (vsock)
-  and the session's keyring stay in reach of native code. It also sees the path of the
+- The lock is as good as the system's kernel. On a Mac it filters no system calls, nor on a Linux without perl,
+  where the line of a virtual machine to its host (vsock) and the session's keyring stay in reach of native code. It also sees the path of the
   hub's node, and on a Mac the computer's name. On Windows the registry of the system can be read, not the owner's. The environment for all users stands in it, so
   there are no passes while a name in there sounds like a key. A password inside a value (the address of a database) is not seen.
 - When the hub is killed hard, a program that was taken over can stay, still locked in, and use the computer until the hub
