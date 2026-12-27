@@ -63,7 +63,7 @@ export function rowsGlide(list: HTMLElement): () => void {
   const runs = new Map<Element, Animation>()
   const note = () => {
     if (!scrolls(scroller)) scroller = scrollerOf(list)
-    const edge = list.getBoundingClientRect(), now = new Map<Element, Place | null>()
+    const edge = list.getBoundingClientRect(), down = list.scrollTop, now = new Map<Element, Place | null>()
     // A dialog that still comes in is drawn smaller, and its rows nearer to one another than they stand.
     const size = edge.width / parseFloat(getComputedStyle(list).width)
     drawn = Math.abs(size - 1) > 0.001 ? size : 1
@@ -83,7 +83,8 @@ export function rowsGlide(list: HTMLElement): () => void {
         // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
         // which the glide would take from it.
         const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
-        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) { const at = el.getBoundingClientRect(); now.set(el, { x: (at.left - edge.left) / drawn - by.x, y: (at.top - edge.top) / drawn + list.scrollTop - by.y, wide: at.width / drawn, tall: at.height / drawn, pinned: position === 'sticky' }) }
+        const at = el.getBoundingClientRect()
+        if (icon || (el instanceof HTMLElement && (at.width || at.height || at.left || at.top || el.getClientRects().length))) now.set(el, { x: (at.left - edge.left) / drawn - by.x, y: (at.top - edge.top) / drawn + down - by.y, wide: at.width / drawn, tall: at.height / drawn, pinned: position === 'sticky' })
         if (goesIn(el, deep)) each(el, deep + 1, by)
       }
     }
