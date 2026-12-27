@@ -42,15 +42,9 @@
 .loading-mark.quiet { --mark-wait: 200ms; }
 .loading-mark.quiet .mark-v { stroke: var(--text-muted); }
 /* Alone where a menu's or a panel's rows will come, it stands in the middle. */
-.sheet-item-text:has(> .loading-mark) { flex: 1; }
 .loading-mark.quiet:only-child {
   display: grid;
   margin-inline: auto;
-}
-.loading-inline {
-  display: grid;
-  place-items: center;
-  padding: 24px;
 }
 /* In the empty room where more of a list is on its way (LoadingRows.tsx Fetching): in the middle of that room, part of it as
    the list moves, and cut where it ends. Never sticky: held to a place of the screen it ran over what stood there. A list's

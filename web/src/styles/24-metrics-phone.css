@@ -202,9 +202,6 @@ html:not([data-desktop]) {
 .sys-row > i.ok {
   background: var(--ok);
 }
-.sys-row > i.warn {
-  background: var(--warn);
-}
 .sys-row > i.bad {
   background: var(--danger);
 }

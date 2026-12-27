@@ -28,9 +28,6 @@
 .us-scroll {
   overflow-x: auto;
 }
-.us-scroll + .us-scroll {
-  margin-top: 16px;
-}
 .us-table {
   width: 100%;
   border-collapse: collapse;

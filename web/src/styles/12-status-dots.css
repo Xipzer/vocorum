@@ -33,12 +33,6 @@
 .channel .st {
   margin-left: 2px;
 }
-.overview-row {
-  margin-bottom: 4px;
-}
-.overview-row svg {
-  flex: none;
-}
 .channel .meta.need {
   color: var(--waiting-text);
 }

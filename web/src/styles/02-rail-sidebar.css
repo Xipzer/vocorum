@@ -730,13 +730,6 @@ button img,
     color: var(--text-strong);
   }
 }
-@media (pointer: coarse) {
-  .category > .category-add::after {
-    content: '';
-    position: absolute;
-    inset: -10px;
-  }
-}
 
 /* Keep the channel and its fold control reachable until its last thread passes.
    A sibling button, outside the row's drag, menu and thread preview targets. */

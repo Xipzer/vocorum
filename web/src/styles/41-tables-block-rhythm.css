@@ -269,10 +269,6 @@
 .markdown li {
   margin-bottom: 4px;
 }
-.markdown li > ul,
-.markdown li > ol {
-  margin-top: 4px;
-}
 .message-body .markdown > blockquote,
 .message-body .markdown > blockquote:first-child,
 .message-body .markdown > blockquote:last-child {

@@ -471,6 +471,26 @@ test('every token a sheet reads is set somewhere, or has a fallback', () => {
   expect([...read].filter((name) => !set(name))).toEqual([])
 })
 
+test('every class and attribute a sheet names is given by some part', () => {
+  // A part goes and its rules stay, and read as if something still wore them. A name put together on the spot (`tk-${kind}`,
+  // `${kind}-panel`) is known by the half that is written.
+  const css = listed.map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
+  const code = [...files.filter((f) => /\.tsx?$/.test(f)).map((f) => path.join(dir, f)), path.join(dir, '../index.html')].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+  // Neither a selector (`closest('.card')`) nor the count of what was drawn gives one.
+  const words = new Set(code.replace(/\bdrawn\('[\w-]+'\)/g, '').match(/(?<![\w.-])[\w-]+|(?<=dataset\.)\w+/g))
+  const dress = [...code.matchAll(/className=\{/g)].map((m) => { let end = m.index + m[0].length, deep = 1; while (deep) { if (code[end] === '{') deep++; if (code[end] === '}') deep--; end++ } return code.slice(m.index, end) }).join('\n')
+  const starts = new Set([...dress.matchAll(/([A-Za-z][\w-]*)\$\{/g)].map((m) => m[1]!)), ends = new Set([...code.matchAll(/\}((?:-|[A-Z])[\w-]*)/g)].map((m) => m[1]!))
+  const given = (name: string) => words.has(name)
+    || [...starts].some((s) => name.startsWith(s) && (s.endsWith('-') || /^\d+$/.test(name.slice(s.length))))
+    || [...ends].some((e) => name.endsWith(e) && words.has(name.slice(0, -e.length)))
+  const heads = [...css.matchAll(/([^{};]+)\{/g)].map((m) => m[1]!).filter((h) => !h.trim().startsWith('@'))
+  const classes = new Set(heads.flatMap((h) => [...h.replace(/\[[^\]]*\]/g, '').matchAll(/\.(-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]!)))
+  const kept = new Set(heads.flatMap((h) => [...h.matchAll(/\[(data-[\w-]+)/g)].map((m) => m[1]!)))
+  expect(classes.size).toBeGreaterThan(1000)
+  expect([...classes].filter((c) => !given(c)).map((c) => `.${c}`)).toEqual([])
+  expect([...kept].filter((a) => !given(a) && !given(a.slice(5).replace(/-(\w)/g, (_, c: string) => c.toUpperCase()))).map((a) => `[${a}]`)).toEqual([])
+})
+
 // `.unread` was a part's own class for an hour, the room of a value on its way, and every unread chat, server and direct
 // message was drawn as that room: a grey block that breathes.
 test('a word that marks many kinds of element is no part\'s own class', () => {

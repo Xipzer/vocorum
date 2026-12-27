@@ -161,9 +161,6 @@
      Linked sessions on a phone). Said here so every drawer has it. */
   overflow-wrap: break-word;
 }
-.panel-pad {
-  padding: 8px;
-}
 .result {
   display: flex;
   flex-direction: column;
@@ -249,9 +246,6 @@ mark {
   font: 700 12px/16px var(--font);
   text-align: center;
 }
-.channel .badge + .st {
-  margin-left: 0;
-}
 .link-button {
   color: var(--text-muted);
   font: inherit;
@@ -274,7 +268,6 @@ mark {
 .mention-row.unread .ov-title {
   font-weight: 600;
 }
-.mention-row > .ov-line,
 .mention-open > .ov-line {
   display: block;
 }
@@ -445,12 +438,6 @@ mark {
   .channel-page-tabs .tab[aria-selected='false'] { color: var(--text-faint); }
   .channel-panel .panel-section { margin: 19px 0 7px; font: var(--fw-medium) var(--fs-body) / 20px var(--font); }
 }
-/* A popover holds its own pages, as iOS's do: one pushed in it (Bookmarks from Notifications) is left
-   by Back at its start; a tap outside still closes the whole popover. */
-@media (pointer: coarse) {
-  .side-panel.popout.pushed > .panel-head { padding-left: 4px; }
-  .side-panel.popout.pushed > .panel-head > .panel-back { display: inline-grid; }
-}
 /* An iPad's form sheet (Panels.tsx panelForm: the channel page, Search, Threads from a channel's
    menu): a card in the middle of the dimmed app, as iOS's. A touch screen's sheet draws no X
    (SheetDismiss): a tap on the dim puts it away. */
@@ -471,9 +458,6 @@ mark {
   }
   .side-panel.form-sheet > .panel-head {
     padding: 0 12px 0 16px;
-  }
-  .side-panel.form-sheet > .panel-head > .panel-back {
-    display: none;
   }
   /* An iPad's whole page (panelForm `whole`: the channel and thread page, Notifications), as Discord's
      iPad app: the whole window under the status bar, its Back at the start of its head. */
@@ -500,9 +484,6 @@ mark {
   }
   .side-panel.whole-page > .panel-head > .panel-back {
     display: inline-grid;
-  }
-  .side-panel.whole-page > .panel-head > .panel-close {
-    display: none;
   }
 }
 .side-panel > .panel-head { border-top-left-radius: var(--page-r, 0); }

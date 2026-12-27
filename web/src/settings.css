@@ -459,9 +459,6 @@ html[data-chrome]:has(.settings-window) .titlebar {
   margin-top: -12px;
   color: var(--text);
 }
-.settings-group > .settings-heading:last-child {
-  margin-bottom: 0;
-}
 .settings-heading + :not(.settings-note) {
   margin-top: 12px;
 }

@@ -1768,8 +1768,8 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         if ((scrolling && !(dock() && showing)) || pane?.hasAttribute('data-covered')) return
         if (dirty) {
           dirty = false
-          mentionedRows = Array.from(el.querySelectorAll<HTMLElement>('.channel:not(.overview-row) .badge'), b => b.closest<HTMLElement>('.channel')!)
-          unreadRows = Array.from(el.querySelectorAll<HTMLElement>('.channel.unread:not(.overview-row)'))
+          mentionedRows = Array.from(el.querySelectorAll<HTMLElement>('.channel .badge'), b => b.closest<HTMLElement>('.channel')!)
+          unreadRows = Array.from(el.querySelectorAll<HTMLElement>('.channel.unread'))
         }
         const box = el.getBoundingClientRect()
         // The floating user panel covers the list's foot: what sits under it is out of view,

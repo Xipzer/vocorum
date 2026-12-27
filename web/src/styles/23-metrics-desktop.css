@@ -50,10 +50,6 @@
     width: 18px;
     height: 18px;
   }
-  .overview-row > svg {
-    width: 20px;
-    height: 20px;
-  }
   .tree .channel {
     font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
   }
