@@ -36,7 +36,7 @@ export type PlanAccount = {
   /** The machines whose own sign-in of it does not work now; `status` says so only when none works. */
   out?: Array<{ machine: string; status: 'login' | 'unreachable'; since?: number }>
   /** Where its sign-in ends within three days: when (`about`: by its age), and the login (an id) that machine goes on with. */
-  ends?: Array<{ machine: string; at: number; about?: true; then?: string }>
+  ends?: Array<{ machine: string; at: number; about?: true; then?: string; stays?: true }>
   /** What the provider last said: usable, refused for a limit, out of credit (known only once a
    *  call has failed for it), needing a new sign-in, or its token service not answering. */
   status: 'ok' | 'limited' | 'credit' | 'login' | 'unreachable'

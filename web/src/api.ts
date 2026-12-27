@@ -207,7 +207,7 @@ export type VoiceState = { guild_id?: string; channel_id: string | null; user_id
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
 export type HubStateIn = HubState & { presence?: Record<string, Presence>; /** Messages `mentions` has counted that may be told only now. */ mentions_just_counted?: string[]
   /** The Hub's order for every thread's message_count here (src/thread-counts.ts); absent from an older hub, whose rows say it each. */ thread_counts?: { epoch: string; revision: number } }
-export type LoginNews = { id: string; provider: string; name: string; machines: string[]; at: number; ends_at?: number; ends_about?: boolean }
+export type LoginNews = { id: string; provider: string; name: string; machines: string[]; at: number; ends_at?: number; ends_about?: boolean; stays?: boolean }
 export type InboxAlerts = { revision: number; keys: string[] }
 // none: it never had a computer. setup: its own is being connected, or that stopped half-way. away: none runs now.
 export type AgentState = 'none' | 'setup' | 'connected' | 'away'

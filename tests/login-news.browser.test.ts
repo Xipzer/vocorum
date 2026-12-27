@@ -14,7 +14,7 @@ const login = (provider: string, who: string, active: boolean, used: number, hou
 const day = 24 * H
 const data: Record<string, unknown[]> = {
   Studio: [login('Claude', 'sam', true, 34, 96, { ends_at: NOW + 2 * day }), login('Claude', 'harbour', false, 72, 40, { ends_at: NOW + 19 * day }), login('ChatGPT', 'garden', true, 41, 90)],
-  Laptop: [login('Claude', 'sam', true, 34, 96, { ends_at: NOW + 2 * day + H }), login('Claude', 'harbour', false, 72, 40)],
+  Laptop: [login('Claude', 'sam', true, 34, 96, { ends_at: NOW + 2 * day + H, stays: true }), login('Claude', 'harbour', false, 72, 40)],
   Attic: [login('Claude', 'lantern', true, 12, 152, { status: 'login', limits: [], since: NOW - 2 * H })],
 }
 beforeAll(async () => {
@@ -52,7 +52,7 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     // The one he has to sign in to stands first, not folded away.
     await expect.poll(() => p.locator('.pl-account').first().innerText()).toContain('lantern@example.com')
     const rows = p.locator('.pl-account', { hasText: 'sam@' }).locator('.pl-rows > li')
-    expect(await rows.evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name')!.firstChild!.textContent, li.querySelector('small')?.textContent]))).toEqual(['Studio', 'Laptop'].map((m) => [m, expect.stringMatching(/^Ends .+, then harbour@example\.com$/)]))
+    expect(await rows.evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name')!.firstChild!.textContent, li.querySelector('small')?.textContent]))).toEqual([['Studio', expect.stringMatching(/^Ends .+, then harbour@example\.com$/)], ['Laptop', expect.stringMatching(/^Ends .+, then sign in or choose another$/)]])
     await inbox()
     const told = p.getByText('No other Claude login on Attic')
     await told.waitFor()

@@ -107,7 +107,8 @@ needs no such word, and `remove` is unchanged.
 A login may say when its sign-in on that machine ends: `ends_at` (ms), with `ends_about: true` where only its age says
 so. A provider ends one some weeks after it was made, however often it is renewed. From three days before, the
 login's line has `ends`: `[{"machine": "desk", "at": 1799…, "then": "claude:…"}]`, `then` being the line that machine
-goes on with. Where it goes on with none, the hub tells its owner, once for the account: a notification and a row in his
+goes on with. A machine set not to change by itself (`KIMAKI_NEXT_LOGIN=0`) reports `stays: true` with its logins: its
+`ends` then has `"stays": true` instead of `then` when it has another login. Where a machine goes on with none, the hub tells its owner, once for the account: a notification and a row in his
 Inbox (`login_news` in the state, event `LOGIN_NEWS`) when all logins of a maker its agents use have ended there, or
 end within a day. It goes away by itself once one works again. A renewal is never told, nor a login another takes over from.
 

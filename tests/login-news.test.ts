@@ -74,6 +74,18 @@ test('the last one ends within a day: told once for the account, however many ma
   expect([await news(), said().length]).toEqual([[], 1])
 })
 
+test('a machine set to stay with its login is not said to go on with another, and its owner is told what to do', async () => {
+  const at = Date.now() + 20 * H, two = (stays: object) => [plan('willow', { active: true, ends_at: at, ...stays }), plan('harbour', stays)]
+  await report('Desk', two({ stays: true }))
+  expect((await line('willow'))['ends']).toEqual([{ machine: 'Desk', at, stays: true }])
+  expect(await line('willow')).not.toHaveProperty('stays')
+  expect(await news()).toEqual([expect.objectContaining({ name: 'willow@example.com', machines: ['Desk'], stays: true })])
+  expect(said()).toEqual(['willow@example.com ends within a day. Sign in, or choose another login, on Desk.'])
+  // It may change again: the other one takes over, and nothing waits for him.
+  await report('Desk', two({}))
+  expect([(await line('willow'))['ends'], await news()]).toEqual([[{ machine: 'Desk', at, then: 'claude:harbour' }], []])
+})
+
 test('his Do Not Disturb and his level hold it, as any other; the Inbox has it all the same, and nobody else hears of it', async () => {
   const user = t.config.ownerUserId, { device: guest } = await memberDevice(t.hub, 'robin')
   await t.hub.presence.choose(user, { status: 'dnd' })
@@ -109,4 +121,17 @@ test('which logins need him, and what is gone on with', () => {
   expect(endOn('a', all, now)).toEqual({ at: now + DAY, then: 'b' })
   expect(endOn('a', [a], now)).toEqual({ at: now + DAY })
   expect(endOn('b', all, now)).toBeUndefined()
+  // Set to stay with the one in use: the others do not take over, so that one alone decides.
+  const set = (more: Partial<Login>) => [l('a', { ...used, stays: true, ...more }), l('b', { stays: true })]
+  expect(endOn('a', set({ ends_at: now + DAY }), now)).toEqual({ at: now + DAY, stays: true })
+  expect(needed(set({ ends_at: now + 2 * H }), now)).toEqual([set({ ends_at: now + 2 * H })[0]])
+  expect(names(set({ ended: true }))).toEqual(['a'])
+  expect(names(set({ ends_at: now + 2 * DAY }))).toEqual([])
+  // A new sign-in to the same account beside it is one to choose too, and not in use before he does.
+  const again = (more: Partial<Login>) => [...set(more).slice(0, 1), l('a', { stays: true, ends_at: now + 20 * DAY })]
+  expect(needed(again({ ended: true }), now)).toEqual([set({ ended: true })[0]])
+  expect(endOn('a', again({ ends_at: now + DAY }), now)).toEqual({ at: now + DAY, stays: true })
+  // With no other one there is nothing to choose.
+  expect(endOn('a', set({ ends_at: now + DAY }).slice(0, 1), now)).toEqual({ at: now + DAY })
+  expect(needed(set({ ended: true }).slice(0, 1), now)[0]!.stays).toBe(false)
 })

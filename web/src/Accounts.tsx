@@ -73,7 +73,7 @@ function brief(a: PlanAccount, now: number, machine?: string) {
 export const savedOn = (machines: string[], how = 'Saved') => `${how} on ${listed(machines)}`
 const endWay = (e: NonNullable<PlanAccount['ends']>[number], a: PlanAccount, all: PlanAccount[], now: number) => {
   const then = all.find((b) => b.id === e.then)
-  return [endWords(e, now), then ? `then ${named(then, all)}` : `the last ${a.provider} login there`] as const
+  return [endWords(e, now), then ? `then ${named(then, all)}` : e.stays ? 'then sign in or choose another' : `the last ${a.provider} login there`] as const
 }
 /** On one computer, in a row of its own: "Ends Sun 14:20, then harbour@example.com". */
 export const endThere = (a: PlanAccount, all: PlanAccount[], now: number, machine: string) => {

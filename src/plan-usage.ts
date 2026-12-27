@@ -52,8 +52,9 @@ export type PlanAccount = {
   active_on?: string[]
   /** The machines whose own sign-in of it does not work now; `status` says so only when none works. */
   out?: Array<{ machine: string; status: Out; since?: number }>
-  /** Where its sign-in ends within three days: when (`about`: by its age, the provider did not say), and the line that machine goes on with. */
-  ends?: Array<{ machine: string; at: number; about?: true; then?: string }>
+  /** Where its sign-in ends within three days: when (`about`: by its age, the provider did not say), and the line that machine goes on with.
+   *  `stays`: it has another one, and is set not to go on with it by itself. */
+  ends?: Array<{ machine: string; at: number; about?: true; then?: string; stays?: true }>
   status: (typeof STATUSES)[number]
   since?: number
   until?: number | null
@@ -78,7 +79,7 @@ export type PlanAccount = {
   read_at: number
 }
 // What a machine reports: its own accounts, threads by id.
-type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit' | 'own_limit' | 'own_limit_on' | 'at_own_limit' | 'out' | 'ends'> & { ends_at?: number; ends_about?: true; threads: Array<{ id: string; working?: boolean }> }
+type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit' | 'own_limit' | 'own_limit_on' | 'at_own_limit' | 'out' | 'ends'> & { ends_at?: number; ends_about?: true; stays?: true; threads: Array<{ id: string; working?: boolean }> }
 // What a machine (by its own spelling) has of an account: the key, or a sign-in, of which an expired one
 // can stand beside the new one. `at`: when it said so. `out`: that sign-in does not work now.
 type Held = { machine: string; at: number; a: Reported; out?: Out }
@@ -152,6 +153,7 @@ function account(v: unknown): Reported {
     ...(login && { account: login }),
     ...(typeof v['active'] === 'boolean' && { active: v['active'] }),
     ...(ends !== undefined && { ends_at: ends, ...(v['ends_about'] === true && { ends_about: true }) }),
+    ...(v['stays'] === true && { stays: true }),
     status: STATUSES.find((s) => s === v['status']) ?? bad(`status must be one of ${STATUSES.join(', ')}`),
     ...(since !== undefined && { since }),
     ...(v['until'] !== undefined && { until: v['until'] === null ? null : num(v['until'], 'until') }),
@@ -257,6 +259,7 @@ export class PlanUsage {
     return (this.reports.get(machine.toLowerCase())?.accounts ?? []).map(withAccount).filter((a) => a.kind === 'plan').map((a) => ({
       line: lineOf(a), provider: a.provider, name: a.account ?? a.hint ?? a.name, ended: a.status === 'login' && stands(a, now), active: a.active === true,
       used: a.active === true || a.threads.length > 0, ...(a.ends_at !== undefined && { ends_at: a.ends_at, ...(a.ends_about && { ends_about: true }) }),
+      ...(a.stays && { stays: true }),
     }))
   }
 
@@ -363,7 +366,7 @@ export class PlanUsage {
     for (const m of new Set(lines.flatMap(({ held }) => held.map((h) => h.machine)))) on.set(m, this.loginsOn(m, now))
     const accounts = lines.map(({ held, readings, threads }): PlanAccount => {
       const last = newest(held), first = best(held), using = held.filter((h) => h.a.active === true)
-      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ends_at: _ends, ends_about: _about, ...rest } = last
+      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ends_at: _ends, ends_about: _about, stays: _stays, ...rest } = last
       // A limit and the credit are the account's, whichever machine met the refusal (not every one tracks them).
       const refused = held.filter((h) => !h.out && stands(h.a, now) && !lifted(h.a, readings)).reduce<Reported | null>((to, { a }) => (!to || a.read_at > to.read_at ? a : to), null)
       // A sign-in is its machine's: one that has expired says nothing of the others, and the line itself says so

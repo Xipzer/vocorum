@@ -12,34 +12,38 @@ const LAST_MS = DAY
 const SAME_MS = HOUR
 const EVERY_MS = 5 * 60_000
 
-/** One login as a machine has it. `line`: the account, the same on every machine. */
-export type Login = { line: string; provider: string; name: string; ended: boolean; active: boolean; used: boolean; ends_at?: number; ends_about?: boolean }
-export type LoginNews = { id: string; provider: string; name: string; machines: string[]; at: number; ends_at?: number; ends_about?: boolean }
+/** One login as a machine has it. `line`: the account, the same on every machine. `stays`: its bot is set not to go on with
+ *  another one by itself when this one ends. In what is told of it, only where there is another one. */
+export type Login = { line: string; provider: string; name: string; ended: boolean; active: boolean; used: boolean; ends_at?: number; ends_about?: boolean; stays?: boolean }
+export type LoginNews = { id: string; provider: string; name: string; machines: string[]; at: number; ends_at?: number; ends_about?: boolean; stays?: boolean }
 
 const until = (l: Login) => l.ends_at ?? Infinity
 // By its age alone it may go on for a day or two more: such a one has ended when its machine says so.
 const over = (l: Login, now: number) => l.ended || (!l.ends_about && until(l) <= now)
 // A new sign-in stands beside the old one of the same account until that one is removed: the one that lasts is the account's.
+// A machine that stays goes on with neither by itself: there it is the one in use.
 const lasting = (mine: readonly Login[], now: number) =>
-  [...Map.groupBy(mine, (l) => l.line).values()].map((same) => same.reduce((a, b) => (Number(over(a, now)) - Number(over(b, now)) || until(b) - until(a)) > 0 ? b : a))
+  [...Map.groupBy(mine, (l) => l.line).values()].map((same) => same.find((l) => l.active && l.stays) ?? same.reduce((a, b) => (Number(over(a, now)) - Number(over(b, now)) || until(b) - until(a)) > 0 ? b : a))
 
 /** When this login ends on a machine, and what its agents use then; nothing while that is more than three days off. */
-export function endOn(line: string, all: readonly Login[], now: number): { at: number; about?: true; then?: string } | undefined {
+export function endOn(line: string, all: readonly Login[], now: number): { at: number; about?: true; then?: string; stays?: true } | undefined {
   const mine = lasting(all, now), it = mine.find((l) => l.line === line)
   if (!it || over(it, now) || until(it) <= now || until(it) - now > SAID_MS) return undefined
-  const then = mine.filter((l) => l !== it && l.provider === it.provider && !over(l, now) && until(l) > until(it))
+  const then = (it.stays ? all : mine).filter((l) => l !== it && l.provider === it.provider && !over(l, now) && until(l) > until(it))
     .sort((a, b) => Number(b.active) - Number(a.active) || (until(b) > until(a) ? 1 : until(b) < until(a) ? -1 : 0))[0]
-  return { at: it.ends_at!, ...(it.ends_about && { about: true }), ...(then && { then: then.line }) }
+  return { at: it.ends_at!, ...(it.ends_about && { about: true }), ...(then && (it.stays ? { stays: true } : { then: then.line })) }
 }
 
 /** The logins of a machine it needs him for: each maker its agents use whose logins have all ended, or end within a day. */
 export function needed(all: readonly Login[], now: number): Login[] {
-  return [...Map.groupBy(lasting(all, now), (l) => l.provider).values()].flatMap((logins) => {
-    if (!logins.some((l) => l.used)) return []
+  return [...Map.groupBy(lasting(all, now), (l) => l.provider).values()].flatMap((every) => {
+    if (!every.some((l) => l.used)) return []
+    const own = every.filter((l) => l.active && l.stays), logins = own.length ? own : every
     const left = logins.filter((l) => !over(l, now))
     if (left.some((l) => until(l) - now > LAST_MS)) return []
     const of = left.length ? left : logins.some((l) => l.active) ? logins.filter((l) => l.active) : logins
-    return [of.reduce((a, b) => (until(b) > until(a) ? b : a))]
+    const one = of.reduce((a, b) => (until(b) > until(a) ? b : a))
+    return [one.stays && !all.some((l) => l !== one && l.provider === one.provider && !over(l, now)) ? { ...one, stays: false } : one]
   })
 }
 
@@ -81,6 +85,7 @@ export class LoginAlarm {
     for (const { machine, logins } of await this.fleet()) for (const of of needed(logins, now)) {
       const one = waits.get(of.line) ?? { of, machines: [], here: false }
       one.machines.push(machine)
+      if (of.stays) one.of = { ...one.of, stays: true }
       // One that is off can do nothing with a new sign-in: it is told once it is back.
       one.here ||= this.hub.inbox.online(machine)
       waits.set(of.line, one)
@@ -109,14 +114,14 @@ export class LoginAlarm {
     this.news = [...waits].flatMap(([line, { of, machines }]): LoginNews[] => {
       const told = this.told.get(line)
       const ends = !over(of, now) && { ends_at: of.ends_at!, ...(of.ends_about && { ends_about: true }) }
-      return told ? [{ id: idOf(line), provider: of.provider, name: of.name, machines: machines.sort((a, b) => a.localeCompare(b)), at: told.at, ...ends }] : []
+      return told ? [{ id: idOf(line), provider: of.provider, name: of.name, machines: machines.sort((a, b) => a.localeCompare(b)), at: told.at, ...ends, ...(of.stays && { stays: true }) }] : []
     }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
     if (JSON.stringify(this.news) !== was) this.hub.events.send('LOGIN_NEWS', { news: this.news }, { hubOwner: true })
     for (const line of fresh) {
       const one = this.news.find((n) => n.id === idOf(line))!
       await this.hub.notifications.tellOwner({
         title: `Sign in to ${one.provider} again`,
-        body: `${one.name} ${one.ends_at ? 'ends within a day' : 'has ended'}. ${listed(one.machines)} ${one.machines.length > 1 ? 'have' : 'has'} no other ${one.provider} login.`,
+        body: `${one.name} ${one.ends_at ? 'ends within a day' : 'has ended'}. ${one.stays ? `Sign in, or choose another login, on ${listed(one.machines)}.` : `${listed(one.machines)} ${one.machines.length > 1 ? 'have' : 'has'} no other ${one.provider} login.`}`,
         tag: `login:${one.id}`,
         url: '/#/x/usage',
       }, () => this.news.some((n) => n.id === one.id))
