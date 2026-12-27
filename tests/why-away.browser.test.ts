@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page, Route } from 'playwright-core'
 import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
 
 const SHOTS = process.env['HUB_SCREENSHOTS']
@@ -19,16 +20,20 @@ const line = (p: Page) => p.locator('.offline-notice')
 const words = (p: Page) => line(p).locator('.offline-words').first().innerText().then((t) => t.replace(/\s+/g, ' ').trim(), () => '')
 const look = async (p: Page, name: string) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }
 
-/** `silent`: nothing answers and nothing refuses, as a computer that sleeps. Else the app's own answer in the hub's place.
- *  `hub`: the address the app knows its hub by; without one it is a browser, and at localhost that is on the hub's computer. */
-async function open(size: 'phone' | 'desktop', hub: string | null = 'https://hub.example.test') {
+type Away = 'silent' | 'refuses' | { said: string }
+/** `silent`: nothing answers and nothing refuses, as a computer that sleeps. `refuses`: the line breaks off at once. Else the app's
+ *  own answer in the hub's place. `hub`: the address the app knows its hub by; without one it is a browser, and at localhost that
+ *  is on the hub's computer. `here`: the hub says that this device is that computer. */
+async function open(size: 'phone' | 'desktop', hub: string | null = 'https://hub.example.test', here = false) {
   const phone = size === 'phone', p = await f.page(size, {}, hub === null ? {} : phone ? { ios: true } : { windows: true })
   if (hub !== null) await p.context().route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.112', platform: phone ? 'ios' : 'windows', paired: true, signedOut: false, origin: hub, device: size, pendingLink: null, update: null, features: phone ? IOS_APP_FEATURES : [] } }))
-  let away = false, answers: 'silent' | { said: string } = 'silent'
+  if (here) await rewriteState(p, (state) => ({ ...state, device: { ...state.device, here } }))
+  let away = false, answers: Away = 'silent'
   const held = new Set<Route>()
   const gap = await hubGap(f, p, hub !== null, { answer: (r) => {
     if (!away) return r.fallback()
     if (answers === 'silent') return void held.add(r)
+    if (answers === 'refuses') return r.abort()
     return r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection', 'x-vocorum-why': answers.said }, json: { error: "Can't reach the hub." } })
   } })
   await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -39,7 +44,7 @@ async function open(size: 'phone' | 'desktop', hub: string | null = 'https://hub
     const seen: string[] = ((window as never as { seen: string[] }).seen = [])
     setInterval(() => { const el = document.querySelector('.offline-notice'); if (el) { const now = `${el.className.includes('restarting') ? 'calm' : 'loud'}`; if (seen.at(-1) !== now) seen.push(now) } }, 50)
   })
-  const lose = async (why: typeof answers) => {
+  const lose = async (why: Away) => {
     answers = why
     if (away) return
     away = true
@@ -155,16 +160,19 @@ test.skipIf(!behaviour)('of a computer that always runs nobody says that it slee
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour)('at the hub\'s own computer, in a browser and in the app, nobody says that it sleeps', async () => {
+test.skipIf(!behaviour)('at the hub\'s own computer, in a browser and in the app, it never sleeps, and Vocorum that stopped did so there', async () => {
   sleeps = true
-  const here = await Promise.all([open('desktop', null), open('desktop', 'https://localhost:47443')]), [browser, app] = here
+  // The app there knows its hub by either address: by the hub's name it is the hub that says where it is.
+  const here = await Promise.all([open('desktop', null, true), open('desktop', 'https://localhost:47443'), open('desktop', undefined, true)])
+  const all = (browser: Away, app: Away) => Promise.all(here.map(({ lose }, i) => lose(i ? app : browser)))
   try {
-    await Promise.all([browser!.lose('silent'), app!.lose({ said: 'silent' })])
+    await all('silent', { said: 'silent' })
     for (const { p } of here) await expect.poll(() => words(p), { timeout: 15_000 }).toMatch(/^Couldn’t connect to the hub\./)
-    await app!.p.waitForTimeout(14_000)
+    await here[0]!.p.waitForTimeout(14_000)
     for (const { p } of here) expect(await words(p)).toMatch(/^Couldn’t connect to the hub\./)
-    await app!.lose({ said: 'refused' })
-    await expect.poll(() => words(app!.p), { timeout: 15_000 }).toMatch(/^Vocorum stopped on this computer\./)
-    await look(app!.p, 'desktop-stopped-here')
+    await all('refuses', { said: 'refused' })
+    for (const { p } of here) await expect.poll(() => words(p), { timeout: 15_000 }).toMatch(/^Vocorum stopped on this computer\./)
+    await look(here[0]!.p, 'desktop-stopped-here')
+    await look(here[2]!.p, 'desktop-stopped-here-app')
   } finally { for (const { p } of here) await p.context().close() }
 }, 90_000)

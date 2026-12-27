@@ -111,6 +111,7 @@ test.skipIf(process.platform !== 'linux')('with no agent yet, only the device at
   const answers = await Promise.all([first, ...rest])
   expect(builds()).toBe(2)
   expect(answers.map((a) => a.local_machine?.here)).toEqual([false, true, false])
+  expect(answers.map((a) => a.device.here)).toEqual([undefined, true, undefined])
 }))
 
 test('what a device wrote before it asked is in its answer, also while another read runs', () => held(async ({ t, phone, ipad, release, started }) => {

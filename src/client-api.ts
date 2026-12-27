@@ -1198,7 +1198,8 @@ export class ClientApi {
         ? await localMachineAtOnce(this.hub.options.paths, here, computers, await this.hub.homeGeneral()) : undefined
       const device = await signedIn()
       if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(401, 'Not signed in')
-      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }) } }
+      // `here`: he sits at the hub's own computer, where something else keeps him from the hub than on another device (web/src/why-away.ts).
+      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name, ...(here && { here }) }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }) } }
     }
     throw new HttpError(503, 'Channel access is changing. Try again.')
   }

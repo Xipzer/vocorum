@@ -251,7 +251,8 @@ export type HubState = {
   // Each machine's own Discord bot (its Kimaki on Discord), by machine.
   machine_bots?: Record<string, { discord_user_id: string; name: string; color?: number | null }>
   notifications?: NotificationState
-  device: { id: string; name: string }
+  // `here`: he sits at the hub's own computer, and nothing stands between this page and the hub. Missing on any other device, and from an older hub.
+  device: { id: string; name: string; here?: boolean }
   me: { id: string }
   bot: { id: string }
   guild: { id: string; name: string }
@@ -791,14 +792,15 @@ export const hubAnswers = (signal: AbortSignal, asked = performance.now()) => fe
     if (is) for (const heard of answered) heard(asked)
     else miss(r.headers.get('x-vocorum-why') ?? (computerAnswers(r) ? 'refused' : null), asked)
     return is
-  }, () => { miss(null, asked); return false })
+  }, () => { miss(null, asked, !signal.aborted); return false })
 // The hub's own computer answers for its name on a tailnet, and finds nothing where Vocorum listens. Anywhere else a 502 may be
 // from a computer between.
 const computerAnswers = (r: Response) => r.status === 502 && r.headers.get('x-vocorum-app') === null && location.hostname.endsWith('.ts.net')
-const missed = new Set<(said: string | null, took: number) => void>()
-const miss = (said: string | null, asked: number) => { for (const heard of missed) heard(said, performance.now() - asked) }
-/** Told how each such question ended without an answer: what is known of why, and how long it stood. */
-export const onMissed = (tell: (said: string | null, took: number) => void) => void missed.add(tell)
+const missed = new Set<(said: string | null, took: number, broke: boolean) => void>()
+const miss = (said: string | null, asked: number, broke = false) => { for (const heard of missed) heard(said, performance.now() - asked, broke) }
+/** Told how each such question ended without an answer: what is known of why, how long it stood, and whether its line broke off
+ *  before it was given up here. */
+export const onMissed = (tell: (said: string | null, took: number, broke: boolean) => void) => void missed.add(tell)
 
 /** The hub is in reach again. What went out on the line that was lost may never be answered, and had its whole limit
  *  still to wait, with all that he sent after it: one that has stood still ends now, and goes again. */

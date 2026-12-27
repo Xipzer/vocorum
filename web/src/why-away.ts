@@ -5,14 +5,14 @@
 //
 // A computer that is on refuses at once; one that sleeps says nothing. A browser learns only how long it took, and a name it
 // cannot find fails as fast, so there a fast no is not taken for "stopped", unless the hub's computer itself says it (api.ts
-// computerAnswers). The app hears which it was and says it on its own answer in the hub's place: x-vocorum-why, `refused`,
-// `silent`, `off-tailnet`, or `offline` for no network at all; a word not known here counts as none. That it sleeps is said
-// only of a computer that does (the hub's hub-computer.ts): of one that always runs, no answer is as likely this device's own
-// weak line. And only that it seems so: a browser whose Tailscale is off hears the same silence.
+// computerAnswers) or he sits at that one (ownPort). The app hears which it was and says it on its own answer in the hub's
+// place: x-vocorum-why, `refused`, `silent`, `off-tailnet`, or `offline` for no network at all; a word not known here counts as
+// none. That it sleeps is said only of a computer that does (the hub's hub-computer.ts): of one that always runs, no answer is
+// as likely this device's own weak line. And only that it seems so: a browser whose Tailscale is off hears the same silence.
 
 import { useSyncExternalStore } from 'react'
 import { onMissed } from './api.ts'
-import { hubOrigin, ownComputer } from './native.ts'
+import { hubOrigin, native, ownComputer } from './native.ts'
 import { store } from './store.ts'
 
 // `unsure`: it looks like one of them, and not for long enough to say so. Nothing is called a fault yet.
@@ -34,12 +34,16 @@ let told: string | null = null
 let timer: number | undefined
 const listeners = new Set<() => void>()
 
-/** The page is open on the hub's own computer, in a browser or in the app: no network lies between them, and it does not sleep
- *  while he looks at it. */
-export const atHub = () => {
+/** The hub's address is one that leads to the very computer that asks for it. */
+const ownAddress = () => {
   const origin = hubOrigin()
   return !!origin && ownComputer(new URL(origin).hostname)
 }
+/** The page is open on the hub's own computer, in a browser or in the app: no network lies between them, and it does not sleep
+ *  while he looks at it. Mostly the hub is opened by its name there too, so the hub says it. */
+export const atHub = () => store.data.state?.device?.here === true || ownAddress()
+/** A browser at the hub's own port. Nothing else can be there, and no name has to be found: it hears as much as the app does. */
+const ownPort = () => !native && store.data.state?.device?.here === true && ownAddress()
 /** Whether a missing network is why the hub does not answer. `said`: the app's word for why, which knows that better than the browser. */
 export const noNetwork = (said?: string | null) => (said ? said === 'offline' : navigator.onLine === false) && !atHub()
 
@@ -64,8 +68,8 @@ const look = () => {
 }
 
 // How one small question to the hub ended without its answer (line-back.ts).
-function unanswered(word: string | null, took: number) {
-  const now = performance.now(), said = word && SAYS.includes(word) ? word : null
+function unanswered(word: string | null, took: number, broke = false) {
+  const now = performance.now(), said = word && SAYS.includes(word) ? word : !ownPort() ? null : broke ? 'refused' : 'silent'
   asked = true
   if (said) told = said
   noTailnet = said === 'off-tailnet'

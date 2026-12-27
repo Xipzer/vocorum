@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const PAGES = 'https://pages.example.test:8443', NETWORK = 'Check this device is on your network.', RUNNING = 'Check that Vocorum is running on this computer.'
 const LOCAL = 'https://localhost:47443', NAMED = 'https://hub.example.test:47443'
-const hub = vi.hoisted(() => ({ missed: (_said: string | null, _took: number) => {}, data: {} as { state: Record<string, unknown>; online: boolean; eventsClosed: boolean } }))
+const hub = vi.hoisted(() => ({ missed: (_said: string | null, _took: number, _broke: boolean) => {}, data: {} as { state: Record<string, unknown>; online: boolean; eventsClosed: boolean } }))
 vi.mock('react', () => ({ useSyncExternalStore: (_: unknown, now: () => unknown) => now() }))
 vi.mock('../web/src/api.ts', () => ({ onMissed: (tell: typeof hub.missed) => { hub.missed = tell } }))
 vi.mock('../web/src/store.ts', () => ({ store: { subscribe: () => () => {}, data: hub.data } }))
@@ -24,7 +24,8 @@ afterEach(() => {
 
 /** A page whose hub at `address` is gone, in a browser or in the app (whose pages have an address of its own on every device): why, as it
  *  says, where it takes an agent's page from, what who signs in is told to look at, and what the hub's computer is called. It had a page
- *  from the pages' own address before. `answers`: how a question to the hub ended, in the app's word for it, after that long. */
+ *  from the pages' own address before. `answers`: how a question to the hub ended, in the app's word for it, after that long, and
+ *  whether it broke off by itself. */
 async function lost(address: string, onLine: boolean, app = false) {
   vi.resetModules()
   vi.stubGlobal('location', new URL(app ? 'hub://localhost/' : address))
@@ -41,7 +42,7 @@ async function lost(address: string, onLine: boolean, app = false) {
     why: () => useWhyAway(), pages: () => pagesOrigin(), browserSays,
     look: () => loginError(new TypeError('Failed to fetch')).replace("Can't reach the hub. ", ''),
     computer: () => hubComputer(hub.data as never),
-    answers: (said: string | null, took: number) => { vi.advanceTimersByTime(took); hub.missed(said, took); return useWhyAway() },
+    answers: (said: string | null, took: number, broke = false) => { vi.advanceTimersByTime(took); hub.missed(said, took, broke); return useWhyAway() },
   }
 }
 
@@ -66,6 +67,33 @@ test('the app is on the hub\'s own computer where its hub has such an address, n
   const elsewhere = await lost(NAMED, false, true)
   expect([elsewhere.why(), elsewhere.look(), elsewhere.computer()]).toEqual(['offline', NETWORK, 'Your Mac'])
   expect((await lost(NAMED, true, true)).answers('silent', 13_000)).toBe('asleep')
+})
+
+test.each([['a browser', false], ['the app', true]])('the hub tells %s that it is on its own computer, by whatever name it was opened there', async (_, app) => {
+  hub.data.state['device'] = { here: true }
+  const page = await lost(NAMED, false, app)
+  expect([page.why(), page.look(), page.computer()]).toEqual([null, RUNNING, 'This computer'])
+  expect(page.answers(null, 13_000)).toBe(null)
+  // The app looks for a network first, and there is none that would be needed.
+  expect(page.answers('offline', 5)).toBe(null)
+})
+
+test('a browser at the hub\'s own port hears that nobody takes its questions there', async () => {
+  hub.data.state['device'] = { here: true }
+  const page = await lost(LOCAL, true)
+  expect(page.answers(null, 2000, true)).toBe('unsure')
+  vi.advanceTimersByTime(8001)
+  expect(page.why()).toBe('stopped')
+  // Given up here: somebody takes them, and stands still.
+  expect(page.answers(null, 4000)).toBe(null)
+})
+
+test.each([['where something else may stand in between', LOCAL, false], ['at a name, which may not be found', NAMED, true]])('%s a question that breaks off says nothing of the hub', async (_, address, here) => {
+  if (here) hub.data.state['device'] = { here }
+  const page = await lost(address, true)
+  expect(page.answers(null, 5, true)).toBe(null)
+  vi.advanceTimersByTime(8001)
+  expect(page.why()).toBe(null)
 })
 
 test('what the app says of its line comes before what the browser says, on every device', async () => {

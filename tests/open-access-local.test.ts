@@ -1,6 +1,6 @@
 // What the app is told about open access: a browser signed in by it learns so (signing out
-// would only sign it in again), and the device list marks the row it shares. A paired
-// device is told neither.
+// would only sign it in again), the device list marks the row it shares, and the state says
+// that it is the hub's own computer. A paired device is told none of it.
 
 import fs from 'node:fs'
 import http from 'node:http'
@@ -58,7 +58,12 @@ test('only a request that came straight from this computer may change it', async
   expect(fs.existsSync(`${open.paths.root}/connect.json`)).toBe(false)
 })
 
-test('a paired device is told neither', async () => {
+test('the state tells the browser on the hub\'s own computer that it is there', async () => {
+  const { cookie, body } = await call(open.hub, '/client/auth/local', { method: 'POST', headers: { origin: `http://localhost:${open.hub.port}` } })
+  expect((await call(open.hub, '/client/state', { headers: { cookie: cookie! } })).body.device).toEqual({ ...body.device, here: true })
+})
+
+test('a paired device, which may sit anywhere, is told none of it', async () => {
   const phone = await pairedDevice(closed.hub)
   const status = await phone.json('/client/auth/status')
   expect(status.signedIn).toBe(true)
@@ -66,4 +71,5 @@ test('a paired device is told neither', async () => {
   const { devices } = await phone.json('/client/devices')
   expect(devices.length).toBe(1)
   expect(devices[0]).not.toHaveProperty('open')
+  expect((await phone.json('/client/state')).device).not.toHaveProperty('here')
 })
