@@ -43,7 +43,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
 import { awayState } from './computer-away.ts'
-import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { MENTIONS_AT_MOST } from '../../src/mention-limit.ts'
@@ -748,7 +748,8 @@ const asHad = (had: Mention[] | null, read: Mention[]) => {
 }
 
 function useMentions(guildId?: string, channelId?: string) {
-  const access = useStore(d => d.accessVersion)
+  // The list is asked for again by the one; what he dismisses, and its Undo, stands on the other.
+  const access = useStore(d => d.accessVersion), grant = useGrant(channelId ?? guildId), granted = grantGuard(channelId ?? guildId)
   const place = `${channelId ?? ''}/${guildId ?? ''}`
   const [read, setMentions] = useState<Mention[] | null>(() => mentionLists.get(place) ?? null)
   // The rows stand while they are read again, without those of a chat the hub no longer lets him read.
@@ -767,12 +768,15 @@ function useMentions(guildId?: string, channelId?: string) {
   // dismissal elsewhere can have the same IDs but is not ours to undo.
   const targets = useRef(new Map<string, Mention>())
   const queued = useRef(new Map<string, Mention>())
+  // Dismissals on their way to the hub.
+  const sending = useRef(new Set<string>())
   // Rows whose badge this window has taken away and not given back: a refusal gives back only these,
   // once, whatever an Undo did while it was out.
   const lowered = useRef(new Set<Mention>())
-  const canUndo = (m: Mention) => targets.current.get(m.message.id) === m
+  const mine = (m: Mention) => targets.current.get(m.message.id) === m
+  const canUndo = (m: Mention) => mine(m) && readable(store.channel(m.channel.id))
   const forget = (items: Mention[]) => {
-    for (const m of items) if (canUndo(m)) targets.current.delete(m.message.id)
+    for (const m of items) if (mine(m)) targets.current.delete(m.message.id)
   }
   const listed = useRef(mentions)
   useLayoutEffect(() => { listed.current = mentions }, [mentions])
@@ -792,10 +796,12 @@ function useMentions(guildId?: string, channelId?: string) {
     targets.current.clear()
     queued.current.clear()
     lowered.current.clear()
-  }, [access, guildId, channelId])
+    sending.current.clear()
+  }, [grant, guildId, channelId])
   useEffect(() => {
     let live = true
-    const dismissed = dismissedDuringRead.current = new Set<string>()
+    // What the hub has not taken yet, a list read now still holds.
+    const dismissed = dismissedDuringRead.current = new Set([...queued.current.keys(), ...sending.current])
     setError(null)
     const current = () => live && access === store.data.accessVersion
     api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
@@ -810,10 +816,9 @@ function useMentions(guildId?: string, channelId?: string) {
     let arrived: ReturnType<typeof setTimeout> | undefined
     const off = store.onEvent((type, data) => {
       if (type === 'RESYNC' || type === 'MENTIONS_RESTORED') {
-        if (type === 'RESYNC') {
-          targets.current.clear()
-          queued.current.clear()
-        } else for (const id of data.message_ids ?? []) {
+        // The chats' counts are read anew too: they hold what this window had taken off them.
+        if (type === 'RESYNC') lowered.current.clear()
+        else for (const id of data.message_ids ?? []) {
           targets.current.delete(id)
           queued.current.delete(id)
         }
@@ -870,15 +875,17 @@ function useMentions(guildId?: string, channelId?: string) {
   // What the hub did with a write: took all of it, refused some, failed, or nothing was sent
   // (access changed, or the rows were already taken elsewhere).
   const write = (items: Mention[], restoring: boolean): Promise<'done' | 'refused' | 'failed' | 'unsent'> => {
-    const viewer = store.viewerGuard()
-    const current = () => viewer() && access === store.data.accessVersion
     const run = writes.current.then(async (): Promise<'done' | 'refused' | 'failed' | 'unsent'> => {
-      if (!current()) return 'unsent'
+      if (!granted()) return 'unsent'
       const active = restoring ? items.filter(canUndo) : items.filter(m => queued.current.get(m.message.id) === m)
       if (!active.length) return 'unsent'
-      if (!restoring) for (const m of active) queued.current.delete(m.message.id)
-      const result = await api.dismissMentions(active.map(m => m.message.id), restoring)
-      if (!current()) return 'unsent'
+      const ids = active.map(m => m.message.id)
+      if (!restoring) for (const id of ids) {
+        queued.current.delete(id)
+        sending.current.add(id)
+      }
+      const result = await api.dismissMentions(ids, restoring).finally(() => { for (const id of ids) sending.current.delete(id) })
+      if (!granted()) return 'unsent'
       const accepted = new Set(result.message_ids)
       const refused = active.filter(m => !accepted.has(m.message.id))
       forget(restoring ? active : refused)
@@ -891,7 +898,7 @@ function useMentions(guildId?: string, channelId?: string) {
       }
       return refused.length ? 'refused' : 'done'
     }).catch((e: Error) => {
-      if (!current()) return 'unsent'
+      if (!granted()) return 'unsent'
       forget(items)
       // Not the list's own words: it is read again now, and those go as it comes.
       store.failed(e)
@@ -905,7 +912,7 @@ function useMentions(guildId?: string, channelId?: string) {
   /** They leave the page at once and the hub is told; refused, they come back with why. The
    *  promise says what the hub did; none when nothing was dismissed. */
   const dismiss = (requested: Mention[], offerUndo = false) => {
-    if (!canDismiss || access !== store.data.accessVersion) return null
+    if (!canDismiss || !granted()) return null
     const visible = new Set(listed.current)
     const gone = requested.filter(m => visible.has(m))
     if (!gone.length) return null
@@ -921,9 +928,10 @@ function useMentions(guildId?: string, channelId?: string) {
   }
   /** Undo: back where they were, by their time. */
   const restore = (items: Mention[]) => {
-    if (!canDismiss || access !== store.data.accessVersion) return
+    if (!canDismiss || !granted()) return
     const back = items.filter(canUndo)
     if (!back.length) return
+    for (const m of back) sending.current.delete(m.message.id)
     setMentions((all) => all && [...all, ...back.filter((m) => !all.some((x) => x.message.id === m.message.id))].sort((a, b) => (snowflakeGt(a.message.id, b.message.id) ? -1 : 1)))
     count(back, 1)
     write(back, true)
@@ -1217,13 +1225,13 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
   }
   // Dismissed mentions are gone for good; for 8 s the toast can still bring the last ones back.
   const [batch, setGone] = useState<Mention[] | null>(null)
-  const undoPlace = useRef<{ id: string; access?: number; y: number; restoring: boolean } | null>(null)
+  const undoPlace = useRef<{ id: string; granted: () => boolean; y: number; restoring: boolean } | null>(null)
   const mentionRow = (id: string) => scroller.current?.querySelector<HTMLElement>(`[data-mention="${CSS.escape(id)}"] .cm-main`)
   useLayoutEffect(() => {
     const at = undoPlace.current, body = scroller.current
     if (!body || !at?.restoring) return
     const row = mentionRow(at.id)
-    if (at.access !== store.data.accessVersion || (!placeOnly() && document.activeElement !== row)) {
+    if (!at.granted() || (!placeOnly() && document.activeElement !== row)) {
       undoPlace.current = null
       return
     }
@@ -1240,7 +1248,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
     ? (ms: Mention[]) => {
         if (batch) source.forget(batch)
         const id = ms[0]?.message.id, row = id && mentionRow(id)
-        undoPlace.current = row && scroller.current ? { id, access: store.data.accessVersion,
+        undoPlace.current = row && scroller.current ? { id, granted: grantGuard(),
           y: row.getBoundingClientRect().top - scroller.current.getBoundingClientRect().top, restoring: false } : null
         dismiss(ms, true)
         setUndo((u) => (u ? { ...u, toast: false } : u))
@@ -1636,7 +1644,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // Phone More opens a child of For you. Its Back belongs to this Inbox,
   // not the page behind it. Keep the reading anchor local to this opening.
   const notificationsBody = useRef<HTMLDivElement>(null)
-  const place = useRef<{ top: number; id?: string; y?: number; access?: number } | null>(null)
+  const place = useRef<{ top: number; id?: string; y?: number; granted: () => boolean } | null>(null)
   // The child is a new panel (its own key), so what he went in by (More, or a phone head's Bookmarks
   // or Reminders) is drawn again on the way back.
   const moreButton = useRef<HTMLButtonElement>(null)
@@ -1650,7 +1658,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         const rect = el.getBoundingClientRect()
         return rect.bottom > top && rect.top < bottom
       })
-      place.current = { top: body.scrollTop, id: row?.dataset.mention, y: row && row.getBoundingClientRect().top - top, access: store.data.accessVersion }
+      place.current = { top: body.scrollTop, id: row?.dataset.mention, y: row && row.getBoundingClientRect().top - top, granted: grantGuard() }
     }
     choose(target)
   }
@@ -1666,7 +1674,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     if (from && (!active || active === document.body || !active.isConnected)) from.focus({ preventScroll: true })
     const body = notificationsBody.current, at = place.current
     place.current = null
-    if (!body || !at || at.access !== store.data.accessVersion) return
+    if (!body || !at?.granted()) return
     const row = at.id && body.querySelector<HTMLElement>(`[data-mention="${CSS.escape(at.id)}"]`)
     if (row && at.y !== undefined) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - at.y
     else body.scrollTop = at.top
@@ -1721,7 +1729,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     // height yet and takes no focus. The panel is placed in the pass that follows this one.
     if (!placed && getComputedStyle(body).visibility === 'hidden') return setPlaced(true)
     returning.current = undefined
-    if (at.access !== store.data.accessVersion) return
+    if (at.grant !== grantOf(store.data)) return
     const row = body.querySelector(`[data-mention="${CSS.escape(at.id)}"]`)
     restorePlace(body, at, row)
     if (!row) return

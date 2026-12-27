@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ready, startFold } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
+import { hubGap } from './hub-gap.ts'
 
 const row = (p: Page, text: string) => p.locator('.mentions-page .cm-row', { hasText: text })
 const undo = (p: Page) => p.locator('.cm-toast').getByRole('button', { name: 'Undo' })
@@ -169,6 +171,46 @@ test.skipIf(!ready)('a queued Undo loses its target when access is withdrawn bef
     expect(await row(p, 'Withdrawn card').count()).toBe(0)
   } finally { release(); await f.stop() }
 }, 30000)
+
+// A restart of the hub, which every update brings, is no answer to what he did: what he dismisses in it is gone, in every
+// frame, and stays gone; and the Undo he was offered is there after it.
+for (const mode of ['computer', 'phone'] as const) test.skipIf(!ready)(`${mode}: mentions dismissed while the hub restarts stay gone, and Undo brings the last one back after it`, async () => {
+  const f = await startFold(), phone = mode === 'phone'
+  try {
+    for (const text of ['The third card', 'The second card', 'The first card']) await f.demo.website.send(`<@${f.owner}> ${text}`)
+    const p = await f.page(phone ? 'phone' : 'desktop', phone ? {} : { mentionsDensity: 'all' }, { touch: phone, ios: phone })
+    const hub = await hubGap(f, p, phone)
+    await f.go(p, '#/inbox')
+    const card = (text: string) => phone ? p.locator('.inbox-panel .notif', { hasText: text }) : row(p, text)
+    const take = async (text: string) => {
+      if (!phone) return dismiss(p, text)
+      await holdRow(card(text).locator('.notif-open'))
+      await p.locator('.sheet-layer .sheet-item', { hasText: 'Remove Notification' }).tap()
+    }
+    await card('The third card').waitFor()
+    await hub.away({ update: true })
+    await take('The first card')
+    await card('The first card').waitFor({ state: 'detached' })
+    await take('The second card')
+    await card('The second card').waitFor({ state: 'detached' })
+    await p.evaluate(() => {
+      const seen: string[] = (window as unknown as { back: string[] }).back = []
+      const look = () => {
+        for (const el of document.querySelectorAll('.inbox-panel .notif, .mentions-page .cm-row')) for (const text of ['The first card', 'The second card']) if (el.textContent?.includes(text) && !seen.includes(text)) seen.push(text)
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await hub.back()
+    await expect.poll(async () => (await remembered(p)).length).toBe(1)
+    await p.waitForTimeout(700)
+    expect(await p.evaluate(() => (window as unknown as { back: string[] }).back), 'stood there again').toEqual([])
+    await expect.poll(() => card('The third card').count()).toBe(1)
+    await undo(p).click()
+    await card('The second card').waitFor()
+    await expect.poll(async () => (await remembered(p)).length).toBe(2)
+  } finally { await f.stop() }
+}, 60_000)
 
 // The badge leaves with a dismissed row and comes back with an Undo. A refusal puts back only what is
 // still away: once, whatever was undone while it was out, and also for rows the hub answered it kept.

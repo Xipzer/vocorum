@@ -15,7 +15,7 @@ import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { Empty } from './Empty.tsx'
 import { when } from './Panels.tsx'
-import { authorName, grantOf, machineOf, store, useGrant, useStore } from './store.ts'
+import { authorName, grantGuard, machineOf, store, useGrant, useStore } from './store.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { Outlines, type OutlineOf } from './Outlines.tsx'
@@ -211,7 +211,7 @@ function MissingMedia({ close, opener }: { close: () => void; opener?: HTMLEleme
 
 export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; onOpen: Open; author: (r: SearchResult) => string; complete?: boolean }) {
   const grid = useRef<HTMLDivElement>(null)
-  const grant = useGrant(), granted = () => grant === grantOf(store.data)
+  const grant = useGrant(), granted = grantGuard()
   const [view, setView] = useState<{ key: string; grant: string } | null>(null)
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set())
   const anchors = useRef<{ key: string; top: number }[]>([])

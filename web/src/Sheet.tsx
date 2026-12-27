@@ -23,7 +23,7 @@ import { fingerSpeed } from './finger-speed.ts'
 import { dragging, longPress, SLOP, swallowRelease } from './gesture.ts'
 import { cardMove, pullsAway } from './sheet-move.ts'
 import { byTheClock, motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
-import { store, useGrant } from './store.ts'
+import { grantGuard, store, useGrant } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
 import { fits } from './window-fits.ts'
 export { sessionActions } from './session-actions.ts'
@@ -712,9 +712,9 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     const behind = document.elementsFromPoint(clientX, clientY).find(el => !currentTarget.contains(el))
     const row = behind?.closest<HTMLElement>('.rail button[data-press], .channel-list button[data-press], .sidebar button.side-title, .chat-header button.chat-title')
     if (!row) return close()
-    const access = store.data.accessVersion
+    const granted = grantGuard()
     finish(() => {
-      if (store.data.accessVersion !== access || !row.isConnected || !row.contains(document.elementFromPoint(clientX, clientY))) return
+      if (!granted() || !row.isConnected || !row.contains(document.elementFromPoint(clientX, clientY))) return
       row.focus({ preventScroll: true })
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX, clientY }))
     })
@@ -939,7 +939,7 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
       // lift of a tap that closed a sheet, which made a 545 ms press read 72 ms (row X084).
       const touch = { timeStamp: e.timeStamp }
       const source = e.currentTarget
-      const access = store.data.accessVersion
+      const granted = grantGuard()
       const held = lifetime?.()
       const lit = window.setTimeout(() => source.setAttribute('data-pressing', ''), LIGHT_MS)
       light.current = () => {
@@ -963,7 +963,7 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
         swallowRelease()
         // A still finger can outlive a permission change or a list moving
         // underneath it. Consume the release without opening the old actions.
-        if (held?.aborted || access !== store.data.accessVersion || !source.contains(document.elementFromPoint(at.x, at.y))) return
+        if (held?.aborted || !granted() || !source.contains(document.elementFromPoint(at.x, at.y))) return
         haptic('medium')
         mark('press-sheet', { at: touch })
         onPress(at)

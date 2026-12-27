@@ -12,7 +12,7 @@ import { CreateChannelDialog } from './CreateChannel.tsx'
 import { plansAgents } from './home-machine.ts'
 import { failureText } from './failure.ts'
 import { awayLine } from './computer-away.ts'
-import { machineName, machineNamed, store, useStore } from './store.ts'
+import { grantOf, machineName, machineNamed, store, useGrant, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { projectSlug } from '../../src/project-slug.ts'
@@ -128,11 +128,11 @@ function inside(root: string, slug: string) {
   return `${root.endsWith(separator) ? root : root + separator}${slug}`
 }
 
-type Unconfirmed = { directory: string | null; channel?: string; access?: number; reason: string }
+type Unconfirmed = { directory: string | null; channel?: string; grant?: string; reason: string }
 
 // A later grant cannot validate a result obtained under the previous one.
-function canOpen(d: typeof store.data, channel: string, access: number | undefined) {
-  return !d.pendingAccess && d.accessVersion === access && d.state?.hub_owner &&
+function canOpen(d: typeof store.data, channel: string, grant: string | undefined) {
+  return !d.pendingAccess && grantOf(d) === grant && d.state?.hub_owner &&
     d.state.channels.some(c => c.type === 0 && c.id === channel)
 }
 
@@ -146,7 +146,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<Unconfirmed | null>(null)
   const visible = useStore(d => target && available && pending?.channel && current() &&
-    canOpen(d, pending.channel, pending.access) ? pending.channel : null)
+    canOpen(d, pending.channel, pending.grant) ? pending.channel : null)
   const slug = projectSlug(name)
   const directory = list?.root ? inside(list.root.path, slug || '…') : null
   const recoverable = !!target?.registration && !!pending?.directory
@@ -158,28 +158,28 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
       return
     }
     setBusy(true)
-    const access = store.data.accessVersion
+    const grant = grantOf(store.data)
     const next = await api.machineProjects(target).catch(error => { refused(error); return null })
     if (!current()) return
     const matches = Array.isArray(next?.projects) ? next.projects.filter(p => p?.directory === attempt.directory) : []
     const channel = matches.length === 1 ? matches[0]!.channel_id : undefined
-    setPending({ ...attempt, access, channel: channel && canOpen(store.data, channel, access) ? channel : undefined })
+    setPending({ ...attempt, grant, channel: channel && canOpen(store.data, channel, grant) ? channel : undefined })
     setBusy(false)
   }
   const create = (close: () => void) => {
     if (!target || !current() || !ready || !store.data.sessionsRead || store.data.pendingAccess || !store.data.state?.hub_owner) return
     if (pending) {
       if (!visible) return void check(pending)
-      if (!canOpen(store.data, visible, pending.access)) return
+      if (!canOpen(store.data, visible, pending.grant)) return
       close()
       goTo(`#/c/${visible}`)
       return
     }
     setBusy(true)
     setError(null)
-    const access = store.data.accessVersion
+    const grant = grantOf(store.data)
     const accessChanged = () => {
-      if (access === store.data.accessVersion && !store.data.pendingAccess && store.data.state?.hub_owner) return false
+      if (grant === grantOf(store.data) && !store.data.pendingAccess && store.data.state?.hub_owner) return false
       setPending({ directory, reason: 'Access changed while creating the project.' })
       setBusy(false)
       return true
@@ -188,7 +188,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
       result => {
         if (!current() || accessChanged()) return
         if (!/^\d{1,20}$/.test(result?.channel_id)) return check({ directory, reason: 'The hub did not confirm the project.' })
-        if (!canOpen(store.data, result.channel_id, access)) {
+        if (!canOpen(store.data, result.channel_id, grant)) {
           setPending({ directory, reason: 'The project channel is not visible yet.' })
           setBusy(false)
           return
@@ -275,8 +275,8 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
 function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
   const { target, current, available, refused } = selection
   const { list, failed, retry } = useProjects(selection, true)
-  const [done, setDone] = useState<Record<string, { channel: string; access: number | undefined }>>({})
-  const access = useStore(d => d.accessVersion)
+  const [done, setDone] = useState<Record<string, { channel: string; grant: string }>>({})
+  const grant = useGrant()
   const [busy, setBusy] = useState<string | null>(null)
   const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -288,27 +288,27 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
     setError(null)
     api.connectFolder(target, folder.path, move).then(
       ({ channel_id }) => {
-        if (current()) setDone(d => ({ ...d, [folder.path]: { channel: channel_id, access } }))
+        if (current()) setDone(d => ({ ...d, [folder.path]: { channel: channel_id, grant } }))
       },
       async (e) => {
         if (!current() || refused(e)) return
         // It may be connected all the same: by an answer that was lost, or from somewhere else.
         const status = e instanceof ApiError ? e.status : 0
         if (status !== 400 && status !== 503) {
-          const grant = store.data.accessVersion
+          const asked = grantOf(store.data)
           const directory = move && root ? inside(root, folder.name) : folder.path
           const next = await api.machineProjects(target).catch((error) => { refused(error); return null })
           if (!current()) return
           const channel = next?.projects.find(p => p.directory === directory)?.channel_id
-          if (channel) return setDone(d => ({ ...d, [folder.path]: { channel, access: grant } }))
+          if (channel) return setDone(d => ({ ...d, [folder.path]: { channel, grant: asked } }))
         }
         setError(why(e, machine, ''))
       },
     ).finally(() => setBusy(null))
   }
   const folders = target && available ? list?.candidates ?? [] : []
-  const connected = ({ channel, access: grant }: { channel: string; access: number | undefined }) => {
-    if (grant !== access || !canOpen(store.data, channel, grant)) return <span>Check the project channels.</span>
+  const connected = ({ channel, grant }: { channel: string; grant: string }) => {
+    if (!canOpen(store.data, channel, grant)) return <span>Check the project channels.</span>
     return <button type="button" className="button" onClick={() => {
       if (!current() || !canOpen(store.data, channel, grant)) return
       onClose()

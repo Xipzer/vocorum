@@ -7,7 +7,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { beginCopy, showCopyResult } from './clipboard.tsx'
 import { attachmentPath, exportFile, saveInApp } from './media-export.tsx'
 import { fileElsewhere } from './elsewhere.tsx'
-import { store } from './store.ts'
+import { grantGuard, store } from './store.ts'
 import { createPortal } from 'react-dom'
 import { appCan, invoke, native, shareOrigin } from './native.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
@@ -78,8 +78,8 @@ export function saveImage(url: string, name: string, source?: HTMLElement) {
 }
 
 function mediaCopyAttempt(source?: HTMLElement) {
-  const latest = beginCopy(), viewer = store.viewerGuard(), access = store.data.accessVersion
-  return () => latest() && viewer() && (source ? source.isConnected : access === store.data.accessVersion)
+  const latest = beginCopy(), viewer = store.viewerGuard(), granted = grantGuard()
+  return () => latest() && viewer() && (source ? source.isConnected : granted())
 }
 
 async function copyMediaLink(url: string, source?: HTMLElement) {

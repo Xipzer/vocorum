@@ -21,7 +21,7 @@ vi.mock('../web/src/store.ts', () => ({ store: {
   onViewerChange: (fn: () => void) => { harness.reset = fn },
   onPageCards: (fn: typeof harness.cards) => { harness.cards = fn },
   subscribe: () => () => {}, data: harness.data, channel: (id: string) => ({ id }),
-} }))
+}, useGrant: () => '', grantGuard: () => { const { viewerVersion, accessVersion } = harness.data; return () => viewerVersion === harness.data.viewerVersion && accessVersion === harness.data.accessVersion } }))
 // What the device keeps of them has a test of its own; it needs a real window.
 vi.mock('../web/src/last-read.ts', () => ({ lastRead: (_: string, now: () => unknown) => { harness.keeps = now; return { get: () => harness.kept && { value: harness.kept }, set: (kept: typeof harness.kept) => { harness.kept = kept }, drop: () => {} } } }))
 vi.mock('../web/src/api.ts', () => ({ call: harness.call, ApiError: class extends Error {} }))

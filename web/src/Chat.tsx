@@ -52,7 +52,7 @@ import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { awayAround, awayLine, useComputer } from './computer-away.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal, useOwnNames } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, grantGuard, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal, useOwnNames } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -1603,9 +1603,8 @@ const MessageItem = memo(function MessageItem({
   const pinAction = (at: SheetAt) => pinOk ? [{ label: message.pinned ? W.unpinMessage : W.pinMessage, icon: 'pin' as const, run: () => changePin(at), shift: () => changePin(null) }] : []
   const removePreviews = mine && embeds.length && message.channel_id === channelId && !message.local && !message.pending && !privateReply && !message.origin && !message.discord_echo && !feed && !forward && editing === null && store.data.state?.features?.includes('suppress-embeds')
     ? (button: HTMLButtonElement) => {
-        const { accessVersion } = store.data
-        const signal = actionSignal()
-        const valid = () => !signal.aborted && button.isConnected && store.data.viewerVersion === viewer && store.data.accessVersion === accessVersion && !store.data.pendingAccess
+        const signal = actionSignal(), granted = grantGuard(channelId)
+        const valid = () => !signal.aborted && button.isConnected && granted() && !store.data.pendingAccess
         if (!valid()) return
         const remove = async () => {
           if (!valid()) return

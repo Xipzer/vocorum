@@ -23,7 +23,7 @@ import { memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, Roste
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { parentName } from './guests/frames.ts'
-import { byId, DM_GUILD, dmName, firstPageIn, grantOf, isDm, nameOfUser, store, THREAD_TYPES, useGrant, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, firstPageIn, grantGuard, grantOf, isDm, nameOfUser, store, THREAD_TYPES, useGrant, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
@@ -259,7 +259,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const cards = desktop && (tab === 'messages' || tab === 'pins')
   const found = useFinds(query, order, 250, within, cards && tools, true, tab, () => rememberResult())
   const { busy, error } = found
-  const grant = useGrant(), granted = () => grant === grantOf(store.data)
+  const grant = useGrant(), granted = grantGuard()
   // The search response can predate a deletion, move or change of access.
   // Never borrow a title from a hit whose destination is no longer listed.
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())

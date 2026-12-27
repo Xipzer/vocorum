@@ -8,7 +8,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
 import { lastOwner } from './kept-owner.ts'
 import { lastRead } from './last-read.ts'
-import { store, type PageCards } from './store.ts'
+import { grantGuard, store, useGrant, type PageCards } from './store.ts'
 
 export type JobState = 'running' | 'stalled' | 'done' | 'failed'
 export type Job = {
@@ -381,19 +381,20 @@ export const hasCancelStatus = (j: Job) => !!j.run_id && live(j) && (j.cancellab
 export function useJobCancel(j: Job) {
   const allowed = useSyncExternalStore(store.subscribe, permitted)
   const online = useSyncExternalStore(store.subscribe, () => store.data.online)
-  // Bind the action to the access that displayed the card or list row. After
+  // Bind the action to the rights that displayed the card or list row. After
   // loss and restoration the very same run can be visible again.
-  const access = useSyncExternalStore(store.subscribe, () => store.data.accessVersion)
+  useGrant(j.thread_id)
+  const granted = grantGuard(j.thread_id)
   const key = attempt(j)
   const request = useSyncExternalStore(useChanges(key), () => requests.get(key)?.state)
   if (!allowed || !hasCancelStatus(j)) return null
-  return { online, request, send: () => cancel(j, access) }
+  return { online, request, send: () => cancel(j, granted) }
 }
 
-async function cancel(j: Job, access: number | undefined) {
+async function cancel(j: Job, granted: () => boolean) {
   const viewer = store.data.viewerVersion
   const { thread_id: thread, id, run_id } = j
-  if (access !== store.data.accessVersion || !available(thread) || denied.has(thread)) return
+  if (!granted() || !available(thread) || denied.has(thread)) return
   const key = attempt(j)
   const current = () => lists.get(thread)?.find(job => job.id === id && job.run_id === run_id)
   const active = current()

@@ -3239,6 +3239,9 @@ class Store {
     else this.readTimer = window.setTimeout(this.flushReads, 400)
   }
 
+  /** How often this chat was taken from him since the page opened. */
+  losses(id: string) { return this.taken.get(id) ?? 0 }
+  private taken = new Map<string, number>()
   channel(id: string): Channel | undefined {
     const state = this.data.state
     return state ? (byId(state.channels, id) ?? byId(state.threads, id) ?? this.data.opened[id] ?? undefined) : undefined
@@ -3913,6 +3916,7 @@ class Store {
       }
       case 'THREAD_DELETE':
       case 'CHANNEL_DELETE': {
+        this.taken.set(d.id, this.losses(d.id) + 1)
         const state = this.data.state
         if (state) this.set({ state: {
           ...state,
@@ -5155,9 +5159,10 @@ export const sameThing = (a: object | undefined, b: object) => a === b || JSON.s
 // What an open menu or picker stands on: this account, the access it was last told of and, in the chat or
 // server `id`, his rights there. A lost connection and the check after it change none of it (accessVersion
 // counts both, and retires what was asked before them): a menu stays open under his finger, and closes only
-// once the answer is another. What it runs asks `grantGuard`, taken as it opens.
-export const grantOf = ({ viewerVersion, state }: Data, id?: string) =>
-  `${viewerVersion ?? 0}:${(id && (store.channel(id) ?? (state?.guilds ?? []).find((g) => g.id === id))?.permissions) ?? ''}`
+// once the answer is another. What it runs asks `grantGuard`, taken as it opens. A chat that went and is back is another
+// one, whatever he may do there: what was begun before does not settle into it.
+export const grantOf = ({ viewerVersion, state }: Data, id = '') =>
+  `${viewerVersion ?? 0}:${store.losses(id)}:${(id && (store.channel(id) ?? (state?.guilds ?? []).find((g) => g.id === id))?.permissions) ?? ''}`
 export const useGrant = (id?: string) => useStore((d) => grantOf(d, id))
 export function grantGuard(id?: string) {
   const viewer = store.viewerGuard(), grant = grantOf(store.data, id)

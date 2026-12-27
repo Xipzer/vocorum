@@ -7,7 +7,7 @@ import { lets } from './guests/view.ts'
 import { appCan, invoke, invokeNews, iosApp, native } from './native.ts'
 import { handToApp } from './outside.ts'
 import { showCopyResult } from './clipboard.tsx'
-import { store, useAccessScope } from './store.ts'
+import { grantGuard, store, useAccessScope } from './store.ts'
 import { room } from './service-words.ts'
 
 export function attachmentPath(url: string) {
@@ -94,11 +94,11 @@ async function prepare(path: string, name: string, copyCurrent?: () => boolean, 
   if (loading?.valid()) return
   loading?.request.abort()
   const request = new AbortController()
-  const access = store.data.accessVersion, viewer = store.viewerGuard()
+  const granted = grantGuard(), viewer = store.viewerGuard()
   // A copy from what is on screen lasts while that stays on screen: an access check keeps it, a
   // settled loss takes it away (useAccessScope). A copy attempt (copyCurrent) judges its own
   // source the same way; with neither, any access change ends it.
-  const valid = () => !request.signal.aborted && viewer() && (source ? source.isConnected : copyCurrent ? copyCurrent() : access === store.data.accessVersion)
+  const valid = () => !request.signal.aborted && viewer() && (source ? source.isConnected : copyCurrent ? copyCurrent() : granted())
   loading = { request, valid }
   const copy = Boolean(copyCurrent)
   try {

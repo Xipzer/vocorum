@@ -50,7 +50,7 @@ import { PressButton, usePressed } from './PressButton.tsx'
 import { arranged, holdMoves, useArranged } from './arrange.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
-import { machineName, byChannelOrder, byId, store, THREAD_TYPES, useLifecycle, useStore } from './store.ts'
+import { machineName, byChannelOrder, byId, grantGuard, store, THREAD_TYPES, useGrant, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { clock, leave, machineLabel, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
@@ -1678,12 +1678,12 @@ function ChannelsPage({ state }: { state: HubState }) {
   const rows = useRef<HTMLDivElement>(null)
   useRowsGlide(rows)
   const feedback = useFeedback()
-  const viewer = store.viewerGuard()
-  const access = useStore(d => d.accessVersion)
+  useGrant(guild.id)
+  const granted = grantGuard(guild.id)
   const checking = useStore(d => d.pendingAccess?.has(guild.id) || d.pendingAccess?.has('*'))
   const { categories, groups } = channelGroups({ ...state, channels: useArranged(state.channels) }, guild.id)
   const move = (channel: Channel, by: -1 | 1) => {
-    if (!viewer() || checking || store.data.accessVersion !== access) return
+    if (!granted() || checking) return
     const parent = channel.type === 4 ? null : categories.find(c => c.id === channel.parent_id)?.id ?? null
     // A button means one place from this row's current position. A drop
     // or a refresh can change its neighbour while this action waits.
@@ -2354,7 +2354,8 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   const thread = THREAD_TYPES.has(channel.type)
   const category = channel.type === 4
   const session = useStore((d) => d.sessions[channel.id])
-  const viewer = store.viewerGuard()
+  useGrant(channel.id)
+  const granted = grantGuard(channel.id)
   const guild = channel.guild_id ?? state.guild.id
   const target = channelTarget(channel, guild)
   const { choose, pick, error } = useChannelChoice(channel, guild, target)
@@ -2366,7 +2367,6 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
     })
     return () => { off() }
   }, [channel.id])
-  const access = useStore(d => d.accessVersion)
   const noAgents = useStore(agentless)
   const checking = useStore(d => d.pendingAccess?.has(guild) || d.pendingAccess?.has('*'))
   const pending = () => store.data.pendingAccess?.has(guild) || store.data.pendingAccess?.has('*')
@@ -2377,7 +2377,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
     const matches = (row: Channel) => row.id === channel.id && row.type === channel.type && (row.guild_id ?? state.guild.id) === guild
     const current = () => {
       const live = store.channel(channel.id)
-      if (!viewer() || !live || !matches(live) || pending() || access !== store.data.accessVersion ||
+      if (!granted() || !live || !matches(live) || pending() ||
           !mayEdit(live, field === 'role_line')) throw new Error('Channel access changed. Check this edit again.')
       return live
     }
