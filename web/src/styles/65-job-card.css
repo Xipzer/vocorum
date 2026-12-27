@@ -171,7 +171,7 @@
 .job-meter .job-track { position: absolute; inset: auto var(--job-inset) 2px; height: 2px; margin: 0; }
 .job-line-title .job-label, .job-meter > span:last-child, .job-line > span, .job-outcome > details:not([open]) summary :is(.job-label, .job-error) {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   white-space: nowrap;
   text-overflow: ellipsis;
 }

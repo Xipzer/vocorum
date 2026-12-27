@@ -193,7 +193,7 @@ img:not([src]) {
 }
 .media-cell.failed > a span {
   max-width: 100%;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -536,7 +536,7 @@ img:not([src]) {
 .file-link {
   color: var(--link);
   font: 400 16px/20px var(--font);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -705,14 +705,14 @@ button.file-link {
   cursor: pointer;
   font: 500 14px/18px var(--font);
   color: var(--text);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
 }
 .text-file-foot .file-bytes {
   color: var(--text-muted);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -785,7 +785,7 @@ button.file-link {
 .lightbox-name {
   font: 500 16px/20px var(--font);
   color: var(--on-media);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -1285,7 +1285,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   margin-right: 2px;
 }
 .message .reply-preview .reply-text {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -1533,7 +1533,8 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 .new-bar-jump {
   flex: 1;
   text-align: left;
-  overflow: hidden;
+  overflow: clip visible;
+  min-width: 0;
   text-overflow: ellipsis;
 }
 .new-bar-read {
@@ -1556,7 +1557,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 }
 .present-bar span {
   white-space: nowrap;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   min-width: 0;
 }
@@ -1603,7 +1604,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 .missing-name {
   font: 500 14px/18px var(--font);
   color: var(--text-muted);
-  overflow: hidden;
+  overflow: clip visible;
   white-space: nowrap;
   text-overflow: ellipsis;
   min-width: 0;
@@ -1846,7 +1847,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 }
 .lightbox-author {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 600 16px/20px var(--font);

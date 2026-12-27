@@ -55,7 +55,7 @@
 }
 .threads-popout-name {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   white-space: nowrap;
   text-overflow: ellipsis;
 }

@@ -137,7 +137,7 @@
 .upload-state { min-width: 0; }
 :is(.upload-failed-note, .reaction-failed, .interaction-failed) { margin: 4px 0 2px; }
 :is(.upload-failed-note, .interaction-failed) .error-note-text { white-space: normal; overflow-wrap: anywhere; }
-.upload-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-line-text { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .upload-line-act { flex: none; margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 /* As wide as the files above it, never past them (--files-w, useFilesWidth). */
 .upload-state.fitted { position: relative; box-sizing: border-box; width: min(100%, max(140px, var(--files-w, 260px))); container-type: inline-size; }

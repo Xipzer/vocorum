@@ -78,7 +78,7 @@
 .switcher-label {
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -105,7 +105,7 @@
   font: 400 11px/14px var(--font);
   white-space: nowrap;
   max-width: 50%;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 .switcher-why,
@@ -115,7 +115,7 @@
 }
 .switcher-why,
 .switcher-side {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--note-text);

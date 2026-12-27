@@ -1,7 +1,7 @@
 // One line of text is a choice between two things, and a rule that says `white-space: nowrap` must say
 // which, in the same rule:
 // - it gives way: a complete truncation, the four declarations of .clip (web/src/styles/01-tokens-base.css):
-//   min-width: 0, overflow hidden or clip, text-overflow: ellipsis, and the nowrap;
+//   min-width: 0, overflow: clip visible, text-overflow: ellipsis, and the nowrap;
 // - it never shrinks: `flex: none` or `flex-shrink: 0`, so the row's other text gives way instead (a count,
 //   a time, a badge, a button's word).
 // A rule that says neither is how a row gets as wide as its longest line and its list scrolls sideways
@@ -228,6 +228,6 @@ test('no flex or grid container asks for an ellipsis it cannot draw', () => {
 test('.clip is one rule in the first sheet', () => {
   const clip = rules.filter((r) => r.selector.split(',').some((s) => s.trim() === '.clip'))
   expect(clip.map(name)).toEqual([`${listed[0]}: .clip`])
-  expect(Object.fromEntries(clip[0]!.decls)).toEqual({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+  expect(Object.fromEntries(clip[0]!.decls)).toEqual({ 'min-width': '0', overflow: 'clip visible', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
   expect(givesWay(clip[0]!) && oneLine(clip[0]!)).toBe(true)
 })

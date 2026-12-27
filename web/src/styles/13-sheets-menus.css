@@ -54,7 +54,7 @@
 .sheet-title {
   font: 600 13px/18px var(--font);
   color: var(--text-strong);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -62,7 +62,7 @@
 .sheet-sub {
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -394,6 +394,9 @@ button.sheet-way-out:focus-visible {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
+  overflow: hidden;
 }
 .sheet-layer.phone .sheet-sub {
   font-size: 13px;

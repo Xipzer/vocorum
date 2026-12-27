@@ -196,7 +196,7 @@
 .wait-name > svg { color: var(--text-muted); transition: rotate var(--fold-turn) ease; }
 .wait-name[aria-expanded='false'] > svg { rotate: -90deg; }
 .wait-name:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -4px; border-radius: var(--r-control); }
-.wait-trouble { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-inline-start: auto; font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--danger-text); }
+.wait-trouble { flex: 0 1 auto; min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; margin-inline-start: auto; font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--danger-text); }
 .wait-trouble.warn { color: var(--warn-text); }
 @media (hover: hover) {
   button.wait-name:hover :is(.queue-title, svg) { color: var(--text-strong); }
@@ -301,9 +301,9 @@
 .queue-cell:has(> .queue-parts-box) .queue-main { padding-bottom: 4px; }
 .queue-main[role='button'] { cursor: pointer; }
 .queue-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; font: 400 14px/20px var(--font); }
-.queue-who { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-strong); }
+.queue-who { flex: none; max-width: 40%; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-strong); }
 .queue-label { flex: none; padding: 0 4px; border-radius: var(--r-inline); background: var(--fill-selected); font: 600 10px/14px var(--font); letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-muted); align-self: center; }
-.queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.queue-text { flex: 1; min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .queue-ago { flex: none; font-size: 12px; color: var(--note-text); }
 .queue-why, .queue-note { font: 400 12px/16px var(--font); color: var(--text-muted); overflow-wrap: anywhere; }
 .queue-why { color: var(--danger-text); }
@@ -384,7 +384,7 @@
 .queue-part { display: flex; gap: 6px; min-width: 0; font: 400 12px/16px var(--font); color: var(--text-muted); }
 .queue-part > .queue-who { flex: none; color: var(--text); font-weight: 500; }
 .queue-part > .queue-ago { flex: none; }
-.queue-part > .queue-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-part > .queue-text { flex: 1 1 0; min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 /* "16 more" under the first three, and back: text only, as the count that opens the list. */
 .queue-parts-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; height: 24px; border-radius: var(--r-inline); font: 500 12px/16px var(--font); color: var(--text-muted); transition: color var(--t-fast); }
 .queue-parts-more > svg { color: currentColor; }

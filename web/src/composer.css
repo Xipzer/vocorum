@@ -187,7 +187,7 @@
   flex: none;
   font: 400 14px/18px var(--font);
   color: var(--text);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -346,6 +346,8 @@
   overflow-wrap: anywhere;
   font: 500 13px/16px var(--font);
   color: var(--text);
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 .upload-thumb-mark {
   position: absolute;
@@ -476,7 +478,7 @@
   margin-right: auto;
 }
 .upload-editor .modal-header h2 {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -1162,7 +1164,7 @@ html[data-kb-overlay] .sidebar.open > .side-main:has(> .bulk-bar) > .channel-lis
 }
 .new-thread-model .model-pill-name {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1187,7 +1189,7 @@ html[data-kb-overlay] .sidebar.open > .side-main:has(> .bulk-bar) > .channel-lis
 .new-thread-model.fixed .model-pill { padding-left: 4px; }
 .new-thread-model-note {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-faint);

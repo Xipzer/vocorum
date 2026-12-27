@@ -21,7 +21,7 @@
 :is(.side-panel, .threads-modal) .panel-thread .thread-open:focus-visible { outline: none; }
 :is(.side-panel, .threads-modal) .panel-thread:has(.thread-open:focus-visible) { outline: 2px solid var(--accent-mark); outline-offset: -2px; }
 :is(.side-panel, .threads-modal) .panel-thread:not([data-unread]) .link-title { color: var(--text); }
-:is(.side-panel, .threads-modal) .panel-thread .ov-line { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+:is(.side-panel, .threads-modal) .panel-thread .ov-line { margin: calc(-1 * var(--marks)) 0 0; padding-top: var(--marks); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 :is(.side-panel, .threads-modal) .panel-thread .action-row { position: relative; z-index: 1; flex-direction: row; align-items: center; align-self: flex-start; max-width: 100%; margin: 4px 0; cursor: default; }
 :is(.side-panel, .threads-modal) .thread-row.panel-thread .result-where { display: flex; align-items: center; gap: 8px; padding-left: 0; color: var(--note-text); }
 .panel-thread .thread-count { display: inline-flex; align-items: center; gap: 4px; }
@@ -109,7 +109,7 @@
   .side-panel .thread-group .panel-thread .link-title b {
     display: block;
     font-weight: inherit;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
@@ -122,7 +122,7 @@
     display: block;
     font: 400 14px/18px var(--font);
     color: var(--text-muted);
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

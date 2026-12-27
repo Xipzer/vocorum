@@ -41,7 +41,7 @@ svg.flip {
 /* Look: one output at full size. */
 .look-name {
   font: 600 15px/18px var(--font);
-  overflow: hidden;
+  overflow: clip visible;
   white-space: nowrap;
   text-overflow: ellipsis;
   min-width: 0;
@@ -363,7 +363,7 @@ svg.flip {
   flex: 0 9999 auto;
   min-width: 0;
   margin-left: 6px;
-  overflow: hidden;
+  overflow: clip visible;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -1031,7 +1031,7 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   flex: 1;
   display: block;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1039,7 +1039,7 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 .wsl-item .sheet-sub-label > span {
   display: block;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

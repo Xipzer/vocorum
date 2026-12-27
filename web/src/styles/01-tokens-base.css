@@ -31,6 +31,9 @@
   unicode-range: U+A9, U+AE, U+200D, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-21AA, U+231A-23FA, U+24C2, U+25AA-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297-3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
 }
 :root {
+  /* The marks over a letter (Thai, Vietnamese) reach this far above its line. A box that holds two lines or more and cuts the
+     rest gives them this room and takes it back with its margin; one line is cut at its end alone (overflow: clip visible). */
+  --marks: 4px;
   /* The browser bar and the installed app's title colour. Each theme sets its own. */
   --theme-color: #060608;
   --bg-0: #000000;
@@ -905,7 +908,14 @@ a {
    later sheet, changes a property of it on purpose (two lines instead of one: white-space: normal). */
 .clip {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The app's words, then somebody's from right to left, on such a line (Led.tsx): the app's stay whole, the rest is cut on its left. */
+.led { display: flex; min-width: 0; }
+.led > * { min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
+.led > .led-lead, .led > .led-by { flex: none; white-space: pre; }
+.led > .led-by { max-width: 60%; }
+/* A title from right to left before the app's words (Led.tsx): its lines end in a box of their own, cut after as many as its row's. */
+.leads { display: -webkit-inline-box; max-width: 100%; -webkit-box-orient: vertical; -webkit-line-clamp: inherit; overflow: hidden; vertical-align: top; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }

@@ -1,6 +1,6 @@
 /* --words: where a row's words start, for a line that has no row of its own. */
 .side-panel .inbox-card { --words: 44px; border-radius: var(--r-card); padding: 12px; margin: 12px 0; background: var(--bg-3); }
-.inbox-title > .inbox-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.inbox-title > .inbox-name { min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
 .inbox-title { display: flex; align-items: center; gap: 8px; font: 600 16px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
 .inbox-card .cm-row { display: block; }
 .inbox-card .day-divider { margin: 12px 0 0; }
@@ -50,7 +50,7 @@
   & :is(.mention-open, .cm-main, .reminder-main, .inbox-place) { width: 100%; min-height: 44px; }
   & .ov-main { grid-template-columns: 16px minmax(0, 1fr); }
   & .mention-by { display: flex; align-items: baseline; }
-  & :is(.ov-author, .cm-author) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & :is(.ov-author, .cm-author) { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
   & .ov-where { display: block; margin: 0; overflow-wrap: anywhere; white-space: normal; }
   & .cm-main { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; row-gap: 2px; }
   & .cm-author { max-width: none; padding-right: 0; }
@@ -71,7 +71,7 @@ html:not([data-desktop]) {
   & .mentions-page .cm-group-head .cm-server { max-width: 100%; }
   & .inbox-card .inbox-by { min-width: 0; }
   & .inbox-card .inbox-title { white-space: normal; }
-  & .inbox-card .cm-server { overflow: hidden; text-overflow: ellipsis; }
+  & .inbox-card .cm-server { overflow: clip visible; min-width: 0; text-overflow: ellipsis; }
   & .reminder-when { flex-wrap: wrap; }
   & .reminder-when :is(svg, time) { flex: none; white-space: nowrap; }
   & .reminder-where { max-width: 100%; }
@@ -148,7 +148,9 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   font: 400 16px/22px var(--font);
   color: var(--text);
   overflow-wrap: anywhere;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 .notif-quote :is(p, ul, ol, pre, blockquote, h1, h2, h3) { margin: 0; }
 /* The markdown quote's bar (41-tables-block-rhythm.css), 3 wide as Discord's list draws it. */
-.notif-quote::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 3px; background: var(--quote-bar); }
+.notif-quote::before { content: ''; position: absolute; left: 0; top: var(--marks); bottom: 0; width: 3px; border-radius: 3px; background: var(--quote-bar); }

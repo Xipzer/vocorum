@@ -70,9 +70,9 @@
 /* A name and its time, in two columns of the row. */
 .today-head { display: contents; }
 .today .st.done { background: var(--ok); }
-.today-title { grid-area: title; min-width: 0; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.today-title { grid-area: title; min-width: 0; font-weight: 600; color: var(--text); white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
 .today-row[data-unread] .today-title { color: var(--text-strong); }
-.today-text { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.today-text { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 .today-time { grid-area: time; font-size: 12px; line-height: 16px; color: var(--note-text); }
 .today-tag { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-inline); font: 500 12px/16px var(--font); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
 .today-tag.live { background: color-mix(in srgb, var(--ok) 20%, transparent); }
@@ -103,9 +103,9 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 /* Asked (Asked.tsx): his words first, what became of them under it, then where. */
 .asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text text' '. from from'; gap: 2px 12px; padding: 8px 48px 8px 12px; }
 @media (pointer: coarse) { .asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr); grid-template-areas: 'dot title' '. text' '. from'; } }
-.asked-words { grid-area: title; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 500; }
-.asked-note { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; }
-.asked-from { grid-area: from; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--note-text); }
+.asked-words { grid-area: title; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 500; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
+.asked-note { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
+.asked-from { grid-area: from; min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--note-text); }
 .asked-settle { position: absolute; right: 6px; top: 1px; margin: 0; color: var(--text-faint); }
 .asked-find { position: relative; display: block; margin-bottom: 16px; }
 .asked-find > svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--text-faint); pointer-events: none; }
@@ -163,7 +163,7 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 .ov-title {
   font: 600 16px/20px var(--font);
   color: var(--text-strong);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -213,7 +213,7 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 }
 .ov-form > span {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

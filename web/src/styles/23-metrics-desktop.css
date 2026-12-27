@@ -322,7 +322,7 @@
 .member-note {
   font: var(--fw-regular) var(--fs-meta) / 14px var(--font);
   white-space: nowrap;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   max-width: 100%;
   min-width: 0;

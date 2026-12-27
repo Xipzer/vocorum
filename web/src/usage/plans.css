@@ -11,7 +11,7 @@
 .pl-away summary::before { content: '›'; font-size: 18px; }
 .pl-away details[open] summary::before { transform: rotate(90deg); }
 .pl-away summary > span { flex: 1; min-width: 0; display: grid; font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
-.pl-away summary b { min-width: 0; font: 400 14px/20px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-away summary b { min-width: 0; font: 400 14px/20px var(--font); white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
 .pl-away summary::-webkit-details-marker { display: none; }
 .pl-away .pl-state { color: var(--text-muted); }
 .pl {
@@ -76,7 +76,7 @@
   margin: 0;
   font: 600 15px/20px var(--font);
   color: var(--text-strong);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -106,7 +106,7 @@
 .pl-kind {
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -175,7 +175,7 @@ button.pl-uses {
   min-width: 0;
   font: 400 13px/20px var(--font);
   color: var(--text-muted);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

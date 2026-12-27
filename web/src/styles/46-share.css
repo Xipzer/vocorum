@@ -58,7 +58,7 @@
   object-fit: cover;
 }
 .share-file span {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;

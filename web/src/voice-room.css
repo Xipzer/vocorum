@@ -43,7 +43,7 @@
   /* The words themselves end in "…": in a flex box they are cut at its edge. */
   display: block;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -77,7 +77,7 @@
 }
 .voice-strip-place {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 .voice-strip-time {
@@ -188,7 +188,7 @@
   }
   .voice-name-chip .title-text {
     min-width: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

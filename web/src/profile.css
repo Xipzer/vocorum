@@ -267,7 +267,7 @@
 }
 .self-sheet .profile-bubble span,
 .self-sheet .profile-bubble {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;

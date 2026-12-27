@@ -49,6 +49,8 @@
   overflow: hidden;
   font: var(--fw-semibold) var(--fs-body) / var(--lh-body) var(--font);
   color: var(--text-strong);
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 .thread-peek-role,
 .thread-peek-was {
@@ -57,7 +59,7 @@
   color: var(--text-muted);
 }
 .thread-peek-was {
-  overflow: hidden;
+  overflow: clip visible;
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -99,7 +101,7 @@
 /* Light's lines are far too light to be a word's colour. */
 :where(:root[data-theme='light']) .thread-peek-chip[data-state='idle'] { color: var(--text-faint); }
 .thread-peek-when {
-  overflow: hidden;
+  overflow: clip visible;
   min-width: 0;
   margin-left: auto;
   text-overflow: ellipsis;
@@ -128,7 +130,7 @@
   color: var(--tool);
 }
 .thread-peek-step-text {
-  overflow: hidden;
+  overflow: clip visible;
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -143,7 +145,8 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin-top: 8px;
+  margin-top: calc(8px - var(--marks));
+  padding-top: var(--marks);
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
 }
@@ -165,7 +168,7 @@
 }
 .thread-peek-model-name {
   translate: 0 1px;
-  overflow: hidden;
+  overflow: clip visible;
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -181,7 +184,7 @@
 }
 .thread-peek-agent {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   white-space: nowrap;
   text-overflow: ellipsis;
   margin-left: auto;

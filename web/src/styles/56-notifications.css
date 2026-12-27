@@ -74,7 +74,7 @@
   flex: none;
   font-weight: inherit;
   max-width: 50%;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 .notice-dot {
@@ -85,7 +85,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   color: var(--text-muted);
 }
@@ -100,6 +100,8 @@
   font: 400 15px/20px var(--font);
   color: var(--text);
   overflow-wrap: anywhere;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 .notice-close {
   flex: none;
@@ -162,7 +164,7 @@
 }
 .notice-clip {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 .notice-avatar .avatar {

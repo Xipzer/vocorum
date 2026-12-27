@@ -23,7 +23,7 @@
   & .ov-item + .ov-item { margin-top: 8px; box-shadow: none; }
   & .ov-item[data-selected=true] { background: var(--fill-selected); }
   & .ov-line { margin-block: 6px 2px; color: var(--text); font-size: 14px; line-height: 20px; }
-  & .ov-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  & .ov-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); overflow: hidden; }
   & .ov-title:has(> .ov-words > .tally) { -webkit-line-clamp: 3; }
   & .ov-where { color: var(--text-muted); }
   & .ov-open { font-weight: 600; }

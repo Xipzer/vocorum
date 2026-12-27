@@ -155,7 +155,7 @@
 }
 .thread-row .result-where {
   display: block;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;

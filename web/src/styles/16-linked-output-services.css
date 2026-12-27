@@ -125,7 +125,7 @@
 }
 .link-title b {
   font-weight: 600;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -310,6 +310,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 .link-item[data-tone='waiting'] .link-status { color: var(--waiting-text); }
 .link-item[data-tone='failed'] .link-status { color: var(--danger-text); }
@@ -323,6 +325,8 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 .link-who { color: var(--text-faint); }
 .links-body .link-jump { margin-left: 24px; }

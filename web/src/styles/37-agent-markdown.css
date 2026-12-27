@@ -89,6 +89,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 .relay strong {
   font-weight: 500;
@@ -120,7 +122,9 @@
 
 /* What another agent wrote here: five lines of a long one, and all of it after a press. */
 .agent-words:not(.open) .agent-words-text {
-  max-height: calc(var(--chat-font, 16px) * 1.375 * 5);
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
+  max-height: calc(var(--chat-font, 16px) * 1.375 * 5 + var(--marks));
   overflow: hidden;
 }
 .agent-words.long:not(.open) .agent-words-text {

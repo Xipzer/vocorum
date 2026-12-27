@@ -15,6 +15,6 @@
     :is(.model-maker, .run-seconds, .run-place.usual) { display: none; }
     > span { flex: none; white-space: nowrap; }
     /* Its least width decides whether the row is full, its own words how wide it gets. */
-    > .run-place { flex: 1 1 calc(7ch + var(--gap)); max-width: var(--cut, max-content); overflow: hidden; text-overflow: ellipsis; }
+    > .run-place { flex: 1 1 calc(7ch + var(--gap)); max-width: var(--cut, max-content); overflow: clip visible; min-width: 0; text-overflow: ellipsis; }
   }
 }

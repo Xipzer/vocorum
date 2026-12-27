@@ -134,7 +134,7 @@
   padding: 9px 8px 6px;
   font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
   color: var(--text-faint);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -166,7 +166,7 @@
 }
 .settings-nav-item > span {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 @media (hover: hover) {
@@ -233,7 +233,7 @@
 }
 .settings-subnav-item > span {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 .settings-subnav-item:focus-visible,
@@ -390,7 +390,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
   margin: 0;
   font: var(--settings-title-font);
   color: var(--text-strong);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1231,7 +1231,7 @@ select.settings-input {
   font-size: 16px;
 }
 .settings-channel .settings-item-note {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -1488,7 +1488,7 @@ select.settings-input {
   text-align: center;
   font: 600 17px/22px var(--font);
   color: var(--text-strong);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -1556,7 +1556,7 @@ select.settings-input {
   margin-right: -9px;
   min-width: 0;
   white-space: nowrap;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   color: var(--text-muted);
   font: 400 14px/20px var(--font);
@@ -1829,7 +1829,7 @@ select.settings-input {
   text-align: left;
 }
 .settings-target span {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -2582,7 +2582,7 @@ select.settings-input {
 /* Move from Discord: the servers found, then the one choice. */
 .move-servers { list-style: none; margin: 8px 0 20px; padding: 0; display: grid; gap: 8px; }
 .move-servers li { display: flex; align-items: center; gap: 12px; min-width: 0; font-weight: 500; }
-.move-servers li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.move-servers li > span:last-child { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .move-server-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; overflow: hidden; background: var(--line-strong); color: var(--text-strong); font-size: 14px; }
 .move-server-icon img:not(.emoji) { width: 100%; height: 100%; object-fit: cover; }
 .move-sheet h3 { margin: 0; font-size: 16px; font-weight: 600; }

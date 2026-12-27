@@ -91,7 +91,7 @@
 }
 .scheduled-list .reminder-text { white-space: pre-wrap; -webkit-line-clamp: unset; }
 .scheduled-file { display: flex; align-items: center; gap: 6px; margin-top: 2px; font: 400 13px/18px var(--font); color: var(--text-muted); }
-.scheduled-file > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scheduled-file > span { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .scheduled-list .routine-meta:empty { display: none; }
 .scheduled-list .routine-meta { margin-top: 2px; }
 

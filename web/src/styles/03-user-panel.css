@@ -103,7 +103,7 @@ html[data-desktop] .sidebar.with-rail::before {
 .user-panel-name small {
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--panel-sub, var(--text-muted));
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -116,7 +116,7 @@ html[data-desktop] .sidebar.with-rail::before {
   min-width: 0;
 }
 .user-panel-line > span {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;

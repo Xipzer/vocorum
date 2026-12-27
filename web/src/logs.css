@@ -21,7 +21,7 @@
 .log-row { display: flex; gap: 12px; margin: 0; padding: 0 14px 0 12px; border-left: 3px solid transparent; cursor: default; }
 .log-at { flex: none; width: 8ch; color: var(--note-text); user-select: none; }
 .log[data-twelve] .log-at { width: 11ch; }
-.log-source { flex: none; width: 88px; font: 400 12px/20px var(--font); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.log-source { flex: none; width: 88px; font: 400 12px/20px var(--font); color: var(--text-muted); white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; user-select: none; }
 .log-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .log-text > small { font-size: inherit; color: var(--note-text); }
 .log-row.warn > .log-text { color: var(--warn-text); }
@@ -43,7 +43,7 @@
 /* Whose line and when goes whole where a few letters of it would be all that fits (it falls to the second line, unseen). */
 .log-picked-words { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; height: 18px; overflow: hidden; align-items: baseline; gap: 8px; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .log-picked-words > b { flex: none; font-weight: 600; color: var(--text-strong); }
-.log-picked-words > small { flex: 1; min-width: 40px; font-size: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-picked-words > small { flex: 1; min-width: 40px; font-size: inherit; white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
 .log-picked > .button { flex: none; }
 .log-picked > .icon-button { margin: 0; }
 /* The lines take the panel's height, and only they scroll; in a window too low for a few of them the panel does too. */

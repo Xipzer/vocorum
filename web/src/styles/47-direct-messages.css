@@ -117,7 +117,7 @@
 }
 .dm-last {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 400 14px/18px var(--font);
@@ -136,7 +136,7 @@
 .dm-row .channel-name {
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   font: var(--dm-name-font);
 }

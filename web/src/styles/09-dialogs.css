@@ -224,7 +224,7 @@
   font-weight: var(--fw-medium);
 }
 .message-quote span {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -295,7 +295,7 @@
   }
 }
 .forward-label {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -305,7 +305,7 @@
      a name that gives a hundredth of a pixel ends in dots. */
   flex: 1 99999 auto;
   max-width: 50%;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-faint);

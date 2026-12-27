@@ -36,6 +36,8 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 /* What goes on, and a wake under it: beside the time, that would push it aside as it comes and grows. */
 .agent-under:has(> .tallies) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
@@ -53,7 +55,7 @@
   min-width: 0;
   font-weight: var(--fw-medium);
   color: var(--text-strong);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -63,7 +65,7 @@
   max-width: 70%;
   font: var(--fw-regular) var(--fs-small) / 20px var(--font);
   color: var(--text-muted);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

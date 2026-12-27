@@ -75,7 +75,7 @@
 .message-head > .author {
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 .message-head > .writer-thread {
@@ -94,7 +94,7 @@
 }
 :is(.writer-thread, .writer-name) > span {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -171,7 +171,8 @@
   font-weight: 500;
 }
 .reply-preview span {
-  overflow: hidden;
+  overflow: clip visible;
+  min-width: 0;
   text-overflow: ellipsis;
 }
 .reply-spine {
@@ -223,7 +224,7 @@
   color: var(--text);
 }
 .steps .what {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;

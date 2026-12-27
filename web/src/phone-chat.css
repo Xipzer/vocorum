@@ -156,7 +156,7 @@
     min-width: 0;
     max-width: calc(100% - 27px);
     margin-right: 4px;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     vertical-align: top;
     white-space: nowrap;

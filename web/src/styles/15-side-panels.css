@@ -178,7 +178,7 @@
 .result-where {
   font: 400 12px/16px var(--font);
   color: var(--text-faint);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -202,6 +202,8 @@
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 mark {
   background: rgb(var(--accent-rgb) / 0.2);
@@ -412,12 +414,12 @@ mark {
 .channel-page-id { display: flex; align-items: center; gap: 12px; padding: 4px 16px 0; flex: none; }
 .channel-page-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-float); background: var(--bg-3); color: var(--text-muted); }
 .channel-page-names { min-width: 0; }
-.channel-page-name { margin: 0; font: var(--fw-semibold) 18px/22px var(--font); color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.channel-page-name { margin: 0; font: var(--fw-semibold) 18px/22px var(--font); color: var(--text-strong); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .channel-page-kind { font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); }
 .channel-page-kind .link-button,
 .start-project .link-button,
 .settings-item-note > .link-button { font: inherit; color: var(--link); text-decoration: none; }
-.channel-page-topic { flex: none; margin: 12px 16px 0; font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.channel-page-topic { flex: none; margin: calc(12px - var(--marks)) 16px 0; padding-top: var(--marks); font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .channel-page-tabs { flex: none; margin-top: 12px; padding: 0 16px; border-bottom: 1px solid var(--line-strong); }
 /* On a narrow phone they stand closer, or the last is outside it. */
 .channel-page-tabs .panel-tabs { gap: clamp(12px, (100vw - 252px) / 5, 24px); margin-bottom: -1px; }
@@ -517,13 +519,13 @@ mark {
 .find-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .find-mark .file-glyph svg { width: 22px; height: 30px; }
 .find-text { display: flex; flex-direction: column; min-width: 0; }
-.find-text b { font-weight: var(--fw-medium); color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.find-sub { color: var(--text-muted); font-size: var(--thread-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.find-text b { font-weight: var(--fw-medium); color: var(--text-strong); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.find-sub { color: var(--text-muted); font-size: var(--thread-font); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (hover: hover) { .find-row:hover { background: var(--fill-hover); } }
 /* What a panel keeps in its head (the threads' search), when the panel is a tab of the page. */
 /* One thing opened from a list: Back and its name, in a panel's head or over it under a tab. */
 .panel-here { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: -8px; }
-.panel-here-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-here-name { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .panel-subhead { flex: none; padding: 8px 16px 0; font: 600 16px/20px var(--font); color: var(--text-strong); }
 /* The arrow starts where the page's words do; a finger's reach goes past it. */
 .panel-subhead .panel-here { margin-left: -13px; }

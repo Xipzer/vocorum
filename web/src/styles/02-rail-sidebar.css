@@ -369,7 +369,7 @@ button img,
   min-width: 0;
 }
 .side-title span {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -570,7 +570,7 @@ button img,
   height: 1em;
 }
 .channel-name {
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   flex: 1;
   min-width: 0;
@@ -638,7 +638,8 @@ button img,
   order: 2;
   flex: none;
   width: 100%;
-  overflow: hidden;
+  overflow: clip visible;
+  min-width: 0;
   text-overflow: ellipsis;
   font: 400 12px/16px var(--font);
   color: var(--text-quiet);

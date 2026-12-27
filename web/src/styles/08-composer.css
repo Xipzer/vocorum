@@ -378,7 +378,7 @@
   flex: 1 1 0;
   min-width: 0;
   font-size: 13px;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -388,7 +388,7 @@
   font-weight: var(--fw-semibold);
   color: var(--text-strong);
   white-space: nowrap;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 /* Discord's desktop autocomplete (people, channels, emoji, a command's choices): 5px corners,

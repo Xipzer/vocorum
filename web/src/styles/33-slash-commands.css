@@ -43,7 +43,7 @@
 }
 .commands-head > span {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -61,13 +61,14 @@
 .command-text > .slash-name {
   font-size: 16px;
   line-height: 20px;
-  overflow: hidden;
+  overflow: clip visible;
+  min-width: 0;
   text-overflow: ellipsis;
 }
 .command-description {
   font: 400 12px/16px var(--font);
   color: var(--text-muted);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -77,7 +78,7 @@
   max-width: 40%;
   font: 400 12px/16px var(--font);
   color: var(--text-muted);
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -221,7 +222,7 @@
   min-width: 0;
   max-width: max-content;
   margin-inline: 8px;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 700 16px/20px var(--font);

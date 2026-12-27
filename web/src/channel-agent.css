@@ -32,7 +32,7 @@
 }
 .channel-agent-text b { font: 500 15px/20px var(--font); color: var(--text-strong); }
 /* Too long, it loses its beginning: the folder's own name is at the end. */
-.channel-agent-path { font: 13px/18px var(--mono); color: var(--text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.channel-agent-path { font: 13px/18px var(--mono); color: var(--text-muted); min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .channel-agent-body { padding: 4px 12px 8px; border-top: 1px solid var(--line-card); }
 .channel-agent-body .settings-radio { padding: 0; min-height: 40px; }
 .channel-agent-body .field { margin-top: 8px; }

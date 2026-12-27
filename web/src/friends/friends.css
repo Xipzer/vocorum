@@ -5,7 +5,7 @@ html[data-access='on'] { --above-self: 64px; }
 .access-line-who { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; padding-left: 12px; text-align: left; border-radius: var(--float-r); font: 400 13px/16px var(--font); color: var(--text); }
 .access-line-who > svg { display: none; flex: none; }
 /* A long name takes a second line; what he has access to is cut last. */
-.access-line-who > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.access-line-who > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 .access-line-who b { font-weight: 600; color: var(--text-strong); }
 .access-line > .button { flex: none; }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
@@ -55,7 +55,7 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 .incoming-call { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 240px; padding: 24px 16px 16px; border-radius: var(--r-float); background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float); }
 .incoming-call .avatar { --face: 80px; }
 .incoming-who { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; font: 400 14px/18px var(--font); color: var(--text-muted); }
-.incoming-who b { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 18px/24px var(--font); color: var(--text-strong); }
+.incoming-who b { min-width: 0; max-width: 100%; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font: 600 18px/24px var(--font); color: var(--text-strong); }
 .incoming-answers { display: flex; gap: 24px; }
 .incoming-answers .voice-button { border-radius: 50%; }
 .voice-button.answer { background: var(--ok); color: var(--on-ok); }

@@ -61,6 +61,8 @@
   font: 400 14px/18px var(--font);
   color: var(--text);
   overflow-wrap: anywhere;
+  margin-top: calc(-1 * var(--marks));
+  padding-top: var(--marks);
 }
 :is(.side-panel, .threads-modal) .thread-row .needs-ask.failed {
   color: var(--danger-text);

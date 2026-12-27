@@ -36,5 +36,5 @@ html[data-view] {
 }
 .view-bar { position: fixed; top: var(--chrome, 0px); left: 0; right: 0; z-index: var(--z-titlebar); display: flex; align-items: center; justify-content: center; gap: 10px; height: var(--screen-top); padding: calc(var(--screen-top) - 44px) 12px 0; background: #5865f2; font: 500 14px/20px var(--font); color: #fff; }
 .view-bar > svg { flex: none; }
-.view-bar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-bar > span { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .view-bar > button { flex: none; height: 30px; padding: 0 14px; border-radius: 8px; background: #fff; font: 600 14px/20px var(--font); color: #1e1f22; }

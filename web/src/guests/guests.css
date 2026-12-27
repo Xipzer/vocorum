@@ -5,7 +5,7 @@
 .share-part { display: flex; flex-direction: column; gap: 8px; }
 .share-people { display: flex; flex-wrap: wrap; gap: 8px; }
 .share-person { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: 44px; padding: 0 14px 0 6px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-raised); font: 500 14px/20px var(--font); color: var(--text); cursor: pointer; }
-.share-person > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-person > span:last-child { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .share-person .avatar { --face: 32px; }
 .share-person > svg { flex: none; margin-left: 7px; color: var(--text-muted); }
 .share-person:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent-mark); color: var(--text-strong); }
