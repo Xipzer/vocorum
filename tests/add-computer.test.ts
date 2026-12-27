@@ -82,6 +82,7 @@ beforeAll(async () => {
   vi.spyOn(hub.notifications, 'pushAll').mockImplementation((payload, only) => { alerts.push(payload.title); return push(payload, only) })
 }, 60_000)
 afterEach(async () => {
+  vi.unstubAllEnvs()
   for (const client of online.splice(0)) await client.destroy()
   said.length = alerts.length = 0
   vi.mocked(startKimaki).mockClear()
@@ -121,6 +122,8 @@ test('a line and its code add a computer, whose agent is online with a key of it
 
 test('run again, an agent without Node.js is started anew with the one that runs this; one that has it goes on', async () => {
   const paths = home(), l = await line()
+  // Not the home of whoever runs this: a `vocorum` command in it is one more reason to start the agent anew.
+  vi.stubEnv('HOME', paths.root)
   const { machine } = await joins(paths, l, 'bare', l.code)
   const starts = (PATH: string) => fs.writeFileSync(path.join(paths.root, 'kimaki.start.json'), JSON.stringify({ envFile: path.join(paths.root, `${machine}.env`), env: { PATH } }))
   for (const [PATH, times] of [[`/usr/games${path.delimiter}${path.dirname(process.execPath)}`, 1], ['/usr/games', 2]] as const) {
