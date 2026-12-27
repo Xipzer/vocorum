@@ -492,3 +492,24 @@ test('a Briefing: published as JSON and kept as its page; one Send per version r
     bot.off('interactionCreate', onBot)
   }
 }, 60_000)
+
+test('the answer to a page that names an older kit, or none, says which one to name', async () => {
+  const kit = path.join(t.hub.api.webDir, 'workspace-kit')
+  const thread = await session('kits'), html = { 'content-type': 'text/html', 'x-ws-kind': 'html' }
+  const note = async (id: string, body: string) => ((await (await put(thread.id, id, body, html)).json()) as { note?: string }).note
+  const page = (version: string) => `<!doctype html><link rel="stylesheet" href="/kit/${version}/kit.css"><body class="vk">Rows`
+  // A hub that serves no kit has nothing to say.
+  expect(await note('one', page('v1'))).toBeUndefined()
+  fs.mkdirSync(kit)
+  fs.writeFileSync(path.join(kit, 'manifest.json'), JSON.stringify({ latest: 'v3', versions: [] }))
+  try {
+    expect(await note('one', `${page('v1')} once more`)).toBe('This page loads /kit/v1/. Name /kit/v3/ instead: it follows every theme of the app, Light too.')
+    expect(await note('one', page('v3'))).toBeUndefined()
+    expect(await note('newest', page('latest'))).toBe('This page loads /kit/latest/. Name /kit/v3/ instead, so that it stays drawn as you made it.')
+    expect(await note('own', '<!doctype html><h1>Rows</h1>')).toContain('/kit/v3/kit.css')
+    const doc = await put(thread.id, 'doc', '# Rows', { 'content-type': 'text/markdown', 'x-ws-kind': 'doc' })
+    expect(await doc.json()).not.toHaveProperty('note')
+  } finally { fs.rmSync(kit, { recursive: true }) }
+  // It is taken as it was sent.
+  expect((await items(thread.id)).find((i) => i.id === 'one')!.v).toBe(3)
+})

@@ -447,7 +447,8 @@ export class WorkspaceItems {
       await this.drop(file.id)
       bad('The file is empty')
     }
-    const places = TEXT.test(type) || fromJson ? await this.secretPlaces(path.join(this.hub.options.paths.attachments, file.id, file.filename), type === 'text/html') : []
+    const kits = new Set<string>()
+    const places = TEXT.test(type) || fromJson ? await this.secretPlaces(path.join(this.hub.options.paths.attachments, file.id, file.filename), type === 'text/html', kits) : []
     if (places.length) {
       await this.drop(file.id)
       // Refused whole: masking inside code or data would hand him a page that silently differs.
@@ -464,7 +465,8 @@ export class WorkspaceItems {
     if (kind === 'html') await this.forms.keep({ thread, id, v, at, form: briefing ? (askItems(briefing).length ? briefing : null) : await this.forms.read(file.id) })
     const show = req.headers['x-ws-show'] === '1'
     await this.announce({ thread, id, kind, title, v, machine, at, show })
-    return { id, v, url: file.url, ...(kind === 'html' && { page_url: pageUrl(file.url) }) }
+    const note = kind === 'html' && !briefing ? await this.kitNote(kits) : undefined
+    return { id, v, url: file.url, ...(kind === 'html' && { page_url: pageUrl(file.url) }), ...(note && { note }) }
   }
 
   // An email draft: JSON {hash, mailbox, from, to, subject, text, attachments…}, as its machine will send it. It asks him to
@@ -537,7 +539,7 @@ export class WorkspaceItems {
     const origins = this.hub.allowedOrigins
     if (pathname.startsWith('/kit/')) {
       const kit = path.join(this.hub.api.webDir, 'workspace-kit')
-      const manifest = await fs.promises.readFile(path.join(kit, 'manifest.json'), 'utf8').then((text) => JSON.parse(text) as { latest: string; versions: Array<{ version: string; files: Array<{ path: string }> }> }, () => null)
+      const manifest = await this.kits()
       const [version = '', ...rest] = pathname.slice('/kit/'.length).split('/')
       const file = rest.join('/')
       if (!manifest) return plain(404)
@@ -645,8 +647,23 @@ export class WorkspaceItems {
     return first
   }
 
+  // The versions of the starter kit this hub serves (web/workspace-kit/build.ts writes the list).
+  private kits() {
+    return fs.promises.readFile(path.join(this.hub.api.webDir, 'workspace-kit', 'manifest.json'), 'utf8').then((text) => JSON.parse(text) as { latest: string; versions: Array<{ version: string; files: Array<{ path: string }> }> }, () => null)
+  }
+
+  // A page that names an older kit, or none, is taken as it is. Its agent reads this in the answer and can do better.
+  private async kitNote(named: Set<string>) {
+    const latest = (await this.kits())?.latest
+    if (!latest || named.has(latest)) return undefined
+    if (named.has('latest')) return `This page loads /kit/latest/. Name /kit/${latest}/ instead, so that it stays drawn as you made it.`
+    const [old] = named
+    return old ? `This page loads /kit/${old}/. Name /kit/${latest}/ instead: it follows every theme of the app, Light too.`
+      : `This page loads no kit. With /kit/${latest}/kit.css and kit.js it has the app's letters, colours and controls, in every theme.`
+  }
+
   // Where the file holds what looks like a secret: its lines, each with the name beside it, never a value. Empty when there is none.
-  private async secretPlaces(file: string, page: boolean) {
+  private async secretPlaces(file: string, page: boolean, kits?: Set<string>) {
     const handle = await fs.promises.open(file, 'r')
     try {
       // A page is read whole when it can be: a script is code only when its beginning is in sight.
@@ -662,6 +679,7 @@ export class WorkspaceItems {
         // judged: a piece may cut a base64 run short at either end, and that stub is judged whole
         // in the piece before or after, which overlaps it.
         const raw = piece.subarray(0, bytesRead).toString('utf8')
+        for (const [, version] of raw.matchAll(/\/kit\/(v\d+|latest)\//g)) kits?.add(version!)
         let text = '', from = 0
         for (const run of encodedRuns(raw)) {
           text += raw.slice(from, run.index) + ' '.repeat(run[0].length)

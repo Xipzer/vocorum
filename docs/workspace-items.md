@@ -29,7 +29,8 @@ x-ws-show: 1
   card in the chat for that version, a message of the agent's with `workspace: {item, v, kind,
   title}` (its text, `Page: <title>` or `Document: <title>`, reads on its own where the card is not
   drawn). Without it nothing is posted and the thread does not become unread.
-- Answer: `{id, v, url}`.
+- Answer: `{id, v, url, note?}`. `note` is one line for the agent when its page names an older starter kit, or
+  none: which one to name. The page is taken as it was sent.
 
 `DELETE` the same path closes the item and removes its files.
 
