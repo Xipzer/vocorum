@@ -222,11 +222,9 @@ test.skipIf(!behaviour)('a chat the hub refuses does not come up from the device
       }
     })
     await p.route(`**/client/channels/${kept.id}/messages*`, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"Missing Access","code":50001}' }))
-    // The device's copy comes after the hub's no, however slow this computer is.
-    const refused = p.waitForResponse((r) => r.status() === 403 && r.url().includes(`/client/channels/${kept.id}/messages`))
     await p.reload()
-    await refused
-    await p.waitForTimeout(300)
+    // The device's copy comes after the page has taken the hub's no. It asks twice: as it starts, and once it knows the chat.
+    await p.locator('.chat-unread').getByText("Couldn't load the messages.").waitFor()
     await p.evaluate(() => Object.assign(window, { refused: true }))
     await p.waitForFunction(() => performance.getEntriesByName('kept-read').length === 1)
     await p.waitForTimeout(500)
