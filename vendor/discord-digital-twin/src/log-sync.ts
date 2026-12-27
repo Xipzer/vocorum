@@ -24,16 +24,25 @@ import { openAside, readAside } from './aside.js'
 import { writeRefused } from './may-write.js'
 
 // The name of a file made just now is on the disk. Windows writes names through, and a file system that has no such thing for
-// a folder keeps them by itself: SQLite asks no more of it either.
-const named = (error: NodeJS.ErrnoException) => { if (!['EINVAL', 'ENOTSUP', 'EPERM'].includes(error.code ?? '')) throw error }
+// a folder keeps them by itself; a folder that may be used but not listed cannot be asked. SQLite asks no more of either, and
+// no start would mend it: it is no refusal of the disk.
+const NO_FLUSH = ['EINVAL', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'ENOTTY', 'EBADF', 'EPERM', 'EACCES']
+const named = (error: NodeJS.ErrnoException) => { if (!NO_FLUSH.includes(error.code ?? '')) throw error }
 const folder = (file: string) => (process.platform === 'win32' ? null : path.dirname(path.resolve(file)))
 async function nameKept(file: string) {
-  const at = folder(file), dir = at && await fs.promises.open(at, 'r')
+  const at = folder(file), dir = at && await fs.promises.open(at, 'r').catch(named)
   if (dir) await dir.sync().catch(named).finally(() => dir.close())
 }
 function nameKeptNow(file: string) {
-  const at = folder(file), dir = at && fs.openSync(at, 'r')
-  if (dir) try { fs.fsyncSync(dir) } catch (error) { named(error as Error) } finally { fs.closeSync(dir) }
+  const at = folder(file)
+  let dir: number | null = null
+  try {
+    if (at) fs.fsyncSync(dir = fs.openSync(at, 'r'))
+  } catch (error) {
+    named(error as Error)
+  } finally {
+    if (dir !== null) fs.closeSync(dir)
+  }
 }
 const datasync = (fd: number) => new Promise<void>((resolve, reject) => fs.fdatasync(fd, (error) => (error ? reject(error) : resolve())))
 // A commit nobody waits for is on the disk this soon all the same.

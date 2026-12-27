@@ -331,6 +331,26 @@ test('a start after an ordinary stop waits for no disk itself, and says nothing 
   other.close()
 })
 
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a folder that may be used but not listed is no disk that refuses', async () => {
+  const dir = path.join(t.paths.root, 'closed'), file = path.join(dir, 'a.db')
+  fs.mkdirSync(dir)
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE a (n)')
+  fs.chmodSync(dir, 0o300)
+  try {
+    for (const flushed of [true, false]) {
+      const log = LogSync.start(db, file, () => {})!
+      db.exec('INSERT INTO a VALUES (1)')
+      log.ran('INSERT INTO a VALUES (1)')
+      if (flushed) await log.settled()
+      expect(log.close()).toBe(true)
+    }
+  } finally {
+    fs.chmodSync(dir, 0o700)
+    db.close()
+  }
+})
+
 test('a database that is not in WAL mode, or in memory, waits for the disk in each write as before', () => {
   const file = path.join(t.paths.root, 'plain.db')
   const db = new DatabaseSync(file)
