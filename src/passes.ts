@@ -29,6 +29,7 @@ import { endLeft, proven } from './pass-lock.ts'
 import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
 import { rehearsal } from './rehearsal.ts'
 import { SqliteDb } from './sqlite.ts'
+import { cutTo } from './signs.ts'
 
 /** In /client/state features: this hub can make and use passes now. */
 export const PASSES_FEATURE = 'passes-v1'
@@ -684,7 +685,7 @@ export class Passes {
     if (c && 'kind' in c && c.kind) return c.owner ? `${c.owner}’s ${c.name}` : c.name
     if (!c) return ''
     // Whose it is comes first: a thread is often called by its first order, which an agent took for its own user's.
-    const signs = [...c.name], name = signs.length > 60 ? `${signs.slice(0, 60).join('').trimEnd()}…` : c.name
+    const name = c.name.length > 60 ? `${cutTo(c.name, 60).trimEnd()}…` : c.name
     return `${c.owner ? `${c.owner}’s` : 'A friend’s'} thread “${name}”`
   }
 

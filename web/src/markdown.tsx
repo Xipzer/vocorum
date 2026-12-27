@@ -31,6 +31,7 @@ import { shareOrigin } from './native.ts'
 import { chatLink } from '../../src/chat-link.ts'
 import { every } from './seconds.ts'
 import { commandIntoBox } from './message-box.ts'
+import { signsOf } from '../../src/signs.ts'
 
 export type MarkdownContext = {
   userName: (id: string) => string | null
@@ -193,8 +194,7 @@ const PLAIN: MarkdownContext = { userName: () => null, channelName: () => null }
 
 const firstWord = (text: string) => text.match(/^\S*/)![0]
 const restWords = (text: string) => text.slice(firstWord(text).length)
-// Its last letters, enough to hold the rest of it: a name of one endless word must still be able to break.
-const lastWord = (text: string) => text.match(/\S{0,12}$/)![0]
+const lastWord = (text: string) => signsOf(text.match(/\S*$/)![0]).slice(-12).join('')
 
 // A link to a channel or thread on this hub, or a Kimaki session ID: shown by name, opens in place.
 function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name: string; url: string; ctx: MarkdownContext; title?: string; message?: string }) {

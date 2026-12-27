@@ -35,6 +35,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { keepPlace, takePlace } from './list-place.ts'
 import { useLineGlide } from './line-glide.ts'
 import { restTop, useRowsGlide } from './rows-glide.ts'
+import { cutTo } from '../../src/signs.ts'
 
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'

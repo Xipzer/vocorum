@@ -26,6 +26,7 @@ import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 import { relativeTimes } from './relative-time.ts'
 import { withoutLines, writerIn, type Writer } from './writers.ts'
+import { cutTo } from './signs.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
@@ -75,7 +76,7 @@ export function shouldNotify(kind: PushKind, { level, muted }: { level: Notifica
   return kind !== 'message' || (level === 'all' && !muted)
 }
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
+const clip = (text: string, max: number) => (text.length > max ? `${cutTo(text, max - 1).trimEnd()}…` : text)
 
 // What waits to be told, each under the id of what it tells, as it now is: a change replaces it, and
 // what is gone or settled is told to nobody. A notice dropped for a mere change would never come.

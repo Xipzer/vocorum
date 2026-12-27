@@ -16,6 +16,7 @@ import { envelopeSource, RELAY_FOOTER, sourceLines, withoutLines } from './write
 import { CHAT_LINKS } from './chat-link.ts'
 import { displayText } from './hidden-words.ts'
 import { cutText, hideSpoilers } from './spoiler-text.ts'
+import { cutTo } from './signs.ts'
 
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
 // The last message between two sessions, as one line: where it was written, by whom, and when.
@@ -313,7 +314,7 @@ export class Links {
         .replace(CHAT_LINKS, '<#$1>')
         .replace(SESSION, (id) => (this.sessionThread.get(id) ? `<#${this.sessionThread.get(id)}>` : 'another session'))
       const line = plainText(named.split('\n').find((l) => l.trim() && !/^-# /.test(l.trim())) ?? named)
-      link.exchange = { messageId: m.id, channelId: m.channelId, authorId: m.authorId, at: m.timestamp.toISOString(), text: line.length > 160 ? `${line.slice(0, 159)}…` : line }
+      link.exchange = { messageId: m.id, channelId: m.channelId, authorId: m.authorId, at: m.timestamp.toISOString(), text: line.length > 160 ? `${cutTo(line, 159)}…` : line }
     }
   }
 

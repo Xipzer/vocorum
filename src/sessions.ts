@@ -32,6 +32,7 @@ import { dropLineMarks, dropMarks, holdLiterals } from './plain-marks.ts'
 import { displayText } from './hidden-words.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
+import { cutTo } from './signs.ts'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export const RETRYING_FEATURE = 'session-retrying'
@@ -122,7 +123,7 @@ export function plainText(text: string): string {
 }
 
 function clip(text: string, max: number) {
-  return text.length > max ? `${text.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : text
+  return text.length > max ? `${cutTo(text, max - 1).replace(/\s+\S*$/, '')}…` : text
 }
 
 function walk(components: any[], visit: (c: any) => void) {

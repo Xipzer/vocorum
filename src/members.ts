@@ -15,6 +15,7 @@ import { channelAudience } from './channel-audience.ts'
 import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
 import type { Overwrite } from './store.ts'
+import { cutTo } from './signs.ts'
 
 /** A name typed for someone new is that of someone who was here: the owner takes them back by their id, or picks another name. */
 export class KnownPerson extends HttpError {
@@ -92,7 +93,7 @@ export class Members {
   // device names itself. qr and app_link are null when no other device can reach the hub. downloads:
   // what the app is installed from, for the computer this is opened on (Native app first).
   private async pairOwnDevice(v: Viewer, body: Record<string, unknown>) {
-    const name = typeof body['name'] === 'string' && body['name'].trim() ? body['name'].trim().slice(0, 64) : ''
+    const name = typeof body['name'] === 'string' && body['name'].trim() ? cutTo(body['name'].trim(), 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
     const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id })
     // An open hub's loopback listener reaches only the app on this computer (where its browser is):
@@ -131,7 +132,7 @@ export class Members {
     if (!/^[a-z0-9_.]{2,32}$/.test(username)) throw new HttpError(400, 'A username must be 2 to 32 letters, digits, dots or underscores')
     const known = await this.prisma.user.findFirst({ where: { username } })
     if (known) throw (await this.comesBack(v, known)) ? new KnownPerson({ id: known.id, name: known.globalName || known.username }) : new HttpError(409, 'That username is taken')
-    const globalName = typeof body['global_name'] === 'string' && body['global_name'].trim() ? body['global_name'].trim().slice(0, 32) : null
+    const globalName = typeof body['global_name'] === 'string' && body['global_name'].trim() ? cutTo(body['global_name'].trim(), 32) : null
     const userId = await this.hub.twin.createUser({ username, globalName })
     await this.hub.community.letIn(guildId, userId)
     const code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS, madeBy: v.device.id })

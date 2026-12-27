@@ -31,6 +31,7 @@ import { SpeedButton } from './VoiceSpeed.tsx'
 import { useGuest } from './guests/frames.ts'
 import { refusesMessage } from './takes-message.ts'
 import { Tip } from './tips.tsx'
+import { firstSign } from '../../src/signs.ts'
 
 const NONE: Message[] = []
 
@@ -68,7 +69,7 @@ export function TalkButton({ channel }: { channel: Channel }) {
 
 // A face for a thread's agent with no picture of its own: its initial on the call's grey.
 const initial = (name: string) =>
-  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#2e2e35"/><text x="24" y="31" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#dbdee1">${(name.trim()[0] ?? '?').toUpperCase().replace(/[<&>]/g, '')}</text></svg>`)}`
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#2e2e35"/><text x="24" y="31" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#dbdee1">${(firstSign(name) || '?').replace(/[<&>]/g, '')}</text></svg>`)}`
 
 // Hold to talk while muted (voice.ts holdTalk): on while the mic is held, off again when let go.
 const holdToTalk = { down: () => { store.countTip('talk', true); holdTalk(true) }, up: () => holdTalk(false) }

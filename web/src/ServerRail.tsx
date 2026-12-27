@@ -22,11 +22,13 @@ import { usePress } from './Sheet.tsx'
 import { byId, callersIn, nameOfUser, sameShown, sameValues, store, useStore, useWithLasts } from './store.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { useCallChannel } from './voice.ts'
+import { E } from './emoji.tsx'
+import { signsOf } from '../../src/signs.ts'
 
 export function initials(name: string) {
-  const words = name.replace(/[^\p{L}\p{N}&\s]/gu, ' ').split(/\s+/).filter(Boolean)
-  // Discord's rule: the first letter of each word, so one word gives one letter.
-  return (words.length ? words.slice(0, 3).map((w) => [...w][0]) : ['?']).join('').toUpperCase()
+  const words = name.replace(/[^\p{L}\p{M}\p{N}&\s]/gu, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}&]/u.test(w))
+  // Discord's rule: the first letter of each word, so one word gives one letter. A name with no letter is its first emoji.
+  return words.length ? words.slice(0, 3).map((w) => signsOf(w)[0]).join('').toUpperCase() : signsOf(name.trim())[0] ?? '?'
 }
 
 /** A server as its picture, or its initials where it has none or it did not load. */

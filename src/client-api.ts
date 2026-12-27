@@ -102,6 +102,7 @@ import { isOpenList } from './open-lists.ts'
 import { isTip } from './tips.ts'
 import { DOCK_FEATURE, dockClientRoute } from './dock-routes.ts'
 import { afterStep, readStep, without, withServers, type ServerOrder } from './server-order.ts'
+import { cutTo } from './signs.ts'
 
 const PROJECTS_ROW_MS = 8_000
 
@@ -2313,7 +2314,7 @@ export class ClientApi {
     if (!(await this.hub.access.can(v.userId, channelId, P.CREATE_PUBLIC_THREADS))) throw new HttpError(403, 'You cannot create threads here')
     const message = await this.prisma.message.findUnique({ where: { id: messageId } })
     if (!message || message.channelId !== channelId) throw new HttpError(404, 'Unknown message')
-    const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 100) : ''
+    const name = typeof body['name'] === 'string' ? cutTo(body['name'].trim(), 100) : ''
     if (!name) throw new HttpError(400, 'A thread needs a name')
     if (!THREAD_STARTERS.includes(message.type) || message.flags & MessageFlags.Loading) throw new HttpError(400, 'A thread cannot start from this message')
     const existing = await this.prisma.channel.findFirst({ where: { OR: [{ id: messageId }, { starterMessageId: messageId }] } })
@@ -2341,8 +2342,8 @@ export class ClientApi {
     if (typeof body['name'] === 'string' && body['name'].trim()) {
       // The app says the names it knew when the change had to wait: one given meanwhile is not written over.
       const seen = Array.isArray(body['if_name']) ? body['if_name'] : null
-      if (seen && !seen.includes(channel.name) && channel.name !== body['name'].trim().slice(0, 100)) throw new HttpError(409, `It was renamed to “${channel.name}” meanwhile.`)
-      await this.hub.twin.simulateThreadRename({ channelId, userId: v.userId, name: body['name'].trim().slice(0, 100) })
+      if (seen && !seen.includes(channel.name) && channel.name !== cutTo(body['name'].trim(), 100)) throw new HttpError(409, `It was renamed to “${channel.name}” meanwhile.`)
+      await this.hub.twin.simulateThreadRename({ channelId, userId: v.userId, name: cutTo(body['name'].trim(), 100) })
     }
     if (typeof body['archived'] === 'boolean') await this.hub.twin.simulateThreadArchive({ channelId, archived: body['archived'], undo: !body['archived'] && body['undo'] === true })
     if (typeof body['locked'] === 'boolean') await this.hub.twin.simulateThreadLock({ channelId, locked: body['locked'] })

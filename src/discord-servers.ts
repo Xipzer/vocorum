@@ -18,6 +18,7 @@ import { hubUserOfDiscord } from './config.ts'
 import { readJson } from './http.ts'
 import { rehearsal } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
+import { cutTo } from './signs.ts'
 
 export type ServerRef = { id: string; name: string }
 export type BotServers = { bot: { id: string; name: string }; at: string; servers: ServerRef[] }
@@ -108,7 +109,7 @@ export function serverRows(input: {
 
 const servers = (value: unknown): ServerRef[] | null =>
   Array.isArray(value) && value.every((g) => g && typeof g.id === 'string' && SNOWFLAKE.test(g.id) && typeof g.name === 'string')
-    ? value.map((g) => ({ id: g.id as string, name: (g.name as string).slice(0, 100) }))
+    ? value.map((g) => ({ id: g.id as string, name: cutTo(g.name as string, 100) }))
     : null
 
 export class DiscordServers {

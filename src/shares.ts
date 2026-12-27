@@ -11,6 +11,7 @@ import type { NewShare, Share, ShareKind } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { REDACTED, maskSecrets } from './mask-secrets.ts'
+import { cutTo } from './signs.ts'
 
 const UNDO_MS = 10_000
 const CODE_MS = 24 * 60 * 60_000
@@ -168,7 +169,7 @@ export class Shares {
     const { kind, category, items, refused, all, ids } = await this.pressed(body)
     if (refused.length) throw new HttpError(400, 'A private thread cannot be shared')
     if (!items.length) throw new HttpError(400, 'Nothing to share')
-    const name = body['new_name'] === undefined ? null : typeof body['new_name'] === 'string' ? body['new_name'].trim().slice(0, 32) : ''
+    const name = body['new_name'] === undefined ? null : typeof body['new_name'] === 'string' ? cutTo(body['new_name'].trim(), 32) : ''
     if (name === '' || (name === null) !== (typeof body['user_id'] === 'string')) throw new HttpError(400, 'user_id or new_name')
     if (name === null && !this.hub.guests.here(body['user_id'] as string)) throw new HttpError(404, 'Unknown guest')
     // The time a message written at this moment would show, for all of it: with a clock that is or was wrong, what stands

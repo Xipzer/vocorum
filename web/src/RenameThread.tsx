@@ -17,6 +17,7 @@ import { isCalledOff } from './writes.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { fits } from './window-fits.ts'
+import { cutTo } from '../../src/signs.ts'
 
 // How long a suggestion may take before the dialog says there is none.
 export const SUGGEST_MS = 50_000
@@ -136,7 +137,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
       if (pending.current !== controller) return
       const suggested = answer?.name?.trim()
       if (suggested) {
-        setName(suggested.slice(0, 100))
+        setName(cutTo(suggested, 100))
         setAsk({ state: 'suggested' })
         // On a touch screen the keyboard is his to call: it would come up seconds after his press, under the finger on Save.
         if (!fits('(pointer: coarse)')) field.current?.focus()

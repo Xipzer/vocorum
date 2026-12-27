@@ -13,6 +13,7 @@ import { readItems, without, type ServerItem, type ServerOrder } from './server-
 import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
 import type { OpenList, OpenLists } from './open-lists.ts'
 import { TIP_TIMES, TIPS_OFF, type Tip, type TipCounts } from './tips.ts'
+import { cutTo } from './signs.ts'
 
 // How many messages a person can keep saved: the whole list is sent to each of their devices.
 export const BOOKMARKS_MAX = 500
@@ -1048,7 +1049,7 @@ export class HubStore {
 
   // id: a mirrored guild keeps its Discord id (and may share a name).
   async addGuild(name: string, { id }: { id?: string } = {}): Promise<GuildRow> {
-    const clean = name.trim().slice(0, 100)
+    const clean = cutTo(name.trim(), 100)
     if (!clean) throw new Error('A guild needs a name')
     if (!id && (await this.findGuild(clean))) throw new Error(`guild "${clean}" already exists`)
     const position = Number((await this.rows('SELECT coalesce(max(position), -1) + 1 AS p FROM guilds'))[0]!['p'])
@@ -1058,7 +1059,7 @@ export class HubStore {
   }
 
   async renameGuild(id: string, name: string) {
-    const clean = name.trim().slice(0, 100)
+    const clean = cutTo(name.trim(), 100)
     if (!clean) throw new Error('A guild needs a name')
     const other = await this.findGuild(clean)
     if (other && other.id !== id) throw new Error(`guild "${clean}" already exists`)

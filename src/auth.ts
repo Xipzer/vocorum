@@ -16,6 +16,7 @@ import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, Registra
 import { VIEW_HEADER } from './guest-view.ts'
 import { isShortCode, type DeviceRow, type HubStore } from './store.ts'
 import { HttpError } from './http-error.ts'
+import { cutTo } from './signs.ts'
 
 export { HttpError }
 
@@ -39,7 +40,7 @@ export const APP_APPROVE_PREFIX = 'vocorum-app-approve'
 // expire make guessing hopeless anyway. Typed 6-character codes (~29 bits) also have a hub-wide cap,
 // so many peers cannot share their guesses; the QR and app link carry the full code and stay usable.
 // The name a device gives itself when its code left it to the device (Add a device).
-const ownName = (name: unknown) => (typeof name === 'string' && name.trim() ? name.trim().replace(/\s+/g, ' ').slice(0, 64) : 'New device')
+const ownName = (name: unknown) => (typeof name === 'string' && name.trim() ? cutTo(name.trim().replace(/\s+/g, ' '), 64) : 'New device')
 
 const PAIRING_FAILURE_LIMIT = 10
 // Across every peer, for typed codes only: 30 wrong in 10 minutes.

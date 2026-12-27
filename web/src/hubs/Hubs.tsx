@@ -14,6 +14,8 @@ import { signOut } from '../signout.ts'
 import { isDesktop } from '../viewport.ts'
 import { store } from '../store.ts'
 import { addHub, dropNewHub, hubFailure, hubOfLink, nameHub, onOtherCall, showHub, useHubs, useOtherHubs, type HubPlace } from './hubs.ts'
+import { E } from '../emoji.tsx'
+import { signsOf } from '../../../src/signs.ts'
 
 export const ADD_HUB = 'Add another Vocorum'
 

@@ -104,6 +104,7 @@ import { parsePermission } from '../../src/permission-ask.ts'
 import { memberRows, RequestCard } from './Panels.tsx'
 import type { HubRequest } from './api.ts'
 import { haptic } from './haptics.ts'
+import { cutTo } from '../../src/signs.ts'
 
 const NO_REQUESTS: HubRequest[] = []
 import { NoticeSlot } from './notices.tsx'
@@ -1598,7 +1599,7 @@ const MessageItem = memo(function MessageItem({
       at,
       title: 'Pin message?',
       confirm: true,
-      subtitle: plain(messageWords(message), ctx.userName, ctx.channelName).slice(0, 80) || `Message from ${name}`,
+      subtitle: cutTo(plain(messageWords(message), ctx.userName, ctx.channelName), 80) || `Message from ${name}`,
       groups: [[{ label: 'Pin', icon: 'pin', run: apply }, { label: 'Cancel', icon: 'close', run: () => {} }]],
     })
   }
@@ -1692,7 +1693,7 @@ const MessageItem = memo(function MessageItem({
           <Emoji immediate emoji={emoji} />
         </button>
       )),
-      subtitle: plain(messageWords(message), ctx.userName, ctx.channelName).slice(0, 80) || undefined,
+      subtitle: cutTo(plain(messageWords(message), ctx.userName, ctx.channelName), 80) || undefined,
       groups: [
         !mayReact ? [] : [
           { label: W.addReaction, icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
@@ -1728,7 +1729,7 @@ const MessageItem = memo(function MessageItem({
       at,
       title: 'Delete message?',
       confirm: true,
-      subtitle: plain(messageWords(message), ctx.userName, ctx.channelName).slice(0, 80) || undefined,
+      subtitle: cutTo(plain(messageWords(message), ctx.userName, ctx.channelName), 80) || undefined,
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => { setGoing(true); void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch((e: Error) => { setGoing(false); onError(e) }) } }]],
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
@@ -2534,7 +2535,7 @@ function feedItems(list: Message[]): FeedItem[] {
   return out
 }
 
-const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}…` : text)
+const clip = (text: string, n: number) => (text.length > n ? `${cutTo(text, n - 1).trimEnd()}…` : text)
 // Discord's iPhone app names a thread in quotes; a long name loses its end and the closing quote.
 const threadQuote = (title: string) => `"${title.length > 22 ? clip(title, 22) : `${title}"`}`
 

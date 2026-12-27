@@ -97,6 +97,7 @@ import { Tally, Wakes } from './Tally.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
 import { fits } from './window-fits.ts'
+import { cutTo, firstSign } from '../../src/signs.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -1446,7 +1447,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           !read && { id: 'read', ...readItem(() => store.markSeen(channel.id, readTo)) },
         ]}>
           <button className="inbox-place" data-opens={channel.id} onClick={() => onJump(channel.id, first)}>
-          <span className="inbox-server"><GuildPicture guild={guild}>{server?.slice(0, 1)}</GuildPicture></span>
+          <span className="inbox-server"><GuildPicture guild={guild}><E>{firstSign(server ?? '')}</E></GuildPicture></span>
           {desktop && <Icon name="chevron" size={12} />}
           <span className="cm-where">
             <span className="inbox-title"><span className="inbox-name" title={name}>{name}</span>

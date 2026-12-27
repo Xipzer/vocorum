@@ -81,6 +81,8 @@ import { pullsAway } from './sheet-move.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
 import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
+import { E } from './emoji.tsx'
+import { firstSign } from '../../src/signs.ts'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: LEVEL_TEXT.all, note: 'Every new message notifies you.' },
@@ -1666,7 +1668,7 @@ function ServerPage({ state }: { state: HubState }) {
     <Page title="Overview">
       <Group note={allowed ? undefined : 'You need Manage Server to change these.'}>
         <div className="settings-server">
-          <span className="settings-server-icon"><GuildPicture guild={guild}><span>{guild.name.slice(0, 1).toUpperCase()}</span></GuildPicture></span>
+          <span className="settings-server-icon"><GuildPicture guild={guild}><span><E>{firstSign(guild.name)}</E></span></GuildPicture></span>
           <div className="settings-item-text">
             <div className="settings-label">Server Icon</div>
             <div className="settings-item-note">PNG, JPEG, GIF or WebP, up to 4 MB. Square works best.</div>

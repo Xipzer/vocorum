@@ -13,6 +13,7 @@ import { Radios } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { numberText } from './time-format.ts'
+import { E } from './emoji.tsx'
 
 const WORKING = new Set(['look', 'switch', 'history', 'back'])
 const STAGE = {

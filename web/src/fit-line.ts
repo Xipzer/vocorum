@@ -2,6 +2,7 @@
 // textarea's placeholder cannot be given one by CSS (text-overflow does not reach it), so the
 // message box's long names were cut by its edge mid-letter with nothing to say they went on.
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react'
+import { signsOf } from '../../src/signs.ts'
 
 let pen: CanvasRenderingContext2D | null | undefined
 export function fitLine(text: string, room: number, font: string): string {
@@ -17,9 +18,9 @@ export function fitLine(text: string, room: number, font: string): string {
     const cut = `${words.slice(0, n).join(' ').replace(/[\s"'“‘.,:;·-]+$/, '')}…`
     if (fits(cut)) return cut
   }
-  let n = bare.length
-  while (n > 1 && !fits(`${bare.slice(0, n)}…`)) n--
-  return `${bare.slice(0, n)}…`
+  const signs = signsOf(bare)
+  while (signs.length > 1 && !fits(`${signs.join('')}…`)) signs.pop()
+  return `${signs.join('')}…`
 }
 
 /** `text` fitted to the inner width of the field, again whenever the field or its font changes; as

@@ -33,6 +33,8 @@ import { Logs } from './Logs.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
 import { every } from './seconds.ts'
+import { E } from './emoji.tsx'
+import { firstSign } from '../../src/signs.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
@@ -128,7 +130,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                   {bot || picture ? (
                     <Avatar id={bot ?? `machine:${m.name}`} name={name} size="panel" src={picture} />
                   ) : (
-                    <span className="avatar panel">{name.slice(0, 1).toUpperCase()}</span>
+                    <span className="avatar panel"><E>{firstSign(name)}</E></span>
                   )}
                 </span>
                 <span className="db-machine-words">

@@ -21,6 +21,7 @@ import { hubUserOfDiscord } from './config.ts'
 import type { Hub } from './hub.ts'
 import { withoutPass } from './passes.ts'
 import { imageType, writeImage } from './settings.ts'
+import { cutTo } from './signs.ts'
 
 const FORUMS = new Set([15, 16])
 const WELCOME_TTL_MS = 24 * 3600_000
@@ -311,7 +312,7 @@ export class Community {
     const forum = await this.prisma.channel.findUnique({ where: { id: forumId } })
     if (!forum || !FORUMS.has(forum.type) || !(await this.hub.access.can(v.userId, forumId, P.VIEW_CHANNEL))) throw new HttpError(404, 'Unknown forum')
     if (!(await this.hub.access.can(v.userId, forumId, P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot post in this forum')
-    const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 100) : ''
+    const name = typeof body['name'] === 'string' ? cutTo(body['name'].trim(), 100) : ''
     const content = typeof body['content'] === 'string' ? withoutPass(body['content']) : ''
     if (!name) throw new HttpError(400, 'A post needs a title (name)')
     if (!content.trim()) throw new HttpError(400, 'A post needs a first message (content)')

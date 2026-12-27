@@ -13,6 +13,8 @@ import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
 import { keepOnly } from './message-cache.ts'
 import { faceChanged, faceLost, keepFace, nameFaces, retryFaces, useFace } from './kept-faces.ts'
+import { E } from './emoji.tsx'
+import { firstSign } from '../../src/signs.ts'
 
 // Pictures the hub said are not there (404), or that would not load however often they were asked
 // for, by user, so they show initials without asking again. Cleared on reconnect (a request that
@@ -166,7 +168,7 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
     return () => window.clearTimeout(timer)
   }, [loaded, src])
   // A letter says nothing: the name stands beside it, as beside a picture.
-  const initial = () => <span className={`avatar ${size}`} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+  const initial = () => <span className={`avatar ${size}`} aria-hidden="true"><E>{firstSign(name)}</E></span>
   if (here) return <img className={`avatar ${size}`} src={kept} alt="" decoding="sync" onError={() => faceLost(kept)} />
   if (failed === `${src}#${again}` || missing.get(id)?.has(src)) return initial()
   // Asked again (back online, or the hub said the user changed): past the browser's memory of it.

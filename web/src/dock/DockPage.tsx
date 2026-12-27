@@ -18,6 +18,8 @@ import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
 import { deviceName, gone, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, rename, run, said as why, send, standing, stillHere, theirs, unlock, useDock } from './dock.ts'
 import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
+import { E } from '../emoji.tsx'
+import { firstSign } from '../../../src/signs.ts'
 
 export function DockPage({ onMenu }: { onMenu: () => void }) {
   const { open, list, picked } = useDock((d) => d)
