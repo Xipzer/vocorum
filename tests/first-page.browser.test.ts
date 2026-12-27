@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { DARK, LIGHT, noAccessPage, REFUSAL_HEADERS, refusalPage } from '../src/first-page.ts'
+import { APART_HEADERS, DARK, LIGHT, movedPage, noAccessPage, refusalPage } from '../src/first-page.ts'
 import { enrolPage } from '../src/private-listener.ts'
 import { weakInk } from './contrast-kit.ts'
 import { behaviour, engine, IOS_USER_AGENT, startFold, type Fold } from './fold-kit.ts'
@@ -19,6 +19,7 @@ const check = test.skipIf(!behaviour)
 const PHONE = { userAgent: IOS_USER_AGENT.phone, viewport: { width: 440, height: 956 }, hasTouch: true, ...(engine === 'chromium' && { isMobile: true }) }
 const SETUP = { appUrl: 'https://studio.example.net:47443', fingerprint: 'AB:CD:12:34', hostsLine: '203.0.113.7 studio.home.arpa', code: 'ABCDEFGHJK', appLink: 'vocorum://pair?c=x' }
 const noAccess = noAccessPage(IOS_USER_AGENT.phone), stopped = refusalPage('Nothing answers on port 3000 on the agent machine: the site is stopped', '', '', 'there')
+const moved = movedPage('https://a-computer-with-a-long-name.example-network.example.net:47443', 'http://203.0.113.7:47480/')
 
 // Each device from the middle of the V, in widths of its tile, with what is drawn in it.
 const devices = (p: Page, tile: string, device: string) => p.evaluate(([tile, device]) => {
@@ -53,7 +54,7 @@ check('the hub’s own pages have the app’s picture, and its Dark or Light as 
 test.skipIf(!behaviour || engine === 'webkit')('they fit a phone and a computer, and every word on them can be read', async () => {
   for (const colorScheme of ['dark', 'light'] as const) for (const viewport of [PHONE.viewport, { width: 320, height: 568 }, { width: 640, height: 300 }, { width: 768, height: 1024 }, { width: 1280, height: 820 }]) {
     const p = await f.browser.newPage({ viewport, colorScheme })
-    for (const [name, html] of [['no access', noAccess], ['a stopped site', stopped], ['setup', enrolPage({ ...SETUP, userAgent: IOS_USER_AGENT.phone })]] as const) {
+    for (const [name, html] of [['no access', noAccess], ['a stopped site', stopped], ['a new address', moved], ['setup', enrolPage({ ...SETUP, userAgent: IOS_USER_AGENT.phone })]] as const) {
       await p.setContent(html.replace(/<img[^>]*>/g, ''))
       expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name}, ${colorScheme}, ${viewport.width}`).toBe(0)
       expect((await weakInk(p)).map((w) => `${w.ratio} "${w.what}"`), `${name}, ${colorScheme}, ${viewport.width}`).toEqual([])
@@ -83,6 +84,10 @@ check('an iPad, which calls itself a Mac, gets the steps of an iPad; each page h
   expect(mac.first).toBe('Download for Mac')
   expect(mac.words).toContain('Keychain Access')
   expect(mac.words.match(/Set up this device/g)).toHaveLength(1)
+  const p = await f.browser.newPage()
+  await p.setContent(moved)
+  expect(await green(p)).toEqual(['https://a-computer-with-a-long-name.example-network.example.net:47443'])
+  await p.close()
   // With neither the app nor a code, the profile is the first thing to press.
   expect((await shown(PHONE, { userAgent: PHONE.userAgent, appLink: null, code: null })).first).toBe('Download the profile')
 }, 60_000)
@@ -98,7 +103,7 @@ check('on a computer the picture stays beside the long page; a refusal is whole 
   expect(end.top).toBeGreaterThan(0)
   expect(end.bottom).toBeLessThan(820)
   said.length = 0
-  await p.route('**/refused', (r) => r.fulfill({ status: 403, headers: REFUSAL_HEADERS, body: noAccessPage(MAC) }))
+  await p.route('**/refused', (r) => r.fulfill({ status: 403, headers: APART_HEADERS, body: noAccessPage(MAC) }))
   await p.goto('http://refused.example/refused')
   expect(await p.evaluate(() => getComputedStyle(document.body).backgroundColor)).toMatch(/^rgb\((18, 18, 20|243, 243, 244)\)$/)
   expect((await at()).bottom).toBeGreaterThan(200)

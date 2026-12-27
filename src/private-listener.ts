@@ -197,8 +197,8 @@ function platformOf(userAgent: string): Platform {
 
 // What this page has beside the picture (first-page.ts): the ways on as rows of cards, each step with its number, as in the app.
 const ENROL_CSS = `
-:root{--step:#818bf4;--second:rgb(255 255 255/.066)}
-@media (prefers-color-scheme:light){:root{--step:#4550d8;--second:rgb(151 151 159/.2)}}
+:root{--step:#818bf4}
+@media (prefers-color-scheme:light){:root{--step:#4550d8}}
 h1{margin-bottom:20px}
 .sub{margin:8px 0 0}
 h2{margin:28px 0 8px;font-weight:400;font-size:16px;line-height:20px;color:var(--text-muted)}
@@ -208,14 +208,8 @@ li{counter-increment:step;position:relative;min-height:56px;padding:17px 16px 17
 li::before{content:counter(step);position:absolute;left:12px;top:12px;width:32px;height:32px;border-radius:8px;background:rgb(88 101 242/.18);color:var(--step);font-weight:600;font-size:14px;line-height:32px;text-align:center}
 li+li::after{content:"";position:absolute;inset:0 0 auto 56px;height:1px;background:var(--group-line)}
 li>.sub{display:block;margin-top:6px;text-align:left}
-b{color:var(--text-strong);font-weight:600}
-a{color:var(--link);text-decoration:none}
-.button{display:block;height:40px;padding:0 16px;border-radius:8px;background:#028449;box-shadow:inset 0 0 0 1px rgb(255 255 255/.08);color:#fff;font-weight:600;font-size:15px;line-height:40px;text-align:center}
-.button.second{background:var(--second);color:var(--text-strong)}
 li>.button{margin:-9px -8px 0 0}
 li>.button:last-child{margin-bottom:-9px}
-code{font:13px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);background:var(--field-bg);border-radius:8px;box-shadow:inset 0 0 0 1px var(--line-raised)}
-.cmd{display:block;margin:8px 0 0;padding:10px 12px;white-space:pre-wrap;word-break:break-all;user-select:all;-webkit-user-select:all}
 .fine{margin:20px 0 0;color:var(--text-muted);font-size:14px;line-height:18px}
 .fine .cmd{margin:8px 0}
 .check{display:flex;align-items:center;gap:12px;min-height:56px;margin:8px 0 0;padding:8px 16px 8px 18px;border-radius:12px;background:var(--group);color:var(--text-muted);font-size:14px;line-height:18px}

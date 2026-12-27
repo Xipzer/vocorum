@@ -47,7 +47,6 @@ import { portOpening } from './switch-fence.ts'
 import { Charge } from './charge.ts'
 import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
-import { sendSmallPage } from './small-page.ts'
 import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
 import { tool } from './platform.ts'
 import { PrivateListener } from './private-listener.ts'
@@ -105,7 +104,7 @@ import { Schedules } from './schedules.ts'
 import { SecretAsks } from './secret-asks.ts'
 import { Vault } from './vault.ts'
 import { DiscordCopySwitch } from './discord-copy.ts'
-import { noAccessPage, REFUSAL_HEADERS } from './first-page.ts'
+import { APART_HEADERS, noAccessPage } from './first-page.ts'
 import { Fixtures } from './fixtures.ts'
 import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
 import { Telemetry } from './telemetry.ts'
@@ -1432,7 +1431,7 @@ export class Hub {
       }
       // An old bookmark on this computer, where every browser has to pair now.
       const moved = this.localAccess.movedPage(req, pathname)
-      if (moved) return sendSmallPage(res, 403, moved)
+      if (moved) return void res.writeHead(403, APART_HEADERS).end(moved)
       // Everything else is for humans: the private listener or a proxy on loopback.
       await this.checkHuman(req, pathname)
       if (pathname.startsWith('/client/')) return await this.api.handle(req, res, pathname)
@@ -1449,7 +1448,7 @@ export class Hub {
     } catch (error) {
       if (error instanceof NotAMember && !res.headersSent && req.method === 'GET' && /\btext\/html\b/.test(req.headers.accept ?? '') && !(req.url ?? '').startsWith('/client/')) {
         // A browser of someone who is nobody here (any more).
-        return void res.writeHead(403, REFUSAL_HEADERS).end(noAccessPage(req.headers['user-agent']))
+        return void res.writeHead(403, APART_HEADERS).end(noAccessPage(req.headers['user-agent']))
       }
       sendError(res, error)
     }

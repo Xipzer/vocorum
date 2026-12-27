@@ -24,7 +24,7 @@ test('a link that ran out says so to who opens it, and to nobody else', async ()
     expect([opened.status, opened.type], root).toEqual([404, 'text/html; charset=utf-8'])
     expect(opened.body).toContain('This link no longer works')
     expect(opened.body).not.toMatch(/<script|<link|pier|plan/)
-    expect(opened.policy).toBe("default-src 'none'; style-src 'unsafe-inline'")
+    expect(opened.policy).toBe("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
     expect((await ask(gone, 'navigate')).body, `${root}: one that never was reads the same`).toBe(opened.body)
     for (const mode of [undefined, 'cors', 'no-cors']) {
       const asked = await ask(there, mode)

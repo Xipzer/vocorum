@@ -7,9 +7,9 @@ import { createClient } from '@libsql/client'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { deviceListener, initHub, loadConfig, type HubConfig, type HubPaths } from './config.ts'
+import { movedPage } from './first-page.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { xml } from './platform.ts'
 
 export const CLOSE_LOCAL_FEATURE = 'close-local-access'
 const PURPOSE = 'close-local-access'
@@ -115,11 +115,7 @@ export class LocalAccessRoutes {
     if (/^\/(client|w|kit)\//.test(pathname) || this.hub.localOpen(req) || !this.hub.straightHere(req)) return null
     const app = deviceListener(this.hub.options.config) && this.hub.privateListener?.appOrigins[0], setup = this.opensAt()
     if (!app || !setup) return null
-    return `<h1>Vocorum has a new address here</h1><p>Every browser signs in there, also the one on this computer.</p>
-<a class="button" href="${xml(app)}">${xml(app)}</a>
-<p>First time in this browser? <a href="${xml(setup)}">Set it up first</a>.</p>
-<p>The code: on a device you already use, <b>Settings, Devices, Add a device</b>.</p>
-<p>No such device at hand? Run this here: <code>vocorum pair my-browser</code></p>`
+    return movedPage(app, setup, req.headers['user-agent'])
   }
 
   /** The page a new device begins at, which a browser opens before it trusts the hub. */

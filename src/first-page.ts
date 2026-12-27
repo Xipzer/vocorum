@@ -40,8 +40,8 @@ ${others(device).map((name, i) => {
 }
 
 const CSS = `
-:root{color-scheme:dark light;${inks(DARK)};--warn:#ffc04e}
-@media (prefers-color-scheme:light){:root{${inks(LIGHT)};--warn:#945300}}
+:root{color-scheme:dark light;${inks(DARK)};--warn:#ffc04e;--second:rgb(255 255 255/.066)}
+@media (prefers-color-scheme:light){:root{${inks(LIGHT)};--warn:#945300;--second:rgb(151 151 159/.2)}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;background:var(--bg-1);color:var(--text);font:400 16px/22px -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif}
 main{display:flex;flex-direction:column;justify-content:center;width:100%;overflow:hidden;overflow:clip;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
@@ -56,6 +56,12 @@ main{display:flex;flex-direction:column;justify-content:center;width:100%;overfl
 .side{position:relative;padding-top:28px}
 h1{margin:0;font-weight:600;font-size:20px;line-height:24px;color:var(--text-strong);text-align:center;text-wrap:balance}
 .sub{margin:4px 0 0;color:var(--text-muted);font-size:14px;line-height:18px;text-align:center;text-wrap:balance}
+b{color:var(--text-strong);font-weight:600}
+a{color:var(--link);text-decoration:none}
+.button{display:block;padding:9px 16px;border-radius:8px;background:#028449;box-shadow:inset 0 0 0 1px rgb(255 255 255/.08);color:#fff;font-weight:600;font-size:15px;line-height:22px;text-align:center;overflow-wrap:anywhere}
+.button.second{background:var(--second);color:var(--text-strong)}
+code{font:13px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);background:var(--field-bg);border-radius:8px;box-shadow:inset 0 0 0 1px var(--line-raised)}
+.cmd{display:block;margin:8px 0 0;padding:10px 12px;white-space:pre-wrap;word-break:break-all;user-select:all;-webkit-user-select:all}
 @media (max-height:420px) and (max-width:767px){.picture{width:min(150px,50vh)}.side{padding-top:16px}}
 @media (min-width:768px){
 body{place-items:center;padding:24px}
@@ -82,12 +88,23 @@ export const firstPage = ({ title, userAgent = '', wrong, named, css = '', side,
 <title>${title}</title><style>${CSS}${css}${mac ? PAD_CSS : ''}</style></head><body>${mac ? main(userAgent, ' class="mac"') + main(IPAD, ' class="pad"') : main(userAgent, '')}${end}</body></html>`
 }
 
-const plain = (words: string) => words.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))
+const plain = (words: string) => words.replace(/[<&"]/g, (c) => (c === '<' ? '&lt;' : c === '&' ? '&amp;' : '&quot;'))
 /** A page that says why there is nothing here. */
 export const refusalPage = (said: string, next: string, userAgent?: string, wrong: Wrong = 'here') =>
   firstPage({ title: 'Vocorum', userAgent, wrong, side: () => `<h1>${plain(said)}</h1>${next && `<p class="sub">${plain(next)}</p>`}` })
 /** What such a page may do: nothing but be seen. */
-export const REFUSAL_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }
+export const REFUSAL_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" }
+/** One in place of the app, in no frame. A site's or a link's may stand in the Workspace. */
+export const APART_HEADERS = { ...REFUSAL_HEADERS, 'content-security-policy': `${REFUSAL_HEADERS['content-security-policy']}; frame-ancestors 'none'` }
+/** Where every browser pairs now, for an old bookmark on the hub's own computer. */
+export const movedPage = (app: string, setup: string, userAgent?: string) => firstPage({
+  title: 'Vocorum', userAgent, css: '.button{margin:20px 0}.sub+.sub{margin-top:12px}',
+  side: () => `<h1>Vocorum has a new address here</h1><p class="sub">Every browser signs in there, also the one on this computer.</p>
+<a class="button" href="${plain(app)}">${plain(app)}</a>
+<p class="sub">First time in this browser? <a href="${plain(setup)}">Set it up first</a>.</p>
+<p class="sub">The code: on a device you already use, <b>Settings, Devices, Add a device</b>.</p>
+<p class="sub">No such device at hand? Run this here:</p><code class="cmd">vocorum pair my-browser</code>`,
+})
 export const noAccessPage = (userAgent?: string) => refusalPage("You don't have access here", 'If this is a mistake, ask the person who invited you.', userAgent)
 const linkOverPage = (next: string, userAgent?: string) => refusalPage('This link no longer works', next, userAgent)
 /** An app's download belongs to a pairing code and ends with it. */

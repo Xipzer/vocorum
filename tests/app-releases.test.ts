@@ -99,7 +99,7 @@ test('the setup page lists installers with their SHA-256 only for a valid pairin
   expect([bare.status, await bare.text()]).toEqual([404, ''])
   // A person who pressed it is told, in the same words whatever is wrong.
   const told = await over(code, 'Vocorum_0.2.0_x64-setup.exe', 'text/html,*/*;q=0.8'), words = await told.text()
-  expect([told.status, told.headers.get('content-security-policy'), told.headers.get('referrer-policy')]).toEqual([404, "default-src 'none'; style-src 'unsafe-inline'", 'no-referrer'])
+  expect([told.status, told.headers.get('content-security-policy'), told.headers.get('referrer-policy')]).toEqual([404, "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'", 'no-referrer'])
   expect(words).toContain('Ask for a new code')
   for (const [other, file] of [['AAAAAAAAAA', 'Vocorum_0.2.0_x64-setup.exe'], [code, 'Vocorum.app.tar.gz'], ['AAAAAAAAAA', 'x']] as const) expect(await (await over(other, file, 'text/html')).text()).toBe(words)
 })
