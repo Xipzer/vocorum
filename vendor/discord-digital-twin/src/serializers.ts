@@ -254,6 +254,11 @@ export function deleteRevision(m: Message): string {
   ])).digest('hex')
 }
 
+// Written by an agent of another hub's owner (`writer.friend`): people read it, no bot is given it (gateway.ts keptFrom).
+const FRIEND_WROTE = '"writer":{"friend":'
+export const friendWrote = (m: { extra: string | null }) => m.extra?.includes(FRIEND_WROTE) === true
+export const NOT_A_FRIENDS = { OR: [{ extra: null }, { NOT: { extra: { contains: FRIEND_WROTE } } }] }
+
 export function messageToAPI(
   message: Message,
   author: User,

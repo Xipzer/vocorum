@@ -2,13 +2,16 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { Client, GatewayIntentBits } from 'discord.js'
+import { generateSnowflake } from 'discord-digital-twin/src'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FriendJobs, Job } from '../src/connect-jobs.ts'
 import { LIMITS } from '../src/connect-jobs.ts'
 import { HttpError } from '../src/http-error.ts'
 import { connected, type Side } from './connect-kit.ts'
+import { Links } from '../src/links.ts'
 import { roomsFolder } from '../src/room/room.ts'
-import { waitFor } from './helpers.ts'
+import { forgetConnections, waitFor } from './helpers.ts'
 import { roadFolders } from './road-kit.ts'
 import { fakeRelay } from './pass-kit.ts'
 
@@ -151,6 +154,55 @@ test('the thread that asked has the answer as one line of the friend’s agent, 
   const { links } = await robin.device.json(`/client/channels/${thread}/links`)
   expect(links).toMatchObject([{ kind: 'friend', id: robin.friend().channel, name: 'Sam’s agent', count: 1 }])
   expect(robin.hub.sessions.links.counts()).toMatchObject({ [thread]: 1 })
+})
+
+test('no bot is given what a friend’s agent wrote: not as it comes, changes or is pinned, not in the history, not later', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  const { twin, store, options, sessions } = robin.hub, guild = (await twin.prisma.guild.findFirstOrThrow()).id
+  const thread = (await twin.prisma.channel.findFirstOrThrow({ where: { guildId: guild, type: 0 } })).id, other = '123456789012345678'
+  // The hub's bot has the role that makes another computer's Kimaki take its words for a prompt.
+  const role = await twin.prisma.role.create({ data: { id: generateSnowflake(), guildId: guild, name: 'Kimaki' } })
+  await twin.prisma.guildMember.update({ where: { guildId_userId: { guildId: guild, userId: options.config.botUserId } }, data: { roles: JSON.stringify([role.id]) } })
+  const minted = await store.addBot('laptop'), key = `${minted.clientId}:${minted.secret}`; await robin.hub.reload()
+  const told: string[] = [], begin = async () => {
+    const bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${robin.hub.localUrl}/api`, version: '10' } })
+    bot.on('raw', (p: { t: string; d: unknown }) => { if (p.t !== 'GUILD_CREATE') told.push(`${p.t} ${JSON.stringify(p.d)}`) })
+    const ready = new Promise<void>((r) => bot.once('clientReady', () => r())); await bot.login(key); await ready
+    return bot
+  }
+  let bot = await begin()
+  const share = (await jobs(robin).folders(robin.friend())).folders.find((x) => x.name === 'shop')!
+  const answered = async (text: string) => {
+    const j = await jobs(robin).begin(robin.friend(), share, 'Where?', { thread, machine: 'desk' }, true)
+    await waitFor(async () => (await last()).id === j.id); await hand(`jobs/${j.id}/answer`, 'POST', { text })
+    await waitFor(async () => (await twin.prisma.message.count({ where: { channelId: thread, content: { startsWith: text.slice(0, 9) } } })) === 1)
+    return (await twin.prisma.message.findFirstOrThrow({ where: { channelId: thread, content: { startsWith: text.slice(0, 9) } } })).id
+  }
+  const own = (content: string) => twin.simulateUserMessage({ channelId: thread, userId: options.config.botUserId, content })
+  await own('before')
+  const id = await answered(`Friendly words, see https://discord.com/channels/${guild}/${other} and kimaki session read ${other}`)
+  await robin.device.json(`/client/channels/${thread}/pins/${id}`, { method: 'PUT' })
+  await own('after')
+  await waitFor(() => told.some((t) => t.startsWith('MESSAGE_CREATE') && t.includes('"after"')))
+  expect(told.some((t) => t.includes('"before"'))).toBe(true)
+  // Away for a moment: what it missed is kept for it, but not this.
+  await bot.destroy(); await forgetConnections()
+  await answered('Friendlier words'); await own('while it was away')
+  bot = await begin()
+  await waitFor(() => told.some((t) => t.includes('while it was away')))
+  expect(told.filter((t) => t.includes('Friendl'))).toEqual([])
+  const get = async (path: string) => { const r = await fetch(`${robin.hub.localUrl}/api/v10/channels/${thread}/${path}`, { headers: { authorization: `Bot ${key}` } }); return { status: r.status, text: await r.text() } }
+  const page = await get('messages?limit=3')
+  expect(page.status).toBe(200); expect(page.text).not.toContain('Friendl'); expect(JSON.parse(page.text)).toHaveLength(3)
+  expect((await get(`messages/${id}`)).status).toBe(404)
+  for (const path of ['pins', 'messages/pins']) { const pins = await get(path); expect(pins.status).toBe(200); expect(pins.text).not.toContain('Friendl') }
+  await bot.destroy()
+  // He reads it, and the thread it names is no link of this one, now or after a restart.
+  expect(JSON.stringify(await robin.device.json(`/client/channels/${thread}/messages`))).toContain('Friendly words')
+  const candidates = (l: unknown) => (l as { candidates: Map<string, unknown> }).candidates
+  expect(candidates(sessions.links).has(id)).toBe(false)
+  const again = new Links(robin.hub); await again.start(); again.stop()
+  expect(candidates(again).has(id)).toBe(false)
 })
 
 test('what a friend’s agent wrote says nothing of the thread’s own: not failed, not over, no other model', { timeout: 60_000 }, async () => {

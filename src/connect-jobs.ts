@@ -15,7 +15,6 @@ import { HttpError } from './http-error.ts'
 import { FriendHelper, HELP, type Helped, noAgent } from './friend-helper.ts'
 import type { Friend, Friends } from './connect.ts'
 import { unnamed } from './connect-box.ts'
-import { FRIEND_NONCE } from './writer-in.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Link } from './links.ts'
@@ -283,7 +282,7 @@ export class FriendJobs {
     j.message = await this.say(f.owner, f.channel, f.id, content, JSON.parse(this.card(j)) as object, j.line)
     await this.save(j, {})
   }
-  private async say(owner: string, channelId: string, userId: string, content: string, extra: object, quiet: boolean, nonce?: string): Promise<string> {
+  private async say(owner: string, channelId: string, userId: string, content: string, extra: object, quiet: boolean): Promise<string> {
     const id = generateSnowflake()
     if (quiet) {
       const last = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { lastMessageId: true } }))?.lastMessageId, read = await this.hub.store.readIn(owner, channelId)
@@ -292,7 +291,7 @@ export class FriendJobs {
         this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: id, manual: false }, { userId: owner })
       }
     }
-    return (await this.hub.twin.simulateUserMessage({ id, channelId, userId, content, flags: quiet ? MessageFlags.SuppressNotifications : 0, extra: extra as Record<string, unknown>, ...(nonce && { nonce }) })).id
+    return (await this.hub.twin.simulateUserMessage({ id, channelId, userId, content, flags: quiet ? MessageFlags.SuppressNotifications : 0, extra: extra as Record<string, unknown> })).id
   }
   /** What went by itself needs his hand after all: a card, at the end of the chat, that calls him. */
   private async hold(f: Friend, j: Job, held: string) {
@@ -711,7 +710,7 @@ export class FriendJobs {
     const how = j.state === 'open' ? `Open: “${j.name}”` : `${j.question ? 'No answer about' : j.state === 'refused' ? 'Not opened:' : 'Closed:'} “${j.name}”. ${j.why ?? ''}`.trim()
     // Somebody else's words: they name nobody here, and are no line that says where a message comes from (source-line.ts).
     const words = unnamed(j.answer ?? how).replace(/^(\s*)-#/gm, '$1\\-#')
-    await this.say(f.owner, j.thread!, this.hub.options.config.botUserId, words, { writer: { friend: { id: f.id, name: f.name, job: j.id } } }, true, `${FRIEND_NONCE}${j.id.slice(0, 18)}`)
+    await this.say(f.owner, j.thread!, this.hub.options.config.botUserId, words, { writer: { friend: { id: f.id, name: f.name, job: j.id } } }, true)
   }
   /** The friends whose agents this thread asked. */
   linksOf(thread: string): Link[] {

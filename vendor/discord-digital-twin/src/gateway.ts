@@ -515,11 +515,13 @@ export class DiscordGateway {
     })
   }
 
-  // Whether this was said, pressed or done by somebody no client hears.
+  // Whether this was said, pressed or done by somebody no client hears, or written by an agent of another hub's owner:
+  // its author here is a bot, and a bot that listens to bots would take a stranger's words for a prompt.
   private keptFrom(data: unknown) {
-    if (!this.unheard || !data || typeof data !== 'object') return false
-    const d = data as { user_id?: unknown; author?: { id?: unknown } | null; user?: { id?: unknown } | null; member?: { user?: { id?: unknown } | null } | null }
-    return [d.user_id, d.author?.id, d.user?.id, d.member?.user?.id].some((id) => typeof id === 'string' && this.unheard!(id))
+    if (!data || typeof data !== 'object') return false
+    const d = data as { user_id?: unknown; author?: { id?: unknown; writer?: { friend?: unknown } } | null; user?: { id?: unknown } | null; member?: { user?: { id?: unknown } | null } | null }
+    if (d.author?.writer?.friend) return true
+    return this.unheard !== null && [d.user_id, d.author?.id, d.user?.id, d.member?.user?.id].some((id) => typeof id === 'string' && this.unheard!(id))
   }
 
   private sendDispatch<T>(

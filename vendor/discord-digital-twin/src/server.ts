@@ -59,6 +59,8 @@ import {
   userToAPI,
   messageToAPI,
   attachmentsToAPI,
+  friendWrote,
+  NOT_A_FRIENDS,
   type StoredInteraction,
   channelToAPI,
   threadMemberToAPI,
@@ -825,19 +827,19 @@ export function createServer({
     if (reference?.type === 1 && reference.message_id) {
       const source = await prisma.message.findUnique({ where: { id: String(reference.message_id) } })
       const [from, to] = source ? await Promise.all([prisma.channel.findUnique({ where: { id: source.channelId } }), prisma.channel.findUnique({ where: { id: channelId } })]) : [null, null]
-      if (source && from?.guildId && from.guildId === to?.guildId) extra['message_snapshots'] = [messageSnapshot(source)]
+      if (source && !friendWrote(source) && from?.guildId && from.guildId === to?.guildId) extra['message_snapshots'] = [messageSnapshot(source)]
     }
     return Object.keys(extra).length ? JSON.stringify(extra) : null
   }
 
   async function findMessageIn(channelId: string, messageId: string) {
     const message = await prisma.message.findUnique({ where: { id: messageId } })
-    return message && message.channelId === channelId ? message : null
+    return message && message.channelId === channelId && !friendWrote(message) ? message : null
   }
 
   async function listPins(channelId: string): Promise<APIMessage[]> {
     const channel = await prisma.channel.findUnique({ where: { id: channelId } })
-    const rows = await prisma.message.findMany({ where: { channelId, pinned: true }, orderBy: { id: 'desc' } })
+    const rows = await prisma.message.findMany({ where: { channelId, pinned: true, ...NOT_A_FRIENDS }, orderBy: { id: 'desc' } })
     const out: APIMessage[] = []
     for (const row of rows) out.push(messageToAPI(row, await prisma.user.findUniqueOrThrow({ where: { id: row.authorId } }), channel?.guildId ?? undefined))
     return out
@@ -1148,7 +1150,7 @@ export function createServer({
           })
           if (thread?.starterMessageId && thread.parentId === params.channel_id) {
             dbMessage = await prisma.message.findUnique({
-              where: { id: thread.starterMessageId },
+              where: { id: thread.starterMessageId, ...NOT_A_FRIENDS },
             })
           }
         }
@@ -1305,6 +1307,7 @@ export function createServer({
           where: {
             channelId: channel.id,
             AND: [
+              NOT_A_FRIENDS,
               ...(before && until ? [{ timestamp: { lte: until }, NOT: { timestamp: until, id: { gte: before } } }] : []),
               ...(after && since ? [{ timestamp: { gte: since }, NOT: { timestamp: since, id: { lte: after } } }] : []),
             ],

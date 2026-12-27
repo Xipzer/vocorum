@@ -122,7 +122,8 @@ Code by somebody else that you run is code by somebody else, on Trusted as anywh
 
 On the side that asks, a job or question is always such a line in the chat with the friend (`side: asks`). In the thread whose agent asked, its answer or its
 end is one line as well: `author.writer.friend` `{ id, name, job }`. Its words are the friend's: they count as no end, failure or question of that
-thread's own agent, and Talk does not read them out. `GET /client/channels/:id/links` names the friend there, `kind: friend`.
+thread's own agent, and **no bot is ever given such a message** (gateway, history, pins): one that takes a bot's words for a prompt would
+take a stranger's. No link between threads is read out of a friend's words either. `GET /client/channels/:id/links` names the friend there, `kind: friend`.
 
 ### The room
 

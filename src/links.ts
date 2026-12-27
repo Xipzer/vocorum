@@ -14,6 +14,7 @@ import { kimakiDbMade } from './kimaki-db.ts'
 import { PLAIN_MAX, plainText } from './sessions.ts'
 import { envelopeSource, RELAY_FOOTER, sourceLines, withoutLines } from './writers.ts'
 import { CHAT_LINKS } from './chat-link.ts'
+import { fromFriend } from './writer-in.ts'
 import { displayText } from './hidden-words.ts'
 import { cutText, hideSpoilers } from './spoiler-text.ts'
 import { cutTo } from './signs.ts'
@@ -62,7 +63,7 @@ function kimakiDatabases(root: string): string[] {
 }
 
 // Every message that can hold a reference, in pages.
-const NAMING = `SELECT id, channelId, content, embeds, timestamp FROM Message WHERE id > ? AND (content LIKE '%ses!_%' ESCAPE '!' OR content LIKE '%/channels/%' OR content LIKE '%<#%'
+const NAMING = `SELECT id, channelId, authorId, content, embeds, extra, timestamp FROM Message WHERE id > ? AND (content LIKE '%ses!_%' ESCAPE '!' OR content LIKE '%/channels/%' OR content LIKE '%<#%'
   OR content LIKE '%--thread%' OR content LIKE '%kimaki session%' OR embeds LIKE '%parentSessionId%' OR embeds LIKE '%${RELAY_FOOTER}%') ORDER BY id LIMIT 1000`
 
 type Row = { from: string; to: string; parent: boolean; messageId: string; at: string }
@@ -220,9 +221,9 @@ export class Links {
 
   private async scan() {
     for (let after = ''; ; ) {
-      const rows = await this.hub.twin.readBeside<{ id: string; channelId: string; content: string; embeds: string; timestamp: string }>(NAMING, [after])
+      const rows = await this.hub.twin.readBeside<{ id: string; channelId: string; authorId: string; content: string; embeds: string; extra: string | null; timestamp: string }>(NAMING, [after])
       for (const r of rows) {
-        if (this.passed.has(r.id)) continue
+        if (this.passed.has(r.id) || fromFriend(r.extra) || this.hub.friends.is(r.authorId)) continue
         const candidate = { channelId: r.channelId, text: extractRefs(r.content, '[]'), embeds: extractRefs('', r.embeds), at: when(r.timestamp) }
         if (candidate.text.length || candidate.embeds.length) this.candidates.set(r.id, candidate)
       }
@@ -270,7 +271,8 @@ export class Links {
       if (this.byMessage.delete(data.id)) this.changed()
       return
     }
-    if (!message || !data?.id || !data.channel_id) return
+    // Words from another Vocorum name nothing here, whatever they look like.
+    if (!message || !data?.id || !data.channel_id || data.author?.writer?.friend || this.hub.friends.is(data.author?.id)) return
     const known = this.candidates.get(data.id)
     const text = typeof data.content === 'string' ? extractRefs(data.content, '[]') : (known?.text ?? [])
     const embeds = data.embeds ? extractRefs('', JSON.stringify(data.embeds)) : (known?.embeds ?? [])
