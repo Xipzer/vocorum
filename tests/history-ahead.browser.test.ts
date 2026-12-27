@@ -11,6 +11,8 @@ import { glideUp } from './fling-kit.ts'
 let f: Fold
 let room = ''
 const ids: string[] = []
+let plain = ''
+const lines: string[] = []
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold({ motion: true })
@@ -19,6 +21,9 @@ beforeAll(async () => {
   for (let i = 0; i < 700; i++) ids.push((await th.send(i % 10 === 9
     ? Array.from({ length: 2 + (i % 4) }, (_, j) => `Answer ${i}.${j}: a line that tells what the last steps found.`).join('\n')
     : `-# ┣ shell _step ${i}_`)).id)
+  const quiet = await f.demo.kimaki.threads.create({ name: 'A long talk' })
+  plain = quiet.id
+  for (let i = 0; i < 160; i++) lines.push((await quiet.send(`Line ${i} of a long talk.`)).id)
 }, 240_000)
 afterAll(async () => { await f?.stop() })
 
@@ -117,6 +122,39 @@ for (const [mode, open] of modes) test.skipIf(!behaviour)(`${mode}: a long fling
 
 // On an iPhone or iPad nothing joins the list under a glide the system runs (follow.ts), so all a stroke
 // passes has to be there as it starts: three screens, and no more, as every page makes the chat heavier.
+test.skipIf(!behaviour)('an older page that lands above what he reads is in its place at once: none of it glides over the chat', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    let letGo = () => {}
+    const held = new Promise<void>((done) => { letGo = done })
+    let asked = false
+    await p.route((u) => u.pathname === `/client/channels/${plain}/messages` && u.searchParams.has('before'), async (r) => { asked = true; await held; await r.fallback() })
+    await f.go(p, `#/c/${plain}`)
+    await pane(p).locator(`#m-${lines.at(-1)}`).waitFor()
+    await p.waitForTimeout(1500)
+    await pane(p).evaluate((el) => { el.scrollTop = 300 })
+    await expect.poll(() => asked).toBe(true)
+    await pane(p).locator('.history-skeleton').waitFor({ state: 'attached' })
+    // He rests: his place is above the end, and nothing is under way.
+    await p.waitForTimeout(1000)
+    const seen = pane(p).evaluate((el) => new Promise<{ came: number; off: number }>((done) => {
+      const rows = () => el.querySelectorAll<HTMLElement>('.message'), had = rows().length, out = { came: 0, off: 0 }
+      const until = performance.now() + 2500
+      const look = () => {
+        out.came = Math.max(out.came, rows().length - had)
+        for (const row of rows()) { const t = getComputedStyle(row).transform; if (t !== 'none') out.off = Math.max(out.off, Math.abs(new DOMMatrix(t).f)) }
+        if (performance.now() < until) requestAnimationFrame(look)
+        else done(out)
+      }
+      look()
+    }))
+    letGo()
+    const { came, off } = await seen
+    expect(came).toBeGreaterThan(20)
+    expect(off, 'the farthest a row was drawn from its place, in px').toBeLessThan(40)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('iPad: a trackpad\'s strokes up through folded steps do not run into the top', async () => {
   const p = await f.page({ width: 1376, height: 1032 }, {}, { ios: true })
   try {

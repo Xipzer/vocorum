@@ -126,12 +126,17 @@ export class RowsGo {
     const tall = new Map(grown.map(({ row, h }) => [row, row.offsetHeight - h]))
     // All of it is read before anything is moved.
     const moves: Move[] = []
-    let way = ways.get(kept[0]!.row)! + (drawn.get(kept[0]!.row) ?? 0)
+    const wayOf = (row: HTMLElement) => ways.get(row)! + (drawn.get(row) ?? 0), after = new Map(kept.map(({ row }, i) => [row, kept[i + 1]?.row]))
+    let lead = wayOf(kept[0]!.row)
     for (let row = this.rows.firstElementChild; row; row = row.nextElementSibling) {
       if (!(row instanceof HTMLElement)) continue
-      const more = tall.get(row) ?? 0, y = row.offsetTop, own = ways.get(row)
-      // One that has just come goes with what stands above it.
-      if (own !== undefined) way = own + (drawn.get(row) ?? 0)
+      const more = tall.get(row) ?? 0, y = row.offsetTop, way = ways.has(row) ? wayOf(row) : lead
+      // One that has just come goes with what stands above it; where that is out of sight, with what comes after: an older
+      // page comes in under the list's head, which it sends far up.
+      if (ways.has(row)) {
+        const on = y + row.offsetHeight <= pane.scrollTop ? after.get(row) : undefined
+        lead = on ? wayOf(on) : way
+      }
       if (y + row.offsetHeight < from) continue
       if (y > to) break
       moves.push({ el: row, by: Math.max(-most, Math.min(way, most)), opens: Math.max(more, 0), row: true })
