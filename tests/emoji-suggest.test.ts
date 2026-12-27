@@ -37,6 +37,8 @@ test('a name closed with its colon is the emoji, but not in code, not in a time,
   const closed = (text: string, server: string[] = []) => closedEmoji(text, text.length, server.map((name) => ({ name })), named)
   expect(closed('Done :tada:')).toEqual({ emoji: '🎉', start: 5 })
   expect(closed(':x:')).toEqual({ emoji: '❌', start: 0 })
+  // No space before it where the script has none.
+  expect(closed('好的:tada:')).toEqual({ emoji: '🎉', start: 2 })
   expect(closed('at 12:30:')).toBeNull()
   expect(closed('no :such_thing:')).toBeNull()
   expect(closed('run `a :key:')).toBeNull()

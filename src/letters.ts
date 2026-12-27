@@ -19,12 +19,19 @@ export function asTyped(text: string): string {
 const CLOSE = String.raw`(?=[\p{L}\p{N}])[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]`
 const EACH = new RegExp(`${CLOSE}\\p{M}*`, 'gu')
 export const closeWritten = (text: string) => new RegExp(CLOSE, 'u').test(text)
-/** A letter, a mark or a digit that belongs to one word with what it touches: not a sign of such a script. */
-export const SAME_WORD = String.raw`(?!${CLOSE})[\p{L}\p{M}\p{N}_]`
+/** A letter, a mark or a digit that goes on with the name before it: not a sign of such a script, nor a Korean one, whose endings
+ *  stand at a name. */
+export const SAME_WORD = String.raw`(?!${CLOSE}|\p{Script=Hangul})[\p{L}\p{M}\p{N}_]`
+/** What an @ or # behind it belongs to: an address, or a word like issue#12. No other letters: Arabic and Hebrew write their "and"
+ *  and "to" at the next word. */
+export const GOES_ON = String.raw`[\p{Script=Latin}\p{N}_]`
+const TOUCHES = String.raw`(?:^|[\s(]|(?<=(?!${GOES_ON})[^\x00-\x7f]))`
 /** Where a word can begin: at the start, after a space or `(`, and after a mark that needs no space (`，`). */
 const BEGINS = String.raw`(?:^|[\s(]|(?<=[^\x00-\x7f\p{L}\p{M}\p{N}]))`
-/** The @, # or : and what is typed behind it, up to the end. @ and # can stand after a sign of such a script too. A : cannot: `模型:opus` is no emoji. */
-export const TYPED_NAME = new RegExp(String.raw`(?:(?:${BEGINS}|(?<=${CLOSE}))([@#])([\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200c\u200d_.-]{0,32})|${BEGINS}:([\w.+-]{2,32}))$`, 'u')
+/** The @, # or : and what is typed behind it, up to the end. A : has to begin a word: `模型:opus` is no emoji. */
+export const TYPED_NAME = new RegExp(String.raw`(?:${TOUCHES}([@#])([\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200c\u200d_.-]{0,32})|${BEGINS}:([\w.+-]{2,32}))$`, 'u')
+/** The whole name of an emoji, up to the end. */
+export const TYPED_EMOJI = new RegExp(String.raw`${TOUCHES}:([\w+-]{1,32}):$`, 'u')
 /** A mention, one sign of such a script, or a word. */
 export const WORDS = new RegExp(`<(?:@[!&]?|#)\\d+>|${CLOSE}\\p{M}*|(?:(?!${CLOSE})[\\p{L}\\p{N}_]|\\\\_)(?:(?!${CLOSE})[\\p{L}\\p{N}\\p{M}_]|\\\\_)*`, 'gu')
 

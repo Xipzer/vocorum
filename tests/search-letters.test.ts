@@ -53,7 +53,10 @@ test('a name is asked for in the box with the letters it is written in', () => {
   expect(typed('ไปหา@สม')).toEqual(['@', 'สม'])
   expect(typed('好的，#港口')).toEqual(['#', '港口'])
   expect(typed('好的！:boa')).toEqual([':', 'boa'])
-  for (const text of ['sam@example', 'josé@example', 'اسم@example', 'issue#12', 'look @sam and', 'it is 12:30', 'http://boat', '模型:opus', 'ผล:ok']) expect(typed(text), text).toBeNull()
+  // "And" and "to" stand at the next word.
+  expect(typed('شكرا @سارة و@أحمد')).toEqual(['@', 'أحمد'])
+  expect(typed('תודה ל@שרה')).toEqual(['@', 'שרה'])
+  for (const text of ['sam@example', 'josé@example', 'issue#12', '12@sam', 'look @sam and', 'it is 12:30', 'http://boat', '模型:opus', 'ผล:ok', 'итог:ok']) expect(typed(text), text).toBeNull()
 })
 
 let t: Awaited<ReturnType<typeof startTestHub>>, bot: Client, phone: TestDevice, general: TextChannel

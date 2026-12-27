@@ -87,8 +87,10 @@ test('and is by name wherever that can be', () => {
 })
 
 test('where a script puts no space between words a name may touch them', () => {
-  show({ 1: 'Sam', 2: '小明', 3: '小明天', 4: 'สมชาย', 5: 'राम' })
-  for (const [text, shown] of [['<@1>你好', '@Sam你好'], ['看<#71>的报告', '看#general的报告'], ['问<@2>，还有<@2>吗', '问@小明，还有@小明吗'], ['ถาม<@4>หน่อย', 'ถาม@สมชายหน่อย'], ['и<@1>', 'и<@1>'], ['<@5>ी', '<@5>ी']] as const) {
+  show({ 1: 'Sam', 2: '小明', 3: '小明天', 4: 'สมชาย', 5: 'राम', 6: '민수', 7: 'أحمد', 8: 'דני' })
+  for (const [text, shown] of [['<@1>你好', '@Sam你好'], ['看<#71>的报告', '看#general的报告'], ['问<@2>，还有<@2>吗', '问@小明，还有@小明吗'], ['ถาม<@4>หน่อย', 'ถาม@สมชายหน่อย'], ['<@5>ी', '<@5>ी'],
+    // A Korean ending stands at the name, and an Arabic or Hebrew "and" or "to" before it.
+    ['<@6>님, <@1>이', '@민수님, @Sam이'], ['شكرا و<@7>', 'شكرا و@أحمد'], ['ל<@8>', 'ל@דני'], ['и<@1>', 'и@Sam'], ['<@7>ي', '<@7>ي'], ['é<@1>', 'é<@1>'], ['<@1>é', '<@1>é']] as const) {
     expect(boxWords(text, A)).toBe(shown)
     expect(sentWords(shown, A)).toBe(text)
   }

@@ -1,6 +1,6 @@
 // A person, a role or a channel put into the message box, or standing in a message that is edited, reads there
 // as its name, as in Discord: "@Sam", never "<@1234>". What is sent, scheduled or saved has the id again.
-import { SAME_WORD } from '../../src/letters.ts'
+import { GOES_ON, SAME_WORD } from '../../src/letters.ts'
 import { keepText } from './keep-text.ts'
 import { writer } from './input-owner.ts'
 import { nameOfChannel, nameOfUser, roleById } from './store.ts'
@@ -8,7 +8,7 @@ import { nameOfChannel, nameOfUser, roleById } from './store.ts'
 // A backslash takes what follows it for its letters, here as in the chat.
 const TOKEN = /\\[^]|<(@[!&]?|#)(\d+)>/g
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/
-const LETTER = new RegExp(SAME_WORD, 'u')
+const BEFORE = new RegExp(GOES_ON, 'u'), AFTER = new RegExp(SAME_WORD, 'u')
 /** Name to `<@id>`, the one picked longest ago first. */
 type Names = Map<string, string>
 
@@ -49,7 +49,7 @@ function identified(text: string, names: Names) {
   const words = [...names.keys()].filter((word) => text.includes(word)).sort((a, b) => b.length - a.length)
   if (!words.length) return text
   // Not in the middle of a word, nor "#web" in "#web-site".
-  const all = new RegExp(`\\\\[^]|(?<!<|${SAME_WORD})(?:${words.map((word) => `${literal(word)}(?!${word[0] === '#' ? '-|' : ''}${SAME_WORD})`).join('|')})`, 'gu')
+  const all = new RegExp(`\\\\[^]|(?<!<|${GOES_ON})(?:${words.map((word) => `${literal(word)}(?!${word[0] === '#' ? '-|' : ''}${SAME_WORD})`).join('|')})`, 'gu')
   return text.split(CODE).map((part, i) => (i % 2 ? part : part.replace(all, (word) => names.get(word) ?? word))).join('')
 }
 /** With names for ids, between what stands `before` and `after` it. An id that touches a letter stays one, and all of
@@ -64,7 +64,7 @@ function named(text: string, names: Names, before = '', after = '') {
       out += part.slice(at, m.index)
       at = m.index + tag.length
       const next = part[at] ?? (i === parts.length - 1 ? after[0] : '`') ?? ''
-      out += !kind || !id || LETTER.test(out.at(-1) ?? '') || LETTER.test(next) || (kind === '#' && next === '-') ? tag : nameFor(names, tag, kind, id)
+      out += !kind || !id || BEFORE.test(out.at(-1) ?? '') || AFTER.test(next) || (kind === '#' && next === '-') ? tag : nameFor(names, tag, kind, id)
     }
     out += part.slice(at)
   })

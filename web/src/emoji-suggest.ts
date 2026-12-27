@@ -1,3 +1,5 @@
+import { TYPED_EMOJI } from '../../src/letters.ts'
+
 // What ":wo" offers in the message box: the emoji used before that match, newest first, as Discord ranks
 // them, then the server's own, then the standard ones: named exactly that, by the short name people type
 // from Discord (emoji.json), by Unicode's name, and last those that only hold it.
@@ -28,7 +30,7 @@ export function suggestEmoji(q: string, server: ReadonlyArray<{ emoji: string; n
 /** The emoji whose whole name was just closed (":tada:"), outside code, with where it starts. */
 export function closedEmoji(text: string, caret: number, server: readonly { name: string }[], standard: readonly Standard[]) {
   const before = text.slice(0, caret)
-  const typed = /(?:^|[\s(]):([\w+-]{1,32}):$/.exec(before)?.[1]?.toLowerCase()
+  const typed = TYPED_EMOJI.exec(before)?.[1]?.toLowerCase()
   // An open fence or an open backtick on this line: what is typed there is code.
   if (!typed || before.split('```').length % 2 === 0 || before.slice(before.lastIndexOf('\n') + 1).split('`').length % 2 === 0) return null
   if (server.some((e) => e.name.toLowerCase() === typed)) return null
