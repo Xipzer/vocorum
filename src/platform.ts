@@ -260,6 +260,7 @@ export async function removeTask(service: string) {
 
 /** As a launchd file holds it. */
 export const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const plain = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 export const launchdLabel = (service: string) => `dev.${service}`
 export const launchdFile = (service: string) => path.join(os.homedir(), `Library/LaunchAgents/${launchdLabel(service)}.plist`)
 
@@ -403,6 +404,20 @@ WantedBy=default.target
     writeWhole(startFile(service.pid), JSON.stringify(service))
   }
   return `in the background (pid ${pid}); it does not start after a reboot by itself`
+}
+
+/** What starts this agent now, word for word: what startAgent wrote, or what the person made of it since. Null: nothing does, or a Windows task, which is written anew each time. */
+export async function agentCommand({ name, pid }: { name: string; pid: string }): Promise<string[] | null> {
+  const read = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
+  const manager = await serviceManager()
+  if (manager === 'systemd') return /^ExecStart=(.*)$/m.exec(read(systemdFile(name)) ?? '')?.[1]?.trim().split(/\s+/) ?? null
+  if (manager === 'launchd') {
+    const words = [...(/<key>ProgramArguments<\/key><array>(.*?)<\/array>/s.exec(read(launchdFile(name)) ?? '')?.[1] ?? '').matchAll(/<string>(.*?)<\/string>/gs)].map((m) => plain(m[1]!))
+    // After the shell that reads its env file.
+    return words.length > 3 ? words.slice(3) : null
+  }
+  const started = manager === null ? read(startFile(pid)) : null
+  return started ? (JSON.parse(started) as AgentService).command : null
 }
 
 // How an agent with no service manager was started, beside its process id: nothing else on this

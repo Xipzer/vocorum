@@ -93,6 +93,13 @@ export class DiscordCopySwitch {
     return this.current
   }
 
+  async handleAdmin(req: http.IncomingMessage, pathname: string): Promise<unknown | undefined> {
+    if (pathname !== '/admin/discord/copy' || req.method !== 'POST') return undefined
+    const { copy } = await readJson<{ copy?: unknown }>(req)
+    if (typeof copy !== 'boolean') throw new HttpError(400, 'copy is true or false')
+    return this.set(HUB, copy)
+  }
+
   // Only the hub owner: the copy goes through the owner's Discord bots.
   async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<unknown | undefined> {
     if (pathname !== '/client/discord-copy') return undefined

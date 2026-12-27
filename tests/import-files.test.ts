@@ -92,7 +92,7 @@ test('a thread on Discord that only shows a thread of the hub gets no messages, 
     const pages: Record<string, unknown> = { [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: channels, [`/guilds/${server}/threads/active`]: { threads: [thread] } }
     const rest = {
       get: async (route: string) => pages[route] ?? [],
-      maybe: async (route: string) => pages[route] ?? null,
+      maybe: async (route: string) => pages[route] ?? null, servers: async () => pages['/users/@me/guilds?limit=200'] ?? null,
       call: async (_m: string, route: string, body?: { attachment_urls: string[] }) => (read.push(route), { status: 200, data: body?.attachment_urls ? { refreshed_urls: body.attachment_urls.map((url) => ({ original: url, refreshed: `${origin}/3/picture.png` })) } : [] }),
     }
     const report = await importDiscord(rest as never, { ...t.config, port: t.hub.port }, t.paths, { guilds: [server], log: () => {} })
@@ -158,7 +158,7 @@ test('a file is gone only when its message says so: voice notes, old marks and d
     const rest = {
       base: origin,
       get: async (route: string) => pages[route] ?? [],
-      maybe: async (route: string) => pages[route] ?? null,
+      maybe: async (route: string) => pages[route] ?? null, servers: async () => pages['/users/@me/guilds?limit=200'] ?? null,
       call: async (method: string, route: string, body?: { attachment_urls?: string[]; messages?: string[] }) => {
         if (route.endsWith('/refresh-urls')) return { status: 200, code: null, data: { refreshed_urls: body!.attachment_urls!.map((url) => ({ original: url, refreshed: `${origin}/${url.includes('/25/') ? '4/cut.png' : '7/gone.txt'}` })) } }
         if (method !== 'GET') { deletes.push(`${method} ${route}`, ...(body?.messages ?? [])); return { status: 204, code: null, data: null } }
@@ -251,7 +251,7 @@ test('a run says how far it is, also one that finds nothing new', async () => {
     const server = '123456789012345000'
     const channels = Array.from({ length: 26 }, (_, i) => ({ guild_id: server, position: i, id: `1234567890123451${String(i).padStart(2, '0')}`, type: 0, name: `room-${i}` }))
     const pages: Record<string, unknown> = { [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: channels, [`/guilds/${server}/threads/active`]: { threads: [], members: [] } }
-    const rest = { get: async (route: string) => pages[route] ?? [], maybe: async (route: string) => pages[route] ?? null, call: async () => ({ status: 200, data: [] }) }
+    const rest = { get: async (route: string) => pages[route] ?? [], maybe: async (route: string) => pages[route] ?? null, servers: async () => pages['/users/@me/guilds?limit=200'] ?? null, call: async () => ({ status: 200, data: [] }) }
     for (const run of ['first', 'again']) {
       const said: string[] = []
       const report = await importDiscord(rest as never, { ...t.config, port: t.hub.port }, t.paths, { guilds: [server], log: (line) => said.push(line) })
@@ -271,7 +271,7 @@ test('the "started a thread" row of a copy is left out of the import, and its ch
     const pages: Record<string, unknown> = { [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: channels, [`/guilds/${server}/threads/active`]: { threads: [{ guild_id: server, position: 0, id: copy, type: 11, name: 'shown', parent_id: room }], members: [] } }
     const rest = {
       get: async (route: string) => pages[route] ?? [],
-      maybe: async (route: string) => pages[route] ?? null,
+      maybe: async (route: string) => pages[route] ?? null, servers: async () => pages['/users/@me/guilds?limit=200'] ?? null,
       call: async (_m: string, route: string) => ({ status: 200, data: route.startsWith(`/channels/${room}/messages`) && route.includes('after=0') ? [row] : [] }),
     }
     await t.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, 0)', args: [copy, thread] })

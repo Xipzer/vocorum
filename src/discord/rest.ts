@@ -4,6 +4,8 @@
 // Discord's error code with every failure so a report can group them.
 // The token stays in this object; nothing here prints or stores it.
 
+import type { DiscordLogin } from './local.ts'
+
 export const DISCORD_API = process.env['VOCORUM_DISCORD_API'] || 'https://discord.com/api/v10'
 
 export type DiscordResult<T> = { status: number; data: T | null; code: number | null; message: string | null }
@@ -18,7 +20,15 @@ export class DiscordRest {
   constructor(
     private readonly token: string,
     readonly base = DISCORD_API,
+    // Kimaki's shared bot is in the servers of many people and names none of them: these are the person's.
+    private readonly theirs: string[] | null = null,
   ) {}
+
+  /** The servers this login reaches. Null: Discord does not say. */
+  async servers(): Promise<Array<{ id: string; name: string; icon?: string | null; owner_id?: string }> | null> {
+    if (!this.theirs) return this.maybe('/users/@me/guilds?limit=200')
+    return (await Promise.all(this.theirs.map((id) => this.maybe<{ id: string; name: string; icon?: string | null; owner_id?: string }>(`/guilds/${id}`)))).filter((guild) => guild !== null)
+  }
 
   async call<T = unknown>(method: string, path: string, body?: unknown, reason?: string): Promise<DiscordResult<T>> {
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -78,6 +88,8 @@ export class DiscordRest {
     throw new Error(`Discord GET ${path.split('?')[0]} answered ${result.status}${result.code ? ` (code ${result.code})` : ''}`)
   }
 }
+
+export const restOf = ({ token, api, servers }: DiscordLogin) => new DiscordRest(token, process.env['VOCORUM_DISCORD_API'] || api, servers)
 
 // Discord snowflake to milliseconds since the epoch.
 export const snowflakeTime = (id: string) => Number(BigInt(id) >> 22n) + 1420070400000

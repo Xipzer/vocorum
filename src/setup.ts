@@ -87,6 +87,8 @@ export async function serveApp(paths: HubPaths, version: string): Promise<boolea
 const serviceThere = async (unit: string, manager: Awaited<ReturnType<typeof serviceManager>>) => (manager === 'systemd' ? fs.existsSync(path.join(os.homedir(), `.config/systemd/user/${unit}.service`)) : manager === 'launchd' ? fs.existsSync(launchdFile(unit)) : manager === 'task' ? (await taskState(unit)) !== null : false)
 /** A restart is its service manager's to do. Else whoever restarts it starts it. */
 export const keptByService = async (paths: HubPaths) => backgroundPid(paths) === null && serviceThere(serviceName(paths), await serviceManager())
+/** False: somebody started it by hand, and only he starts it again. */
+export const canRestart = async (paths: HubPaths) => backgroundPid(paths) !== null || serviceThere(serviceName(paths), await serviceManager())
 
 // Restarts this hub (its service, or its background process) and waits until it answers, for
 // `within` seconds (an update's start has more to do first: update-stage.ts startAllowance).

@@ -86,7 +86,11 @@ test('the databases come back at the next start from the copy made when the hub 
       for (const db of DATABASES) migrate(path.join(t.paths.root, db), taken)
       await restoreOnStart(t.paths, copy, switching(t.paths))
       fs.writeFileSync(path.join(t.paths.root, 'passes.db'), 'x')
+      const readTo = path.join(t.paths.root, 'import', 'read-to.json')
+      fs.mkdirSync(path.dirname(readTo), { recursive: true })
+      fs.writeFileSync(readTo, '{}')
       expect(await startOnce(t.paths)).toEqual([expect.stringMatching(/^databases put back from .*pre-switch-1 .*kept beside them as \*\.failed-/)])
+      expect(fs.existsSync(readTo), 'Discord is read whole into the older databases').toBe(false)
       expect(fs.existsSync(path.join(t.paths.root, 'passes.db'))).toBe(false)
       expect(pair(t.paths.root)).toEqual(both('when the hub stopped for the switch'))
       // Once only.

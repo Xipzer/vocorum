@@ -16,8 +16,30 @@ import { writeWhole } from '../whole-file.ts'
 
 export type TokenSource = { tokenFile?: string; kimaki?: boolean | string; stateDir?: string }
 
+/** `api` and `servers`: only for Kimaki's shared bot, which its makers' proxy speaks for, in the servers this person put it into. */
+export type DiscordLogin = { token: string; api?: string; servers?: string[] }
+
+/** How the Kimaki of this folder talks to Discord. Null: it has no login for Discord (one for a hub is none). */
+export async function kimakiLogin(dir = path.join(os.homedir(), '.kimaki')): Promise<DiscordLogin | null> {
+  const file = path.join(dir, 'kimaki.db')
+  if (!fs.existsSync(file)) return null
+  const db = createClient({ url: `file:${file}` })
+  try {
+    const row = (await db.execute("SELECT * FROM bot_tokens ORDER BY (bot_mode = 'self_hosted') DESC, last_used_at DESC LIMIT 1")).rows[0]
+    const text = (name: string) => (typeof row?.[name] === 'string' ? (row[name] as string) : '')
+    if (text('bot_mode') !== 'gateway') return text('token') ? { token: text('token') } : null
+    const proxy = text('proxy_url') || 'https://discord-gateway.kimaki.dev'
+    if (!SHARED.test(proxy)) return null
+    const servers = (await db.execute('SELECT DISTINCT guild_id FROM channel_directories WHERE guild_id IS NOT NULL')).rows.map((r) => String(r['guild_id']))
+    return { token: text('client_id') ? `${text('client_id')}:${text('client_secret')}` : text('token'), api: `${proxy.replace(/^ws/, 'http').replace(/\/$/, '')}/api/v10`, servers }
+  } finally {
+    db.close()
+  }
+}
+const SHARED = /^(https|wss):\/\/(([a-z0-9-]+\.)*kimaki\.dev|kimaki-gateway-production\.fly\.dev)\/?$/
+
 // Order: --token-file, DISCORD_BOT_TOKEN, --kimaki (this machine's Kimaki bot).
-export async function discordToken(source: TokenSource): Promise<string> {
+export async function discordLogin(source: TokenSource): Promise<DiscordLogin> {
   if (source.tokenFile) {
     // The hub's own secrets (admin token, bot env files, keys) live there: never sent anywhere as a Discord token.
     if (source.stateDir) {
@@ -27,22 +49,15 @@ export async function discordToken(source: TokenSource): Promise<string> {
     }
     const mode = fs.statSync(source.tokenFile).mode & 0o077
     if (mode) console.error(`Warning: ${source.tokenFile} is readable by other users. Run: chmod 600 ${source.tokenFile}`)
-    return fs.readFileSync(source.tokenFile, 'utf8').trim()
+    return { token: fs.readFileSync(source.tokenFile, 'utf8').trim() }
   }
-  if (process.env['DISCORD_BOT_TOKEN']) return process.env['DISCORD_BOT_TOKEN'].trim()
+  if (process.env['DISCORD_BOT_TOKEN']) return { token: process.env['DISCORD_BOT_TOKEN'].trim() }
   if (source.kimaki) {
     const dir = typeof source.kimaki === 'string' ? source.kimaki : path.join(os.homedir(), '.kimaki')
-    const file = path.join(dir, 'kimaki.db')
-    if (!fs.existsSync(file)) throw new Error(`No Kimaki database at ${file}`)
-    const db = createClient({ url: `file:${file}` })
-    try {
-      const rows = await db.execute("SELECT token FROM bot_tokens ORDER BY (bot_mode = 'self_hosted') DESC, last_used_at DESC LIMIT 1")
-      const token = rows.rows[0]?.['token']
-      if (typeof token !== 'string' || !token) throw new Error('Kimaki has no saved bot token')
-      return token
-    } finally {
-      db.close()
-    }
+    if (!fs.existsSync(path.join(dir, 'kimaki.db'))) throw new Error(`No Kimaki database at ${path.join(dir, 'kimaki.db')}`)
+    const login = await kimakiLogin(dir)
+    if (!login) throw new Error('Kimaki has no saved login for Discord')
+    return login
   }
   throw new Error('No Discord bot token. Pass --token-file <file> (mode 0600), set DISCORD_BOT_TOKEN, or --kimaki to use this machine\'s Kimaki bot.')
 }
@@ -232,10 +247,10 @@ const APART = `const [log, file, ...args] = process.argv.slice(1), out = require
 const child = require('child_process').spawn(file, args, { detached: true, windowsHide: true, stdio: ['ignore', out, out] })
 child.on('error', (error) => { console.error(error.message); process.exit(1) })
 child.on('spawn', () => { child.unref(); console.log(child.pid) })`
-export async function startApart(file: string, args: string[], log: string, env: NodeJS.ProcessEnv = process.env): Promise<number> {
+export async function startApart(file: string, args: string[], log: string, env: NodeJS.ProcessEnv = process.env, cwd?: string): Promise<number> {
   const { execFile } = await import('node:child_process')
   const { promisify } = await import('node:util')
-  return Number((await promisify(execFile)(process.execPath, ['-e', APART, log, file, ...args], { env, windowsHide: true, timeout: 30_000 })).stdout)
+  return Number((await promisify(execFile)(process.execPath, ['-e', APART, log, file, ...args], { env, cwd, windowsHide: true, timeout: 30_000 })).stdout)
 }
 
 export type Job = { name: string; unit: string | null; pid: number | null; log: string; started: string }

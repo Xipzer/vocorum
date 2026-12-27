@@ -231,6 +231,11 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     steps.push({ step: s, detail, done: execute })
   }
   // Services: the agents first, then the hub.
+  const { discordPeer } = await import('./discord/side.ts')
+  // His own Kimaki starts again once nothing here can take its OpenCode away.
+  let startHis: (() => Promise<void>) | undefined
+  const moved = discordPeer(paths) !== null
+  if (moved) await step('discord', 'stop answering on Discord', async () => void (await (await import('./discord/connect.ts')).disconnectDiscord(config, paths, { agent: false, later: (start) => { startHis = start } })))
   if (fs.existsSync(path.join(paths.root, 'talk'))) {
     const { talkPaths, talkRemove, talkStop } = await import('./talk-setup.ts')
     await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await (stopOnly ? talkStop(paths) : talkRemove(config, paths))))
@@ -278,6 +283,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   if (opencode && envs.some((f) => readEnv(f)['OPENCODE_PATH'] === opencode)) await step('process', 'stop OpenCode', () => run(opencode, ['service', 'stop']))
   const plugins = stopOnly ? [] : pluginsFor(ownPrograms(paths))
   for (const dir of plugins) await step('plugin', `remove ${dir}`, () => fs.rmSync(dir, { recursive: true, force: true }))
+  if (moved) await step('discord', 'start your own Kimaki on Discord again, as it was', async () => startHis?.())
   const pids: Array<[string, number | null]> = [['hub', backgroundPid(paths)]]
   // A hub started by hand has the folder too (folder-owner.ts), also while it starts with its port closed.
   const owner = folderOwner(paths)
@@ -336,7 +342,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       // Nobody can tell from outside whether he uses OpenCode himself.
       ...(hisOpencode ? [`OpenCode, which ran your agent, keeps its chats and sign-ins: delete ${hisOpencode} unless you use OpenCode yourself.`] : []),
       // Another Kimaki has its plugin in the same place, and writes it at its start.
-      `Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.${plugins.some((dir) => path.basename(dir) !== 'vocorum-kimaki') ? ' If you use it, restart it: it shared its OpenCode plugin with your agent.' : ''}`,
+      `Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.${!moved && plugins.some((dir) => path.basename(dir) !== 'vocorum-kimaki') ? ' If you use it, restart it: it shared its OpenCode plugin with your agent.' : ''}`,
     ],
   }
 }

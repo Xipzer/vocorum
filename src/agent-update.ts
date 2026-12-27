@@ -29,6 +29,7 @@ import { ADMIN_MACHINE, adminActive, adminPaths, adminPid, adminService, startAd
 import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
 import { envLine, loadConfig, type HubConfig, type HubPaths } from './config.ts'
+import { startDiscordSide, stopDiscordSide } from './discord/connect.ts'
 import { connecting, runs } from './connect-machine.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
@@ -192,6 +193,7 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
   }
   const stop = async () => {
     if (admin) await stopAgent({ name: await adminService(paths), pid: adminPaths(paths).pid, port: Number(readEnv(adminPaths(paths).envFile)['KIMAKI_LOCK_PORT']) })
+    await stopDiscordSide(paths)
     await stopAgent({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) })
     // OpenCode runs on by itself.
     const { execFile } = await import('node:child_process')
@@ -214,6 +216,7 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     if (now && inside(paths, has) && !fs.existsSync(has!)) writeWhole(its, fs.readFileSync(its, 'utf8').replace(/^OPENCODE_PATH=.*$/m, () => envLine('OPENCODE_PATH', now)))
     await kimakiSetup(config, paths, { machine, guilds: [], kimaki: !from ? kimaki : back ? from : ownKimaki(paths), service: true, extraArgs: [] })
     // Whether the new versions work is seen at the first one.
+    await startDiscordSide(paths).catch((error: Error) => log(`Kimaki on Discord did not start: ${error.message}`))
     if (admin) await startAdmin(config, paths, !back && isPlain(paths, admin.command) ? kimakiCommand(ownKimaki(paths)) : admin.command, admin.service).catch((error: Error) => log(`The admin agent did not start: ${error.message}`))
   }
   const online = () => runs(config, paths, machine)

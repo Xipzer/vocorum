@@ -370,11 +370,11 @@ test('thousands of threads are upserted in one write, a thread without guild_id 
 })
 
 test('a Discord token file inside the hub folder is refused, so the hub keys are never sent as one', async () => {
-  const { discordToken } = await import('../src/discord/local.ts')
-  await expect(discordToken({ tokenFile: hub.paths.adminToken, stateDir: hub.paths.root })).rejects.toThrow(/inside the hub's folder/)
-  await expect(discordToken({ tokenFile: path.join(hub.paths.root, '..', path.basename(hub.paths.root), 'admin-token'), stateDir: hub.paths.root })).rejects.toThrow(/inside/)
+  const { discordLogin } = await import('../src/discord/local.ts')
+  await expect(discordLogin({ tokenFile: hub.paths.adminToken, stateDir: hub.paths.root })).rejects.toThrow(/inside the hub's folder/)
+  await expect(discordLogin({ tokenFile: path.join(hub.paths.root, '..', path.basename(hub.paths.root), 'admin-token'), stateDir: hub.paths.root })).rejects.toThrow(/inside/)
   const outside = path.join(path.dirname(hub.paths.root), `discord-token-${crypto.randomUUID()}`)
   fs.writeFileSync(outside, 'abc.def.ghi', { mode: 0o600 })
-  expect(await discordToken({ tokenFile: outside, stateDir: hub.paths.root })).toBe('abc.def.ghi')
+  expect(await discordLogin({ tokenFile: outside, stateDir: hub.paths.root })).toEqual({ token: 'abc.def.ghi' })
   fs.rmSync(outside)
 })

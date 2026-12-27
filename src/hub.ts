@@ -66,6 +66,7 @@ import { GuestViews, onlyReads } from './guest-view.ts'
 import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
+import { CatchUp } from './discord/move.ts'
 import { DiscordServers } from './discord-servers.ts'
 import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
@@ -272,6 +273,7 @@ export class Hub {
   extensions: HubExtension[]
   readonly machineIcons: MachineIconStore
   readonly discordServers: DiscordServers
+  private readonly catchUp: CatchUp
   readonly modelCatalogues: ModelCatalogues
   readonly mirror: Mirror
   readonly community: Community
@@ -525,6 +527,7 @@ export class Hub {
     this.addComputer = new AddComputer(this)
     this.machineIcons = new MachineIconStore(this)
     this.discordServers = new DiscordServers(this)
+    this.catchUp = new CatchUp(this.options.paths)
     this.modelCatalogues = new ModelCatalogues(this)
     this.mirror = new Mirror(this)
     this.community = new Community(this)
@@ -757,6 +760,7 @@ export class Hub {
     closeOthers()
     await timed('workspace pages', () => this.workspace.pages.start())
     await timed('schedules', () => this.schedules.start())
+    this.catchUp.start()
     await timed('vault', () => this.vault.start())
     await timed('secret asks', () => this.secretAsks.start())
     await timed('questions', () => this.questions.start())
@@ -828,6 +832,7 @@ export class Hub {
       }
     }
     this.carried.stop()
+    this.catchUp.stop()
     this.schedules.stop()
     this.waitingSends.stop()
     this.uiBundles.close()
@@ -1557,6 +1562,8 @@ export class Hub {
     if (pathname.startsWith('/admin/requests')) return sendJson(res, 200, await this.requests.handleAdmin(req, pathname))
     const servers = await this.discordServers.handleAdmin(req, pathname)
     if (servers !== undefined) return sendJson(res, 200, servers)
+    const copy = await this.discordCopy.handleAdmin(req, pathname)
+    if (copy !== undefined) return sendJson(res, 200, copy)
     const icon = await this.machineIcons.handleAdmin(req, pathname)
     if (icon !== undefined) return sendJson(res, 200, icon)
     const guild = /^\/admin\/guilds\/(\d+)$/.exec(pathname)

@@ -146,6 +146,8 @@ Get started
   uninstall                remove the hub's services and command (data kept unless --delete-data)
 
 Move from Discord
+  discord connect          one agent on Discord and here, and the history follows
+  discord disconnect       your own Kimaki on Discord again, as it was
   discord scan             what is there, and what the bot cannot read (read only)
   discord import           copy servers, channels, threads and files into the hub
   discord status           how far an import or a purge has got
@@ -225,7 +227,9 @@ vocorum devices revoke <id|name>
 add makes a single-use pairing code (10 minutes unless --ttl). vocorum pair also prints a QR code.`,
   guilds: 'vocorum guilds add <name>\nvocorum guilds list\nvocorum guilds rename <ID|NAME> <new name>\nvocorum guilds primary <ID|NAME>   make a server the hub holds its home\nvocorum guilds remove <ID|NAME>    remove a server and everything in it (back up first)',
   machines: "vocorum machines icon <machine> avatar|guild_icon <image file|none>\n\nSets a machine's bot picture or its server icon.",
-  discord: `vocorum discord scan       what is there, and what the bot cannot read (read only)
+  discord: `vocorum discord connect    one agent on Discord and here, and the history follows
+vocorum discord disconnect your own Kimaki on Discord again, as it was
+vocorum discord scan       what is there, and what the bot cannot read (read only)
 vocorum discord import     copy servers into the hub
 vocorum discord status     how far an import or a purge has got
 vocorum discord purge      plan, then delete, what you moved off Discord

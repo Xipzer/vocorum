@@ -9,6 +9,7 @@
 
 import type http from 'node:http'
 import { Readable } from 'node:stream'
+import { buffer } from 'node:stream/consumers'
 import { MessageType } from 'discord-api-types/v10'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
@@ -844,6 +845,12 @@ export class Mirror {
     if (restored) return this.restored(req, restored[1]!, restored[2]!, !restored[3])
     const guildIcon = /^\/admin\/mirror\/guilds\/(\d{1,20})\/icon$/.exec(pathname)
     if (guildIcon) return this.hub.settings.setGuildIcon(await this.ownGuild(null, guildIcon[1]), await readBody(req, 4 * 1024 * 1024))
+    if (pathname === '/admin/mirror/owner' && req.method === 'POST') {
+      const { id, name, avatar } = await readJson<{ id?: unknown; name?: unknown; avatar?: unknown }>(req)
+      const picture = avatar ? await this.download(`https://cdn.discordapp.com/avatars/${id}/${avatar}.png?size=256`) : null
+      await this.hub.settings.nameOwner(String(name), picture && (Buffer.isBuffer(picture) ? picture : await buffer(picture)))
+      return {}
+    }
     const avatar = /^\/admin\/mirror\/avatars\/(\d{1,20})$/.exec(pathname)
     if (avatar) return this.hub.settings.setMirroredAvatar(avatar[1]!, await readBody(req, 4 * 1024 * 1024))
     if (pathname === '/admin/mirror/machine-bots') {

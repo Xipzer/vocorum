@@ -13,7 +13,7 @@ import { mendedFor, needsStart } from './agent-cert.ts'
 import { botEnv, envLine, envValue, hubCertificate, quotedPaths, readSecret, trusting, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
 import { firstStart } from './first-start.ts'
-import { agentPath, agentServiceName, launchdFile, readEnv, serviceName, startAgent, systemdFile, WINDOWS, xml } from './platform.ts'
+import { agentCommand, agentPath, agentServiceName, launchdFile, readEnv, serviceManager, serviceName, startAgent, stopAgent, systemdFile, WINDOWS, xml } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { ADMIN_MACHINE, kimakiName, TALK_MACHINE } from './machine-names.ts'
 import { flushNames, flushTree, writeWhole } from './whole-file.ts'
@@ -312,6 +312,26 @@ export async function startKimaki(paths: HubPaths, { machine, command, args, kee
   return startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${machine})`, after: serviceName(paths), command: [...command, ...args], envFile: path.join(paths.root, `${machine}.env`), env: { PATH: agentPath() }, cwd: os.homedir(), log: path.join(paths.root, 'kimaki.log'), pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep })
 }
 
+const PEER = '--peer-data-dir'
+/** These arguments with one more Kimaki named beside it, or without it. */
+export function withPeer(args: string[], dir: string, beside: boolean): string[] {
+  const at = args.indexOf(PEER), others = (at < 0 ? [] : args[at + 1]!.split(',')).filter((other) => other && path.resolve(other) !== path.resolve(dir))
+  const rest = at < 0 ? args : [...args.slice(0, at), ...args.slice(at + 2)], all = beside ? [...others, dir] : others
+  if (!all.length) return rest
+  const after = rest.indexOf('--data-dir') + 2
+  return [...rest.slice(0, after), PEER, all.join(','), ...rest.slice(after)]
+}
+
+/** Starts the hub's agent again with the Kimaki of another folder beside it, or without it. What else it was started with stays. */
+export async function renewKimaki(config: HubConfig, paths: HubPaths, machine: string, dir: string, beside: boolean): Promise<void> {
+  const envFile = path.join(paths.root, `${machine}.env`), command = keptCommand(fs.readFileSync(envFile, 'utf8'))!
+  const service = { name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) }
+  const now = await agentCommand(service), from = now?.indexOf('--data-dir') ?? -1
+  // systemd and launchd start one that runs again by themselves when its definition is another.
+  if (!['systemd', 'launchd'].includes((await serviceManager()) ?? '')) await stopAgent(service)
+  await startKimaki(paths, { machine, command, args: withPeer(from < 0 ? kimakiArgs(paths, machine) : now!.slice(from), dir, beside), keep: false })
+}
+
 // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
 // machines. The person's own --coordinator after -- wins.
 export const kimakiArgs = (paths: HubPaths, machine: string, extra: string[] = [], peerDataDir?: string) => {
@@ -356,7 +376,8 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   }
   await fetch(`http://127.0.0.1:${config.port}/admin/reload`, { method: 'POST', headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).catch(() => null)
 
-  const args = kimakiArgs(paths, options.machine, options.extraArgs, options.peerDataDir)
+  const { discordPeer } = await import('./discord/side.ts')
+  const args = kimakiArgs(paths, options.machine, options.extraArgs, options.peerDataDir ?? discordPeer(paths) ?? undefined)
   const log = path.join(paths.root, 'kimaki.log')
   await firstStart(paths, { machine: options.machine, command, guild: config.guildId, general: options.general ? async () => (await import('./kimaki-general.ts')).generalFor(config, paths, options.machine) : undefined })
   await needsStart(paths, config, options.machine)

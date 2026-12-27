@@ -303,9 +303,13 @@ test('restore refuses a running hub and a folder in use, and --replace moves the
   // Passes and their keys stay in neither: not where the hub comes back, nor in what is moved aside.
   for (const side of ['', '-wal']) fs.writeFileSync(path.join(busy.root, `passes.db${side}`), 'x')
   fs.writeFileSync(path.join(busy.root, 'lingers'), '')
+  fs.mkdirSync(path.join(busy.root, 'import'), { recursive: true })
+  for (const name of ['discord-side.json', 'import/read-to.json']) fs.writeFileSync(path.join(busy.root, name), '{}')
   const replaced = await restore(busy, path.join(work, 'b1'), { replace: true })
   for (const root of [busy.root, replaced.moved_aside!]) expect(fs.readdirSync(root).filter((name) => name.startsWith('passes.db'))).toEqual([])
   expect(replaced.moved_aside).toMatch(/busy\.before-restore-/)
+  expect(fs.existsSync(path.join(busy.root, 'discord-side.json')), 'a Kimaki on Discord it took over can still be given back').toBe(true)
+  expect(fs.existsSync(path.join(busy.root, 'import/read-to.json')), 'Discord is read whole into the older databases').toBe(false)
   expect(fs.existsSync(path.join(busy.root, 'lingers')), 'what setup switched on here is still taken back by uninstall').toBe(true)
   expect(fs.existsSync(path.join(replaced.moved_aside!, 'config.json'))).toBe(true)
   await expect(restore(busy, work)).rejects.toThrow(/not a Vocorum backup/)

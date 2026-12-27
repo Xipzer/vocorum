@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { going as moving, readSide } from './discord/side.ts'
 import { HttpError } from './auth.ts'
 import { restoredFile } from './backup.ts'
 import type { AgentState, Computers } from './computers.ts'
@@ -53,7 +54,7 @@ const readProgress = (paths: HubPaths): Progress | null => {
 }
 
 /** This computer is being connected now. */
-export const connecting = (paths: HubPaths): boolean => going(readProgress(paths))
+export const connecting = (paths: HubPaths): boolean => going(readProgress(paths)) || moving(readSide(paths))
 
 /** The machine this computer becomes, while a try is going on or stopped half-way. Null: none, or it answers in Home since. */
 export function unfinished(paths: HubPaths, general: { machine: string } | null | undefined): string | null {
@@ -120,6 +121,12 @@ async function known(paths: HubPaths): Promise<{ here: string | null; byHand: bo
 
 /** The machine whose agent runs on this computer, as far as the hub's folder knows it. */
 export const ownAgent = async (paths: HubPaths) => (await known(paths)).here
+/** The machine whose agent this hub starts here. Null: none yet, or one that was set up by hand. */
+export async function agentOfThisComputer(paths: HubPaths): Promise<string | null> {
+  const { here, byHand } = await known(paths)
+  if (byHand) throw refuseByHand(here!)
+  return here
+}
 
 const refuseByHand = (machine: string) => new HttpError(409, `This computer is already connected as ${machine}, with a Kimaki that was set up by hand. Start it the way it was set up.`)
 

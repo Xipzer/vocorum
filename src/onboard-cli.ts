@@ -254,6 +254,24 @@ Set your Discord user id first: vocorum config set ownerDiscordIds <id>
                servers in every later import, until one says --private-threads
 
 ${TOKEN_HELP}`,
+  'discord connect': `vocorum discord connect --copy|--no-copy [--detach] [--json]
+
+Move from Discord: the Kimaki on this computer that talks to Discord and Vocorum's own
+work together from now on. The same agents answer in both places, new Discord messages
+come over as they are written, and the whole history follows. Your bot, its channels
+and its threads stay yours; the bot is run by Vocorum's Kimaki. Run again, it goes on
+where it stopped.
+
+  --copy      also send what you write in Vocorum to Discord, which then keeps it,
+              pasted passwords too
+  --no-copy   only bring Discord here
+  --detach    keep running in the background
+
+Undo it with: vocorum discord disconnect`,
+  'discord disconnect': `vocorum discord disconnect [--json]
+
+Starts your own Kimaki on Discord again, the way it was before vocorum discord connect.
+What came over stays in Vocorum, and nothing on Discord is deleted.`,
   'discord status': `vocorum discord status [--json]
 
 Shows how far the import and any cleanup have got.`,
@@ -286,7 +304,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'apart', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job'])
+const BOOLEAN = new Set(['help', 'apart', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job', 'copy', 'no-copy', 'quick'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -360,9 +378,9 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
 }
 
 async function discordRest(flags: Record<string, string | true>) {
-  const { discordToken } = await import('./discord/local.ts')
-  const { DiscordRest } = await import('./discord/rest.ts')
-  return new DiscordRest(await discordToken({ tokenFile: str(flags['token-file']), kimaki: flags['kimaki'] === true ? true : str(flags['kimaki']), stateDir: paths.root }))
+  const { discordLogin } = await import('./discord/local.ts')
+  const { restOf } = await import('./discord/rest.ts')
+  return restOf(await discordLogin({ tokenFile: str(flags['token-file']), kimaki: flags['kimaki'] === true ? true : str(flags['kimaki']), stateDir: paths.root }))
 }
 
 export async function onboardCommand(argv: string[]): Promise<boolean> {
@@ -647,6 +665,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       if (night) console.log(`The backup of ${night.at.toLocaleString()}.`)
       console.log(`Restored into ${result.root} in ${result.seconds.toFixed(1)} s: ${result.counts.messages} messages, ${result.counts.attachments} stored files, ${result.counts.devices} devices, ${result.counts.bots} bots, ${result.counts.kimaki_sessions} Kimaki sessions. CA ${result.ca_fingerprint?.slice(0, 23)}…`)
       if (result.moved_aside) console.log(`What was there before is in ${result.moved_aside}.`)
+      if (result.discord_comes) console.log('Your Kimaki on Discord stays with this computer: what was written there comes into this hub too.')
       if (result.without_files) console.log('Pictures and other files people sent are not in this backup: the one on this computer leaves them out. One in a folder of yours has them.')
       if (!night) console.log(`${result.from} still holds the hub's keys: keep it as private as the hub, or delete it once the hub runs.`)
       for (const p of result.problems) console.log(`  ! ${p}`)
@@ -1065,6 +1084,19 @@ async function discordApp(flags: Record<string, string | true>): Promise<{ clien
 async function discordCommand(sub: string | undefined, rest: string[], flags: Record<string, string | true>, json: boolean, argv: string[]) {
   const emit = async (value: unknown, text: () => unknown) => (json ? console.log(JSON.stringify(value, null, 1)) : await text())
   const guilds = rest.length === 0 || rest[0] === 'all' ? ('all' as const) : rest
+  if (sub === 'connect') {
+    const copy = flags['copy'] === true
+    if (copy === (flags['no-copy'] === true)) throw new Error('Also send what you write in Vocorum to Discord? Say --copy or --no-copy.')
+    const { connectDiscord, startDiscordJob } = await import('./discord/connect.ts')
+    if (flags['detach'] === true) return emit({ detached: true, message: await startDiscordJob(paths, ['connect', copy ? '--copy' : '--no-copy']) }, () => console.log('Running in the background. Follow it in the app, or in discord-connect.log in the hub\'s folder.'))
+    const side = await connectDiscord(requireConfig(), paths, { copy, log: (line) => { if (!json) console.log(line) } })
+    return emit({ servers: side.servers, copy: side.copy }, () => console.log(`${side.bot.name} answers on Discord and in Vocorum now: ${side.servers.map((g) => g.name).join(', ')}. The history follows; see how far it is with: vocorum discord status`))
+  }
+  if (sub === 'disconnect') {
+    const { disconnectDiscord } = await import('./discord/connect.ts')
+    const done = await disconnectDiscord(requireConfig(), paths)
+    return emit({ disconnected: done }, () => console.log(done ? 'Your own Kimaki runs on Discord again. What came over stays here.' : 'Discord is not connected.'))
+  }
   if (sub === 'scan') {
     const { scan } = await import('./discord/import.ts')
     const result = await scan(await discordRest(flags), guilds)
@@ -1097,7 +1129,7 @@ async function discordCommand(sub: string | undefined, rest: string[], flags: Re
     }
     if (!(config.ownerDiscordIds ?? []).length) console.error('Note: your own Discord user id is not set, so your Discord messages will show under your Discord name, not as you. Set it first with: vocorum config set ownerDiscordIds <your Discord user id> (then restart the hub).')
     const { importDiscord } = await import('./discord/import.ts')
-    const report = await importDiscord(await discordRest(flags), config, paths, { guilds, channels: (str(flags['channels']) ?? '').split(',').filter(Boolean), archive: str(flags['archive']), privateThreads: flags['no-private-threads'] === true ? false : flags['private-threads'] === true ? true : undefined, files: flags['no-files'] !== true, log: json ? () => {} : console.log })
+    const report = await importDiscord(await discordRest(flags), config, paths, { guilds, quick: flags['quick'] === true, channels: (str(flags['channels']) ?? '').split(',').filter(Boolean), archive: str(flags['archive']), privateThreads: flags['no-private-threads'] === true ? false : flags['private-threads'] === true ? true : undefined, files: flags['no-files'] !== true, log: json ? () => {} : console.log })
     await emit(report, () => {
       const gaps = Object.values(report.guilds).reduce((n, g) => n + Object.keys(g.gaps).length + g.files_failed, 0)
       console.log(gaps ? `\nSome messages or files did not arrive. Run the same command again; it resumes.` : `\nEverything arrived. Report: ${path.join(paths.root, 'import', 'report.json')}`)

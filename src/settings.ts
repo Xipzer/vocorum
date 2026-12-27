@@ -286,6 +286,15 @@ export class Settings {
     return user
   }
 
+  /** Setup asks nobody's name: he has the one he goes by on Discord, with its picture, unless he gave one here. */
+  async nameOwner(name: string, picture: Buffer | null) {
+    const id = this.hub.options.config.ownerUserId, me = await this.prisma.user.findUnique({ where: { id } })
+    if (me?.username !== 'owner' || (me.globalName ?? 'owner') !== 'owner') return
+    if (picture && !me.avatar && imageType(picture)) writeImage(this.mediaFile('avatar', id), picture)
+    await this.hub.twin.simulateUserUpdate({ userId: id, globalName: text(name, 'name', 32), ...(picture && !me.avatar && imageType(picture) && { avatar: imageHash(picture) }) })
+    this.hub.events.send('USER_UPDATE', await this.profile(id), { users: await this.hub.access.peers(id) })
+  }
+
   // The avatar of a user mirrored from Discord (its Discord avatar bytes). The user's hash was
   // set when the user was mirrored, often before the bytes came: the people who see them are told
   // the user changed, so a window that asked too early and got nothing asks again.

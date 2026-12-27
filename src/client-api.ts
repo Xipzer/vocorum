@@ -80,6 +80,7 @@ import { ASKS_FEATURE } from './asks.ts'
 import { cure } from './gets.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
+import { begin, DISCORD_MOVE_FEATURE, mend, moveNow } from './discord/move.ts'
 import { cancelConnect, localMachine, localMachineAtOnce, hears, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
 import { PASSES_FEATURE, withoutPass } from './passes.ts'
@@ -796,6 +797,21 @@ export class ClientApi {
       if (typeof on !== 'boolean') throw new HttpError(400, 'on is true or false')
       return send(200, { ...await keepAwake(this.hub.options.paths, on), sleeps: this.hub.sleep.says().sleeps })
     }
+    // Move from Discord (discord/connect.ts): it stops and starts programs there, so it is begun at that computer too.
+    // Started again, caught up or given back it is from any device of the owner's.
+    if (pathname === '/client/setup/discord' && (method === 'GET' || method === 'POST' || method === 'PATCH' || method === 'DELETE')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner moves from Discord')
+      const here = this.hub.atThisComputer(req), { paths } = this.hub.options
+      if (method === 'POST') {
+        if (!here) throw new HttpError(403, 'Open Vocorum on the hub computer to move from Discord')
+        const { copy } = await readJson<{ copy?: unknown }>(req)
+        if (typeof copy !== 'boolean') throw new HttpError(400, 'copy: true or false')
+        await begin(paths, copy)
+      }
+      if (method === 'PATCH') await mend(paths)
+      if (method === 'DELETE') await begin(paths, null)
+      return send(method === 'GET' ? 200 : 202, await moveNow(paths, here))
+    }
     // His other devices (reach.ts): it opens a port on his private network, so only at that computer, by its owner.
     if (pathname === '/client/setup/reach' && (method === 'GET' || method === 'POST')) {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner lets other devices in')
@@ -1248,7 +1264,7 @@ export class ClientApi {
       ...(this.hub.access.isHubOwner(userId) && this.hub.planUsage.logins.current().length > 0 && { login_news: this.hub.planUsage.logins.current() }),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, UPLOAD_LET_GO_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, LEFT_BEHIND_FEATURE, VOICE_IN_PARTS_FEATURE, VOICE_WITH_FILES_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, ...(this.hub.queues.showing(OWN_LIMIT_FEATURE).length ? [OWN_LIMIT_FEATURE] : []), TODAY_FEATURE, ...(this.hub.queues.showing(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, 'backup', ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, UPLOAD_LET_GO_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, LEFT_BEHIND_FEATURE, VOICE_IN_PARTS_FEATURE, VOICE_WITH_FILES_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, ...(this.hub.queues.showing(OWN_LIMIT_FEATURE).length ? [OWN_LIMIT_FEATURE] : []), TODAY_FEATURE, ...(this.hub.queues.showing(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE, DISCORD_MOVE_FEATURE] : []), TALK_SETUP_FEATURE, 'backup', ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       ...(this.hub.passes.on && this.hub.access.isHubOwner(userId) && { passes: this.hub.passes.names(userId) }),
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,

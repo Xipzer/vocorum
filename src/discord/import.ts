@@ -35,7 +35,7 @@ const MESSAGE_CONTENT = (1 << 18) | (1 << 19)
 export type ImportReport = {
   started: string
   finished: string | null
-  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; live_threads?: number; waiting?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community; finished?: string }>
+  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; /** All of it was read once: a later run only catches up. */ whole?: boolean; live_threads?: number; waiting?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community; finished?: string }>
   secrets: Array<{ kind: string; masked: string; channel: string; date: string }>
 }
 
@@ -72,7 +72,7 @@ export async function scan(rest: DiscordRest, guildIds: string[] | 'all') {
   const me = await rest.get<User>('/users/@me')
   const app = await rest.maybe<{ flags?: number }>('/applications/@me')
   const contentIntent = app ? Boolean((app.flags ?? 0) & MESSAGE_CONTENT) : null
-  const ids = guildIds === 'all' ? ((await rest.maybe<Guild[]>('/users/@me/guilds?limit=200')) ?? []).map((g) => g.id) : guildIds
+  const ids = guildIds === 'all' ? ((await rest.servers()) ?? []).map((g) => g.id) : guildIds
   const guilds = []
   for (const id of ids) {
     const guild = await rest.get<Guild>(`/guilds/${id}`)
@@ -116,7 +116,9 @@ export async function scan(rest: DiscordRest, guildIds: string[] | 'all') {
 // channels: only these channels (and their threads); categories still come along for the layout.
 // privateThreads false: the servers' private threads stay on Discord (not listed, read or copied),
 // in this run and every later one of those servers, until a run says true.
-export type ImportOptions = { guilds: string[] | 'all'; channels?: string[]; archive?: string; files?: boolean; privateThreads?: boolean; log?: (line: string) => void }
+// layout: only the servers with their channels and threads, no messages.
+// quick: only the chats Discord has something newer in than the last run read.
+export type ImportOptions = { guilds: string[] | 'all'; layout?: boolean; quick?: boolean; channels?: string[]; archive?: string; files?: boolean; privateThreads?: boolean; log?: (line: string) => void }
 
 export async function importDiscord(rest: DiscordRest, config: HubConfig, paths: HubPaths, options: ImportOptions): Promise<ImportReport> {
   const log = options.log ?? ((line: string) => console.log(line))
@@ -132,6 +134,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   const keep = () => {
     const earlier = readJson<Partial<ImportReport>>(reportFile, {})
     const secrets = new Map([...(earlier.secrets ?? []), ...report.secrets].map((s) => [JSON.stringify([s.kind, s.masked, s.channel, s.date]), s]))
+    if (readToNow) writeJson(readToFile, readToNow)
     writeJson(reportFile, { ...report, guilds: { ...earlier.guilds, ...report.guilds }, secrets: [...secrets.values()] })
   }
   const secretSeen = new Set<string>()
@@ -165,6 +168,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
     const { [channelId]: _before, ...others } = again()
     writeJson(againFile, from ? { ...others, [channelId]: from } : others)
   }
+  const readToFile = path.join(dir, 'read-to.json')
+  const readTo = () => (readToNow ??= readJson<Record<string, string>>(readToFile, {}))
+  let readToNow: Record<string, string> | null = null
   // The newest message that came from Discord. One the hub's bots drew or somebody typed here is newer than what
   // Discord got just before it, and would hide that from every later run.
   const newestFromDiscord = async (channelId: string) => {
@@ -191,7 +197,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
 
   // The servers this bot is in, told to the hub, so the owner's server check can say which bot
   // reaches a server the hub does not hold yet (discord-servers.ts).
-  const own = await rest.maybe<Guild[]>('/users/@me/guilds?limit=200')
+  const own = await rest.servers()
   const me = await rest.maybe<{ id: string; username: string }>('/users/@me')
   if (own && me) await hub.call('POST', '/admin/discord/bot-servers', { bot: { id: me.id, name: me.username }, servers: own.map((g) => ({ id: g.id, name: g.name })) }).catch(() => {})
   const ids = options.guilds === 'all' ? (own ?? []).map((g) => g.id) : options.guilds
@@ -242,13 +248,19 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       if (copies.size) log(`${guild.name}: ${copies.size} Discord ${copies.size === 1 ? 'thread is the copy' : 'threads are copies'} of hub threads, left out`)
       const done = new Set(progress[guildId] ?? [])
       const { community, listed: inServer } = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)
+      if (options.layout) continue
       const stats: ImportReport['guilds'][string] = { name: guild.name, channels: channels.filter((c) => c.type !== 4 && c.type !== 2).length, threads: threads.length, complete: 0, messages_created: 0, files_copied: 0, files_missing: 0, files_failed: 0, gaps: {}, unreadable: [], community }
+      stats.whole = readJson<Partial<ImportReport>>(reportFile, {}).guilds?.[guildId]?.whole === true
       report.guilds[guildId] = stats
       // The chats people are in first: a whole history can take hours.
       const lately = (c: Channel) => BigInt(c.last_message_id ?? c.id)
       const containers = [...channels.filter((c) => c.type !== 4 && c.type !== 2), ...threads].sort((a, b) => (lately(a) > lately(b) ? -1 : lately(a) < lately(b) ? 1 : 0))
       let index = 0
       for (const c of containers) {
+        if (options.quick && c.last_message_id && readTo()[c.id] === c.last_message_id && !again()[c.id]) {
+          stats.complete++
+          continue
+        }
         // Said before the chat is read, whatever becomes of it: a run in which nothing is new would look like one that hangs.
         if (index > 0 && index % 25 === 0) log(`${guild.name}: ${index} of ${containers.length} channels and threads`)
         index++
@@ -323,10 +335,12 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
           if (finished) {
             if (agent) delete stats.gaps[c.id]
             stats.complete++
+            if (c.last_message_id) readTo()[c.id] = c.last_message_id
             continue
           }
           done.add(c.id)
           stats.complete++
+          if (c.last_message_id) readTo()[c.id] = c.last_message_id
           progress[guildId] = [...done]
           writeJson(progressFile, progress)
           delete stats.gaps[c.id]
@@ -354,6 +368,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       await hub.call('POST', '/admin/mirror/finish', { threads: threads.map((t) => t.id), guild_id: guildId })
       await copyAvatars(hub, twin, guildId)
       stats.finished = new Date().toISOString()
+      if (!options.quick && !options.channels) stats.whole = true
       log(`${guild.name}: ${stats.complete} of ${containers.length} complete, ${stats.messages_created} new messages, ${stats.files_copied} files copied, ${stats.files_missing} already gone on Discord`)
       if (stats.live_threads) log(`${guild.name}: ${stats.live_threads} threads an agent of the hub's works in: what else Discord has in them came across, its replies are already there`)
       if (stats.waiting) log(`${guild.name}: ${stats.waiting} posts of the last minutes wait for the next run: the hub may be about to show them itself`)
@@ -362,7 +377,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
     }
   } finally {
     report.finished = new Date().toISOString()
-    keep()
+    if (!options.layout) keep()
     twin.close()
     hubDb.close()
   }

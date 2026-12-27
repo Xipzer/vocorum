@@ -2,7 +2,7 @@
 
 import path from 'node:path'
 import type { HubPaths } from '../config.ts'
-import type { thisProcess } from '../folder-owner.ts'
+import { stillRuns, type thisProcess } from '../folder-owner.ts'
 import { readJson } from './local.ts'
 
 export type Named = { id: string; name: string }
@@ -12,7 +12,8 @@ export type Was =
   | { how: 'launchd'; name: string; file: string }
   | { how: 'command'; command: string[] | null; cwd: string }
   | { how: 'off' }
-export type ConnectStage = 'look' | 'switch' | 'history' | 'ready' | 'failed'
+/** back: their own is being started again. */
+export type ConnectStage = 'look' | 'switch' | 'history' | 'ready' | 'back' | 'failed'
 export type DiscordSide = {
   stage: ConnectStage
   at: string
@@ -32,5 +33,7 @@ export type DiscordSide = {
 
 export const sideFile = (paths: HubPaths) => path.join(paths.root, 'discord-side.json')
 export const readSide = (paths: HubPaths) => readJson<DiscordSide | null>(sideFile(paths), null)
+/** A move or its way back is being made now. */
+export const going = (side: DiscordSide | null) => side?.by !== undefined && stillRuns(side.by)
 /** The folder of the Discord Kimaki this hub runs. Null: none. */
 export const discordPeer = (paths: HubPaths) => { const side = readSide(paths); return side?.was ? side.dataDir : null }

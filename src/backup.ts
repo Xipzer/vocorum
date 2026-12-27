@@ -37,7 +37,7 @@ import { movePaths, type MadeIn } from './moved-paths.ts'
 // keys (passes.ts): put back, an ended one would be alive again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|ui-differences|restic|kimaki(\.(part|next|old))?|(connect|agent-update|agent-cert|promised|carried|restored|voice-notes|backup-state|backup-offer)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|lingers|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|ui-differences|restic|kimaki(\.(part|next|old))?|(connect|agent-update|agent-cert|promised|carried|restored|voice-notes|backup-state|backup-offer)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|lingers|discord-side\.(json|settings|kept(\.part)?)|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
@@ -462,6 +462,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   let begun = false
   let files: number
   let withoutFiles = false
+  let discordComes = false
   let now: Manifest['counts']
   const problems: string[] = []
   try {
@@ -507,6 +508,11 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     else withoutFiles = manifest?.stored === false
     // What setup switched on here stays its own to take back.
     if (movedAside && fs.existsSync(path.join(movedAside, 'lingers'))) fs.copyFileSync(path.join(movedAside, 'lingers'), path.join(root, 'lingers'))
+    // So does the way back to his own Kimaki on Discord, which this hub took over here.
+    if (movedAside) for (const name of ['discord-side.json', 'discord-side.settings', 'discord-side.kept']) if (fs.existsSync(path.join(movedAside, name))) fs.cpSync(path.join(movedAside, name), path.join(root, name), { recursive: true })
+    discordComes = movedAside !== null && !same && fs.existsSync(path.join(root, 'discord-side.json'))
+    // Discord is read whole again: these databases may be older than what was read into the ones before.
+    fs.rmSync(path.join(root, 'import', 'read-to.json'), { force: true })
     await voidLines(root)
     now = await counts(root)
     // Without its key it would pass for one set up by hand, and Talk could not be turned on in the app.
@@ -536,5 +542,5 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (manifest.ca_fingerprint !== fingerprint) problems.push('the CA differs from the backup\'s')
   }
   const config = loadConfig(paths)!
-  return { root, from: source, manifest, counts: now, ca_fingerprint: fingerprint, problems, moved_aside: movedAside, files, without_files: withoutFiles, address: config.privateListener?.address ?? null, names: config.privateListener?.names ?? [], seconds: (performance.now() - started) / 1000 }
+  return { root, from: source, manifest, counts: now, ca_fingerprint: fingerprint, problems, moved_aside: movedAside, discord_comes: discordComes, files, without_files: withoutFiles, address: config.privateListener?.address ?? null, names: config.privateListener?.names ?? [], seconds: (performance.now() - started) / 1000 }
 }

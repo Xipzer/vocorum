@@ -11,6 +11,7 @@ import { mendAgentTrust } from './agent-cert.ts'
 import type { AgentUpdateState } from './agent-update.ts'
 import { HttpError } from './auth.ts'
 import { TRUSTED, type HubConfig, type HubPaths } from './config.ts'
+import { discordSideChecks, inStep, mend } from './discord/move.ts'
 import type { Check } from './doctor.ts'
 import type { Hub } from './hub.ts'
 import type { HubComputer } from './hub-computer.ts'
@@ -188,6 +189,7 @@ const ARRIVES_MS = 8000
 export async function cure(hub: Hub, id: string): Promise<void> {
   if (id === 'agent') return hub.agentUpdate.now()
   if (id === 'agent-files') return opensFiles(hub.options.config, hub.options.paths)
+  if (id.startsWith('discord-side ')) return mend(hub.options.paths)
   if (id === 'comes-back') return comesBackFromNow(hub.options.paths)
   // Each says what it wants: a press whose answer was lost comes twice.
   if (id === 'awake' || id === 'awake off') return void (await keepAwake(hub.options.paths, id === 'awake'))
@@ -203,5 +205,5 @@ export async function cure(hub: Hub, id: string): Promise<void> {
 export async function gets(config: HubConfig, paths: HubPaths, token: string | null, setup: string): Promise<Check[]> {
   const now: Live | null = token === null ? null : await fetch(`http://127.0.0.1:${config.port}/admin/gets`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? (r.json() as Promise<Live>) : null), () => null)
   const files = now && (await filesCheck(config, paths))
-  return [...(now ? liveChecks(now) : []), ...(files ? [files] : []), backupCheck(paths), await restartCheck(paths, setup)]
+  return [...(now ? liveChecks(now) : []), ...(files ? [files] : []), ...discordSideChecks(await inStep(paths)), backupCheck(paths), await restartCheck(paths, setup)]
 }

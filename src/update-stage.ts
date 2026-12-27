@@ -476,6 +476,8 @@ function putBack(paths: HubPaths, asked: Restore): string {
     }
     // Before the request goes, not after: a start that dies in between undoes the swap, and no pass lives on beside older databases.
     dropPasses(paths.root)
+    // What the Discord import read into the newer ones is read again.
+    fs.rmSync(path.join(paths.root, 'import', 'read-to.json'), { force: true })
     fs.rmSync(claimedMarker(paths), { force: true })
     return `databases put back from ${asked.from} (an update was rolled back); what the hub had is kept beside them as *.failed-${stamp}`
   } finally {

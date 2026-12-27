@@ -1,0 +1,203 @@
+// "Move from Discord" as the app shows it (Setup and health, the first steps): what is on this computer, how far
+// the move is, and for each server whether both sides show the same. The work itself is connect.ts.
+
+import path from 'node:path'
+import type { HubPaths } from '../config.ts'
+import type { Check } from '../doctor.ts'
+import { discordRuns, lookAtDiscord, startDiscordJob, notWhileUpdating, startDiscordSide, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy, type Found } from './connect.ts'
+import { machineName } from '../machine-names.ts'
+import { jobs, kimakiLogin, openHubDb, readJson } from './local.ts'
+import { restOf, snowflakeTime, TEXT_TYPES } from './rest.ts'
+import { discordPeer, going, readSide, type ConnectStage } from './side.ts'
+
+// In /client/state features, to the hub's owner.
+export const DISCORD_MOVE_FEATURE = 'discord-move'
+
+/** off: the Discord side does not run. reading: the history is on its way. behind: Discord has something newer than is here. */
+export type InStep = { id: string; name: string; state: 'step' | 'off' | 'reading' | 'behind' | 'unknown'; read?: number; of?: number; /** Minutes left, at the pace since it was first asked. */ left?: number }
+export type Move = {
+  /** Asked for at the hub's own computer: only there it is begun. */
+  here: boolean
+  computer: string
+  found: { bot: string; you: string | null; threads: number; /** Names of what comes along from the person's Terminal. */ keys: string[]; /** It works without sending anything to Discord too: the Kimaki here can. */ without: boolean; servers: Array<{ id: string; name: string; icon: string | null }> } | null
+  /** Null: not begun, or taken back. */
+  stage: ConnectStage | null
+  failed: string | null
+  on: boolean
+  servers: InStep[]
+}
+
+const KEEP_MS = 60_000
+let looked: { at: number; found: Promise<(Found & { keys: string[]; without: boolean }) | null> } | null = null
+const icons = new Map<string, Promise<string | null>>()
+
+// Fetched here, as nothing of the person's is shown by an address of Discord's before the server is brought over.
+const iconOf = (server: string, icon: string) => {
+  const url = `https://cdn.discordapp.com/icons/${server}/${icon}.png?size=96`
+  const kept = icons.get(url)
+  if (kept) return kept
+  const read = fetch(url, { signal: AbortSignal.timeout(10_000) }).then(async (r) => (r.ok ? `data:image/png;base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}` : null)).catch(() => null)
+  icons.set(url, read)
+  void read.then((got) => got ?? icons.delete(url))
+  return read
+}
+
+function look(paths: HubPaths) {
+  if (!looked || Date.now() - looked.at > KEEP_MS) looked = { at: Date.now(), found: lookAtDiscord().then(async (found) => found && !(await togetherByHand(paths, found.dataDir)) ? { ...found, keys: await namesFromTerminal(found.dataDir), without: await withoutCopy(paths) } : null).catch(() => null) }
+  return looked.found
+}
+
+// The job says itself how far it is, a second or two after the press.
+let pressed: { at: number; stage: 'look' | 'back' } | null = null
+const BEGINS_MS = 20_000
+export async function begin(paths: HubPaths, copy: boolean | null) {
+  pressed = { at: Date.now(), stage: copy === null ? 'back' : 'look' }
+  await startDiscordJob(paths, copy === null ? ['disconnect'] : ['connect', copy ? '--copy' : '--no-copy']).catch((error) => {
+    pressed = null
+    throw error
+  })
+}
+
+export async function moveNow(paths: HubPaths, here: boolean): Promise<Move> {
+  const side = readSide(paths)
+  if (pressed && (Date.now() - pressed.at > BEGINS_MS || going(side) || (pressed.stage === 'back' ? !side : Date.parse(side?.at ?? '') > pressed.at))) pressed = null
+  if (pressed) return { here, computer: machineName(), found: null, stage: pressed.stage, failed: null, on: false, servers: [] }
+  const on = side?.was !== undefined && side.stage !== 'failed', working = going(side)
+  const found = on || working ? null : await look(paths)
+  return {
+    here,
+    computer: machineName(),
+    found: found?.servers.length
+      ? { bot: found.bot.name, you: found.you?.name ?? null, threads: found.threads, keys: found.keys, without: found.without, servers: await Promise.all(found.servers.map(async ({ id, name, icon }) => ({ id, name, icon: icon ? await iconOf(id, icon) : null }))) }
+      : null,
+    // A job that ended without a word: the computer went off.
+    stage: !side ? null : working || side.stage === 'ready' ? side.stage : 'failed',
+    failed: side?.failed ?? null,
+    on,
+    servers: on && !working ? await inStep(paths) : [],
+  }
+}
+
+const pace = new Map<string, { at: number; read: number }>()
+// Honest only once enough was read to go by.
+function minutesLeft(server: string, read: number, of: number): number | null {
+  const from = pace.get(server), now = Date.now()
+  if (!from || read < from.read) return void pace.set(server, { at: now, read }), null
+  if (read >= of || now - from.at < 20_000 || read - from.read < 10) return null
+  return Math.max(1, Math.round(((of - read) * (now - from.at)) / (read - from.read) / 60_000))
+}
+
+type Chat = { id: string; type: number; last_message_id?: string | null }
+type Said = { id: string; author: { bot?: boolean }; type?: number }
+// Discord's newest words of this many chats of a server are looked for here.
+const NEWEST = 5
+// What was just said is on its way.
+const ON_ITS_WAY_MS = 20_000
+// A message somebody wrote; the others are Discord's own lines.
+const WRITTEN = new Set([0, 19])
+
+/** Measured, not assumed: what people said last on Discord is looked for here. */
+export async function inStep(paths: HubPaths): Promise<InStep[]> {
+  const side = readSide(paths)
+  if (!side) return []
+  const all = (state: InStep['state']) => side.servers.map((g): InStep => ({ ...g, state }))
+  if (!(await discordRuns(paths))) return all('off')
+  const reads = readsOf(paths), first = side.servers.filter((g) => !reads[g.id]?.whole)
+  if (first.length && (await jobs(paths)).some((job) => job.name === 'import' && job.running)) {
+    return side.servers.map((g) => {
+      if (!first.includes(g)) return { ...g, state: 'step' }
+      const read = reads[g.id]
+      if (!read) return { ...g, state: 'reading' }
+      const of = read.channels + read.threads, left = minutesLeft(g.id, read.complete, of)
+      return { ...g, state: 'reading', read: read.complete, of, ...(left !== null && { left }) }
+    })
+  }
+  const login = await kimakiLogin(side.dataDir)
+  if (!login) return all('off')
+  const rest = restOf(login), hub = openHubDb(paths)
+  try {
+    return await Promise.all(side.servers.map(async (g): Promise<InStep> => {
+      const read = await Promise.all([rest.maybe<Chat[]>(`/guilds/${g.id}/channels`), rest.maybe<{ threads: Chat[] }>(`/guilds/${g.id}/threads/active`)]).catch(() => null)
+      if (!read?.[0]) return { ...g, state: 'unknown' }
+      const chats = [...read[0].filter((c) => TEXT_TYPES.has(c.type)), ...(read[1]?.threads ?? [])].filter((c) => c.last_message_id)
+      const newest = chats.sort((a, b) => (BigInt(a.last_message_id!) > BigInt(b.last_message_id!) ? -1 : 1)).slice(0, NEWEST)
+      for (const chat of newest) {
+        const said = (await rest.maybe<Said[]>(`/channels/${chat.id}/messages?limit=20`).catch(() => null)) ?? []
+        // The agent's own words have another id on each side.
+        const last = said.find((m) => !m.author.bot && WRITTEN.has(m.type ?? 0) && Date.now() - snowflakeTime(m.id) > ON_ITS_WAY_MS)
+        // Also one that was deleted here has come.
+        if (last && !(await hub.execute({ sql: 'SELECT 1 FROM message_origins WHERE message_id = CAST(? AS INTEGER)', args: [last.id] })).rows.length) return { ...g, state: 'behind' }
+      }
+      return { ...g, state: 'step' }
+    }))
+  } finally {
+    hub.close()
+  }
+}
+
+const LINE: Record<InStep['state'], (g: InStep) => string> = {
+  step: () => 'In step with Discord',
+  off: () => 'Discord side is not running',
+  reading: (g) => (g.of ? `History: ${g.read} of ${g.of} channels and threads` : 'History is on its way'),
+  behind: () => 'Discord has newer messages',
+  unknown: () => 'Discord did not answer',
+}
+
+const CURE: Partial<Record<InStep['state'], string>> = { off: 'Start', behind: 'Catch up' }
+
+/** The same for `vocorum doctor` and wherever a check is shown: one for each server. */
+export const discordSideChecks = (servers: InStep[]): Check[] =>
+  servers.map((g) => ({
+    id: `discord-side ${g.id}`,
+    status: g.state === 'step' || g.state === 'reading' ? 'ok' : 'warn',
+    detail: LINE[g.state](g),
+    said: { title: g.name, group: 'discord', ...(CURE[g.state] && { cure: CURE[g.state] }) },
+    ...(CURE[g.state] && { fix: `Settings, Setup and health: ${CURE[g.state]}` }),
+  }))
+
+/** The one button of such a row. */
+export async function mend(paths: HubPaths) {
+  if (!discordPeer(paths)) return
+  await notWhileUpdating(paths)
+  if (!(await discordRuns(paths))) await startDiscordSide(paths)
+  await startHistory(paths, discordPeer(paths)!, { quick: true })
+}
+
+const LOOK_MS = 60_000
+const DAY = 24 * 3600_000
+
+/** What Discord got while this computer slept or a side was off comes by itself: at the hub's start, when the Discord side is back, after a sleep, once a day, and when a run left something for the next. */
+export class CatchUp {
+  private timer: NodeJS.Timeout | null = null
+  private last = 0
+  private seen = 0
+  private ran: boolean | null = null
+
+  constructor(private readonly paths: HubPaths) {}
+
+  start(everyMs = LOOK_MS) {
+    this.timer = setInterval(() => void this.look().catch((error) => console.warn(`vocorum: catching up with Discord (${(error as Error).message})`)), everyMs)
+    this.timer.unref()
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer)
+  }
+
+  async look(now = Date.now()) {
+    const slept = this.seen > 0 && now - this.seen > 3 * LOOK_MS
+    this.seen = now
+    const dataDir = discordPeer(this.paths)
+    if (!dataDir || going(readSide(this.paths))) return
+    await trustNow(this.paths)
+    const runs = await discordRuns(this.paths), back = runs && this.ran !== true
+    this.ran = runs
+    if (!runs || !(slept || back || now - this.last > DAY || (now - this.last > 5 * LOOK_MS && this.waits()))) return
+    this.last = now
+    await startHistory(this.paths, dataDir, { quick: true })
+  }
+
+  private waits() {
+    return Object.keys(readJson<Record<string, string>>(path.join(this.paths.root, 'import', 'read-again.json'), {})).length > 0
+  }
+}
