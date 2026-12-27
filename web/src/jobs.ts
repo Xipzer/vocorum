@@ -71,12 +71,16 @@ const KEEP_CARDS = 12
 const keptJobs: ReturnType<typeof lastRead<Kept>> = lastRead<Kept>('jobs', () => {
   const all = { ...keptJobs.get()?.value } as Kept
   for (const [thread, jobs] of lists) {
+    if (some.has(thread)) continue
     delete all[thread]
     const withCard = jobs.filter((j) => j.message_id).slice(0, KEEP_CARDS)
     if (withCard.length) all[thread] = withCard
   }
   return Object.fromEntries(Object.entries(all).filter(([thread]) => available(thread)).slice(-KEEP_RECENT))
 })
+// The threads of which only what came with a page of messages, or what the line said, is here: a card further up is the one
+// the device kept.
+const some = new Set<string>()
 function keptCard(thread: string, messageId: string) {
   const jobs = keptJobs.get()?.value[thread]
   return jobs && available(thread) && !denied.has(thread) ? jobs.find((j) => j.message_id === messageId) : undefined
@@ -105,7 +109,8 @@ function replace(thread: string, jobs: Job[]) {
   cards.set(thread, next)
   tell(thread)
   for (const [id, job] of next) if (before?.get(id) !== job) tell(`${thread}:${id}`)
-  if (before) for (const id of before.keys()) if (!next.has(id)) tell(`${thread}:${id}`)
+  const shows = new Set([...(before?.keys() ?? []), ...(keptJobs.get()?.value[thread] ?? NONE).flatMap((j) => j.message_id ?? [])])
+  for (const id of shows) if (!next.has(id)) tell(`${thread}:${id}`)
 }
 const available = (thread: string) => !store.data.pendingAccess && store.data.state?.features?.includes(FEATURE) === true && !!store.channel(thread)
 // Newest first, as the hub lists them: the unfinished ones by when they last moved.
@@ -156,6 +161,7 @@ function read(thread: string, retry = true, ahead = false) {
         const age = old ? freshness(job, old) : 1
         merged.set(job.id, old && (age < 0 || (age === 0 && changed.has(job.id))) ? old : job)
       }
+      some.delete(thread)
       replace(thread, order([...merged.values()]))
     },
     // Keep the last good list. Retry once, then on re-entry or reconnect.
@@ -184,6 +190,7 @@ function forget(thread: string, kept = false) {
   recent.delete(thread)
   pending.delete(thread)
   failed.delete(thread)
+  some.delete(thread)
   if (lists.has(thread)) replace(thread, NONE)
   lists.delete(thread)
   cards.delete(thread)
@@ -205,6 +212,7 @@ function clearJobs() {
   shown.clear()
   recent.clear()
   failed.clear()
+  some.clear()
   for (const thread of lists.keys()) replace(thread, NONE)
   lists.clear()
   cards.clear()
@@ -245,6 +253,7 @@ function pageCards(thread: string): PageCards | undefined {
       for (const [id, job] of told) if (job && !now.has(id)) now.set(id, job)
       if (!now.size) return
       // These are some of its jobs: what opens the thread reads them all.
+      if (!lists.has(thread)) some.add(thread)
       if (!shown.has(thread)) { recent.add(thread); failed.add(thread) }
       replace(thread, order([...now.values()]))
     },
@@ -286,6 +295,7 @@ if (typeof window !== 'undefined')
     if (!shown.has(d.thread_id) && !recent.has(d.thread_id)) return
     if (!available(d.thread_id) || denied.has(d.thread_id)) return
     const now = lists.get(d.thread_id) ?? NONE
+    if (!lists.has(d.thread_id)) some.add(d.thread_id)
     if (d.deleted && d.id) {
       pending.get(d.thread_id)?.add(d.id)
       replace(d.thread_id, now.filter((j) => j.id !== d.id))
@@ -349,7 +359,7 @@ export function useJobs(thread: string): Job[] {
 
 /** The job whose card is this message (the bot's text bar), if any. */
 export function useJobFor(thread: string, messageId: string): Job | null {
-  return useSyncExternalStore(useChanges(`${thread}:${messageId}`), () => (cards.get(thread) ? cards.get(thread)!.get(messageId) : keptCard(thread, messageId)) ?? null)
+  return useSyncExternalStore(useChanges(`${thread}:${messageId}`), () => cards.get(thread)?.get(messageId) ?? (!cards.has(thread) || some.has(thread) ? keptCard(thread, messageId) : undefined) ?? null)
 }
 
 export const live = (j: Job) => j.state === 'running' || j.state === 'stalled'

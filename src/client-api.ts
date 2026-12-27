@@ -1641,9 +1641,11 @@ export class ClientApi {
   // same answer, its two sides as after= and before= give them, and he waits once instead of twice. `history`: the chat's
   // count of changes from before it was read.
   // `jobs=1`: with the jobs whose cards stand on these messages, which would otherwise come after them and take their place.
+  // Without them where they cannot be read: the messages wait for none.
   async messages(v: Viewer, channelId: string, query: URLSearchParams) {
     if (query.get('jobs') !== '1') return this.around(v, channelId, query)
-    const [page, { jobs }] = await Promise.all([this.around(v, channelId, query), this.hub.jobs.read(channelId)])
+    const read = this.hub.jobs.read(channelId).catch((error: unknown) => { console.error('[jobs] left out of a page:', error); return { jobs: [] } })
+    const [page, { jobs }] = await Promise.all([this.around(v, channelId, query), read])
     const stretch = 'read' in page ? [...page.read.newer.messages, ...page.read.older.messages] : []
     const ids = new Set([...page.messages, ...stretch].map((m) => m.id)), cards = jobs.filter((job) => job.message_id && ids.has(job.message_id))
     return cards.length ? { ...page, jobs: cards } : page

@@ -7,6 +7,8 @@ const harness = vi.hoisted(() => ({
   held: undefined as Set<() => void> | undefined,
   reset: () => {},
   cards: (_thread: string): { land: (jobs?: unknown[]) => void; drop: () => void } | undefined => undefined,
+  kept: undefined as Record<string, unknown[]> | undefined,
+  keeps: (): unknown => undefined,
   call: vi.fn(),
   leave: () => {},
   changed: vi.fn(),
@@ -21,7 +23,7 @@ vi.mock('../web/src/store.ts', () => ({ store: {
   subscribe: () => () => {}, data: harness.data, channel: (id: string) => ({ id }),
 } }))
 // What the device keeps of them has a test of its own; it needs a real window.
-vi.mock('../web/src/last-read.ts', () => ({ lastRead: () => ({ get: () => undefined, set: () => {}, drop: () => {} }) }))
+vi.mock('../web/src/last-read.ts', () => ({ lastRead: (_: string, now: () => unknown) => { harness.keeps = now; return { get: () => harness.kept && { value: harness.kept }, set: () => {}, drop: () => {} } } }))
 vi.mock('../web/src/api.ts', () => ({ call: harness.call, ApiError: class extends Error {} }))
 vi.mock('react', () => ({
   useEffect: (start: () => (() => void) | undefined) => { harness.leave = start() ?? (() => {}) }, useCallback: (fn: unknown) => fn,
@@ -326,6 +328,64 @@ test('the jobs that come with a page of messages: never older than what the line
     expect(harness.cards('here')).toBeUndefined()
     harness.data.state.features = features
   } finally {
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a card the device kept stands while only the jobs of a page are here, and is kept on', async () => {
+  vi.stubGlobal('window', globalThis)
+  const of = (id: string) => ({ ...work, id, message_id: `of-${id}`, value: 1, updated_at: 1 })
+  harness.kept = { here: [of('far'), of('gone')] }
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor } = await import(modulePath)
+    const shows = () => ['near', 'far', 'gone'].filter((id) => useJobFor('here', `of-${id}`))
+    expect(shows()).toEqual(['far', 'gone'])
+    const page = harness.cards('here')!
+    page.land([of('near')])
+    page.drop()
+    expect(shows()).toEqual(['near', 'far', 'gone'])
+    expect(harness.keeps()).toEqual(harness.kept)
+    // The thread itself is read: that is all there is, and a card that is gone is told so.
+    harness.changed = vi.fn()
+    useJobFor('here', 'of-gone')
+    const told = harness.changed
+    harness.call.mockReset().mockResolvedValue({ jobs: [of('near'), of('far')] })
+    useReadJobs('here')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(told).toHaveBeenCalled()
+    expect(shows()).toEqual(['near', 'far'])
+    expect(harness.keeps()).toEqual({ here: [of('near'), of('far')] })
+  } finally {
+    harness.kept = undefined
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a card the device kept stands while the thread is read, also when another job moves on meanwhile', async () => {
+  vi.stubGlobal('window', globalThis)
+  const of = (id: string) => ({ ...work, id, message_id: `of-${id}`, value: 1, updated_at: 1 })
+  harness.kept = { here: [of('far')] }
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor } = await import(modulePath)
+    const whole = Promise.withResolvers<unknown>()
+    harness.call.mockReset().mockReturnValueOnce(whole.promise)
+    useReadJobs('here')
+    harness.event('THREAD_JOB', { thread_id: 'here', job: of('near') })
+    expect(useJobFor('here', 'of-near')).toBeTruthy()
+    expect(useJobFor('here', 'of-far')).toBeTruthy()
+    whole.resolve({ jobs: [of('near')] })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(useJobFor('here', 'of-far')).toBeNull()
+  } finally {
+    harness.kept = undefined
     harness.leave(); harness.reset()
     for (const off of harness.off.splice(0)) off()
     vi.unstubAllGlobals()

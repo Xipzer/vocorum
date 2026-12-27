@@ -332,6 +332,14 @@ test('a page of messages brings the jobs whose cards stand on it, to an app that
   // None there: not a word of them, and none to who does not ask.
   expect(await page(`limit=2&before=${sent[4]!.id}&jobs=1`)).not.toHaveProperty('jobs')
   expect(await page('limit=2')).not.toHaveProperty('jobs')
+  // They cannot be read: the messages come all the same.
+  const failed = vi.spyOn(t.hub.jobs, 'read').mockRejectedValue(new Error('unreadable')), said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const bare = await page('limit=2&jobs=1')
+    expect(bare.messages).toHaveLength(2)
+    expect(bare).not.toHaveProperty('jobs')
+    expect(said).toHaveBeenCalledWith(expect.stringContaining('left out'), expect.any(Error))
+  } finally { failed.mockRestore(); said.mockRestore() }
 })
 
 test('a reused job id on a different message leaves the previous card readable only in history', async () => {
