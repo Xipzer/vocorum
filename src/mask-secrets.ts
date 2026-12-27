@@ -702,7 +702,7 @@ const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,
 // A flag that says where the secret is, or that there is none.
 const ELSEWHERE = /(?:^no|[_-](?:file|path|dir|env|stdin|fd))(?=$|[_-])|(?:^|_)key_(?:id|name)$|_(?:length|type|ttl)$/i
 // What stands in its place: a variable, a command's output, a placeholder.
-export const STAND_IN = /^(?:\$[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\w{1,60}%|<[^>\n]{0,80}>?|\[[^\]\n]{0,80}\]?|\{\{[^}\n]{0,80}\}\}|\.{2,3}|…|\*+)$/
+export const STAND_IN = /^(?:\$(?:[Ee]nv:)?[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\w{1,60}%|<[^>\n]{0,80}>?|\[[^\]\n]{0,80}\]?|\{\{[^}\n]{0,80}\}\}|\.{2,3}|…|\*+)$/
 // The words that follow a flag in a sentence about it.
 const SENTENCE = /^(?:a|an|and|are|as|at|be|but|by|can|does|flag|flags|for|from|goes|has|if|in|into|is|it|its|must|needs|not|of|on|option|options|or|shows|so|takes|that|the|then|to|was|when|which|will|with|without)[.,:]?$/i
 const ARGUMENT = /(?:[^\s"'`;|<>()\\]|\\ |\\(?!["'`\\nrt])[^\s]?)+/y
@@ -727,6 +727,8 @@ const LISTED = new RegExp(`(\\\\{0,7}["'])(?:[^\\s"']{0,200}/)?(?:${[
 ].join('|')})`, 'g')
 // fish and Windows set a variable without "=": set -x API_TOKEN x.
 const SETS = /\b(?:set[ \t]{1,8}-\w{0,4}x\w{0,4}|setx|setenv|git[ \t]{1,8}config(?:[ \t]{1,8}--(?:global|local|system|worktree|add|replace-all)){0,3}|(?:npm|pnpm|yarn)[ \t]{1,8}config[ \t]{1,8}set|aws[ \t]{1,8}configure[ \t]{1,8}set)[ \t]{1,8}([A-Za-z_/@][\w./:@-]{0,200})[ \t]{1,8}(?=\S)/g
+// PowerShell's own: Set-Item -Path env:API_TOKEN -Value x, ${env:API_TOKEN} = x, and ConvertTo-SecureString x -AsPlainText.
+const POWERSHELL = /\b(?:Set|New)-Item[ \t][^\n|;]{0,200}?\benv:\\?([A-Za-z_]\w{0,159})(?:\\{0,7}["'])?(?:[ \t]{1,8}-(?!Value\b)[A-Za-z]{1,20}(?:[ \t]{1,8}(?!-)[^\s"']{1,40})?){0,3}[ \t]{1,8}(?:-Value[ \t]{1,8})?(?=[^\s-])|\$\{env:([A-Za-z_]\w{0,159})\}[ \t]{0,8}=[ \t]{0,8}(?=[^\s=])|\bConvertTo-SecureString[ \t]{1,8}(?:-(?:String|AsPlainText|Force)[ \t]{1,8}){0,3}(?=[^\s-])(?=\\{0,7}["']|[^\n]{0,400}[ \t]-AsPlainText\b|(?<=-AsPlainText\b[^\n]{0,40}))/gi
 // A header in quotes ends with them, whatever it holds: -H "X-Auth-Token: two words".
 const HEADER = /(?:-H|--header)[ \t=]{0,8}(\\{0,7}["'])([A-Za-z][\w-]{0,60}):[ \t]{0,8}(?:(?:Basic|Bearer|Token|Digest)[ \t]{1,8})?/gi
 // Cookie: a=x; b=y, and curl's own flag for it.
@@ -821,6 +823,8 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
   for (const rule of [LOGIN, PIPED, FED]) for (rule.lastIndex = 0; rule.exec(text); ) rule.lastIndex = given(rule.lastIndex)
   SETS.lastIndex = 0
   for (let m = SETS.exec(text); m; m = SETS.exec(text)) { if (nameStrength(m[1]!.replace(/\W+/g, '_'))) SETS.lastIndex = given(SETS.lastIndex) }
+  POWERSHELL.lastIndex = 0
+  for (let m = POWERSHELL.exec(text); m; m = POWERSHELL.exec(text)) { const name = m[1] ?? m[2]; if (!name || nameStrength(name)) POWERSHELL.lastIndex = given(POWERSHELL.lastIndex) }
   HEADER.lastIndex = 0
   for (let m = HEADER.exec(text); m; m = HEADER.exec(text)) {
     if (!/^(?:proxy-)?authorization$/i.test(m[2]!) && nameStrength(m[2]!.replace(/-/g, '_')) !== STRONG) continue
