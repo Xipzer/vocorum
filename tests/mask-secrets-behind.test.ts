@@ -61,12 +61,16 @@ test('PowerShell: a secret in a variable of the computer or in a secure string i
     `\${env:API_TOKEN} = '${S}'`, `\${env:API_TOKEN}=${S}`, `Set-Item -Path env:API_TOKEN -Value '${S}'`, `set-item 'env:\\API_TOKEN' ${S}`, `New-Item -Path Env:DB_PASSWORD -ItemType String -Value "${S} and more" -Force`,
     `ConvertTo-SecureString '${S}' -AsPlainText -Force`, `ConvertTo-SecureString -String "${S}" -AsPlainText`, `ConvertTo-SecureString -AsPlainText ${S} -Force`,
     `New-Object PSCredential('sam', (ConvertTo-SecureString '${S}' -AsPlainText -Force))`, `{"command":"ConvertTo-SecureString \\"${S}\\" -AsPlainText"}`,
+    `'${S}' | ConvertTo-SecureString -AsPlainText -Force`, `$p = "${S}" | ConvertTo-SecureString -Force -AsPlainText`, `ConvertTo-SecureString -String:'${S}' -AsPlainText`, `ConvertTo-SecureString ("${S}") -AsPlainText`,
+    `Set-Content -Path env:API_TOKEN -Value '${S}'`, `Set-Item -Value '${S}' -Path env:API_TOKEN`, `New-Item -Path env: -Name API_TOKEN -Value ${S}`,
+    `Set-Item -Path env:API_TOKEN \`\n  -Value '${S}'\n`, `ConvertTo-SecureString \`\r\n  -String '${S}' \`\r\n  -AsPlainText\n`,
   ]) {
     expect(maskSecrets(text), text).not.toContain(S)
     expect(written(text), text).toBe(maskSecrets(text))
   }
   for (const text of [
-    'ConvertTo-SecureString is what makes one', 'ConvertTo-SecureString $plain -AsPlainText -Force', 'ConvertTo-SecureString $env:DB_PASSWORD -AsPlainText', "Set-Item -Path env:PATH -Value 'C:\\tools'",
+    'ConvertTo-SecureString is what makes one', 'ConvertTo-SecureString $plain -AsPlainText -Force', 'ConvertTo-SecureString $env:DB_PASSWORD -AsPlainText', 'ConvertTo-SecureString $ENV:DB_PASSWORD -AsPlainText', "'plain' | ConvertTo-SecureString", "Set-Item -Value 'C:\\tools' -Path env:PATH", 'Run `Set-Item env:API_TOKEN`\nand go on',
+    "Set-Item -Path env:PATH -Value 'C:\\tools'",
     'Set-Item -Path env:API_TOKEN -Value $mine', 'Set-Item env:API_TOKEN -Force', "${env:EDITOR} = 'code'", '${env:API_TOKEN} = $null',
   ]) expect(maskSecrets(text), text).toBe(text)
 })
