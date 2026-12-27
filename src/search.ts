@@ -203,9 +203,9 @@ export function fileKind(a: { filename?: string; content_type?: string }): 'imag
 
 export function snippet(body: string | readonly SnippetPart[], query: SearchQuery, words = 16): string | null {
   const worded = (text: string) => text.replaceAll(HIDDEN, SPOILER_WORD)
-  body = (typeof body === 'string' ? [body] : body).map((part) => (part === null ? HIDDEN : hideSpoilers(part.replaceAll(HIDDEN, ''), HIDDEN))).join('\n').trim()
+  body = (typeof body === 'string' ? [body] : body).map((part) => (part === null ? HIDDEN : hideSpoilers(apostrophes(displayText(part.replaceAll(HIDDEN, ''))), HIDDEN))).join('\n').trim()
 
-  body = apostrophes(displayText(body)).split(/(```[\s\S]*?```)/).map((part, i) => (i % 2 ? part : dropLineMarks(part))).join('').trim().replace(
+  body = displayText(body).split(/(```[\s\S]*?```)/).map((part, i) => (i % 2 ? part : dropLineMarks(part))).join('').trim().replace(
     /\\(?:_|[^\w\s])|```([\s\S]*?)```|(`{1,2})([\s\S]*?[^`])\2(?!`)|\*\*|__|~~|`+/gu,
     (part, block?: string, _ticks?: string, inline?: string) => {
       if (part.startsWith('\\')) return part

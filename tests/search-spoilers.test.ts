@@ -45,3 +45,12 @@ test('a result says the words: no sign of small text, a quote, a notice or a tab
   // In a block of code the same signs are its own.
   expect(read('```sh\n# the gate\n> x\n```')).toBe('sh\n# the **gate**\n> x\n')
 })
+
+test('an apostrophe typed as a backtick uncovers no spoiler after it, as in the chat', () => {
+  const read = (text: string | string[]) => snippet(text, parseQuery('gate'))
+  expect(read('The shop`s gate ||is red|| and `fern`')).toBe("The shop's **gate** Spoiler and fern")
+  expect(read('The gate`s ||word\nmore|| `x`')).toBe("The **gate**'s Spoiler x")
+  // Real code keeps its bars, and a name at the end of one part still covers the next.
+  expect(read('gate `a ||b|| c`')).toBe('**gate** a ||b|| c')
+  expect(read(['the gate`s password:', 'fernivy27moss'])).not.toContain('fernivy27moss')
+})
