@@ -10,6 +10,7 @@ import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit, UsageLimit } from './KeyLimit.tsx'
 import { useSignInAt } from './login.tsx'
+import { signInWhere } from './SignInAll.tsx'
 import { MachineFace } from './MachineFace.tsx'
 import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
@@ -207,7 +208,12 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
   const asks = useRef(0)
   const [limiting, setLimiting] = useState<{ a: PlanAccount; name: string; ask: number } | null>(null)
   const limit = (a: PlanAccount) => (a.kind === 'plan' ? a.own_limit_on && { label: 'Usage Limit', icon: 'pencil' as const, sub: ownLimitText(a) || undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : limits ? { label: 'Monthly Limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : undefined)
-  const act = (a: PlanAccount, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)), limit(a))
+  // Read anew as the menu opens: a computer may have come or gone.
+  const sign = (a: PlanAccount) => {
+    const where = signInWhere(a, named(a, accounts))
+    return where && { machines: where.missing, action: { label: where.label, icon: 'key' as const, sub: where.sub, disabled: !where.there.length, leads: true, run: where.run } }
+  }
+  const act = (a: PlanAccount, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)), limit(a), sign(a))
   // A key asks first (account-actions.ts activate); a login is made active at once.
   const use = (row: string, a: PlanAccount, machine: string, at?: SheetAt) => {
     const controls = begin(row, slotScope(machine, makerOfAccount(a), a.id))
@@ -237,7 +243,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
   const more = (a: PlanAccount, at: SheetAt) => {
     const controls = begin(a.id, accountScope(a.id))
     const name = named(a, accounts)
-    controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a)) })
+    controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a), sign(a)) })
   }
   const room = accounts.filter(hasRoom).length, past = pastOwnLimits(accounts, machineName)
   return (

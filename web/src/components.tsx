@@ -13,6 +13,7 @@ import { emojify } from './emoji.tsx'
 import { bringIntoView } from './follow.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, MessageGalleries, type GalleryGroup, type GalleryItem, type Posted } from './Media.tsx'
+import { restOf, SignInRest } from './SignInAll.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { useGuest } from './guests/frames.ts'
 
@@ -357,6 +358,8 @@ function ComponentList({ components, ctx, interact, disabled = false, channelId,
 function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Component; ctx: MarkdownContext; interact: Interact; disabled: boolean; channelId?: string; files: Attachment[] }) {
   switch (c.type) {
     case 1:
+      // The app's own button: the row goes with it.
+      if (restOf(c)) return <SignInRest c={restOf(c)!} />
       return (
         <div className="action-row">
           {(c['components'] ?? []).map((child: Component, index: number) =>

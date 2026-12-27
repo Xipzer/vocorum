@@ -136,6 +136,10 @@ another account than the one asked for; it is saved, and not made the one in use
 sign-in that is over gets its state. After a start of the hub an open one is a 404. The event `SIGN_IN {id, state}` goes to the
 owner's devices when one ends, also when he approved it in a browser on that computer and pasted nothing.
 
+In the app "Sign in on all computers" (`web/src/sign-in-all.ts`) does this for one computer after another, and begins the next while he
+still approves this one. Where the hub says `sign-in-all` to a bot, its message can offer it: a row with the one button `vocorum:sign-in-all:<account>`. The app
+takes the press itself, and draws the button only while a computer can still be signed in.
+
 What the computer's sessions run on stays, unless that login has ended. An ended login of the same account goes.
 
 Between hub and bot (bot feature `sign-in`): the event `SIGN_IN {ref}` says only that a step waits, since events are kept for a bot that

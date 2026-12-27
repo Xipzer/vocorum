@@ -243,12 +243,14 @@ export function signIns(machines: string[], otherwise = 'Sign in again'): SheetA
 // What can be done with an account besides choosing it for a machine: make it active where it is saved and not in
 // use, sign it out or remove it. Where only some machines are signed out of it, what is left to do there is said for
 // those alone. `begin` gives the controls when one is picked.
-export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: () => Controls | null, limit?: SheetAction): SheetAction[][] {
+// `sign`: signing in where it is not, one computer after another, and which of them that is for.
+export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: () => Controls | null, limit?: SheetAction, sign?: { action: SheetAction; machines: string[] }): SheetAction[][] {
   const page = a.kind === 'key' ? keyPage(a) : null
   const away = signedOutOn(a)
   const off = a.status === 'login' ? [] : a.machines.filter((m) => !activeOn(a).includes(m) && !away.includes(m))
   // All at once are those that are there: one that is off would only say that it did not answer.
   const gone = off.filter((m) => awayNow(m)), there = off.filter((m) => !gone.includes(m))
+  const besides = (machines: string[]) => machines.filter((m) => !sign?.machines.includes(m))
   const act = (what: (controls: Controls) => void) => () => {
     const controls = begin()
     if (controls) what(controls)
@@ -258,9 +260,10 @@ export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: ()
       ...(there.length > 1 ? [{ label: 'Make Active on All', icon: 'check' as const, sub: [a.kind === 'key' ? PAID_KEY : '', gone.length ? `Not on ${listed(gone)}` : ''].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, there, at, controls)) }] : []),
       ...off.map((m): SheetAction => ({ label: a.machines.length === 1 ? 'Make Active' : `Make Active on ${machineName(m)}`, icon: 'check', sub: [a.kind === 'key' ? PAID_KEY : '', awayNow(m) ?? (onMachine(a, m).status === 'unreachable' ? 'Not reachable' : '')].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, [m], at, controls)) })),
     ],
-    a.status === 'login' ? signIns(a.machines) : [],
+    sign ? [sign.action] : [],
+    a.status === 'login' ? signIns(besides(a.machines)) : [],
     away.length ? [
-      ...signIns(away, `Signed out on ${listed(away)}`),
+      ...signIns(besides(away), `Signed out on ${listed(besides(away))}`),
       ...away.map((m) => ({ label: `Remove Login on ${machineName(m)}`, icon: 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(loginOn(a, m), at, controls))) })),
     ] : [],
     limit ? [limit] : [],

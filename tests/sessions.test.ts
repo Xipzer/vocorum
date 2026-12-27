@@ -58,6 +58,12 @@ describe('deriveState', () => {
     }
   })
 
+  test('a button the app presses itself offers something and asks nothing', () => {
+    const under = (custom_id: string) => bot('Signed in.', { components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Sign in on all computers', custom_id }] }] }, 2)
+    expect(deriveState([owner('/login', 10), under('vocorum:sign-in-all:claude:sam@example.com')], OWNER, { now: NOW }).state).not.toBe('waiting')
+    expect(deriveState([owner('/login', 10), under('another')], OWNER, { now: NOW }).state).toBe('waiting')
+  })
+
   test('an alert card that mentions the owner, with nothing to answer, is a notice, not waiting', () => {
     const card = (extra: any[] = []) => [{ type: 17, accent_color: 0xe5484d, components: [{ type: 10, content: `<@${OWNER}> The service has been unreachable since 20:56Z.` }, ...extra] }]
     expect(deriveState([bot('', { components: card(), flags: 32768 } as Partial<LiteMessage>)], OWNER, { now: NOW }).state).not.toBe('waiting')

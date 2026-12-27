@@ -17,10 +17,12 @@ import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
 import { RUN_FOOTER, threadModel, type ThreadModel } from './thread-model.ts'
+import { SIGN_IN_FEATURE } from './sign-ins.ts'
 import { READS_THREADS_FEATURE } from './thread-reading.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
+import { isOffer } from './offer.ts'
 import { ownWords, speaksTo } from './own-words.ts'
 import { ALWAYS, permissionButton, permissionWords } from './permission-ask.ts'
 import { runWords } from './run-words.ts'
@@ -77,7 +79,7 @@ export type SessionSummary = {
 export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, activity, ...state }: SessionSummary): SessionSummary {
   return { ...state, ...(activity && { activity: { ...activity, endsAt: undefined, endsFrom: undefined } }), ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
-// features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE, "start-model": START_MODEL_FEATURE).
+// features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE, "start-model": START_MODEL_FEATURE, "sign-in": sign-ins.ts).
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Why it is away, and since when. */ away?: AwayAs; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
 
 export type LiteMessage = {
@@ -132,7 +134,7 @@ function walk(components: any[], visit: (c: any) => void) {
 }
 
 function interactive(c: any) {
-  return (c.type === 2 && c.style !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4)
+  return !isOffer(c) && ((c.type === 2 && c.style !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4))
 }
 
 // A failed run's own controls (Resume, a model to resume on): they offer a way out of a
@@ -1042,9 +1044,10 @@ export class Sessions {
       const here = this.hub.queues.connected(name)
       const reads = here ? this.hub.threadReading.offered(name, key) : then?.features?.includes(READS_THREADS_FEATURE)
       const goesOn = here ? this.hub.queues.hasFeature(name, GOES_ON_FEATURE, key) : then?.features?.includes(GOES_ON_FEATURE)
+      const signs = here ? this.hub.queues.hasFeature(name, SIGN_IN_FEATURE, key) : then?.features?.includes(SIGN_IN_FEATURE)
       const takes = MESSAGE_FEATURES.filter((feature) => here ? this.hub.queues.hasFeature(name, feature, key) : (then?.features ?? bot?.takes)?.includes(feature))
       const online = key ? connected.has(key) || this.hub.carried.holds(name) : null
-      const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : []), ...(goesOn ? [GOES_ON_FEATURE] : []), ...takes]
+      const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : []), ...(goesOn ? [GOES_ON_FEATURE] : []), ...takes, ...(signs ? [SIGN_IN_FEATURE] : [])]
       return {
         name,
         online,

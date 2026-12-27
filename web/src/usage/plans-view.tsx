@@ -11,6 +11,7 @@ import { signIns } from '../account-actions.ts'
 import { useFleetOrder } from '../dashboard-reports.ts'
 import { UsageLimit } from '../KeyLimit.tsx'
 import { signInAt } from '../login.tsx'
+import { signInWhere } from '../SignInAll.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../Outlines.tsx'
@@ -102,8 +103,9 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
   const on = account.machines.map(machineName).join(', ')
   // Each computer's row has its own; what an older hub does not place stands with what the account is.
   const threads = !away ? account.threads.filter((t) => !t.machine || !account.machines.includes(t.machine)) : account.threads
+  const signs = () => signInWhere(account, name)
   // Else a computer's own row says it.
-  const again = useStore(() => (!away ? [] : account.status === 'login' ? account.machines : signedOutOn(account)).filter((m) => signInAt(m)).join('\n')).split('\n').filter(Boolean)
+  const again = useStore(() => (!away ? [] : account.status === 'login' ? account.machines : signedOutOn(account)).filter((m) => signs()?.there.includes(m) || signInAt(m)).join('\n')).split('\n').filter(Boolean)
   // Of one computer the title names it; of several each thread does.
   const list = (at: Element, of: PlanAccount['threads'], where?: string) => setMenu({ title: where ? `In use on ${where}` : 'In use by', at: below(at, 'start'), groups: [of.map((t) => {
     const sub = [!where && t.machine && machineName(t.machine), t.working && 'working'].filter(Boolean).join(' · ')
@@ -132,7 +134,7 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
         {account.own_limit_on && <button className="pl-uses" onClick={() => onLimit(account)}>{account.own_limit ? `Limit ${ownLimitText(account)}` : 'Set limit'}</button>}
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
         {!away && <InRows account={account} all={all} now={now} onThreads={list} />}
-        {again.length > 0 && <span className="pl-where"><button type="button" className="pl-uses" aria-haspopup={again.length > 1 ? 'menu' : undefined} onClick={(e) => (again.length > 1 ? setMenu({ title: name, at: below(e.currentTarget, 'start'), groups: [signIns(again)] }) : signInAt(again[0])?.())}>Sign in again</button></span>}
+        {again.length > 0 && <span className="pl-where"><button type="button" className="pl-uses" aria-haspopup={again.length > 1 && !signs()?.there.length ? 'menu' : undefined} onClick={(e) => (signs()?.there.length ? signs()!.run() : again.length > 1 ? setMenu({ title: name, at: below(e.currentTarget, 'start'), groups: [signIns(again)] }) : signInAt(again[0])?.())}>Sign in again</button></span>}
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (

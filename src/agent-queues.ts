@@ -32,7 +32,7 @@ import { BACKGROUND_FEATURE } from './thread-background.ts'
 import { SOON_FEATURE } from './agent-soon.ts'
 import { STEPS_FEATURE } from './thread-steps.ts'
 import { OWN_LIMIT_FEATURE, PLAN_ACCOUNT_FEATURE } from './plan-usage.ts'
-import { SIGN_IN_FEATURE } from './sign-ins.ts'
+import { SIGN_IN_ALL_FEATURE, SIGN_IN_FEATURE } from './sign-ins.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
 import { ACTIVITY_FEATURE } from './thread-activity.ts'
@@ -562,7 +562,7 @@ export class AgentQueues {
     this.hub.carried.spoke(machine)
     this.hub.sessions.checkMachines()
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, SOON_FEATURE, BACKGROUND_FEATURE, ASKS_FEATURE, SECRET_ASK_FEATURE, LENT_FEATURE, PLAN_ACCOUNT_FEATURE, SIGN_IN_FEATURE, OWN_LIMIT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, QUESTIONS_FEATURE, MAY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, SOON_FEATURE, BACKGROUND_FEATURE, ASKS_FEATURE, SECRET_ASK_FEATURE, LENT_FEATURE, PLAN_ACCOUNT_FEATURE, SIGN_IN_FEATURE, SIGN_IN_ALL_FEATURE, OWN_LIMIT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, QUESTIONS_FEATURE, MAY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.

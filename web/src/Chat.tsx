@@ -30,6 +30,7 @@ import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
 import { sampledEnds } from './run-clock.ts'
+import { isOffer } from '../../src/offer.ts'
 import type { Ends } from '../../src/ends.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
 import { eachSecond } from './seconds.ts'
@@ -434,7 +435,7 @@ function NotePlayer({ of, ...note }: { of: string } & React.ComponentProps<typeo
 
 // A bot message still waiting on the owner: live buttons or selects, or a mention of them.
 function hasOpenComponents(components: Component[] | undefined): boolean {
-  return (components ?? []).some((c) => ((c.type === 2 && c['style'] !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4)) ? !c['disabled'] : hasOpenComponents(c['components']) || (c['accessory'] ? hasOpenComponents([c['accessory']]) : false))
+  return (components ?? []).filter((c) => !isOffer(c)).some((c) => ((c.type === 2 && c['style'] !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4)) ? !c['disabled'] : hasOpenComponents(c['components']) || (c['accessory'] ? hasOpenComponents([c['accessory']]) : false))
 }
 
 type RenderMessage = (m: Message, compact: boolean) => ReactNode

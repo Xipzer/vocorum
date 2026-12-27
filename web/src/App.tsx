@@ -98,6 +98,7 @@ import { pickClick, selection, useSelection } from './bulk.ts'
 import './thread-bulk.ts'
 import { WhenHost } from './When.tsx'
 import { RenameHost, renameThread } from './RenameThread.tsx'
+import { SignInHost } from './SignInAll.tsx'
 import { WorkspacePopover } from './WorkspacePopover.tsx'
 import { WORKSPACE_OPEN, boardForLocation, setBoardLocation } from './board-route.ts'
 import { clearAsked, markAsked } from './board-asks.ts'
@@ -4113,6 +4114,7 @@ function Main() {
       <Tooltips />
       <WhenHost />
       <RenameHost />
+      <SignInHost />
       <BulkModelHost />
       <OpenDashboard.Provider value={showDashboard}>
         <Profiler id="sidebar" onRender={rendered}>

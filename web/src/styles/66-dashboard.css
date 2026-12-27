@@ -129,3 +129,8 @@ button.db-account[data-pressing] { background: var(--fill-press); }
 .db-usage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-group); }
 .db-usage:not(:where([data-dragging] *, html[data-moving] *)):active { background: var(--fill-press); }
 @media (hover: hover) { .db-usage:hover { background: var(--fill-hover); } }
+.sign-all .usage-limit-row > span > .sign-why { display: block; font: 400 13px/18px var(--font); color: var(--text-muted); overflow-wrap: anywhere; }
+.sign-all .usage-limit-row:is([data-sign=failed], [data-sign=other]) > span > .sign-why { color: var(--danger-text); }
+.sign-all .usage-limit-row > .sign-says { flex: none; font: 400 14px/20px var(--font); color: var(--text-muted); }
+.sign-all .usage-limit-row[data-sign=asks] > .sign-says { color: var(--text); }
+.sign-all .usage-limit-row[data-sign=off] > .db-face { opacity: .6; }

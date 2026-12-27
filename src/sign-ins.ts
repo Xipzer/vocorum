@@ -18,6 +18,8 @@ import { maskSecrets } from './mask-secrets.ts'
 
 /** Said in a bot's hello, and to the owner's app. */
 export const SIGN_IN_FEATURE = 'sign-in'
+/** Said to the bots: the page here takes the press on their button for all computers (offer.ts). */
+export const SIGN_IN_ALL_FEATURE = 'sign-in-all'
 const SIGN_IN = 'SIGN_IN'
 const LIVES_MS = 10 * 60_000
 // A bot that just started waits for OpenCode to load the maker's sign-in.
