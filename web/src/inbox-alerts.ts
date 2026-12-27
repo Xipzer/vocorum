@@ -14,7 +14,9 @@ const logins: InboxSource = { id: 'usage', title: 'Usage', useInboxAlerts: () =>
   const did = n.ends_at ? `ends ${n.ends_about ? 'within a day' : moment(n.ends_at, Date.now())}` : 'has ended', where = n.machines.map(machineName).join(', ')
   return { occurrence: `${n.id} ${n.at}`, title: `${n.name} ${did}`, text: `No other ${n.provider} login on ${where}`, failed: !n.ends_at, says: { who: n.name, did: `${did} on`, where } }
 }) }
-const extensions: readonly InboxSource[] = [logins, ...installed]
+// Asked for once they are used: a page that begins with one of them reads this file before their list is there.
+let known: readonly InboxSource[] | undefined
+const sources = (): readonly InboxSource[] => (known ??= [logins, ...installed])
 
 // Receipt identity is independent of sorting, age, machine status and thread
 // renames. An edited question or another failed run is a new occurrence.
@@ -52,7 +54,7 @@ export function useInboxAlerts() {
   const snapshot = useStore(d => d.state?.inbox_alerts)
   const viewer = useStore(d => d.state ? `${d.state.bot.id}:${d.state.me.id}` : '')
   const needs = useMemo(() => sessions.map(session => ({ session, identity: occurrence(session) })), [sessions])
-  const extra = extensions.map(e => ({ id: e.id, title: e.title, rows: (e.useInboxAlerts?.() ?? []).map(item => ({
+  const extra = sources().map(e => ({ id: e.id, title: e.title, rows: (e.useInboxAlerts?.() ?? []).map(item => ({
     ...item, identity: JSON.stringify(['extension', e.id, item.occurrence]),
   })) }))
   const identities = [...needs, ...extra.flatMap(e => e.rows)].map(r => r.identity)
@@ -74,7 +76,7 @@ export function useInboxAlerts() {
   const alerts = needs.filter(visible)
   const sections = extra.map(e => ({ ...e, rows: e.rows.filter(visible) }))
   const keys = [...alerts, ...sections.flatMap(e => e.rows)].map(row => row.identity)
-  const other = extensions.reduce((sum, e) => sum + (e.useInboxAlerts ? 0 : e.useInboxCount?.() ?? 0), 0)
+  const other = sources().reduce((sum, e) => sum + (e.useInboxAlerts ? 0 : e.useInboxCount?.() ?? 0), 0)
   // Of those, the agents waiting on him (a question, an approval): the robot's to count, not the bell's.
   const waits = alerts.filter(a => a.session.state === 'waiting').length
   return { needs: alerts, sections, keys, count: keys.length + other, waits, viewer, digests, supported: !!snapshot && !failed,

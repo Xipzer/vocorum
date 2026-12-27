@@ -23,8 +23,8 @@ async function search(p: Page, words: string) {
   await field(p).fill(words)
   await p.keyboard.press('Enter')
   // What the last words found stays until these are answered.
-  await p.locator('.search-body:not([aria-busy]) .result').first().waitFor()
-  return p.locator('.search-panel .result').first()
+  await p.locator('.search-body:not([aria-busy]) [data-result]').first().waitFor()
+  return p.locator('.search-panel [data-result]').first()
 }
 
 for (const size of ['phone', 'desktop'] as const) {
@@ -51,8 +51,8 @@ for (const size of ['phone', 'desktop'] as const) {
       expect((await p.locator('.search-panel .result .snippet').allInnerTexts()).join(' ')).not.toContain('meadow')
       // Files (the rows Search and the channel's page share): its row says Spoiler, never its name.
       await p.locator('.search-panel').getByRole('tab', { name: 'Files' }).click()
-      await p.locator('.search-panel .find-row').first().waitFor()
-      const names = await p.locator('.search-panel .find-row b').allInnerTexts()
+      await p.locator('.search-panel .find-row:not(.outlines *)').first().waitFor()
+      const names = await p.locator('.search-panel .find-row:not(.outlines *) b').allInnerTexts()
       expect(names).toContain('Spoiler')
       expect(names.join(' ')).not.toContain('meadow')
     } finally { await p.context().close() }

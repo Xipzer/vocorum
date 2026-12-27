@@ -25,7 +25,7 @@ beforeAll(async () => {
       b.onResolve({ filter: /.*/ }, a => a.kind === 'url-token' ? { path: a.path, external: true } : undefined)
       b.onLoad({ filter: /\/emoji\.json$/ }, () => ({ contents: 'export default "/emoji.json"', loader: 'js' }))
       b.onLoad({ filter: /\/photos\.ts$/ }, () => ({ contents: `
-        export const THUMB = 104, photoCancelled = () => false
+        export const THUMB = 104, SMALLER = { longest: 3840, quality: 0.8 }, photoCancelled = () => false
         const photos = Array.from({ length: 48 }, (_, i) => ({ id: 'tile-' + i, name: 'tile-' + i + '.png',
           width: 20, height: 20, kind: 'image', created: 0 }))
         const library = { status: async () => 'granted', recent: async () => photos,
