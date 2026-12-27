@@ -6,9 +6,9 @@
 // each place it may be is asked for GET http://<host>:<setup port>/vocorum-hub.json (the hub's plain
 // enrolment port), and the CA fetched from the same place must match the fingerprint it states. A hub
 // this app knew must also match the CA it pinned. Places, in order: the name he typed (the "Hub name"
-// field), and then nowhere else; or the hub this app knew and, on a computer, the online Tailscale peers. Errors start with a
-// fixed word the page reads: hub-not-found, NOT_ON_TAILNET, HUB_UNREACHABLE, NOT_A_HUB, NO_NETWORK, CERT_MISMATCH, HUB_TOO_OLD,
-// BAD_CODE (with the hub's own words), NO_CAMERA, CAMERA_DENIED.
+// field), and then nowhere else; or the hub this app knew and, on a computer, this one and its online Tailscale peers.
+// Errors start with a fixed word the page reads: hub-not-found, NOT_ON_TAILNET, HUB_UNREACHABLE, NOT_A_HUB, NO_NETWORK,
+// CERT_MISMATCH, HUB_TOO_OLD, BAD_CODE (with the hub's own words), NO_CAMERA, CAMERA_DENIED.
 
 use std::time::Duration;
 
@@ -78,15 +78,47 @@ fn places_named(host: &str, port: Option<u16>) -> Vec<(String, u16)> {
 async fn places(known: Option<&HubConfig>) -> Vec<(String, u16)> {
   let mut hosts: Vec<String> = known.iter().flat_map(|k| [k.address.clone(), k.name.trim_end_matches('.').to_string()]).collect();
   #[cfg(desktop)]
-  hosts.extend(tailscale_peers().await);
+  hosts.extend(tailscale().await.as_ref().map(tailnet_hosts).unwrap_or_default());
   let mut seen = std::collections::HashSet::new();
   hosts.retain(|host| !host.is_empty() && seen.insert(host.clone()));
   hosts.iter().flat_map(|host| places_named(host, None)).collect()
 }
 
-// The online peers of this computer's tailnet, by address (Tailscale's own CLI; none if it is not there).
+// The places of the hub he named, asked at this computer's own tailnet address too where the name is this computer's.
+async fn places_of(host: &str, port: Option<u16>) -> Vec<(String, u16)> {
+  hosts_named(host).await.iter().flat_map(|host| places_named(host, port)).collect()
+}
+
+async fn hosts_named(host: &str) -> Vec<String> {
+  #[cfg(desktop)]
+  if host.parse::<std::net::IpAddr>().is_err() {
+    // The name itself is asked anyway, so a Tailscale that hangs may not hold it up for long.
+    let status = tokio::time::timeout(Duration::from_secs(2), tailscale()).await.ok().flatten();
+    return with_own(host, status.as_ref());
+  }
+  vec![host.to_string()]
+}
+
+// A computer may know its own name by its loopback address alone (Debian and Ubuntu: 127.0.1.1), where the hub does not
+// answer. The name is this computer's as Tailscale has it, or as the system has it unless a peer goes by it: that one is meant then.
 #[cfg(desktop)]
-async fn tailscale_peers() -> Vec<String> {
+fn with_own(host: &str, status: Option<&serde_json::Value>) -> Vec<String> {
+  let mut hosts = vec![host.to_string()];
+  let Some((status, own)) = status.and_then(|s| Some((s, s.get("Self")?))) else { return hosts };
+  let is = |of: &serde_json::Value, key: &str| {
+    let name = of.get(key).and_then(|n| n.as_str()).unwrap_or("").trim_end_matches('.');
+    !name.is_empty() && (name.eq_ignore_ascii_case(host) || name.split('.').next().is_some_and(|short| short.eq_ignore_ascii_case(host)))
+  };
+  let a_peers = || status.get("Peer").and_then(|p| p.as_object()).into_iter().flat_map(|p| p.values()).any(|p| is(p, "DNSName"));
+  if is(own, "DNSName") || (is(own, "HostName") && !a_peers()) {
+    hosts.extend(tailnet_address(own));
+  }
+  hosts
+}
+
+// What Tailscale's own CLI says of this computer and its tailnet; None if it is not there.
+#[cfg(desktop)]
+async fn tailscale() -> Option<serde_json::Value> {
   let candidates: &[&str] = if cfg!(target_os = "macos") {
     &["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
   } else if cfg!(windows) {
@@ -104,19 +136,27 @@ async fn tailscale_peers() -> Vec<String> {
     crate::outside::computers_own(command.as_std_mut());
     let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(5), command.output()).await else { continue };
     let Ok(status) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else { continue };
-    let mut hosts = Vec::new();
-    for peer in status.get("Peer").and_then(|p| p.as_object()).into_iter().flat_map(|p| p.values()) {
-      if peer.get("Online").and_then(|o| o.as_bool()) == Some(false) {
-        continue;
-      }
-      if let Some(ip) = peer.get("TailscaleIPs").and_then(|a| a.as_array()).and_then(|a| a.iter().filter_map(|v| v.as_str()).find(|ip| !ip.contains(':'))) {
-        hosts.push(ip.to_string());
-      }
-    }
-    hosts.truncate(64);
-    return hosts;
+    return Some(status).filter(is_on);
   }
-  Vec::new()
+  None
+}
+
+// Off, it goes on naming this computer's address, which is not on this computer then.
+#[cfg(desktop)]
+fn is_on(status: &serde_json::Value) -> bool {
+  status.get("BackendState").and_then(|s| s.as_str()) == Some("Running")
+}
+
+#[cfg(desktop)]
+fn tailnet_address(of: &serde_json::Value) -> Option<String> {
+  Some(of.get("TailscaleIPs")?.as_array()?.iter().filter_map(|v| v.as_str()).find(|ip| !ip.contains(':'))?.to_string())
+}
+
+// This computer and its online peers, by address. Tailscale lists it apart from them, and the hub may well be here.
+#[cfg(desktop)]
+fn tailnet_hosts(status: &serde_json::Value) -> Vec<String> {
+  let peers = status.get("Peer").and_then(|p| p.as_object()).into_iter().flat_map(|p| p.values()).filter(|p| p.get("Online").and_then(|o| o.as_bool()) != Some(false));
+  status.get("Self").into_iter().chain(peers).filter_map(tailnet_address).take(64).collect()
 }
 
 const NO_HUB: &str = "NOT_A_HUB: something answers at that address, but it is not a Vocorum hub. Check the address.";
@@ -217,7 +257,7 @@ pub async fn discover(code: &str, hint: Option<&str>, known: Option<&HubConfig>)
     return Err("NO_NETWORK: this device is not connected to a network.".into());
   }
   let (info, port) = match hint.map(named).filter(|(host, _)| !host.is_empty()) {
-    Some((host, port)) => find(places_named(&host, port), Some(port), known, tailnet).await?,
+    Some((host, port)) => find(places_of(&host, port).await, Some(port), known, tailnet).await?,
     None => find(places(known).await, None, known, tailnet).await?,
   };
   let pinned = known.filter(|k| k.name == info.name.to_ascii_lowercase()).map(|k| k.ca_sha256.clone());
@@ -318,8 +358,8 @@ pub async fn manual(m: &Manual) -> Result<(PairLink, String), String> {
   let (host, beside) = named(&m.address);
   let port = m.port.or(beside);
   let (mut info, http) = match m.http_port {
-    Some(http) => find(vec![(host, http)], Some(None), None, true).await?,
-    None => find(places_named(&host, port), Some(port), None, true).await?,
+    Some(http) => find(hosts_named(&host).await.into_iter().map(|host| (host, http)).collect(), Some(None), None, true).await?,
+    None => find(places_of(&host, port).await, Some(port), None, true).await?,
   };
   // With the setup port given too, the other one can only be the hub's own.
   if let Some(port) = m.port.filter(|_| m.http_port.is_some()) {
@@ -369,6 +409,57 @@ mod tests {
     assert!(!in_tailnet("100.128.0.1".parse().unwrap()));
     assert!(!in_tailnet("192.168.0.2".parse().unwrap()));
     assert!(in_tailnet("fd7a:115c:a1e0::1".parse().unwrap()));
+  }
+
+  #[test]
+  fn the_computer_itself_is_asked_beside_its_online_peers() {
+    let status = serde_json::json!({
+      "Self": { "TailscaleIPs": ["203.0.113.5", "2001:db8::5"] },
+      "Peer": {
+        "a": { "TailscaleIPs": ["2001:db8::6", "203.0.113.6"], "Online": true },
+        "b": { "TailscaleIPs": ["203.0.113.7"], "Online": false },
+        "c": { "TailscaleIPs": [], "Online": true }
+      }
+    });
+    assert_eq!(tailnet_hosts(&status), ["203.0.113.5", "203.0.113.6"]);
+    assert!(tailnet_hosts(&serde_json::json!({ "Self": { "TailscaleIPs": null }, "Peer": null })).is_empty());
+  }
+
+  #[test]
+  fn a_tailscale_that_is_off_names_no_places() {
+    assert!(is_on(&serde_json::json!({ "BackendState": "Running" })));
+    for off in [serde_json::json!({ "BackendState": "Stopped", "Self": { "TailscaleIPs": ["203.0.113.5"] } }), serde_json::json!({})] {
+      assert!(!is_on(&off));
+    }
+  }
+
+  #[test]
+  fn a_name_of_this_computer_is_asked_at_its_tailnet_address_too_and_no_other_name_is() {
+    let status = serde_json::json!({
+      "Self": { "HostName": "Garden-PC", "DNSName": "garden-pc-1.example.ts.net.", "TailscaleIPs": ["2001:db8::5", "203.0.113.5"] },
+      "Peer": { "a": { "HostName": "Shed", "DNSName": "shed.example.ts.net.", "TailscaleIPs": ["203.0.113.6"], "Online": true } }
+    });
+    let asked = |host: &str, status| with_own(host, status).split_off(1);
+    for own in ["garden-pc-1", "Garden-PC-1.example.ts.net", "garden-pc", "GARDEN-PC"] {
+      assert_eq!(asked(own, Some(&status)), ["203.0.113.5"], "{own}");
+    }
+    for other in ["shed", "shed.example.ts.net", "garden", "garden-pc-1.example.com", "hub.example.com", ""] {
+      assert!(asked(other, Some(&status)).is_empty(), "{other}");
+    }
+    assert!(asked("garden-pc", None).is_empty());
+    // Two computers may call themselves the same: in the tailnet the name is only one's.
+    let mut taken = status.clone();
+    taken["Peer"]["b"] = serde_json::json!({ "HostName": "garden-pc", "DNSName": "garden-pc.example.ts.net.", "TailscaleIPs": ["203.0.113.7"], "Online": false });
+    assert!(asked("garden-pc", Some(&taken)).is_empty());
+    assert_eq!(asked("garden-pc-1", Some(&taken)), ["203.0.113.5"]);
+  }
+
+  #[tokio::test]
+  async fn the_hub_on_this_computer_is_found_by_its_name_where_that_leads_elsewhere() {
+    let (address, port) = site(hub("garden.example.com", 47443), Duration::ZERO).await;
+    let status = serde_json::json!({ "Self": { "HostName": "garden.invalid", "DNSName": "", "TailscaleIPs": [address] } });
+    let places = with_own("garden.invalid", Some(&status)).into_iter().map(|host| (host, port)).collect();
+    assert_eq!(find(places, Some(None), None, true).await.unwrap().0.name, "garden.example.com");
   }
 
   #[test]
