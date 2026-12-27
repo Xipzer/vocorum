@@ -112,3 +112,11 @@ export async function flushTree(dir: string, { at = () => {}, signal }: { at?: (
   for (const { entry, file } of all) if (entry.isDirectory()) flushNames(file)
   flushNames(dir)
 }
+
+export function readJson<T>(file: string, fallback: T): T {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as T
+  } catch {
+    return fallback
+  }
+}

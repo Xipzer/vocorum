@@ -12,7 +12,9 @@ import { HttpError } from '../auth.ts'
 import { REHEARSAL_REFUSES, rehearsal } from '../rehearsal.ts'
 import { outsideWriter } from '../switch-fence.ts'
 import { readSecret, type HubConfig, type HubPaths } from '../config.ts'
-import { writeWhole } from '../whole-file.ts'
+import { readJson, writeWhole } from '../whole-file.ts'
+
+export { readJson }
 
 export type TokenSource = { tokenFile?: string; kimaki?: boolean | string; stateDir?: string }
 
@@ -162,14 +164,6 @@ export function jobDir(paths: HubPaths, name: 'import' | 'purge') {
   const dir = path.join(paths.root, name)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   return dir
-}
-
-export function readJson<T>(file: string, fallback: T): T {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as T
-  } catch {
-    return fallback
-  }
 }
 
 export function writeJson(file: string, value: unknown) {

@@ -3,7 +3,7 @@
 import path from 'node:path'
 import type { HubPaths } from '../config.ts'
 import { stillRuns, type thisProcess } from '../folder-owner.ts'
-import { readJson } from './local.ts'
+import { readJson } from '../whole-file.ts'
 
 export type Named = { id: string; name: string }
 /** How the person's own Kimaki was started, for the way back. */
