@@ -139,7 +139,8 @@ Good to know:
 ## When something goes wrong
 
 Look at **Settings, Setup and health** first, or run `vocorum doctor`: both show the same list, only what is
-wrong and how to fix it, or one line when nothing is (`--all` shows every check). Then:
+wrong and how to fix it, or one line when nothing is (`--all` shows every check). Or ask your agent in
+#general in your own words: it reads the same list, and these pages. Then:
 
 | What you see | What to do |
 |---|---|

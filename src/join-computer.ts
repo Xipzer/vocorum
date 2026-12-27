@@ -24,7 +24,7 @@ import { logSize, oldOpencode, portTaken, takeOtherPort } from './opencode-free-
 import { oldOpencodeWords } from './opencode-old.ts'
 import { ownCommand } from './own-command.ts'
 import { runningPid } from './folder-owner.ts'
-import { definedFor, dropScripts, nodeAfter, readEnv, serviceManager, stopAgent } from './platform.ts'
+import { definedFor, dropScripts, agentAfter, readEnv, serviceManager, stopAgent } from './platform.ts'
 import { writeWhole } from './whole-file.ts'
 
 export type Where = { address: string; httpPort: number; fingerprint: string }
@@ -180,7 +180,7 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   dropScripts()
   // An agent from before, on a computer that has no Node.js, is given the one that runs this.
   const has = definedFor({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), envFile: envFile() }, 'PATH')?.value
-  const lacks = typeof has === 'string' && nodeAfter(has) !== ''
+  const lacks = typeof has === 'string' && agentAfter(has) !== ''
   if (!lacks && await call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']).then(({ body }) => body['online'] === true, () => false) && before?.address === state.address && before.port === state.port) return { machine, online: true }
   if (key) await stopHere(paths, machine)
   // A hub from before this does not name its server: the agent then greets as it always did.

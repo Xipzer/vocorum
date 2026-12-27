@@ -41,6 +41,10 @@ async function main() {
     if (!doIt) console.log('\nNothing changed. Run again with --yes to do it.')
     return
   }
+  if (command === 'guide' && state) {
+    console.log((await import('./guide.ts')).guide({ repo, root: paths.root, here: null, wrong: null, added: { machine: state.machine ?? 'a new computer', hub: state.hub } }))
+    return
+  }
   console.log(state ? `This computer was added to the hub ${state.hub} (${state.address})${state.machine ? ` as ${state.machine}` : ', not to its end yet'}.\nIts agent's log: ${path.join(paths.root, 'kimaki.log')}\n\n  vocorum join              get the newest agent, or go on where it stopped\n  vocorum uninstall --yes   take it away from here and from the hub` : `This computer was not added to a hub. ${AGAIN}.`)
   if (command && !['help', '--help', '-h', 'status', 'doctor'].includes(command)) process.exitCode = 2
 }

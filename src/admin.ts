@@ -50,7 +50,7 @@ export function adminPaths(paths: HubPaths) {
 
 // Commands the agent runs without asking: they only read, or only file a request.
 const ALLOW = [
-  'vocorum doctor *', 'vocorum help *', 'vocorum --help',
+  'vocorum doctor *', 'vocorum guide', 'vocorum help *', 'vocorum --help',
   'vocorum admin status *', 'vocorum config get *', 'vocorum private status *',
   'vocorum people list *', 'vocorum access *', 'vocorum channels list *', 'vocorum channels', 'vocorum devices list *', 'vocorum bots list *', 'vocorum guilds list *',
   'vocorum requests', 'vocorum requests --json', 'vocorum requests list *', 'vocorum requests deny *', 'vocorum requests undo *', 'vocorum request *',
@@ -138,6 +138,7 @@ to the owner as a warning and do nothing.
 | Ask | Commands |
 |---|---|
 | Is everything OK? | \`vocorum doctor --json\` (explain each warning and its fix) |
+| Anything that does not work, or how something is done | \`vocorum guide\`, and what its table says. The files it names are closed to you: name them no further than the table does |
 | Pair my new phone or laptop | You cannot: a pairing code is a key to the hub. Ask the owner to run \`vocorum pair <device name>\` on the hub machine and open the setup link it prints on the new device |
 | Which devices / remove a device | \`vocorum devices list --json\`, \`vocorum devices revoke <name>\` |
 | Invite a friend | \`vocorum request invite <username> --guild Friends --reason '<why>'\` (Friends keeps them away from the machines; if it does not exist, ask the owner to run \`vocorum invite <name>\` once). After approval, ask the owner to run \`vocorum welcome <username>\` on the hub machine: it prints the message to send and their Tailscale steps |

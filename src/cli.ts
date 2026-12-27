@@ -23,7 +23,7 @@
 //   private setup --address IP [--name hub.home.arpa] [--port 47443] [--http-port 47080|off] [--allow CIDR,...]
 //                 HTTPS on one private address with the hub's own CA (restart the hub after)
 //   private status | private off | private retire-legacy   (stop serving the previous CA's certificate)
-//   setup | doctor | pair <device> | config get|set | discord scan|import|status|purge|report
+//   setup | doctor | guide | pair <device> | config get|set | discord scan|import|status|purge|report
 //                 getting started and moving from Discord: see src/onboard-cli.ts (all take --json)
 
 import fs from 'node:fs'
@@ -136,6 +136,7 @@ const HELP = `vocorum: your own hub for people, devices and agents. State lives 
 Get started
   setup                    set up the hub on this machine (safe to run again)
   doctor                   check everything, and say how to fix what is wrong
+  guide                    for your agent: how to help when you are stuck
   pair <device>            a link and QR code that signs a new device in
   restart                  restart the hub
   start                    run the hub in this terminal (a hub set up with --no-service, after a reboot)
@@ -370,6 +371,7 @@ async function main() {
         setTimeout(() => process.exit(1), 500)
       })
       await hub.start()
+      ;(await import('./first-start.ts')).renewNotes(paths)
       console.log(`vocorum listening on ${hub.localUrl} (loopback only)`)
       let stopping = false
       const stop = async () => {

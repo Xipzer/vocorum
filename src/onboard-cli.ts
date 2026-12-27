@@ -2,7 +2,7 @@
 // hub. Every command takes --json, so an agent can drive it and read results.
 //
 //   setup [--port N] [--address IP] [--name a,b] [--allow CIDR,...] [--no-service] [--dry-run] [--yes]
-//   doctor | restart
+//   doctor | guide | restart
 //   backup [DIR] [--no-files]                 a consistent copy while the hub runs
 //   pair <device> [--ttl 30m] [--person <username>]   one link and a QR code for a new device
 //   config get [key] | config set <key> <value>
@@ -106,6 +106,10 @@ remove stops it, takes its bot's key back and deletes all it fetched.`,
 
 Checks every layer a device or bot goes through, and prints what is wrong with the command
 that fixes it. What is fine is counted: --all shows it too. Read only. Exits 1 when something fails.`,
+  guide: `vocorum guide
+
+For an agent asked by somebody who is stuck with Vocorum: what is wrong here now, what helps with what
+people ask, what the agent may do and what only the person may. Read only.`,
   pair: `vocorum pair <device name> [--ttl 30m] [--person USERNAME] [--app] [--here] [--json]
 
 Makes a single-use pairing code and prints one link and a QR code. The link opens
@@ -809,6 +813,13 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const checks = await doctor(paths, { repo })
     await emit(checks, () => printChecks(checks, flags['all'] === true))
     if (checks.some((c) => c.status === 'fail')) process.exitCode = 1
+    return true
+  }
+  if (command === 'guide') {
+    const { guide } = await import('./guide.ts'), { doctor } = await import('./doctor.ts')
+    const config = loadConfig(paths)
+    const checks = await doctor(paths, { repo }).catch(() => null)
+    console.log(guide({ repo, root: paths.root, owner: config ? [...new Set([config.ownerUserId, ...(config.ownerDiscordIds ?? [])])] : [], here: config?.localAccess === 'open' ? `http://localhost:${config.port}` : null, wrong: checks && checks.filter((c) => c.status === 'warn' || c.status === 'fail') }))
     return true
   }
   if (command === 'pair') {

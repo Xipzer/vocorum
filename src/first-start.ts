@@ -7,6 +7,7 @@
 // Loaded by join-computer.ts too, so it needs no package.
 
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { TRUSTED, type HubPaths } from './config.ts'
@@ -21,7 +22,7 @@ export const greeting = (machine: string) => [
 ].join('\n')
 
 // What Kimaki's own first session was told, for the first message that asks for it.
-const NOTES = `# This channel
+const PROJECTS = `# This channel
 
 It is for anything on this computer that has no project of its own. A project gets a channel of its own, mapped to its
 folder: a message there starts a session in that folder.
@@ -38,6 +39,30 @@ When the user wants channels for their projects:
 Never add a channel the user did not choose. Keep these messages short.
 `
 
+const STUCK = `# Where you are
+
+The user writes to you in **Vocorum**, not in Discord: an app of its own, which runs on a computer of theirs. Channels, threads
+and calls look like Discord's and are not. Never send them to Discord. "This", "all this", "it", "the app", "here" mean
+Vocorum, never the folder you are in, which they do not know of.
+
+About Vocorum itself, run \`vocorum guide\` first, before any other command or skill, and answer by its table: something does
+not work, "how do I remove all this", a phone or laptop, who can read or is signed in, voice notes, calls, notifications,
+messages, a deleted channel, backups, updates and versions, a friend, their AI plan or a different AI, a chat that stopped,
+slowness, the disk, a new computer, coming back tomorrow.
+
+`
+const NOTES = STUCK + PROJECTS
+// The sums of what agents set up before were told: a changed text adds the sum it had. Somebody's own words in that file are never touched.
+const BEFORE = ['69eae338e22970d9ee8899c245ab2bf0abca4a34a6959ae5bb129f38aa4b5650']
+
+/** An agent that was set up by an earlier version is told what this one tells. */
+export function renewNotes(paths: HubPaths) {
+  const file = path.join(paths.root, 'kimaki-data', 'projects', 'kimaki', 'AGENTS.md')
+  try {
+    if (BEFORE.includes(createHash('sha256').update(fs.readFileSync(file)).digest('hex'))) fs.writeFileSync(file, NOTES)
+  } catch {}
+}
+
 /** The folder of this Kimaki's own files; null for a command that is only a way to one. */
 function distOf(command: string[]): string | null {
   const file = command.find((part) => /\.m?js$/.test(part)) ?? command[0]!
@@ -52,6 +77,7 @@ function distOf(command: string[]): string | null {
 /** Before the first start of the Kimaki in this folder. `general`: finds the channel it answers in; without, it gets one of its own. */
 export async function firstStart(paths: HubPaths, { machine, command, guild, general }: { machine: string; command: string[]; guild: string; general?: (() => Promise<string>) | undefined }): Promise<boolean> {
   const dataDir = path.join(paths.root, 'kimaki-data'), dist = distOf(command)
+  renewNotes(paths)
   if (!dist || fs.existsSync(path.join(dataDir, 'kimaki.db'))) return false
   try {
     const channel = await general?.()
