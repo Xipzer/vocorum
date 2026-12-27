@@ -267,10 +267,13 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     let shown = 0
     let drawn = -1
     let raf = 0
-    const frame = () => {
+    let last = 0
+    const frame = (now: number) => {
       const read = level.current
       const v = read ? clamp(read() || 0, 0, 1) : 0
-      shown += (v - shown) * (v > shown ? 0.5 : 0.12)
+      // By time, not by picture: a screen of 120 a second would let it fall twice as fast.
+      shown += (v - shown) * (1 - (v > shown ? 0.5 : 0.88) ** ((last ? now - last : 1000 / 60) * 0.06))
+      last = now
       if (Math.abs(shown - drawn) > 0.004) {
         drawn = shown
         el.style.opacity = String(shown < 0.02 ? 0 : 0.35 + 0.65 * shown)
