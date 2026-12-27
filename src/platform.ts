@@ -30,16 +30,34 @@ const KNOWN: Record<string, string[]> = {
   tailscale: process.platform === 'darwin' ? ['/Applications/Tailscale.app/Contents/MacOS/Tailscale'] : WINDOWS ? ['C:\\Program Files\\Tailscale\\tailscale.exe'] : [],
 }
 
-function onPath(name: string): string | null {
-  const exts = WINDOWS ? (process.env['PATHEXT'] ?? '.EXE;.CMD;.BAT').split(';') : ['']
-  for (const dir of (process.env['PATH'] ?? '').split(path.delimiter).filter(Boolean)) {
-    for (const ext of exts) {
-      const file = path.join(dir, name + ext.toLowerCase())
-      if (fs.existsSync(file)) return file
-      if (ext && fs.existsSync(path.join(dir, name + ext))) return path.join(dir, name + ext)
-    }
+function inFolder(dir: string, name: string, windows = WINDOWS): string | null {
+  for (const ext of windows ? (process.env['PATHEXT'] ?? '.EXE;.CMD;.BAT').split(';').flatMap((e) => [e.toLowerCase(), e]) : ['']) {
+    const file = path.join(dir, name + ext)
+    try { if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file } catch {}
   }
   return null
+}
+function onPath(name: string): string | null {
+  for (const dir of (process.env['PATH'] ?? '').split(path.delimiter).filter(Boolean)) {
+    const file = inFolder(dir, name)
+    if (file) return file
+  }
+  return null
+}
+
+const between = (windows: boolean) => (windows ? ';' : ':')
+/** What goes to the end of a PATH that has no Node.js: the folder of the one the hub runs on, where its npm, npx and
+ *  corepack stand too. At the end, so whatever is there already is found first. */
+export function nodeAfter(PATH: string, node = process.execPath, windows = WINDOWS): string {
+  const dir = path.dirname(node), mark = between(windows), dirs = PATH.split(mark).filter(Boolean)
+  return dirs.some((at) => inFolder(at.replace(/^"(.*)"$/, '$1'), 'node', windows)) ? '' : PATH && !PATH.endsWith(mark) ? mark + dir : dir
+}
+export const withNode = (PATH: string, node = process.execPath, windows = WINDOWS) => PATH + nodeAfter(PATH, node, windows)
+/** The PATH an agent is given. The install script puts the Node.js it brought in front for what it starts itself: an agent
+ *  finds the person's own first. */
+export function agentPath(PATH = process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', node = process.execPath, windows = WINDOWS): string {
+  const dir = path.dirname(node), mark = between(windows)
+  return withNode(/[\\/]\.?vocorum-node([\\/]|$)/.test(dir) ? PATH.split(mark).filter((at) => at !== dir).join(mark) : PATH, node, windows)
 }
 
 const found = new Map<string, string>()
@@ -342,7 +360,7 @@ ${service.after ? `After=${service.after}.service\n` : ''}
 Type=simple
 WorkingDirectory=${service.cwd}
 EnvironmentFile=${service.envFile}
-${Object.entries(service.env).map(([k, v]) => `Environment=${k}=${v}\n`).join('')}ExecStart=${service.command.join(' ')}
+${Object.entries(service.env).map(([k, v]) => unitLine(k, v)).join('')}ExecStart=${service.command.join(' ')}
 Restart=on-failure
 RestartSec=10
 # Kimaki's supervisor forwards one SIGTERM to the bot; signalling the whole group
@@ -440,28 +458,90 @@ async function endBackground(file: string) {
   fs.rmSync(file, { force: true })
 }
 
-/** What starts the agent with this env file here, by itself: the value it gives a variable, and when it was written. Null: nothing the hub knows of. */
-export function definedFor(service: Pick<AgentService, 'name' | 'pid' | 'envFile'>, variable: string): { value: string | null; at: number } | null {
-  const begun = startFile(service.pid), background = fs.existsSync(begun)
-  const file = background ? begun : process.platform === 'darwin' ? launchdFile(service.name) : WINDOWS ? taskFile(path.dirname(service.pid), service.name) : systemdFile(service.name)
-  if (!fs.existsSync(file)) return null
-  const at = fs.statSync(file).mtimeMs, text = fs.readFileSync(file, WINDOWS && !background ? 'utf16le' : 'utf8')
-  if (background) {
-    // One that cannot be read starts nothing.
-    try {
-      const { envFile, env } = JSON.parse(text) as AgentService
-      return envFile === service.envFile ? { value: env[variable] ?? null, at } : null
-    } catch {
-      return null
-    }
+// --- what starts an agent, as text: a variable in it is read, and gets more at its end. All else stays as somebody wrote it.
+
+export type Starter = 'background' | 'launchd' | 'task' | 'systemd'
+type Placed = { value: string; from: number; to: number; as: (more: string) => string }
+
+function placed(how: Exclude<Starter, 'background'>, text: string, variable: string): Placed | null {
+  if (how !== 'systemd') {
+    const m = new RegExp(how === 'launchd' ? `(<key>${variable}</key>\\s*<string>)([^<]*)` : `^(env\\("${variable}"\\) = ")((?:[^"\\r\\n]|"")*)`, 'm').exec(text)
+    if (!m) return null
+    const from = m.index + m[1]!.length, written = m[2]!
+    const value = how === 'task' ? written.replace(/""/g, '"') : written.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+    return { value, from, to: from + written.length, as: (more) => written + (how === 'task' ? more.replace(/"/g, '""') : xml(more)) }
   }
-  if (!text.includes(process.platform === 'darwin' ? xml(service.envFile) : service.envFile)) return null
-  if (process.platform === 'darwin') return { value: new RegExp(`<key>${variable}</key>\\s*<string>([^<]*)</string>`).exec(text)?.[1] ?? null, at }
-  if (WINDOWS) return { value: new RegExp(`^env\\("${variable}"\\) = "(.*?)"\\r?$`, 'm').exec(text)?.[1] ?? null, at }
-  // What `systemctl edit` adds stands beside it.
-  const beside = fs.existsSync(`${file}.d`) ? fs.readdirSync(`${file}.d`).filter((name) => name.endsWith('.conf')).sort().map((name) => fs.readFileSync(path.join(`${file}.d`, name), 'utf8')) : []
-  return { value: [...[text, ...beside].join('\n').matchAll(new RegExp(`^Environment=.*?\\b${variable}=([^"'\\s]+)`, 'gm'))].at(-1)?.[1] ?? null, at }
+  const m = [...text.matchAll(new RegExp(`^Environment=(?:.*?\\s)?(["']?)${variable}=(.*)$`, 'gm'))].at(-1)
+  if (!m) return null
+  const quote = m[1]!, rest = m[2]!, start = m.index + m[0].length - rest.length
+  const end = quote ? rest.indexOf(quote) : /^\S*/.exec(rest)![0].length
+  // It goes on in the next line.
+  if (end < 0 || rest.endsWith('\\')) return null
+  const written = rest.slice(0, end), after = rest.slice(end)
+  const value = written.replace(/%([%h])/g, (_, what) => (what === 'h' ? os.homedir() : '%'))
+  if (quote) return { value, from: start, to: start + end, as: (more) => written + unitText(more) }
+  // An earlier version wrote a PATH with a space in it bare, and systemd took what stands before that.
+  const cut = /\S/.test(after) && !/\s["']?\w+=/.test(after)
+  const whole = cut ? rest.trimEnd() : written
+  return {
+    value, from: start - variable.length - 1, to: start + (cut ? rest.length : end),
+    as: (more) => (cut || /[\s"'\\]/.test(more) ? `"${variable}=${whole.replace(/["\\]/g, '\\$&')}${unitText(more)}"` : `${variable}=${whole}${unitText(more)}`),
+  }
 }
+const unitText = (value: string) => value.replace(/["\\]/g, '\\$&').replace(/%/g, '%%')
+const unitLine = (name: string, value: string) => `Environment=${/[\s"'\\]/.test(value) ? `"${name}=${unitText(value)}"` : `${name}=${unitText(value)}`}\n`
+
+/** The same text, with more at the end of this variable; null where it has none. */
+export function withMore(how: Starter, text: string, variable: string, more: (value: string) => string): string | null {
+  if (how === 'background') {
+    const service = JSON.parse(text) as AgentService, value = service.env[variable]
+    const added = value === undefined ? null : more(value)
+    return added === null ? null : !added ? text : JSON.stringify({ ...service, env: { ...service.env, [variable]: value + added } })
+  }
+  const at = placed(how, text, variable), added = at && more(at.value)
+  return !at ? null : !added ? text : text.slice(0, at.from) + at.as(added) + text.slice(at.to)
+}
+
+/** What starts the agent with this env file here, by itself. Null: nothing the hub knows of. */
+function startedWith(service: Pick<AgentService, 'name' | 'pid' | 'envFile'>): { how: Starter; file: string; text: string; /** What `systemctl edit` adds. */ beside: string } | null {
+  const begun = startFile(service.pid)
+  const [how, file]: [Starter, string] = fs.existsSync(begun) ? ['background', begun] : process.platform === 'darwin' ? ['launchd', launchdFile(service.name)] : WINDOWS ? ['task', taskFile(path.dirname(service.pid), service.name)] : ['systemd', systemdFile(service.name)]
+  if (!fs.existsSync(file)) return null
+  const text = fs.readFileSync(file, how === 'task' ? 'utf16le' : 'utf8')
+  if (how === 'background') {
+    // One that cannot be read starts nothing.
+    try { return (JSON.parse(text) as AgentService).envFile === service.envFile ? { how, file, text, beside: '' } : null } catch { return null }
+  }
+  if (!text.includes(how === 'launchd' ? xml(service.envFile) : service.envFile)) return null
+  const beside = how === 'systemd' && fs.existsSync(`${file}.d`) ? fs.readdirSync(`${file}.d`).filter((name) => name.endsWith('.conf')).sort().map((name) => fs.readFileSync(path.join(`${file}.d`, name), 'utf8')) : []
+  return { how, file, text, beside: beside.join('\n') }
+}
+
+/** The value it gives a variable, and when it was written. */
+export function definedFor(service: Pick<AgentService, 'name' | 'pid' | 'envFile'>, variable: string): { value: string | null; at: number } | null {
+  const its = startedWith(service)
+  if (!its) return null
+  const value = its.how === 'background' ? (JSON.parse(its.text) as AgentService).env[variable] : placed(its.how, `${its.text}\n${its.beside}`, variable)?.value
+  return { value: value ?? null, at: fs.statSync(its.file).mtimeMs }
+}
+
+/** Gives this variable more at its end, from the agent's next start on. Null: there is nothing to add, or he sets it in
+ *  another place, which counts. Else what writes it. */
+export function defineMore(service: Pick<AgentService, 'name' | 'pid' | 'envFile'>, variable: string, more: (value: string) => string): (() => Promise<void>) | null {
+  const its = startedWith(service)
+  if (!its || variable in readEnv(service.envFile) || (its.how === 'systemd' && placed('systemd', its.beside, variable))) return null
+  const next = withMore(its.how, its.text, variable, more)
+  if (next === null || next === its.text) return null
+  return async () => {
+    // One that is a link stays one.
+    writeWhole(fs.realpathSync(its.file), its.how === 'task' ? Buffer.from(next, 'utf16le') : next)
+    if (its.how === 'systemd') await run('systemctl', ['--user', 'daemon-reload'], { timeout: 30_000 })
+  }
+}
+
+/** launchd starts an agent as it last read it, until it is loaded again. */
+export const heldAsItWas = async (service: Pick<AgentService, 'name' | 'pid'>) =>
+  process.platform === 'darwin' && !fs.existsSync(startFile(service.pid)) && (await launchdState(service.name)) !== null
 
 /** Whether an agent runs; null where its service manager does not say. */
 export async function agentRuns(service: Pick<AgentService, 'name' | 'pid'>): Promise<boolean | null> {
@@ -484,7 +564,11 @@ export async function restartAgent(service: { name: string; pid: string; port: n
     return
   }
   // systemd goes on with it also when the hub ends meanwhile.
-  if (process.platform === 'linux') return void (await run('systemctl', ['--user', 'restart', service.name], { timeout: 120_000 }))
+  if (process.platform === 'linux') {
+    // What is written there may be newer than what it has read.
+    await run('systemctl', ['--user', 'daemon-reload'], { timeout: 30_000 })
+    return void (await run('systemctl', ['--user', 'restart', service.name], { timeout: 120_000 }))
+  }
   await stopAgent(service)
   if (process.platform === 'darwin') await loadLaunchd(service.name)
   else if ((await out('schtasks', ['/Run', '/TN', taskName(service.name)])) === null) throw new Error(`schtasks could not start ${taskName(service.name)}`)

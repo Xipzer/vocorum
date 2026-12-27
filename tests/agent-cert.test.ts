@@ -10,7 +10,7 @@ import { AgentCertificates, mendAgentTrust } from '../src/agent-cert.ts'
 import { envLine, mendedEnv, trusting } from '../src/config.ts'
 import { thisProcess } from '../src/folder-owner.ts'
 import { kimakiSetup, runBy } from '../src/kimaki-setup.ts'
-import { agentLauncher, readEnv, runningPid, startAgent, systemdFile } from '../src/platform.ts'
+import { agentLauncher, agentPath, readEnv, runningPid, startAgent, systemdFile, withMore, withNode } from '../src/platform.ts'
 import { startTestHub, waitFor } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -207,6 +207,19 @@ esac
     fs.writeFileSync(at('desk.env'), fs.readFileSync(at('desk.env'), 'utf8').replace(/^NODE_EXTRA_CA_CERTS=.*\n/m, ''))
     expect(await hubStarts()).toEqual({ watched: false, after: false })
     expect(trusts()).toBeUndefined()
+    // It has no Node.js: loaded again, as launchd keeps what it once read.
+    const before = fs.readFileSync(plist, 'utf8').replace(/(<key>PATH<\/key><string>)[^<]*/, '$1/usr/games')
+    fs.writeFileSync(plist, before)
+    expect(await hubStarts()).toEqual({ watched: true, after: false })
+    expect(fs.readFileSync(plist, 'utf8')).toBe(before.replace('/usr/games', `/usr/games:${path.dirname(process.execPath)}`))
+    expect(lines('asked').slice(5)).toEqual(['bootout', 'bootstrap'])
+    // One that has ended, and that launchd holds as it was, is not started, but not forgotten either.
+    fs.writeFileSync(plist, before)
+    fs.writeFileSync(at('bin', 'launchctl'), fs.readFileSync(at('bin', 'launchctl'), 'utf8').replace('state = running', 'state = not running'))
+    expect(await hubStarts()).toEqual({ watched: true, after: true })
+    fs.rmSync(at('loaded'))
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    expect(lines('asked')).toHaveLength(7)
   } finally {
     Object.defineProperty(process, 'platform', system)
     for (const name of ['launchctl', 'plutil']) fs.rmSync(at('bin', name))
@@ -404,4 +417,145 @@ test('on Windows, where the starter wins over the file, it does not name one', (
   const file = agentLauncher({ command: ['node.exe'], cwd: 'C:\\x', description: 'Kimaki', env: { PATH: 'C:\\bin' }, envFile: 'C:\\x\\desk.env', log: 'C:\\x\\kimaki.log' }).toString('utf16le')
   expect(file.indexOf('desk.env')).toBeLessThan(file.indexOf('env("PATH")'))
   expect(file).not.toContain('NODE_EXTRA_CA_CERTS')
+})
+
+// --- a computer whose only Node.js is the one the hub runs on
+
+/** A folder with these programs in it. */
+const folder = (name: string, ...programs: string[]) => {
+  fs.mkdirSync(at(name), { recursive: true })
+  for (const program of programs) fs.writeFileSync(at(name, program), '', { mode: 0o755 })
+  return at(name)
+}
+/** What is on such a computer, without its Node.js: its PATH may name the real one. */
+const bare = async (work: (PATH: string) => Promise<void>) => {
+  const PATH = process.env['PATH']!, few = [at('bin'), folder('few', 'git')].join(':')
+  for (const program of ['sh', 'sleep', 'cat', 'ps']) if (!fs.existsSync(at('few', program))) fs.symlinkSync(`/bin/${program}`, at('few', program))
+  process.env['PATH'] = few
+  try { await work(few) } finally { process.env['PATH'] = PATH }
+}
+const node = path.dirname(process.execPath)
+const given = () => /^Environment="?PATH=(.*?)"?$/m.exec(fs.readFileSync(unitOf(), 'utf8'))?.[1]
+const unitOf = () => systemdFile(path.basename(fs.readdirSync(at('.config/systemd/user')).find((file) => file.endsWith('.service'))!, '.service'))
+
+test('the PATH of an agent ends with the hub\'s Node.js where it has none', () => {
+  const git = folder('p/git', 'git'), his = folder('p/his', 'node', 'npm', 'npx'), alone = folder('p/alone', 'node'), brought = folder('.vocorum-node/bin', 'node', 'npm', 'npx', 'corepack')
+  const ours = `${brought}/node`, on = (...dirs: string[]) => dirs.join(':')
+  expect(withNode(git, ours, false)).toBe(on(git, brought))
+  expect(withNode('', ours, false)).toBe(brought)
+  expect(withNode(on(git, his), ours, false)).toBe(on(git, his))
+  expect(withNode(on(git, brought), ours, false)).toBe(on(git, brought))
+  // His own counts without npm too.
+  expect(withNode(on(alone, git), ours, false)).toBe(on(alone, git))
+  // A folder that is called so is none.
+  fs.mkdirSync(at('p/dir/node'), { recursive: true })
+  expect(withNode(at('p/dir'), ours, false)).toBe(on(at('p/dir'), brought))
+  // The install script has it in front for what it starts itself.
+  expect(agentPath(on(brought, git, his), ours, false)).toBe(on(git, his))
+  expect(agentPath(on(brought, git), ours, false)).toBe(on(git, brought))
+  expect(agentPath(on(his, git), `${his}/node`, false)).toBe(on(his, git))
+  // Windows: other names, and another mark between them.
+  const win = folder('vocorum-node', 'node.exe', 'npm.cmd', 'npx.cmd', 'corepack.cmd'), hisWin = folder('p/win', 'node.exe', 'npm.cmd', 'npx.cmd')
+  expect(withNode(git, `${win}/node.exe`, true)).toBe(`${git};${win}`)
+  expect(agentPath([win, git, hisWin].join(';'), `${win}/node.exe`, true)).toBe([git, hisWin].join(';'))
+})
+
+test('what starts an agent is given more at the end of its PATH, and the rest of it stays as somebody wrote it', () => {
+  const more = (said: string[]) => (value: string) => { said.push(value); return ':/n' }
+  const systemd = (line: string, add = ':/n') => { const said: string[] = []; return [withMore('systemd', `A\n${line}\nB`, 'PATH', (value) => { said.push(value); return add })?.split('\n')[1], ...said] }
+  expect(systemd('Environment=PATH=/a:/b')).toEqual(['Environment=PATH=/a:/b:/n', '/a:/b'])
+  expect(systemd('Environment="PATH=/a b:/c" X=1')).toEqual(['Environment="PATH=/a b:/c:/n" X=1', '/a b:/c'])
+  expect(systemd('Environment=X=1 PATH=/a Y=2')).toEqual(['Environment=X=1 PATH=/a:/n Y=2', '/a'])
+  expect(systemd('Environment=PATH=%h/bin:/50%%')).toEqual(['Environment=PATH=%h/bin:/50%%:/n', `${process.env['HOME']}/bin:/50%`])
+  // As earlier versions wrote one with a space: systemd took what stands before that.
+  expect(systemd('Environment=PATH=/a:/mnt/c/Program Files/x:/c')).toEqual(['Environment="PATH=/a:/mnt/c/Program Files/x:/c:/n"', '/a:/mnt/c/Program'])
+  expect(systemd('Environment=PATH=/a', ':/my node')).toEqual(['Environment="PATH=/a:/my node"', '/a'])
+  expect(systemd('Environment=OPENCODE_PATH=/a')).toEqual([undefined])
+  const said: string[] = []
+  expect(withMore('launchd', '<key>PATH</key> <string>/R&amp;D</string><string>x</string>', 'PATH', more(said))).toBe('<key>PATH</key> <string>/R&amp;D:/n</string><string>x</string>')
+  const launcher = agentLauncher({ command: ['node.exe'], cwd: 'C:\\x', description: 'Kimaki', env: { PATH: 'C:\\bin' }, envFile: 'C:\\x\\desk.env', log: 'C:\\x\\kimaki.log' }).toString('utf16le')
+  expect(withMore('task', launcher, 'PATH', (value) => { said.push(value); return ';C:\\n' })).toBe(launcher.replace('env("PATH") = "C:\\bin"', 'env("PATH") = "C:\\bin;C:\\n"'))
+  expect(JSON.parse(withMore('background', '{"env":{"PATH":"/a","X":"1"}}', 'PATH', more(said))!)).toEqual({ env: { PATH: '/a:/n', X: '1' } })
+  expect(said).toEqual(['/R&D', 'C:\\bin', '/a'])
+  for (const how of ['systemd', 'launchd', 'task'] as const) expect(withMore(how, 'nothing', 'PATH', () => 'x')).toBeNull()
+})
+
+test.skipIf(!linux)('a new agent has the hub\'s Node.js, in its service and without one', async () => {
+  await bare(async (few) => {
+    await setup()
+    expect(JSON.parse(fs.readFileSync(at('kimaki.start.json'), 'utf8')).env.PATH).toBe(`${few}:${node}`)
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    await end('kimaki.pid')
+    systemctl('active')
+    await setup()
+    expect(given()).toBe(`${few}:${node}`)
+  })
+})
+
+test.skipIf(!linux)('an agent from before gets it from the hub\'s start, with what somebody wrote into its service, and one start again for this and the certificate', async () => {
+  await bare(async (few) => {
+    systemctl('active')
+    await setup()
+    const unitName = path.basename(unitOf())
+    const had = fs.readFileSync(unitOf(), 'utf8').replace(`:${node}`, '').replace('[Install]', 'MemoryMax=2G\n[Install]')
+    const earlier = () => { fs.writeFileSync(unitOf(), had); for (const file of ['asked', 'agent-cert.json']) fs.rmSync(at(file), { force: true }) }
+    earlier()
+    devices(true)
+    const list = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([{ machine: 'desk', state: 'busy' }] as never)
+    try { expect(await hubStarts()).toEqual({ watched: true, after: true }) } finally { list.mockRestore() }
+    expect([fs.readFileSync(unitOf(), 'utf8'), restarts()]).toEqual([had.replace(few, `${few}:${node}`), []])
+    // The hub started anew meanwhile: that it is still to be done is not forgotten.
+    expect(await hubStarts()).toEqual({ watched: true, after: false })
+    expect([trusts(), restarts().length]).toEqual([ca(), 1])
+    const asked = lines('asked')
+    expect(asked.lastIndexOf('--user daemon-reload')).toBeLessThan(asked.findIndex((line) => / restart /.test(line)))
+    for (let i = 0; i < 2; i++) expect(await hubStarts()).toEqual({ watched: false, after: false })
+    expect(restarts()).toHaveLength(1)
+
+    // No device: for this alone. One that is off gets it for its next start.
+    devices(false)
+    earlier()
+    fs.renameSync(unitOf(), at('his.service'))
+    fs.symlinkSync(at('his.service'), path.join(at('.config/systemd/user'), unitName))
+    expect(await hubStarts()).toEqual({ watched: true, after: false })
+    expect([restarts().length, fs.lstatSync(unitOf()).isSymbolicLink(), given()]).toEqual([1, true, `${few}:${node}`])
+    earlier()
+    systemctl('inactive')
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    systemctl('active')
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    expect([given(), restarts()]).toEqual([`${few}:${node}`, []])
+
+    // Where he set the PATH himself, beside the service or in the env file, that is what counts.
+    earlier()
+    fs.mkdirSync(`${unitOf()}.d`)
+    fs.writeFileSync(path.join(`${unitOf()}.d`, 'override.conf'), '[Service]\nEnvironment=PATH=/opt/his\n')
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    fs.rmSync(`${unitOf()}.d`, { recursive: true })
+    fs.appendFileSync(at('desk.env'), 'PATH=/opt/his\n')
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    expect(fs.readFileSync(unitOf(), 'utf8')).toBe(had)
+  })
+})
+
+test.skipIf(!linux)('without a service manager too, and nothing in a service the hub does not know', async () => {
+  await bare(async (few) => {
+    await setup()
+    const start = at('kimaki.start.json'), first = pid()
+    fs.writeFileSync(start, fs.readFileSync(start, 'utf8').replace(`:${node}`, ''))
+    expect(await hubStarts()).toEqual({ watched: true, after: false })
+    expect(pid()).not.toBe(first)
+    expect(fs.readFileSync(`/proc/${pid()}/environ`, 'utf8').split('\0')).toContain(`PATH=${few}:${node}`)
+    const second = pid()
+    await hubStarts()
+    expect(pid()).toBe(second)
+    await end('kimaki.pid')
+    fs.rmSync(start)
+    systemctl('active')
+    const his = at('.config/systemd/user/my-agent.service'), text = `[Service]\nEnvironment=PATH=/usr/games\nEnvironmentFile=${at('desk.env')}\nExecStart=/opt/kimaki\n`
+    fs.mkdirSync(path.dirname(his), { recursive: true })
+    fs.writeFileSync(his, text)
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    expect([fs.readFileSync(his, 'utf8'), restarts()]).toEqual([text, []])
+  })
 })

@@ -13,7 +13,7 @@ import { mendedFor, needsStart } from './agent-cert.ts'
 import { botEnv, envLine, envValue, hubCertificate, quotedPaths, readSecret, trusting, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
 import { firstStart } from './first-start.ts'
-import { agentServiceName, launchdFile, readEnv, serviceName, startAgent, systemdFile, WINDOWS, xml } from './platform.ts'
+import { agentPath, agentServiceName, launchdFile, readEnv, serviceName, startAgent, systemdFile, WINDOWS, xml } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { ADMIN_MACHINE, kimakiName, TALK_MACHINE } from './machine-names.ts'
 import { flushNames, flushTree, writeWhole } from './whole-file.ts'
@@ -309,7 +309,7 @@ export async function agentEnv(paths: HubPaths, { command, lockPort, projectsRoo
 
 /** Starts the Kimaki of this folder as the person's own service. */
 export async function startKimaki(paths: HubPaths, { machine, command, args, keep }: { machine: string; command: string[]; args: string[]; keep: boolean }) {
-  return startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${machine})`, after: serviceName(paths), command: [...command, ...args], envFile: path.join(paths.root, `${machine}.env`), env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin' }, cwd: os.homedir(), log: path.join(paths.root, 'kimaki.log'), pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep })
+  return startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${machine})`, after: serviceName(paths), command: [...command, ...args], envFile: path.join(paths.root, `${machine}.env`), env: { PATH: agentPath() }, cwd: os.homedir(), log: path.join(paths.root, 'kimaki.log'), pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep })
 }
 
 // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own

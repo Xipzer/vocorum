@@ -119,6 +119,17 @@ test('a line and its code add a computer, whose agent is online with a key of it
   ws.close()
 })
 
+test('run again, an agent without Node.js is started anew with the one that runs this; one that has it goes on', async () => {
+  const paths = home(), l = await line()
+  const { machine } = await joins(paths, l, 'bare', l.code)
+  const starts = (PATH: string) => fs.writeFileSync(path.join(paths.root, 'kimaki.start.json'), JSON.stringify({ envFile: path.join(paths.root, `${machine}.env`), env: { PATH } }))
+  for (const [PATH, times] of [[`/usr/games${path.delimiter}${path.dirname(process.execPath)}`, 1], ['/usr/games', 2]] as const) {
+    starts(PATH)
+    expect((await joins(paths, null, 'bare')).online).toBe(true)
+    expect(startKimaki).toHaveBeenCalledTimes(times)
+  }
+})
+
 test('run again it needs no code; removed on the hub it does, and it is told', async () => {
   const paths = home(), l = await line()
   await joins(paths, l, 'again', l.code)

@@ -9,6 +9,9 @@
 //   the env files are mended ─▶ an agent that runs since before is started again, once, when it has nothing to do
 //
 // agent-cert.json says which certificate each of them reads, so a hub that starts again leaves them alone.
+//
+// The same start gives an agent the hub's Node.js, where the computer has none that it finds (platform.ts nodeAfter): at the
+// end of the PATH in what starts it. An agent that runs since before that is in `older`, and one start again serves both.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -17,12 +20,12 @@ import { envLine, hubCertificate, isHere, mendedEnv, quotedPaths, TRUSTED, trust
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
-import { agentRuns, agentServiceName, definedFor, readEnv, restartAgent } from './platform.ts'
+import { agentRuns, agentServiceName, definedFor, defineMore, heldAsItWas, nodeAfter, readEnv, restartAgent } from './platform.ts'
 import { writeWhole } from './whole-file.ts'
 
 /** `starting`: these are being started again, and by which process. One that is stopped now, and whose process is gone, is
  *  not one the person stopped. */
-type Noted = { reads: Record<string, string>; starting?: Record<string, ReturnType<typeof thisProcess> | null> }
+type Noted = { reads: Record<string, string>; /** Run since before what starts them was changed. */ older?: string[]; starting?: Record<string, ReturnType<typeof thisProcess> | null> }
 const file = (paths: HubPaths) => path.join(paths.root, 'agent-cert.json')
 const noted = (paths: HubPaths): Noted => {
   try { return { reads: {}, ...(JSON.parse(fs.readFileSync(file(paths), 'utf8')) as Partial<Noted>) } } catch { return { reads: {} } }
@@ -63,22 +66,41 @@ function mendFile(paths: HubPaths, config: HubConfig, machine: string): string |
   }
 }
 
+/** What starts it gives it a Node.js from its next start on. */
+async function mendPath(paths: HubPaths, machine: string): Promise<void> {
+  const write = defineMore(agentOf(paths, machine), 'PATH', (PATH) => nodeAfter(PATH))
+  if (!write) return
+  const now = noted(paths)
+  note(paths, { ...now, older: [...new Set([...(now.older ?? []), machine])] })
+  await write()
+}
+
+/** The certificate it would read at a start now. Null: none of the hub's; undefined: that one is made while the hub starts. */
+function readsNow(paths: HubPaths, config: HubConfig, machine: string): string | null | undefined {
+  const ca = hubCertificate(config, paths)
+  if (!ca || readEnv(agentOf(paths, machine).envFile)[TRUSTED] !== ca) return null
+  return fs.existsSync(ca) ? read(ca) : undefined
+}
+/** As it is noted once it has started with that. */
+const startedNow = (now: Noted, machine: string, reads: string | null | undefined): Noted =>
+  ({ ...now, reads: reads ? { ...now.reads, [machine]: reads } : now.reads, older: (now.older ?? []).filter((name) => name !== machine) })
+const upToDate = (now: Noted, machine: string, reads: string | null | undefined) => !now.older?.includes(machine) && (!reads || now.reads[machine] === reads)
+
 /** Whether this agent runs with less than it would read at a start now; null: nobody can say yet. One that does not run
  *  reads it when it starts, whoever starts it: that is noted. So it is asked before each start too. */
 export async function needsStart(paths: HubPaths, config: HubConfig, machine: string): Promise<boolean | null> {
   const service = agentOf(paths, machine), ca = hubCertificate(config, paths)
-  if (!ca || readEnv(service.envFile)[TRUSTED] !== ca) return false
-  // Made while the hub starts.
-  if (!fs.existsSync(ca)) return null
-  const now = noted(paths), reads = read(ca)
-  if (now.reads[machine] === reads) return false
+  const now = noted(paths), reads = readsNow(paths, config, machine), older = now.older?.includes(machine)
+  if (reads === undefined) return null
+  if (upToDate(now, machine, reads)) return false
   const by = startedBy(now, machine)
   if (by) return by === 'somebody' ? null : true
   const how = definedFor(service, TRUSTED), runs = await agentRuns(service)
   if (runs === null) return null
   // An earlier version wrote it into the service alone: what that started has the certificate that was there by then.
-  if (runs && !(how?.value === ca && how.at > fs.statSync(ca).mtimeMs)) return how !== null
-  note(paths, { ...now, reads: { ...now.reads, [machine]: reads } })
+  if (runs && (older || !(ca && how?.value === ca && how.at > fs.statSync(ca).mtimeMs))) return how !== null
+  if (!runs && older && await heldAsItWas(service)) return null
+  note(paths, startedNow(noted(paths), machine, reads))
   return false
 }
 const read = (ca: string) => crypto.createHash('sha256').update(ca).update(fs.readFileSync(ca)).digest('hex').slice(0, 16)
@@ -100,7 +122,7 @@ async function underWay(paths: HubPaths): Promise<string | null> {
 
 /** Starts it again; why it could not, else null. What it is noted for keeps every other process from doing the same. */
 async function startAgain(paths: HubPaths, config: HubConfig, machine: string): Promise<string | null> {
-  const service = agentOf(paths, machine), reads = read(hubCertificate(config, paths)!)
+  const service = agentOf(paths, machine), reads = readsNow(paths, config, machine)
   const starting = (by: ReturnType<typeof thisProcess> | null) => {
     const now = noted(paths)
     note(paths, { ...now, starting: { ...now.starting, [machine]: by } })
@@ -113,7 +135,7 @@ async function startAgain(paths: HubPaths, config: HubConfig, machine: string): 
     return `It could not be started again: ${(error as Error).message}`
   }
   const now = noted(paths), { [machine]: _, ...others } = now.starting ?? {}
-  note(paths, { reads: { ...now.reads, [machine]: reads }, starting: others })
+  note(paths, { ...startedNow(now, machine, reads), starting: others })
   return null
 }
 
@@ -187,6 +209,7 @@ export class AgentCertificates {
       // One it may not read, or a full disk, does not keep the hub from starting.
       const failed = mendFile(paths, config, machine)
       if (failed) console.error(`[agents] ${failed}`)
+      await mendPath(paths, machine).catch((error: Error) => console.error(`[agents] ${machine} could not be given Node.js: ${error.message}`))
     }
     // Which of them work is known once they are back on the hub that has just started: started again at a later look.
     if ((await this.behind()).length && !this.closed) this.timer = setInterval(() => void this.tick(), this.everyMs).unref()
@@ -233,11 +256,11 @@ export class AgentCertificates {
     if (await underWay(paths) || this.closed || atWork(this.hub, [machine])) return false
     // He may have pressed Repair since this look began.
     const now = noted(paths)
-    if (now.reads[machine] === read(hubCertificate(config, paths)!)) return true
+    if (upToDate(now, machine, readsNow(paths, config, machine))) return true
     if (startedBy(now, machine) === 'somebody') return false
     const failed = await startAgain(paths, config, machine)
     if (failed) console.error(`[agents] ${machine}: ${failed}`)
-    else console.log(`[agents] ${machine} was started again: it trusts the certificate the hub has for your devices`)
+    else console.log(`[agents] ${machine} was started again, with what the hub gives it now`)
     return failed === null
   }
 }

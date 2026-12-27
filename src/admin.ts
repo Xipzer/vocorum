@@ -31,7 +31,7 @@ import { needsStart } from './agent-cert.ts'
 import { botEnv, readSecret, saveConfig, type HubConfig, type HubPaths } from './config.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
-import { agentServiceName, readEnv, runningPid } from './platform.ts'
+import { agentPath, agentServiceName, readEnv, runningPid } from './platform.ts'
 
 const run = promisify(execFile)
 
@@ -311,7 +311,7 @@ export async function startAdmin(config: HubConfig, paths: HubPaths, command: st
   await needsStart(paths, config, ADMIN_MACHINE)
   const { serviceName } = await import('./setup.ts')
   const { startAgent } = await import('./platform.ts')
-  return startAgent({ name: await adminService(paths), description: 'Vocorum admin agent (Kimaki)', after: serviceName(paths), command: [...command, ...botArgsOf(paths)], envFile: p.envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin' }, cwd: p.workspace, log: p.log, pid: p.pid }, paths.root, { service })
+  return startAgent({ name: await adminService(paths), description: 'Vocorum admin agent (Kimaki)', after: serviceName(paths), command: [...command, ...botArgsOf(paths)], envFile: p.envFile, env: { PATH: agentPath() }, cwd: p.workspace, log: p.log, pid: p.pid }, paths.root, { service })
 }
 
 export const adminPid = (paths: HubPaths) => runningPid(adminPaths(paths).pid)
