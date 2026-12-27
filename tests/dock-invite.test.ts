@@ -281,7 +281,8 @@ test('a dock.db from before the waiting column opens and gets it', async () => {
 
 test('Reviewer\'s run of three hubs: a second device, a late take, a sixth press, a used link, a bad address', async () => {
   const now = { t: 1_000_000_000 }
-  const [a, b] = [await hub('a'), await hub('b', now)]
+  // The first hub's clock stands: its tries are counted by the minute, and a sixth one in the next minute is the first of five again.
+  const [a, b] = [await hub('a', { t: now.t }), await hub('b', now)]
   const made = await a.store.invite('alice-laptop', 'r')
   const read = readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!
   // Tried while the other hub was off, taken almost a day later: its day starts when it is taken.
