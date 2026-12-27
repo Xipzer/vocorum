@@ -2542,6 +2542,8 @@ test.skipIf(!after)('join: a send with no way of its own may be joined, one with
     await choice.click()
     expect(await choice.getAttribute('aria-checked')).toBe('true')
     await page.keyboard.press('Escape')
+    // Closed, it goes back in the window's history: a reload in that moment is called off.
+    await choice.waitFor({ state: 'detached' })
     // Another tab of the same chat, or the app opened again, has pressed nothing yet.
     await page.reload()
     await go(page, 'spoken')
