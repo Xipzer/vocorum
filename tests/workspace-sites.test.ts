@@ -238,6 +238,19 @@ test('a page of many files does not write to the database for each of them', asy
   await hub.workspace.sites.removed(thread.id)
 })
 
+test('a machine that is away, as after a restart of the hub: the page says so and asks again until it is back', async () => {
+  const thread = await session('away for a moment'), mine = hub.workspace.sites.relay
+  const { url } = (await (await put(thread.id, 'back-soon', { port: sitePort })).json()) as { url: string }
+  hub.workspace.sites.relay = { ...relay, request: async () => 'offline' }
+  try {
+    const away = await get(url)
+    expect([away.status, away.headers.refresh, away.body.includes('is not connected')]).toEqual([502, '3', true])
+  } finally { hub.workspace.sites.relay = mine }
+  const there = await get(url)
+  expect([there.status, there.headers.refresh]).toEqual([200, undefined])
+  await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/back-soon`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+})
+
 test('the link never changes: a new port on the machine, a closed item published again', async () => {
   const thread = await session('moving server')
   const one = (await (await put(thread.id, 'web', { port: 1 })).json()) as { url: string }
@@ -245,9 +258,11 @@ test('the link never changes: a new port on the machine, a closed item published
   const stopped = await get(one.url)
   expect(stopped.status).toBe(502)
   expect(stopped.body).toContain('the site is stopped')
+  // The page asks again by itself, so it opens as soon as the site is there; a part of it does not.
+  expect([stopped.headers.refresh, stopped.body.includes('It opens here by itself')]).toEqual(['3', true])
   // Its pictures and scripts get the words alone.
   const part = await get(`${new URL('/logo.png', one.url)}`, { 'sec-fetch-mode': 'no-cors' })
-  expect([part.status, part.headers['content-type'], part.body]).toEqual([502, 'text/plain; charset=utf-8', expect.stringMatching(/^Nothing answers on port 1 .* the site is stopped$/)])
+  expect([part.status, part.headers['content-type'], part.headers.refresh, part.body]).toEqual([502, 'text/plain; charset=utf-8', undefined, expect.stringMatching(/^Nothing answers on port 1 .* the site is stopped$/)])
   expect((await hub.workspace.sites.of(thread.id, 'web'))!.status).toBe('stopped')
   const two = (await (await put(thread.id, 'web', { port: sitePort })).json()) as { url: string; v: number }
   expect(two).toMatchObject({ url: one.url, v: 2 })

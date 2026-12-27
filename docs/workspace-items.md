@@ -182,7 +182,8 @@ the machine, across restarts and after the agent's session is compacted. A DELET
 it; publishing the same id again brings back the same link. The site port answers only people
 whose Tailscale login the hub knows and who can read the thread; it has no session of its own and
 needs none. Requests reach the site through the machine's bot (`sites.relay`), never anything
-else on that machine; WebSockets pass through.
+else on that machine; WebSockets pass through. While the machine is not connected, or nothing answers on the port, a page
+says so and asks again every three seconds until the site is there (`Refresh`).
 Another website open in the same browser may open the site (a link, a frame) and nothing more: its
 other requests and its WebSockets are refused (`Sec-Fetch-Site`, else `Origin`).
 Every answer of a site carries a policy of the hub's beside the site's own (`SITE_POLICY`): it may reach any

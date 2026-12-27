@@ -251,9 +251,10 @@ export class WorkspaceSites {
     // A document loaded into a frame (the Workspace's): the bot adds the script that tells the view where the site is.
     const framed = req.headers['sec-fetch-dest'] === 'iframe' && req.method === 'GET'
     const answer = await this.relay.request(row.machine, row.target, { method: req.method ?? 'GET', path: req.url ?? '/', headers: sent(req.headers), ...(framed && { inject: 'nav' as const }) }, req)
-    if (answer === 'offline') return this.fail(res, 502, 'The agent machine is not connected')
+    // Both may be over in a moment: after a restart of the hub each machine takes some seconds to come back.
+    if (answer === 'offline') return this.fail(res, 502, 'The agent machine is not connected', true)
     await this.mark(row, answer === 'refused' ? 'stopped' : 'running')
-    if (answer === 'refused') return this.fail(res, 502, `Nothing answers on port ${row.target} on the agent machine: the site is stopped`)
+    if (answer === 'refused') return this.fail(res, 502, `Nothing answers on port ${row.target} on the agent machine: the site is stopped`, true)
     res.writeHead(answer.status, returned(answer.headers))
     answer.body.on('error', () => res.destroy()).pipe(res)
   }
@@ -284,11 +285,13 @@ export class WorkspaceSites {
     await this.hub.workspace.siteChanged(row.thread, row.id, this.info(row))
   }
 
-  private fail(res: http.ServerResponse, status: number, message: string) {
+  /** `again`: the page asks anew by itself until the site is there. */
+  private fail(res: http.ServerResponse, status: number, message: string, again = false) {
     if (res.headersSent) return void res.destroy()
     // A picture or a script of the site needs no page.
     if ((res.req.headers['sec-fetch-mode'] ?? 'navigate') !== 'navigate') return void res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(message)
-    res.writeHead(status, REFUSAL_HEADERS).end(refusalPage(message, '', res.req.headers['user-agent'], status === 502 ? 'there' : 'here'))
+    again &&= res.req.method === 'GET'
+    res.writeHead(status, { ...REFUSAL_HEADERS, ...(again && { refresh: '3' }) }).end(refusalPage(message, again ? 'It opens here by itself as soon as it answers.' : '', res.req.headers['user-agent'], status === 502 ? 'there' : 'here'))
   }
 
   // GET /hub/workspace/sites (a machine's bot): everything it published, every thread, so an
