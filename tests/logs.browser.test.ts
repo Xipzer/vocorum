@@ -160,6 +160,28 @@ test.skipIf(!ready)('it follows the newest line; once he reads further up the li
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!ready)('less room for the lines is not his way up; his way up counts before the scroll event that tells it', async () => {
+  const many = { studio: Array.from({ length: 180 }, (_, i) => line(i, `[STEP] step ${letters(i)} taken`)), laptop: [line(1, '[EVENTS] up')] }
+  const { p, more } = await open('desktop', 'dark', many)
+  try {
+    const body = panel(p).getByRole('log')
+    // A keyboard comes, or the window gets lower, in the step that brings new lines.
+    await body.evaluate((el) => new MutationObserver((_, me) => { me.disconnect(); el.style.flex = 'none'; el.style.height = `${el.clientHeight - 100}px` }).observe(el, { childList: true }))
+    await more('studio', ...Array.from({ length: 3 }, (_, i) => line(181 + i, `[NEW] new ${letters(i)} said`)))
+    await row(p, `new ${letters(2)} said`).waitFor()
+    await expect.poll(() => body.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))).toBeLessThanOrEqual(1)
+    expect(await panel(p).locator('.log-new').count()).toBe(0)
+    // What is said over the lines changes in the step in which he goes up.
+    expect(await body.evaluate(async (el) => {
+      el.scrollTop = 900
+      document.querySelector('.log-said')!.append(document.createComment(''))
+      await Promise.resolve()
+      return el.scrollTop
+    })).toBe(900)
+    await panel(p).locator('.log-new').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready || engine === 'webkit')('picked lines are copied, or handed to the agent of the thread they name', async () => {
   const { p } = await open()
   try {

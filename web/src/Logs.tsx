@@ -104,11 +104,14 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
 
   // Where the lines in view stand, so that a new line, or one that moved down as it repeated, moves none of them.
   const held = useRef<Array<{ key: string; at: string; top: number }>>([])
-  const end = useRef(true)
+  // Whether he is at the newest line, and where the list stood when it was last seen or put there.
+  const end = useRef(true), stood = useRef(0)
   const look = useCallback(() => {
     const el = body.current
     if (!el) return
-    end.current = el.scrollHeight - el.scrollTop - el.clientHeight < AWAY
+    // Short of its end where it stood before: the room for it changed, and he did not go up.
+    end.current = el.scrollHeight - el.scrollTop - el.clientHeight < AWAY || (end.current && el.scrollTop === stood.current)
+    stood.current = el.scrollTop
     const top = el.getBoundingClientRect().top, seen = []
     for (const row of el.querySelectorAll<HTMLElement>('.log-row[data-key]')) {
       const box = row.getBoundingClientRect()
@@ -199,14 +202,20 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
   const none = mute.current
   // Nor did any answer: as for any list that did not come, with a Retry for them all.
   const failed = none && logs.every((l) => l.retry)
-  // Why one has no line comes under the machines and goes again: the lines below go along in one move.
-  const said = useGrows<HTMLDivElement>()
-  // With that line, or another height of the window, the newest line stays the last one in view.
-  useLayoutEffect(() => {
+  // Why one has no line comes under the machines and goes again: the lines below go along in one move. With it, or another
+  // height of the window, the newest line stays the last one in view. Where the list is higher than it stood he went up,
+  // and the scroll event that tells is still to come.
+  const keep = useCallback(() => {
     const el = body.current
-    if (!el) return
-    const seen = new ResizeObserver(() => { if (end.current) el.scrollTop = el.scrollHeight })
-    seen.observe(el)
+    if (!el || !end.current || el.scrollTop < Math.min(stood.current, el.scrollHeight - el.clientHeight) - 1) return
+    el.scrollTop = el.scrollHeight
+    stood.current = el.scrollTop
+  }, [])
+  const said = useGrows<HTMLDivElement>(keep)
+  useLayoutEffect(() => {
+    if (!body.current) return
+    const seen = new ResizeObserver(keep)
+    seen.observe(body.current)
     return () => seen.disconnect()
   }, [none])
   const where = [...new Set(chosen.map((r) => machineName(r.source)))]

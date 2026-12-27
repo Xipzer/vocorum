@@ -112,31 +112,32 @@ test.skipIf(!ready)('a restart that takes long, its ports held open: the file st
 }, 60_000)
 
 const letters = (i: number) => String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))
-/** The log of one machine, open at its last line. `reads`: when the hub was asked for it. */
+/** The log of one machine, open at its last line, as it moves for everybody. `reads`: when the hub was asked for it. */
 async function log(size: (typeof SIZES)[number]) {
-  const p = await f.page(size), hub = await hubGap(f, p), reads: number[] = [], tap = size === 'phone'
-  await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'machine-log'])], machines: ['studio'] }))
-  await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'studio', online: true, running: 0, waiting: 0, failed: 0 }], sessions: [] } }))
-  await p.route('**/client/machines/studio/log', (r) => { reads.push(performance.now()); return r.fulfill({ json: { lines: Array.from({ length: 90 }, (_, i) => ({ level: 'info', text: `Buoy ${letters(i)} answered`, at: 1_700_000_000_000 + i })) } }) })
+  const p = await f.page(size, {}, { motion: true }), hub = await hubGap(f, p), reads: number[] = [], tap = size === 'phone'
+  let lines = 90
+  await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'machine-log'])], machines: ['studio', 'attic'] }))
+  await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'studio', online: true, running: 0, waiting: 0, failed: 0 }, { name: 'attic', online: false, running: 0, waiting: 0, failed: 0 }], sessions: [] } }))
+  await p.route('**/client/machines/studio/log', (r) => { reads.push(performance.now()); return r.fulfill({ json: { lines: Array.from({ length: lines }, (_, i) => ({ level: 'info', text: `Buoy ${letters(i)} answered`, at: 1_700_000_000_000 + i })) } }) })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   if (tap) await p.locator('.chat-header .menu').first().tap()
   for (const button of [p.locator('.machines-button').first(), p.locator('.machines-panel').getByRole('tab', { name: 'Logs', exact: true })]) await (tap ? button.tap() : button.click())
   await p.locator('.log-row').last().waitFor()
   await p.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'))
-  // How far from its end it stands, and where its first pixel is, frame by frame.
+  // How far from its end it stands, and where its first pixel is, as each frame was drawn.
   const places = await p.evaluateHandle(() => {
     const seen = { on: true, end: 0, tops: new Set<number>() }, look = () => {
       const body = document.querySelector('.db-log-body')
       if (!body || !seen.on) return
       seen.end = Math.max(seen.end, Math.abs(body.scrollHeight - body.clientHeight - body.scrollTop))
       seen.tops.add(Math.round(body.getBoundingClientRect().top))
-      requestAnimationFrame(look)
+      requestAnimationFrame(() => setTimeout(look))
     }
     look()
     return seen
   })
   return {
-    p, hub, reads, said: p.locator('.log-said'), asks: () => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) }),
+    p, hub, reads, writes: (more: number) => void (lines += more), said: p.locator('.log-said'), asks: () => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) }),
     stood: () => places.evaluate((seen) => { seen.on = false; return { end: seen.end, tops: seen.tops.size } }),
   }
 }
@@ -145,7 +146,7 @@ for (const size of SIZES) test.skipIf(!ready)(`${size}: a log asked for as the h
   const l = await log(size)
   try {
     const before = l.reads.length
-    expect(await l.hub.restart('.log-said', l.asks)).toEqual([''])
+    expect(await l.hub.restart('.log-quiet', l.asks)).toEqual([null])
     expect(l.reads.length).toBeGreaterThan(before)
     const stood = await l.stood()
     expect(stood.tops, 'its lines went down and up').toBe(1)
@@ -160,9 +161,13 @@ for (const size of SIZES) test.skipIf(!ready)(`${size}: once the app says that t
     await l.asks()
     await l.said.getByText('No answer. Trying again.').waitFor()
     expect(await l.p.locator('.offline-notice').count()).toBe(1)
+    // What was written meanwhile comes with the answer that takes the line away.
+    l.writes(12)
     await l.hub.back()
     await l.said.getByText('No answer. Trying again.').waitFor({ state: 'detached', timeout: 3000 })
     await l.p.waitForTimeout(400)
+    await l.p.locator('.log-row').last().getByText(`Buoy ${letters(101)} answered`).waitFor()
+    expect(await l.p.getByRole('button', { name: 'To the newest line' }).count()).toBe(0)
     expect((await l.stood()).end).toBeLessThanOrEqual(1)
   } finally { await l.p.context().close() }
 }, 60_000)
