@@ -8,6 +8,7 @@ import type { Locator, Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
 import { heardText, seenText } from './helpers.ts'
+import { hubGap } from './hub-gap.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
@@ -576,6 +577,27 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     expect(await heardText(p.locator('.strip-count'))).toBe('4 running')
   } finally { await p.context().close() }
 })
+
+for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: the open list stands as it is while the hub restarts, its machine back some seconds after`, async () => {
+  items = fresh()
+  at = f.demo.thread.id
+  await report()
+  const touch = mode === 'phone', p = await f.page(mode, {}, { touch, ios: touch })
+  try {
+    const hub = await hubGap(f, p, touch)
+    await f.go(p, `#/c/${at}`)
+    const count = p.locator('.strip-count')
+    await (touch ? count.tap() : count.click())
+    await p.locator('.wait-sections').getByRole('button', { name: /^Background Shells 2/ }).waitFor()
+    // Until the machine is there too, the hub has nobody to ask.
+    let asks = 0
+    await p.route('**/client/threads/*/background*', (r) => (++asks < 3 ? r.fulfill({ status: 503, json: { error: 'Its machine is not connected.' } }) : r.fallback()))
+    const parts = '.wait-sections .queue-title, .wait-sections .wait-pending'
+    expect(await hub.restart(parts)).toEqual(['Jobs, Subagents, Background Shells'])
+    await expect.poll(() => asks, { timeout: 12_000 }).toBeGreaterThan(3)
+    expect(await p.locator(parts).allInnerTexts()).toEqual(['Jobs', 'Subagents', 'Background Shells'])
+  } finally { await p.context().close() }
+}, 60_000)
 
 for (const mode of ['phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: in Agents its name, how many go on and where it is stand as in the other rows`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Trip to the bay ${mode}` })

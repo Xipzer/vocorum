@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type BackgroundItem, type SessionSummary, type ThreadBackground } from './api.ts'
 import { steadyEnds } from '../../src/ends.ts'
 import { sameMoment } from './run-clock.ts'
-import { store, useStore } from './store.ts'
+import { store, useGrant, useStore } from './store.ts'
 
 const EVERY_MS = 3000
 const NONE: BackgroundItem[] = []
@@ -44,11 +44,10 @@ const kept = (of: string, count: number) => { const was = latest.get(of); return
 export function useThreadBackground(thread: string, on: boolean, open: string | null) {
   const count = useStore((d) => backgroundOf(d.sessions[thread]))
   const known = useStore((d) => Boolean(d.state?.features?.includes('thread-background')) && d.online && !d.pendingAccess)
-  const access = useStore((d) => d.accessVersion)
   const [told, setTold] = useState<Told | null>(null)
   const [failed, setFailed] = useState(false)
   const again = useRef(() => {})
-  const of = `${thread}:${access}`
+  const of = `${thread}:${useGrant(thread)}`
   const want = on && known && count > 0
   useEffect(() => {
     if (!want) return

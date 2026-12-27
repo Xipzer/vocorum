@@ -2,9 +2,11 @@ import { snowflake } from '../src/config.ts'
 // Read halfway down an already populated grid. Hold a neighbouring thumbnail
 // through Back, rather than sleeping for images or for a second search.
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { AttachmentBuilder } from 'discord.js'
 import type { Locator } from 'playwright-core'
 import sharp from 'sharp'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
 import { pairedEvents } from './paired-events.ts'
 import { searchServer } from './whole-server-search.ts'
 import { wholeState } from './helpers.ts'
@@ -24,6 +26,27 @@ async function reachable(button: Locator) {
     return [0, -21, 21].every(d => el.contains(document.elementFromPoint(x + d, y)) && el.contains(document.elementFromPoint(x, y + d)))
   })).toBe(true)
 }
+
+// Every update brings one: the line is lost, and a new greeting comes. Neither says a word of what he may see.
+for (const touch of [false, true]) test.skipIf(!behaviour)(`${touch ? 'phone' : 'computer'}: a picture opened from Media stays open while the hub restarts`, async () => {
+  const sent = await f.demo.kimaki.send({ content: 'The gate from the north', files: [new AttachmentBuilder(png, { name: 'north-gate.png' })] })
+  await f.hub.search.flush()
+  const p = await f.page(touch ? 'phone' : 'desktop', {}, { touch, ios: touch })
+  const press = (el: Locator) => touch ? el.tap() : el.click()
+  try {
+    const hub = await hubGap(f, p, touch)
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (touch) await p.locator('.chat-header .chat-title').tap()
+    else await p.keyboard.press('Control+f')
+    await press(p.getByRole('tab', { name: 'Media', exact: true }))
+    await press(p.locator('.search-media button').first())
+    const viewer = p.getByRole('dialog', { name: 'north-gate.png' })
+    await viewer.waitFor()
+    expect(await hub.restart('.lightbox')).toEqual(['north-gate.png'])
+    await press(viewer.getByRole('button', { name: 'Jump to message' }))
+    await p.locator(`#m-${sent.id}.highlight`).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
 
 for (const theme of ['vocorum', 'dark']) for (const width of [320, 834, 1366]) {
   const touch = width < 1366

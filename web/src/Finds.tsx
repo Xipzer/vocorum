@@ -15,7 +15,7 @@ import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { Empty } from './Empty.tsx'
 import { when } from './Panels.tsx'
-import { authorName, machineOf, store, useStore } from './store.ts'
+import { authorName, grantOf, machineOf, store, useGrant, useStore } from './store.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { Outlines, type OutlineOf } from './Outlines.tsx'
@@ -202,8 +202,8 @@ function MissingMedia({ close, opener }: { close: () => void; opener?: HTMLEleme
 
 export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; onOpen: Open; author: (r: SearchResult) => string; complete?: boolean }) {
   const grid = useRef<HTMLDivElement>(null)
-  const access = useStore(d => d.accessVersion)
-  const [view, setView] = useState<{ key: string; access?: number } | null>(null)
+  const grant = useGrant(), granted = () => grant === grantOf(store.data)
+  const [view, setView] = useState<{ key: string; grant: string } | null>(null)
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set())
   const anchors = useRef<{ key: string; top: number }[]>([])
   const close = () => setView(null)
@@ -216,9 +216,9 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
     return () => void off()
   }, [])
   const live = items.filter(t => !removed.has(t.r.message.id))
-  const selected = view && access === view.access ? live.find(t => tileKey(t) === view.key && !isSpoiler(t.a)) : undefined
+  const selected = view?.grant === grant ? live.find(t => tileKey(t) === view.key && !isSpoiler(t.a)) : undefined
   const read = (tile: Tile) => {
-    if (store.data.accessVersion !== access) return
+    if (!granted()) return
     if (isSpoiler(tile.a)) return onOpen(tile.r)
     // Keep only identities and geometry. A refreshed grant can remove whole
     // rows above the reader, or remove the first visible tile itself.
@@ -228,7 +228,7 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
       const b = el.getBoundingClientRect()
       return b.bottom > Math.max(0, box.top) && b.top < Math.min(innerHeight, box.bottom) ? [{ key: el.dataset.mediaKey!, top: b.top }] : []
     })
-    setView({ key: tileKey(tile), access })
+    setView({ key: tileKey(tile), grant })
   }
   useLayoutEffect(() => {
     const root = grid.current
@@ -253,7 +253,7 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
     </div>
     {complete && items.length > 0 && !live.length && <Empty icon={EMPTY.media.icon} title={EMPTY.media.title}>{EMPTY.media.line}</Empty>}
     {view && (selected ? <Lightbox start={0} onClose={close} onJump={() => {
-      if (store.data.accessVersion !== access) return
+      if (!granted()) return
       close()
       onOpen(selected.r)
     }} items={[{ url: selected.a.url, name: selected.a.filename, alt: selected.a.description, width: selected.a.width, height: selected.a.height, size: selected.a.size, video: kindOf(selected.a) === 'video' }]} /> : <MissingMedia close={close} opener={grid.current?.closest('.side-panel')?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')} />)}

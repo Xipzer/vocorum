@@ -31,7 +31,7 @@ import { byKey } from './last-input.ts'
 import { elsewhereRow } from './elsewhere.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
-import { byId, machineOf, store, useMachineName, useStore } from './store.ts'
+import { byId, machineOf, store, useGrant, useMachineName, useStore } from './store.ts'
 import { popSheetMotion } from './motion.ts'
 import { sizeGlides, sizeOf } from './size-glide.ts'
 import { displayName, leave } from './text.ts'
@@ -393,7 +393,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
 
   // The file menu is drawn from the list as it is now: what the agent publishes while it is open
   // shows in it (a new file, a new version) instead of closing it under him.
-  const access = useStore((d) => `${d.accessVersion ?? 0}:${d.viewerVersion ?? 0}`)
+  const grant = useGrant(channelId)
   // A choice runs after the menu's Back lands. Keep its identity through
   // that close, retiring it on a new opening, a changed destination or
   // lost access. Removing and returning the same file is a new choice.
@@ -460,7 +460,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
     setMenuAt(null)
     setOther(null)
     return () => choices.current.clear()
-  }, [access, channelId])
+  }, [grant, channelId])
   if (menuAt && !menu?.rows.length && !menu?.before.length && !menu?.after.length) setMenuAt(null)
 
   const room = useRoom(!phone && mode !== 'full')

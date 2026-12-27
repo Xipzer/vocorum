@@ -5,6 +5,7 @@ import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor, wholeState } from './helpers.ts'
+import { hubGap } from './hub-gap.ts'
 import { pairedEvents } from './paired-events.ts'
 
 let f: Fold, work: ThreadChannel
@@ -94,6 +95,20 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       await expect.poll(() => p.locator('.wsp-title .look-name').innerText()).toBe('The gate')
     } finally { await p.context().close() }
   }, 60_000)
+
+for (const touch of [false, true]) test.skipIf(!behaviour)(`${touch ? 'phone' : 'computer'}: the list stays open while the hub restarts, and what he picks in it then opens`, async () => {
+  const p = await f.page(touch ? 'phone' : 'desktop', { theme: 'dark' }, { touch, ios: touch })
+  try {
+    const hub = await hubGap(f, p, touch)
+    await f.go(p, `#/c/${work.id}?w=board`)
+    await openList(p, touch)
+    const gate = row(p, 'The gate').locator('.wsl-item'), heads = (await list(p).locator('h3').allInnerTexts()).join(', ')
+    expect(await hub.restart('.wsl-sheet h3')).toEqual([heads])
+    await (touch ? gate.tap() : gate.click())
+    await list(p).waitFor({ state: 'detached' })
+    await expect.poll(() => p.locator('.wsp-title .look-name').innerText()).toBe('The gate')
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('a form he dismisses: back with the reason when the hub refuses, and gone after an answer that got lost', async () => {
   const p = await f.page('desktop', { theme: 'dark' })
