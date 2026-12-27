@@ -1497,6 +1497,9 @@ export class HubStore {
     const key = `${deviceId} ${what}`
     if ((this.proven.get(key) ?? 0) > (what === 'handheld' ? 0 : at - 60_000)) return
     this.proven.set(key, at)
+    // The other way round is news, however soon after: a test that comes through takes the line of a refusal away.
+    if (what === 'failed_at') for (const was of ['sent_at', 'arrived_at']) this.proven.delete(`${deviceId} ${was}`)
+    else this.proven.delete(`${deviceId} failed_at`)
     await this.db.execute({ sql: `INSERT INTO alert_proofs (device_id, ${what}) VALUES (?, ?) ON CONFLICT(device_id) DO UPDATE SET ${what} = max(coalesce(${what}, 0), excluded.${what})`, args: [deviceId, what === 'handheld' ? 1 : at] })
   }
 

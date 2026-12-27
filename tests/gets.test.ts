@@ -34,6 +34,8 @@ test('servers, agents and phones: each a line of what was measured, with the pre
   expect(said(phone({ sentAt: now, arrivedAt: now - 9 * DAY }))).toEqual([['alerts p1', 'warn', 'None has arrived for 9 days.', 'Send a test']])
   expect(said(phone({ sentAt: now - 9 * DAY, arrivedAt: now - 9 * DAY }))).toEqual([['alerts p1', 'ok', 'The last one arrived 9 days ago.', null]])
   expect(said(phone({ arrivedAt: now - DAY, failedAt: now }))).toEqual([['alerts p1', 'fail', 'The last one did not get through.', 'Send a test']])
+  // Read in the open app since: the way to the sleeping one is as it was.
+  expect(said(phone({ sentAt: now - DAY, failedAt: now - 60 * MINUTE, arrivedAt: now })).map((r) => r[1])).toEqual(['fail'])
   expect([0, 1, 59, 60, 47 * 60, 48 * 60].map((m) => ago(now - m * MINUTE, now))).toEqual(['just now', '1 minute ago', '59 minutes ago', '1 hour ago', '47 hours ago', '2 days ago'])
 })
 
@@ -181,6 +183,20 @@ describe('in a running hub', () => {
     await t.hub.store.revokeDevice(id)
     expect(await phones()).toEqual([])
   }, 60_000)
+
+  test('an alert that comes through right after one that did not takes its line away', async () => {
+    const at = Date.now(), { store } = t.hub
+    const word = async () => {
+      const { sentAt = 0, failedAt = 0 } = (await store.alertProofs()).get('phone-two') ?? {}
+      return failedAt > sentAt ? 'failed' : 'sent'
+    }
+    const seen: string[] = []
+    for (const [what, later] of [['sent_at', 0], ['failed_at', 1000], ['sent_at', 2000], ['failed_at', 3000]] as const) {
+      await store.proveAlert('phone-two', what, at + later)
+      seen.push(await word())
+    }
+    expect(seen).toEqual(['sent', 'failed', 'sent', 'failed'])
+  })
 
   test('a server that agents were in and no computer answers in is named; one of people alone is not', async () => {
     const owner = await pairedDevice(t.hub, 'desk')

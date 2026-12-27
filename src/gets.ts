@@ -76,7 +76,8 @@ export function liveChecks({ answered, unanswered, plain, agent, phones }: Live,
     const said = { title: `Alerts on ${name}`, group: 'hub' as const }, last = Math.max(sentAt, arrivedAt), fix = 'Settings, Setup and health: Send a test'
     const line = (status: 'ok' | 'warn' | 'fail', text: string) => out.push(row(`alerts ${id}`, status, text, status === 'ok' ? said : { ...said, cure: 'Send a test' }, fix))
     if (!on) out.push(row(`alerts ${id}`, 'warn', 'It gets none. Open Vocorum there and turn them on.', { ...said, ignorable: true }, 'On that phone: Settings, Notifications'))
-    else if (failedAt > last) line('fail', 'The last one did not get through.')
+    // What an app that is open took on its own line says nothing of the way to one that sleeps.
+    else if (failedAt > sentAt) line('fail', 'The last one did not get through.')
     else if (!last) line('warn', 'None was sent yet. Try one.')
     else if (arrivedAt && sentAt - arrivedAt > QUIET_MS) line('warn', `None has arrived for ${plural(Math.floor((now - arrivedAt) / DAY), 'day')}.`)
     else line('ok', arrivedAt ? `The last one arrived ${ago(arrivedAt, now)}.` : `The last one was sent ${ago(sentAt, now)}.`)
