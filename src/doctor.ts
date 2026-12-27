@@ -162,13 +162,15 @@ export function publishes(status: string, ports: Array<number | null | undefined
   for (const line of status.split('\n')) {
     const who = /\((Funnel on|tailnet only)\)/.exec(line)
     if (who) open = who[1] === 'Funnel on'
+    // A folder or a text has no port, and is there for the internet all the same.
+    if (/^\|-- \S+\s+(path|text)\s/.test(line)) told.other ||= open
     const target = /^\|--.*\bproxy (.+)|^\|--> (.+)/.exec(line)
     if (!target) continue
     const port = Number(/:(\d+)(?:\/\S*)?\s*$/.exec(target[1] ?? target[2]!)?.[1])
     if (!ports.includes(port)) told.other ||= open
     else if (told.hub !== 'internet') told.hub = open ? 'internet' : 'network'
   }
-  // A folder or a text has no port, and is there for the internet all the same.
+  // In words this does not know.
   if (!told.hub && /\(Funnel on\)|^# Funnel on:/m.test(status)) told.other = true
   return told
 }

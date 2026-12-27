@@ -90,6 +90,8 @@ test('what Tailscale publishes is told where the internet reaches it, or where i
   expect(told('|-- tcp://desk.example.ts.net:7000 (tailnet only)\n|--> tcp://127.0.0.1:47443\n')).toEqual(['network', false])
   expect(told(serve('Funnel on', 3000))).toEqual([null, true])
   expect(told('https://desk.example.ts.net (Funnel on)\n|-- / path /srv/site\n')).toEqual([null, true])
+  expect(told(`${serve('tailnet only', 47100)}\nhttps://desk.example.ts.net:8443 (Funnel on)\n|-- /site path /srv/site\n`)).toEqual(['network', true])
+  expect(told(`${serve('Funnel on', 47100)}|-- /site path /srv/site\n`)).toEqual(['internet', true])
   // The whole internet reaches the hub.
   expect(told(serve('Funnel on', 47100, '/app'))).toEqual(['internet', false])
   expect(told(`# Funnel on:\n#     - https://desk.example.ts.net\n\nhttps://desk.example.ts.net\n|-- / proxy http://127.0.0.1:47100\n`)).toEqual(['internet', false])
