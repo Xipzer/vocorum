@@ -14,7 +14,7 @@ import { isPhone } from './viewport.ts'
 import type { WorkspaceItem } from './workspace-items.ts'
 import { WorkspaceLink } from './WorkspaceAction.tsx'
 import { haptic } from './haptics.ts'
-import { PageOutline } from './Outlines.tsx'
+import { PageWaits } from './LoadingRows.tsx'
 import { store, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
 
@@ -197,7 +197,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       </div>
     ) : !via ? (
       // The app is opening its way to the site.
-      <PageOutline label="Opening the site" />
+      <PageWaits label="Opening the site" />
     ) : !frameable(start) ? (
       <div className="wsp-empty">
         <LitIcon icon="warn" />
@@ -218,7 +218,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
           title={item.title}
           style={px && room ? { width: px, height: room.h / scale, transform: `scale(${scale})` } : undefined}
         />
-        {came !== key && <PageOutline label="Opening the site" />}
+        {came !== key && <PageWaits label="Opening the site" />}
       </div>
     )
   return { tools, bar, body }

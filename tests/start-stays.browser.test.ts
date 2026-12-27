@@ -53,7 +53,7 @@ test.skipIf(!behaviour)('the Workspace of an empty chat stands while the chat is
     const seen = new Set<string>()
     Object.assign(window, { seen })
     const look = () => {
-      seen.add([...document.querySelectorAll('.workspace-pop :is(.wsp-empty, .outlines)')].map((el) => (el.matches('.outlines') ? 'outlines' : 'empty')).join())
+      seen.add([...document.querySelectorAll('.workspace-pop :is(.wsp-empty, .page-waits)')].map((el) => (el.matches('.page-waits') ? 'waits' : 'empty')).join())
       requestAnimationFrame(look)
     }
     look()

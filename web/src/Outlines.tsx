@@ -27,8 +27,10 @@ const Head = ({ of = 'Notes 12', className = '' }: { of?: string; className?: st
 function Pin({ i }: { i: number }) {
   const desktop = useDesktop()
   return <div className="pin">
-    <div className="result-head"><Held><Face /><span className="pin-by"><b>{name(i)}</b><span className="num"><Unread of="Today at 12:41" /></span></span><span className="pin-actions"><Press />{desktop && <Press />}</span></Held></div>
-    <div className="pin-body"><div className="pin-text"><div className="markdown">{said(i)}</div></div></div>
+    <Held>
+      <div className="result-head"><Face /><span className="pin-by"><b>{name(i)}</b><span className="num"><Unread of="Today at 12:41" /></span></span><span className="pin-actions"><Press />{desktop && <Press />}</span></div>
+      <div className="pin-body"><div className="pin-text"><div className="markdown">{said(i)}</div></div></div>
+    </Held>
   </div>
 }
 function Mention({ i }: { i: number }) {
@@ -109,6 +111,8 @@ const PinLine = ({ i }: { i: number }) => <li><span className="vcard-row"><b cla
 const Paper = ({ i }: { i: number }) => <li><span className="vcard-row"><Sign size={16} /><span className="vcard-text">{name(i)}</span><span className="vcard-meta"><Unread of="Page · v2" /></span></span></li>
 const LinkLine = ({ i }: { i: number }) => <li><span className="vcard-row"><Dot /><span className="vcard-text">{name(i)}</span><span className="vcard-meta"><Unread of="Working" /></span></span></li>
 const Cell = () => <span className="emoji-cell"><i className="shape-to-come" style={{ width: 'var(--emoji-glyph, 40px)', height: 'var(--emoji-glyph, 40px)' }} /></span>
+const Folder = ({ i }: { i: number }) => <div className="friend-folder"><div><b>{name(i)}</b><small><Unread of="~/projects/harbour" /></small></div><Room of="Add" /></div>
+const Told = ({ i }: { i: number }) => <li><time className="num"><Unread of="12:41" /></time><span>{cut(i)}</span></li>
 const Lane = ({ i }: { i: number }) => <div className="tl-lane"><div className="tl-name"><span>{one(['Workstation', 'Phone'], i)}</span><small><Unread of="2 h 10 min" /></small></div><div className="tl-track"><i className="tl-used shape-to-come" style={{ left: `${12 + i * 20}%`, width: '34%' }} /></div></div>
 const Happened = ({ i }: { i: number }) => <li><span className="num"><Unread of="26 Dec, 12:41" /></span><span>{said(i)}</span></li>
 const Moment = ({ i }: { i: number }) => <li><time className="num"><Unread of="12:41" /></time><span>{said(i)}</span></li>
@@ -156,6 +160,8 @@ const LISTS = {
   paper: { row: Paper, rows: 3, box: (rows) => <ul className="vcard-list">{rows}</ul> },
   chat: { row: LinkLine, rows: 3, box: (rows) => <ul className="vcard-list">{rows}</ul> },
   emoji: { row: Cell, rows: 63, box: (rows) => <section><h4><Unread of="People" /></h4><div className="emoji-grid">{rows}</div></section> },
+  folder: { row: Folder, rows: 3 },
+  record: { row: Told, rows: 4, box: (rows) => <ol className="friend-record">{rows}</ol> },
   lane: { row: Lane, rows: 2, box: (rows) => <div className="tl-lanes">{rows}<div className="tl-hours" /></div> },
   days: { row: Lane, rows: 2, box: (rows) => (
     <>
@@ -187,13 +193,3 @@ export function Outlines({ of, label, rows, bare }: { of: OutlineOf; label?: str
 
 /** The heading of a list in a panel, on its way. */
 export const HeadUnread = () => <div aria-hidden="true"><Head of="Online 3" /></div>
-
-/** A page or a document on its way, of which nobody knows how it looks. */
-export function PageOutline({ label }: { label: string }) {
-  return (
-    <div className="page-outline" role="status" aria-label={label}>
-      <span className="visually-hidden">{label}</span>
-      {[[56], [94, 88, 97, 62], [36], [90, 95, 71]].map((lines, i) => <div key={i} aria-hidden="true">{lines.map((w, j) => <i key={j} className={`skeleton-bar${j ? '' : ' name'}`} style={{ width: `${w}%` }} />)}</div>)}
-    </div>
-  )
-}

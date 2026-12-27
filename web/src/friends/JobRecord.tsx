@@ -6,7 +6,7 @@ import { ApiError } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
 import { inSentence } from '../direction.ts'
 import { clock, fromTime } from '../text.ts'
-import { WaitLine } from '../WaitRing.tsx'
+import { Outlines } from '../Outlines.tsx'
 import type { Friend } from './connect.ts'
 import { workApi, type FriendJob, type RecordLine } from './work.ts'
 
@@ -44,7 +44,7 @@ export function Record({ friend, job, onClose }: { friend: Friend; job?: Pick<Fr
   useEffect(() => { if (!runs) return; const t = window.setTimeout(() => setAgain(again + 1), 2_000); return () => window.clearTimeout(t) }, [runs, again])
   return (
     <Dialog title={!job ? 'What was done' : live ? 'What it does' : 'What it did'} sub={job ? `in “${inSentence(job.name)}”` : `with ${inSentence(friend.name)}`} className="friend-agents" onClose={onClose}>
-      {!said && !error && <p role="status"><WaitLine>Reading</WaitLine></p>}
+      {!said && !error && <Outlines of="record" label="Reading what was done" />}
       {error && <p role="alert">{error}</p>}
       {said && !said.whole && <p role="alert"><b>An entry was changed or taken out after it was written.</b></p>}
       {said && !rows.length && <p>Nothing yet.</p>}

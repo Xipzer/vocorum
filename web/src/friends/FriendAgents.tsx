@@ -19,6 +19,8 @@ import { Radios } from '../SettingsKit.tsx'
 import { store, useStore } from '../store.ts'
 import { clock, machineLabel } from '../text.ts'
 import { WaitLine } from '../WaitRing.tsx'
+import { PageWaits } from '../LoadingRows.tsx'
+import { Outlines } from '../Outlines.tsx'
 import { friendBy, friendIn, keepFriend, openAgents, type Friend } from './connect.ts'
 import { cardStands } from './FriendLine.tsx'
 import { Record, WhatItDid } from './JobRecord.tsx'
@@ -129,7 +131,7 @@ function Hidden({ friend, folder, onClose }: { friend: Friend; folder: Folder; o
   const row = (file: string) => <Check key={file} label={file} checked={!show.includes(file)} onChange={() => void say(show.includes(file) ? show.filter((f) => f !== file) : [...show, file])} />
   return (
     <Dialog title={`Hidden in ${inSentence(folder.name)}`} className="friend-agents" onClose={onClose}>
-      {!found && !error && <p role="status"><WaitLine>Looking for secrets</WaitLine></p>}
+      {!found && !error && <PageWaits label="Looking for secrets" />}
       {found && (show.length + found.hidden.length + found.keys.length ? <p>They look like secrets. Those with a tick are empty for <bdi>{friend.name}</bdi>’s agents.</p> : <p>Nothing in it looks like a secret.</p>)}
       {found && [...new Set([...show, ...found.hidden])].filter((f) => !found.keys.includes(f)).map(row)}
       {found && found.keys.length > 0 && <><h3>With a key in the text</h3>{found.keys.map(row)}</>}
@@ -149,7 +151,7 @@ function Projects({ machine, titled, row }: { machine: MachineSummary; titled: b
   }, [machine.name, machine.registration_id])
   return <>
     {titled && <h3>{machineLabel(machine.name)}</h3>}
-    {failed ? <p>{machineLabel(machine.name)} did not answer.</p> : !list ? <p role="status"><WaitLine>Looking for your projects</WaitLine></p> : list.length ? list.map(row) : <p>No projects on it.</p>}
+    {failed ? <p>{machineLabel(machine.name)} did not answer.</p> : !list ? <Outlines of="folder" label="Looking for your projects" /> : list.length ? list.map(row) : <p>No projects on it.</p>}
   </>
 }
 

@@ -33,11 +33,11 @@
   width: 100%;
   height: 100%;
 }
-/* A dialog's whole content that is still to come: in its middle, however the dialog lays out its lines. */
-.modal-body > .loading-mark {
-  display: grid;
-  margin: 24px auto;
-}
+/* A page, panel, tab or dialog in which nothing stands yet (LoadingRows.tsx PageWaits, which gives it the height that is left).
+   A panel as high as what is in it has room for the mark. What is there within a moment shows none. */
+.page-waits { flex: none; grid-column: 1 / -1; align-self: stretch; box-sizing: border-box; display: grid; place-items: center; width: 100%; min-height: 200px; }
+.modal-body > .page-waits { min-height: 120px; }
+.page-waits > .loading-mark { --mark-wait: 200ms; margin: 0; animation: loading-wait 1ms 200ms step-end backwards; }
 /* It waits a moment before it shows (outlines.css), and draws itself from then on. */
 .loading-mark.quiet { --mark-wait: 200ms; }
 .loading-mark.quiet .mark-v { stroke: var(--text-muted); }

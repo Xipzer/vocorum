@@ -120,7 +120,7 @@ test.skipIf(!behaviour)('the mark of a page that loads stands in the middle of i
   try {
     // No answer comes for the docked chats here: the page stays as it is while it asks.
     await f.go(p, '#/x/docked')
-    const mark = p.locator('.dock-page > .loading-mark')
+    const mark = p.locator('.dock-page > .page-waits .loading-mark')
     await mark.waitFor()
     const [m, page, head] = [await box(mark), await box(p.locator('.dock-page')), await box(p.locator('.dock-page > .chat-header'))]
     expect(Math.abs((m.left + m.right) / 2 - (page.left + page.right) / 2)).toBeLessThanOrEqual(1)
@@ -188,7 +188,7 @@ test.skipIf(!behaviour)('how many results there are starts where the results do'
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.chat-header').getByRole('button', { name: /Search/ }).tap()
     await p.locator('input[aria-label="Search messages"]').fill('calendar')
-    const first = p.locator('.search-body .result').first()
+    const first = p.locator('.search-body .result:not(.outlines *)').first()
     await first.waitFor()
     const inner = await first.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft))
     expect(Math.abs((await box(p.locator('.search-body .panel-meta > .num'))).left - inner)).toBeLessThanOrEqual(1)

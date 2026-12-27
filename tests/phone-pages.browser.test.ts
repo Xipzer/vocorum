@@ -86,7 +86,7 @@ test.skipIf(!behaviour)('a page is shown in its own letters: no line of it break
       if (window !== top) return
       const w = window as unknown as { came?: boolean; shown?: number }
       new MutationObserver(() => {
-        if (document.querySelector('.wsp-body .page-outline')) w.came = true
+        if (document.querySelector('.wsp-body .page-waits')) w.came = true
         else if (w.came) w.shown ??= Date.now()
       }).observe(document, { childList: true, subtree: true })
     })
@@ -106,7 +106,7 @@ test.skipIf(!behaviour)('letters that do not come are not waited for', async () 
   const p = await onPhone('tables-v3', async (page) => { await page.route('**/kit/**/*.woff2', () => {}) })
   try {
     await (await inside(p)).locator('h1').waitFor()
-    await expect.poll(() => p.locator('.wsp-body .page-outline').count(), { timeout: 3000 }).toBe(0)
+    await expect.poll(() => p.locator('.wsp-body .page-waits').count(), { timeout: 3000 }).toBe(0)
   } finally { await p.context().close() }
 })
 

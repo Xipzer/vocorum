@@ -15,12 +15,14 @@ const SCREENS = ['computer', 'iPad', 'phone'] as const
 /** A list that comes in under others, which are read in the same time: how much those take is not known before. */
 const UNDER_OTHERS = /^(computer: Loading inbox|\w+: Loading members)$/
 /** What an empty list says in the place of its rows. */
-const EMPTY = /^(No|Nothing)\b/
+const EMPTY = /^(No|Nothing|Docked chats are locked)\b/
 
 const wrong = (screen: Screen, load: Load) => {
   const who = `${screen}: ${load.label}`, all: string[] = []
+  // What nobody knows the look of waits with the mark, in the middle of its room.
+  if (load.mark && (Math.abs(load.mark[0]) > 4 || Math.abs(load.mark[1]) > 10)) all.push(`${who}: the mark is ${load.mark.join(', ')} px off the middle of its room`)
   if (EMPTY.test(load.said) || !load.said) return all
-  if (!load.own) all.push(`${who}: none of its boxes is one of the list's, which says ${load.said}`)
+  if (!load.room && !load.own) all.push(`${who}: none of its boxes is one of the list's, which says ${load.said}`)
   if (load.still && !UNDER_OTHERS.test(who)) for (const o of load.off) {
     if (Math.abs(o.y) > 1.5) all.push(`${who}: ${o.box} comes ${o.y} px lower`)
     // What is as wide as the one that came is a row or a picture; words are as wide as they are.

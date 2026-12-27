@@ -38,17 +38,17 @@ test.skipIf(!behaviour)('computer: pins wait as an outline, and are there at onc
     await f.go(p, `#/c/${thread.id}`)
     const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' })
     const moment = p.evaluate(() => new Promise<{ hiddenFor: number; high: number }>((done) => {
-      let from = 0, high = 0
-      // From when it is put on the page, not from the next frame: that one is late on a busy computer.
+      let from: Animation | undefined, high = 0
+      // By the clock of its own motion: a busy computer hears late that it stands there.
       const look = () => {
         const el = document.querySelector('.pins-panel .outlines')
-        if (el && !from) { from = performance.now(); high = el.getBoundingClientRect().height }
+        if (el && !from) { from = el.getAnimations().find((a) => (a as CSSAnimation).animationName === 'loading-wait'); high = el.getBoundingClientRect().height }
         return el
       }
       new MutationObserver(look).observe(document.body, { childList: true, subtree: true })
       const frame = () => {
         const el = look()
-        if (el && getComputedStyle(el).visibility === 'visible') return done({ hiddenFor: performance.now() - from, high })
+        if (el && getComputedStyle(el).visibility === 'visible') return done({ hiddenFor: from ? Number(document.timeline.currentTime) - Number(from.startTime) : 0, high })
         requestAnimationFrame(frame)
       }
       frame()

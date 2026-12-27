@@ -22,13 +22,8 @@
 /* A long list's outline fades towards its foot: how many there are is not known yet. */
 .outlines[data-long] { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
 
-.page-outline { flex: 1; display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 24px 20px; }
-.page-outline > div { display: flex; flex-direction: column; gap: 8px; }
-.page-outline .skeleton-bar { height: 10px; margin: 0; border-radius: 5px; }
-.page-outline .skeleton-bar.name { height: 16px; border-radius: 8px; }
-
 /* What is there within a moment shows no sign that it was waited for; its room is kept from the start.
    A screen has the sign for itself, so a whole page's mark (LoadingMark) does not wait. */
-.outlines, .page-outline, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
-:where(html:not([data-motion='reduce'])) :is(.outlines, .page-outline) { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
+.outlines, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
+:where(html:not([data-motion='reduce'])) .outlines { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
 @keyframes loading-wait { from { visibility: hidden; } }

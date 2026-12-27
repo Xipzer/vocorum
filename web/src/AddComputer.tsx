@@ -8,7 +8,7 @@ import { CommandLine } from './CommandLine.tsx'
 import { Confirm } from './Confirm.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
-import { LoadingMark } from './LoadingRows.tsx'
+import { PageWaits } from './LoadingRows.tsx'
 import { appCan, native } from './native.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
@@ -115,7 +115,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
         : page && can && <button type="button" className="button success" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
   return (
     <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
-      {!page ? (loading.text ? <NotLoaded reads={read} meanwhile={<LoadingMark />}>Couldn’t load your computers.</NotLoaded> : <LoadingMark />)
+      {!page ? (loading.text ? <NotLoaded reads={read} meanwhile={<PageWaits label="Loading" />}>Couldn’t load your computers.</NotLoaded> : <PageWaits label="Loading" />)
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{machineLabel(came.name)} is connected.</WaitLine> : <WaitLine>{machineLabel(came.name)} was added. Its agent is starting</WaitLine>}</p>
         ) : open ? <>

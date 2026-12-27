@@ -8,7 +8,7 @@ import { ErrorNote, FormError } from '../ErrorNote.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { StopButton } from '../StopButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
-import { LoadingMark } from '../LoadingRows.tsx'
+import { PageWaits } from '../LoadingRows.tsx'
 import { W } from '../menu-words.ts'
 import { appPlatform } from '../native.ts'
 import { handling } from '../perf.ts'
@@ -43,7 +43,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
           </div>
         )}
       </header>
-      {open === null ? <LoadingMark /> : !open ? <Locked /> : !list ? <LoadingMark /> : picked === OWN ? <OwnDevices /> : dock ? <OneDock key={dock.id} dock={dock} onSheet={setSheet} /> : <None />}
+      {open === null ? <PageWaits label="Loading" /> : !open ? <Locked /> : !list ? <PageWaits label="Loading" /> : picked === OWN ? <OwnDevices /> : dock ? <OneDock key={dock.id} dock={dock} onSheet={setSheet} /> : <None />}
       {open && sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
   )
@@ -128,7 +128,7 @@ function Compare({ dock }: { dock: Dock }) {
     </div>
   )
   if (codes?.step === 'waits' || codes?.step === 'matched') return <Step icon="shield" title="Waiting for the other person">They have to say that the codes match, too.</Step>
-  if (codes) return <div className="dock-step"><LoadingMark label="Getting the codes" /></div>
+  if (codes) return <div className="dock-step"><PageWaits label="Getting the codes" /></div>
   if (warning?.dead || dock.state === 'undocked') return (
     <Step icon="warn" title={warning ? 'This link has ended' : 'Undocked'} foot={<PressButton className="button" busy={busy} onPress={() => run('forget', { dock: dock.id }, () => pick(null))}>Remove</PressButton>}>
       {warning && (DIFFERED.has(warning.why) ? 'The codes did not match. Someone may stand between you: talk before trying a new link.' : 'It was stopped three times. Make a new link to try again.')}
@@ -238,7 +238,7 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
     window.addEventListener('focus', seen)
     return () => window.removeEventListener('focus', seen)
   })
-  if (!said) return <div className="messages-wrap dock-messages"><LoadingMark /></div>
+  if (!said) return <div className="messages-wrap dock-messages"><PageWaits label="Loading" /></div>
   const entries = [...said.messages, ...said.lines].sort((a, b) => a.at - b.at)
   const person = personOf(dock)
   const lastCopied = entries.findLastIndex((e) => !isLine(e) && e.copiedFrom)
