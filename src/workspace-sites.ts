@@ -277,6 +277,8 @@ export class WorkspaceSites {
 
   private fail(res: http.ServerResponse, status: number, message: string) {
     if (res.headersSent) return void res.destroy()
+    // A picture or a script of the site needs no page.
+    if ((res.req.headers['sec-fetch-mode'] ?? 'navigate') !== 'navigate') return void res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(message)
     res.writeHead(status, REFUSAL_HEADERS).end(refusalPage(message, '', res.req.headers['user-agent'], status === 502 ? 'there' : 'here'))
   }
 

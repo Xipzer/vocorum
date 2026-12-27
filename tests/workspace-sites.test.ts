@@ -211,6 +211,9 @@ test('the link never changes: a new port on the machine, a closed item published
   const stopped = await get(one.url)
   expect(stopped.status).toBe(502)
   expect(stopped.body).toContain('the site is stopped')
+  // Its pictures and scripts get the words alone.
+  const part = await get(`${new URL('/logo.png', one.url)}`, { 'sec-fetch-mode': 'no-cors' })
+  expect([part.status, part.headers['content-type'], part.body]).toEqual([502, 'text/plain; charset=utf-8', expect.stringMatching(/^Nothing answers on port 1 .* the site is stopped$/)])
   expect((await hub.workspace.sites.of(thread.id, 'web'))!.status).toBe('stopped')
   const two = (await (await put(thread.id, 'web', { port: sitePort })).json()) as { url: string; v: number }
   expect(two).toMatchObject({ url: one.url, v: 2 })

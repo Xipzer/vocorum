@@ -89,10 +89,12 @@ export const refusalPage = (said: string, next: string, userAgent?: string, wron
 /** What such a page may do: nothing but be seen. */
 export const REFUSAL_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }
 export const noAccessPage = (userAgent?: string) => refusalPage("You don't have access here", 'If this is a mistake, ask the person who invited you.', userAgent)
-const linkOverPage = (userAgent?: string) => refusalPage('This link no longer works', 'Open it again from its chat in Vocorum.', userAgent)
+const linkOverPage = (next: string, userAgent?: string) => refusalPage('This link no longer works', next, userAgent)
+/** An app's download belongs to a pairing code and ends with it. */
+export const codeOverPage = (userAgent?: string) => linkOverPage('Ask for a new code, then set up this device again.', userAgent)
 /** A signed link that ran out, or whose page is gone, opened by a person: he is told. What a page or the app asks for gets no page. */
 export function overLink(req: http.IncomingMessage, res: http.ServerResponse) {
   if (req.method !== 'GET' || req.headers['sec-fetch-mode'] !== 'navigate') return false
-  res.writeHead(404, REFUSAL_HEADERS).end(linkOverPage(req.headers['user-agent']))
+  res.writeHead(404, REFUSAL_HEADERS).end(linkOverPage('Open it again from its chat in Vocorum.', req.headers['user-agent']))
   return true
 }

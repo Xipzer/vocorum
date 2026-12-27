@@ -20,7 +20,7 @@ import type { Download } from './app-releases.ts'
 import { HttpError } from './auth.ts'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
-import { firstPage } from './first-page.ts'
+import { codeOverPage, firstPage, REFUSAL_HEADERS } from './first-page.ts'
 import { listenAt } from './open-door.ts'
 import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
 import { AT_ONCE, HELD_MB, WIDE, wideUploads } from './upload-window.ts'
@@ -716,7 +716,11 @@ export class PrivateListener {
     const download = /^\/app\/([A-Z0-9]{6}|[A-Z0-9]{10})\/([A-Za-z0-9][A-Za-z0-9._+-]{0,200})$/.exec(pathname)
     if (download && this.hooks.installers && this.hooks.sendInstaller) {
       const valid = await this.hooks.installers(download[1]!, req.socket.remoteAddress ?? '')
-      if (!valid?.some((i) => i.file === download[2])) return res.writeHead(404, headers).end()
+      if (!valid?.some((i) => i.file === download[2])) {
+        // Over plain HTTP no browser says whether it navigates; what it would like to have tells it.
+        if (req.method !== 'GET' || !/\btext\/html\b/.test(req.headers.accept ?? '')) return res.writeHead(404, headers).end()
+        return res.writeHead(404, { ...headers, ...REFUSAL_HEADERS }).end(codeOverPage(req.headers['user-agent']))
+      }
       if (this.hooks.sendInstaller(req, res, download[2]!)) return
       return res.writeHead(404, headers).end()
     }
