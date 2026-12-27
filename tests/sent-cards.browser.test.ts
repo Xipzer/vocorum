@@ -1,0 +1,37 @@
+// Cards an agent sends with components, at a phone's width.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { AttachmentBuilder } from 'discord.js'
+import { ready, startFold, type Fold } from './fold-kit.ts'
+
+const V2 = 1 << 15
+let f: Fold
+const ids: Record<string, string> = {}
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  const say = async (name: string, body: object) => { ids[name] = (await f.demo.website.send(body as never)).id }
+  const section = (words: string, label: string) => ({ type: 9, components: [{ type: 10, content: words }], accessory: { type: 2, style: 2, label, custom_id: label } })
+  const pick = (id: string) => ({ type: 1, components: [{ type: 3, custom_id: id, placeholder: 'Select an option', options: [{ label: 'One', value: '1' }] }] })
+  await say('sections', { flags: V2, components: [{ type: 17, components: [section('**Breadcrumbs**\nTwo of nine pages', 'Open the comparison'), { type: 14 }, section('**Header**', 'Open')] }] })
+  await say('lists', { content: 'Three lists', components: [pick('a'), pick('b'), pick('c')] })
+  await say('box', { flags: V2, components: [{ type: 17, components: [pick('d'), pick('e')] }] })
+  await say('many', { content: 'Which of them?', components: [{ type: 1, components: [{ type: 3, custom_id: 'many', placeholder: 'Select an option', max_values: 12, options: Array.from({ length: 12 }, (_, i) => ({ label: `Option ${i + 1}`, value: String(i) })) }] }] })
+  await say('form', { content: 'A form', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Fill in', custom_id: 'fill' }] }] })
+  await say('file', { content: 'The rows', files: [new AttachmentBuilder(Buffer.from('name,count\npears,12\n'), { name: 'rows.csv' })] })
+}, 90_000)
+afterAll(async () => { if (f) await f.stop() })
+
+test.skipIf(!ready).each([440, 320])('a button beside words leaves them their room and stands in their middle, at %i', async (width) => {
+  const p = await f.page({ width, height: 800 }, {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const all = p.locator(`#m-${ids['sections']} .section`)
+    await all.first().waitFor()
+    const sections = await all.evaluateAll((all) => all.map((e) => {
+      const words = e.querySelector('.section-body')!.getBoundingClientRect(), button = e.querySelector('button')!.getBoundingClientRect(), box = e.getBoundingClientRect()
+      return { room: words.width >= 128, right: Math.round(box.right - button.right), under: button.top >= words.bottom, off: Math.abs((words.top + words.bottom - button.top - button.bottom) / 2) }
+    }))
+    expect(sections.map(({ off: _, ...s }) => s)).toEqual([{ room: true, right: 0, under: width === 320 }, { room: true, right: 0, under: false }])
+    expect(sections[1]!.off).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)

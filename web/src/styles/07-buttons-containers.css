@@ -125,15 +125,20 @@
 .container > .separator {
   background: rgb(var(--tint-rgb) / 0.08);
 }
+/* Its button stands at the first line, and words lower than the button in the button's middle. Where the button leaves the
+   words too little room it goes under them, still at the right. */
 .section {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   align-items: flex-start;
 }
 .section-body {
   flex: 1;
-  min-width: 0;
+  min-width: 128px;
+  align-self: center;
 }
+.section > :not(.section-body) { margin-left: auto; }
 .separator {
   height: 1px;
   background: var(--line-strong);
