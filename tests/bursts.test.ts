@@ -161,3 +161,31 @@ test('a page nobody sees is told when it is seen again, or after a minute; what 
     expect(told).toContain('all')
   } finally { vi.useRealTimers() }
 })
+
+test('the chats that are unread are known by name: one read, marked unread, or two at once', async () => {
+  vi.spyOn(api, 'inbox').mockResolvedValue({ mentions: [] } as never)
+  store.apply('MESSAGE_CREATE', message('9970'))
+  await lineRun()
+  expect(store.unread.has('81')).toBe(true)
+  store.apply('MESSAGE_ACK', { channel_id: '81', message_id: '9970', manual: false })
+  await lineRun()
+  expect(store.unread.has('81')).toBe(false)
+  store.apply('MESSAGE_ACK', { channel_id: '81', message_id: '9969', manual: true })
+  await lineRun()
+  expect(store.unread.has('81')).toBe(true)
+  store.markSeen('81')
+  expect(store.unread.has('81')).toBe(false)
+  // Several at once: each is asked about, though the first has moved the marks already.
+  store.apply('MESSAGE_CREATE', { ...message('9980'), channel_id: '71' })
+  store.apply('MESSAGE_CREATE', message('9981'))
+  await lineRun()
+  expect([...store.unread]).toEqual(expect.arrayContaining(['71', '81']))
+  store.markAllSeen(['71', '81'])
+  expect(['71', '81'].filter((id) => store.unread.has(id))).toEqual([])
+  // The hub's own copy names no chat: all are compared.
+  store.apply('MESSAGE_CREATE', message('9990'))
+  await lineRun()
+  vi.spyOn(api, 'state').mockResolvedValue({ ...given(), read: { '71': '9999', '81': '9999' } } as never)
+  await store.loadState()
+  expect(['71', '81'].filter((id) => store.unread.has(id))).toEqual([])
+})

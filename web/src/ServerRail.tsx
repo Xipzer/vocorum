@@ -19,7 +19,7 @@ import { usePicture } from './picture.ts'
 import { markOf, useRailDrag } from './rail-drag.ts'
 import { hex } from './SettingsKit.tsx'
 import { usePress } from './Sheet.tsx'
-import { callersIn, nameOfUser, sameShown, sameValues, snowflakeGt, store, useStore, useWithLasts } from './store.ts'
+import { byId, callersIn, nameOfUser, sameShown, sameValues, store, useStore, useWithLasts } from './store.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { useCallChannel } from './voice.ts'
 
@@ -129,20 +129,21 @@ function Ghost({ id, into, self, spot, landing, rail, onLanded, children }: { id
   return createPortal(<div ref={self} className="rail-ghost" aria-hidden>{children}</div>, document.body)
 }
 
-/** What the servers show for their chats: whether one of them is unread, and the mentions in each. A hub keeps thousands
- *  of chats and each message anywhere asks, so they are gone through only when something of that has moved. */
+/** What the servers show for their chats: whether one of them is unread, and the mentions in each. Each message anywhere
+ *  asks, so they are gone through only when something of that has moved, and of thousands only those that say something. */
 type News = { unread: Record<string, true>; count: Record<string, number> }
 const sameNews = (a: News, b: News) => a === b || (sameValues(a.unread, b.unread) && sameValues(a.count, b.count))
 function useNews(clock: number): News {
   const last = useRef<{ of: HubState; mentions: Record<string, number>; marks: number; clock: number; news: News } | null>(null)
-  return useWithLasts(({ state, seen, mentions }) => {
+  return useWithLasts(({ state, mentions }) => {
     const { marks } = store, kept = last.current
     if (kept?.marks === marks && kept.mentions === mentions && kept.clock === clock && sameShown(kept.of, state)) return kept.news
     const news: News = { unread: {}, count: {} }
-    for (const list of [state!.channels, state!.threads]) for (const c of list) {
-      const id = c.guild_id ?? state!.guild.id
-      if (mentions[c.id]) news.count[id] = (news.count[id] ?? 0) + mentions[c.id]!
-      if (!news.unread[id] && snowflakeGt(store.last(c.id), seen[c.id]) && !effective(state!, c).mutedUntil) news.unread[id] = true
+    for (const id of new Set([...store.unread, ...Object.keys(mentions)])) {
+      const c = byId(state!.channels, id) ?? byId(state!.threads, id), server = c?.guild_id ?? state!.guild.id
+      if (!c) continue
+      if (mentions[id]) news.count[server] = (news.count[server] ?? 0) + mentions[id]!
+      if (!news.unread[server] && store.unread.has(id) && !effective(state!, c).mutedUntil) news.unread[server] = true
     }
     last.current = { of: state!, mentions, marks, clock, news }
     return news

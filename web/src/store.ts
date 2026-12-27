@@ -631,25 +631,46 @@ class Store {
   // message seldom changes either (its chat was unread already), so what shows them follows this number, which moves
   // with one of them, and not every message. Only the chats that moved are asked about.
   marks = 0
+  /** Those with a message newer than he has read, muted ones too: few of the thousands a hub keeps. */
+  readonly unread = new Set<string>()
   private markedSeen: Data['seen'] = {}
   private markedMoves = 0
+  // Which chats were read since, where that is known: he reads one or a few of thousands. Else (the hub's own copy) all
+  // of them are compared.
+  private readIn: { from: Data['seen']; to: Data['seen']; ids: string[] } | null = null
+  private setRead(ids: string[], seen: Data['seen'], mentions = this.data.mentions) {
+    const since = this.readIn?.to === this.data.seen ? this.readIn : { from: this.data.seen, ids: [] }
+    this.readIn = { from: since.from, to: seen, ids: [...since.ids, ...ids] }
+    this.keepSeen()
+    this.set({ seen, mentions })
+  }
   private countMarks() {
-    const { seen, state } = this.data, before = this.markedSeen, moved = this.newest.untold
+    const { seen, state } = this.data, before = this.markedSeen, moved = this.newest.untold, read = this.readIn
     // Asked as all are told, and again as those of each chat are.
     if (seen === before && this.newest.moves === this.markedMoves) return
     this.markedSeen = seen
+    this.readIn = null
     this.markedMoves = this.newest.moves
     const now = Date.now()
-    const turned = (id: string) => {
-      const last = this.last(id), was = moved.has(id) ? moved.get(id) : last
-      if (snowflakeGt(last, seen[id]) !== snowflakeGt(was, before[id])) return true
+    let turned = false
+    const ask = (id: string) => {
+      const last = this.last(id), was = moved.has(id) ? moved.get(id) : last, unread = snowflakeGt(last, seen[id])
+      if (unread !== this.unread.has(id)) {
+        turned = true
+        if (unread) this.unread.add(id)
+        else this.unread.delete(id)
+      }
+      if (turned) return
       const thread = last !== was && state ? byId(state.threads, id) : undefined
-      return thread !== undefined && recentUntil(thread, last) > now !== recentUntil(thread, was) > now
+      turned = thread !== undefined && recentUntil(thread, last) > now !== recentUntil(thread, was) > now
     }
-    for (const id of moved.keys()) if (turned(id)) return void this.marks++
-    if (seen === before) return
-    for (const id in seen) if (seen[id] !== before[id] && turned(id)) return void this.marks++
-    for (const id in before) if (!(id in seen) && turned(id)) return void this.marks++
+    for (const id of moved.keys()) ask(id)
+    if (read?.from === before && read.to === seen) for (const id of read.ids) ask(id)
+    else if (seen !== before) {
+      for (const id in seen) if (seen[id] !== before[id]) ask(id)
+      for (const id in before) if (!(id in seen)) ask(id)
+    }
+    if (turned) this.marks++
   }
 
   private toldSessions: Data['sessions'] = {}
@@ -3015,8 +3036,7 @@ class Store {
     const seen = { ...this.data.seen }
     if (messageId) seen[channelId] = messageId
     else delete seen[channelId]
-    this.keepSeen()
-    this.set({ seen })
+    this.setRead([channelId], seen)
   }
 
   // The offline copy of what was read (the hub has the reads themselves): written when the state
@@ -3059,11 +3079,10 @@ class Store {
     const last = messageId ?? this.last(channelId)
     if (!last || !snowflakeGt(last, this.data.seen[channelId])) return
     const seen = { ...this.data.seen, [channelId]: last }
-    this.keepSeen()
     // The mention counts stay the same object unless this chat had some: every view of them
     // (the sidebar among them) would be drawn again for nothing.
     const { [channelId]: cleared, ...mentions } = this.data.mentions
-    this.set(cleared ? { seen, mentions } : { seen })
+    this.setRead([channelId], seen, cleared ? mentions : undefined)
     this.release(channelId)
     // A quick pass through threads costs one request. If a badge went away,
     // send that batch this turn, while the view is still alive. A bulk
@@ -3199,9 +3218,8 @@ class Store {
       }
     }
     if (!entries.length) return
-    this.keepSeen()
     this.queueBulk(entries)
-    this.set(cleared ? { seen, mentions } : { seen })
+    this.setRead(entries.map(([id]) => id), seen, cleared ? mentions : undefined)
     for (const [id] of entries) this.release(id)
     window.clearTimeout(this.readTimer)
     if (cleared) queueMicrotask(this.flushReads)
