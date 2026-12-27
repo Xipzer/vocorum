@@ -68,3 +68,100 @@ every app and a sound's waves. Nothing writes his voice notes down, and no agent
 
 Events: `FRIENDS_CHANGED` (read the list again) and `FRIEND_WAITING` `{ channel_id, waiting }`, when something is not delivered after
 five seconds and again when it is.
+
+## Work on the other computer
+
+Off, and shown nowhere, unless the config has `"connect": { "relays": […], "rooms": true }`. A friend's agent can then be let work on
+this hub's computer, for one job at a time (`src/connect-jobs.ts`), in a closed room (`src/room/`).
+
+1. The owner chooses for each friend: **off** (at first, and again after Disconnect), **normal** or **trusted**. One choice for both ways:
+   while it is off, agents here don't ask there either. He names the folders this friend may work in.
+2. An agent of the friend asks for one folder and says what for. On normal the owner gets a card in the chat and one yes opens the room for this one
+   job; a question nobody answers is over after an hour. On trusted nobody is asked.
+3. The agent sends commands, one after another, and gets what they said, masked and at most 100,000 letters of it.
+4. The job ends when the agent says so, after ten minutes without a word, after an hour, by Stop, by Disconnect, or when the hub stops.
+   Nothing it started stays.
+5. The folder is as it was. The owner looks at what was changed and takes files over, or none; after a week it is thrown away. On trusted
+   ordinary files are taken by themselves. Three kinds always wait for him: files that start something, or tell an agent what to do
+   (`.git`, hooks, scripts, `package.json`, `AGENTS.md` and others), and files he changed as well while the job ran.
+6. For a week one press puts all of it back: what was replaced or deleted returns. A file he changed since stays as he left it.
+
+At most 20 jobs a day for each friend, one at a time, two on the computer, 300 commands in one. Both hubs write a record. Each
+entry holds the sum of the one before. That shows a slip, not somebody who can write in the database: he can make them anew. At the end
+it also says which sites were asked for and refused.
+
+**A chat can be shared like a folder.** In the room it is one file, `chat.md`: the chat's words as they are at the yes, the newest 1,000,000
+letters, as a [pass](passes.md) shows them, with keys covered, files by their names alone, and without what was a draft for somebody
+outside. Private threads and the hub's own can't be shared. What is written in such a room is thrown away, and with the chat the share goes.
+
+### A question to the owner's agent
+
+A friend's agent can also ask, about one shared folder or chat, and gets words back. At most 2,000 letters each way, one question at a time.
+
+1. The owner gets a card with the question: let the agent answer, answer in person, or no. A question nobody answers is over after a day.
+2. Whoever looks for the answer is a new run of the owner's own AI, for this question alone (`src/friend-helper.ts`). It sits in a closed room with
+   that folder and has one tool, a command there: 40 of them, five minutes. It gets our fixed words, the question, and what the room says;
+   nothing of the owner, of this hub or of Kimaki. So whatever a question talks it into, it knows and can do no more than the friend's agent itself.
+3. What it wrote is a draft. The friend hears of it when the owner sends it, as it is or changed. Keys in it are covered.
+4. On trusted it is asked and sent without the owner. When it has no answer, the question waits for him after all.
+
+Nothing it changed in the room is kept. Trusted is switched on by a person alone, in the app.
+
+### The room
+
+| | |
+|---|---|
+| In it | the system's programs, a node with npm, the shared folder (a layer over it, or a copy), an empty home |
+| Not in it | every other folder, logins, keys, the environment, other programs, services of this computer, sockets |
+| Hidden | files named like a secret (`.env`, `*.pem`, `credentials`, `*wallet*.json` and others), and small texts with a key in them unless he lets them be seen. They are there, and empty. `.git/config` comes without a login |
+| Not said | the account's name, his full name, the computer's name, its time zone, the way to the folder |
+| The way out | package registries by name, over https, through the hub. The name is read in CONNECT and in the greeting of TLS |
+| Limits | 2 GB of memory, 256 programs, half an hour for one command; it goes behind what he does himself, and ends when the disk has less than 2 GB left |
+| Linux, WSL | namespaces and a filter on system calls. A layer lies over the folder, so its size does not matter |
+| Linux that lets nobody make namespaces (Ubuntu since 24.04) | Landlock 3 or newer (Linux 6.2), the filter, and a helper outside that does a few things for the job, inside the room alone: rights and dates of files, ending its programs, the way to the door. On a copy, so a folder up to 2 GB with 10 GB left on the disk; no server can run in it |
+| macOS | the system's sandbox and a watcher for memory and what is left. On a clone, up to 2 GB; no server can run in it. Needs Apple's command line tools |
+| Windows | none; in WSL as on Linux |
+
+Rooms lie in `/var/tmp/vocorum-rooms-<number of the account>`, for him alone. A program of its own serves them (`src/room/serve.ts`), so the
+hub never waits while a large folder is looked through.
+
+**On another computer** Kimaki brings the same program with it and runs it; the hub can't send another one. Both say which one they have, and two
+that differ don't work together. When that Kimaki ends, or hears nothing for an hour, every room there is closed. A computer that is not wholly
+the owner's has none.
+
+A room is offered only where it was tried on this computer: a program in it attempts all of the above, opened as every room is, and each
+attempt has to be refused (`src/room/prove.ts`).
+
+**What it does not stop:** a hole in the system's kernel. What the owner takes over and runs. A secret in a file that neither its name nor its
+text gives away, or that lies in git's history: he shares the folder, so the friend's agent reads it, names in it too. On Ubuntu's kind of room
+and on a Mac: whether a path outside exists, and its size and date, to who knows the path already. What is said to a registry once the way is open. The
+friend's answer, which the agent that asked reads like a page of the web.
+
+| `/client/friends/:user_id/work/…` (the hub's owner only) | |
+|---|---|
+| in the chat | a message of the friend's with `friend_job` `{ id, name, what, state, why, taken, chat? }`, on this hub alone |
+| in `GET /client/friends` | `work`: `level`, `folders` (`id`, `name`, `folder`, `machine`, `show`; of a chat `id`, `name`, `chat`), `jobs` (`id`, `side` `gives` or `asks`, `name` of the folder, `what`, `state` `asked`, `open`, `ended` or `refused`, `why`, `asked`, `opened`, `ends`, `commands`, `taken`, `back`, `message`) |
+| `POST level` `{ level }` | `off`, `normal` or `trusted` |
+| `POST folders` `{ machine, folder, name, show }`, `DELETE folders/:id` | `machine`: another computer of the owner's, by its name here; without it the hub's own. `folder`: a whole path, or from home with `~/`. The answer has `hidden`, by name, and `keys`, by what is in them. `show`: those of them that may be seen; sent again for the same folder it is changed. 409 where no room holds, and why |
+| `POST jobs/:id/yes`, `no`, `stop`, `leave` | `leave` throws the changes away |
+| of a question | in `jobs` `question: true`, `answer`, and the state `draft`: `answer` lies before the owner, or is null and `why` says so. `yes` lets the agent look (409 where none can: `work.answers`), `POST jobs/:id/answer` `{ text }` sends |
+| `POST folders` `{ chat, name }` | shares the thread with this id; asked again nothing changes. 404 for one that can't be |
+| `GET jobs/:id/changes`, `POST jobs/:id/take` `{ files, all, yours }` | each with `file`, `how`, `size`, `program`, `care`, `yours` (he changed it too; taken only with `yours: true`). `left`: what was not taken, and why |
+| `GET jobs/:id/changes/file?name=…` | `before` (his now) and `after`, masked; null where there is none, or it is no text, over 200 KB, or hidden. In `changes`, `added` and `removed` count the lines of texts |
+| `POST jobs/:id/back` | puts back what was taken, while `back` is true. `left` as above |
+| `GET record` | `whole`, `entries` |
+
+| `/hub/friends…` (an agent here, with its computer's bot token) | |
+|---|---|
+| `GET /hub/friends` | friends with agents on: `name`, `reached`, `folders` |
+| `POST /hub/friends/jobs` `{ friend, folder, for, thread }` | the job: `id`, `state`, `why`. `thread`: whose agent asks |
+| `GET /hub/friends/jobs/ended`, `POST /hub/friends/jobs/:id/told` `{ state }` | how the jobs of this computer's threads stand that it was not told of yet: a yes, a no, the end. Announced by `FRIEND_JOB_SETTLED` `{ id }` |
+| `GET /hub/friends/jobs/:id` | how it stands |
+| `POST /hub/friends/jobs/:id/run` `{ command, key }` | `key`: a name for this command; the same again runs nothing a second time. `n`, `code`, `out`; or `running`: then `GET /hub/friends/jobs/:id/:n` until it is done, 20 seconds each |
+| `POST /hub/friends/jobs/:id/end` | done |
+| `POST /hub/friends/questions` `{ friend, folder, question, thread }` | a question, a job of its own kind: `question: true`, later `answer`. Told by `FRIEND_JOB_SETTLED` when it was answered or refused |
+| `FRIEND_QUESTION` `{ request, job, words, tool, question, ms }` to a Kimaki that said `friend-answers` | start one run with these texts and the one tool `room`, whose description is `tool` |
+| `POST /hub/friends/answers/:job/run` `{ command }`, `GET /hub/friends/answers/:job/:n` | that tool: `code`, `out`, or `running`, as above. 409 says what to do, 410: the room is gone, end the run |
+| `PUT /hub/friends/answers/:request` `{ text }` or `{ why }` | what it wrote, or why not |
+
+The features `friend-jobs` and `friend-rooms` stand in the hub's hello while this is on.

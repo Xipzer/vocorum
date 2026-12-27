@@ -14,6 +14,7 @@ import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { FriendBox, MOST_FILE } from './connect-box.ts'
+import { FriendJobs } from './connect-jobs.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { endLeft, proven } from './pass-lock.ts'
@@ -61,10 +62,11 @@ export class Friends {
   private lets: Promise<unknown> = Promise.resolve()
   private started = false
   readonly box: FriendBox
+  readonly jobs: FriendJobs
   /** The folder with the program; the tests have one of their own. */
   program = (root: string) => road(root, this.hub.options.config.connect?.from ?? undefined)
 
-  constructor(private readonly hub: Hub) { this.box = new FriendBox(hub, this) }
+  constructor(private readonly hub: Hub) { this.box = new FriendBox(hub, this); this.jobs = new FriendJobs(hub, this) }
 
   private get db() { return this.hub.store.db }
   private get relay() { return this.hub.options.config.connect?.relays[0] ?? null }
@@ -82,6 +84,7 @@ export class Friends {
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_road (one INTEGER PRIMARY KEY CHECK (one = 1), key TEXT NOT NULL)')
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_mark (one INTEGER PRIMARY KEY CHECK (one = 1), mark TEXT NOT NULL)')
     await this.box.load()
+    await this.jobs.load()
     await this.putBack()
     for (const map of [this.rows, this.byPeer, this.byChat]) map.clear()
     for (const r of (await this.db.execute('SELECT f.*, (SELECT max(n) FROM friend_box b WHERE b.friend = f.id) AS last FROM friends f')).rows) {
@@ -94,10 +97,12 @@ export class Friends {
     this.started = true
     await endLeft(this.lock)
     await this.box.start()
+    await this.jobs.start()
     if (await this.needed()) this.wake()
   }
 
   async stop() {
+    await this.jobs.stop()
     this.started = false
     for (const { timer } of this.dials.values()) clearTimeout(timer)
     this.dials.clear()
@@ -122,6 +127,7 @@ export class Friends {
 
   // --- who is one
 
+  byId(id: string) { return this.rows.get(id) }
   is(userId: string) { return this.rows.has(userId) }
   /** Those of one person here: his to see. */
   of(owner: string) { return this.all().filter((f) => f.owner === owner) }
@@ -285,6 +291,7 @@ export class Friends {
     if (f?.state !== 'on') return over
     if (q['op'] === 'hello') { await this.called(f, q['name']); return { ok: true, name: await this.nameOf(f.owner) } }
     if (q['op'] === 'bye') { await this.left(f); return { ok: true } }
+    if (q['op'] === 'job') return this.jobs.heard(f, q)
     return this.box.heard(f, q)
   }
 
@@ -309,6 +316,7 @@ export class Friends {
   private async left(f: Friend) {
     if (f.state !== 'on') return
     await this.save(f, { state: 'left' })
+    await this.jobs.drop(f, 'You are not connected any more', true)
     await this.box.clear(f)
     this.way?.drop(f.peer)
     await this.rest()
@@ -384,6 +392,7 @@ export class Friends {
     if (f.state !== 'on') return
     // Nor does he come back with another link that is out already; one that is made after this lets him in.
     await this.save(f, { state: 'off' }, [{ sql: "INSERT OR IGNORE INTO friend_link_uses (hash, peer, friend) SELECT hash, ?, '' FROM friend_links WHERE owner = ?", args: [f.peer, f.owner] }])
+    await this.jobs.drop(f, 'You are not connected any more', true)
     await this.box.clear(f)
     // One who is away hears it when he next asks.
     if (this.reached(f)) await Promise.race([this.way!.ask(f.peer, { op: 'bye' }).catch(() => {}), new Promise((r) => setTimeout(r, BYE).unref())])
@@ -392,7 +401,7 @@ export class Friends {
   }
 
   private async shown(f: Friend) {
-    return { user_id: f.id, name: f.name, channel_id: f.channel, state: f.state, since: f.since, waiting: f.state === 'on' ? await this.box.waiting(f) : [] }
+    return { user_id: f.id, name: f.name, channel_id: f.channel, state: f.state, since: f.since, waiting: f.state === 'on' ? await this.box.waiting(f) : [], ...await this.jobs.shown(f) }
   }
 
   // /client/friends. The hub's owner alone: a link opens a way to his computer.
@@ -414,6 +423,12 @@ export class Friends {
     }
     // Who it is from, before he says yes: read from the link, nobody is asked.
     if (pathname === '/client/friends/look' && post) { const { name, madeAt } = this.read(await readJson(req)); return { name, until: madeAt + DAY } }
+    const [, , , id, area, ...rest] = pathname.split('/')
+    if (area === 'work') {
+      const f = this.rows.get(id!)
+      if (!f || f.owner !== v.userId) throw new HttpError(404, 'Not found')
+      return this.jobs.client(f, req.method ?? 'GET', rest, new URL(req.url ?? '/', 'http://hub'), () => readJson(req))
+    }
     const one = match('/client/friends/:id', pathname)
     if (one && req.method === 'DELETE') {
       const f = this.rows.get(one['id']!)

@@ -1368,6 +1368,12 @@ export class Hub {
         if (pathname === '/hub/discord-copy' && req.method === 'GET') return sendJson(res, 200, await this.discordCopy.currentFor(machine))
         if (pathname === '/hub/secret-asks' || pathname.startsWith('/hub/secret-asks/')) return sendJson(res, 200, await this.secretAsks.handleBot(req, pathname, machine))
         if (pathname === '/hub/questions' || pathname.startsWith('/hub/questions/')) return sendJson(res, 200, await this.questions.handleBot(req, pathname, machine))
+        if (pathname === '/hub/friends' || pathname.startsWith('/hub/friends/')) {
+          // Whoever else uses that computer would reach the friends of this hub's owner.
+          if (machineTrust(this.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted computer does not work with friends’ computers.')
+          return sendJson(res, 200, await this.friends.jobs.handleBot(req, pathname, machine))
+        }
+        if (pathname.startsWith('/hub/rooms/')) return sendJson(res, 200, await this.friends.jobs.rooms.handleBot(req, pathname, machine))
         if (pathname === '/hub/secrets' || pathname.startsWith('/hub/secrets/')) return sendJson(res, 200, await this.vault.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
         if (pathname === '/hub/talk/speed' && req.method === 'POST') {
@@ -1697,7 +1703,7 @@ export class Hub {
 
   /** What the hub keeps beside a chat that is gone. A channel can be one conversation with an agent too (agent-chats.ts). */
   async chatRemoved(id: string) {
-    for (const kept of [this.boards, this.threadNames, this.workspace, this.jobs, this.secretAsks, this.questions, this.passes, this.agentChats]) await kept.removed(id)
+    for (const kept of [this.boards, this.threadNames, this.workspace, this.jobs, this.secretAsks, this.questions, this.passes, this.friends.jobs, this.agentChats]) await kept.removed(id)
   }
 
   private async removeGuild(id: string) {

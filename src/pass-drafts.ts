@@ -16,10 +16,12 @@ export class PassDrafts {
 
   // With the messages, not with the passes: a restored hub still knows it.
   async start() {
-    await this.db.execute('CREATE TABLE IF NOT EXISTS pass_drafts (thread TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER, PRIMARY KEY (thread, since))')
+    await this.make()
     this.open.clear()
     for (const r of (await this.db.execute('SELECT thread, MIN(since) AS since FROM pass_drafts WHERE until IS NULL GROUP BY thread')).rows) this.open.set(String(r['thread']), { since: Number(r['since']), rest: null })
   }
+
+  private make() { return this.db.execute('CREATE TABLE IF NOT EXISTS pass_drafts (thread TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER, PRIMARY KEY (thread, since))') }
 
   /** Before the question stands in the thread. */
   async begin(thread: string) {
@@ -31,6 +33,8 @@ export class PassDrafts {
   }
 
   async of(thread: string): Promise<Span[]> {
+    // Also asked where no pass was ever made.
+    await this.make()
     const spans = (await this.db.execute({ sql: 'SELECT since, until FROM pass_drafts WHERE thread = ?', args: [thread] })).rows
     return spans.map((r) => ({ since: Number(r['since']), until: r['until'] === null ? null : Number(r['until']) }))
   }

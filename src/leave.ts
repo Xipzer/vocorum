@@ -332,6 +332,11 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   // Windows deletes no program that runs, and these run now: a helper takes them once this command has ended.
   const later: string[] = []
   if (usual && WINDOWS && fs.existsSync(shim) && [repo, cmdPath(repo)].some((at) => fs.readFileSync(shim, 'utf8').includes(at))) await step('command', `remove ${shim}`, () => void later.push(shim))
+  if (deleteData && !WINDOWS) {
+    const { roomsFolder, Room } = await import('./room/room.ts'), rooms = roomsFolder(paths.root)
+    if (fs.readdirSync(rooms).length) await step('rooms', `delete ${rooms} (what agents of friends worked on)`, () => Room.remove(rooms))
+    else fs.rmdirSync(rooms)
+  }
   if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (${fs.existsSync(path.join(paths.root, 'joined.json')) ? 'the agent and its key' : 'messages, files, keys, backups in it'})`, async () => {
     await ended(paths)
     const left = folderOwner(paths)

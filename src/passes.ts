@@ -24,6 +24,7 @@ import { match, readJson, sendJson } from './http.ts'
 import { machineTrust } from './machine-trust.ts'
 import { GIVEN, answerFrom, type Said } from './pass-answers.ts'
 import { PassDrafts } from './pass-drafts.ts'
+import { list, plain, threadWords, title } from './thread-words.ts'
 import { LENT, LentLine, LentModel, today, type Used } from './pass-model.ts'
 import { endLeft, proven } from './pass-lock.ts'
 import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
@@ -66,14 +67,8 @@ const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest()
 const bad = (message: string): never => { throw new HttpError(400, message) }
 const unknown = (): never => { throw new HttpError(404, 'Unknown pass') }
 const masked = (text: string) => String(covered({ text })?.['text'] ?? '')
-// What came from the other side: text, without what no eye sees (controls, marks that turn the direction, zero widths).
-const plain = (value: unknown, most: number) => (typeof value === 'string' ? value.slice(0, most * 2).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2028-\u202f\u2060-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufffb]|[\u{e0000}-\u{e0fff}]/gu, '').slice(0, most) : '')
-const title = (value: unknown, most: number) => plain(value, most).replace(/\s+/g, ' ').replace(/[<>`*_~|\\[\]]/g, '').trim()
-const list = (value: unknown, most: number): Record<string, any>[] => (Array.isArray(value) ? value.slice(0, most).filter((v) => v && typeof v === 'object') : [])
 const quoted = (text: string) => text.split('\n').map((l) => `> ${l}`).join('\n')
 
-// The words of a card, whatever holds them.
-const inside = (value: unknown): string[] => list(value, 50).flatMap((c) => [c['content'], c['label'], ...inside(c['components']), ...inside(c['items'])]).filter((t) => typeof t === 'string')
 
 // Version (2: a model), key, secret, the minute it was made in, relay.
 export function passLink({ peer, relay, madeAt, kind }: { peer: string; relay: string; madeAt: number; kind?: 'model' }, secret: Buffer) {
@@ -217,7 +212,8 @@ export class Passes {
 
   // --- the owner's side
 
-  private async threadOf(id: string) {
+  /** One whose words may leave: a thread of a server, not private, and none of the hub's own. */
+  async threadOf(id: string) {
     const c = await this.hub.twin.prisma.channel.findUnique({ where: { id } })
     return c?.guildId && THREAD_TYPES.has(c.type) && c.type !== ChannelType.PrivateThread && this.hub.guildIds.has(c.guildId) && c.guildId !== this.hub.options.config.adminGuildId ? c : null
   }
@@ -454,26 +450,16 @@ export class Passes {
   }
 
   /** A page of the thread as its pass shows it: all but what was written for a friend and not sent. */
+  /** Its words as somebody outside may have them, without what was a draft. */
+  async outside(thread: string, before: string | null, from: number | null = null) {
+    return this.hub.threadReading.passed(thread, { before, limit: PASS_LIMITS.page, from, without: await this.drafts.of(thread) })
+  }
   private async readable(p: Pass, before: string | null) {
-    return this.hub.threadReading.passed(p.thread, { before, limit: PASS_LIMITS.page, from: p.from, without: await this.drafts.of(p.thread) })
+    return this.outside(p.thread, before, p.from)
   }
 
   /** The thread's newest words, as its pass shows them to the friend himself. */
-  private async known(p: Pass): Promise<Said[]> {
-    const all: Said[] = []
-    let size = 0, before: string | null = null
-    for (;;) {
-      const page: Awaited<ReturnType<typeof this.readable>> = await this.readable(p, before)
-      for (const m of [...page.messages].reverse() as Array<Record<string, any>>) {
-        const words = [m['content'], ...list(m['embeds'], 10).flatMap((e) => [e['title'], e['description']]), ...inside(m['components']), ...list(m['attachments'], 20).map((f) => `[file: ${f['filename']}]`)].filter(Boolean).join('\n')
-        if ((size += words.length) > GIVEN) return all
-        if (words) all.unshift({ who: title(m['author']?.['global_name'] ?? m['author']?.['username'], 60) || 'Somebody', text: words })
-      }
-      const first = page.messages[0] as { id?: string } | undefined
-      if (!page.more || !first?.id || first.id === before) return all
-      before = first.id
-    }
-  }
+  private async known(p: Pass): Promise<Said[]> { return (await threadWords((before) => this.readable(p, before), GIVEN)).said }
 
   private async takeBack(a: Ask) {
     this.thinking.get(a.id)?.abort()
