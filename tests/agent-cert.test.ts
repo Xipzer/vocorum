@@ -538,6 +538,25 @@ test.skipIf(!linux)('an agent from before gets it from the hub\'s start, with wh
   })
 })
 
+test.skipIf(!linux || process.getuid?.() === 0)('an agent whose service cannot be written is not started again for nothing at each start of the hub', async () => {
+  await bare(async (few) => {
+    systemctl('active')
+    await setup()
+    const had = fs.readFileSync(unitOf(), 'utf8').replace(`${few}:${node}`, few), dir = path.dirname(unitOf()), said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    fs.writeFileSync(unitOf(), had)
+    for (const file of ['asked', 'agent-cert.json']) fs.rmSync(at(file), { force: true })
+    fs.chmodSync(dir, 0o555)
+    try {
+      for (let i = 0; i < 2; i++) expect(await hubStarts()).toEqual({ watched: false, after: false })
+      expect([fs.readFileSync(unitOf(), 'utf8'), restarts()]).toEqual([had, []])
+      expect(said.mock.calls.flat().join()).toContain('could not be given Node.js')
+    } finally {
+      fs.chmodSync(dir, 0o755)
+      said.mockRestore()
+    }
+  })
+})
+
 test.skipIf(!linux)('without a service manager too, and nothing in a service the hub does not know', async () => {
   await bare(async (few) => {
     await setup()

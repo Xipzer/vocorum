@@ -66,13 +66,18 @@ function mendFile(paths: HubPaths, config: HubConfig, machine: string): string |
   }
 }
 
+const lacksNode = (paths: HubPaths, machine: string) => defineMore(agentOf(paths, machine), 'PATH', (PATH) => nodeAfter(PATH))
 /** What starts it gives it a Node.js from its next start on. */
 async function mendPath(paths: HubPaths, machine: string): Promise<void> {
-  const write = defineMore(agentOf(paths, machine), 'PATH', (PATH) => nodeAfter(PATH))
+  const write = lacksNode(paths, machine)
   if (!write) return
   const now = noted(paths)
   note(paths, { ...now, older: [...new Set([...(now.older ?? []), machine])] })
-  await write()
+  try { await write() } catch (error) {
+    // What starts it cannot be written, as where a system makes such files itself: a start again gives it nothing.
+    if (lacksNode(paths, machine)) note(paths, { ...now, older: now.older ?? [] })
+    throw error
+  }
 }
 
 /** The certificate it would read at a start now. Null: none of the hub's; undefined: that one is made while the hub starts. */
