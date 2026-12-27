@@ -36,7 +36,7 @@ const MESSAGE_CONTENT = (1 << 18) | (1 << 19)
 export type ImportReport = {
   started: string
   finished: string | null
-  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; /** All of it was read once: a later run only catches up. */ whole?: boolean; live_threads?: number; waiting?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community; finished?: string }>
+  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; /** All of it was read once: a later run only catches up. */ whole?: boolean; live_threads?: number; waiting?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; /** Of those, the ones Discord names and does not give out: no run gets them. */ files_refused?: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community; finished?: string }>
   secrets: Array<{ kind: string; masked: string; channel: string; date: string }>
 }
 
@@ -325,6 +325,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
           stats.files_copied += files.copied
           stats.files_missing += files.missing
           stats.files_failed += files.failed
+          stats.files_refused = (stats.files_refused ?? 0) + files.refused
           filesFailed = files.failed
         }
         // Left out on purpose (a "started a thread" row of a copy): not missing.
@@ -359,6 +360,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         stats.files_copied += files.copied
         stats.files_missing += files.missing
         stats.files_failed += files.failed
+        stats.files_refused = (stats.files_refused ?? 0) + files.refused
       }
       community.private_thread_members = await copyThreadMembers(rest, hub, threads)
       community.emoji = await copyEmoji(rest, hub, guildId)
@@ -496,6 +498,7 @@ export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: str
   // A file that is not on Discord's file servers cannot be fetched: never silently skipped,
   // so the channel is not done and the purge keeps its message.
   let failed = all.length - todo.length
+  let refused = 0
   // A file counts as gone only when its message says so: gone with its channel, gone itself, or without that file. A link
   // that answers "not found" may just be an old one. null: Discord did not say, as with a message that has nothing in it,
   // which is what a bot without the Message Content intent gets.
@@ -541,7 +544,7 @@ export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: str
       if (now === null || now === 'gone') continue
       const file = withComponentFiles(now, { isCdn }).find((f) => f.id === id)
       // Its message still names it: whatever the file server answers, it is not gone.
-      if (file) return downloadFile(file.url ?? '', into).then((got) => (got === 'gone' ? null : got))
+      if (file) return downloadFile(file.url ?? '', into).then((got) => (got === 'gone' ? 'refused' : got))
     }
     return unsaid ? null : 'gone'
   }
@@ -552,9 +555,9 @@ export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: str
     const refreshed = links.length ? await rest.call<{ refreshed_urls: Array<{ original: string; refreshed: string }> }>('POST', '/attachments/refresh-urls', { attachment_urls: links }) : null
     const fresh = new Map((refreshed?.data?.refreshed_urls ?? []).map((r) => [r.original, r.refreshed]))
     for (const { message, a } of batch) {
-      let got = a.url ? await downloadFile(fresh.get(a.url) ?? a.url, into) : 'gone'
+      let got: Awaited<ReturnType<typeof again>> = a.url ? await downloadFile(fresh.get(a.url) ?? a.url, into) : 'gone'
       if (got === 'gone') got = await again(message, a.id)
-      if (!got) { failed++; continue }
+      if (!got || got === 'refused') { failed++; if (got) refused++; continue }
       const route = `/admin/mirror/attachments/${message}/${a.id}`
       try {
         const kept = await hub.call<{ missing?: boolean } | undefined>('POST', got === 'gone' ? `${route}/missing` : route, got === 'gone' ? {} : undefined, got === 'gone' ? {} : got)
@@ -572,7 +575,7 @@ export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: str
       }
     }
   }
-  return { copied, missing, failed }
+  return { copied, missing, failed, refused }
 }
 
 async function copyAvatars(hub: HubAdmin, twin: ReturnType<typeof openTwin>, guildId: string) {

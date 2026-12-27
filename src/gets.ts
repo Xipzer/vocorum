@@ -41,14 +41,18 @@ export async function live(hub: Hub): Promise<Live> {
   const guilds = (await hub.twin.prisma.guild.findMany({ select: { id: true, name: true } })).filter((g) => agents.has(g.id) && hub.guildIds.has(g.id))
   const without = guilds.filter((g) => hub.attended?.has(g.id) === false)
   const { kind, sleeps } = hub.sleep.says(), held = await awake(hub.options.paths)
+  // Where a press cannot keep it awake, only its own nights tell that its settings do by now: not that it is a laptop.
+  const rests = held.on || (held.can ? sleeps : hub.sleep.sleptIn(3 * DAY))
   const owner = hub.options.config.ownerUserId, on = new Set(routes.map((r) => r.deviceId))
+  // Our own app shows alerts from its open connection. Until one has asked for Apple's way there is nothing to turn on in it.
+  const phone = (id: string) => (['ios', 'android'].includes(apps.get(id)?.platform ?? '') ? on.has(id) : proofs.get(id)?.handheld)
   return {
     answered: guilds.length - without.length,
     unanswered: without.map((g) => g.name),
     plain: machines.filter((m) => m.online && !hub.queues.connected(m.name) && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())).map((m) => m.name),
     agent: hub.agentUpdate.summary(),
-    ...((sleeps || held.on) && { rests: { ...held, kind } }),
-    phones: devices.filter((d) => !d.revokedAt && hub.userOf(d) === owner && (d.lastSeenAt ?? d.createdAt) > Date.now() - IN_USE_MS && (proofs.get(d.id)?.handheld || ['ios', 'android'].includes(apps.get(d.id)?.platform ?? '')))
+    ...(rests && { rests: { ...held, kind } }),
+    phones: devices.filter((d) => !d.revokedAt && hub.userOf(d) === owner && (d.lastSeenAt ?? d.createdAt) > Date.now() - IN_USE_MS && phone(d.id))
       .map((d) => ({ ...proofs.get(d.id), id: d.id, name: d.name, on: on.has(d.id) })),
   }
 }
@@ -134,17 +138,21 @@ async function opensFiles(config: HubConfig, paths: HubPaths) {
   if (refused) throw new HttpError(409, refused.why ?? 'It could not be started again.')
 }
 
+/** Where no service manager keeps it, a line of the computer's own list of times starts the hub, and the hub its agents (setup.ts, rebootLine). */
+const startsFromCron = (paths: HubPaths) => run('crontab', ['-l'], { timeout: 5000 }).then(({ stdout }) => stdout.split('\n').some((line) => /^\s*@reboot\s.*vocorum/i.test(line) && (line.includes(paths.root) || !line.includes('VOCORUM_DIR='))), () => false)
+
 type Missing = { what: 'login' | 'hub' | 'agent'; /** `off`: its service is there and does not start with the computer. */ how: 'off' | 'none' }
 /** What does not come back by itself after a restart. */
 export async function missingAfterRestart(paths: HubPaths): Promise<{ manager: Awaited<ReturnType<typeof serviceManager>>; missing: Missing[] }> {
   const manager = await serviceManager(), missing: Missing[] = []
+  if (!manager) return { manager, missing: (await startsFromCron(paths)) ? [] : [{ what: 'hub', how: 'none' }] }
   const comes = async (service: string): Promise<Missing['how'] | null> => {
     if (manager === 'systemd') {
       const said = await run('systemctl', ['--user', 'is-enabled', `${service}.service`], { timeout: 5000 }).then((r) => r.stdout.trim(), (e: { stdout?: string }) => (e.stdout ?? '').trim())
       return /^(enabled|alias|static|generated)/.test(said) ? null : /^(disabled|linked)/.test(said) ? 'off' : 'none'
     }
     if (manager === 'launchd') return fs.existsSync(launchdFile(service)) ? null : 'none'
-    const task = manager === 'task' ? await taskState(service) : null
+    const task = await taskState(service)
     return task === null ? 'none' : task === 'Disabled' ? 'off' : null
   }
   const hub = await comes(serviceName(paths))
@@ -163,7 +171,7 @@ export async function restartCheck(paths: HubPaths, setup: string): Promise<Chec
   const line = !who.includes('hub') && !who.includes('agent') ? 'It comes back only once somebody logs in there.' : who.includes('hub') ? 'The hub does not come back by itself.' : 'The agent does not come back by itself.'
   const fix = [none.includes('hub') && setup, none.includes('agent') && 'vocorum kimaki connect', missing.some((m) => m.how === 'off') && (manager === 'task' ? 'Turn its task on in Task Scheduler, Vocorum' : `loginctl enable-linger; systemctl --user enable ${serviceName(paths)} ${agentServiceName(paths)}`)].filter(Boolean).join('; ')
   // One press turns on what is there; what is not there is a setup of its own.
-  return row('comes-back', 'warn', line, { ...said, ...(none.length || manager !== 'systemd' ? { commands: [setup] } : { cure: 'Start by itself' }) }, fix)
+  return row('comes-back', 'warn', line, { ...said, ...(none.length || manager !== 'systemd' ? { commands: [who.includes('hub') || !none.includes('agent') ? setup : '', none.includes('agent') ? 'vocorum kimaki connect' : ''].filter(Boolean) } : { cure: 'Start by itself' }) }, fix)
 }
 
 /** The hub's services start with the computer without anybody logging in: asked for once by the hub itself. Whoever turns it off again has it as a line with its press. */

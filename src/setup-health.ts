@@ -45,6 +45,8 @@ const WORDS: Record<string, Words> = {
   openssl: { title: 'Certificates', line: (c) => (c.status === 'ok' ? null : "OpenSSL is missing, so the hub cannot make its own certificates.") },
   ffmpeg: { title: 'Voice notes', line: (c) => (c.status === 'ok' ? 'Voice notes from phones play everywhere.' : 'ffmpeg is missing, so some voice notes from phones may not play.') },
   build: { title: 'Version', open: { section: 'updates', label: 'Update' }, line: (c) => (c.status === 'ok' ? 'The hub runs the newest build.' : c.status === 'warn' ? 'The hub runs older code than it has on disk.' : 'The hub or the app is not built.') },
+  update: { title: 'Last update', open: { section: 'updates', label: 'Open' }, line: () => 'It did not go in. The version before still runs.' },
+  publisher: { title: 'Updates', open: { section: 'updates', label: 'Open' }, line: () => 'No word from the publisher for 30 days. Is the hub’s computer online?' },
   config: { title: 'Hub', line: () => 'No hub is set up on this computer.' },
   permissions: { title: 'Hub files', line: (c) => (c.status === 'ok' ? "Only you can read the hub's files." : 'Other users on this computer can read some hub files.') },
   service: { title: 'Hub running', line: () => 'The hub is not running as a service.' },
@@ -63,9 +65,9 @@ const WORDS: Record<string, Words> = {
   bots: { title: 'Machines', line: (c) => (c.status === 'ok' ? `Connected: ${(c.detail.replace(/^active: /, '').match(/[a-z0-9][a-z0-9-]*/g) ?? []).map(machineLabel).join(', ')}.` : /but \S+ is not connected/.test(c.detail) ? `The agent on ${machineLabel(/but (\S+) is/.exec(c.detail)![1]!)} is not running.` : 'No machine is connected yet.') },
   devices: { title: 'Your devices', open: { section: 'devices', label: 'Add a device' }, line: (c) => (/needs no pairing/.test(c.detail) ? 'This computer needs no pairing.' : c.status === 'ok' ? `${number(c.detail)} paired.` : 'No phone or other device is paired yet.') },
   'agent-access': { title: 'Who can drive agents', line: (c) => (c.status === 'ok' ? 'Only you can drive agents.' : 'Other people can drive agents on your machines.') },
-  'kimaki-projects': { title: 'Project folders', line: (c) => (c.status === 'ok' ? `All ${number(c.detail)} project folders exist.` : `Missing project folders: ${c.detail.replace(/^[^:]*: /, '').split(', ').map((p) => path.basename(p)).join(', ')}.`) },
+  'kimaki-projects': { title: 'Project folders', line: (c) => (c.status === 'ok' ? `All ${number(c.detail)} project folders exist.` : `Missing project folders: ${c.detail.replace(/^[^:]*: /, '').split(', ').map((p) => path.basename(p)).join(', ')}. Move them back, or delete their channels.`) },
   'discord-import': { title: 'Discord history', line: (c) => importLine(c) },
-  'tailscale-funnel': { title: 'Published to the internet', line: () => 'Tailscale is publishing something from this computer to the internet.' },
+  'tailscale-funnel': { title: 'Published by Tailscale', line: ({ detail }) => (/whole internet/.test(detail) ? 'The whole internet can reach this hub. Turn Tailscale Funnel off.' : [/Serve/.test(detail) && 'Tailscale Serve is publishing this hub. It has a private address of its own.', /to the internet/.test(detail) && 'Tailscale is publishing something else from this computer to the internet.'].filter(Boolean).join(' ')) },
   'admin-members': { title: 'Admin server', line: (c) => (c.status === 'ok' ? 'Only you are in the Admin server.' : 'Other people are in the Admin server.') },
   'admin-bots': { title: 'Other bots', line: (c) => (c.status === 'ok' ? 'Only the admin bot is in the Admin server.' : 'Other bots are set to join the Admin server; the hub refuses them.') },
   'admin-bot': { title: 'Admin bot', line: (c) => (c.status === 'ok' ? 'The admin bot is in the Admin server.' : 'There is no admin bot.') },
@@ -89,7 +91,10 @@ const STOPPED = 'An import stopped part way.'
 export const importNow = (rows: HealthRow[], importing: boolean) => rows.map((r): HealthRow => (importing && r.id === 'discord-import' && r.line === STOPPED ? { ...r, state: 'done', line: 'An import is running.' } : r))
 // Doctor's import line, by its numbers only.
 function importLine(c: Check) {
-  if (c.status === 'ok') return 'Complete.'
+  if (c.status === 'ok') {
+    const kept = Number(/(\d+) files? Discord no longer/.exec(c.detail)?.[1] ?? 0)
+    return kept ? `Complete, but for ${count(kept, 'file')} Discord no longer gives out.` : 'Complete.'
+  }
   if (/running or stopped/.test(c.detail)) return STOPPED
   const n = (re: RegExp) => Number(re.exec(c.detail)?.[1] ?? 0)
   const gaps = n(/(\d+) channels? with missing/), files = n(/(\d+) files? not copied/)

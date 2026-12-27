@@ -140,6 +140,39 @@ export async function filesLeft(twinDb: string, slice = 40_000): Promise<{ gone:
   }
 }
 
+/** The chats of this hub; null where that cannot be told. */
+async function channelsHere(paths: HubPaths): Promise<Set<string> | null> {
+  if (!fs.existsSync(paths.twinDb)) return null
+  const twin = openSqlite(paths.twinDb)
+  try {
+    return new Set((await twin.execute('SELECT CAST(id AS TEXT) AS id FROM Channel')).rows.map((r) => String(r['id'])))
+  } catch {
+    return null
+  } finally {
+    twin.close()
+  }
+}
+
+type Published = { /** This hub: to the whole internet, or to his own network. */ hub: 'internet' | 'network' | null; /** Something else, to the internet. */ other: boolean }
+/** What `tailscale funnel status` tells of. Another program shared with his own devices alone has nothing to do with Vocorum. */
+export function publishes(status: string, ports: Array<number | null | undefined>): Published {
+  const told: Published = { hub: null, other: false }
+  // An address says who reaches it, and its targets stand under it.
+  let open = /^# Funnel on:/m.test(status) && !status.includes('(Funnel on)')
+  for (const line of status.split('\n')) {
+    const who = /\((Funnel on|tailnet only)\)/.exec(line)
+    if (who) open = who[1] === 'Funnel on'
+    const target = /^\|--.*\bproxy (.+)|^\|--> (.+)/.exec(line)
+    if (!target) continue
+    const port = Number(/:(\d+)(?:\/\S*)?\s*$/.exec(target[1] ?? target[2]!)?.[1])
+    if (!ports.includes(port)) told.other ||= open
+    else if (told.hub !== 'internet') told.hub = open ? 'internet' : 'network'
+  }
+  // A folder or a text has no port, and is there for the internet all the same.
+  if (!told.hub && /\(Funnel on\)|^# Funnel on:/m.test(status)) told.other = true
+  return told
+}
+
 // Whether this computer's clock is behind: what was written here last, or the version that runs, is from later.
 export async function clockBehind(paths: HubPaths, now = Date.now()): Promise<{ says: string; from: string } | null> {
   const { versionDate } = await import('./updates.ts')
@@ -271,6 +304,8 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       const found = await resolveName(name)
       const tailnetName = name.endsWith('.ts.net')
       if (found === listener.address) add(`name ${name}`, 'ok', `resolves to ${found} here${tailnetName ? ' (Tailscale names it, so devices need no DNS setup)' : ''}`)
+      // Only the devices know it, from their profile; one that is signed in found it.
+      else if (name === listener.names[0] && !found && !tailnetName && devices) add(`name ${name}`, 'ok', 'does not resolve on this machine, only on your devices')
       else if (name === listener.names[0]) add(`name ${name}`, tailnetName ? 'fail' : 'warn', found ? `resolves to ${found}, not ${listener.address}` : 'does not resolve on this machine', tailnetName ? 'tailscale status (is MagicDNS on?)' : `Devices need the profile or a hosts line: ${listener.address} ${name}`)
     }
     if (config.publicUrl && !listener.names.some((n) => config.publicUrl!.includes(n)) && !config.publicUrl.includes(listener.address)) add('public-url', 'warn', `publicUrl ${config.publicUrl} is not on the listener`, `vocorum config set publicUrl https://${listener.names[0]}:${listener.port}`)
@@ -311,9 +346,12 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   if (kimakiDbMade(kimakiData)) {
     const db = createClient({ url: `file:${kimakiData}` })
     try {
-      const dirs = (await db.execute('SELECT DISTINCT directory FROM channel_directories').catch(() => ({ rows: [] }))).rows.map((r) => String(r['directory']))
+      const all = (await db.execute('SELECT channel_id, directory FROM channel_directories').catch(() => ({ rows: [] }))).rows
+      // Kimaki remembers a folder also after its channel was deleted, which is how a person says he is done with it.
+      const chats = await channelsHere(paths)
+      const dirs = [...new Set(all.filter((r) => !chats || chats.has(String(r['channel_id']))).map((r) => String(r['directory'])))]
       const gone = dirs.filter((d) => !fs.existsSync(d))
-      add('kimaki-projects', gone.length ? 'warn' : 'ok', gone.length ? `project folders that no longer exist: ${gone.join(', ')}` : `${dirs.length} project folders exist`, gone.length ? 'Move the folder back, or kimaki project add <new path> with the hub Kimaki\'s --data-dir' : undefined)
+      add('kimaki-projects', gone.length ? 'warn' : 'ok', gone.length ? `project folders that no longer exist: ${gone.join(', ')}` : `${dirs.length} project folders exist`, gone.length ? 'Move the folder back, or delete its channel in the app; vocorum projects add <folder> gives it a new one' : undefined)
     } finally {
       db.close()
     }
@@ -321,25 +359,29 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
 
   const importReport = path.join(paths.root, 'import', 'report.json')
   if (fs.existsSync(importReport)) {
-    const raw = JSON.parse(fs.readFileSync(importReport, 'utf8')) as { finished?: string | null; guilds?: Record<string, { gaps?: Record<string, unknown>; files_failed?: number }> }
+    const raw = JSON.parse(fs.readFileSync(importReport, 'utf8')) as { finished?: string | null; guilds?: Record<string, { gaps?: Record<string, unknown>; files_failed?: number; files_refused?: number }> }
     // Older imports wrote one entry per server at the top level, with no finish time.
-    const guilds = Object.values(raw.guilds ?? (raw as Record<string, { gaps?: Record<string, unknown>; files_failed?: number }>)).filter((g) => g && typeof g === 'object')
+    const guilds = Object.values(raw.guilds ?? (raw as Record<string, { gaps?: Record<string, unknown>; files_failed?: number; files_refused?: number }>)).filter((g) => g && typeof g === 'object')
     const finished = raw.guilds ? Boolean(raw.finished) : true
     const gaps = guilds.reduce((n, g) => n + Object.keys(g.gaps ?? {}).length, 0)
     // Files are counted in the hub, not the report: a later run may have copied them, and a
     // file Discord already deleted is gone for good, so it is no reason to warn.
     let failed = guilds.reduce((n, g) => n + (g.files_failed ?? 0), 0)
+    const refused = guilds.reduce((n, g) => n + (g.files_refused ?? 0), 0)
     let gone = 0
     if (fs.existsSync(paths.twinDb)) {
       const counted = await filesLeft(paths.twinDb).catch(() => null)
       if (counted) ({ gone, left: failed } = counted)
     }
-    const goneNote = gone ? `; ${plural(gone, 'file')} Discord had already deleted` : ''
+    failed = Math.max(0, failed - refused)
+    const goneNote = (gone ? `; ${plural(gone, 'file')} Discord had already deleted` : '') + (refused ? `; ${plural(refused, 'file')} Discord no longer gives out` : '')
     add('discord-import', !finished || gaps || failed ? 'warn' : 'ok', !finished ? 'running or stopped early' : gaps || failed ? [gaps && plural(gaps, 'channel') + ' with missing messages', failed && plural(failed, 'file') + ' not copied yet'].filter(Boolean).join(', ') + goneNote : `complete (${guilds.length} servers)${goneNote}`, gaps || failed || !finished ? 'vocorum discord import <guild id> (resumes where it stopped)' : undefined)
   }
 
   const funnel = await tailscale(['funnel', 'status'], 8000).then((r) => r.stdout, () => null)
-  if (funnel !== null && /https?:\/\//.test(funnel) && !/No serve config/i.test(funnel)) add('tailscale-funnel', 'warn', 'Tailscale Serve or Funnel is publishing something from this machine', 'tailscale funnel status; tailscale serve reset (only if nothing else needs it)')
+  const published = publishes(funnel ?? '', [config.port, listener?.port, listener?.httpPort])
+  const says = [published.hub === 'internet' && 'Tailscale Funnel lets the whole internet reach this hub', published.hub === 'network' && 'Tailscale Serve is publishing this hub', published.other && 'Tailscale Funnel is publishing something else from this machine to the internet'].filter(Boolean)
+  if (says.length) add('tailscale-funnel', published.hub === 'internet' ? 'fail' : 'warn', says.join('; '), published.hub === 'internet' ? 'tailscale funnel reset; then tailscale funnel status' : 'tailscale funnel status; tailscale serve reset (only if nothing else needs it)')
   checks.push(...(await gets(config, paths, typeof latency === 'number' ? readSecret(paths.adminToken) : null, manager ? again : rebootLine(paths, repo))))
   if (config.adminGuildId) {
     const { adminStatus } = await import('./admin.ts')

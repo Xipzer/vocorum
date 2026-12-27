@@ -40,9 +40,15 @@ const CHECKS: Check[] = [
   { id: 'agent-access', status: 'ok', detail: 'only you can drive agents' },
   { id: 'kimaki-projects', status: 'warn', detail: 'project folders that no longer exist: /data/old-project', fix: "kimaki project add <new path> with the hub Kimaki's --data-dir" },
   { id: 'discord-import', status: 'warn', detail: '377 files not copied yet; 8084 files Discord had already deleted', fix: 'vocorum discord import <guild id> (resumes where it stopped)' },
-  { id: 'tailscale-funnel', status: 'warn', detail: 'Tailscale Serve or Funnel is publishing something from this machine', fix: 'tailscale funnel status; tailscale serve reset' },
+  { id: 'tailscale-funnel', status: 'warn', detail: 'Tailscale Serve is publishing this hub', fix: 'tailscale funnel status; tailscale serve reset' },
   { id: 'admin', status: 'skip', detail: 'no Admin server yet', fix: 'vocorum admin setup' },
 ]
+
+test('each check that doctor makes has words of its own in the app', () => {
+  const ids = ['doctor', 'admin'].flatMap((file) => [...fs.readFileSync(new URL(`../src/${file}.ts`, import.meta.url), 'utf8').matchAll(/\badd\(['`]([a-z-]+)/g)].map((m) => m[1]!)).filter((id) => !['admin', 'ca-fingerprint'].includes(id))
+  expect(ids.length).toBeGreaterThan(25)
+  expect([...new Set(ids)].filter((id) => healthRows([{ id, status: 'warn', detail: '' }]).some((r) => r.title === 'Check'))).toEqual([])
+})
 
 test('every row is plain words in its group, with no command to type', () => {
   const rows = healthRows(CHECKS)
@@ -59,6 +65,12 @@ test('every row is plain words in its group, with no command to type', () => {
   const said = (detail: string, status: 'ok' | 'warn' | 'fail', id = 'service') => healthRows([{ id, status, detail }])[0]?.line
   // Whether it comes back after a restart is a line of its own (tests/gets.test.ts).
   expect(said('vocorum.service is active', 'ok')).toBeUndefined()
+  expect(said('complete (2 servers)', 'ok', 'discord-import')).toBe('Complete.')
+  expect(said('complete (2 servers); 9 files Discord had already deleted; 3 files Discord no longer gives out', 'ok', 'discord-import')).toBe('Complete, but for 3 files Discord no longer gives out.')
+  const published = (detail: string) => said(detail, 'warn', 'tailscale-funnel'), rest = 'Tailscale Funnel is publishing something else from this machine to the internet'
+  expect(published('Tailscale Funnel lets the whole internet reach this hub')).toBe('The whole internet can reach this hub. Turn Tailscale Funnel off.')
+  expect(published(`Tailscale Serve is publishing this hub; ${rest}`)).toBe('Tailscale Serve is publishing this hub. It has a private address of its own. Tailscale is publishing something else from this computer to the internet.')
+  expect(published(rest)).toBe('Tailscale is publishing something else from this computer to the internet.')
   expect(said('behind', 'fail', 'clock')).toMatch(/See that the clock is right/)
   expect(by['hub']).toMatchObject({ group: 'hub', state: 'done' })
   expect(by['security-level']).toMatchObject({ group: 'security', state: 'done' })
@@ -92,7 +104,7 @@ test('every row is plain words in its group, with no command to type', () => {
   ])
   expect(own.map((r) => [r.id, r.title, r.line])).toEqual([
     ['future-check', 'Check', 'Not set up yet.'],
-    ['kimaki-projects', 'Project folders', 'Missing project folders: repo, other.'],
+    ['kimaki-projects', 'Project folders', 'Missing project folders: repo, other. Move them back, or delete their channels.'],
     ['name', 'Hub name', 'Devices may not find the hub by its name.'],
     ['name 1', 'Hub name', 'Devices may not find the hub by its name.'],
     ['agent-access', 'Who can drive agents', 'Other people can drive agents on your machines.'],

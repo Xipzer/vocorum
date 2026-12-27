@@ -20,7 +20,8 @@ const phone = (more: Partial<Phone>): Partial<Live> => ({ phones: [{ id: 'p1', n
 
 // Its service is macOS's own (keep-awake.browser.test.ts).
 const kept: boolean[] = []
-vi.mock('../src/keep-awake.ts', () => ({ awake: async () => ({ can: true, on: kept.at(-1) ?? false }), keepAwake: async (_: unknown, on: boolean) => { kept.push(on) } }))
+let can = true
+vi.mock('../src/keep-awake.ts', () => ({ awake: async () => ({ can, on: kept.at(-1) ?? false }), keepAwake: async (_: unknown, on: boolean) => { kept.push(on) } }))
 
 test('servers, agents and phones: each a line of what was measured, with the press that cures it', () => {
   expect(said({})).toEqual([])
@@ -154,6 +155,18 @@ describe('on a hub’s folder', () => {
     expect(await check()).toEqual(['warn', 'The agent does not come back by itself.', 'Start by itself'])
     units[agent] = 'enabled'; system(true)
     expect(await check()).toEqual(['ok', 'All of it comes back by itself.', null])
+    delete units[agent]; system(true)
+    expect(await check()).toEqual(['warn', 'The agent does not come back by itself.', ['vocorum kimaki connect']])
+    // No service manager: the line it gives is the one that makes it green, and the hub starts its agent.
+    fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const cron = (text: string) => fs.writeFileSync(path.join(bin, 'crontab'), `#!/bin/sh\ncat <<'E'\n${text}\nE\n`, { mode: 0o755 }), { rebootLine } = await import('../src/setup.ts')
+    cron('@reboot /usr/bin/something-else\n# @reboot vocorum restart')
+    expect(await check()).toEqual(['warn', 'The hub does not come back by itself.', ['vocorum setup']])
+    cron(rebootLine(hubPaths(path.join(home, 'another')), '/opt/vocorum').replace(/^.*?@/, '@'))
+    expect((await check())[0]).toBe('warn')
+    cron(rebootLine(paths, '/opt/vocorum').replace(/^.*?@/, '@'))
+    expect(await check()).toEqual(['ok', 'All of it comes back by itself.', null])
+    units[agent] = 'enabled'; system(true)
     // The names this test looks for are the ones the shell above matched.
     expect(execFileSync(path.join(bin, 'systemctl'), ['--user', 'is-enabled', `${agent}.service`], { encoding: 'utf8' }).trim()).toBe('enabled')
   })
@@ -182,6 +195,13 @@ describe('in a running hub', () => {
     const earlier = Date.now() - 3 * 60 * MINUTE
     expect((await owner.fetch('/client/push/arrived', { method: 'POST', json: { at: earlier } })).status).toBe(204)
     await vi.waitFor(async () => expect((await phones())[0]!.arrivedAt).toBe(earlier))
+    // Our own app there: it has no such way until it asks for one, so nothing is asked of him.
+    await t.hub.store.setDeviceApp(id, { version: '1.0.0', build: null, platform: 'ios' })
+    expect(await phones()).toEqual([])
+    const asks = vi.spyOn(t.hub.store, 'pushSubscriptions').mockResolvedValue([{ deviceId: id } as never])
+    expect(await phones()).toMatchObject([{ id, on: true }])
+    asks.mockRestore()
+    await t.hub.store.setDeviceApp(id, { version: '1.0.0', build: null, platform: null })
     expect((await owner.fetch('/client/push/arrived', { method: 'POST', json: {} })).status).toBe(204)
     await vi.waitFor(async () => expect((await phones())[0]!.arrivedAt).toBeGreaterThan(earlier))
 
@@ -200,6 +220,17 @@ describe('in a running hub', () => {
     // Kept awake it sleeps no more: the line that turns it off stays.
     expect(t.hub.sleep.says().sleeps).toBe(false)
     expect((await live(t.hub)).rests).toMatchObject({ on: true })
+  })
+
+  test('where no press keeps it awake, the line goes once it no longer sleeps', async () => {
+    const held = vi.spyOn(t.hub.sleep, 'says').mockReturnValue({ kind: 'computer', sleeps: true }), slept = vi.spyOn(t.hub.sleep, 'sleptIn').mockReturnValue(true)
+    can = false
+    kept.length = 0
+    try {
+      expect((await live(t.hub)).rests).toMatchObject({ can: false })
+      slept.mockReturnValue(false)
+      expect((await live(t.hub)).rests).toBeUndefined()
+    } finally { can = true; held.mockRestore(); slept.mockRestore() }
   })
 
   test('an alert that comes through right after one that did not takes its line away', async () => {

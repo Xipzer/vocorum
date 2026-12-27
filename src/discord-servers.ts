@@ -42,7 +42,7 @@ export type ServerRow = {
 }
 export type ServerInventory = { app: boolean; redirect_uri: string; checked_at: string | null; checked_as: CheckedAs | null; servers: ServerRow[] }
 
-type GuildReport = { name: string; channels: number; threads: number; complete: number; files_failed: number; gaps: Record<string, unknown> }
+type GuildReport = { name: string; channels: number; threads: number; complete: number; files_failed: number; files_refused?: number; gaps: Record<string, unknown> }
 export type ImportState = { report: { finished: string | null; guilds: Record<string, GuildReport> } | null; running: boolean; imported: Set<string> }
 
 // Whose list it is: the Discord account that signed in, and whether it is one of the owner's
@@ -69,7 +69,7 @@ function stateOf(id: string, inHub: boolean, own: boolean, onDiscord: boolean, i
   const r = imports.report?.guilds[id]
   if (!r) return { state: imports.imported.has(id) ? 'imported' : onDiscord ? 'live-only' : 'own', ...none }
   const total = r.channels + r.threads
-  const counts = { channels_discord: total, gaps: Object.keys(r.gaps ?? {}).length, files_left: r.files_failed ?? 0 }
+  const counts = { channels_discord: total, gaps: Object.keys(r.gaps ?? {}).length, files_left: Math.max(0, (r.files_failed ?? 0) - (r.files_refused ?? 0)) }
   if (r.complete < total) return { state: imports.running && !imports.report?.finished ? 'importing' : 'stopped', ...counts }
   return { state: counts.gaps || counts.files_left ? 'gaps' : 'complete', ...counts }
 }

@@ -56,7 +56,7 @@ test('one file the hub refuses or that comes cut off is counted, and the rest is
   // Asked for a message whose link said "not found": it is gone.
   const rest = { call: async (_m: string, _r: string, body?: { attachment_urls: string[] }) => (!body ? { status: 404, code: 10008, data: null } : { data: { refreshed_urls: body.attachment_urls.map((url) => ({ original: url, refreshed: `${url}?ex=1` })) } }) }
   const messages = [{ id: '100', attachments: Object.keys(served).map((route) => ({ id: route.split('/')[1]!, filename: route.split('/')[2]!, url: origin + route })) }]
-  expect(await copyFiles(rest as never, hub as never, '9', messages as never, dir)).toEqual({ copied: 3, missing: 2, failed: 2 })
+  expect(await copyFiles(rest as never, hub as never, '9', messages as never, dir)).toEqual({ copied: 3, missing: 2, failed: 2, refused: 0 })
   expect(got).toEqual([['1', 'text/plain; charset=utf-8', 5], ['3', 'image/png', png.length], ['5', 'text/plain', 4]])
   expect(fs.readdirSync(dir)).toEqual([])
 })
@@ -175,7 +175,7 @@ test('a file is gone only when its message says so: voice notes, old marks and d
     expect(await planned()).toEqual(new Set())
 
     const run = async () => (await importDiscord(rest as never, config, paths, { guilds: [server], log: () => {} })).guilds[server]
-    expect(await run()).toMatchObject({ files_copied: 6, files_missing: 3, files_failed: 4 })
+    expect(await run()).toMatchObject({ files_copied: 6, files_missing: 3, files_failed: 4, files_refused: 1 })
     for (const m of [all.voice, all.stale, all.marked, all.starter, all.post, all.hubs]) {
       expect(await file(m)).toEqual(expect.objectContaining({ size: png.length, url: expect.stringContaining('/attachments/') }))
       expect(await file(m)).not.toHaveProperty('missing')
@@ -187,7 +187,7 @@ test('a file is gone only when its message says so: voice notes, old marks and d
     expect(asked.filter((route) => route.includes(`/${deleted}/`))).toHaveLength(1)
     // Said once, it is not asked again; only what is open still is.
     asked.length = 0
-    expect(await run()).toMatchObject({ files_copied: 0, files_missing: 0, files_failed: 4 })
+    expect(await run()).toMatchObject({ files_copied: 0, files_missing: 0, files_failed: 4, files_refused: 1 })
     expect(asked.filter((route) => /messages\/\d/.test(route)).sort()).toEqual([`/channels/${room}/messages/${all.blocked.id}`, `/channels/${closed}/messages/${all.shut.id}`, `/channels/${blind}/messages/${all.blank.id}`].sort())
 
     // Now a plan holds all but the four. A copy lost here before it runs keeps its message, and so its thread; so does a

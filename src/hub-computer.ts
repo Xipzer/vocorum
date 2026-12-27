@@ -64,6 +64,10 @@ export class SleepWatch {
     return { kind: platform === 'darwin' ? 'Mac' : platform === 'win32' ? 'PC' : 'computer', sleeps: this.laptop || this.now() - this.slept < REMEMBERED_MS }
   }
 
+  sleptIn(ms: number) {
+    return this.now() - this.slept < ms
+  }
+
   stop() {
     if (this.timer) clearInterval(this.timer)
   }
