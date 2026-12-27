@@ -25,7 +25,7 @@ const run = promisify(execFile)
 
 export type Check = { id: string; status: 'ok' | 'warn' | 'fail' | 'skip'; detail: string; fix?: string
   /** Its detail is a sentence for everybody (gets.ts): the app shows it as it is, with this name and what a press does. */
-  said?: { title: string; group: HealthGroup; open?: { section: string; label: string }; /** The button's word: gets.ts cure(). */ cure?: string; commands?: string[]; ignorable?: true } }
+  said?: { title: string; group: HealthGroup; open?: { section: string; label: string }; /** The button's word, for gets.ts cure(). `of`: what it asks for there, where that is not the line itself. */ cure?: string; of?: string; commands?: string[]; ignorable?: true } }
 
 async function quiet(cmd: string, args: string[]) {
   try {

@@ -13,6 +13,8 @@ import { HttpError } from './auth.ts'
 import { TRUSTED, type HubConfig, type HubPaths } from './config.ts'
 import type { Check } from './doctor.ts'
 import type { Hub } from './hub.ts'
+import type { HubComputer } from './hub-computer.ts'
+import { awake, keepAwake, type Awake } from './keep-awake.ts'
 import { keptCommand } from './kimaki-setup.ts'
 import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
 import { DAY, daysWithout, readChoice, readState, sayHere, sayThere } from './night-copy.ts'
@@ -27,7 +29,7 @@ const IN_USE_MS = 30 * DAY
 const QUIET_MS = 2 * DAY
 
 export type Phone = AlertProof & { id: string; name: string; /** There is a way to it: Apple's, or its browser's. */ on: boolean }
-export type Live = { answered: number; unanswered: string[]; /** Computers that are here now with a Kimaki that is not ours. */ plain: string[]; agent: AgentUpdateState; phones: Phone[] }
+export type Live = { answered: number; unanswered: string[]; /** Computers that are here now with a Kimaki that is not ours. */ plain: string[]; agent: AgentUpdateState; phones: Phone[]; /** The hub's computer goes to sleep, or is kept from it. */ rests?: Awake & { kind: HubComputer['kind'] } }
 
 export async function live(hub: Hub): Promise<Live> {
   const [machines, channels, bots, devices, apps, routes, proofs] = await Promise.all([hub.sessions.machines(), hub.twin.channels.all(), hub.twin.prisma.user.findMany({ where: { bot: true }, select: { id: true } }),
@@ -37,12 +39,14 @@ export async function live(hub: Hub): Promise<Live> {
   for (const c of channels) if (c.guildId && (c.type === 4 ? /^kimaki\b/i.test(c.name?.trim() ?? '') : THREADS.has(c.type) && bot.has(c.ownerId ?? ''))) agents.add(c.guildId)
   const guilds = (await hub.twin.prisma.guild.findMany({ select: { id: true, name: true } })).filter((g) => agents.has(g.id) && hub.guildIds.has(g.id))
   const without = guilds.filter((g) => hub.attended?.has(g.id) === false)
+  const { kind, sleeps } = hub.sleep.says(), held = await awake(hub.options.paths)
   const owner = hub.options.config.ownerUserId, on = new Set(routes.map((r) => r.deviceId))
   return {
     answered: guilds.length - without.length,
     unanswered: without.map((g) => g.name),
     plain: machines.filter((m) => m.online && !hub.queues.connected(m.name) && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())).map((m) => m.name),
     agent: hub.agentUpdate.summary(),
+    ...((sleeps || held.on) && { rests: { ...held, kind } }),
     phones: devices.filter((d) => !d.revokedAt && hub.userOf(d) === owner && (d.lastSeenAt ?? d.createdAt) > Date.now() - IN_USE_MS && (proofs.get(d.id)?.handheld || ['ios', 'android'].includes(apps.get(d.id)?.platform ?? '')))
       .map((d) => ({ ...proofs.get(d.id), id: d.id, name: d.name, on: on.has(d.id) })),
   }
@@ -59,7 +63,7 @@ export function ago(at: number, now = Date.now()): string {
 
 const row = (id: string, status: 'ok' | 'warn' | 'fail', detail: string, said: NonNullable<Check['said']>, fix?: string): Check => ({ id, status, detail, said, ...(fix && status !== 'ok' && { fix }) })
 
-export function liveChecks({ answered, unanswered, plain, agent, phones }: Live, now = Date.now()): Check[] {
+export function liveChecks({ answered, unanswered, plain, agent, phones, rests }: Live, now = Date.now()): Check[] {
   const out: Check[] = []
   if (unanswered.length) out.push(row('answers', 'warn', `No agent answers in ${and(unanswered)}.`, { title: 'Agents in your servers', group: 'machines' }, 'vocorum bots guilds <machine> <all its servers, with this one>'))
   else if (answered) out.push(row('answers', 'ok', answered === 1 ? 'An agent answers in your server.' : `An agent answers in all ${answered} servers.`, { title: 'Agents in your servers', group: 'machines' }))
@@ -71,6 +75,13 @@ export function liveChecks({ answered, unanswered, plain, agent, phones }: Live,
   }
   if (agent?.state === 'failed')
     out.push(row('agent', 'warn', 'Its new version did not run, so it has the one before.', { title: `Agent on ${machineLabel(agent.machine)}`, group: 'machines', cure: 'Try again' }, 'vocorum kimaki update'))
+
+  if (rests) {
+    const said = { title: `Keep this ${rests.kind} awake`, group: 'hub' as const }
+    if (rests.on) out.push(row('awake', 'ok', 'It stays awake while plugged in, lid open.', { ...said, cure: 'Turn off', of: 'awake off' }))
+    else if (rests.can) out.push(row('awake', 'warn', 'Vocorum is away while it sleeps. It can stay awake while plugged in, lid open.', { ...said, cure: 'Turn on', ignorable: true }, 'Settings, Setup and health: Turn on'))
+    else out.push(row('awake', 'warn', 'Vocorum is away while it sleeps. Its power settings can keep it awake.', { ...said, ignorable: true }))
+  }
 
   for (const { id, name, on, sentAt = 0, arrivedAt = 0, failedAt = 0 } of phones) {
     const said = { title: `Alerts on ${name}`, group: 'hub' as const }, last = Math.max(sentAt, arrivedAt), fix = 'Settings, Setup and health: Send a test'
@@ -178,6 +189,8 @@ export async function cure(hub: Hub, id: string): Promise<void> {
   if (id === 'agent') return hub.agentUpdate.now()
   if (id === 'agent-files') return opensFiles(hub.options.config, hub.options.paths)
   if (id === 'comes-back') return comesBackFromNow(hub.options.paths)
+  // Each says what it wants: a press whose answer was lost comes twice.
+  if (id === 'awake' || id === 'awake off') return void (await keepAwake(hub.options.paths, id === 'awake'))
   const device = /^alerts (.+)$/.exec(id) && (await hub.store.getDevice(id.slice(7)))
   if (!device || device.revokedAt || hub.userOf(device) !== hub.options.config.ownerUserId) throw new HttpError(404, 'Nothing to do for that')
   const { sent } = await hub.notifications.test(device)

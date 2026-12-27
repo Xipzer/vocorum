@@ -22,7 +22,7 @@ export type HealthState = 'done' | 'todo' | 'problem'
 // discord-server-import: bring that server over with the bot of this computer that is in it).
 // ignorable: he may hide it (a computer that is no machine, a server he does not want); ignored: he did.
 // commands: what only the hub's own computer can do, to run there.
-export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure'; label: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
+export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // servers_checked_at: when his Discord server list was last read (the app tells a sign-in that came
 // back with nothing from one that worked).
 export type Health = { checked_at: number; servers_checked_at: string | null; rows: HealthRow[] }
@@ -108,8 +108,8 @@ export function healthRows(checks: Check[]): HealthRow[] {
   for (const c of checks) {
     if (c.status === 'skip') continue
     if (c.said) {
-      const { title, group, open, cure, commands, ignorable } = c.said
-      rows.push({ id: c.id, group, state: STATE[c.status], title: plain(title), line: c.detail, ...(open && { open }), ...(cure && { run: { id: 'cure', label: cure } }), ...(commands && { commands }), ...(ignorable && { ignorable }) })
+      const { title, group, open, cure, of, commands, ignorable } = c.said
+      rows.push({ id: c.id, group, state: STATE[c.status], title: plain(title), line: c.detail, ...(open && { open }), ...(cure && { run: { id: 'cure', label: cure, ...(of && { of }) } }), ...(commands && { commands }), ...(ignorable && { ignorable }) })
       continue
     }
     const kind = c.id.split(' ')[0]!

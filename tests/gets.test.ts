@@ -8,7 +8,7 @@ import { ChannelType } from 'discord-api-types/v10'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { hubPaths, initHub, loadConfig, type HubPaths } from '../src/config.ts'
 import { printChecks, type Check } from '../src/doctor.ts'
-import { ago, backupCheck, filesCheck, live, liveChecks, restartCheck, startsWithComputer, type Live, type Phone } from '../src/gets.ts'
+import { ago, backupCheck, cure, filesCheck, live, liveChecks, restartCheck, startsWithComputer, type Live, type Phone } from '../src/gets.ts'
 import { choose, writeState } from '../src/night-copy.ts'
 import { healthRows, type Health } from '../src/setup-health.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
@@ -18,12 +18,22 @@ const facts = (more: Partial<Live> = {}): Live => ({ answered: 0, unanswered: []
 const said = (more: Partial<Live>) => liveChecks(facts(more), now).map((c) => [c.id, c.status, c.detail, c.said?.cure ?? null])
 const phone = (more: Partial<Phone>): Partial<Live> => ({ phones: [{ id: 'p1', name: 'Sam’s phone', on: true, handheld: true, ...more }] })
 
+// Its service is macOS's own (keep-awake.browser.test.ts).
+const kept: boolean[] = []
+vi.mock('../src/keep-awake.ts', () => ({ awake: async () => ({ can: true, on: kept.at(-1) ?? false }), keepAwake: async (_: unknown, on: boolean) => { kept.push(on) } }))
+
 test('servers, agents and phones: each a line of what was measured, with the press that cures it', () => {
   expect(said({})).toEqual([])
   expect(said({ answered: 3 })).toEqual([['answers', 'ok', 'An agent answers in all 3 servers.', null]])
   expect(said({ answered: 1, unanswered: ['Garden', 'Club'] })).toEqual([['answers', 'warn', 'No agent answers in Garden and Club.', null]])
   // The hub's own agent gets ours without anybody: that is no line.
   for (const state of ['waiting', 'working'] as const) expect(said({ plain: ['desk'], agent: { machine: 'desk', state } })).toEqual([])
+  const rests = (more: Partial<NonNullable<Live['rests']>>) => said({ rests: { kind: 'Mac', can: true, on: false, ...more } })
+  expect(rests({})).toEqual([['awake', 'warn', 'Vocorum is away while it sleeps. It can stay awake while plugged in, lid open.', 'Turn on']])
+  expect(rests({ on: true })).toEqual([['awake', 'ok', 'It stays awake while plugged in, lid open.', 'Turn off']])
+  expect(rests({ kind: 'computer', can: false })).toEqual([['awake', 'warn', 'Vocorum is away while it sleeps. Its power settings can keep it awake.', null]])
+  // Its press names what it wants, also when it comes twice.
+  expect(liveChecks(facts({ rests: { kind: 'Mac', can: true, on: true } }), now)[0]!.said).toMatchObject({ cure: 'Turn off', of: 'awake off' })
   expect(said({ plain: ['laptop'] })).toEqual([['plain laptop', 'warn', 'Its Kimaki is not Vocorum’s, so Queue and Send are missing.', null]])
   expect(said({ agent: { machine: 'desk', state: 'failed' } })).toEqual([['agent', 'warn', 'Its new version did not run, so it has the one before.', 'Try again']])
 
@@ -183,6 +193,14 @@ describe('in a running hub', () => {
     await t.hub.store.revokeDevice(id)
     expect(await phones()).toEqual([])
   }, 60_000)
+
+  test('the hub’s computer is kept awake by a press, and is still so when the press comes twice', async () => {
+    for (const id of ['awake', 'awake', 'awake off', 'awake off', 'awake']) await cure(t.hub, id)
+    expect(kept).toEqual([true, true, false, false, true])
+    // Kept awake it sleeps no more: the line that turns it off stays.
+    expect(t.hub.sleep.says().sleeps).toBe(false)
+    expect((await live(t.hub)).rests).toMatchObject({ on: true })
+  })
 
   test('an alert that comes through right after one that did not takes its line away', async () => {
     const at = Date.now(), { store } = t.hub

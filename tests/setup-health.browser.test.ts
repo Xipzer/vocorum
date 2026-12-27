@@ -358,6 +358,25 @@ test.skipIf(!behaviour)('a press cures its line, which stays with its tick; with
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('a press whose answer was lost asks for the same again, not for the opposite', async () => {
+  const p = await f.page('desktop')
+  try {
+    const row = { id: 'awake', group: 'hub', state: 'done', title: 'Keep this Mac awake', line: 'It stays awake while plugged in, lid open.', run: { id: 'cure', label: 'Turn off', of: 'awake off' } }
+    const asked: unknown[] = []
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row] } }))
+    await p.route('**/client/setup/health/cure', (r) => { asked.push(r.request().postDataJSON()); return asked.length < 2 ? r.abort() : r.fulfill({ status: 204 }) })
+    const content = await open(p, 'desktop')
+    await content.getByRole('button', { name: / fine/ }).click()
+    await content.locator('[data-check="awake"]').getByRole('button', { name: 'Turn off' }).click()
+    await content.getByRole('alert').waitFor()
+    // The page still has the line as it was.
+    await content.locator('[data-check="awake"]').getByRole('button', { name: 'Turn off' }).click()
+    await expect.poll(() => asked).toEqual([{ id: 'awake off' }, { id: 'awake off' }])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 // The page as it reads on a hub long in use, both themes, both sizes.
 const HIS = { checked_at: Date.now(), rows: [
   { id: 'answers', group: 'machines', state: 'todo', title: 'Agents in your servers', line: 'No agent answers in Club.' },
