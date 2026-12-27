@@ -27,7 +27,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ADMIN_MACHINE, adminActive, adminPaths, adminPid, adminService, startAdmin } from './admin.ts'
 import { atWork } from './agent-cert.ts'
-import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
+import { databases, dropData, giveBackData, keepData, opencodeRun, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
 import { envLine, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { startDiscordSide, stopDiscordSide } from './discord/theirs.ts'
@@ -273,8 +273,10 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
       await new Promise((resolve) => setTimeout(resolve, 1000))
     }
     // One that ends again right away was online for a moment too.
+    const first = opencodeRun()
     await new Promise((resolve) => setTimeout(resolve, steadyMs))
     if (!(await online())) throw new Error('It did not stay online with the new versions.')
+    if (ownOne() && opencodeRun() !== first) throw new Error('OpenCode ended by itself with the new versions.')
     if (!(await works())) throw new Error('OpenCode did not go on working with the new versions.')
   } catch (error) {
     log(`${(error as Error).message} Going back to the versions it had.`)

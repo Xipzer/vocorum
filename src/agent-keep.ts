@@ -4,6 +4,7 @@
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync, backup } from 'node:sqlite'
 import { promisify } from 'node:util'
@@ -71,10 +72,21 @@ function flushFile(file: string) {
   try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
 }
 
+/** Which OpenCode runs for this account, by the note it leaves of itself: another one after each start. Null: it left none. */
+export function opencodeRun(): string | null {
+  try {
+    const { id, pid } = JSON.parse(fs.readFileSync(path.join(process.env['XDG_STATE_HOME'] || path.join(os.homedir(), '.local', 'state'), 'opencode', 'service.json'), 'utf8')) as { id?: string; pid?: number }
+    return id || pid ? `${id} ${pid}` : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * OpenCode answers, writes in its database and runs something: a session of its own, one line in a
  * shell, and gone again. No model is asked, so it costs nothing and works without the internet, and
- * Kimaki makes no thread of it.
+ * Kimaki makes no thread of it. An OpenCode that is not there is started by the question itself, so
+ * whether one stayed is seen with `opencodeRun`.
  */
 export async function opencodeWorks(opencode: string, dir: string): Promise<boolean> {
   const api = async (...args: string[]) => (await run(opencode, ['api', ...args], { timeout: 30_000, windowsHide: true, maxBuffer: 16 << 20 })).stdout

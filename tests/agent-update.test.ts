@@ -22,7 +22,7 @@ vi.mock('../src/discord/local.ts', async (real) => ({ ...(await real<object>()),
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let own: string
-const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'] }
+const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'], XDG_STATE_HOME: process.env['XDG_STATE_HOME'] ?? '' }
 const linux = process.platform === 'linux'
 const config = () => ({ ...loadConfig(t.paths)!, port: Number(new URL(t.hub.localUrl).port) })
 const at = (name: string) => path.join(t.paths.root, name)
@@ -39,7 +39,7 @@ const versionOf = (dir: string, version: string) => fs.writeFileSync(path.join(d
 
 // A Kimaki that connects its bot to the hub and notes its version, or one that ends at once; an
 // OpenCode that says what it is asked, or not. `changes`: both their databases, as new versions do.
-function programs(dir: string, version: string, { lock = '{}', works = true, opencode = 'cli-linux-x64-baseline', answers = true as boolean | 'once', changes = false } = {}) {
+function programs(dir: string, version: string, { lock = '{}', works = true, opencode = 'cli-linux-x64-baseline', answers = true as boolean | 'once' | 'again', changes = false } = {}) {
   const cli = path.join(dir, 'node_modules/kimaki/dist/cli.js')
   const bin = path.join(dir, `node_modules/@opencode/${opencode}/bin/opencode`)
   for (const file of [cli, bin]) fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -62,7 +62,7 @@ new Client({ intents: [1], rest: { api: '${t.hub.localUrl}/api' } }).login(proce
 echo "${version} $*" >> "${at('opencode-said')}"
 case "$*" in
   "debug paths") echo "data       ${t.paths.root}"; echo "db         ${at('opencode.db')}" ;;
-  api*) ${answers === true ? '' : answers === 'once' ? `[ -f ${at('over')} ] && exit 1; [ "$2" = delete ] && touch ${at('over')}` : 'exit 1'}
+  api*) ${answers === 'again' ? `mkdir -p ${at('state/opencode')}; [ -f ${at('state/opencode/service.json')} ] || echo "{\\"id\\":\\"$$\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] && (sleep 1; rm ${at('state/opencode/service.json')}) > /dev/null 2>&1 &` : answers === true ? '' : answers === 'once' ? `[ -f ${at('over')} ] && exit 1; [ "$2" = delete ] && touch ${at('over')}` : 'exit 1'}
     case "$2" in
       get) echo '{"data":[{"type":"shell","output":{"output":"it-works"}}]}' ;;
       *) echo '{"data":{"id":"ses_look"}}' ;;
@@ -79,7 +79,7 @@ beforeAll(async () => {
   const bin = at('bin')
   fs.mkdirSync(bin)
   for (const none of ['systemctl', 'launchctl']) fs.writeFileSync(path.join(bin, none), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-  Object.assign(process.env, { PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), HOME: t.paths.root })
+  Object.assign(process.env, { XDG_STATE_HOME: at('state'), PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), HOME: t.paths.root })
   if (!linux) return
   programs(own, 'first')
   fs.mkdirSync(at('kimaki-data'), { recursive: true })
@@ -164,11 +164,11 @@ test.skipIf(!linux)('new versions that do not run: the agent is back with the on
 test.skipIf(!linux)('new versions that changed the databases and then do not run: the agent has those it had, too', async () => {
   const before = kept()
   expect(before.map((d) => d.said)).toEqual(DATA.map((file) => [`Hello from ${file}`]))
-  // Kimaki ends after it has changed them; then one that stays, whose OpenCode never answers.
-  for (const [broken, why] of [[{ works: false }, /did not come online/], [{ answers: false }, /OpenCode does not work/], [{ answers: 'once' }, /OpenCode did not go on working/]] as const) {
+  // Kimaki ends after it has changed them; then one that stays, whose OpenCode never answers, or ends and is started by the next question.
+  for (const [broken, why] of [[{ works: false }, /did not come online/], [{ answers: false }, /OpenCode does not work/], [{ answers: 'once' }, /OpenCode did not go on working/], [{ answers: 'again' }, /OpenCode ended by itself/]] as const) {
     fs.rmSync(at('agent-update.json'), { force: true })
     programs(at('kimaki.next'), 'changing', { lock: shipped(), changes: true, ...broken })
-    await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(why)
+    await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 'answers' in broken && broken.answers === 'again' ? 3000 : 200 })).rejects.toThrow(why)
     expect(kept()).toEqual(before)
     await vi.waitFor(() => expect(said('ran').slice(-2).map((l) => l.split(' ')[0])).toEqual(['changing', 'first']), { timeout: 10_000 })
     expect(DATA.map((file) => fs.existsSync(`${at(file)}.part`))).toEqual([false, false])
