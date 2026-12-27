@@ -12,7 +12,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { onMissed } from './api.ts'
-import { noNetwork } from './native.ts'
+import { hubOrigin, ownComputer } from './native.ts'
 import { store } from './store.ts'
 
 // `unsure`: it looks like one of them, and not for long enough to say so. Nothing is called a fault yet.
@@ -28,17 +28,28 @@ const STOOD_MS = 1500, SHARED_MS = 5000
 
 const SAYS = ['refused', 'silent', 'off-tailnet', 'offline']
 
-let why: WhyAway | null = null, silentSince = 0, refusedSince = 0, stood = -Infinity, down = false, noTailnet = false, asked = false, lost = 0
+let why: WhyAway | null = null, silentSince = 0, refusedSince = 0, stood = -Infinity, noTailnet = false, asked = false, lost = 0
+// The app's last word since the network changed.
+let told: string | null = null
 let timer: number | undefined
 const listeners = new Set<() => void>()
+
+/** The page is open on the hub's own computer, in a browser or in the app: no network lies between them, and it does not sleep
+ *  while he looks at it. */
+export const atHub = () => {
+  const origin = hubOrigin()
+  return !!origin && ownComputer(new URL(origin).hostname)
+}
+/** Whether a missing network is why the hub does not answer. `said`: the app's word for why, which knows that better than the browser. */
+export const noNetwork = (said?: string | null) => (said ? said === 'offline' : navigator.onLine === false) && !atHub()
 
 const gone = () => { const { state, online, eventsClosed, keptAt } = store.data; return Boolean(state) && !online && (Boolean(eventsClosed) || keptAt !== undefined) }
 const seen = (now: number): WhyAway | null => {
   if (!gone()) return null
-  if (down || noNetwork()) return 'offline'
+  if (noNetwork(told)) return 'offline'
   if (noTailnet) return 'no-tailnet'
   if (refusedSince) return now - refusedSince >= REFUSED_MS ? 'stopped' : 'unsure'
-  if (store.data.state?.hub_computer?.sleeps !== true) return null
+  if (atHub() || store.data.state?.hub_computer?.sleeps !== true) return null
   if (silentSince) return now - silentSince >= SILENT_MS ? 'asleep' : 'unsure'
   return asked ? null : 'unsure'
 }
@@ -56,7 +67,7 @@ const look = () => {
 function unanswered(word: string | null, took: number) {
   const now = performance.now(), said = word && SAYS.includes(word) ? word : null
   asked = true
-  if (said) down = said === 'offline'
+  if (said) told = said
   noTailnet = said === 'off-tailnet'
   if (said === 'refused') refusedSince ||= now
   else if (said) refusedSince = 0
@@ -70,7 +81,7 @@ function unanswered(word: string | null, took: number) {
 /** When the hub was here last, in milliseconds; for a page that opened without it, when that told it what is shown. */
 export const lastSeen = () => store.data.keptAt ?? (lost || Date.now())
 
-const anew = () => { silentSince = refusedSince = 0; stood = -Infinity; down = noTailnet = asked = false }
+const anew = () => { silentSince = refusedSince = 0; stood = -Infinity; told = null; noTailnet = asked = false }
 if (typeof document !== 'undefined') {
   let here = false
   onMissed(unanswered)
@@ -83,7 +94,8 @@ if (typeof document !== 'undefined') {
   })
   window.addEventListener('vocorum:network', (e) => {
     anew()
-    down = (e as CustomEvent<{ path?: string } | null>).detail?.path?.startsWith('down') ?? false
+    const path = (e as CustomEvent<{ path?: string } | null>).detail?.path
+    told = path?.startsWith('down') ? 'offline' : path || null
     look()
   })
   for (const sign of ['online', 'offline']) window.addEventListener(sign, () => { anew(); look() })
@@ -91,9 +103,9 @@ if (typeof document !== 'undefined') {
   // when he left is not doubted each time he looks.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || why === 'asleep' || why === 'stopped') return
-    const was = down
+    const was = told
     anew()
-    down = was
+    told = was
     look()
   })
 }
@@ -106,8 +118,9 @@ const heard = (tell: () => void) => {
 export const seemsAsleep = () => why === 'asleep'
 export const useWhyAway = () => useSyncExternalStore(heard, () => why)
 
-/** "Your Mac"; to who does not run the hub, "The hub’s Mac". */
+/** "Your Mac"; to who does not run the hub, "The hub’s Mac"; on that computer itself, "This computer". */
 export const hubComputer = (d: typeof store.data) => {
+  if (atHub()) return 'This computer'
   const kind = d.state?.hub_computer?.kind ?? 'computer'
   return d.state?.hub_owner === true ? `Your ${kind}` : `The hub’s ${kind}`
 }

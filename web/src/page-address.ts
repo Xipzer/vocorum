@@ -4,8 +4,9 @@
 // ever framed from an address that has not answered, and one that is open is never loaded again for it. The app has an
 // address of its own for them already (native.ts workspaceUrl).
 
-import { native, noNetwork } from './native.ts'
+import { native } from './native.ts'
 import { store } from './store.ts'
+import { noNetwork } from './why-away.ts'
 
 const KEPT = 'pages:reached'
 const REACH_MS = 10_000

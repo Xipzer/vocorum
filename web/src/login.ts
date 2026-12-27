@@ -1,5 +1,5 @@
 import { failureText } from './failure.ts'
-import { atHub } from './native.ts'
+import { atHub } from './why-away.ts'
 
 /** What to look at when the hub cannot be reached. */
 export const checkFirst = () => (atHub() ? 'Check that Vocorum is running on this computer.' : 'Check this device is on your network.')

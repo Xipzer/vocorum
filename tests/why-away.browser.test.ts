@@ -1,11 +1,12 @@
 // Why the hub does not answer. A hub on a laptop is gone each time that sleeps: said once and calmly, with when it was there
 // last, and what is written meanwhile goes by itself. Apart from it stand a computer that is on without Vocorum, and a device
-// with no network. Of a computer that always runs nobody says that it sleeps.
+// with no network. Of a computer that always runs nobody says that it sleeps, nor of the one he sits at.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page, Route } from 'playwright-core'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
 
-const SHOTS = process.env['HUB_SCREENSHOTS'], HUB = '**/client/**'
+const SHOTS = process.env['HUB_SCREENSHOTS']
 let f: Fold, sleeps = true
 beforeAll(async () => {
   if (!behaviour) return
@@ -18,18 +19,18 @@ const line = (p: Page) => p.locator('.offline-notice')
 const words = (p: Page) => line(p).locator('.offline-words').first().innerText().then((t) => t.replace(/\s+/g, ' ').trim(), () => '')
 const look = async (p: Page, name: string) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }
 
-/** `silent`: nothing answers and nothing refuses, as a computer that sleeps. Else the app's own answer in the hub's place. */
-async function open(size: 'phone' | 'desktop') {
-  const p = await f.page(size), lines = new Set<{ close: () => unknown }>()
+/** `silent`: nothing answers and nothing refuses, as a computer that sleeps. Else the app's own answer in the hub's place.
+ *  `hub`: the address the app knows its hub by; without one it is a browser, and at localhost that is on the hub's computer. */
+async function open(size: 'phone' | 'desktop', hub: string | null = 'https://hub.example.test') {
+  const phone = size === 'phone', p = await f.page(size, {}, hub === null ? {} : phone ? { ios: true } : { windows: true })
+  if (hub !== null) await p.context().route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.112', platform: phone ? 'ios' : 'windows', paired: true, signedOut: false, origin: hub, device: size, pendingLink: null, update: null, features: phone ? IOS_APP_FEATURES : [] } }))
   let away = false, answers: 'silent' | { said: string } = 'silent'
   const held = new Set<Route>()
-  // One route for all of it: in WebKit a request that is held as its route goes is sent on without its session.
-  await p.route(HUB, (r) => {
+  const gap = await hubGap(f, p, hub !== null, { answer: (r) => {
     if (!away) return r.fallback()
     if (answers === 'silent') return void held.add(r)
     return r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection', 'x-vocorum-why': answers.said }, json: { error: "Can't reach the hub." } })
-  })
-  await p.routeWebSocket('**/client/events', (client) => { if (away) return void lines.add(client); client.connectToServer(); lines.add(client) })
+  } })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.getByText('The reducer skipped turns with').waitFor()
   await p.evaluate(() => {
@@ -39,17 +40,17 @@ async function open(size: 'phone' | 'desktop') {
     setInterval(() => { const el = document.querySelector('.offline-notice'); if (el) { const now = `${el.className.includes('restarting') ? 'calm' : 'loud'}`; if (seen.at(-1) !== now) seen.push(now) } }, 50)
   })
   const lose = async (why: typeof answers) => {
-    away = true
     answers = why
-    for (const l of lines) await l.close()
-    lines.clear()
+    if (away) return
+    away = true
+    await gap.away()
   }
   const back = async () => {
     away = false
+    // In WebKit a request that is held as its route goes is sent on without its session.
     for (const r of held) await r.abort().catch(() => {})
     held.clear()
-    for (const l of lines) await l.close()
-    lines.clear()
+    await gap.back()
   }
   return { p, lose, back, seen: () => p.evaluate(() => (window as never as { seen?: string[] }).seen ?? []) }
 }
@@ -152,4 +153,18 @@ test.skipIf(!behaviour)('of a computer that always runs nobody says that it slee
     await p.waitForTimeout(14_000)
     expect(await words(p)).toMatch(/^Couldn’t connect to the hub\./)
   } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('at the hub\'s own computer, in a browser and in the app, nobody says that it sleeps', async () => {
+  sleeps = true
+  const here = await Promise.all([open('desktop', null), open('desktop', 'https://localhost:47443')]), [browser, app] = here
+  try {
+    await Promise.all([browser!.lose('silent'), app!.lose({ said: 'silent' })])
+    for (const { p } of here) await expect.poll(() => words(p), { timeout: 15_000 }).toMatch(/^Couldn’t connect to the hub\./)
+    await app!.p.waitForTimeout(14_000)
+    for (const { p } of here) expect(await words(p)).toMatch(/^Couldn’t connect to the hub\./)
+    await app!.lose({ said: 'refused' })
+    await expect.poll(() => words(app!.p), { timeout: 15_000 }).toMatch(/^Vocorum stopped on this computer\./)
+    await look(app!.p, 'desktop-stopped-here')
+  } finally { for (const { p } of here) await p.context().close() }
 }, 90_000)

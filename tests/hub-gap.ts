@@ -14,6 +14,8 @@ import { LOGIN, waitFor, withNetwork } from './helpers.ts'
  * `refuse`: in a browser each try while the hub is away is closed at once, as a hub that is not
  * listening does, and `tries` keeps when each came; otherwise the one try waits for the hub.
  * `door`: it is restarted with its ports held open (open-door.ts): what is asked meanwhile waits, and the next hub answers.
+ * `answer`: what is asked of the hub meanwhile goes there, not cut off: the app answers in the hub's place, a computer that sleeps
+ * says nothing. The page's own files still come, so it can be opened anew.
  * `near` lets requests through again while its events stay away: a line that is back before anyone knows.
  * `away(notice)` is a planned restart: the hub says HUB_RESTARTING with `notice` before it closes.
  * `watch(selector)` notes from then on what all that `selector` finds says (how far it is, its name, else its words), frame by
@@ -22,7 +24,7 @@ import { LOGIN, waitFor, withNetwork } from './helpers.ts'
  * read that anew, and gives what was said in it. `shut`: a hub that leaves takes nothing new a moment before it says so and its
  * line goes; this is done then.
  */
-export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false, door = false } = {}) {
+export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false, door = false, answer }: { refuse?: boolean; door?: boolean; answer?: (r: Route) => unknown } = {}) {
   let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, rejoin = () => {}, hellos = 0
   let tell = (_frame: string) => {}, down = false
   const tries: number[] = []
@@ -37,7 +39,7 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
         ws.on('message', (raw) => { hello(raw as Buffer); client.send(String(raw)) })
       }
       client.onMessage((m) => { if (hub?.readyState === WebSocket.OPEN) hub.send(m) })
-      join()
+      if (!down) join()
       tell = (frame) => client.send(frame)
       cut = async () => { hub?.close(); hub = null; client.send(JSON.stringify({ t: 'CLOSED' })) }
       rejoin = join
@@ -56,9 +58,9 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     })
     rejoin = () => resume()
   }
-  const hub = (url: URL) => url.origin === f.origin
+  const hub = (url: URL) => url.origin === f.origin && (!answer || url.pathname.startsWith('/client/'))
   let opened = Promise.resolve(), open: (() => void) | undefined
-  const asks = (r: Route) => (door ? opened.then(() => r.continue()).catch(() => {}) : r.abort())
+  const asks = (r: Route) => (answer ? answer(r) : door ? opened.then(() => r.continue()).catch(() => {}) : r.abort())
   const close = async () => {
     if (!open) opened = new Promise<void>((r) => (open = r))
     await p.route(hub, asks)
