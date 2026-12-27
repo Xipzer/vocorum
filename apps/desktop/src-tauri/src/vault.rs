@@ -109,15 +109,15 @@ mod imp {
     fn the_key_is_kept_sealed_and_asks_for_the_person() {
       let dir = std::env::temp_dir().join(format!("vocorum-vault-{}", std::process::id()));
       std::fs::create_dir_all(&dir).unwrap();
-      assert!(matches!(unlock(&dir), Unlock::Gone));
+      assert!(matches!(unlock(&dir, "a test"), Unlock::Gone));
       let key = make(&dir).unwrap();
       assert!(*key != [0; 32] && has(&dir) && make(&dir).is_err());
       use std::os::unix::fs::PermissionsExt;
       assert_eq!(std::fs::metadata(dir.join("docks.key")).unwrap().permissions().mode() & 0o777, 0o600);
       // A test asks nobody, so this is a refusal and not a lost key.
-      assert!(matches!(unlock(&dir), Unlock::Refused));
+      assert!(matches!(unlock(&dir, "a test"), Unlock::Refused));
       std::fs::write(dir.join("docks.key"), "AAAA\nAAAA\n").unwrap();
-      assert!(matches!(unlock(&dir), Unlock::Gone));
+      assert!(matches!(unlock(&dir, "a test"), Unlock::Gone));
       tidy(&dir, &dir.join("no-store"));
       assert!(!has(&dir));
       let _ = std::fs::remove_dir_all(&dir);
