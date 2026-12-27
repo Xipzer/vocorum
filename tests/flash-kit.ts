@@ -103,7 +103,7 @@ function recorder() {
   /** The light it had at the least, since when it is drawn, and until when that was not all of it. */
   type Through = { least: number; from: number; until: number }
   /** Where it stood in a frame, whether a move of its own had it there, and whether a finger did. */
-  type Spot = { x: number; y: number; time: number; /** When it was looked at, which can be a while later. */ clock: number; seen: number; moved: boolean; finger: boolean; by: Animation[] }
+  type Spot = { x: number; y: number; time: number; /** When it was looked at, which can be a while later. */ clock: number; seen: number; moved: boolean; /** By a place of its own, which the finger gives it. */ carried: boolean; finger: boolean; by: Animation[] }
   const tracks = new Map<Element | string, Track>(), left = new Map<string, number>(), pseudo = new WeakMap<Element, string>(), ways = new WeakMap<Animation, 'here' | 'off'>()
   let running = true, frame = 0, pseudos = 0, finger = false, hand: Touch | null = null, pull = { x: 0, y: 0 }, stroked: Array<{ x: number; y: number; clock: number }> = []
   let first = () => {}
@@ -231,7 +231,7 @@ function recorder() {
     // What a whole move went by on unseen.
     const unseen = begun.splice(0).flatMap(({ on, over }) => over(moves.get(on) ?? []) ? [on] : [])
     const time = Number(document.timeline.currentTime)
-    const see = (key: Element | string, el: Element, which: string, seen: number, by: Animation[], held: string, light: number, size: number, spot?: { x: number; y: number; moved: boolean; behind: boolean; drawn: boolean }) => {
+    const see = (key: Element | string, el: Element, which: string, seen: number, by: Animation[], held: string, light: number, size: number, spot?: { x: number; y: number; moved: boolean; carried: boolean; behind: boolean; drawn: boolean }) => {
       now.add(key)
       const was = tracks.get(key), prior = !was && !which && anew.size ? anew.get(kind(el)) : undefined
       const t: Track = was ?? { ...(prior ?? { ledOff: left.get(kind(el) + which) ?? -1e9, came: -1e9, said: '', fell: -1e9, full: 0, spots: [], thin: whole() }), last: { seen: frame === 1 ? seen : prior?.last.seen ?? 0, by, held, light, size } }
@@ -285,8 +285,9 @@ function recorder() {
       const from = s[2]!.by.length ? would(el, s[2]!.by, s[1]!.time) : s[2]!, least = LEAP + took(2) * step(1) / took(1)
       if (!from || Math.hypot(from.x - s[1]!.x, from.y - s[1]!.y) <= least) return
       const on = ahead(s[1]!.by, s[1]!.time, s[2]!.clock)
-      // What the app draws under his finger, and is not moved by it, comes some frames later: it has his way to make up.
-      if (!s[1]!.moved) for (const { x, y, clock } of stroked) if (clock > s[1]!.clock - BEHIND) { on.x += x; on.y += y }
+      // What the app draws under his finger (a height), and is not carried by it, comes some frames later: it has his way to make up,
+      // also where a move of the stylesheet still brings it.
+      if (!s[1]!.carried) for (const { x, y, clock } of stroked) if (clock > s[1]!.clock - BEHIND) { on.x += x; on.y += y }
       const off = (along: 'x' | 'y') => { const by = from[along] - s[1]![along]; return by - Math.max(Math.min(0, on[along]), Math.min(by, Math.max(0, on[along]))) }
       const far = Math.hypot(off('x'), off('y'))
       if (far > least) told.push({ el, key, how: 'leapt', frames: Math.round(far) })
@@ -312,8 +313,9 @@ function recorder() {
       if (r.width > 39 && r.height > 23 && el !== document.body) {
         behind ||= s.pointerEvents !== 'none' && covered(el, cut)
         const room = Math.min(r.width, wide) * Math.min(r.height, high)
-        const moved = Boolean(own?.some((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => DRAWN.some((name) => name in k))) || (el instanceof HTMLElement && el.style.transform))
-        see(el, el, '', s.visibility === 'visible' ? light * Math.max(0, cut.r - cut.l) * Math.max(0, cut.b - cut.t) / room : 0, by, held, light, el instanceof HTMLElement ? el.offsetWidth + el.offsetHeight : 0, { x: r.left, y: r.top, moved, behind, drawn: s.visibility === 'visible' && cut.r - cut.l > 1 && cut.b - cut.t > 1 })
+        const carried = el instanceof HTMLElement && el.style.transform !== ''
+        const moved = Boolean(own?.some((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => DRAWN.some((name) => name in k))) || carried)
+        see(el, el, '', s.visibility === 'visible' ? light * Math.max(0, cut.r - cut.l) * Math.max(0, cut.b - cut.t) / room : 0, by, held, light, el instanceof HTMLElement ? el.offsetWidth + el.offsetHeight : 0, { x: r.left, y: r.top, moved, carried, behind, drawn: s.visibility === 'visible' && cut.r - cut.l > 1 && cut.b - cut.t > 1 })
         // The dark behind it is a part only the stylesheet draws.
         if (r.width * r.height >= wide * high / 2) for (const which of ['::before', '::after']) {
           const p = getComputedStyle(el, which)
