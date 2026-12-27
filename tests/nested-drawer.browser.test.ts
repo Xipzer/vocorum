@@ -61,7 +61,7 @@ beforeAll(async () => {
         const close = () => { window.closes++; show(false) }
         return <><button className={agents ? 'agents-button' : 'inbox-button'} onClick={() => show(true)}>{agents ? 'Agents' : 'Inbox'}</button>
           {open && (agents ? <DashboardPanel view={{kind: 'agents'}} onClose={close} onOpen={id => document.body.dataset.jump = id} show={() => {}} />
-            : <InboxPanel onClose={close} onJump={(_, id) => document.body.dataset.jump = id} onOpen={() => {}} />)}</>
+            : <InboxPanel onClose={close} onJump={(_, id) => document.body.dataset.jump = id} onOpen={() => {}} onForm={() => {}} />)}</>
       }
       createRoot(document.querySelector('#root')).render(<Host />)
     ` },

@@ -20,7 +20,7 @@ import { useStable } from './stable.ts'
 import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
-import { formAsks, useOpenForms } from './open-forms.ts'
+import { formAsks, formThread } from './open-forms.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { readFleetAgain, useFleetFailed, useSessionsRead } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
@@ -73,21 +73,21 @@ function undismiss(done: Dismissal) {
   if (done.seen) store.restoreSeen(done.id, done.seen.at)
 }
 
-// What needs him: waits and failed runs, and those of them he dismissed. Every count of them is one of these,
+// What needs him: waits, forms and failed runs, and the runs he dismissed. Every count of them is one of these,
 // so a number never says more than the rows under it.
 export function useNeedsYou() {
   const needs = useNeeds()
   const hidden = useSyncExternalStore(subscribe, () => dismissed)
   return useMemo(() => {
-    const shown = needs.filter(visible)
-    return {
-      waiting: shown.filter(s => s.state === 'waiting').sort((a, b) => a.since.localeCompare(b.since)),
-      failed: shown.filter(s => s.state === 'failed'),
-      dismissed: needs.filter(s => !visible(s)),
+    const waiting: SessionSummary[] = [], failed: SessionSummary[] = [], dismissed: SessionSummary[] = [], forms: OpenForm[] = []
+    for (const need of needs) switch (need.kind) {
+      case 'form': forms.push(need.form); break
+      case 'session': (!visible(need.session) ? dismissed : need.session.state === 'waiting' ? waiting : failed).push(need.session); break
+      default: need satisfies never
     }
+    return { waiting: waiting.sort((a, b) => a.since.localeCompare(b.since)), failed, dismissed, forms }
   }, [needs, hidden])
 }
-const useWaiting = () => useNeedsYou().waiting
 /** One row of Waiting: a thread, with its agent's question, the forms he has not sent, or both. */
 type Wait = { id: string; at: string; session?: SessionSummary; forms: OpenForm[] }
 const NO_FORMS: OpenForm[] = []
@@ -95,7 +95,7 @@ const NO_FORMS: OpenForm[] = []
 // `keys` names each wait: the same thread waiting again later, or a form's new version, is a new one.
 const byAge = (rows: Wait[]) => rows.sort((a, b) => a.at.localeCompare(b.at))
 export function useWaits() {
-  const sessions = useWaiting(), forms = useOpenForms()
+  const { waiting: sessions, forms } = useNeedsYou()
   return useMemo(() => {
     const rows = new Map<string, Wait>(sessions.map(s => [s.id, { id: s.id, at: s.since, session: s, forms: NO_FORMS }]))
     for (const form of forms) {
@@ -196,7 +196,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
 
 // A thread that waits only with forms: its row is the thread's, whatever its agent does meanwhile.
 const FormsRow = memo(function FormsRow({ wait, ...row }: { wait: Wait } & Omit<RowProps, 'session' | 'forms' | 'formsOnly'>) {
-  const title = useStore(d => d.sessions[wait.id]?.title ?? (d.state && byId(d.state.threads, wait.id)?.name) ?? wait.forms[0]!.title)
+  const title = useStore(d => formThread(d, wait.forms[0]!))
   const project = useStore(d => d.sessions[wait.id]?.project ?? null)
   const { machine } = wait.forms[0]!
   const session = useMemo((): SessionSummary => ({ id: wait.id, title, state: 'waiting', since: wait.at, machine, projectId: null, lastMessageId: null, project }), [wait.id, wait.at, title, machine, project])

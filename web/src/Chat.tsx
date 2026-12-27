@@ -3010,7 +3010,7 @@ export function Chat({
   // him or failed, requests and due reminders.
   const mentionsElsewhere = useStore((d) => mentionTotal(d.mentions) - (d.mentions[channel.id] ?? 0))
   const alerts = useInboxAlerts()
-  const sessionsElsewhere = alerts.count - (alerts.needs.some(a => a.session.id === channel.id) ? 1 : 0)
+  const sessionsElsewhere = alerts.count - alerts.needs.filter(a => a.kind === 'form' || a.session.id === channel.id).length
   const needsElsewhere = sessionsElsewhere + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
   const elsewhere = mentionsElsewhere + needsElsewhere
   const output = useStore(() => store.isOutput(channel))

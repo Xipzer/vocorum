@@ -1,4 +1,4 @@
-// The forms agents left beside their threads, in Agents under Waiting. A thread is one row and one in every count (the
+// The forms agents left beside their threads, in Agents under Waiting and in the Inbox. A thread is one row and one in every count (the
 // button, the tab, the head of the list), whatever waits in it. Before, the forms were easy to miss.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
@@ -80,6 +80,57 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       await p.locator('.agents-panel').waitFor({ state: 'detached' })
       for (let i = 0; i < 3 && !(await p.evaluate(() => location.hash)).startsWith(from); i++) { await p.evaluate(() => history.back()); await p.waitForTimeout(600) }
       expect(await p.evaluate(() => location.hash)).toBe(from)
+    } finally { await p.context().close() }
+  }, 90_000)
+
+// The Inbox draws the same list: a form was only in Agents, so whoever looked at the bell missed it.
+for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, false], ['iPad', { width: 1180, height: 820 }, true], ['phone', { width: 390, height: 844 }, true]] as const)
+  test.skipIf(!behaviour)(`${name}: a form stands in the Inbox too; removed there Undo brings it back, sent it goes, and it opens where it is answered`, async () => {
+    const p = await f.page(size, { theme: 'dark' }, touch ? { touch: true, ios: true } : {})
+    try {
+      if (engine === 'webkit') await pairedEvents(f, p)
+      await f.go(p, name === 'phone' ? '#/channels' : `#/c/${f.demo.website.id}`)
+      const press = (l: ReturnType<Page['locator']>) => touch ? l.tap() : l.click()
+      const badges = () => p.evaluate(() => ['.agents-button', '.inbox-button'].map((s) => document.querySelector(`${s} .count-badge`)?.textContent ?? ''))
+      const before = await expect.poll(badges).not.toEqual(['', '']).then(badges)
+      await press(p.locator('.inbox-button').first())
+      const inbox = p.locator('.inbox-panel')
+      const form = (title: string) => inbox.locator(touch ? '.notif' : '.inbox-alert').filter({ hasText: title })
+      await form('The gate').waitFor()
+      const words = (await form('The gate').innerText()).replace(/\s+/g, ' ').trim()
+      if (touch) expect(words).toMatch(/\bWorkstation has 3 questions for you in Fence and gate: .* The gate$/)
+      else expect(words).toMatch(/Fence and gate .+ The gate · 3 questions .*Workstation$/)
+      for (const title of ['The posts', 'The colours']) expect(await form(title).count()).toBe(1)
+      // What waits is counted where it belongs, once: the bell does not count it again.
+      expect(await badges()).toEqual(before)
+      if (process.env['LOOK']) { await p.waitForTimeout(500); await p.screenshot({ path: `${process.env['LOOK']}/inbox-forms-${name}-${engine}.png` }) }
+      if (!touch) { await form('The gate').hover(); await form('The gate').getByRole('button', { name: /^Dismiss/ }).click() }
+      else {
+        const face = form('The gate').locator('.notif-open'), b = (await face.boundingBox())!
+        if (engine === 'chromium') {
+          const cdp = await p.context().newCDPSession(p)
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 120, y: b.y + 20 }] })
+          await p.waitForTimeout(700)
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        } else await face.dispatchEvent('contextmenu')
+        const items = p.locator('.sheet-layer .sheet-item')
+        await items.first().waitFor()
+        expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Remove Notification', 'Open'])
+        await items.first().tap()
+      }
+      await form('The gate').waitFor({ state: 'detached' })
+      // Out of the list, not answered: Agents counts it still.
+      expect(await badges()).toEqual(before)
+      await press(inbox.locator('.cm-toast').getByRole('button', { name: 'Undo' }))
+      await form('The gate').waitFor()
+      await settle('posts', 'closed')
+      await form('The posts').waitFor({ state: 'detached' })
+      await settle('posts', 'open')
+      await form('The posts').waitFor()
+      await press(form('The gate').locator(touch ? '.notif-open' : '.thread-row'))
+      await expect.poll(() => p.locator('.wsp-title .look-name').innerText().catch(() => '')).toBe('The gate')
+      expect(await p.evaluate(() => location.hash)).toContain(work.id)
+      await inbox.waitFor({ state: 'detached' })
     } finally { await p.context().close() }
   }, 90_000)
 

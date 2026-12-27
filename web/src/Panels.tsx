@@ -8,7 +8,9 @@ import { BotTag, GuestTag } from './BotTag.tsx'
 import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
-import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
+import { acknowledge, needAt, useInboxAlerts, type Need } from './inbox-alerts.ts'
+import { formAsks, formDid, formThread } from './open-forms.ts'
+import type { OpenForm } from '../../src/form-types.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { cancellingSchedule, staysWhenRead, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
 import { EditBox } from './EditBox.tsx'
@@ -1538,7 +1540,7 @@ export function InboxRead({ error, retry, line, of = 'inbox', wait = <Outlines o
 export type InboxStart = 'you' | 'mentions'
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
-export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; guildId?: string; start?: InboxStart; opened?: number }) {
+export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, opened }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onForm: (form: OpenForm) => void; guildId?: string; start?: InboxStart; opened?: number }) {
   const source = useMentions()
   const { list, error, unread, canDismiss, dismiss } = source
   const machineName = useMachineName()
@@ -1843,25 +1845,54 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // An agent that asks him by name sends a message which waits for him and is a mention (its buttons may follow in one
   // of their own): one row,
   // the waiting one, with the message whole. Removing it removes both.
-  const asked = new Map(!page ? [] : needs.flatMap(({ session: s }) => {
-    const m = s.state === 'waiting' && s.ask && list?.find(m => m.message.id === saidIn(s.ask))
-    return m ? [[s.id, m] as const] : []
+  const asked = new Map(!page ? [] : needs.flatMap((need) => {
+    const s = need.kind === 'session' && need.session.state === 'waiting' ? need.session : null
+    const m = s?.ask && list?.find(m => m.message.id === saidIn(s.ask))
+    return m ? [[s!.id, m] as const] : []
   }))
   const askedIds = new Set([...asked.values()].map(m => m.message.id))
-  const activity = page && tab === 'you' && drawn.mentions ? [
-    ...needs.map(({ session: s, identity }) => {
+  const whereOf = (project: string | null | undefined, machine: string | null | undefined) => [project && `#${project}`, machine && machineName(machine)].filter(Boolean).join(' · ')
+  const needRow = (need: Need): { title: string; state: SessionSummary['state']; asks: string; failed?: boolean; where: string; opens?: string; open: () => void } => {
+    switch (need.kind) {
+    case 'session': {
+      const s = need.session
+      return { title: plain(s.title), state: s.state, asks: askWords(s.ask) || s.error ? plain(askWords(s.ask) || failureLine(s, s.error) || '') : '', failed: !s.ask, where: whereOf(s.project, s.machine), opens: s.id, open: () => onOpen(s.id) }
+    }
+    case 'form': {
+      const { form } = need
+      return { title: plain(formThread(store.data, form)), state: 'waiting', asks: `${form.title} · ${formAsks(form)}`, where: whereOf(store.data.sessions[form.thread_id]?.project, form.machine), open: () => onForm(form) }
+    }
+    }
+  }
+  const machineFace = (machine: string | undefined | null, name: string, id: string) => <Avatar id={(state && machineBotId(state, machine)) ?? id} name={name} size="panel" machine={machine} />
+  const needNotice = (need: Need & { identity: string }): { at: number; id: string; node: ReactNode } => {
+    const { identity } = need
+    switch (need.kind) {
+    case 'session': {
+      const s = need.session
       const m = asked.get(s.id)
       const who = s.machine ? machineName(s.machine) : 'An agent'
       // Keyed by what it asks (its occurrence) and whose it is, as the alert rows: a new question is a
       // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
       return { at: Date.parse(s.since) || 0, id: s.ask?.messageId ?? `session:${s.id}`, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} opens={m?.channel.id ?? s.id} who={who}
-        avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
+        avatar={machineFace(s.machine, who, s.id)}
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
         actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m, unread(m))] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
         {m && <Previewed id={m.message.id} />}
         {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={(m && (permissionWords(m.message.content) ?? m.message.content)) || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || failureLine(s, s.error)}
       </NotificationItem> }
-    }),
+    }
+    case 'form': {
+      const { form } = need, id = `form:${form.thread_id}:${form.id}`, who = machineName(form.machine), open = () => onForm(form)
+      return { at: Date.parse(form.at) || 0, id, node: <NotificationItem key={`f:${alerts.viewer}:${identity}`} id={id} who={who} avatar={machineFace(form.machine, who, form.thread_id)}
+        did={formDid(form)} where={plain(formThread(store.data, form))} at={form.at} onOpen={open} actions={[...remove(identity, id), { id: 'open', label: 'Open', icon: 'chat', run: open }]}>
+        {form.title}
+      </NotificationItem> }
+    }
+    }
+  }
+  const activity = page && tab === 'you' && drawn.mentions ? [
+    ...needs.map(needNotice),
     ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} unread={unread(m)} onOpen={openMention} onRemove={canDismiss ? removeMention : undefined} /> })),
   ].sort((a, b) => b.at - a.at).concat(alerts.sections.flatMap(section => section.rows.map(a => ({ at: 0, id: a.identity, node: (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={a.says?.who ?? section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name={a.says ? 'key' : 'apps'} size={24} /></span>}
@@ -1993,18 +2024,18 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
             Needs you <span className="num">{needs.length}</span>
           </div>
         )}
-        {needs.map(({ session: s, identity }) => alertRow(identity, plain(s.title),
-          <button className="result thread-row" data-opens={s.id} onClick={() => onOpen(s.id)}>
+        {needs.map((need) => { const n = needRow(need); return alertRow(need.identity, n.title,
+          <button className="result thread-row" data-opens={n.opens} onClick={n.open}>
             <span className="link-title">
-              <i className={`st ${s.state}`} />
-              <b>{plain(s.title)}</b>
-              <span className="ov-age title-age num">{since(s.since)}</span>
+              <i className={`st ${n.state}`} />
+              <b>{n.title}</b>
+              <span className="ov-age title-age num">{since(needAt(need))}</span>
             </span>
             {/* What it needs of him comes first, in up to two lines; where it is, under that. */}
-            {(askWords(s.ask) || s.error) && <span className={`needs-ask${s.ask ? '' : ' failed'}`}>{plain(askWords(s.ask) || failureLine(s, s.error) || '')}</span>}
-            <span className="result-where">{[s.project && `#${s.project}`, s.machine && machineName(s.machine)].filter(Boolean).join(' · ')}</span>
+            {n.asks && <span className={`needs-ask${n.failed ? ' failed' : ''}`}>{n.asks}</span>}
+            <span className="result-where">{n.where}</span>
           </button>
-        ))}
+        ) })}
         {alerts.sections.map(section => section.rows.length > 0 && <Fragment key={section.id}>
           <div className="panel-section">{section.title} <span className="num">{section.rows.length}</span></div>
           {section.rows.map(a => alertRow(a.identity, a.title,

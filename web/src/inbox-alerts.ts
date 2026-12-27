@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { call, type InboxAlerts, type SessionSummary } from './api.ts'
 import { extensions as installed, type ClientExtension } from './extensions.tsx'
+import type { OpenForm } from '../../src/form-types.ts'
+import { useOpenForms } from './open-forms.ts'
 import { moment } from './plans.ts'
 import { machineName, sessionCounts, store, useStore } from './store.ts'
 
@@ -18,9 +20,15 @@ const logins: InboxSource = { id: 'usage', title: 'Usage', useInboxAlerts: () =>
 let known: readonly InboxSource[] | undefined
 const sources = (): readonly InboxSource[] => (known ??= [logins, ...installed])
 
+/** One thing that waits for him: an agent that asks or failed, or a form he has not sent. Agents and the Inbox both draw
+ *  this list, and each names every kind: one added here does not compile until both have a row for it. */
+export type Need = { kind: 'session'; session: SessionSummary } | { kind: 'form'; form: OpenForm }
+
 // Receipt identity is independent of sorting, age, machine status and thread
-// renames. An edited question or another failed run is a new occurrence.
-function occurrence(s: SessionSummary) {
+// renames. An edited question, another failed run or a form's next version is a new occurrence.
+function occurrence(need: Need): string {
+  if (need.kind === 'form') return JSON.stringify(['form', need.form.thread_id, need.form.id, need.form.v, need.form.unsure])
+  const s = need.session
   return JSON.stringify(['session', s.id, s.state, s.since, s.ask?.messageId ?? s.lastMessageId,
     s.ask?.text, s.ask?.choices?.map(c => [c.customId, c.label]), s.error])
 }
@@ -44,16 +52,21 @@ function inboxSessions(sessions: Record<string, SessionSummary>) {
   return rows
 }
 
-// The sessions that wait or failed, drawn again only when one of those changes.
-export const useNeeds = () => useStore(d => inboxSessions(d.sessions), (a, b) => a.length === b.length && a.every((s, i) => s === b[i]))
+// The sessions that wait or failed, and then the forms, oldest first; drawn again only when one of those changes.
+export function useNeeds(): Need[] {
+  const sessions = useStore(d => inboxSessions(d.sessions), (a, b) => a.length === b.length && a.every((s, i) => s === b[i]))
+  const forms = useOpenForms()
+  return useMemo(() => [...sessions.map((session): Need => ({ kind: 'session', session })), ...forms.map((form): Need => ({ kind: 'form', form }))], [sessions, forms])
+}
+export const needAt = (need: Need) => String(need.kind === 'form' ? need.form.at : need.session.since)
 
 // The bell, phone back badge and panel must all use the same filtered rows.
 // Agent state, Agents and unresolved requests still describe live work.
 export function useInboxAlerts() {
-  const sessions = useNeeds()
+  const all = useNeeds()
   const snapshot = useStore(d => d.state?.inbox_alerts)
   const viewer = useStore(d => d.state ? `${d.state.bot.id}:${d.state.me.id}` : '')
-  const needs = useMemo(() => sessions.map(session => ({ session, identity: occurrence(session) })), [sessions])
+  const needs = useMemo(() => all.map(need => ({ ...need, identity: occurrence(need) })).sort((a, b) => needAt(b).localeCompare(needAt(a))), [all])
   const extra = sources().map(e => ({ id: e.id, title: e.title, rows: (e.useInboxAlerts?.() ?? []).map(item => ({
     ...item, identity: JSON.stringify(['extension', e.id, item.occurrence]),
   })) }))
@@ -77,8 +90,8 @@ export function useInboxAlerts() {
   const sections = extra.map(e => ({ ...e, rows: e.rows.filter(visible) }))
   const keys = [...alerts, ...sections.flatMap(e => e.rows)].map(row => row.identity)
   const other = sources().reduce((sum, e) => sum + (e.useInboxAlerts ? 0 : e.useInboxCount?.() ?? 0), 0)
-  // Of those, the agents waiting on him (a question, an approval): the robot's to count, not the bell's.
-  const waits = alerts.filter(a => a.session.state === 'waiting').length
+  // Of those, the agents waiting on him (a question, an approval, a form): the robot's to count, not the bell's.
+  const waits = alerts.filter(a => a.kind !== 'session' || a.session.state === 'waiting').length
   return { needs: alerts, sections, keys, count: keys.length + other, waits, viewer, digests, supported: !!snapshot && !failed,
     loading: !failed && hidden.size > 0 && identities.some(key => !digests.has(key)), failed }
 }

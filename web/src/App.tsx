@@ -37,6 +37,7 @@ import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { useWaits } from './Overview.tsx'
 import { openForm } from './open-forms.ts'
+import type { OpenForm } from '../../src/form-types.ts'
 import { ServicesPanel, type ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
 import { AskedPanel } from './Asked.tsx'
@@ -3269,6 +3270,7 @@ function Main() {
     covered.current?.copy.remove()
     covered.current = null
   }
+  const toForm = (form: OpenForm) => { setPanel(null); setDrawer(false); openForm(form) }
   /** Called before the address is changed: that can draw the new chat at once. */
   const closeFor = (to: string) => {
     uncover()
@@ -4260,10 +4262,10 @@ function Main() {
           </aside>
         )
       })()}
-      {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }} />}
+      {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }} onForm={toForm} />}
       {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
         <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={closeOver}
-          onOpen={id => { closeFor(id); open(id) }} onForm={form => { setPanel(null); setDrawer(false); openForm(form) }} onJump={(c, m) => { closeFor(c); jump(c, m) }}
+          onOpen={id => { closeFor(id); open(id) }} onForm={toForm} onJump={(c, m) => { closeFor(c); jump(c, m) }}
           services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { closeFor(id); open(id) }} />} />
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
