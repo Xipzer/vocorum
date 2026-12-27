@@ -27,7 +27,6 @@ for (const list of ['.chat-history', '.channel-list']) for (const steps of [2, 4
     await p.locator('.chat-history .message').nth(5).waitFor()
     await p.waitForTimeout(800)
     await el.hover({ position: { x: 120, y: 300 } })
-    const up = list === '.chat-history' ? -1 : 1
     await p.waitForTimeout(300)
     await el.evaluate((el) => {
       const seen: string[] = []
@@ -38,7 +37,8 @@ for (const list of ['.chat-history', '.channel-list']) for (const steps of [2, 4
       Object.defineProperty(Element.prototype, 'scrollTop', { ...own, set(this: Element, v: number) { if (this === el) seen.push('a place written'); own.set!.call(this, v) } })
     })
     const from = await el.evaluate((el) => el.scrollTop)
-    for (let i = 0; i < steps; i++) { await p.mouse.wheel(0, up * 20); await p.waitForTimeout(12) }
+    // Up: the channel list opens at the row of the open thread, which is its last one here.
+    for (let i = 0; i < steps; i++) { await p.mouse.wheel(0, -20); await p.waitForTimeout(12) }
     // Past the 700 ms after which the bar's colour went back.
     await p.waitForTimeout(1100)
     expect(Math.abs(await el.evaluate((el) => el.scrollTop) - from)).toBe(steps * 20)
