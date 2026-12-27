@@ -1,6 +1,7 @@
 /* The title bar and bottom bar open the same two lists, over the current chat. */
 .side-panel.dashboard-panel {
   --dashboard-card: color-mix(in srgb, var(--bg-3), var(--text-strong) 4%);
+  --panel-inset: 16px;
   background: var(--bg-3);
   border-radius: var(--r-group);
   overflow: hidden;
@@ -13,7 +14,8 @@
   & .dashboard-tabs .panel-tabs { width: 100%; height: 100%; gap: 8px; }
   & .dashboard-tabs .tab { flex: 1; min-width: 0; padding: 0 0 6px; font: 600 14px/20px var(--font); }
   & .dashboard-tabs .tab:has(.count-badge) { flex: 1.25; display: flex; align-items: center; justify-content: center; gap: 4px; }
-  & .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: var(--lane-y); padding: 8px calc(16px - var(--lane)) 16px 16px; }
+  & .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: var(--lane-y); padding: 8px calc(var(--panel-inset) - var(--lane)) 16px var(--panel-inset); }
+  & .services-tabs { padding-inline: var(--panel-inset); }
   & .ov { margin: 0; padding: 0; }
   & .ov-section { margin: 0; }
   & .run-group { margin: 8px 0 4px; }
@@ -45,15 +47,14 @@
 }
 .dashboard-scrim { background: color-mix(in srgb, var(--scrim) 82%, transparent); }
 .side-panel.dashboard-panel:not(.popout) {
-  --pop-w: 562px;
+  --pop-w: 562px; --panel-inset: 12px;
   position: fixed; inset: auto 0 0; margin-inline: auto; z-index: var(--z-panel);
   /* One height whatever the tab holds: the tabs stay under the finger that changes them. */
   width: min(100%, var(--pop-w)); height: min(90dvh, 820px); max-height: none;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0; padding-bottom: env(safe-area-inset-bottom);
   &::before { content: ''; display: block; position: relative; inset: auto; flex: none; margin: 8px auto 0; width: 36px; height: 4px; border-radius: 4px; background: var(--fill-press); }
   & .dashboard-tabs .tab { font-size: 13px; }
-  & .panel-subhead { padding-inline: 12px; }
-  & .panel-body { padding-inline: 12px calc(12px - var(--lane)); }
+  & .panel-subhead { padding-inline: var(--panel-inset); }
   /* Back's arrow stands where the words under it begin; its box stays inside the sheet. */
   & .panel-subhead .panel-here { margin-left: -12px; }
   & .run-row { padding-bottom: 2px; }

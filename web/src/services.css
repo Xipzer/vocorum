@@ -73,11 +73,11 @@ span.service-filter { display: flex; align-items: center; }
 .service-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .service-title > b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .service-detail > .service-head { margin-top: 20px; margin-bottom: 8px; }
-.service-desc { margin: 8px 0 0; color: var(--text-muted); font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
+.service-desc { margin: 8px 2px 0; color: var(--text-muted); font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
 .service-detail .status-rows { margin-top: 8px; }
 .service-detail .status-row > span { min-width: 0; overflow-wrap: anywhere; }
 .service-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.service-actions > .button:not(.success, .ask-agent) > svg { color: var(--text-muted); }
+.service-actions > .button:not(.success, .ask-agent) .waits-words > svg { color: var(--text-muted); }
 .service-actions > .ask-agent { margin-left: auto; background: var(--fill-control-hover); }
 @media (hover: hover) { .service-actions > .button:not(.success):hover:not(:disabled) { background: var(--fill-press); } }
 .service-outcome { display: flex; gap: 10px; margin-top: 8px; padding: 11px 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); font: 400 14px/20px var(--font); color: var(--text); }
@@ -99,10 +99,12 @@ span.service-filter { display: flex; align-items: center; }
 .service-detail > .service-log-row { margin-top: 12px; }
 .service-agent > svg { flex: none; }
 .service-agent > .channel-name { flex: 1; min-width: 0; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.service-detail > .history { padding: 0 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
-.service-detail > .history > li { align-items: baseline; }
-.service-detail > .history:empty { display: none; }
-.service-detail > .history > li:last-child { border-bottom: 0; }
+.service-detail .history { padding: 0 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
+.service-detail .history > li { align-items: baseline; }
+.service-detail .history:empty { display: none; }
+.service-detail .history > li:last-child { border-bottom: 0; }
+/* The page has its inset already: under its heading, like the card that comes there. */
+.service-detail > .panel-note { padding-inline: 2px; }
 /* On a phone: full-size buttons under what is broken, and rows a finger can take. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .service-search, .service-filter { height: 40px; }
