@@ -530,6 +530,8 @@ function UserPanel({ state }: { state: HubState }) {
   const status = ownStatus(state, usePresence(state.me.id))
   const pending = useStore(d => !d.quiet && (!d.online || d.presencePending))
   const custom = liveCustom(state.user_status?.custom_status)
+  // The name the hub gives its own computer (auth.ts) tells nobody there anything, and the bar at its first width cuts it.
+  const unnamedHere = state.device.name === 'This computer'
   // A phone's bar has the form of Discord's You Bar (phone-list.css): there his name has its chevron.
   const phone = useMediaQuery(PHONE)
   // Drawn again when the custom status expires, whether or not the hub says so.
@@ -617,7 +619,7 @@ function UserPanel({ state }: { state: HubState }) {
             {/* Shown only while this page records how he uses the app (telemetry.ts marks the page's root). */}
             <i className="recording-mark" role="img" aria-label="Recording how you use the app" title="Recording how you use the app, on your hub only. Settings, Privacy turns it off." />
           </span>
-          <small dir="auto">{custom?.text ?? (pending || status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
+          <small dir="auto">{custom?.text ?? (status !== 'online' && !pending ? STATUS_TEXT[status] : unnamedHere ? (pending ? '\u00a0' : STATUS_TEXT.online) : state.device.name)}</small>
         </span>
       </button>
       {statusSheet && createPortal(<Sheet spec={statusSheet} opening={statusOpen!} onClose={() => setStatusOpen(null)} />, document.body)}

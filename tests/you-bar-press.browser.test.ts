@@ -284,3 +284,23 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on his ava
     expect(await p.locator('.sheet-layer .sheet', { hasText: 'Do Not Disturb' }).count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('a computer: the hub\'s own, which nobody named, says Online whole in the bar; a name he gave stands there', async () => {
+  let device = 'This computer'
+  const p = await f.page({ width: 1280, height: 820 }, { theme: 'dark' })
+  try {
+    await p.route('**/client/state', async (r) => {
+      const response = await wholeState(r), state = await response.json()
+      state.device.name = device
+      await r.fulfill({ response, json: state })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const line = p.locator('.user-panel-name small')
+    await expect.poll(() => line.innerText()).toBe('Online')
+    expect(await line.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+    if (stage) await p.locator('.user-panel').screenshot({ path: `${shots}/${stage}-own-computer.png` })
+    device = 'Studio'
+    await p.reload()
+    await expect.poll(() => line.innerText()).toBe('Studio')
+  } finally { await p.context().close() }
+})
