@@ -55,6 +55,7 @@ test("on a Mac the agent of the hub's own computer tells its services, and Admin
   expect(await on('darwin', host)).toMatchObject({ machine: 'desk', here: ['desk', 'admin'], told: 'agent' })
   expect(await on('darwin', () => get('/client/machines/desk/services'))).toEqual({ status: 200, body: { services: [service] } })
   expect(await on('linux', host)).toMatchObject({ machine: 'desk', here: ['desk', 'admin'], told: 'hub' })
+  expect(await on('win32', host)).toMatchObject({ machine: 'desk', here: ['desk', 'admin'], told: null })
   // In another network a Mac has another name, and another computer may have this one: the hub's folder knows its agent.
   const own = vi.spyOn(t.hub.computerStates, 'own', 'get').mockReturnValue('attic')
   try { expect(await on('darwin', host)).toMatchObject({ machine: 'attic', here: ['attic', 'admin'] }) } finally { own.mockRestore() }

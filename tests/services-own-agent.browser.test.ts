@@ -1,4 +1,5 @@
-// Services on a hub that does not read its own computer's: a Mac's agent tells them, as other machines' agents do.
+// Services on a hub that does not read its own computer's: a Mac's agent tells them, as other machines' agents do, and on
+// Windows nobody does.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { MachineService, ServicesHost } from '../web/src/api.ts'
@@ -11,7 +12,7 @@ beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { await f?.stop() })
 
 const job = (unit: string, more: Partial<MachineService> = {}): MachineService => ({ unit, description: '', status: 'running', since: new Date(Date.now() - 7_200_000).toISOString(), memory: 90e6, restarts: 0, error: null, ...more })
-type Says = MachineService[] | number | 'off'
+type Says = MachineService[] | number | 'off' | 'cannot tell'
 const panel = (p: Page) => p.locator('.machines-panel')
 const words = async (p: Page) => (await panel(p).locator('.services-list').innerText()).replace(/\s+/g, ' ').trim()
 
@@ -25,6 +26,7 @@ async function open(host: Partial<ServicesHost>, says: Record<string, Says>, { s
   await p.route('**/client/machines/*/services', (r) => {
     const name = new URL(r.request().url()).pathname.split('/')[3]!, it = says[name]!
     asked.add(name)
+    if (it === 'cannot tell') return r.fulfill({ status: 409, json: { error: 'The machine cannot tell its services', reason: 'cannot_tell' } })
     return Array.isArray(it) ? r.fulfill({ json: { services: it } }) : r.fulfill({ status: Number(it), json: { error: 'no' } })
   })
   await f.go(p, `#/c/${chat}`)
@@ -60,7 +62,7 @@ test.skipIf(!ready)('while its own agent is off, Admin tells them, still under t
 
 test.skipIf(!ready)('"No services" is said of an answer alone', async () => {
   const own = { ...MAC, machine: 'studio', here: ['studio'] }
-  for (const [says, line] of [[[], /^No services/], ['off', /On Studio Offline$/], [504, /Couldn't load the services\. Retry$/]] as Array<[Says, RegExp]>) {
+  for (const [says, line] of [[[], /^No services/], ['off', /On Studio Offline$/], [504, /Couldn't load the services\. Retry$/], ['cannot tell', /Couldn't load the services\. Retry$/]] as Array<[Says, RegExp]>) {
     const { p, says: now } = await open(own, { studio: says })
     try {
       await expect.poll(() => words(p)).toMatch(line)
@@ -91,5 +93,36 @@ test.skipIf(!ready)("on Linux the hub's own list stands under the computer's nam
   try {
     await panel(p).getByText('backup').waitFor()
     expect([...asked]).toEqual(['attic'])
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: Windows: the page says for which computers it shows services, of the hub's own and of another one`, async () => {
+  const own = { told: null, machine: 'studio', here: ['studio'] }
+  const alone = await open(own, { studio: 'cannot tell' }, { size, chat: f.demo.thread.id, tab: 'thread' })
+  try {
+    const line = 'Not shown for this machine Services are shown for Linux and Mac.'
+    await expect.poll(() => words(alone.p)).toBe(line)
+    await panel(alone.p).getByRole('tab', { name: 'All' }).click()
+    await expect.poll(() => words(alone.p)).toBe(line)
+    expect([...alone.asked]).toEqual([])
+  } finally { await alone.p.context().close() }
+  // Beside others: one line each, and one that only failed to answer has none.
+  const { p } = await open(own, { studio: 'cannot tell', attic: [job('backup')], office: 'cannot tell', porch: 504 }, { size })
+  try {
+    await panel(p).getByText('On Office').waitFor()
+    expect(await panel(p).locator('.service-head').evaluateAll((all) => all.map((el) => el.textContent))).toEqual(['On Attic 190 MB', 'On Studio Shown for Linux and Mac only', 'On Office Shown for Linux and Mac only'])
+    expect(await panel(p).locator('.service-head').evaluateAll((all) => new Set(all.map((el) => el.getBoundingClientRect().height)).size)).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('another computer that is Windows has its line beside a list of the hub; one that told them before keeps what it told', async () => {
+  const { p, says } = await open({ told: 'hub', machine: 'studio', here: ['studio'] }, { studio: [], office: 'cannot tell', attic: [job('backup')] })
+  try {
+    await panel(p).getByText('On Office Shown for Linux and Mac only').waitFor()
+    says['attic'] = 'cannot tell'
+    await p.reload()
+    await openDashboardTab(p, 'Services')
+    await panel(p).getByText('On Office').waitFor()
+    expect(await panel(p).locator('.service-elsewhere.earlier').innerText()).toMatch(/On Attic[\s\S]*backup/)
   } finally { await p.context().close() }
 }, 60_000)

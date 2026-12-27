@@ -36,6 +36,10 @@ type Sample = { cpu: number[]; mem: { used: number; total: number }; disk: { use
 /** A service of another machine, to look at. */
 export type MachineService = { unit: string; description: string; status: ServiceStatus; since: string | null; memory: number | null; restarts: number; error: string | null }
 const SERVICES_MS = 10_000, MOST_SERVICES = 300
+/** Its agent answered that it cannot tell, as on Windows: not one that is away, or slow. */
+class CannotTell extends HttpError {
+  readonly reason = 'cannot_tell'
+}
 export type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
 
 export class MachineLive {
@@ -168,7 +172,7 @@ export class MachineLive {
     const machine = decodeURIComponent(pathname.split('/')[3]!).toLowerCase()
     if (pathname.endsWith('/services')) {
       const services = await this.services.ask(machine, {})
-      if (!services) throw new HttpError(409, 'The machine cannot tell its services')
+      if (!services) throw new CannotTell(409, 'The machine cannot tell its services')
       return { services }
     }
     return { lines: await this.log.ask(machine, { lines: LOG_LINES }) }

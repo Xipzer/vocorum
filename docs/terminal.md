@@ -90,7 +90,7 @@ A bot that said `terminal-keep` gets a `keep` with each open, and holds that she
 ### Its services
 - The hub dispatches `MACHINE_SERVICES {request}` to a bot that said `machine-services`; the bot answers
   `PUT /hub/machines/services/<request> {services: [{unit, description, status, since, memory, restarts, error}]}`, or
-  `{error}` where it cannot tell (the app then gets a 409). The hub keeps the known fields, masks the words and waits up to 10 s. To look at only:
+  `{error}` where it cannot tell, as on Windows (the app then gets a 409 with `reason: "cannot_tell"`). The hub keeps the known fields, masks the words and waits up to 10 s. To look at only:
   there is no route that starts, stops or changes a service of another machine.
 
 ## Client side (owner only)

@@ -1,6 +1,6 @@
 // Services agents run on the hub's machine: systemd user units and timers that
 // live in the user's own unit directory or were started as transient units.
-// On a Mac the machine's agent tells them (host).
+// On a Mac the machine's agent tells them, on Windows nobody does (host).
 // Polled, with every change kept as a history (started, stopped, failed,
 // restarted, new version) and the threads whose commands name the unit
 // (found through an index of the messages that may name one: message-units.ts).
@@ -459,13 +459,14 @@ export class Services {
   }
 
   /** The hub's own computer: the name its agent has, all the machines that are this one (Admin has no computer of its own), its
-   *  memory, and who tells its services: the hub, or on a Mac its agent, as every other machine's does (machine-live.ts). */
+   *  memory, and who tells its services: the hub, or on a Mac its agent, as every other machine's does (machine-live.ts), or on
+   *  Windows nobody. */
   host() {
     const name = os.hostname().toLowerCase(), nodes = this.hub.queues.machineNodes()
     // The hub's own folder first: a Mac's name changes with its network, and two computers can bear one.
     const own = this.hub.computerStates.own
     const machine = nodes.find((n) => n.machine === own)?.machine ?? nodes.find((n) => n.machine !== ADMIN_MACHINE && n.hostname.toLowerCase() === name)?.machine ?? null
-    return { machine, here: [...(machine ? [machine] : []), ...(nodes.some((n) => n.machine === ADMIN_MACHINE) ? [ADMIN_MACHINE] : [])], memory: os.totalmem(), told: process.platform === 'darwin' ? 'agent' as const : 'hub' as const }
+    return { machine, here: [...(machine ? [machine] : []), ...(nodes.some((n) => n.machine === ADMIN_MACHINE) ? [ADMIN_MACHINE] : [])], memory: os.totalmem(), told: process.platform === 'darwin' ? 'agent' as const : process.platform === 'win32' ? null : 'hub' as const }
   }
 
   // A timer's job's last finished run: when, whether it passed, and if not, why.

@@ -284,9 +284,10 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const threadNames = useStore((d) => d.state?.threads)
   const machineName = useMachineName()
   // An agent's page offers its own only when that agent owns one; a thread always does.
-  const { others: everywhere, own } = useOtherServices(host), off = useMachinesOff(host)
-  // Its Admin agent alone tells what runs there: its name is not that of the computer.
-  const nameOf = (machine: string) => (!host?.machine && host?.here?.includes(machine.toLowerCase()) ? 'the hub’s machine' : machineName(machine))
+  const { others: everywhere, untold, own } = useOtherServices(host), off = useMachinesOff(host)
+  // With no agent on it but Admin, whose name is not that of the computer, it has none.
+  const ownName = host?.machine ? machineName(host.machine) : 'the hub’s machine'
+  const nameOf = (machine: string) => (host?.here?.includes(machine.toLowerCase()) ? ownName : machineName(machine))
   const ofAgent = (agent: string) => everywhere.filter((o) => o.machine.toLowerCase() === agent.toLowerCase())
   const offered = scope && ('thread' in scope || Boolean(all?.some((s) => inScope(scope, s))) || ofAgent(scope.agent).length > 0) ? scope : undefined
   const narrowed = offered && tab === 'thread' ? offered : undefined
@@ -418,7 +419,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   )
   // The field and its counts stand from the start, so the list does not move down when it comes.
   const nothing = !list.length && !sites?.length && !started.length && !away.length
-  const mine = narrowed ? undefined : own, untold = !error && mine?.read === 'failed'
+  const mine = narrowed ? undefined : own, silent = !error && mine?.read === 'failed'
   const unread = (!all && !error) || (nothing && mine?.read === 'not yet')
   return (
     <Panel title="Services" icon="service" count={[...list.filter((s) => s.kind === 'service'), ...(mine?.services ?? [])].filter((s) => s.status === 'running').length} onClose={onClose}>
@@ -429,7 +430,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
         {error && <NotLoaded line={!nothing} reads={load} meanwhile={nothing ? <ServicesUnread /> : null}>{error}</NotLoaded>}
-        {untold && <NotLoaded line={!nothing} reads={mine.again} meanwhile={nothing ? <ServicesUnread /> : null}>Couldn't load the services.</NotLoaded>}
+        {silent && <NotLoaded line={!nothing} reads={mine.again} meanwhile={nothing ? <ServicesUnread /> : null}>Couldn't load the services.</NotLoaded>}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {(unread || list.length + started.length + away.length > 0) && (
           <div className="service-find">
@@ -451,7 +452,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
               </>
             )}
-            {services?.length === 0 && !error && nothing && (mine?.read === 'none' ? <NoAgents icon="service" title="No agent here yet" /> : (!mine || mine.read === 'read') && (
+            {services?.length === 0 && !error && nothing && (own?.read === 'untold' ? <Empty icon="service" title="Not shown for this machine">Services are shown for Linux and Mac.</Empty> : mine?.read === 'none' ? <NoAgents icon="service" title="No agent here yet" /> : (!mine || mine.read === 'read') && (
               <Empty icon="service" title="No services">{!threadId ? 'What runs in the background on this machine shows here.' : own ? 'On a Mac they are all under All.' : 'Services this agent runs show here.'}</Empty>
             ))}
             {rest.length > 0 && (
@@ -477,7 +478,10 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
             )}
             {byAgents(started, true)}
             {elsewhere}
-            {!narrowed && [...(mine?.read === 'off' ? [host!.machine ?? host!.here![0]!] : []), ...off].map((name) => <div key={name} className="service-elsewhere"><h3 className="db-list-head service-head">On {nameOf(name)} <span className="db-list-says">Offline</span></h3></div>)}
+            {!narrowed && [
+              ...(mine?.read === 'off' || (mine?.read === 'untold' && !nothing) ? [[ownName, mine.read] as const] : []),
+              ...untold.map((name) => [machineName(name), 'untold'] as const), ...off.map((name) => [machineName(name), 'off'] as const),
+            ].map(([name, why]) => <div key={name} className="service-elsewhere"><h3 className="db-list-head service-head">On {name} <span className="db-list-says">{why === 'off' ? 'Offline' : 'Shown for Linux and Mac only'}</span></h3></div>)}
           </>
         )}
         </div>

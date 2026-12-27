@@ -309,10 +309,12 @@ test("a machine's services are there to look at: only known fields, masked, and 
   expect(services[1].error).not.toContain('Zq7')
   serving = { error: 'unavailable' }
   // It cannot tell: not a list with nothing in it.
+  expect((await priv(url)).json()).toMatchObject({ reason: 'cannot_tell' })
   expect((await priv(url)).status).toBe(409)
   for (const method of ['POST', 'PUT', 'DELETE']) expect((await priv(url, { method, json: {} })).status, method).toBeGreaterThanOrEqual(400)
   expect((await botCall('/hub/machines/services/unknown', 'PUT', { services: [] })).status).toBe(404)
-  expect((await priv('/client/machines/nowhere/services')).status).toBe(409)
+  const away = await priv('/client/machines/nowhere/services')
+  expect([away.status, away.json().reason]).toEqual([409, undefined])
 })
 
 test("the machine's own switch turns with the hub's, after the same confirm; one that does not turn is said", async () => {
