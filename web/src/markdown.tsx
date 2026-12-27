@@ -393,7 +393,7 @@ function inlineCode(value: string): ReactNode {
 // stars is a bold in a bold in a bold: read to its end, it overflowed the stack and took the app down.
 const DEEPEST = 12
 // A bold or a code whose end was cut off with the rest of the message.
-const CUT_MARK = /(^|[\s(["'])(?:\*\*|`)([^*`\n]*…)$/
+const CUT_MARK = /(^|[\s(["'])(?:\*\*|`)(?=\S)([^*`\n]*…)$/
 export function inline(text: string, ctx: InlineContext, key = 'i', depth = 0): ReactNode[] {
   if (depth > DEEPEST) return breakable([hideSpoilers(text)], key)
   if (!depth && text.endsWith('…')) text = text.replace(CUT_MARK, '$1$2')
@@ -618,7 +618,7 @@ function blocks(source: string, document = false): Block[] {
   const out: Block[] = []
   const lines = source.replace(/\r\n/g, '\n').split('\n')
   const fenceEnd = nextOf(lines, /```\s*$/)
-  const calloutEnd = nextOf(lines, /<\/callout>\s*$/)
+  const calloutEnd = nextOf(lines, /<\/callout>\s*$/), nextCallout = nextOf(lines, /^<callout\b/)
   // A spoiler is found before the blocks inside it, as Discord does: one that opens in a paragraph
   // hides the code, list, heading or quote it runs over (src/spoiler-text.ts).
   const joined = lines.join('\n')
@@ -730,11 +730,11 @@ function blocks(source: string, document = false): Block[] {
       continue
     }
     // Raw <callout accent="#hex"> … </callout> that reached the text unconverted, its words on the marks' own lines too.
-    // One whose end was cut off with the message goes to its last line.
+    // The last one goes to the message's last line when its end was cut off with it.
     const callout = /^<callout\b([^>]*)>(.*)$/.exec(line)
     if (callout) {
       const first = callout[2]!.trim(), closed = /^(.*)<\/callout>$/.exec(first), end = closed ? i : calloutEnd(i)
-      if (closed || end > i || !first) {
+      if (closed || end > i || (!first && nextCallout(i) < 0)) {
         flush()
         const last = end > i ? end : lines.length
         const within = closed ? [closed[1]!] : [...(first ? [first] : []), ...lines.slice(i + 1, last), ...(end > i ? [lines[end]!.replace(/<\/callout>\s*$/, '')] : [])]

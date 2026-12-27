@@ -44,6 +44,8 @@ test('a notice is a box also when its words stand on the lines of its marks, or 
   // Words about the mark are words.
   expect(plain('<callout> is the mark of a notice')).toContain('<callout>')
   expect(draw('<callout> is the mark of a notice')).toContain('&lt;callout&gt; is the mark')
+  // Thousands of open marks are no box in a box in a box.
+  expect(draw('<callout>\n'.repeat(4000)).split('class="container').length - 1).toBeLessThan(2)
 })
 
 test('a bold or a code whose end was cut off with the message leaves no mark standing', () => {
@@ -52,4 +54,5 @@ test('a bold or a code whose end was cut off with the message leaves no mark sta
     expect(draw(text), text).not.toMatch(/\*|`/)
   }
   expect(draw('**Two** are left…')).toContain('<strong>Two</strong> are left…')
+  expect(draw('It is 2 ** 3 …')).toContain('2 ** 3 …')
 })
