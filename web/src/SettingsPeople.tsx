@@ -10,7 +10,7 @@ import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
-import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
+import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { native, ownComputer, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
@@ -20,7 +20,7 @@ import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './per
 import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
-import { machineName, store, THREAD_TYPES, unnamed, usePresence, useStore } from './store.ts'
+import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
 import { useWish } from './wish.ts'
 import { dayTime } from './text.ts'
@@ -33,6 +33,11 @@ import { archOf, downloadLabel, MAC_ORDER } from '../../src/app-download-label.t
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
+// The agents of a hub write as one bot: with one computer it is called what the chat calls its agent, with more it names them.
+const memberName = (u: User | undefined, presence: Presence | undefined) => {
+  const agents = u?.bot ? presence?.machines ?? [] : []
+  return agents.length === 1 ? machineName(agents[0]!.machine) : nameOf(u)
+}
 
 type RoleChange = Parameters<typeof api.patchRole>[2]
 const ROLE_POSITIONS_FEATURE = 'role-positions'
@@ -350,6 +355,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   const holders = ctx.members.filter((m) => m.roles.includes(role.id))
   const others = ctx.members.filter((m) => !m.roles.includes(role.id) && ctx.reachable(m))
   const user = (id: string) => state.users.find((u) => u.id === id)
+  const presences = usePresences(), named = (id: string) => memberName(user(id), presences[id])
   const setHolder = (m: GuildMember, on: boolean) =>
     void feedback.run(() => ctx.setRoles(m, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id)))
   const current = role.color ? hex(role.color) : null
@@ -383,9 +389,9 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
             <div className="settings-list">
               {holders.map((m) => (
                 <div key={m.user_id} className="settings-list-row">
-                  <Avatar id={m.user_id} name={nameOf(user(m.user_id))} size="panel" version={user(m.user_id)?.avatar} />
+                  <Avatar id={m.user_id} name={named(m.user_id)} size="panel" version={user(m.user_id)?.avatar} />
                   <div className="settings-item-text">
-                    <div className="settings-label">{nameOf(user(m.user_id))}</div>
+                    <div className="settings-label">{named(m.user_id)}</div>
                   </div>
                   {editable && ctx.reachable(m) && (
                     <button className="button soft-danger" disabled={ctx.sendingRoles(m)} onClick={() => setHolder(m, false)}>
@@ -403,7 +409,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
                 <option value="">Add a member…</option>
                 {others.map((m) => (
                   <option key={m.user_id} value={m.user_id} disabled={ctx.sendingRoles(m)}>
-                    {nameOf(user(m.user_id))}
+                    {named(m.user_id)}
                   </option>
                 ))}
               </select>
@@ -568,7 +574,7 @@ export function RolesPage({ state }: { state: HubState }) {
   return (
     <Page title="Roles">
       <Group
-        note="You can manage the roles below your own highest role."
+        note={ctx.owner ? 'A role decides what the people who have it may do.' : 'You can manage the roles below your own highest role.'}
         action={
           <button className="button success" disabled={!writable} onClick={() => create()}>
             Create role
@@ -913,8 +919,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const me = member.user_id === state.me.id
   const isOwner = ctx.guild.owner_id === member.user_id
   const presence = usePresence(member.user_id), status = presence?.status ?? (me ? 'online' : 'offline')
-  // The agents of a hub write as one bot: with one computer it is called what the chat calls its agent, with more it names them.
-  const agents = user?.bot ? presence?.machines ?? [] : [], name = agents.length === 1 ? machineName(agents[0]!.machine) : nameOf(user)
+  const agents = user?.bot ? presence?.machines ?? [] : [], name = memberName(user, presence)
   const canRemove = !ctx.checking && !isOwner && (me || (ctx.canServer && ctx.reachable(member)))
   // The row is keyed by user id, but a confirmation belongs to the
   // membership, roles and authority at the time Remove was first pressed.
@@ -1169,6 +1174,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const guildId = channel.guild_id ?? state.guild.id
   const roles = state.roles?.[guildId] ?? []
   const members = state.members?.[guildId] ?? []
+  const guildOwner = state.guilds?.find(g => g.id === guildId)?.owner_id
   const overwrites = channel.permission_overwrites ?? []
   const scope = overrideScope(state, channel)
   const resolving = useStore(d => d.pendingAccess?.has(guildId) || d.pendingAccess?.has('*'))
@@ -1177,6 +1183,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const editable = scope.editable && !busy && !resolving
   const feedback = useFeedback({ target: writes })
   const [selected, setSelected] = useState<string | null>(`0:${guildId}`)
+  const presences = usePresences()
   const [review, setReview] = useState<{ revision: string; current: () => boolean } | null>(null)
   const selection = useRef(0)
   const panel = useRef<HTMLDivElement>(null)
@@ -1202,7 +1209,8 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     )
   }
   const user = (id: string) => state.users.find((u) => u.id === id)
-  const label = (o: { id: string; type: 0 | 1 }) => (o.type === 0 ? (o.id === guildId ? '@everyone' : (roles.find((r) => r.id === o.id)?.name ?? 'Deleted role')) : nameOf(user(o.id)))
+  const named = (id: string) => memberName(user(id), presences[id])
+  const label = (o: { id: string; type: 0 | 1 }) => (o.type === 0 ? (o.id === guildId ? '@everyone' : (roles.find((r) => r.id === o.id)?.name ?? 'Deleted role')) : named(o.id))
   const targets: Subject[] = [{ id: guildId, type: 0 }, ...overwrites.filter(o => o.id !== guildId && scope.exists(o))]
   const target = targets.find(t => subjectKey(t) === selected)
   // Losing a subject must never redirect the next click to @everyone, or
@@ -1283,7 +1291,8 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
       }
     })
   const missingRoles = roles.filter(r => scope.reachable({ id: r.id, type: 0 }) && !targets.some(t => t.id === r.id))
-  const missingMembers = members.filter(m => scope.reachable({ id: m.user_id, type: 1 }) && !targets.some(t => t.id === m.user_id))
+  // A server's owner may do everything in every channel: a permission of their own would change nothing.
+  const missingMembers = members.filter(m => m.user_id !== guildOwner && scope.reachable({ id: m.user_id, type: 1 }) && !targets.some(t => t.id === m.user_id))
   const add = (value: string) => {
     const [type, id] = value.split(':') as ['0' | '1', string]
     const choice = selection.current
@@ -1384,7 +1393,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
                   <optgroup label="Members">
                     {missingMembers.map((m) => (
                       <option key={m.user_id} value={`1:${m.user_id}`}>
-                        {nameOf(user(m.user_id))}
+                        {named(m.user_id)}
                       </option>
                     ))}
                   </optgroup>
