@@ -3,6 +3,9 @@
 // sizes; and the page policy that lets Discord media and players load.
 
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { AttachmentBuilder, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import { imageSize } from '../src/attachments.ts'
@@ -200,4 +203,37 @@ test.skipIf(!hasFfmpeg)('uploaded videos store their width and height', async ()
   const other = new FormData()
   other.append('file', new Blob([video], { type: 'application/octet-stream' }), 'clip.bin')
   expect(await phone.json('/client/uploads', { method: 'POST', body: other })).toMatchObject({ width: null, height: null })
+})
+
+test.skipIf(!hasFfmpeg)('a film has the size it is watched in, also one from before the hub asked and one that lay on its side', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-size-')), flat = path.join(dir, 'flat.mp4'), side = path.join(dir, 'side.mp4')
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:duration=0.2', '-pix_fmt', 'yuv420p', flat])
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-display_rotation', '90', '-i', flat, '-c', 'copy', side])
+  const send = async (file: string) => {
+    const form = new FormData()
+    form.append('file', new Blob([fs.readFileSync(file)], { type: 'video/mp4' }), path.basename(file))
+    const up = await phone.json('/client/uploads', { method: 'POST', body: form })
+    return { up, sent: await phone.json(`/client/channels/${general.id}/messages`, { method: 'POST', json: { content: path.basename(file), attachmentIds: [up.id] } }) }
+  }
+  const a = await send(flat), b = await send(side)
+  fs.rmSync(dir, { recursive: true })
+  expect(b.up).toMatchObject({ width: 180, height: 320 })
+  // As an earlier hub left them.
+  const { db } = t.hub.store
+  await db.execute({ sql: 'UPDATE attachments SET width = NULL, height = NULL, upright = NULL WHERE id = ?', args: [a.up.id] })
+  await db.execute({ sql: 'UPDATE attachments SET width = 320, height = 180, upright = NULL WHERE id = ?', args: [b.up.id] })
+  for (const [id, width, height] of [[a.sent.id, null, null], [b.sent.id, 320, 180]] as const) {
+    const row = await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id } })
+    await t.hub.twin.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(JSON.parse(row.attachments).map((f: object) => ({ ...f, width, height }))) } })
+  }
+  // Not measured yet, or a picture: what the message says stands.
+  const before = (await phone.json(`/client/channels/${general.id}/messages`)).messages as Array<{ id: string; attachments: object[] }>
+  await db.execute({ sql: 'UPDATE attachments SET width = 180, height = 320 WHERE id = ?', args: [b.up.id] })
+  const lying = (await phone.json(`/client/channels/${general.id}/messages`)).messages as Array<{ id: string; attachments: object[] }>
+  for (const list of [before, lying]) expect(list.find((m) => m.id === b.sent.id)!.attachments[0]).toMatchObject({ width: 320, height: 180 })
+  await t.hub.attachments.sizeFilms(() => false)
+  const page = (await phone.json(`/client/channels/${general.id}/messages`)).messages as Array<{ id: string; attachments: object[] }>
+  expect(page.find((m) => m.id === a.sent.id)!.attachments[0]).toMatchObject({ width: 320, height: 180 })
+  expect(page.find((m) => m.id === b.sent.id)!.attachments[0]).toMatchObject({ width: 180, height: 320 })
+  expect(await t.hub.store.unsizedFilms()).toEqual([])
 })

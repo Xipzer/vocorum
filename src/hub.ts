@@ -791,6 +791,7 @@ export class Hub {
     this.warming = setTimeout(() => {
       void timed('read ahead', () => this.api.readAhead()).catch(() => {})
       void timed('session states', () => this.sessions.warm())
+      void this.attachments.sizeFilms(() => !this.warming).catch((error) => console.error('[films]', error))
     }, LET_IN_MS)
   }
 
@@ -818,6 +819,7 @@ export class Hub {
 
   async stop() {
     clearTimeout(this.warming)
+    this.warming = undefined
     await this.queues.noteHeard().catch((error) => console.error('[hub] when its computers were heard was not noted:', error))
     // The doors first, so a restart drops nothing it had taken in: no new connections, requests in
     // flight get DRAIN_MS to be answered, and devices and bots get a close frame (GRACE_MS to answer

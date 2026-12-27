@@ -18,7 +18,7 @@ import { PACKED } from './http.ts'
 import { previewSize } from './preview-widths.ts'
 import { soundFormat, soundWaves } from './sound-waves.ts'
 import { UploadParts } from './upload-parts.ts'
-import { COPY_TYPE, VIDEO_FORMATS, VideoCopies } from './video-copies.ts'
+import { COPY_TYPE, VIDEO_FORMATS, videoFormat, VideoCopies } from './video-copies.ts'
 import { Pages } from './page-parts.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 
@@ -289,6 +289,16 @@ export class AttachmentStore {
     return file
   }
 
+  // Films whose size is not known, or was taken as they lie in the file: without the right one a film pushes the chat as it
+  // loads. One at a time; what cannot be read now is asked again at the next start.
+  async sizeFilms(stopped: () => boolean) {
+    for (const id of await this.store.unsizedFilms()) {
+      const row = stopped() ? null : await this.store.getAttachment(id)
+      const size = row && await filmSize(this.fileOf(row), row.contentType)
+      if (size && !stopped()) await this.store.setFilmSize(id, size.width, size.height)
+    }
+  }
+
   // Out again, with its previews.
   async forget(id: string) {
     this.videos.forget(id)
@@ -544,7 +554,11 @@ let ffmpegPath: Promise<string | null> | null = null
 function findFfmpeg(): Promise<string | null> {
   ffmpegPath ??= promisify(execFile)('ffmpeg', ['-version'], { timeout: 5000 })
     .then(() => 'ffmpeg')
-    .catch(() => null)
+    .catch((error: { code?: unknown }) => {
+      // Not there: that stays. One that did not answer in time is asked again.
+      if (error.code !== 'ENOENT') ffmpegPath = null
+      return null
+    })
   return ffmpegPath
 }
 
@@ -565,30 +579,32 @@ async function mediaSizeOfFile(file: string, contentType: string): Promise<{ wid
     await handle.close()
   }
   const image = imageSize(head)
-  const format = VIDEO_FORMATS[contentType.split(';')[0]!.trim().toLowerCase()]
-  if (image.width !== null || !format || !(await findFfmpeg())) return image
+  return image.width === null ? (await filmSize(file, contentType)) ?? image : image
+}
+
+// As it is watched: a phone keeps an upright film lying on its side, with a word on how far to turn it.
+async function filmSize(file: string, contentType: string): Promise<{ width: number; height: number } | null> {
+  const format = videoFormat(contentType)
+  if (!format || !(await findFfmpeg())) return null
   try {
-    const { stdout } = await promisify(execFile)('ffprobe', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', format, '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', file], { timeout: 30_000 })
-    const stream = (JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number }> }).streams?.[0]
-    return stream?.width && stream.height ? { width: stream.width, height: stream.height } : image
+    const { stdout } = await promisify(execFile)('ffprobe', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', format, '-select_streams', 'v:0', '-show_entries', 'stream=width,height:stream_side_data=rotation', '-of', 'json', file], { timeout: 30_000 })
+    const stream = (JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number; side_data_list?: Array<{ rotation?: number }> }> }).streams?.[0]
+    if (!stream?.width || !stream.height) return null
+    const turned = Math.abs(stream.side_data_list?.find((d) => d.rotation)?.rotation ?? 0) % 180 === 90
+    return turned ? { width: stream.height, height: stream.width } : { width: stream.width, height: stream.height }
   } catch {
-    return image
+    return null
   }
 }
 
 async function mediaSize(data: Buffer, contentType: string): Promise<{ width: number | null; height: number | null }> {
   const image = imageSize(data)
-  const format = VIDEO_FORMATS[contentType.split(';')[0]!.trim().toLowerCase()]
-  if (image.width !== null || !format || !(await findFfmpeg())) return image
+  if (image.width !== null || !videoFormat(contentType)) return image
   const dir = await fs.promises.mkdtemp(path.join((await import('node:os')).tmpdir(), 'hub-video-'))
   try {
     const input = path.join(dir, 'in')
     await fs.promises.writeFile(input, data)
-    const { stdout } = await promisify(execFile)('ffprobe', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', format, '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', input], { timeout: 10_000 })
-    const stream = (JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number }> }).streams?.[0]
-    return stream?.width && stream.height ? { width: stream.width, height: stream.height } : image
-  } catch {
-    return image
+    return (await filmSize(input, contentType)) ?? image
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true })
   }

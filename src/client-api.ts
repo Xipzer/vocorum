@@ -1671,7 +1671,9 @@ export class ClientApi {
       const look = copy ? looks.get(a.id) : undefined
       if (open && look?.tint) a.tint = look.tint
       else delete a.tint
-      if (look?.width && !(a.width && a.height)) Object.assign(a, { width: look.width, height: look.height })
+      // A film that lay on its side as its message was written stands up by now. A picture stays as its message has it: the
+      // hub's size of one is as it lies in its file.
+      if (look?.width && (!(a.width && a.height) || (look.upright && a.width === look.height && a.height === look.width))) Object.assign(a, { width: look.width, height: look.height })
     }
     return messages
   }

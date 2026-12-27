@@ -514,6 +514,8 @@ export class HubStore {
     await this.addColumn('user_favourites', 'pin_order', 'INTEGER')
     // A picture's colours, 16 px on its long side, as base64 WebP (attachments.ts makes it).
     await this.addColumn('attachments', 'tint', 'TEXT')
+    // 1: a film's width and height are as it is watched (attachments.ts).
+    await this.addColumn('attachments', 'upright', 'INTEGER')
     await this.addColumn('pairings', 'user_id', 'TEXT')
     // The device a code made, so the screen that showed the code can say it was used.
     await this.addColumn('pairings', 'device_id', 'TEXT')
@@ -1664,11 +1666,19 @@ export class HubStore {
     await this.db.execute({ sql: 'UPDATE attachments SET tint = ? WHERE id = ? AND tint IS NULL', args: [tint, id] })
   }
 
+  async unsizedFilms(): Promise<string[]> {
+    return (await this.rows("SELECT id FROM attachments WHERE content_type LIKE 'video/%' AND upright IS NULL ORDER BY created_at DESC")).map((row) => String(row['id']))
+  }
+
+  async setFilmSize(id: string, width: number, height: number) {
+    await this.db.execute({ sql: 'UPDATE attachments SET width = ?, height = ?, upright = 1 WHERE id = ?', args: [width, height, id] })
+  }
+
   /** What the hub knows of these files beside what their messages say: a picture's colours, and its size. */
-  async looks(ids: string[]): Promise<Map<string, { tint?: string; width?: number; height?: number }>> {
+  async looks(ids: string[]): Promise<Map<string, { tint?: string; width?: number; height?: number; upright?: boolean }>> {
     if (!ids.length) return new Map()
-    const rows = await this.rows('SELECT id, tint, width, height FROM attachments WHERE (tint IS NOT NULL OR width IS NOT NULL) AND id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])
-    return new Map(rows.map((row) => [String(row['id']), { ...(row['tint'] != null && { tint: String(row['tint']) }), ...(row['width'] != null && row['height'] != null && { width: Number(row['width']), height: Number(row['height']) }) }]))
+    const rows = await this.rows('SELECT id, tint, width, height, upright FROM attachments WHERE (tint IS NOT NULL OR width IS NOT NULL) AND id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])
+    return new Map(rows.map((row) => [String(row['id']), { ...(row['tint'] != null && { tint: String(row['tint']) }), ...(row['width'] != null && row['height'] != null && { width: Number(row['width']), height: Number(row['height']), upright: row['upright'] === 1 }) }]))
   }
 }
 
