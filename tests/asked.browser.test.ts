@@ -47,7 +47,7 @@ const heads = (p: Page) => p.locator('.asked h3').evaluateAll((all) => all.map((
 for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test.skipIf(!behaviour)(`${size}: what is open first, then what was done; his own word on one, and one found again`, async () => {
   const { p, said } = await open(size, touch), press = (l: ReturnType<Page['locator']>) => (touch ? l.tap() : l.click())
   try {
-    expect(await heads(p)).toEqual(['Waits for you 1', 'Not started 2', 'Being worked on 2', 'Done 10'])
+    expect(await heads(p)).toEqual(['Needs you 1', 'Not started 2', 'Being worked on 2', 'Done 10'])
     expect(await p.locator('.asked').innerText()).not.toContain('yes, go on')
     // What stood still for a day says so, and what was turned down is not green.
     expect(await p.locator('.asked-row', { hasText: 'The fence needs paint' }).locator('.asked-from').innerText()).toBe('No news for a day. Garden')
@@ -90,7 +90,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
   const { p } = await open(size, touch, true)
   try {
     await ofThread(p, touch)
-    expect(await heads(p)).toEqual(['Waits for you 1', 'Not started 1', 'Being worked on 2', 'Done 10'])
+    expect(await heads(p)).toEqual(['Needs you 1', 'Not started 1', 'Being worked on 2', 'Done 10'])
     expect(await p.locator('.asked').innerText()).not.toContain('Send the prices')
     // Its own name on each row says nothing here.
     expect(await p.locator('.asked-row', { hasText: 'an hour earlier' }).locator('.asked-from').count()).toBe(0)

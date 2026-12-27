@@ -77,6 +77,7 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
+import { stateCount, stateWord } from './state-words.ts'
 import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
@@ -963,7 +964,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
 // Activity colours the gutter. Unread still brightens the title and both are announced.
 function threadMark(state: SessionSummary['state'] | undefined, unread: boolean, retrying = false, background = false) {
   const activity = state === 'busy' || state === 'waiting' || state === 'failed' ? state : undefined
-  const description = [activity && (retrying ? 'waiting to retry' : STATE_LABEL[activity]), !activity && background && STATE_LABEL['background'], unread && 'Unread messages'].filter(Boolean).join(', ')
+  const description = [activity && (retrying ? 'waiting to retry' : stateWord(activity)), !activity && background && stateWord('background'), unread && 'Unread messages'].filter(Boolean).join(', ')
   return { 'data-thread-row': '', 'data-thread-activity': activity ?? (background ? 'background' : undefined), 'aria-description': description || undefined }
 }
 
@@ -1016,7 +1017,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       of: thread.id,
       at,
       title,
-      subtitle: [session?.project, session?.machine && machineName(session.machine), mark['data-thread-activity'] === 'background' ? STATE_LABEL['background'] : state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
+      subtitle: [session?.project, session?.machine && machineName(session.machine), mark['data-thread-activity'] === 'background' ? stateWord('background') : state && state !== 'idle' ? (retrying ? 'waiting to retry' : stateWord(state)) : null].filter(Boolean).join(' · '),
       badge: <><GuildBadge channel={thread} />{mark['data-thread-activity'] && <i className={`st ${mark['data-thread-activity']}`} />}</>,
       // A finger's sheet has what is done most, all of it in reach without a scroll, and the rest under More. Stop is
       // on top while there is something to stop, away from Delete. A finger has no Ctrl or Shift, so Select starts
@@ -1175,14 +1176,14 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
     setUnfolded(!unfolded)
   }
   const settle = (e: React.TransitionEvent) => { if (!open && foldEnded(e)) setLeaving(false) }
-  const tally = (state: SessionState, text: string) => {
+  const tally = (state: 'waiting' | 'failed') => {
     const n = hidden.filter((s) => s === state).length
-    return n ? `, ${n} ${text}` : ''
+    return n ? `, ${stateCount(state, n)}` : ''
   }
   return (
     <div ref={box} className="linked-fold" data-open={open || undefined} onTransitionEnd={settle} onTransitionCancel={settle}>
       {counted && (
-        <button ref={chip} type="button" className="link-chip" data-needs={needs} aria-expanded={unfolded} aria-controls={rowsId} aria-label={`${count} linked ${count === 1 ? 'session' : 'sessions'}${tally('waiting', STATE_LABEL['waiting']!)}${tally('failed', STATE_LABEL['failed']!)}`} onClick={toggle} {...peek.hover}>
+        <button ref={chip} type="button" className="link-chip" data-needs={needs} aria-expanded={unfolded} aria-controls={rowsId} aria-label={`${count} linked ${count === 1 ? 'session' : 'sessions'}${tally('waiting')}${tally('failed')}`} onClick={toggle} {...peek.hover}>
           <Icon name="link" size={14} />
           <span className="num">{count}</span>
           {needs === 'waiting' && <i className="st waiting" />}
@@ -1212,10 +1213,10 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
               const state = states[link.id]
               const quiet = !state || state === 'idle' || state === 'done'
               return (
-                <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && STATE_LABEL[state]].filter(Boolean).join('\n')}>
+                <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && stateWord(state)].filter(Boolean).join('\n')}>
                   <Icon name="link" size={16} />
                   <span className="threads-popout-name"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
-                  {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={STATE_LABEL[state]} />}
+                  {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={stateWord(state)} />}
                 </button>
               )
             })}
@@ -1254,9 +1255,6 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
 function PressButton({ onPress, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { onPress: (at: { x: number; y: number }) => void }) {
   return <button {...usePress(onPress)} {...props} />
 }
-
-const STATE_LABEL: Record<string, string> = { waiting: 'waiting for you', failed: 'failed', busy: 'working', background: 'in the background', done: 'done', idle: 'idle' }
-
 
 // The server's picture (or its initials) at the head of a sheet about one of its channels, as Discord's.
 function GuildBadge({ channel }: { channel: Channel }) {
@@ -1688,7 +1686,7 @@ function OlderRow({ threads, unread, mentions, onClick, where }: { threads: Chan
   const waiting = useStore((d) => ours(needyThreads(d.sessions).waiting)), failed = useStore((d) => ours(needyThreads(d.sessions).failed))
   const needs = waiting ? 'waiting' : failed ? 'failed' : undefined
   const fresh = threads.filter(unread).length
-  const tell = [needs && `${waiting || failed} ${STATE_LABEL[needs]}`, fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
+  const tell = [needs && stateCount(needs, waiting || failed), fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
   return (
     <button className={`channel older${fresh ? ' unread' : ''}`} data-thread-row="" data-thread-activity={needs} onClick={onClick} aria-label={`${threads.length} older ${threads.length === 1 ? 'thread' : 'threads'}${where ? ` in #${where}` : ''}${tell ? `: ${tell}` : ''}`}>
       <span className="channel-name">{`${threads.length} older`}</span>

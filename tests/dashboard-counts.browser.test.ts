@@ -40,7 +40,7 @@ test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with
     await openDashboardTab(p, 'Failed')
     await dismiss('Publish the preview')
     await openDashboardTab(p, 'Waiting')
-    expect(await p.locator('.agents-panel h3').innerText()).toMatch(/^Needs you · 1$/i)
+    expect(await p.locator('.agents-panel h3').innerText()).toMatch(/^Needs you 1$/i)
     await dismiss('Review the cover')
     await badge.waitFor({ state: 'detached' })
     await p.getByRole('button', { name: 'Undo' }).click()
@@ -56,7 +56,7 @@ test.skipIf(!behaviour)('a machine with something running still says what waits 
   const p = await page()
   try {
     await openDashboardTab(p, 'Stats')
-    await expect.poll(() => heardText(state(p).first())).toBe('1 running 1 waiting for you 1 failed')
+    await expect.poll(() => heardText(state(p).first())).toBe('1 running 1 needs you 1 failed')
     expect(await state(p).nth(1).innerText()).toBe('Idle')
   } finally { await p.context().close() }
 }, 60_000)

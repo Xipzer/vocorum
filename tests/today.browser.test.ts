@@ -48,7 +48,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
   try {
     await open(p, touch)
     expect(await p.locator('.agents-panel [role=tab]').evaluateAll((all) => all.map((e) => e.firstChild!.textContent!.trim()))).toEqual(['Today', 'Running', 'Waiting', 'Failed', 'Scheduled'])
-    expect(await lines(p, 'Waits for you')).toEqual(['Fix footer on short turns | Which strategy should I use for the migration?'])
+    expect(await lines(p, 'Needs you')).toEqual(['Fix footer on short turns | Which strategy should I use for the migration?'])
     // The sessions and the day are two answers.
     await expect.poll(() => lines(p, 'Working now'), { timeout: 10_000 }).toEqual(['Letter layout | edit letter.css', 'Shop search | Filter stays after Back: 41 of 60 tests'])
     expect(await lines(p, 'Done today')).toEqual(['Shop checkout | liveThe total no longer jumps when a coupon is added', 'Site speed | Pictures load only when they come into view', expect.stringMatching(/^Photo library \| Two pictures/), 'Nightly copy | The copy of last night is whole and was read back once'])
@@ -90,7 +90,7 @@ test.skipIf(!behaviour)('a wait is as old as the question on its line, on Today 
     await p.reload()
     await p.locator('.agents-button:visible').first().click()
     await p.getByRole('tab', { name: 'Today' }).click()
-    await expect.poll(() => section(p, 'Waits for you').locator('.today-time').allTextContents()).toEqual(['1h'])
+    await expect.poll(() => section(p, 'Needs you').locator('.today-time').allTextContents()).toEqual(['1h'])
     await p.getByRole('tab', { name: 'Waiting' }).click()
     await expect.poll(() => p.locator('.agents-panel .ov-item .ov-age').allTextContents()).toEqual(['1h'])
   } finally { await p.context().close() }
@@ -128,7 +128,7 @@ test.skipIf(!behaviour)('the day cannot be read: what waits and works stands, wi
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.agents-button').first().click(); await p.getByRole('tab', { name: 'Today' }).click()
     await p.getByText('Couldn\u2019t load what was done.').or(p.getByText("Couldn't load what was done.")).waitFor()
-    expect((await lines(p, 'Waits for you')).length).toBe(1)
+    expect((await lines(p, 'Needs you')).length).toBe(1)
     // How many there are is not known: no number, and not 0.
     expect(await p.locator('section[aria-label="Done today"] h3').innerText()).toBe('Done today')
     broken = false

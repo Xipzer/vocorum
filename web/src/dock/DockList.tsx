@@ -1,5 +1,6 @@
 // The docked chats in the list of direct messages: a section of their own under it, or one row while they are locked.
 
+import { STATE_WORDS } from '../state-words.ts'
 import { Icon } from '../icons.tsx'
 import { below, type SheetSpec } from '../Sheet.tsx'
 import { listAgo } from '../Notifications.tsx'
@@ -13,7 +14,7 @@ function waits(d: Dock) {
   if (!d.compared) return 'Compare'
   // Nothing for him to do here any more.
   if (is === 'out') return 'Removed'
-  return is && 'Needs you'
+  return is && STATE_WORDS.waiting
 }
 
 export function DockList({ current, touch, onOpen, onSheet }: { current: string | null; touch: boolean; onOpen: (route: string) => void; onSheet: (spec: SheetSpec) => void }) {

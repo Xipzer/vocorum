@@ -12,6 +12,7 @@ import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { GuildMark } from './ServerRail.tsx'
 import { channelIcon } from './perms.ts'
+import { STATE_WORDS } from './state-words.ts'
 import { byId, dmName, dmUser, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
 import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
@@ -201,7 +202,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       <div className="switcher-list" ref={list} role="listbox" id={listId} aria-label="Destinations">
         {items.map((item, index) => (
           <Fragment key={`${item.kind}${item.id}`}>
-          {!query.trim() && (index === 0 || !items[index - 1]!.needs !== !item.needs) && <div className="switcher-head">{item.needs ? 'Needs you' : 'Recent and unread'}</div>}
+          {!query.trim() && (index === 0 || !items[index - 1]!.needs !== !item.needs) && <div className="switcher-head">{item.needs ? STATE_WORDS.waiting : 'Recent and unread'}</div>}
           <button role="option" id={`${listId}-${index}`} tabIndex={-1} aria-selected={index === pick} className={`switcher-item${index === pick ? ' picked' : ''}${item.unread ? ' unread' : ''}`}
             onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
             onMouseMove={() => select(item.kind + item.id)}
@@ -213,7 +214,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
             {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
             {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub">{item.handle ? `@${item.handle}` : item.sub}</span>}
             {item.why ? <span className="switcher-why">{item.why}</span> : <span className="switcher-gap" />}
-            {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={item.state === 'busy' ? 'Working' : item.state === 'background' ? 'In the background' : item.state === 'waiting' ? 'Waiting for you' : 'Failed'} />}
+            {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={STATE_WORDS[item.state]} />}
             {item.side && <span className="switcher-side">{item.side}</span>}
           </button>
           </Fragment>

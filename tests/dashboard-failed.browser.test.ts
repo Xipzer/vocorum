@@ -51,7 +51,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
       await panel.getByRole('alert').waitFor()
       expect(await panel.getByRole('alert').innerText()).toContain("Couldn't load the agents.")
       expect(await panel.getByRole('status', { name: 'Loading agents' }).count()).toBe(0)
-      expect(await panel.innerText()).not.toMatch(/No agents|Nothing waiting|No failed|No new/)
+      expect(await panel.innerText()).not.toMatch(/No agents|Nothing needs you|No failed|No new/)
     }
     const stats = await show('Stats')
     // One line for both reads; what the machines do is neither guessed nor drawn as still coming.

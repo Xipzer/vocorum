@@ -14,6 +14,7 @@ import { ageIn, useMessageAge } from './message-age.ts'
 import { Panel, type Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { useStable } from './stable.ts'
+import { STATE_WORDS } from './state-words.ts'
 import { machineName, nameVersion, store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
@@ -28,7 +29,7 @@ const over = (a: Ask) => a.state === 'done' || a.state === 'not-doing'
 // A short word the run that read it answered is no request he would look for.
 const trivial = (a: Ask) => a.state === 'done' && (!a.note || a.note === 'answered')
 const GROUPS: Array<{ title: string; dot: string; of: AskState[] }> = [
-  { title: 'Waits for you', dot: 'waiting', of: ['waiting-you'] },
+  { title: STATE_WORDS.waiting, dot: 'waiting', of: ['waiting-you'] },
   { title: 'Not started', dot: 'idle', of: ['open', 'queued'] },
   { title: 'Being worked on', dot: 'busy', of: ['doing', 'waiting-agent'] },
   { title: 'Done', dot: 'done', of: ['done', 'not-doing'] },

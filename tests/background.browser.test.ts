@@ -565,7 +565,7 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     await p.getByRole('button', { name: /^Agents/ }).first().click()
     await p.getByRole('tab', { name: /^Running/ }).click()
     const agents = p.locator('.agents-panel .ov-section')
-    await expect.poll(() => agents.innerText()).toMatch(/In the background · 1[\s\S]*Trip to the coast[\s\S]*4 running/)
+    await expect.poll(() => agents.innerText()).toMatch(/In the background 1[\s\S]*Trip to the coast[\s\S]*4 running/)
     // It is not one of those at work, and counts as none.
     expect(await agents.locator('.run-row').count()).toBe(0)
     await still(p, 'desktop-agents')

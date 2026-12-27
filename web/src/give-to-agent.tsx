@@ -24,6 +24,7 @@ import { SendButton } from './SendButton.tsx'
 import { useSendChoice } from './SendWay.tsx'
 import { GuildMark } from './ServerRail.tsx'
 import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { stateWord } from './state-words.ts'
 import { agentIn, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
 import { recentVisits } from './Switcher.tsx'
 import { deliverVoice, discardVoice, keepVoice } from './voice-outbox.ts'
@@ -157,7 +158,7 @@ function give(gift: Omit<Giving, 'nonce'>) {
   } }, { also: show(it.to), going: true })
 }
 
-const STATE = { busy: 'running', waiting: 'waiting for you' } as Record<string, string>
+const STATE = { busy: 'running', waiting: stateWord('waiting') } as Record<string, string>
 /** What tells an agent from another of its name: its channel, computer and state; and when it was last written in, where all that is the same. */
 function Agent({ channel, about, on, pick, tab }: { channel: Channel; about: string; on: boolean; pick: () => void; tab: boolean }) {
   const machineName = useMachineName()

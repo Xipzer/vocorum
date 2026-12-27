@@ -23,6 +23,7 @@ import { can, canInvite, P } from './perms.ts'
 import { STATUS_TEXT } from './Status.tsx'
 import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindSaid, remindTime } from './remind.ts'
+import { STATE_WORDS } from './state-words.ts'
 import { agentTalks, authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
@@ -405,7 +406,6 @@ function WorkspaceCard({ channelId, close }: Ctx) {
   )
 }
 
-const STATE_WORDS: Record<string, string> = { busy: 'Working', background: 'In the background', waiting: 'Waiting for you', failed: 'Failed', done: 'Done', idle: 'Idle' }
 function LinksCard({ channelId, close }: Ctx) {
   const links = useStore((d) => d.linked[channelId])
   const sessions = useLinkedSessions(channelId)

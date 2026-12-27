@@ -149,7 +149,7 @@ export function Running({ items, known, ...row }: Props) {
   })
   return <>
     <div className="run-head" data-selecting={selecting}>
-      <h3><Icon name="running" size={16} className="ov-section-icon" />{selecting ? `${selected.length} selected` : <>Running · <span className="num">{items.length}</span></>}</h3>
+      <h3><Icon name="running" size={16} className="ov-section-icon" />{selecting ? `${selected.length} selected` : <>Running <span className="num">{items.length}</span></>}</h3>
       {selecting && <div className="run-bar">
         <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}><Waits on={doing?.kind === 'Model'} failed={null}>Model</Waits></button>
         <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}><Waits on={doing?.kind === 'Reasoning'} failed={null}>Reasoning</Waits></button>

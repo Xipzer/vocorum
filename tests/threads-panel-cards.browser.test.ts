@@ -286,7 +286,7 @@ test.skipIf(!after)('the status filter sits beside the search, is kept per chann
   expect(button!.x).toBeGreaterThanOrEqual(search!.x + search!.width)
   await trigger.click()
   const options = page.getByRole('menu')
-  expect(await options.getByRole('menuitemcheckbox').allInnerTexts()).toEqual(['All statuses', 'Working', 'Waiting for you', 'Failed', 'Unread', 'Quiet'])
+  expect(await options.getByRole('menuitemcheckbox').allInnerTexts()).toEqual(['All statuses', 'Working', 'Needs you', 'Failed', 'Unread', 'Quiet'])
   for (const label of ['Working', 'Unread', 'Quiet']) await options.getByRole('menuitemcheckbox', { name: label, exact: true }).click()
   expect(await order(page)).toEqual([ids.buttons, ids.question, ids.failed])
   expect(await sections(page)).toEqual(['Active 3'])
@@ -312,7 +312,7 @@ test.skipIf(!after)('the status filter sits beside the search, is kept per chann
   // Nothing left: the sidebar's own words, and one press restores every status.
   await openPanel(page, kimaki.id)
   await panel(page).getByRole('button', { name: 'Filter threads by status' }).click()
-  for (const label of ['Waiting for you', 'Failed']) await options.getByRole('menuitemcheckbox', { name: label, exact: true }).click()
+  for (const label of ['Needs you', 'Failed']) await options.getByRole('menuitemcheckbox', { name: label, exact: true }).click()
   await page.keyboard.press('Escape')
   await panel(page).getByText('No matching threads.').waitFor()
   await panel(page).getByRole('button', { name: 'Show all statuses' }).click()

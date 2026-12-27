@@ -6,6 +6,7 @@ import { backgroundOf } from './background.ts'
 import type { Sleep } from './busy-contract.ts'
 import { Icon } from './icons.tsx'
 import { useRan } from './message-age.ts'
+import { stateCount } from './state-words.ts'
 import { sampledEnds } from './run-clock.ts'
 import { untilTime } from './time-format.ts'
 
@@ -18,13 +19,13 @@ function Short({ sign, words, children, ...more }: { sign: ReactNode; words: str
 }
 
 const COUNTED = {
-  running: { sign: <Icon name="running" size={14} />, says: 'running' },
-  queued: { sign: <Icon name="queue" size={14} />, says: 'queued' },
+  running: <Icon name="running" size={14} />,
+  queued: <Icon name="queue" size={14} />,
   // For him, never in a queue: the mark such a thread has in every list.
-  waiting: { sign: <i className="st waiting" aria-hidden="true" />, says: 'waiting for you' },
-  failed: { sign: <Icon name="warn" size={14} />, says: 'failed' },
+  waiting: <i className="st waiting" aria-hidden="true" />,
+  failed: <Icon name="warn" size={14} />,
 }
-export const Tally = ({ of, n }: { of: keyof typeof COUNTED; n: number }) => <Short sign={COUNTED[of].sign} words={`${n} ${COUNTED[of].says}`}>{n}</Short>
+export const Tally = ({ of, n }: { of: keyof typeof COUNTED; n: number }) => <Short sign={COUNTED[of]} words={of === 'waiting' ? stateCount(of, n) : `${n} ${of}`}>{n}</Short>
 
 /** "5 / ~8 mins" (expected.ts). `aged`: in a column of ages, where one that does not say when it ends has no clock. */
 export function RunTime({ from, to, aged }: { from: number; to?: number; aged?: boolean }) {

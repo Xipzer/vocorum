@@ -15,6 +15,7 @@ import { openLayer } from './layers.ts'
 import { toolKind } from './markdown.tsx'
 import { listen } from './perf.ts'
 import { ProviderMark, makerName, modelName } from './providers.tsx'
+import { STATE_WORDS } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
 import { ago } from './SettingsKit.tsx'
 import { askWords, linkless, motion } from './text.ts'
@@ -150,7 +151,6 @@ export function useThreadCard() {
 
 // The state as a chip in the thread's own state colours, those of the row it describes
 // (thread-card.css): the two never disagree.
-const STATE: Record<SessionSummary['state'], string> = { busy: 'Working', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', idle: 'Idle' }
 const level = (effort: string | undefined) => (effort && effort !== 'default' && effort !== 'none' ? effort : null)
 // A step's tool by what it does, as the chat's step lines colour it.
 const TOOL_ICON: Record<ReturnType<typeof toolKind>, IconName> = { shell: 'code', write: 'pencil', read: 'search', web: 'external', agent: 'threads', other: 'apps' }
@@ -182,7 +182,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
   }, [running])
   const age = running ? elapsedRun(session) : null
   const beside = useStore((d) => { const now = d.sessions[session?.id ?? '']; return state !== 'busy' && state !== 'waiting' && state !== 'failed' && inBackground(now) ? now : undefined })
-  const status = beside ? 'In the background' : state ? (state === 'failed' && session?.retrying ? 'Waiting to retry' : STATE[state]) : null
+  const status = beside ? STATE_WORDS.background : state ? (state === 'failed' && session?.retrying ? 'Waiting to retry' : STATE_WORDS[state]) : null
   // When: how long it has run, or when it last moved.
   const when = beside ? null : running ? (age !== null && age >= 60_000 ? duration(age, 'minute') : null) : session ? ago(session.since) : null
   // No address shows here: a link reads as the name of what it points to, or goes.

@@ -17,6 +17,7 @@ import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
+import { STATE_WORDS } from './state-words.ts'
 import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
@@ -224,7 +225,7 @@ const NO_SESSIONS: SessionSummary[] = []
 
 type List = Exclude<SessionSummary['state'], 'idle'>
 const LISTS: Record<List, { title: string; icon: IconName; none: string }> = {
-  waiting: { title: 'Needs you', icon: 'bell', none: 'Nothing waiting for you' },
+  waiting: { title: STATE_WORDS.waiting, icon: 'bell', none: 'Nothing needs you' },
   failed: { title: 'Failed', icon: 'warn', none: 'No failed runs' },
   busy: { title: 'Running', icon: 'running', none: 'No agents running' },
   done: { title: 'Done since you looked', icon: 'check', none: 'No new completed runs' },
@@ -322,12 +323,12 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>
             {items.length > 0 && <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={ageIn} known={known.current} />}
-            {beside.length > 0 && <h3><BackgroundSign className="ov-section-icon" />In the background · <span className="num">{beside.length}</span></h3>}
+            {beside.length > 0 && <h3><BackgroundSign className="ov-section-icon" />In the background <span className="num">{beside.length}</span></h3>}
             {beside.map((s) => <BesideRow key={s.id} session={s} names={names} onOpen={onOpen} />)}
           </> : <>
             {before ? <h3 className="db-list-head">Before today, not opened <span className="num">{shown.length}</span></h3> : <h3>
               <Icon name={icon} size={16} className="ov-section-icon" />
-              {title} · <span className="num">{shown.length}</span>
+              {title} <span className="num">{shown.length}</span>
             </h3>}
             {only === 'waiting' ? waits.map((w) => (w.session
               ? <Row key={`${w.id}:${requestKey(w.session)}`} session={w.session} forms={w.forms} {...row(w.id)} />

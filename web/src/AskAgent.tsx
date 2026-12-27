@@ -10,6 +10,7 @@ import { saySent } from './say-sent.ts'
 import { SendButton } from './SendButton.tsx'
 import { useSendChoice } from './SendWay.tsx'
 import { below, DrawerClose, sessionActions, Sheet, type SheetAt } from './Sheet.tsx'
+import { stateWord } from './state-words.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
@@ -27,7 +28,7 @@ const show = (id: string) => () => sessionActions.openThread?.(id)
 function To({ id, label, onChange }: { id: string; label: string; onChange: () => void }) {
   const session = useStore((d) => d.sessions[id])
   const machineName = useMachineName()
-  const words = [session?.machine && `on ${machineName(session.machine)}`, session && (session.state === 'busy' ? 'running' : session.state === 'waiting' ? 'waiting for you' : 'idle')].filter(Boolean).join(', ')
+  const words = [session?.machine && `on ${machineName(session.machine)}`, session && (session.state === 'busy' ? 'running' : session.state === 'waiting' ? stateWord('waiting') : 'idle')].filter(Boolean).join(', ')
   return (
     <button type="button" className="ask-to" onClick={onChange} aria-label={`To ${label}. Change`}>
       <Icon name="thread" size={16} />

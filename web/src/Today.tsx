@@ -21,6 +21,7 @@ import { isUnopened, OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import type { Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { failureLine } from './retrying.ts'
+import { STATE_WORDS } from './state-words.ts'
 import { sampledEnds } from './run-clock.ts'
 import { useStable } from './stable.ts'
 import { nameVersion, readable, snowflakeGt, store, useStore } from './store.ts'
@@ -198,7 +199,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
       {noFleet && <NotLoaded line={!nothing || noDay || loading} reads={readFleetAgain} meanwhile={nothing && !loading && !noDay ? <div className="db-card"><Outlines of="done" label="Loading agents" rows={5} /></div> : null}>Couldn&apos;t load the agents.</NotLoaded>}
       {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today" />}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
-        {waits.length > 0 && <section aria-label="Waits for you"><Head count={waits.length}>Waits for you</Head><div className="db-card">
+        {waits.length > 0 && <section aria-label={STATE_WORDS.waiting}><Head count={waits.length}>{STATE_WORDS.waiting}</Head><div className="db-card">
           {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? `${form.title} · ${formAsks(form)}` : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
         </div></section>}
         {broken.length > 0 && <section aria-label="Failed"><Head count={broken.length}>Failed</Head><div className="db-card">{broken.map((s) => <FailedRow key={s.id} s={s} go={go} />)}</div></section>}

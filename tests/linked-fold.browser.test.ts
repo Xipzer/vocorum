@@ -241,7 +241,7 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   await open(page, ROWS[2]!)
   await expect.poll(() => chip(page).textContent()).toBe('7')
   expect(await chip(page).getAttribute('aria-expanded')).toBe('false')
-  expect(await chip(page).getAttribute('aria-label')).toBe('7 linked sessions, 1 waiting for you')
+  expect(await chip(page).getAttribute('aria-label')).toBe('7 linked sessions, 1 needs you')
   expect(await chip(page).evaluate((el) => el.tagName)).toBe('BUTTON')
   // In the row, after its name, on the row's own middle line.
   const box = async (target: ReturnType<Page['locator']>) => (await target.boundingBox())!

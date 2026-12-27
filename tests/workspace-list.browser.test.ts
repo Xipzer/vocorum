@@ -59,11 +59,11 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
         expect(sent).toBe(200)
       }
       await openList(p, touch)
-      const waits = group(p, 'Waiting for your answer')
+      const waits = group(p, 'Needs you')
       await expect.poll(() => waits.locator('.wsl-row').count()).toBe(1)
       // A row's words are there once it is drawn (content-visibility).
       await expect.poll(() => waits.innerText()).toMatch(/The gate[\s\S]*3 questions[\s\S]*Form/)
-      expect(await list(p).locator('h3').first().innerText()).toBe('Waiting for your answer')
+      expect(await list(p).locator('h3').first().innerText()).toBe('Needs you')
       await expect.poll(() => row(p, 'The posts').innerText()).toMatch(/Sent .*1 skipped/)
       // Small copies: the picture, the page itself, the document's first words.
       await expect.poll(() => row(p, 'garden').locator('img').evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)

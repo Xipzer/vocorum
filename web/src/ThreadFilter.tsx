@@ -3,10 +3,11 @@ import type { SessionSummary } from './api.ts'
 import { Icon } from './icons.tsx'
 import { FilterMenu } from './FilterMenu.tsx'
 import type { SheetAction } from './Sheet.tsx'
+import { STATE_WORDS } from './state-words.ts'
 import { useStore } from './store.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 
-export const choices = ['Working', 'Waiting for you', 'Failed', 'Unread', 'Quiet'] as const
+export const choices = [STATE_WORDS.busy, STATE_WORDS.waiting, STATE_WORDS.failed, 'Unread', 'Quiet']
 export const ALL_MARKS = (1 << choices.length) - 1
 export function markBit(state: SessionSummary['state'] | undefined, unread: boolean) {
   return 1 << (state === 'busy' ? 0 : state === 'waiting' ? 1 : state === 'failed' ? 2 : unread ? 3 : 4)

@@ -84,7 +84,7 @@ const Session = ({ i }: { i: number }) => (
 const Done = ({ i }: { i: number }) => <div className="today-row"><span className="today-main"><Dot /><span className="today-head"><span className="today-title">{name(i)}</span><span className="today-time num"><Unread of="12:41" /></span></span><span className="today-text">{said(i + 1)}</span></span></div>
 const Earlier = ({ i }: { i: number }) => <div className="today-main"><span className="today-text">{said(i + 1)}</span><span className="today-time num"><Unread of="12:41" /></span></div>
 const Ask = ({ i }: { i: number }) => (
-  <section><h3 className="db-list-head"><Unread of="Waits for you 3" /></h3><div className="db-card"><div className="today-row asked-row">
+  <section><h3 className="db-list-head"><Unread of="Needs you 3" /></h3><div className="db-card"><div className="today-row asked-row">
     <span className="today-main"><Dot /><span className="today-head"><span className="asked-words">{said(i + 1)}</span><span className="today-time num"><Unread of="4m" /></span></span><span className="asked-note">{said(i + 1)}</span><span className="asked-from">{name(i)}</span></span>
   </div></div></section>
 )
@@ -135,7 +135,7 @@ const LISTS = {
   reactor: { row: Reactor, rows: 3 },
   find: { row: Find, rows: 8, box: (rows) => <div className="find-rows">{rows}</div>, long: true },
   tile: { row: Tile, rows: 12, box: (rows) => <div className="search-media">{rows}</div>, long: true },
-  session: { row: Session, rows: 3, box: (rows) => <div className="ov-section"><h3><Unread of="Waiting for you · 3" /></h3>{rows}</div>, long: true },
+  session: { row: Session, rows: 3, box: (rows) => <div className="ov-section"><h3><Unread of="Needs you 3" /></h3>{rows}</div>, long: true },
   done: { row: Done, rows: 4 },
   earlier: { row: Earlier, rows: 2 },
   ask: { row: Ask, rows: 4, long: true },

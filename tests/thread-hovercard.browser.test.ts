@@ -121,7 +121,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`${theme}: the 
 
   row = await hover(p, 'waiting')
   c = await look()
-  expect([c.state, c.chip]).toEqual(['waiting', 'Waiting for you'])
+  expect([c.state, c.chip]).toEqual(['waiting', 'Needs you'])
   expect(c.dot).toBe(await rowDot(row))
   expect(c.step).toBeNull()
   // What it asks, without the "Question:" the chip already says.

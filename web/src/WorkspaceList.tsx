@@ -9,6 +9,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { formAsks } from './open-forms.ts'
 import { openPdf } from './pdf.ts'
 import { DrawerClose, type SheetAction } from './Sheet.tsx'
+import { STATE_WORDS } from './state-words.ts'
 import { clock, headDay, nearDay } from './text.ts'
 import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -192,7 +193,7 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
   const stay = useRef(new Set<string>())
   for (const r of rows) if (r.form?.state === 'waiting') stay.current.add(r.itemKey)
   const waiting = found.filter((r) => r.form?.state === 'waiting' || (r.form?.state === 'dismissed' && stay.current.has(r.itemKey)))
-  if (waiting.length) groups.push({ title: 'Waiting for your answer', rows: waiting, waiting: true })
+  if (waiting.length) groups.push({ title: STATE_WORDS.waiting, rows: waiting, waiting: true })
   const fresh = found.filter((r) => r.fresh && !waiting.includes(r))
   if (fresh.length) groups.push({ title: 'New', rows: fresh })
   for (const row of found.filter((r) => !waiting.includes(r) && !fresh.includes(r)).sort((a, b) => b.at - a.at)) {

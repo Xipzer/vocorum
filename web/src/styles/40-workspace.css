@@ -1047,16 +1047,15 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   margin-right: 4px;
   vertical-align: -2px;
 }
-/* Amber, not the accent the dots of what is new have: the two stand one under the other. */
 .wsl-waiting h3,
 .wsl-item .wsl-form.is-waiting {
-  color: var(--warn-text);
+  color: var(--waiting-text);
 }
 .wsl-item .wsl-form.is-waiting {
   font-weight: 600;
 }
 .wsl-row.waiting .wsl-look {
-  box-shadow: 0 0 0 1px var(--warn-text);
+  box-shadow: 0 0 0 1px var(--waiting);
 }
 .wsl-look {
   position: relative;

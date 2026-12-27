@@ -45,6 +45,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
 import { awayState } from './computer-away.ts'
+import { STATE_WORDS } from './state-words.ts'
 import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
@@ -1319,9 +1320,9 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           {list?.length === 0 && filteredOut && <Empty icon="at" title="No mentions match your filters" />}
           {list?.length === 0 && !filteredOut && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${picked.name} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
           {asking.length > 0 && (
-            <section className="cm-section needs" aria-label="Needs you">
+            <section className="cm-section needs" aria-label={STATE_WORDS.waiting}>
               <h3 className="cm-section-head">
-                Needs you <span className="num">{askingCount}</span>
+                {STATE_WORDS.waiting} <span className="num">{askingCount}</span>
               </h3>
               {asking.map((g) => <MentionGroup key={g.channelId} group={g} unread={unread} showServer={!picked} asking onJump={onJump} onDismiss={onDismiss} />)}
             </section>
@@ -2021,7 +2022,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         {agentsNote}
         {needs.length > 0 && (
           <div className="panel-section">
-            Needs you <span className="num">{needs.length}</span>
+            {STATE_WORDS.waiting} <span className="num">{needs.length}</span>
           </div>
         )}
         {needs.map((need) => { const n = needRow(need); return alertRow(need.identity, n.title,
@@ -2508,9 +2509,9 @@ const KIND_TEXT: Record<LinkKind, string> = {
 
 type LinkGroup = 'you' | 'each' | 'active' | 'quiet'
 const LINK_GROUPS: Array<{ id: LinkGroup; title: string }> = [
-  { id: 'you', title: 'Needs you' },
+  { id: 'you', title: STATE_WORDS.waiting },
   { id: 'each', title: 'Waiting on each other' },
-  { id: 'active', title: 'Working' },
+  { id: 'active', title: STATE_WORDS.busy },
   { id: 'quiet', title: 'Quiet' },
 ]
 const msOf = (iso?: string) => (iso ? Date.parse(iso) : 0)

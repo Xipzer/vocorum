@@ -18,6 +18,7 @@ import { orNotDone } from './writes.ts'
 import { send, unreached } from './outbox.ts'
 import { canSend } from './perms.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
+import { STATE_WORDS, stateWord } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
 import { duration } from '../../src/duration.ts'
 import { ago } from './SettingsKit.tsx'
@@ -69,9 +70,9 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   const rest = last ? `Last run ${[took, `ended ${fromTime(last)}`].filter(Boolean).join(', ')}` : null
   const state = working ? 'busy' : shownState(session)
   const [title, under]: [string, ReactNode] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
-    : state === 'waiting' ? ['Waiting for you', words(askWords(session.ask)?.replace(/^\s*question:\s*/i, ''))]
+    : state === 'waiting' ? [STATE_WORDS.waiting, words(askWords(session.ask)?.replace(/^\s*question:\s*/i, ''))]
       : state === 'failed' ? [waitsToRetry(session) ? 'Waiting to retry' : 'Failed', words(session.error)]
-        : state === 'background' ? ['In the background', <><Beside session={session} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
+        : state === 'background' ? [STATE_WORDS.background, <><Beside session={session} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
           : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
             : ['Idle', rest]
   const wake = () => {
@@ -104,7 +105,6 @@ function Row({ mark, name, value, onClick }: { mark?: ReactNode; name: ReactNode
   )
 }
 
-const LINK_WORDS: Record<string, string> = { waiting: 'waiting for you', failed: 'failed', busy: 'working', background: 'in the background' }
 const FIRST = ['waiting', 'failed', 'busy', 'background']
 const place = (state: string) => (FIRST.indexOf(state) + 1 || FIRST.length + 1)
 
@@ -136,7 +136,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
     const thread = threads?.find((t) => t.id === link.id)
     if (!thread) return []
     const s = linked[link.id], shown = shownState(s), state = shown === 'done' ? 'idle' : shown, asleep = (sleepOf(s)?.until ?? 0) > Date.now()
-    return [{ id: link.id, name: plain(thread.name ?? ''), state, says: state === 'idle' ? (asleep ? 'asleep' : 'quiet') : LINK_WORDS[state] ?? state, last: Date.parse(link.last) || 0 }]
+    return [{ id: link.id, name: plain(thread.name ?? ''), state, says: state === 'idle' ? (asleep ? 'asleep' : 'quiet') : stateWord(state), last: Date.parse(link.last) || 0 }]
   }).sort((a, b) => place(a.state) - place(b.state) || b.last - a.last)
   const pages = [...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   return (
