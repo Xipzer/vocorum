@@ -429,7 +429,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
       await expect.poll(time, { message: where }).toEqual([[true, seen, heard]])
       expect(await stands(), `${where}, ${seen}`).toEqual(before)
       // Seen whole, wherever it stands.
-      expect(await place.locator('.tally').evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(), box = el.closest('.ov-age, .ov-where, .today-time, .today-text, .agent-under, .thread-peek-step')!.getBoundingClientRect(); return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 })), where).toEqual([true, true])
+      expect(await place.locator('.tally').evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(), box = el.closest('.ov-age, .ov-where, .ov-words, .today-time, .today-text, .agent-under, .thread-peek-step')!.getBoundingClientRect(); return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 })), where).toEqual([true, true])
       await still(p, `${mode}-${where}-${began}`)
     }
     expect((await bot(`/hub/jobs/${at}/copy`, 'DELETE', undefined)).ok).toBe(true)
@@ -448,7 +448,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     }
     await openDashboardTab(p, 'Running', touch)
     const row = p.locator('.agents-panel .ov-item', { hasText: thread.name })
-    await says('agents', row, ['.ov-title', '.tally'])
+    await says('agents', row, ['.ov-title', '.ov-age .tally'])
     if (mode === 'desktop') {
       // Under the pointer it still says all of it, and the tip has the words.
       await row.locator('.tally').hover()
@@ -482,7 +482,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch, motion: true })
   try {
     await f.go(p, '#/channels')
-    for (const [tab, row, parts] of [['Running', '.ov-item', touch ? ['.ov-title', '.ov-age .tally', '.ov-where'] : ['.ov-title', '.ov-age .tally']], ['Today', '.today-row', ['.today-title', '.today-text .tally']]] as const) {
+    for (const [tab, row, parts] of [['Running', '.ov-item', ['.ov-title', '.ov-age .tally', '.ov-where']], ['Today', '.today-row', ['.today-title', '.today-text .tally']]] as const) {
       await openDashboardTab(p, tab, touch)
       const rows = p.locator(`.agents-panel ${row}`, { has: p.locator('.tally') })
       await expect.poll(() => rows.count()).toBe(5)
@@ -498,10 +498,10 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
         await p.waitForTimeout(500)
         if (began === 35.05) await still(p, `${mode}-names-${tab}`)
         const now = await stands()
-        // A place too long for a time beside it gives that a line of its own. On a computer a name's last words may go under it.
-        if (mode === 'phone' && tab === 'Running' && n) expect((now[0]![3] as number) -= 16).toBe(before[0]![3])
-        const kept = (all: typeof now) => (mode === 'desktop' ? all.map((one) => one.slice(0, parts.length)) : all)
-        expect(kept(now), `${tab} ${began}`).toEqual(kept(before))
+        // The line that ends with the place gives a time that has no room there a line of its own.
+        const full = { desktop: [0, 2], phone: [0], tablet: [] }[mode]
+        if (tab === 'Running' && n) for (const i of full) (now[i]![3] as number) -= 16
+        expect(now, `${tab} ${began}`).toEqual(before)
       }
       // In Today a time ends at the row's edge, as every age there: its own clock alone goes along with figures that grow.
       expect((await leaps(p)).found.filter(({ what }) => tab !== 'Today' || what.split(' | ').some((one) => one !== 'svg "" in span.tally')), tab).toEqual([])

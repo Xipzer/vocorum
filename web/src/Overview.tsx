@@ -36,7 +36,7 @@ import { failureLine } from './retrying.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
-import { Beside, RunTime, Tally } from './Tally.tsx'
+import { RunTime, Tally } from './Tally.tsx'
 
 export const STYLE: Record<number, string> = { 1: ' primary', 3: ' success', 4: ' danger' }
 
@@ -208,14 +208,16 @@ const FormsRow = memo(function FormsRow({ wait, ...row }: { wait: Wait } & Omit<
 const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowProps, 'session' | 'names' | 'onOpen'>) {
   const machineName = useMachineName()
   const desktop = useDesktop()
-  // On touch the time ends the line under the name: beside the name it would take the name's room, and the count's place as it comes.
-  const place = [session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · '), ends = !desktop && sampledEnds(session)
-  const where = <span className="ov-where">{ends ? <><span>{place}</span> <RunTime {...ends} /></> : place}</span>
+  // Beside the name and the count a time would take the name's room, and the count's place, as it comes: on touch it ends the line
+  // under the name, on a computer it stands at the end of the name's last line, or under that where it has no room.
+  const place = [session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · '), ends = sampledEnds(session)
+  const time = ends && <> <RunTime {...ends} /></>
+  const where = <span className="ov-where">{time && !desktop ? <><span>{place}</span>{time}</> : place}</span>
   const title = names(session.title)
   const row = <button className="ov-main" data-opens={session.id} onClick={() => onOpen(session.id)}>
     <BackgroundSign />
-    <span className="ov-title">{title}{desktop && <><span className="visually-hidden">, </span>{where}</>}</span>
-    <span className="ov-age">{desktop ? <Beside session={session} /> : <Tally of="running" n={backgroundOf(session)} />}</span>
+    <span className="ov-title">{desktop ? <span className="ov-words">{title}<span className="visually-hidden">, </span>{where}{time}</span> : title}</span>
+    <span className="ov-age"><Tally of="running" n={backgroundOf(session)} /></span>
     {!desktop && where}
   </button>
   return <div className="ov-item">{desktop ? row : <HoldRow card className="ov-hold" label={title} actions={null}>{row}</HoldRow>}</div>
