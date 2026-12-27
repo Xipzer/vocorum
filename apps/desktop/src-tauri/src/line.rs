@@ -24,6 +24,12 @@ const TRUSTED: Duration = Duration::from_secs(2);
 /// After an answer and then this long nothing the line was gone once more. The page asks at least every three seconds at first.
 const GONE_AGAIN: Duration = Duration::from_secs(4);
 
+/// As much of what goes up as the hub lets a connection bring before it has taken any of it (HTTP/2's own first window). An
+/// answer to what is asked behind that waits until the line has carried it, at SLOWEST bytes a second or more (as the page
+/// reckons, `unseen` in web/src/api.ts).
+const AHEAD: usize = 64 * 1024;
+const SLOWEST: usize = 2 * 1024;
+
 /// When something last came.
 #[derive(Clone)]
 pub struct Heard(Arc<Ear>);
@@ -35,17 +41,21 @@ struct Ear {
   socket: Mutex<Instant>,
   /// How many things of more than BIG are on their way up.
   up: AtomicUsize,
+  /// Bytes of all that is on its way up, AHEAD at most of each.
+  ahead: AtomicUsize,
   /// Goes up when something comes after a silence.
   again: watch::Sender<u64>,
   /// The hub's events ended and are not there again.
   lost: AtomicBool,
   /// When the hub first answered since then.
   back: Mutex<Option<Instant>>,
+  /// The first word on the hub's event stream; None while that is not there.
+  greeted: watch::Sender<Option<Instant>>,
 }
 
 impl Heard {
   pub fn new() -> Heard {
-    Heard(Arc::new(Ear { last: Mutex::new(Instant::now()), socket: Mutex::new(Instant::now()), up: AtomicUsize::new(0), again: watch::Sender::new(0), lost: AtomicBool::new(false), back: Mutex::new(None) }))
+    Heard(Arc::new(Ear { last: Mutex::new(Instant::now()), socket: Mutex::new(Instant::now()), up: AtomicUsize::new(0), ahead: AtomicUsize::new(0), again: watch::Sender::new(0), lost: AtomicBool::new(false), back: Mutex::new(None), greeted: watch::Sender::new(None) }))
   }
   pub fn now(&self) {
     let before = std::mem::replace(&mut *lock(&self.0.last), Instant::now());
@@ -62,9 +72,22 @@ impl Heard {
     self.0.again.subscribe()
   }
   pub fn set_lost(&self, lost: bool) {
+    if lost {
+      self.0.greeted.send_replace(None);
+    }
     if !self.0.lost.swap(lost, Ordering::Relaxed) && lost {
       *lock(&self.0.back) = None;
     }
+  }
+  /// The hub's first word on its event stream has come.
+  pub fn greets(&self) {
+    self.0.greeted.send_replace(Some(Instant::now()));
+  }
+  /// The hub's first word after `began`, once it is there.
+  async fn greeted_since(&self, began: Instant) -> Instant {
+    let mut greeted = self.0.greeted.subscribe();
+    let at = greeted.wait_for(|at| at.is_some_and(|at| at > began)).await.ok().and_then(|at| *at);
+    at.expect("the sender is held")
   }
   pub fn lost(&self) -> bool {
     self.0.lost.load(Ordering::Relaxed)
@@ -85,11 +108,11 @@ impl Heard {
     self.silent().min(lock(&self.0.socket).elapsed())
   }
   /// Something of `size` goes up for as long as this is held. What goes up on a weak line holds back every answer.
-  pub fn goes_up(&self, size: usize) -> Option<GoesUp> {
-    (size >= BIG).then(|| {
-      self.0.up.fetch_add(1, Ordering::Relaxed);
-      GoesUp(self.0.clone())
-    })
+  pub fn goes_up(&self, size: usize) -> GoesUp {
+    let up = GoesUp { ear: self.0.clone(), big: usize::from(size >= BIG), ahead: size.min(AHEAD) };
+    self.0.up.fetch_add(up.big, Ordering::Relaxed);
+    self.0.ahead.fetch_add(up.ahead, Ordering::Relaxed);
+    up
   }
   pub fn is_going_up(&self) -> bool {
     self.0.up.load(Ordering::Relaxed) > 0
@@ -116,11 +139,16 @@ impl Heard {
 
 const BIG: usize = 32 * 1024;
 
-pub struct GoesUp(Arc<Ear>);
+pub struct GoesUp {
+  ear: Arc<Ear>,
+  big: usize,
+  ahead: usize,
+}
 
 impl Drop for GoesUp {
   fn drop(&mut self) {
-    self.0.up.fetch_sub(1, Ordering::Relaxed);
+    self.ear.up.fetch_sub(self.big, Ordering::Relaxed);
+    self.ear.ahead.fetch_sub(self.ahead, Ordering::Relaxed);
   }
 }
 
@@ -235,6 +263,24 @@ pub async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::
   http.execute(request).await
 }
 
+/// Returns once the connection is dead on which something waits since `began`: the hub has said its first word on a new event
+/// stream since, and what is `asked` on the old connection stays without an answer for `limit`. HTTP/2 answers that beside a
+/// request the hub still works on, and behind what goes up: then the line lives and nothing ends, and it is asked anew
+/// after as long again. A hub that stands still greets nobody. HTTP/1.1 (a hub of before) asks it over a connection of its
+/// own, so there nothing ends here; the system's own proof (hub.rs PROVES) does.
+pub async fn died<F: std::future::Future>(heard: &Heard, began: Instant, limit: Duration, asked: impl Fn() -> F) {
+  loop {
+    let greeted = heard.greeted_since(began).await;
+    let waits = limit + Duration::from_secs((heard.0.ahead.load(Ordering::Relaxed).min(AHEAD) / SLOWEST) as u64);
+    match tokio::time::timeout(waits, asked()).await {
+      // The stream broke off meanwhile: it counts from the next one.
+      Err(_) if *heard.0.greeted.borrow() == Some(greeted) => return,
+      Err(_) => {}
+      Ok(_) => tokio::time::sleep(limit).await,
+    }
+  }
+}
+
 /// An answer of the hub as it comes in.
 pub struct Carried {
   response: reqwest::Response,
@@ -279,6 +325,52 @@ impl Carried {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[tokio::test]
+  async fn a_connection_is_dead_only_once_the_hub_greets_on_another_and_a_question_stays_open_on_it() {
+    const LIMIT: Duration = Duration::from_millis(300);
+    let heard = Heard::new();
+    let asked = AtomicUsize::new(0);
+    let never = || {
+      asked.fetch_add(1, Ordering::Relaxed);
+      std::future::pending::<()>()
+    };
+    let lives = |of| tokio::time::timeout(LIMIT * 4, of);
+    // It greeted before, and has not since: it stands still, or is not there.
+    heard.greets();
+    let began = Instant::now();
+    assert!(lives(died(&heard, began, LIMIT, never)).await.is_err());
+    assert_eq!(asked.load(Ordering::Relaxed), 0);
+    // It works on the request for long, and answers beside that.
+    heard.greets();
+    let answers = tokio::time::timeout(LIMIT * 4, died(&heard, began, LIMIT, || std::future::ready(())));
+    assert!(answers.await.is_err());
+    let at = Instant::now();
+    died(&heard, began, LIMIT, never).await;
+    assert!((LIMIT..LIMIT * 3).contains(&at.elapsed()));
+    // The new stream broke off as the question was open: it counts from the next greeting.
+    let at = Instant::now();
+    let breaks = async {
+      tokio::time::sleep(LIMIT / 2).await;
+      heard.set_lost(true);
+      tokio::time::sleep(LIMIT * 2).await;
+      heard.greets();
+    };
+    tokio::join!(died(&heard, began, LIMIT, never), breaks);
+    assert!(at.elapsed() >= LIMIT * 7 / 2, "{:?}", at.elapsed());
+    // What began since is on a line of its own time.
+    assert!(lives(died(&heard, Instant::now(), LIMIT, never)).await.is_err());
+    // Behind what goes up the answer takes as long as a slow line needs for that.
+    let up = heard.goes_up(5 * 1024);
+    assert!(!heard.is_going_up());
+    let at = Instant::now();
+    died(&heard, began, LIMIT, never).await;
+    assert!(at.elapsed() >= Duration::from_secs(2));
+    drop(up);
+    let at = Instant::now();
+    died(&heard, began, LIMIT, never).await;
+    assert!(at.elapsed() < Duration::from_secs(1));
+  }
   use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
   fn client() -> Result<reqwest::Client, String> {

@@ -6,7 +6,7 @@ import { keepSame } from './keep-same.ts'
 import { chatsFirst, opens } from './chat-first.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
-import { ApiError, call, lineBack, lineLost, onOutlived, resetWriting, stopWriting } from './api.ts'
+import { ApiError, call, lineBack, lineLost, onOutlived, onUnsure, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { eventApplied, eventsTold, eventsWait } from './perf.ts'
 import { afterThoseInLine } from './in-line.ts'
@@ -4293,6 +4293,12 @@ class Store {
     if (!text) return () => {}
     return this.tell({ text, bad: true, ...(action && { action }), ...more })
   }
+  private unsure = onUnsure(() => {
+    // Without the hub all is read anyway, once it is back.
+    if (!this.data.online || !this.data.state) return
+    void this.insist(() => this.loadState(true))
+    for (const id of this.shown.keys()) void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
+  })
   private outlived = onOutlived((words) => {
     if (![this.covered, this.data.notice].some((n) => n?.action === RELOAD)) this.fail(words, { action: RELOAD })
   })

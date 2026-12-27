@@ -511,7 +511,7 @@ pub async fn got<L, T, E, A: std::future::Future<Output = Result<T, E>>>(
   }
 }
 
-fn writes(method: &reqwest::Method) -> bool {
+pub fn writes(method: &reqwest::Method) -> bool {
   !matches!(*method, reqwest::Method::GET | reqwest::Method::HEAD)
 }
 
@@ -676,7 +676,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       let send = async {
         let response = hub.send(method, &path_and_query, headers, body).await?;
         let (status, said) = (response.status(), response.headers().clone());
-        response.whole(|| ()).await.map(|bytes| (status, said, bytes)).map_err(closed)
+        response.whole(|| ()).await.map(|bytes| (status, said, bytes)).map_err(|_| crate::hub::unanswered())
       };
       crate::away::before_sleep(send).await.unwrap_or_else(|| Err(HubError::Unreachable("Vocorum was closed before the hub answered.".into())))
     }

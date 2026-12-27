@@ -2,14 +2,18 @@
 // through a relay on the hub's own ports of another address; while the line is gone it takes every connection and carries
 // nothing, and those made then stay without an answer for good, as after lost packets.
 //
-//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies] [hidden] [seconds gone]
+//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press] [hidden] [seconds gone]
 //
 // asks: the page puts small questions meanwhile, as it does while the line is down: one every 0.5 s, every 3 s after 3 minutes,
 // each given up after 4 s. refused: the hub no longer
 // knows the device; how often the app comes back to it within 40 s. dies: the connections there are die without a word and new ones
 // work; from his opening a chat until the app has noticed (a new connection), is back, and has the chat's messages.
+// stands: the hub stands still for ten seconds with a read, a change and a message under way; tunnel: the line is gone without a word for twelve.
+// works: the same as stands, and the hub works on the change for twenty seconds. upload: files go up over a slow line as the event
+// stream begins anew. press: an agent's button in the tunnel, each second time heard by the hub, whose answer is lost.
 
 import net from 'node:net'
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Events, type AnyThreadChannel } from 'discord.js'
 import { throwawayHub } from './hub.ts'
 import { launchLinux } from './linux.ts'
 
@@ -19,16 +23,30 @@ const ELSEWHERE = '127.0.0.2'
 
 async function relay(port: number) {
   const open = new Set<net.Socket>()
-  const dead = new Set<net.Socket>()
+  const dead = new Set<net.Socket>(), unheard = new Set<net.Socket>()
   let carries = true
-  let came = 0, bytes = 0
+  let held: Array<() => void> | undefined
+  let came = 0, bytes = 0, up = 0, rate = 0, free = 0
   const server = net.createServer((from) => {
     came++
     const hub = net.connect(port, '127.0.0.1')
     const lost = !carries
     if (lost) hub.destroy()
     for (const [a, b] of [[from, hub], [hub, from]] as const) {
-      a.on('data', (part) => { bytes += part.length; if (!lost && carries && !dead.has(from)) b.write(part) })
+      const goes = (part: Buffer) => {
+        if (held) held.push(() => b.write(part))
+        else if (!lost && (a === from && unheard.has(from) || carries && !dead.has(from))) b.write(part)
+      }
+      a.on('data', (part) => {
+        bytes += part.length
+        if (a !== from) return goes(part)
+        up += part.length
+        if (!rate) return goes(part)
+        // A slow line: all connections take their turn on it.
+        a.pause()
+        free = Math.max(free, performance.now()) + (part.length / rate) * 1000
+        setTimeout(() => { goes(part); a.resume() }, free - performance.now())
+      })
       a.on('error', () => {}).on('close', () => { if (!lost) b.destroy() })
     }
     open.add(from)
@@ -36,11 +54,17 @@ async function relay(port: number) {
   })
   await new Promise<void>((resolve) => server.listen(port, ELSEWHERE, resolve))
   return {
-    count: () => ({ came, bytes }),
+    count: () => ({ came, bytes, up }),
+    /** At most so many bytes a second go up; 0: as fast as it goes. */
+    slow(to: number) { rate = to },
     goes() { carries = false; for (const s of open) s.resetAndDestroy() },
     comes() { carries = true },
+    /** What comes meanwhile is kept, and goes on after `ms`: a hub that stands still. */
+    async stands(ms: number) { held = []; await sleep(ms); const all = held; held = undefined; for (const goes of all) goes() },
+    /** Neither what is open nor what is new carries anything, without a word. */
+    leaves(heard = false) { for (const s of open) { dead.add(s); if (heard) unheard.add(s) } carries = false },
     dies() { for (const s of open) dead.add(s) },
-    buries() { for (const s of dead) s.destroy(); dead.clear() },
+    buries() { for (const s of dead) s.destroy(); dead.clear(); unheard.clear() },
     stop() { for (const s of open) s.destroy(); server.close() },
   }
 }
@@ -53,6 +77,11 @@ link.searchParams.set('a', ELSEWHERE)
 const run = await launchLinux({ app: app!, link: link.href })
 const sockets = () => [...(hub.hub.events as unknown as { sockets: Map<unknown, unknown> }).sockets.keys()]
 const streams = () => sockets().length
+// What is asked with `works` in its address the hub begins to answer twenty seconds later, and all else at once.
+const [tls] = (hub.hub.privateListener as unknown as { servers: import('node:http').Server[] }).servers
+const answers = tls!.listeners('request') as Array<(...of: unknown[]) => void>
+tls!.removeAllListeners('request')
+tls!.on('request', (request, response) => void setTimeout(() => { for (const one of answers) one.call(tls, request, response) }, request.url?.includes('&works') ? 20_000 : 0))
 const until = async (what: string, ms: number, is: () => boolean | Promise<boolean>, step = 5) => {
   const began = performance.now()
   while (!(await is())) {
@@ -72,7 +101,93 @@ try {
       await new Promise((r) => setTimeout(r, !down ? 20 : down < 180_000 ? 500 : 3000))
     } })(), 1)`)
   }
-  if (page === 'refused') {
+  if (page === 'press') {
+    let pressed = 0
+    hub.demo.bot.removeAllListeners(Events.InteractionCreate)
+    hub.demo.bot.on(Events.InteractionCreate, (i) => {
+      if (!i.isButton()) return
+      pressed++
+      void i.deferUpdate().catch(() => {})
+    })
+    const ask = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('ask:tunnel').setLabel('Go on then').setStyle(ButtonStyle.Primary))
+    await ((await hub.demo.bot.channels.fetch(hub.demo.thread.id)) as AnyThreadChannel).send({ content: 'Shall I?', components: [ask] })
+    await run.eval(`(location.hash = '#/c/${hub.demo.thread.id}', 1)`)
+    const rows: unknown[] = []
+    for (let i = 0; i < Number(times); i++) {
+      await sleep(5_000)
+      const press = `[...document.querySelectorAll('.message button:not([disabled])')].find((b) => b.textContent.includes('Go on then'))`
+      await until('the button', 20_000, () => run.eval<boolean>(`Boolean(${press})`), 200)
+      const [before, heard] = [pressed, i % 2 === 1]
+      line.leaves(heard)
+      await run.eval(`(${press}.click(), 1)`)
+      await sleep(12_000)
+      const inside = pressed - before
+      line.comes()
+      const began = performance.now()
+      await until('the press', 60_000, () => pressed > before).catch(() => {})
+      const at = Math.round(performance.now() - began)
+      // Long enough for a second one, if there were any.
+      await sleep(25_000)
+      rows.push({ heardInTheTunnel: inside, afterLine: at, pressed: pressed - before, said: await run.eval('[...document.querySelectorAll("[role=alert]")].map((e) => e.textContent)') })
+      line.buries()
+    }
+    for (const row of rows) console.log(JSON.stringify({ page, ...(row as object) }))
+  } else if (page === 'upload') {
+    await run.eval(`(location.hash = '#/c/${hub.demo.kimaki.id}', 1)`)
+    await until('the message box', 20_000, () => run.eval<boolean>(`Boolean(document.querySelector('.chat .composer textarea'))`), 200)
+    for (const [size, rate] of [[24, 2.2], [24, 2.2], [240, 8], [240, 8]] as const) {
+      await sleep(4_000)
+      const name = `file-${size}-${Math.round(performance.now())}.bin`, before = line.count().up
+      line.slow(rate * 1024)
+      await run.eval(`(() => {
+        const input = document.querySelector('.chat .composer input[type=file][multiple]') ?? document.querySelector('.composer input[type=file]')
+        const bytes = new Uint8Array(${size} * 1024); crypto.getRandomValues(bytes.subarray(0, 65536 < bytes.length ? 65536 : bytes.length))
+        const all = new DataTransfer(); all.items.add(new File([bytes], '${name}', { type: 'application/octet-stream' })); input.files = all.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        return 1
+      })()`)
+      await sleep(1_500)
+      const began = performance.now()
+      for (const socket of [...sockets()]) (socket as { terminate(): void }).terminate()
+      await run.eval(`(() => { const box = document.querySelector('.chat .composer textarea'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })); return 1 })()`)
+      const files = () => hub.hub.twin.prisma.message.findMany({ where: { attachments: { contains: name } } })
+      const there = await until('the file', 240_000, async () => (await files()).length > 0, 50).then(() => Math.round(performance.now() - began), () => 'not there')
+      await sleep(3_000)
+      line.slow(0)
+      await sleep(6_000)
+      console.log(JSON.stringify({ page, kB: size, kBs: rate, there, times: (await files()).length, kBUp: Math.round((line.count().up - before) / 1024) }))
+    }
+  } else if (page === 'stands' || page === 'tunnel' || page === 'works') {
+    // He reads and changes something and sends a message as the hub stands still for ten seconds, or the line is gone for twelve.
+    const rows: unknown[] = []
+    await run.eval(`(location.hash = '#/c/${hub.demo.kimaki.id}', 1)`)
+    await until('the message box', 20_000, () => run.eval<boolean>(`Boolean(document.querySelector('.chat .composer textarea'))`), 200)
+    const kept = (content: string) => hub.hub.twin.prisma.message.count({ where: { content } })
+    for (let i = 0; i < Number(times); i++) {
+      await sleep(5_000)
+      const old = sockets(), text = `change ${i}`, message = `message ${i}`
+      let over = 0
+      const back = page === 'works' ? sleep(1_000).then(() => line.stands(10_000)) : page === 'stands' ? line.stands(10_000) : (line.leaves(), sleep(12_000).then(() => line.comes()))
+      void back.then(() => { over = performance.now() })
+      await run.eval(`(window.said = {}, ((asks) => { for (const [what, init] of Object.entries(asks)) { const began = performance.now(); fetch('/client/channels/${hub.demo.kimaki.id}/messages?limit=5&n=' + began + (init.method && '${page}' === 'works' ? '&works' : ''), { cache: 'no-store', ...init }).then(async (r) => { const text = await r.text(); return r.ok ? r.status : r.status + ' ' + text }, (e) => e.name).then((status) => { window.said[what] = [status, Math.round(performance.now() - began)] }) } })({ read: {}, write: { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: '${text}' }) } }), 1)`)
+      await run.eval(`(() => {
+        const box = document.querySelector('.chat .composer textarea')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, '${message}')
+        box.dispatchEvent(new Event('input', { bubbles: true }))
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+        return 1
+      })()`)
+      const began = performance.now()
+      const sent = until('the message', 90_000, async () => (await kept(message)) > 0, 20).then(() => Math.round(performance.now() - over), () => 'not there')
+      await back
+      await until('the stream', 40_000, () => page !== 'tunnel' ? streams() > 0 : sockets().some((one) => !old.includes(one)))
+      const stream = Math.round(performance.now() - began)
+      await until('both answers', 70_000, () => run.eval<boolean>('Object.keys(window.said).length === 2'), 100).catch(() => {})
+      rows.push({ stream, ...(await run.eval<object>('window.said')), kept: await kept(text), messageAfterLine: await sent, messages: await kept(message) })
+      line.buries()
+    }
+    for (const row of rows) console.log(JSON.stringify({ page, ...(row as object) }))
+  } else if (page === 'refused') {
     await hub.hub.store.revokeDevice('line back')
     line.goes()
     line.comes()

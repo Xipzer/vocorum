@@ -225,6 +225,9 @@ pub enum HubError {
 const NOT_A_MEMBER: &str = "not-a-member";
 /// The app did not reach the hub. Said by itself, never by the hub: also as the header APP_SAYS on such an answer.
 pub const NO_CONNECTION: &str = "no-connection";
+/// Of a change that went out and was not answered: it may have been made. As the page says it itself (UNSURE in
+/// web/src/failure.ts), which knows it by these words.
+pub const UNANSWERED: &str = "The hub did not answer. The change may have been made: check before trying again.";
 pub const APP_SAYS: &str = "x-vocorum-app";
 /// Which key this app holds, said with every request (`nobodys` in src/auth.ts).
 pub const KEY_HEADER: &str = "x-vocorum-key";
@@ -279,6 +282,11 @@ fn out_of_date(text: &str) -> bool {
   text.contains("certificate expired") || text.contains("certificate not valid yet")
 }
 
+/// A change on a connection that ended: it had gone out, and the hub may have made it.
+pub fn unanswered() -> HubError {
+  HubError::Unreachable(UNANSWERED.into())
+}
+
 fn unreachable(error: reqwest::Error) -> HubError {
   let mut text = error.to_string();
   let mut source = std::error::Error::source(&error);
@@ -293,6 +301,10 @@ fn unreachable(error: reqwest::Error) -> HubError {
   if text.contains("certificate") || text.contains("UnknownIssuer") || text.contains("NotValidForName") {
     return HubError::Certificate("The hub's certificate has changed since this app was paired. If you didn't change the hub, don't continue. Otherwise pair the app again.".into());
   }
+  no_way()
+}
+
+fn no_way() -> HubError {
   HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())
 }
 
@@ -676,7 +688,7 @@ impl Hub {
   /// One question over the shared connection. While another answer still comes in, a new connection that got no further in
   /// its time is tried again: the line is full, not gone, and what was asked over it never left this device.
   pub async fn asked(&self, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
-    Self::over_line(&self.line, ask).await
+    self.over_line(&self.line, no_way, ask).await
   }
 
   /// Whether the hub is there: any answer of it. Without a session, so that it does not wait behind a sign-in that hangs, and a
@@ -687,14 +699,26 @@ impl Hub {
     asked.await.map(|answer| answer.status())
   }
 
-  async fn over_line(line: &Line, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
+  /// `cut`: what is said of a question that had gone out.
+  async fn over_line(&self, line: &Line, cut: fn() -> HubError, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
     loop {
       let (http, over) = line.take().map_err(HubError::Other)?;
       let began = std::time::Instant::now();
-      match crate::line::send(ask(&http)).await {
+      let ping = || crate::line::send(http.head(self.url("/client/auth/status")).header(KEY_HEADER, &self.config.key_id));
+      let answer = tokio::select! {
+        answer = crate::line::send(ask(&http)) => answer,
+        _ = crate::line::died(&line.heard, began, STILL, ping) => return Err(cut()),
+      };
+      match answer {
         Ok(response) => return Ok(over.carries(response)),
         Err(error) if error.is_connect() && error.is_timeout() && line.heard.since(began) => continue,
-        Err(error) => return Err(unreachable(error)),
+        Err(error) => {
+          let out = !error.is_connect();
+          return Err(match unreachable(error) {
+            HubError::Unreachable(_) if out => cut(),
+            other => other,
+          });
+        }
       }
     }
   }
@@ -718,9 +742,10 @@ impl Hub {
   async fn send_over(&self, line: &Line, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: bytes::Bytes) -> Result<Carried, HubError> {
     let mut retried = false;
     let _goes_up = line.heard.goes_up(body.len());
+    let cut = if crate::protocol::writes(&method) { unanswered } else { no_way };
     loop {
       let token = self.token().await?;
-      let asked = Self::over_line(line, |http| {
+      let asked = self.over_line(line, cut, |http| {
         let request = http.request(method.clone(), self.url(path_and_query)).headers(headers.clone()).bearer_auth(&token);
         // A session that ran out while he is on another account is no removal: the hub looks at the key.
         request.header(KEY_HEADER, &self.config.key_id).body(body.clone())
@@ -728,7 +753,7 @@ impl Hub {
       let mut dead = self.dead.subscribe();
       let response = tokio::select! {
         response = asked => response?,
-        _ = dead.wait_for(|dead| *dead) => return Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())),
+        _ = dead.wait_for(|dead| *dead) => return Err(cut()),
       };
       if response.status() == reqwest::StatusCode::UNAUTHORIZED && !retried {
         self.invalidate(&token).await;
@@ -787,6 +812,9 @@ impl AsyncWrite for Tcp {
     Pin::new(&mut self.tcp).poll_shutdown(cx)
   }
 }
+
+/// How long an old connection may leave a small question without an answer, the hub being there again on a new one.
+const STILL: Duration = Duration::from_secs(5);
 
 /// A quiet connection is asked for a sign of life after the first time, then in rounds of the second, this many before it ends.
 const PROVES: (Duration, Duration, u32) = (Duration::from_secs(10), Duration::from_secs(5), 3);

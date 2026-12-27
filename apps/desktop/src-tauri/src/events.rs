@@ -350,7 +350,7 @@ impl Outage {
     self.since.get_or_insert_with(std::time::Instant::now);
     self.count.tries.fetch_add(1, Relaxed);
     self.count.ended(why.unwrap_or_default());
-    self.told = self.told.or(why.and_then(|why| [(DEAD, "a question"), (QUIET, "the pulse")].iter().find(|(is, _)| *is == why).map(|(_, by)| *by)));
+    self.told = self.told.or(why.and_then(|why| [(DEAD, "a question"), (SILENT, "a question"), (QUIET, "the pulse")].iter().find(|(is, _)| *is == why).map(|(_, by)| *by)));
   }
 
   /// The hub was there again: the line for an outage worth telling, and a new count. `back`: how long ago it first answered
@@ -828,7 +828,9 @@ impl Events {
 
   /// The stream until it ends. In doubt another is tried for beside it: whichever says something first is the good one. A line
   /// that is full or a hub that is busy brings the old one's answer late, and nothing is lost; if the new one is there first
-  /// it stands ready for the next `first`. With no word from either the stream is taken for dead.
+  /// it stands ready for the next `first`. With no word from either the stream ends,
+  /// but a hub that stands still looks the same, and what it was asked is not cut: its answers still come, or line.rs
+  /// (`died`) ends it once the hub is there again.
   async fn held<F: std::future::Future<Output = Result<Opened, No>>>(&self, carried: impl std::future::Future<Output = Result<(), String>>, doubt: &Notify, heard: &Heard, other: impl Fn() -> F) -> Result<(), String> {
     tokio::pin!(carried);
     loop {
@@ -858,7 +860,7 @@ impl Events {
         ended = &mut carried => Some((ended, None)),
         () = lives => None,
         opened = other => Some((Err(DEAD.into()), opened)),
-        () = tokio::time::sleep(patience) => (!held_up(began, clock, patience)).then(|| (Err(DEAD.into()), None)),
+        () = tokio::time::sleep(patience) => (!held_up(began, clock, patience)).then(|| (Err(SILENT.into()), None)),
       };
       let mut tries = tries.lock().await;
       tries.stand.clear();
@@ -920,7 +922,11 @@ impl Events {
     if kind == "HELLO" {
       inner.connected = true;
       inner.restarting = None;
-      if let Some(line) = inner.outage.over(home.hub().and_then(|hub| hub.line.heard.back())) {
+      let hub = home.hub();
+      if let Some(hub) = &hub {
+        hub.line.heard.greets();
+      }
+      if let Some(line) = inner.outage.over(hub.and_then(|hub| hub.line.heard.back())) {
         let home = home.clone();
         tauri::async_runtime::spawn(async move { crate::reports::event(&home, "reconnected", line).await });
       }
@@ -1001,6 +1007,8 @@ impl Events {
 
 /// How the stream ended when a request and a ping had no answer (`Events::held`).
 const DEAD: &str = "no answer to a ping";
+/// The same, with nothing on another line either.
+const SILENT: &str = "no answer on any line";
 /// How long a request stands with nothing heard until the line is asked.
 const DOUBTFUL: Duration = Duration::from_millis(500);
 /// The shortest time between two such pings.
@@ -1528,7 +1536,8 @@ mod tests {
   async fn a_line_that_is_gone_altogether_is_given_up_too() {
     let (far, heard, events) = (far(Duration::ZERO).await, Heard::new(), looked_at(Duration::ZERO).await);
     let (ended, _) = waits_for_an_answer(&events, &heard, || far.begin(), std::future::pending()).await;
-    assert_eq!(ended, Some(Err(super::DEAD.into())));
+    // Not as a dead one, whose requests are cut: the hub may only stand still.
+    assert_eq!(ended, Some(Err(super::SILENT.into())));
     assert!(far.tries() > 1);
   }
 

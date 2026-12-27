@@ -493,6 +493,9 @@ function otherAccount() {
   for (const heard of outlived) heard(OTHER_ACCOUNT)
   return new ApiError(412, OTHER_ACCOUNT, 'other-account')
 }
+// A change got no answer: it may have been made. Who asked puts back what was there before, so what the hub has is read.
+const unsure = new Set<() => void>()
+export const onUnsure = (listener: () => void) => void unsure.add(listener)
 /** `asked`: when what is answered went out, on the page's clock. */
 export function onAnswered(listener: (asked: number) => void) {
   answered.add(listener)
@@ -525,6 +528,7 @@ export function call<T>(path: string, { limit = CHANGE_MS, once, ...init }: Asks
   const asked = !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
   return asked.catch((error) => {
     if (error instanceof ApiError) error.notDone ??= notDone(init.method!, path)
+    if (error instanceof ApiError && error.message === UNSURE) for (const heard of unsure) heard()
     throw error
   })
 }
@@ -800,6 +804,8 @@ function answer<T>(status: number, ok: boolean, text: string): T {
       message = [502, 503, 504].includes(status) ? LOST : ''
     }
     if (reason === 'other-account') throw otherAccount()
+    // The app around the page, of a change on a line that died: as one that found no answer in its time.
+    if (message === UNSURE) throw new ApiError(0, UNSURE)
     throw new ApiError(status, message || `HTTP ${status}`, reason, parsed)
   }
   return (text ? JSON.parse(text) : undefined) as T
