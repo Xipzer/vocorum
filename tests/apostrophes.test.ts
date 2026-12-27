@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { apostrophes } from '../src/apostrophes.ts'
-import { previewText } from '../src/preview-text.ts'
+import { DOTS } from '../src/hidden-words.ts'
 import { Markdown } from '../web/src/markdown.tsx'
 import { plain } from '../web/src/text.ts'
 
@@ -25,7 +25,14 @@ test('in the chat, on one line and in a list it reads as an apostrophe', () => {
   expect(draw(`-# » **CLI:** ${said}`).match(/<code/g)).toHaveLength(1)
   expect(draw(`- ${said}\n\n| Page | Whose |\n|---|---|\n| one | the shop\`s |`)).not.toContain('`')
   expect(plain(said)).toBe("The page is the garden's own; nine are ours (pages/a), and the shop's come next.")
-  expect(previewText(`${'word '.repeat(60)}the shop\`s ${'word '.repeat(200)}`)).not.toContain('`')
+})
+
+test('a secret is covered by what was written, before a mark is read as an apostrophe', () => {
+  for (const read of [draw, plain]) {
+    const text = read('password: \'it`s hunter2-Kx91mQpz')
+    expect(text).toContain(DOTS)
+    expect(text).not.toContain('hunter2')
+  }
 })
 
 test('two hundred thousand letters cost next to nothing', () => {

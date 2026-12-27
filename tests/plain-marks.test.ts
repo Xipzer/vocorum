@@ -48,5 +48,6 @@ test('a star that stands for any name is no italic, in the chat and on one line'
     expect(read('*slanted*, as *here*.')).toBe('slanted, as here.')
     // As Kimaki writes the file of a step, one whose name begins with a full stop too.
     expect(read('write *.env.example* (4 lines), *.nvmrc*')).toBe('write .env.example (4 lines), .nvmrc')
+    expect(read('the list */etc/hosts* is read, *...and so on*')).toBe('the list /etc/hosts is read, ...and so on')
   }
 })

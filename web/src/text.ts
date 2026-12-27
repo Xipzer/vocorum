@@ -39,7 +39,8 @@ export const nameWith = (names: typeof known) => { known = names }
 // leaving a following tag live. Protect code and escaped punctuation before
 // looking up names, and keep names opaque to subsequent replacements too.
 function preview(text: string, userName: Name = known.user, channelName: Name = known.channel) {
-  const masked = displayText(text)
+  // Covered first: a mark read as an apostrophe must not change what counts as a secret.
+  const masked = apostrophes(displayText(text))
   // A spoiler stays hidden on one line too: its words, and any name in them, become "Spoiler".
   const { body: read, save, restore } = holdLiterals(hideSpoilers(cutText(masked, PLAIN_MAX)))
   let marked = read
@@ -60,7 +61,7 @@ export const stampWords = (tag: string, seconds: string) => {
 }
 
 export function plain(text: string, userName?: Name, channelName?: Name): string {
-  const { body, restore } = preview(modelWords(apostrophes(text)), userName, channelName)
+  const { body, restore } = preview(modelWords(text), userName, channelName)
   return restore(dropMarks(body
     .replace(/<t:(-?\d+)(?::[tTdDfFR])?>/g, stampWords)
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
