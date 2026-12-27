@@ -16,7 +16,7 @@ test('the server is a machine: a place that is not about a computer does not wea
 })
 
 test('no two names in the set are one drawing', () => {
-  const drawn = [...readFileSync(path.join(SRC, 'icons.tsx'), 'utf8').matchAll(/^ {2}'?([\w-]+)'?: '([^']+)',?$/gm)].map((m) => [m[1]!, m[2]!] as const)
+  const drawn = [...['icons.tsx', '../../src/first-drawing.ts'].map((f) => readFileSync(path.join(SRC, f), 'utf8')).join('\n').matchAll(/^ {2}'?([\w-]+)'?: '([^']+)',?$/gm)].map((m) => [m[1]!, m[2]!] as const)
   expect(drawn.length).toBeGreaterThan(80)
   const names = new Map<string, string[]>()
   for (const [name, d] of drawn) names.set(d, [...(names.get(d) ?? []), name])

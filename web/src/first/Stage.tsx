@@ -11,6 +11,7 @@
 // It is drawn in one unit, --u (first.css), so it fits any room it is given: over a keyboard as on a large window.
 
 import type { CSSProperties } from 'react'
+import { AT, others as othersOf, OWN, V, WAY, type Device } from '../../../src/first-drawing.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { appPlatform } from '../native.ts'
 import { fits } from '../window-fits.ts'
@@ -19,9 +20,6 @@ export type StageState = 'open' | 'adding' | 'added' | 'failed' | 'broken' | 'jo
 /** The app tries again by itself: in so many seconds of the whole wait, or that try is out. */
 export type Tries = { left: number; whole: number } | 'now'
 
-const DEVICES = ['tablet', 'monitor', 'laptop', 'handset'] as const
-type Device = (typeof DEVICES)[number]
-
 /** What he holds: an iPad also where the app has half of its screen, or with a mouse. */
 function thisDevice(): Device {
   const mac = /Mac/.test(navigator.userAgent)
@@ -29,24 +27,22 @@ function thisDevice(): Device {
   return mac || appPlatform() === 'macos' ? 'laptop' : 'monitor'
 }
 
-// Round the V, evenly: this device below it, the nearest to what he presses, and the rest over it from left to right.
-const AT = [162, 234, 306, 18]
-const way = (at: number, nth: number) => ({ '--at': `${at}deg`, '--nth': nth }) as CSSProperties
+const way = (at: number, nth: number, { from, far, size }: typeof WAY) => ({ '--at': `${at}deg`, '--nth': nth, '--from': from, '--far': far, '--size': size }) as CSSProperties
 
 export function Stage({ state, wears, hub, tries }: { state: StageState; /** What this device waits for, in place of its own icon. */ wears?: IconName | undefined; /** What is wrong with the hub. */ hub?: IconName | undefined; tries?: Tries | undefined }) {
   const device = thisDevice()
-  const others: IconName[] = ['server', ...DEVICES.filter((d) => d !== device)]
+  const others: IconName[] = othersOf(device)
   return (
     <div className="stage" data-state={state} data-off={hub === 'stop' || undefined} data-tries={tries && (tries === 'now' ? 'now' : 'soon')} aria-hidden="true">
       <div className="stage-in">
         <i className="stage-glow" />
         {others.map((icon, i) => (
-          <span key={i} className="stage-way" style={way(AT[i]!, i)}>
+          <span key={i} className="stage-way" style={way(AT[i]!, i, WAY)}>
             <i className="stage-line"><i className="stage-light" /></i>
             <span className="stage-device"><Icon name={icon} size={18} /></span>
           </span>
         ))}
-        <span className="stage-way own" style={way(90, AT.length)}>
+        <span className="stage-way own" style={way(90, AT.length, OWN)}>
           <i className="stage-line"><i className="stage-dashes" /><i className="stage-whole" /><i className="stage-light" /></i>
           <span className="stage-device">
             <Ring tries={tries} />
@@ -76,8 +72,6 @@ function Ring({ tries }: { tries: Tries | undefined }) {
   )
 }
 
-/** The V of the app's icon and of its loading mark. */
-export const V = 'M12 14 24 34 36 14'
 /** The app's icon, in the theme's accent. It is 76 of the --u it stands in. */
 export const VTile = () => (
   <span className="v-tile">

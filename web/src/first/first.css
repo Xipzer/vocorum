@@ -160,9 +160,6 @@
   width: 0;
   height: 0;
   rotate: var(--at);
-  --from: 36;
-  --far: 112;
-  --size: 40;
 }
 .stage-line {
   position: absolute;
@@ -203,9 +200,6 @@
 
 /* This device, in the colour of how it stands. */
 .stage-way.own {
-  --from: 38;
-  --far: 120;
-  --size: 52;
   --tint: var(--accent-mark);
 }
 .stage[data-state='added'] .own {
