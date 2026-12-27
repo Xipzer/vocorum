@@ -9,6 +9,7 @@ import type { CDPSession, Locator, Page } from 'playwright-core'
 import { vi } from 'vitest'
 import { engine, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
+import { drawAt, holdRow } from './hold-kit.ts'
 
 export type Size = { id: string; width: number; height: number; touch: boolean; kind: 'desktop' | 'tablet' | 'phone'; insets?: { top: number; bottom: number } }
 export const SIZES: Size[] = [
@@ -55,7 +56,7 @@ type Stage = { p: Page; cdp: CDPSession; f: Fold; s: Seed; size: Size; phone: bo
 // `pointer`: the scene's state is where the pointer rests (a hover, a press); every other scene's pointer
 // leaves the page before the dump, as a tap leaves a hover behind only for as long as the engine
 // happens to keep it (styles/11-phone-stack.css drops transitions under *:hover).
-export type Scene = { name: string; on?: (size: Size) => boolean; storage?: Record<string, string>; signedOut?: true; windows?: true; pointer?: true; run: (stage: Stage) => Promise<unknown> }
+export type Scene = { name: string; on?: (size: Size) => boolean; storage?: Record<string, string>; signedOut?: true; windows?: true; pointer?: true; /** What its hub tells where the tests' own has another state than it is given here (hub-gap.ts). */ says?: Record<string, unknown>; run: (stage: Stage) => Promise<unknown> }
 
 // A target brought to the middle of its scroller first: a click or a tap scrolls only as far as it
 // must, from wherever the chat happens to stand, and the scene would end at another scroll.
@@ -79,10 +80,9 @@ async function toTop({ p }: Stage) {
 }
 // A finger held on a row until what it opens is there.
 async function hold({ p, cdp }: Stage, target: Locator, opens: Locator) {
-  // WebKit's kit has no finger that stays down: it gets the event that a held one ends in.
+  // WebKit's kit has no finger that stays down: the page is told of one.
   if (engine === 'webkit') {
-    await target.dispatchEvent('contextmenu')
-    await opens.waitFor()
+    await holdRow(target, { held: () => opens.waitFor() })
     return p.waitForTimeout(500)
   }
   const b = (await target.boundingBox())!
@@ -95,6 +95,10 @@ async function hold({ p, cdp }: Stage, target: Locator, opens: Locator) {
 }
 // A finger drawn up or down the screen: a sheet card taller than the screen scrolls only under it.
 async function drag({ p, cdp }: Stage, x: number, from: number, to: number) {
+  if (engine === 'webkit') {
+    await drawAt(p, x, from, to)
+    return p.waitForTimeout(400)
+  }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] })
   for (let i = 1; i <= 12; i++) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: Math.round(from + ((to - from) * i) / 12) }] })
@@ -242,6 +246,7 @@ async function newHub(stage: Stage, at: Record<string, unknown> | null) {
   await open(stage, `#/c/${home}`)
   await p.locator(at ? '.welcome-connect' : '.welcome-step').first().waitFor()
 }
+const NO_AGENT = { HOME_AGENT: { agent: 'none' }, MACHINES_UPDATE: [] }
 // Computers of his: none added yet, a line of his that stands open, or one that came with it.
 async function computers(stage: Stage, line: 'open' | null = null, came = false) {
   const { p, s } = stage
@@ -384,9 +389,9 @@ export const SCENES: Scene[] = [
   // Settings.
   // A new hub, its first agent, the sign-in to an AI plan, and more computers.
   { name: 'first-steps', run: (st) => newHub(st, null) },
-  { name: 'connect-agent', run: (st) => newHub(st, {}) },
-  { name: 'connect-agent-loading', run: async (st) => { await newHub(st, { state: 'setup', stage: 'install', machine: 'studio-pc', gotMb: 84 }); await st.p.locator('.connect-progress').waitFor() } },
-  { name: 'connect-agent-failed', run: async (st) => { await newHub(st, { state: 'setup', stage: 'failed', failed: 'start', machine: 'studio-pc' }); await st.p.getByRole('button', { name: 'Try again' }).first().waitFor() } },
+  { name: 'connect-agent', says: NO_AGENT, run: (st) => newHub(st, {}) },
+  { name: 'connect-agent-loading', says: NO_AGENT, run: async (st) => { await newHub(st, { state: 'setup', stage: 'install', machine: 'studio-pc', gotMb: 84 }); await st.p.locator('.connect-progress').waitFor() } },
+  { name: 'connect-agent-failed', says: NO_AGENT, run: async (st) => { await newHub(st, { state: 'setup', stage: 'failed', failed: 'start', machine: 'studio-pc' }); await st.p.getByRole('button', { name: 'Try again' }).first().waitFor() } },
   { name: 'ai-plan', run: async (st) => {
     // The demo's agent has no /login; with one the way out is a button.
     await rewriteState(st.p, (state) => ({ ...state, guildCommands: Object.fromEntries(Object.entries(state.guildCommands).map(([id, all]) => [id, all.length ? [...all, { ...all[0]!, id: `${all[0]!.id}9`, name: 'login', description: 'Sign in to an AI plan', options: [] }] : all])) }))

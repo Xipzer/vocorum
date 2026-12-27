@@ -25,9 +25,11 @@ export async function startDemoBot(hub: Hub) {
   const minted = await hub.store.addBot('workstation')
   await hub.reload()
   const { guildId, ownerUserId } = hub.options.config
+  let back = Promise.resolve()
   const bot = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
     rest: { api: `${hub.localUrl}/api`, version: '10' },
+    ws: { buildIdentifyThrottler: async () => ({ waitForIdentify: () => back }) },
   })
   const ready = new Promise<void>((resolve) => bot.once('clientReady', () => resolve()))
   await bot.login(`${minted.clientId}:${minted.secret}`)
@@ -140,5 +142,13 @@ export async function startDemoBot(hub: Hub) {
     await thread.send(`Got it: ${message.content || 'your voice message'}\n-# *kimaki ⋅ main ⋅ <1s ⋅ 12% ⋅ claude-opus-5-5*`).catch(() => {})
   })
 
-  return { bot, credential: `${minted.clientId}:${minted.secret}`, kimaki, website, thread, workspaceClicks, workspaceAnswer, stop: () => bot.destroy() }
+  /** Before its hub stops: it comes to the next one when what this gives is called. A new hub does not know its session, and
+   *  asked to go on with it says nothing for 15 seconds: it says anew who it is. */
+  const leaves = () => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    back = promise
+    bot.once('shardReconnecting', (id) => { (bot.ws.shards.get(id) as unknown as { sessionInfo: null }).sessionInfo = null })
+    return () => new Promise<void>((there) => { bot.once('shardReady', () => there()); resolve() })
+  }
+  return { bot, leaves, credential: `${minted.clientId}:${minted.secret}`, kimaki, website, thread, workspaceClicks, workspaceAnswer, stop: () => bot.destroy() }
 }

@@ -311,7 +311,7 @@ export function startEmptyFold() {
 async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false, motion: moves, extensions }: FoldOptions) {
   const t = await startTestHub()
   await t.hub.stop()
-  const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, ...(extensions && { extensions }) })
+  let hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, ...(extensions && { extensions }) })
   await hub.start()
   const demo = await start(hub)
   // Headless Chromium normally hides even the hit targets of native scrollbars.
@@ -376,13 +376,22 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
     if (overlay.has(p)) await overlayOn(p)
   }
   return {
-    hub,
+    get hub() { return hub },
     demo,
     browser,
     origin,
     owner,
     page,
     go,
+    /** As with every update: the hub stops in order, and another one starts on its data and its port. The demo's computer is back
+     *  once what this gives is called (his are some 2.5 s after the hub). */
+    async restart() {
+      const { options, port } = hub, comes = demo?.leaves()
+      await hub.stop()
+      hub = new Hub({ ...options, port })
+      await hub.start()
+      return async () => { await comes?.() }
+    },
     async stop() {
       await browser.close()
       await demo?.stop()

@@ -22,13 +22,18 @@ import { LOGIN, waitFor, withNetwork } from './helpers.ts'
  * frame, once for each time that is another: null for none. What it gives ends that and tells it.
  * `restart(selector)` is a whole planned one, from a page that has read what follows its greeting until a second after it has
  * read that anew, and gives what was said in it. `shut`: a hub that leaves takes nothing new a moment before it says so and its
- * line goes; this is done then.
+ * line goes; this is done then. `known`: the page has read what the hub knows since its last greeting.
+ * `says`: by the name of an event, what the hub tells instead of its own: a page over a state that a test makes up hears nothing else.
  */
-export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false, door = false, answer }: { refuse?: boolean; door?: boolean; answer?: (r: Route) => unknown } = {}) {
+export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false, door = false, says = {}, answer }: { refuse?: boolean; door?: boolean; says?: Record<string, unknown>; answer?: (r: Route) => unknown } = {}) {
   let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, rejoin = () => {}, hellos = 0
   let tell = (_frame: string) => {}, down = false
   const tries: number[] = []
-  const hello = (raw: string | Buffer) => void ((JSON.parse(String(raw)) as { t: string }).t === 'HELLO' && hellos++)
+  const told = (raw: string | Buffer) => {
+    const event = JSON.parse(String(raw)) as { t: string }
+    if (event.t === 'HELLO') hellos++
+    return event.t in says ? JSON.stringify({ ...event, d: says[event.t] }) : String(raw)
+  }
   if (ios) {
     await withNetwork(p)
     const cookie = (await p.context().cookies(f.origin.replace('http:', 'https:'))).map((c) => `${c.name}=${c.value}`).join('; ')
@@ -36,7 +41,7 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
       let hub: WebSocket | null = null
       const join = () => {
         const ws = (hub = new WebSocket(`${f.origin.replace('http:', 'ws:')}/client/events`, { headers: { cookie, origin: f.origin, 'tailscale-user-login': LOGIN } }))
-        ws.on('message', (raw) => { hello(raw as Buffer); client.send(String(raw)) })
+        ws.on('message', (raw) => client.send(told(raw as Buffer)))
       }
       client.onMessage((m) => { if (hub?.readyState === WebSocket.OPEN) hub.send(m) })
       if (!down) join()
@@ -54,7 +59,7 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
       const server = client.connectToServer()
       tell = (frame) => client.send(frame)
       cut = async () => { await Promise.all([client.close({ code: 1000 }), server.close({ code: 1000 })]) }
-      server.onMessage((raw) => { hello(raw); client.send(raw) })
+      server.onMessage((raw) => client.send(told(raw)))
     })
     rejoin = () => resume()
   }
@@ -102,8 +107,9 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     })()`)
     return () => p.evaluate('[window.said, window.said = null][0]')
   }
+  const known = () => hellos > 0 && read === hellos
   const restart = async (selector: string, shut?: () => unknown): Promise<Array<string | null>> => {
-    await waitFor(() => hellos > 0 && read === hellos, { timeout: 20_000 })
+    await waitFor(known, { timeout: 20_000 })
     await p.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
     const said = await watch(selector)
     if (shut) {
@@ -114,11 +120,11 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     await away({ update: true })
     await p.waitForTimeout(1000)
     await back()
-    await waitFor(() => read === hellos, { timeout: 20_000 })
+    await waitFor(known, { timeout: 20_000 })
     await p.waitForTimeout(1000)
     return said()
   }
   // In the app: a try of the shell's that came to nothing.
   const failed = () => tell(JSON.stringify({ t: 'CLOSED' }))
-  return { away, near, back, watch, restart, failed, hellos: () => hellos, tries: () => [...tries] }
+  return { away, near, back, known, watch, restart, failed, hellos: () => hellos, tries: () => [...tries] }
 }
