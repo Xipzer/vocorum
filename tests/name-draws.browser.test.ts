@@ -1,5 +1,5 @@
 // Agents rename their threads all day. A message that says a thread's name says the new one at once, also where it knew
-// none before; a name that no message on the page says draws no message again.
+// none before, and it alone is drawn again; a name that no message on the page says draws none.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold, type Size } from './fold-kit.ts'
@@ -49,8 +49,13 @@ for (const size of ['desktop', 'phone'] satisfies Size[]) {
 
       // Twice each: after the first change the page has asked for its names anew.
       for (const round of ['one', 'two']) {
+        const was = (await quiet(p)).messages
         await said.setName(`Harbour ${round}`)
         await expect.poll(() => chips.allInnerTexts()).toContain(`Harbour ${round}`)
+        // The first change of a message calls it once more, for what its own effects set as it came (they reset what is unset).
+        const drawn = (await quiet(p)).messages - was
+        expect(drawn, 'the message that says it').toBeGreaterThan(0)
+        expect(drawn, 'only the message that says it').toBeLessThanOrEqual(round === 'one' ? 2 : 1)
         await linked.setName(`Tides ${round}`)
         await expect.poll(() => chips.allInnerTexts()).toContain(`Tides ${round}`)
         await from.setName(`Boats ${round}`)

@@ -51,7 +51,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal, useOwnNames } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -655,8 +655,9 @@ function LiveSteps({ entry, ctx, threadId, listed }: { entry: StepEntry; ctx: Ma
 // Memoised, and given nothing that changes with the chat around it: a long agent thread holds
 // dozens of these, and each was drawn again for every hub event (14,000 times in 20 minutes in
 // a window left on one). `render` draws the rows only while messages are being picked.
-const Steps = memo(function Steps({ messages, after, before, ctx, render, picked, tailOf = '', head: headed, botName, onSheet, channelId }: { messages: Message[]; after?: string; before?: string; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head: boolean; botName: string | null; onSheet: (sheet: SheetSpec) => void; channelId: string }) {
+const Steps = memo(function Steps({ messages, after, before, ctx: given, render, picked, tailOf = '', head: headed, botName, onSheet, channelId }: { messages: Message[]; after?: string; before?: string; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head: boolean; botName: string | null; onSheet: (sheet: SheetSpec) => void; channelId: string }) {
   drawn('steps')
+  const ctx = useOwnNames(given)
   const head = headed ? <MessageHead message={messages[0]!} botName={botName} onSheet={onSheet} channelId={channelId} color={store.data.state ? authorColor(store.data.state, store.channel(channelId), messages[0]!.author.id, writerMachine(messages[0]!.author, botName)) : undefined} /> : undefined
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
@@ -1114,7 +1115,7 @@ function AnswersAway({ machine }: { machine: string }) {
 const MessageItem = memo(function MessageItem({
   message,
   compact,
-  ctx,
+  ctx: given,
   channelId,
   reference,
   closed,
@@ -1168,6 +1169,7 @@ const MessageItem = memo(function MessageItem({
   const waits = useWaits(message)
   const goesUp = useGoingUp(message)
   drawn('message')
+  const ctx = useOwnNames(given)
   const { me, users, icons, bots, guildName, bookmarks, myRoles } = facts
   // By the id index: every row asks on every hub event, and a search of the threads made each
   // event cost a search of hundreds of threads for each row in the open chat.

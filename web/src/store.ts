@@ -4885,16 +4885,9 @@ export const nameOfUser = (raw: string) => {
 export const callersIn = (state: HubState, guild: string) => [...new Set((state.voice_states ?? []).filter((v) => v.channel_id && (v.guild_id ?? byId(state.channels, v.channel_id)?.guild_id ?? state.guild.id) === guild).map((v) => v.user_id))]
 /** A channel or thread an id in a message's words names, or null when he cannot see it. By the index:
  *  a long message can mention hundreds, and each search of the lists passed over every chat. */
-export const nameOfChannel = (id: string) => {
-  const name = nameIn(store.data.state, id)
-  if (!told.names.has(id)) told.names.set(id, name ?? passIn(store.data.state, id))
-  return name
-}
+export const nameOfChannel = (id: string) => said.name(id)
 /** Every chat, for a menu to choose one from by its name (nameOfChannel): one made or gone is another menu. */
-export const allChats = (state: HubState) => {
-  told.chats = true
-  return [...state.channels, ...state.threads]
-}
+export const allChats = (state: HubState) => said.chats(state)
 const nameIn = (state: HubState | null, id: string) => (state && (byId(state.channels, id) ?? byId(state.threads, id))?.name) ?? null
 /** A friend's thread, by his pass. */
 const passIn = (state: HubState | null, id: string) => state?.passes?.[id]?.name ?? null
@@ -4908,26 +4901,62 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(); flushKept() })
 }
 
-// A number that changes only when a name something here was told (nameOfChannel) is another now, or gone. Every message
-// on screen is drawn again with it, and agents rename their threads all day: a name no words on the page hold changes
-// nothing. Whoever draws again asks again, so what was told is forgotten with each change, and a name that has left the
-// page counts no more. Asked for every change of the lists: it makes nothing.
-const told = { names: new Map<string, string | null>(), chats: false }
-const named = { channels: [] as Channel[], threads: [] as Channel[], passes: undefined as HubState['passes'], version: 0 }
+// The names of chats something was told, and a number that changes only when one of them is another now, or gone: whoever
+// says them is drawn again with it. Agents rename their threads all day, and a name nobody was told changes nothing.
+// Whoever draws again asks again, so what was told is forgotten with each change, and a name that has left the page counts
+// no more. Asked for every change of the lists: it makes nothing.
 const sameChats = (a: Channel[], b: Channel[]) => a === b || (a.length === b.length && a.every((c, i) => c.id === b[i]!.id))
-export function nameVersion(state: HubState | null): number {
-  if (!state || (state.channels === named.channels && state.threads === named.threads && state.passes === named.passes)) return named.version
-  let changed = told.chats && !(sameChats(named.channels, state.channels) && sameChats(named.threads, state.threads))
-  if (!changed) for (const [id, was] of told.names) if ((nameIn(state, id) ?? passIn(state, id)) !== was) { changed = true; break }
-  if (changed) {
-    named.version++
-    told.names.clear()
-    told.chats = false
+class ToldNames {
+  private told = new Map<string, string | null>()
+  private all = false
+  private channels: Channel[] = []
+  private threads: Channel[] = []
+  private passes: HubState['passes']
+  private moved = 0
+  name = (id: string) => {
+    const name = nameIn(store.data.state, id)
+    if (!this.told.has(id)) this.told.set(id, name ?? passIn(store.data.state, id))
+    return name
   }
-  named.channels = state.channels
-  named.threads = state.threads
-  named.passes = state.passes
-  return named.version
+  chats(state: HubState) {
+    this.all = true
+    return [...state.channels, ...state.threads]
+  }
+  version(state: HubState | null) {
+    if (!state || (state.channels === this.channels && state.threads === this.threads && state.passes === this.passes)) return this.moved
+    let changed = this.all && !(sameChats(this.channels, state.channels) && sameChats(this.threads, state.threads))
+    if (!changed) for (const [id, was] of this.told) if ((nameIn(state, id) ?? passIn(state, id)) !== was) { changed = true; break }
+    if (changed) {
+      this.moved++
+      this.told.clear()
+      this.all = false
+    }
+    this.channels = state.channels
+    this.threads = state.threads
+    this.passes = state.passes
+    return this.moved
+  }
+}
+const said = new ToldNames()
+export const nameVersion = (state: HubState | null) => said.version(state)
+// A long chat has dozens of parts that say names, and hardly anything a hub tells moves a name: they are asked only once a
+// list of chats is another.
+const sayers = new Set<() => void>()
+let listed: Partial<Pick<HubState, 'channels' | 'threads' | 'passes'>> | null = null
+store.subscribe(() => {
+  const { state } = store.data
+  if (state?.channels === listed?.channels && state?.threads === listed?.threads && state?.passes === listed?.passes) return
+  listed = state && { channels: state.channels, threads: state.threads, passes: state.passes }
+  for (const tell of sayers) tell()
+})
+const onLists = (tell: () => void) => { sayers.add(tell); return () => void sayers.delete(tell) }
+/** The names of chats for one part of many on the page (a message among a chat's): it alone is drawn again when a name it
+ *  says is another now, and not all that says a name. */
+export function useOwnNames<C extends { channelName: (id: string) => string | null }>(ctx: C): C {
+  const [own] = useState(() => new ToldNames())
+  const version = useSyncExternalStore(onLists, () => own.version(store.data.state))
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the names are read live; the version says when one changed
+  return useMemo(() => ({ ...ctx, channelName: own.name }), [ctx, own, version])
 }
 
 // Members get thread events, never the owner's fleet totals. Use the same
