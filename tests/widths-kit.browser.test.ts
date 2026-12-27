@@ -20,7 +20,8 @@ const RIGHT: Record<Exclude<Rule, 'heads'>, string> = {
   cut: '<div style="width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Harbour timetable for the winter</div>',
   over: '<div><span>Harbour</span> <b>Timetable</b></div>',
   outside: '<button style="position:fixed;right:0;top:200px;width:80px;height:30px">Close</button>',
-  covered: '<div style="height:40px"><button style="width:80px;height:30px">Save</button></div>',
+  // The second is one and the same button, drawn twice.
+  covered: '<div style="height:40px"><button style="width:80px;height:30px">Save</button></div><div style="position:relative;height:40px"><button aria-label="Again" style="position:absolute;left:0;top:0;width:80px;height:30px">Save</button><button aria-label="Again" style="position:absolute;left:0;top:0;width:80px;height:30px">Save</button></div>',
   sideways: '<div style="height:200px;overflow:auto"><div style="height:400px"></div></div>',
   breaks: '<button class="button">Save the page</button>',
   lone: '<div style="width:200px">Out on day 4417</div>',

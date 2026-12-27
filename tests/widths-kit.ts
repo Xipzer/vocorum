@@ -111,6 +111,9 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
     if (box.width < r.width * 0.6 || box.height < r.height * 0.6) continue
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2], hit = document.elementFromPoint(x, y)
     if (!hit || hit === el || el.contains(hit) || hit.contains(el) || layer(hit) !== layer(el) || css(el).pointerEvents === 'none' || el.closest('label')?.contains(hit) || (el.id && hit.closest('label')?.htmlFor === el.id)) continue
+    // The same control once more, exactly on it: a press does the same (the "no connection" pill, once in the chat and once over all).
+    const same = hit.closest(el.localName), on = same?.getBoundingClientRect()
+    if (same && on && same.className === el.className && same.getAttribute('aria-label') === el.getAttribute('aria-label') && [on.left - r.left, on.top - r.top, on.right - r.right, on.bottom - r.bottom].every((d) => Math.abs(d) <= 1)) continue
     // The shade behind what is open.
     const shade = hit.getBoundingClientRect()
     if (shade.width >= wide * 0.9 && shade.height >= high * 0.6) continue
