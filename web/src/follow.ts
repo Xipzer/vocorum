@@ -534,7 +534,7 @@ export class Following {
 
   // What comes at the end of the chat glides in. The list is at its end at once, as ever, and he is
   // kept there: only the picture of the rows in view comes up to it, from where they stood. The next one on the way
-  // goes on from where they are, so many are one move, never from further than half the pane.
+  // goes on from where they are, so many are one move, never from further than the pane is tall: what is higher comes in whole.
   // `waits`: held where they are under his finger (takeOver).
   private rising?: { by: number; runs: Animation[]; clock: KeyframeAnimationOptions; end: () => void; waits?: true }
   private hung = new Set<HTMLElement>()
@@ -558,7 +558,7 @@ export class Following {
     if (Math.abs(by) < 1 || fromEnd(el) > 1 || !(rows instanceof HTMLElement) || !this.rises(el)) return false
     const left = this.lowered
     this.risen()
-    const over = this.lift?.px ?? 0, most = (el.clientHeight - over) / 2, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
+    const over = this.lift?.px ?? 0, most = el.clientHeight - over, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
     if (Math.abs(way) < 1) return false
     const moves: Element[] = []
     for (let row = rows.lastElementChild; row; row = row.previousElementSibling) {
@@ -570,9 +570,12 @@ export class Following {
     for (const el of this.hung) el.isConnected ? moves.push(el) : this.hung.delete(el)
     // Rows drawn past the list's end would make the list longer: they are cut there, or at the card of a job under them.
     const under = rows.nextElementSibling, room = !under || under.matches('.status-room') ? Math.max(0, Math.floor(view.bottom - rows.getBoundingClientRect().bottom)) : 0
-    rows.style.overflowY = 'clip'
-    rows.style.paddingBottom = `${room}px`
-    rows.style.marginBottom = `${-room}px`
+    // Coming down they are never past it, and what stands above the place the list has now is seen all the same.
+    if (way > 0) {
+      rows.style.overflowY = 'clip'
+      rows.style.paddingBottom = `${room}px`
+      rows.style.marginBottom = `${-room}px`
+    }
     // One that is on its way already does not start from rest again. An iPhone can draw a frame before the move's own
     // time begins: without the fill every row stood at the end in that one.
     const clock = { duration: TAP_GLIDE.ms, easing: left ? 'ease-out' : 'ease-in-out', fill: 'backwards' as const }

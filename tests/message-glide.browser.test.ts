@@ -84,7 +84,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`a mes
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('several in quick succession are one move, never from further than half the chat', async () => {
+test.skipIf(!behaviour)('several in quick succession are one move, a tall one too, from where the chat ended', async () => {
   const { thread, last } = await talk('In quick succession')
   const p = await look(thread.id, last)
   try {
@@ -97,15 +97,16 @@ test.skipIf(!behaviour)('several in quick succession are one move, never from fu
     await p.locator(`#m-${two.id}`).waitFor()
     // It goes on from where the rows are: no step back, none ahead.
     expect(Math.abs((await stands(p, last, 0)).before - half.before)).toBeLessThanOrEqual(1)
-    const tall = await thread.send(Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n'))
+    await finish(p)
+    const tall = await thread.send(Array.from({ length: 22 }, (_, i) => `Line ${i}`).join('\n'))
     await p.locator(`#m-${tall.id}`).waitFor()
     const from = await stands(p, last, 0)
     expect(from.short).toBeLessThanOrEqual(1)
+    expect(from.last, 'nothing of it is there at once').toBeGreaterThanOrEqual(from.foot - 41)
     await finish(p)
     await expect.poll(async () => (await stands(p, last)).moving).toBe(0)
     const way = from.last - (await stands(p, last)).last
-    expect(way).toBeGreaterThan(100)
-    expect(way).toBeLessThanOrEqual(from.foot / 2 + 1)
+    expect(way).toBeGreaterThan(from.foot * 0.6)
   } finally { await p.context().close() }
 }, 60_000)
 
