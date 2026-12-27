@@ -452,7 +452,7 @@ test.skipIf(process.platform === 'win32')('a drive that does not answer holds no
     await vi.waitFor(async () => expect((await copies.view()).found.map((f) => f.name)).toEqual(['Dropbox']))
     await vi.waitFor(() => expect(asked.at(-1)).toBe('OneDrive'))
     // Chosen by hand meanwhile: it is not asked beside the one that hangs, and he is told.
-    await expect(chooseFolder(hubPaths(at('places')), path.join(home, 'Dropbox'))).rejects.toThrow('does not answer')
+    await expect(chooseFolder(hubPaths(at('places')), path.join(home, 'Dropbox'))).rejects.toThrow('has not answered yet. Try again')
     expect(asked.at(-1)).toBe('OneDrive')
     free()
     await vi.waitFor(async () => expect((await copies.view()).looking).toBe(false), { timeout: 5000 })

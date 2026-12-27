@@ -166,7 +166,7 @@ export async function chooseFolder(paths: HubPaths, wanted: string, name?: strin
   const folder = remote(wanted) ? wanted : wanted.replace(/^~(?=$|[\\/])/, os.homedir())
   if (!remote(folder)) {
     const there = path.isAbsolute(folder) && await isFolder(folder)
-    if (there === null) throw new Error('That folder does not answer. Plug its drive in, or start its program, then try again.')
+    if (there === null) throw new Error('That folder has not answered yet. Try again in a minute. If it stays so, see that its drive is plugged in.')
     if (!there) throw new Error('There is no such folder on the hub’s computer. Give its full path.')
     const inHub = path.relative(paths.root, folder)
     if (!inHub.startsWith('..') && !path.isAbsolute(inHub)) throw new Error('That folder is the hub’s own. Choose one outside it.')
