@@ -13,6 +13,7 @@ import { connectDiscord, withoutCopy } from '../src/discord/connect.ts'
 import { disconnectDiscord, discordRuns, launchdJobs, lookAtDiscord, theirChoices } from '../src/discord/theirs.ts'
 import { inStep, moveNow } from '../src/discord/move.ts'
 import { discordPeer, readSide } from '../src/discord/side.ts'
+import { startedAt } from '../src/folder-owner.ts'
 import { readEnv, runningPid } from '../src/platform.ts'
 import { startTestHub } from './helpers.ts'
 import { BOT, G, madeUpDiscord, onlyOneSetsUp, routes, SAM, SCHEMA, SHED, STAND_IN, THREAD, usedKimaki } from './move-kit.ts'
@@ -110,7 +111,13 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   process.kill(first)
   const loop = spawn('/bin/sh', ['-c', `while [ ! -e "$HOME/enough" ]; do "$0" "$1" --data-dir "$HOME/.kimaki"; sleep 1; done`, process.execPath, own()], { stdio: 'ignore' })
   await expect.poll(async () => argsOf(await whoAnswers().catch(() => process.pid)), { timeout: 20_000 }).toContain(own())
-  await expect(move()).rejects.toThrow(/starts Kimaki on Discord again/)
+  // Pressed while the install still sets up this computer's agent: the move waits for that one's end, and is not refused.
+  const install = spawn('/bin/sleep', ['4'], { stdio: 'ignore' })
+  fs.writeFileSync(at('connect.json'), JSON.stringify({ machine: 'garden-mac', stage: 'setup', at: new Date().toISOString(), pid: install.pid, started: startedAt(install.pid!) }))
+  const told: string[] = []
+  await expect(move(told)).rejects.toThrow(/starts Kimaki on Discord again/)
+  expect(told[0]).toMatch(/being set up/)
+  expect(install.exitCode).toBe(0)
   expect(discordPeer(t.paths)).toBeNull()
   expect(execFileSync('ps', ['-eww', '-o', 'args=']).toString().split('\n').filter((line) => line.startsWith(`${process.execPath} ${own()}`))).toHaveLength(1)
   fs.writeFileSync(at('enough'), '')

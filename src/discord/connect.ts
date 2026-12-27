@@ -68,9 +68,11 @@ export async function withoutCopy(paths: HubPaths): Promise<boolean> {
 
 export async function connectDiscord(config: HubConfig, paths: HubPaths, { copy, dataDir, log = () => {}, history = true }: { copy: boolean; dataDir?: string; log?: (line: string) => void; history?: boolean }): Promise<DiscordSide> {
   const first = !readSide(paths)?.was
-  const { connectMachine, runs } = await import('../connect-machine.ts')
+  const { connectMachine, otherTry, runs } = await import('../connect-machine.ts')
   const found = await mayMove(paths, dataDir), servers = found.servers.map((g) => g.id)
   return move(paths, found, { copy, log }, async (at) => {
+    // The install begins one by itself, and whoever moves right after it finds that one still at work.
+    await otherTry(paths, log)
     if (!(await agentHere(paths))) {
       log('Setting up the agent on this computer first...')
       await connectMachine(config, paths, { log })

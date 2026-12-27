@@ -54,6 +54,16 @@ const readProgress = (paths: HubPaths): Progress | null => {
 /** This computer is being connected now. */
 export const connecting = (paths: HubPaths): boolean => going(readProgress(paths)) || moving(readSide(paths))
 
+/** Until the job that connects this computer has ended, well or not: a second one beside it writes the same files. */
+export async function otherTry(paths: HubPaths, log: (line: string) => void = () => {}) {
+  let told = false
+  for (let at = readProgress(paths); going(at) && at!.pid !== process.pid; at = readProgress(paths)) {
+    if (!told) log('The agent on this computer is being set up. Waiting for it...')
+    told = true
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+}
+
 /** For goes-on.ts: its download stands still. What comes after that has its button. */
 export function connectStands(paths: HubPaths): Waits | 'cut' | false {
   const progress = readProgress(paths)
