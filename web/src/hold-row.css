@@ -8,7 +8,10 @@
 /* A finger held on the row: it lights, as a held message does (05-messages.css), from 230 ms of
    the hold until the finger lifts (usePress), on at once. */
 .hold-row[data-hold] { position: relative; border-radius: var(--r-control); }
-.hold-row[data-pressing] { background-color: color-mix(in srgb, var(--fill-row-hover) 45%, transparent); }
+.hold-row[data-pressing] { background-color: var(--fill-held); }
+/* The words of a card begin where its row does: the ground stands round them, as far out as every card has room
+   (--card-end). A list with something before its rows says how far it goes there (--held-out). */
+.hold-row[data-card][data-pressing] { box-shadow: var(--held-out, 0 0 0 8px) var(--fill-held); }
 .hold-row-a11y { position: absolute; inset: 0 auto auto 0; padding: 0; border: 0; }
 /* Its Actions button, a keyboard's and VoiceOver's way to that menu, is drawn when a keyboard reaches it:
    at the row's end, over what is there (as SwipeRow's toggle stood), never a stop that cannot be seen, and

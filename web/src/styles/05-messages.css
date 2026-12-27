@@ -45,7 +45,7 @@
    its desktop hover band). usePress (Sheet.tsx) marks it from 230 ms of the hold, the sheet coming
    at 500 ms, until the finger lifts. */
 .message[data-pressing]:not(.needs) {
-  background-color: color-mix(in srgb, var(--fill-row-hover) 45%, transparent);
+  background-color: var(--fill-held);
 }
 /* The message being replied to stays highlighted while the reply bar is up, hovered or not. */
 .message.replying {

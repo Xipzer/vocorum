@@ -217,7 +217,7 @@ const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowPr
     <span className="ov-age">{desktop ? <Beside session={session} /> : <Tally of="running" n={backgroundOf(session)} />}</span>
     {!desktop && where}
   </button>
-  return <div className="ov-item">{desktop ? row : <HoldRow className="ov-hold" label={title} actions={null}>{row}</HoldRow>}</div>
+  return <div className="ov-item">{desktop ? row : <HoldRow card className="ov-hold" label={title} actions={null}>{row}</HoldRow>}</div>
 })
 const NO_SESSIONS: SessionSummary[] = []
 

@@ -327,7 +327,7 @@
 /* On touch its button's sign ends where the times of what runs do. */
 @media (pointer: coarse) {
   .queue-row { padding-right: 0; }
-  .queue-top { --words-in: 8px; --card-mid: 16px; }
+  .queue-top { --words-in: 8px; --card-mid: 16px; /* From the line's own edge: its number is the message's too. */ --held-out: -32px 0 0; }
 }
 /* A pointer shows a row's actions on hover and on focus; its age gives them the room. */
 @media (hover: hover) and (pointer: fine) {

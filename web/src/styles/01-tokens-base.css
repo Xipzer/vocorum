@@ -57,6 +57,8 @@
   --upload-panel: color-mix(in srgb, var(--bg-4), rgb(var(--tint-rgb)) 6%);
   /* A hovered message row: Discord's band is 1.20:1 against its chat; 8% white gives 1.19:1 on ours. */
   --fill-row-hover: rgb(255 255 255 / 0.08);
+  /* A message or a row while a finger holds it. */
+  --fill-held: color-mix(in srgb, var(--fill-row-hover) 45%, transparent);
   --disabled-opacity: 0.5;
   --hover: var(--fill-hover);
   --active: var(--fill-press);
