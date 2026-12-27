@@ -123,7 +123,9 @@ fn fate(one: &One, dir: &std::path::Path) -> Fate {
   }
 }
 
-/// At the start: the hubs he added. One he left, or never paired, goes now, when none of its page runs any more.
+/// At the start, as soon as his own is there: the hubs he added. Before anything asks for one: a link or an alert may be what
+/// started the app, and iOS tells what became of the files it had. No line is waited for. One he left, or never paired, goes
+/// now, when none of its page runs any more.
 pub fn start(app: &AppHandle) {
   let shell = shell(app);
   if !can() {
@@ -145,19 +147,18 @@ pub fn start(app: &AppHandle) {
     let home = Home::new(app, &format!("hub-{}", one.id), dir);
     home.set_name(one.name);
     shell.add(home.clone());
-    // Never before his own: nothing here is waited for.
-    tauri::async_runtime::spawn(async move {
+    let there = tauri::async_runtime::block_on(async {
       home.events.set_away(true).await;
-      if let Err(error) = home.install(config).await {
-        eprintln!("[vocorum] a further hub could not be loaded: {error}");
-      }
-      // Of his own hub nothing is left: the app opens with the first of the others.
-      let shell = crate::homes::shell(&home.app);
-      if first && HubConfig::load(&shell.dir).is_none() && shell.front().is_own() && shell.own().window().is_some() {
-        let _ = show(&home);
-      }
-      crate::bundles::start(home);
+      home.install(config).await
     });
+    if let Err(error) = there {
+      eprintln!("[vocorum] a further hub could not be loaded: {error}");
+    }
+    // Of his own hub nothing is left: the app opens with the first of the others.
+    if first && HubConfig::load(&shell.dir).is_none() {
+      shell.set_front(&home);
+    }
+    crate::bundles::start(home);
   }
   if !go.is_empty() {
     let app = app.clone();

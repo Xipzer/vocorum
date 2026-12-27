@@ -113,14 +113,14 @@ const doorOf = (dir: string) => ({
 let profile: string | undefined
 // --away: his hub is far away, a file takes its time.
 const slow = process.argv.includes('--away') || process.argv.includes('--left') ? await (await import('./homes-away.ts')).slowed(A.ports[0]!) : 0
-async function open(again = false) {
+async function open(again = false, pressed?: string) {
   const link = again ? '' : await A.link('of A')
   if (mac) { run = { ...(await mac.launchMac({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
   if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [...(slow ? [[A.ports[0]!, slow] as [number, number], ...A.ports.slice(1)] : A.ports), ...B.ports] })), notified: async () => false }; return }
   if (win && !again) await win.waitForEnrolment(link, A.cert)
   const dir = fs.mkdtempSync(path.join(win ? win.folder() : os.tmpdir(), 'door-'))
   const env = { VOCORUM_E2E_DOOR: win ? execFileSync('wslpath', ['-w', dir], { encoding: 'utf8' }).trim() : dir }
-  const app_ = linux ? await linux.launchLinux({ app, link, env, profile, ...(again ? { args: [] } : {}) }) : await win!.launchWindows({ link, env, profile })
+  const app_ = linux ? await linux.launchLinux({ app, link, env, profile, ...(again ? { args: pressed ? [pressed] : [] } : {}) }) : await win!.launchWindows({ link, env, profile })
   profile = app_.profile!
   run = { ...app_, ...doorOf(dir), sh: (script) => execFileSync('sh', ['-c', script], { cwd: profile, encoding: 'utf8' }).trim() }
 }
@@ -415,6 +415,15 @@ try {
 
   // Its folder beside his own hub's record, as `sh` finds it from the profile.
   const its = `config/hubs/${id}`
+  if (linux) await check('started by a link to the other: it opens there, and what a page had put aside at either is gone', async () => {
+    await run.stop()
+    run.sh(`for d in config/away ${its}/away; do mkdir -p $d; echo half > $d/old.kept; done`)
+    await open(true, `vocorum://open/h/${B.short}/c/${room}`)
+    await until('the other one there', async () => (await seen('further')) === 'visible' && (await on('further', 'location.hash')) === `#/c/${room}`, 60)
+    await signedIn()
+    assert.deepEqual([await seen('own'), (await list()).map((h) => h.front)], ['hidden', [false, true]])
+    assert.equal(run.sh(`ls config/away ${its}/away | grep kept || true`), '')
+  })
   const lockedHere = 'locked, an alert of the other hub opens its page below the cover: not seen, not read there, and without the keys'
   if (ios) await check(lockedHere, async () => {
     // Locked, the question was refused: the cover stands there with its button, and the app is in front.

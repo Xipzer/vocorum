@@ -1704,6 +1704,7 @@ pub fn run() {
           });
         }
       }
+      hubs::start(&handle);
       {
         use tauri_plugin_deep_link::DeepLinkExt;
         let link_handle = handle.clone();
@@ -1778,8 +1779,6 @@ pub fn run() {
       if !hidden {
         show_main(&handle);
       }
-      // After his own: it waits for no other.
-      hubs::start(&handle);
       #[cfg(desktop)]
       EARLY.ready().into_iter().for_each(|again| again.follow(&handle));
       #[cfg(any(all(target_os = "ios", target_abi = "sim"), debug_assertions))]

@@ -1211,7 +1211,6 @@ mod system {
   static APP: OnceLock<AppHandle> = OnceLock::new();
 
   pub fn watch(app: &AppHandle) {
-    crate::homes::shell(app).all().iter().for_each(super::tidy);
     let _ = APP.set(app.clone());
     away::watch(|news| match news {
       News::Leaves => super::leaves(),

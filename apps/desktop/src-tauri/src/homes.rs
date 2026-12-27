@@ -131,7 +131,7 @@ impl<'de> CommandArg<'de, Wry> for Home {
 
 impl Home {
   pub fn new(app: &AppHandle, label: &str, dir: PathBuf) -> Home {
-    Home(Arc::new(State {
+    let home = Home(Arc::new(State {
       app: app.clone(),
       label: label.to_string(),
       hub: RwLock::new(None),
@@ -170,7 +170,9 @@ impl Home {
       sends: Default::default(),
       other_cert: Default::default(),
       dir,
-    }))
+    }));
+    crate::away::tidy(&home);
+    home
   }
 
   pub fn is_own(&self) -> bool {
