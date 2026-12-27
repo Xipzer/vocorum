@@ -156,7 +156,7 @@
   }
 }
 .message-time,
-.writer-thread {
+.message-head > .writer-thread {
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 .markdown {

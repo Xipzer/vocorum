@@ -347,7 +347,8 @@ test.skipIf(!ready)('what Kimaki says under such a prompt is a small grey line, 
   await post(studio, merged, `-# » **CLI:** <@${t.config.ownerUserId}> Edited\n-# Edited\n-# The horn is louder.\n-# from studio · thread ${login}\n-# News, starts no run`)
   await post(studio, merged, `-# » **CLI:** The bell is on.\n-# from studio · thread ${login}\n-# Read <t:1798300000:t>`)
   const { page, context } = await open('phone', merged, 'The brakes are done')
-  await page.locator('.message-body > .steps', { hasText: 'bell is on' }).click()
+  // On its arrow: in its middle stands the name of the thread, which leads there.
+  await page.locator('.message-body > .steps', { hasText: 'bell is on' }).click({ position: { x: 7, y: 8 } })
   if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(shots, 'phone-notes.png') }) }
   if (!process.env['WR_WEB']) {
     const small = page.locator('.message-body .subtext')

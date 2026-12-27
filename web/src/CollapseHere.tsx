@@ -7,12 +7,14 @@ import { unfolded } from './unfold.ts'
 
 // Only the chat's own disclosures. Never treat arbitrary aria-expanded
 // controls (especially message actions) as folds.
-const toggles = '.relay > button.relay-toggle, :is(.message, .message-body) > button.steps, .codeblock > button.codeblock-fold'
+const toggles = '.relay > button.relay-toggle, .message > button.steps, .message-body > .steps > button, .codeblock > button.codeblock-fold'
+// What it folds: the block it stands in, over the line of another agent's words the one that line stands in.
+const boxOf = (toggle: Element) => (toggle.closest('.message-body > .steps') ?? toggle).parentElement!
 type Block = { toggle: HTMLButtonElement; box: HTMLElement; name: string; key: number }
 
 function inView(pane: HTMLElement, block: Block) {
   const { toggle, box } = block
-  if (!pane.contains(toggle) || toggle.parentElement !== box || !toggle.matches(toggles) || toggle.disabled || toggle.ariaExpanded !== 'true') return false
+  if (!pane.contains(toggle) || !toggle.matches(toggles) || boxOf(toggle) !== box || toggle.disabled || toggle.ariaExpanded !== 'true') return false
   const view = pane.getBoundingClientRect(), body = box.getBoundingClientRect(), button = toggle.getBoundingClientRect()
   if (body.height <= view.height || body.bottom <= view.top) return false
   // Code has its own Show less at the foot, and Copy at the top.
@@ -54,7 +56,7 @@ export function CollapseHere({ pane, content, follow }: {
     const size = new ResizeObserver(check)
     const watch = (toggle: HTMLButtonElement) => {
       if (toggle.ariaExpanded !== 'true' || open.has(toggle)) return
-      const box = toggle.parentElement!
+      const box = boxOf(toggle)
       const name = box.classList.contains('codeblock') ? 'code' : toggle.matches('.message > .steps') ? 'of these steps' : 'of this message'
       if (!open.size) {
         size.observe(list)

@@ -1,10 +1,10 @@
-// The link to the other thread, on what an agent of it wrote here, opens that thread where it stood as this was written: at the
+// The name of the other thread, on what an agent of it wrote here, opens that thread where it stood as this was written: at the
 // message nearest to that time, lit as any jump lights its own, or at the newest where that is it. Back brings him to the
-// line he came from, open, at its height. FOLD_ENGINE=webkit: the iPhone's engine.
+// line he came from, folded or open as he left it, at its height. FOLD_ENGINE=webkit: the iPhone's engine.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { atRest, behaviour, startFold, type Fold } from './fold-kit.ts'
-import { isMoment, momentOf, nearestTo } from '../web/src/moment.ts'
+import { isMoment, momentAt, momentOf, nearestTo } from '../web/src/moment.ts'
 
 const MIN = 60_000, start = Date.now() - 5 * 60 * MIN
 const idAt = (ms: number, n = 7) => String((BigInt(Math.round(ms) - 1420070400000) << 22n) + BigInt(n))
@@ -52,6 +52,11 @@ beforeAll(async () => {
       told[size][name] = m.id
       here.push(m)
     }
+    // Several taken together, written long before: each says when, and from where.
+    const said = (minute: number, words: string, more = '') => `-# **CLI** ${new Date(start + minute * MIN).toISOString().slice(11, 16)}: ${words}\n-# from studio · thread ${garden} · session ses_example${more}`
+    const several = row(id, n, 200.6, ['-# » Merged 2 queued messages', said(120, 'The roses are cut.', ' (with rose.png)'), said(170, 'The lawn is mown.'), '-# Merged into one queued message'].join('\n'))
+    told[size]['several'] = several.id
+    here.push(several)
     await fill(id, here)
   }
 }, 120_000)
@@ -60,7 +65,9 @@ afterAll(async () => { await f?.stop() })
 const pane = (p: Page) => p.locator('.app > .chat .chat-history')
 const row = (p: Page, id: string) => pane(p).locator(`#m-${id}`)
 const line = (p: Page, id: string) => row(p, id).locator('.message-body > .steps')
-const link = (p: Page, id: string) => row(p, id).locator('.writer-thread')
+const arrow = (p: Page, id: string) => line(p, id).locator('svg').first()
+const folded = (p: Page, id: string) => line(p, id).locator('.what').count()
+const link = (p: Page, id: string) => row(p, id).locator('.writer-thread').first()
 const still = (p: Page) => atRest(p, '.chat-history, .chat-history .message')
 const fromEnd = (p: Page) => pane(p).evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))
 const height = (p: Page, id: string) => link(p, id).evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.chat-history')!.getBoundingClientRect().top)).catch(() => null)
@@ -78,7 +85,7 @@ const open = async (size: Size) => {
   return p
 }
 /** He scrolls to what was written, and opens its line. */
-const reads = async (p: Page, id: string) => {
+const reads = async (p: Page, id: string, opens = true) => {
   await expect.poll(async () => {
     const by = await pane(p).evaluate((el, id) => {
       const top = (el.querySelector(`#m-${id}`)?.getBoundingClientRect().top ?? -Infinity) - el.getBoundingClientRect().top
@@ -87,16 +94,19 @@ const reads = async (p: Page, id: string) => {
     if (by) await wheel(p, by)
     return by
   }, { interval: 120, timeout }).toBe(0)
-  if (await line(p, id).count()) await line(p, id).click()
   await link(p, id).waitFor()
+  if (opens && await line(p, id).count()) {
+    await arrow(p, id).click({ force: true })
+    await expect.poll(() => folded(p, id)).toBe(0)
+  }
   await still(p)
 }
 /** He goes there from where he stands. How far down the link stood. */
-const follow = async (p: Page, id: string) => {
+const follow = async (p: Page, id: string, by = link(p, id)) => {
   const at = (await height(p, id))!
   expect(at).toBeGreaterThan(0)
   expect(at).toBeLessThan(await pane(p).evaluate((el) => el.clientHeight - 30))
-  await link(p, id).click()
+  await by.click()
   return at
 }
 const back = (p: Page, size: Size) => size === 'phone' ? p.locator('.chat-header .menu').tap() : p.goBack()
@@ -110,13 +120,29 @@ test('a moment is no message\'s id, and the nearest to it is the earlier of two 
   expect(isMoment(momentOf(at(1).id))).toBe(true)
 })
 
+test('one of several was written when the clock last stood at the minute it names', () => {
+  const id = (iso: string) => idAt(Date.parse(iso)), near = (clock: string, iso: string) => new Date(Number(BigInt(momentAt(clock, id(iso))) >> 22n) + 1420070400000).toISOString()
+  expect(near('14:47', '2026-03-04T14:52:10.000Z')).toBe('2026-03-04T14:47:30.000Z')
+  // In that very minute: no later than the message. The day before, over midnight.
+  expect(near('14:52', '2026-03-04T14:52:10.000Z')).toBe('2026-03-04T14:52:10.000Z')
+  expect(near('23:58', '2026-03-04T00:03:00.000Z')).toBe('2026-03-03T23:58:30.000Z')
+  // The clock of another computer goes a little before this one's.
+  expect(near('14:53', '2026-03-04T14:52:58.000Z')).toBe('2026-03-04T14:52:58.000Z')
+  expect(near('00:00', '2026-03-03T23:59:59.000Z')).toBe('2026-03-03T23:59:59.000Z')
+  expect(isMoment(momentAt('14:47', id('2026-03-04T14:52:10.000Z')))).toBe(true)
+})
+
 for (const size of SIZES) check(`${size}: the thread opens at the moment the message was written, and Back brings him to the line he came from`, async () => {
   const p = await open(size)
   try {
-    // The nearest is the one before, the one after, or a step among others that stand folded.
-    for (const [name, nearest] of [['after', 101], ['step', 82], ['before', 60]] as const) {
+    // The nearest is the one before, the one after, or a step among others that stand folded. From a folded line or an open one.
+    for (const [name, nearest, opens] of [['after', 101, true], ['step', 82, true], ['before', 60, true], ['before', 60, false]] as const) {
       const id = told[size][name]!
-      await reads(p, id)
+      if (!opens) {
+        await arrow(p, id).click({ force: true })
+        await expect.poll(() => folded(p, id)).toBe(1)
+      }
+      await reads(p, id, opens)
       expect(await link(p, id).getAttribute('title')).toBe('From Garden pages, at that time')
       const was = await follow(p, id)
       await expect.poll(() => lit(p), { message: name, timeout }).toEqual([beds[nearest]])
@@ -128,6 +154,30 @@ for (const size of SIZES) check(`${size}: the thread opens at the moment the mes
       await expect.poll(() => height(p, id), { message: `${name}, back`, timeout }).toBe(was)
       await still(p)
       expect(await height(p, id)).toBe(was)
+      expect(await folded(p, id)).toBe(opens ? 0 : 1)
+    }
+  } finally { await p.context().close() }
+}, 120_000)
+
+for (const size of SIZES) check(`${size}: of several taken together each opens the thread at its own time, and their line at the last one's`, async () => {
+  const p = await open(size), id = told[size]['several']!
+  try {
+    await reads(p, id, false)
+    expect((await line(p, id).innerText()).replace(/\s+/g, ' ').trim()).toBe('Garden pages 2 messages The roses are cut. The lawn is mown.')
+    const each = row(p, id).locator('.relayed .writer-thread')
+    for (const [by, nearest] of [[link(p, id), 170], [each.nth(0), 120], [each.nth(1), 170]] as const) {
+      const was = await follow(p, id, by)
+      await expect.poll(() => lit(p), { timeout }).toEqual([beds[nearest]])
+      await still(p)
+      await back(p, size)
+      await expect.poll(() => height(p, id), { timeout }).toBe(was)
+      await still(p)
+      if (!await folded(p, id)) continue
+      await arrow(p, id).click({ force: true })
+      await expect.poll(() => each.count()).toBe(2)
+      // Its words after its name, without the mark of the bot that took them together.
+      expect((await row(p, id).locator('.relayed').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Merged 2 queued messages Garden pages \d\d:\d\d: The roses are cut\. Garden pages \d\d:\d\d: The lawn is mown\. Merged into one queued message$/)
+      await still(p)
     }
   } finally { await p.context().close() }
 }, 120_000)
@@ -157,8 +207,8 @@ for (const size of SIZES) check(`${size}: at the newest where that is the moment
       expect(await height(p, id)).toBe(was)
       if (more) expect(await fromEnd(p)).toBeGreaterThan(20)
       // Folded, for the next.
-      await line(p, id).click()
-      await link(p, id).waitFor({ state: 'detached' })
+      await arrow(p, id).click({ force: true })
+      await expect.poll(() => folded(p, id)).toBe(1)
       await still(p)
     }
   } finally { await p.context().close() }

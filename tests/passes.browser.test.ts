@@ -259,6 +259,8 @@ check('the friend’s side: the message names the thread, and Stop ends it for b
   await p.keyboard.press('Enter')
   const said = p.locator('.message .mention', { hasText: 'Garden page, at Mia’s' })
   await said.first().waitFor()
+  // It leads nowhere here, so it is not in the colour of a thread that opens.
+  expect(await said.first().evaluate((el) => el.matches('.muted-mention'))).toBe(true)
   expect(await p.locator('.chat-history').innerText()).not.toContain('vocorum-pass:')
   await p.locator('.pass-row', { hasText: 'Your agent here may read and ask Garden page, at Mia’s' }).waitFor()
   await still(p, 'pass-friend-desktop')

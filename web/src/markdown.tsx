@@ -70,7 +70,7 @@ const GUILD_NAV: Record<string, string> = { customize: 'Channels & Roles', brows
 // A person's mention opens their profile card, by click, Enter or Space; one the hub cannot name is plain text.
 function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
   const name = ctx.userName(id)
-  if (!name || !ctx.openUser) return <span className="mention">@{name ?? 'unknown-user'}</span>
+  if (!name || !ctx.openUser) return <span className={`mention${name ? '' : ' muted-mention'}`}>@{name ?? 'unknown-user'}</span>
   const open = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
     if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return
     if (!ctx.openUser!(id, e.currentTarget)) return
@@ -123,9 +123,9 @@ function validAttachmentName(url: string) {
 }
 
 // The link's own sheet, not the message's: right clicks stop here.
-function useLinkPress(ctx: MarkdownContext, link: { url: string; channelId?: string; label?: string }) {
-  const press = usePress((at) => ctx.linkMenu?.(link, at))
-  if (!ctx.linkMenu) return {}
+export function useLinkPress(ctx: MarkdownContext | undefined, link: { url: string; channelId?: string; label?: string }) {
+  const press = usePress((at) => ctx?.linkMenu?.(link, at))
+  if (!ctx?.linkMenu) return {}
   return {
     ...press,
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
@@ -438,7 +438,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
         e.stopPropagation()
         ctx.openRole!(role, e.currentTarget)
       } : undefined
-      out.push(<span key={k} {...(open && { role: 'button', tabIndex: 0, onClick: open, onKeyDown: open })} className={`mention${rgb ? ' role-mention' : ''}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
+      out.push(<span key={k} {...(open && { role: 'button', tabIndex: 0, onClick: open, onKeyDown: open })} className={`mention${rgb ? ' role-mention' : roleInfo ? '' : ' muted-mention'}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
     } else if (channel) out.push(ctx.channelName(channel) ? <ChannelChip key={k} id={channel} name={ctx.channelName(channel)!} url={`${location.origin}/#/c/${channel}`} ctx={ctx} /> : <FriendThread key={k} id={channel} />)
     else if (ts) {
       const date = timestampDate(ts)

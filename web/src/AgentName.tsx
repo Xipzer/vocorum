@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 
-/** Who a line of another agent's is from: a thread, in the pill a mentioned one has, so that it is told from the thread's own steps. */
+/** Who a line of another agent's is from, where that leads nowhere: bold, as "5 steps" is. A thread's name leads there (WriterThread, Chat.tsx). */
 export const AgentName = ({ children }: { children: ReactNode }) => (
-  <b className="agent-name" dir="auto"><Icon name="thread" size={12} /><span>{children}</span></b>
+  <b className="writer-name" dir="auto"><Icon name="linked" size={12} /><span>{children}</span></b>
 )

@@ -165,8 +165,9 @@
 .markdown > h3:first-child {
   margin-top: 4px;
 }
-/* A mention pill: in a message's text, and the command in a "used" line above a bot's reply. */
+/* A mention pill: in a message's text, the thread on what another agent wrote, and the command in a "used" line above a bot's reply. */
 .markdown .mention,
+.writer-thread.mention,
 .used-command {
   padding: 0 2px;
   border-radius: 3px;
@@ -175,11 +176,22 @@
   transition: background var(--t-snap), color var(--t-snap);
 }
 @media (hover: hover) {
-  .markdown .mention:hover,
+  .markdown .mention:where(:not(.muted-mention)):hover,
+  .writer-thread.mention:hover,
   .used-command:hover {
     background: var(--mention-hover-bg);
     color: var(--mention-hover-text);
   }
+}
+/* As small as the line it stands on. */
+.writer-thread.mention {
+  position: relative;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 5px;
+  border-radius: var(--r-inline);
+  font: 500 12px/16px var(--font);
+  text-decoration: none;
 }
 /* The command, measured on Discord's desktop app: 18 tall in the link's colour, its glyph 10 with 2 after
    it on the text's line, and "used" in the ink of a message. */
@@ -210,7 +222,7 @@
 }
 /* In a message that mentions him the row is tinted already: a pill underlines on hover instead. */
 @media (hover: hover) {
-  .message.mentioned .markdown .mention:hover {
+  .message.mentioned .markdown .mention:where(:not(.muted-mention)):hover {
     background: var(--mention-bg);
     color: var(--mention-text);
     text-decoration: underline;
@@ -222,9 +234,11 @@
     color: rgb(var(--role));
   }
 }
+/* A name that leads nowhere is not in the colour of what can be pressed. */
 .markdown .muted-mention {
   color: var(--text-muted);
   background: rgb(var(--tint-rgb) / 0.06);
+  cursor: inherit;
 }
 .markdown .channel-chip {
   display: inline;

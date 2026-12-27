@@ -6,7 +6,7 @@ import { motionAt, reducedMotion } from './motion.ts'
 import { chatStack } from './chat-stack.ts'
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
-import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { hasAsked } from './Asked.tsx'
@@ -16,7 +16,7 @@ import { wasTitle } from './thread-names.ts'
 import { profileSheet, userMenu } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
-import { relayed, withoutLabel, type Relayed } from './relayed.ts'
+import { relayed, withoutLabel, type Part, type Relayed } from './relayed.ts'
 import { AgentName } from './AgentName.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from './components.tsx'
@@ -45,7 +45,7 @@ import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
 import { isWords, SpokenWords, standsIn, withWords } from './spoken-words.tsx'
-import { AgentWords, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
+import { AgentWords, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, useLinkPress, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
@@ -972,10 +972,12 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
 
 // A group's first line: picture, name, BOT tag and time. The name or picture opens the
 // author's profile beside it, as in Discord.
-// Beside the name of an agent from another thread: that thread, and the way to where it stood as the message `at` was written.
-function WriterThread({ id, at }: { id: string; at: string }) {
-  const name = useStore((d) => writerThread(d.state, { thread: id }))
-  return name ? <a className="writer-thread" href={`#/c/${id}/${momentOf(at)}`} title={`From ${name}, at that time`}><Icon name="thread" size={14} /><span>{emojify(name)}</span></a> : null
+// The thread another agent wrote from, and the way to where it stood at that moment (moment.ts). Beside the name in a message's
+// head it is as quiet as the time. On what it wrote (`ctx`) it is a mention of the thread, and is held and right-clicked as one.
+function WriterThread({ id, at, ctx }: { id: string; at: string; ctx?: MarkdownContext }) {
+  const name = useStore((d) => writerThread(d.state, { thread: id })), press = useLinkPress(ctx, { url: `${location.origin}/#/c/${id}/${at}`, channelId: id })
+  if (!name) return null
+  return <a className={ctx ? 'mention writer-thread' : 'writer-thread'} href={`#/c/${id}/${at}`} title={`From ${plain(name)}, at that time`} dir="auto" {...press}><Icon name="linked" size={ctx ? 12 : 14} /><span>{emojify(plain(name))}</span></a>
 }
 
 // One that calls him is for him: it stands whole, as any message.
@@ -985,19 +987,28 @@ const Folded = ({ said, ...line }: Omit<Parameters<typeof RelayedLine>[0], 'said
 function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: Message; said: Relayed; ctx: MarkdownContext; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
   const { writer } = message.author, from = writer?.thread ?? said.thread, files = message.attachments.length
   const thread = useStore((d) => writerThread(d.state, { thread: from })), machine = useStore((d) => writer?.machine ? authorName(d.state?.machine_bots, message.author, writer.machine) : null)
-  const name = said.count ? `${said.count} messages` : plain(thread ?? said.from ?? machine ?? 'Another agent', ctx.userName, ctx.channelName)
+  const several = said.count ? `${said.count} messages` : undefined, who = thread ?? several ?? said.from ?? machine ?? 'Another agent', id = useId()
+  const name = plain(who, ctx.userName, ctx.channelName)
   const words = withoutLabel(plain(said.first, ctx.userName, ctx.channelName), name) || (files ? `${files} ${files === 1 ? 'file' : 'files'}` : '')
+  // A link cannot stand in a button: the button lies over the whole line, and the name of its thread over the button.
   return <>
-    <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} title={fullStamp(message.timestamp)} onClick={(e) => unfold(e.currentTarget, () => onOpen(!open))}>
+    <div className={`steps${open ? ' open' : ''}`} id={id} title={fullStamp(message.timestamp)}>
       <Icon name="chevron" size={14} />
-      <AgentName><E>{name}</E></AgentName>
+      <button type="button" aria-expanded={open} aria-labelledby={id} onClick={(e) => unfold(e.currentTarget.parentElement!, () => onOpen(!open))} />
+      {thread ? <WriterThread id={from!} at={said.at ?? momentOf(message.id)} ctx={ctx} /> : <AgentName><E>{name}</E></AgentName>}
+      {thread && several && <b>{several}</b>}
       {!open && <span className="what" dir="auto">{words}</span>}
-    </button>
-    {open && <div className="unfolds"><div className="relayed">
-      {children}
-      {from && <WriterThread id={from} at={message.id} />}
-    </div></div>}
+    </div>
+    {open && <div className="unfolds"><div className="relayed">{children}</div></div>}
   </>
+}
+/** All that it wrote. Each of several begins with the thread it is from, where that is known. */
+const RelayedWords = ({ said: { words, parts }, ctx }: { said: Relayed; ctx: MarkdownContext }) => parts
+  ? <><Markdown text={words.slice(0, words.indexOf('\n'))} ctx={ctx} />{parts.map((part, i) => <RelayedPart key={i} part={part} ctx={ctx} />)}</>
+  : <Markdown text={words} ctx={ctx} />
+function RelayedPart({ part: { who, words, thread, at }, ctx }: { part: Part; ctx: MarkdownContext }) {
+  const known = useStore((d) => Boolean(writerThread(d.state, { thread })))
+  return <div className="relayed-part">{known && <><WriterThread id={thread!} at={at} ctx={ctx} />{' '}</>}<Markdown text={known ? words : `${who} ${words}`} ctx={ctx} /></div>
 }
 
 function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {
@@ -1023,7 +1034,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
         <E>{name}</E>
       </span>
       {message.author.bot && <BotTag />}
-      {message.author.writer?.thread && <WriterThread id={message.author.writer.thread} at={message.id} />}
+      {message.author.writer?.thread && <WriterThread id={message.author.writer.thread} at={momentOf(message.id)} />}
       <span className="message-time" title={edited ?? fullStamp(message.timestamp)}><span className="head-day">{headDay(message.timestamp)}</span>{clock(message.timestamp)}</span>
       {silent && <SilentMark />}
       {message.talk && <TalkMark />}
@@ -1877,7 +1888,7 @@ const MessageItem = memo(function MessageItem({
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} went={wentOn(message.content)} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
-          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <Markdown text={said.words} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
+          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <RelayedWords said={said} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {(editing === null || inBox) && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
           <EditedMark at={message.edited_timestamp} />
@@ -3453,7 +3464,7 @@ export function Chat({
     const from = by ? { id: by.id.slice(2), y: by.getBoundingClientRect().top - view.top } : undefined
     // It can be the last one, and begin above the view.
     if (from && !saved.length) saved.push(from)
-    const open = [...el.querySelectorAll('.message-body > .steps[aria-expanded="true"]')].map((line) => line.closest('[id^="m-"]')!.id.slice(2))
+    const open = [...el.querySelectorAll('.message-body > .steps.open')].map((line) => line.closest('[id^="m-"]')!.id.slice(2))
     if (saved.length) places.set(channel.id, { rows: saved, readAll: end || readAll.current(el), last: store.last(channel.id), from, open })
     store.left(channel.id, saved[0]?.id)
   }, [])

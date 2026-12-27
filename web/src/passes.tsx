@@ -208,7 +208,7 @@ export function PassRows({ chat, open, follow }: { chat: string; open: (spec: Sh
 export function FriendThread({ id }: { id: string }) {
   usePasses()
   const name = useSyncExternalStore(store.subscribe, () => friendName(id))
-  return name ? <span className="mention"><Icon name="linked" size={14} /> {name}</span> : <span className="mention muted-mention">#unknown</span>
+  return <span className="mention muted-mention">{name ? <><Icon name="linked" size={14} /> {name}</> : '#unknown'}</span>
 }
 
 // --- Settings

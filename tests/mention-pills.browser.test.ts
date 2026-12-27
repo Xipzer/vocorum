@@ -100,6 +100,32 @@ for (const theme of ['vocorum', 'dark', 'ash', 'onyx'] as const) {
   }, 60_000)
 }
 
+test.skipIf(!ready)('a channel, a person and a role that nobody knows are grey, also under the mouse: they lead nowhere', async () => {
+  await f.demo.kimaki.send('Lost: <#1500000000000000001>, <@1500000000000000002>, <@&1500000000000000003>.')
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const lost = p.locator('.message', { hasText: 'Lost:' }).last().locator('.mention')
+    await expect.poll(() => lost.allTextContents()).toEqual(['#unknown', '@unknown-user', '@unknown-role'])
+    const look = (i: number) => lost.nth(i).evaluate((el) => { const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.cursor] })
+    const grey = await p.evaluate(() => { const e = document.createElement('i'); e.style.color = 'var(--text-muted)'; document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v })
+    const [first] = await look(0)
+    expect(first).toBe(grey)
+    for (const i of [0, 1, 2]) {
+      const still = await look(i)
+      expect(still).toEqual(await look(0))
+      expect(still[2]).not.toBe('pointer')
+      await lost.nth(i).hover()
+      await p.waitForTimeout(250)
+      expect(await look(i)).toEqual(still)
+      await p.mouse.move(0, 0)
+      await p.waitForTimeout(250)
+    }
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!ready)('a phone: the same pills, whole at the phone\'s text size, and a larger chat font', async () => {
   const p = await f.page('phone')
   try {
