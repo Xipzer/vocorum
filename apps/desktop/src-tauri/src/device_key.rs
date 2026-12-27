@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -37,6 +36,8 @@ pub enum Why {
 const RETRY: Duration = Duration::from_secs(60);
 /// How long a sign-in waits for the store. The rest of the app waits behind it.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// How long a read that may put a window up is waited for by the others: without one it is over by then.
+const MOMENT: Duration = Duration::from_secs(1);
 /// Not on an iPhone or iPad: iOS gives the key at any time once the phone was unlocked, so nothing is won there.
 const STAYS: bool = cfg!(desktop);
 
@@ -62,8 +63,8 @@ pub struct Keys {
   /// One read at a time: whether a window may come up is one switch for the whole app on a Mac. Taken before the read has a
   /// thread, so none pile up behind a store that does not answer.
   reads: Arc<tokio::sync::Mutex<()>>,
-  /// A read is out that may have put a window before him.
-  window: AtomicBool,
+  /// Since when a read is out that may have put a window before him.
+  window: Mutex<Option<Instant>>,
 }
 
 pub fn keys() -> &'static Keys {
@@ -76,7 +77,7 @@ struct Window(&'static Keys);
 
 impl Drop for Window {
   fn drop(&mut self) {
-    self.0.window.store(false, Ordering::SeqCst);
+    *self.0.up() = None;
   }
 }
 
@@ -91,12 +92,24 @@ fn whole(secret: Vec<u8>) -> Result<SigningKey, Unreadable> {
 
 impl Keys {
   fn new(quiet: bool) -> Self {
-    Keys { quiet, known: Default::default(), reads: Default::default(), window: AtomicBool::new(false) }
+    Keys { quiet, known: Default::default(), reads: Default::default(), window: Default::default() }
   }
 
-  /// None: one may be up already.
-  fn window(&'static self) -> Option<Window> {
-    (!self.window.swap(true, Ordering::SeqCst)).then(|| Window(self))
+  fn up(&self) -> MutexGuard<'_, Option<Instant>> {
+    self.window.lock().unwrap_or_else(|e| e.into_inner())
+  }
+
+  /// Leave to read, with a window or without. The error: since when one may be up already.
+  fn window(&'static self, may_ask: bool) -> Result<Option<Window>, Instant> {
+    let mut up = self.up();
+    match *up {
+      Some(since) => Err(since),
+      None if may_ask => {
+        *up = Some(Instant::now());
+        Ok(Some(Window(self)))
+      }
+      None => Ok(None),
+    }
   }
 
   fn known(&self) -> MutexGuard<'_, HashMap<Place, Known>> {
@@ -117,9 +130,10 @@ impl Keys {
   /// The key, by `store` where this run does not have it yet. `store` is told whether it may put a window before him.
   pub async fn key(&'static self, dir: &Path, entry: &str, why: Why, store: impl FnOnce(bool) -> Result<Vec<u8>, Unreadable> + Send + 'static) -> Result<Arc<SigningKey>, Unreadable> {
     let place: Place = (dir.into(), entry.into());
-    {
-      let known = self.known();
-      if let Some(known) = known.get(&place) {
+    let his = matches!(why, Why::Here | Why::Press);
+    let may_ask = his || !self.quiet;
+    let window = loop {
+      if let Some(known) = self.known().get(&place) {
         if let Some(key) = &known.key {
           return Ok(key.clone());
         }
@@ -132,16 +146,16 @@ impl Keys {
           return Err(error.clone());
         }
       }
-    }
-    let his = matches!(why, Why::Here | Why::Press);
-    let may_ask = his || !self.quiet;
-    let window = if may_ask { self.window() } else { None };
-    if window.is_some() != may_ask || (!may_ask && self.window.load(Ordering::SeqCst)) {
-      return Err(he_is_asked());
-    }
+      // As the app starts he is at it, and its first sign-in begins at the same moment: that is no window he has to answer.
+      match self.window(may_ask) {
+        Ok(window) => break window,
+        Err(since) => drop(tokio::time::timeout(MOMENT.saturating_sub(since.elapsed()), self.reads.clone().lock_owned()).await.map_err(|_| he_is_asked())?),
+      }
+    };
     let Some(one) = self.one_read().await else { return Err(he_is_asked()) };
     let read = tokio::task::spawn_blocking(move || {
-      let _until_read = (one, window);
+      // In this order: who waits for the read finds no window any more.
+      let _until_read = (window, one);
       self.read(&place, may_ask, store)
     });
     if his {
@@ -180,7 +194,7 @@ impl Keys {
   /// the store without a window, whatever key this run has.
   pub async fn refused(&'static self, dir: &Path, entry: &str, store: impl FnOnce(bool) -> Result<Vec<u8>, Unreadable> + Send + 'static) -> bool {
     // He is asked for it at this moment.
-    if self.window.load(Ordering::SeqCst) {
+    if self.up().is_some() {
       return true;
     }
     // No answer is none that a new process could sign in with.
@@ -399,6 +413,27 @@ mod tests {
     answer.send(key(1)).unwrap();
     assert_eq!(window.await.unwrap(), Ok(1));
     assert_eq!(run.get(Why::Clock, &never).await, Ok(1));
+  }
+
+  // As the app starts he is at it, and its first sign-in is on its way at the same moment.
+  #[tokio::test]
+  async fn a_sign_in_beside_a_read_that_is_over_in_a_moment_waits_for_that_one() {
+    for quiet in [true, false] {
+      let run = Run(Box::leak(Box::new(Keys::new(quiet))), Run::new("beside").1.clone());
+      std::fs::create_dir_all(&run.1).unwrap();
+      let (keys, dir) = (run.0, run.1.clone());
+      let (begun, has_begun) = std::sync::mpsc::channel();
+      let first = tokio::spawn(async move {
+        keys.key(&dir, "k", Why::Here, move |_| {
+          begun.send(()).unwrap();
+          std::thread::sleep(Duration::from_millis(80));
+          key(1)
+        }).await.map(|key| key.to_bytes()[0])
+      });
+      tokio::task::spawn_blocking(move || has_begun.recv().unwrap()).await.unwrap();
+      assert_eq!(run.get(Why::Clock, &Store::default()).await, Ok(1), "quiet: {quiet}");
+      assert_eq!(first.await.unwrap(), Ok(1));
+    }
   }
 
   // The keyring on Linux. A focus behind its closed window asks no more, his press does.
