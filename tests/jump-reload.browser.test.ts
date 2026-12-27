@@ -19,6 +19,14 @@ const kept = (p: import('playwright-core').Page) => expect.poll(() => p.evaluate
   }
 })), { timeout: 10_000 }).toBeGreaterThan(0)
 
+// The list has come to rest: a jump glides, and what is in place already leaves nothing to wait for but that.
+const still = (pane: import('playwright-core').Locator) => pane.evaluate(async (el) => {
+  for (let at = -1, since = performance.now(); performance.now() - since < 300;) {
+    if (el.scrollTop !== at) { at = el.scrollTop; since = performance.now() }
+    await new Promise(requestAnimationFrame)
+  }
+})
+
 const lines = (n: number, label: string) => Array.from({ length: n }, (_, i) => `${label} section ${i}`).join('\n')
 
 test.skipIf(!behaviour).each(['settled', 'soon'])('after Jump to present, a reload %s after it opens at the newest', async (when) => {
@@ -42,7 +50,7 @@ test.skipIf(!behaviour).each(['settled', 'soon'])('after Jump to present, a relo
   }))
   const settle = async () => {
     await expect.poll(async () => (await position()).pending, { timeout: 15_000 }).toBe(0)
-    await p.waitForTimeout(400)
+    await still(pane)
     return position()
   }
   try {
@@ -53,7 +61,8 @@ test.skipIf(!behaviour).each(['settled', 'soon'])('after Jump to present, a relo
     await go(other.id)
     await pane.locator(`#m-${away.id}`).waitFor()
     await p.goto('about:blank')
-    for (let i = 0; i < 50; i++) await send(lines(3, `Record ${i}`))
+    // More than the newest page and what comes with it hold: a hole above the newest.
+    for (let i = 0; i < 150; i++) await send(lines(3, `Record ${i}`))
     for (let i = 0; i < 48; i++) await send(`-# ┣ shell _check ${i}_`)
     await send(lines(18, 'North'))
     await send(lines(18, 'South'))

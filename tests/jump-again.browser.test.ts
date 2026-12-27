@@ -18,6 +18,14 @@ const kept = (p: import('playwright-core').Page) => expect.poll(() => p.evaluate
   }
 })), { timeout: 10_000 }).toBeGreaterThan(0)
 
+// The list has come to rest: a jump glides, and what is in place already leaves nothing to wait for but that.
+const still = (pane: import('playwright-core').Locator) => pane.evaluate(async (el) => {
+  for (let at = -1, since = performance.now(); performance.now() - since < 300;) {
+    if (el.scrollTop !== at) { at = el.scrollTop; since = performance.now() }
+    await new Promise(requestAnimationFrame)
+  }
+})
+
 const lines = (n: number, label: string) => Array.from({ length: n }, (_, i) => `${label} section ${i}`).join('\n')
 
 test.skipIf(!behaviour)('after Jump to present, a warm return and a reload fill the window', async () => {
@@ -41,7 +49,7 @@ test.skipIf(!behaviour)('after Jump to present, a warm return and a reload fill 
   }))
   const settle = async () => {
     await expect.poll(async () => (await position()).pending, { timeout: 15_000 }).toBe(0)
-    await p.waitForTimeout(400)
+    await still(pane)
     return position()
   }
   try {
@@ -52,7 +60,8 @@ test.skipIf(!behaviour)('after Jump to present, a warm return and a reload fill 
     await go(other.id)
     await pane.locator(`#m-${away.id}`).waitFor()
     await p.goto('about:blank')
-    for (let i = 0; i < 50; i++) await send(lines(3, `Record ${i}`))
+    // More than the newest page and what comes with it hold: a hole above the newest.
+    for (let i = 0; i < 150; i++) await send(lines(3, `Record ${i}`))
     for (let i = 0; i < 48; i++) await send(`-# ┣ shell _check ${i}_`)
     await send(lines(18, 'North'))
     await send(lines(18, 'South'))
@@ -125,7 +134,8 @@ test.skipIf(!behaviour)('after Jump to present, Load earlier messages keeps the 
     await go(other.id)
     await pane.locator(`#m-${away.id}`).waitFor()
     await p.goto('about:blank')
-    for (let i = 0; i < 50; i++) await send(lines(3, `Record ${i}`))
+    // More than the newest page and what comes with it hold: a hole above the newest.
+    for (let i = 0; i < 150; i++) await send(lines(3, `Record ${i}`))
     for (let i = 0; i < 48; i++) await send(`-# ┣ shell _check ${i}_`)
     await send(lines(18, 'North'))
     await send(lines(18, 'South'))
@@ -148,13 +158,13 @@ test.skipIf(!behaviour)('after Jump to present, Load earlier messages keeps the 
     await jump.click()
     gate.resolve()
     await expect.poll(() => pane.locator('.history-skeleton').count(), { timeout: 15_000 }).toBe(0)
-    await p.waitForTimeout(400)
+    await still(pane)
     const before = { newest: await newest(), gap: await gap(), rows: await pane.locator('[id^="m-"]').count() }
     const sent = requests.length
     await pane.getByLabel('Load earlier messages').evaluate(el => (el as HTMLButtonElement).click())
     await expect.poll(() => requests.length).toBeGreaterThan(sent)
     await expect.poll(() => pane.locator('.history-skeleton').count(), { timeout: 15_000 }).toBe(0)
-    await p.waitForTimeout(400)
+    await still(pane)
     const after = { newest: await newest(), gap: await gap(), rows: await pane.locator('[id^="m-"]').count() }
     console.log('RESUME', JSON.stringify({ engine, button: true, before, after, requests }))
     expect(after.rows).toBeGreaterThan(before.rows)
