@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, iosApp, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { withNetwork } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -15,10 +16,12 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
+// Each of them has a network, also where the computer they are tested on has none: else the page says that first.
+const page = async (...of: Parameters<Fold['page']>) => { const p = await f.page(...of); await withNetwork(p); return p }
 const STATUS = '**/client/auth/status', HUB = '**/client/**'
 // A page whose hub does not answer: every status check fails at once, and each is counted.
 async function unreachable(size: Size = 'desktop', storage: Record<string, string> = {}) {
-  const p = await f.page(size, storage)
+  const p = await page(size, storage)
   const tries: number[] = []
   await p.route(STATUS, (r) => { tries.push(Date.now()); return r.abort() })
   await p.goto(`${f.origin}/`)
@@ -170,7 +173,7 @@ test.skipIf(!behaviour)('the picture says where it is: on this device, at the hu
     ['locked', 'Unlock this device', { status: 502, json: { error: 'x', reason: 'key-locked' } }],
     ['certificate', 'Your hub’s certificate has changed', { status: 502, json: { error: 'x', reason: 'certificate' } }],
   ] as const) {
-    const p = await f.page('phone', {}, { ios: true })
+    const p = await page('phone', {}, { ios: true })
     // A phone knows its hub by name: at localhost it would be the hub's own computer.
     await iosApp(p.context(), 'https://hub.example.test', 'phone')
     await p.route(HUB, (r) => r.fulfill(answer))
@@ -195,7 +198,7 @@ test.skipIf(!behaviour)('the picture says where it is: on this device, at the hu
 }, 90_000)
 
 test.skipIf(!behaviour)('a hub that refuses for more than some seconds has stopped: its V is dark, until it answers', async () => {
-  const p = await f.page('phone')
+  const p = await page('phone')
   let away = true
   await p.clock.install()
   await p.route(HUB, (r) => (away ? r.fulfill({ status: 502, headers: { ...WHY, 'x-vocorum-why': 'refused' }, json: { error: NOTHING } }) : r.fallback()))
@@ -244,7 +247,7 @@ test.skipIf(!behaviour)('whatever it said last stands under "Connected" until th
     ['no network', 'No internet', why('offline')],
     ['no answer', "Can't reach the hub", { ...no(NOTHING), headers: WHY }],
   ] as const) {
-    const p = await f.page({ width: 320, height: 640 }, {}, { touch: true, ios: true })
+    const p = await page({ width: 320, height: 640 }, {}, { touch: true, ios: true })
     await iosApp(p.context(), 'https://hub.example.test', 'phone')
     let away = true
     await p.route(HUB, (r) => (away ? r.fulfill(answer) : r.fallback()))
@@ -306,7 +309,7 @@ test.skipIf(!behaviour)('a hub that answers, and refuses the Tailscale account o
     ['Forbidden: this Tailscale account belongs to someone else', 'Another person’s Tailscale account', 'Sign in to Tailscale with your own account.'],
     ['Forbidden: this device is not on an allowed Tailscale account', 'Tailscale account not allowed', 'or ask the owner to share the hub.'],
   ] as const) {
-    const p = await f.page('phone')
+    const p = await page('phone')
     const refuse = (r: Parameters<Parameters<Page['route']>[1]>[0]) => r.fulfill({ status: 403, json: { error } })
     await p.route('**/client/state*', refuse)
     await p.goto(`${f.origin}/`)

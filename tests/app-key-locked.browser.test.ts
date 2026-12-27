@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
+import { withNetwork } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -52,6 +53,7 @@ describe.each(engines)('in %s', (engine, there, launch) => {
     const context = await browser!.newContext({ serviceWorkers: 'block', viewport: size })
     const page = await context.newPage()
     page.setDefaultTimeout(8000)
+    await withNetwork(page)
     await page.addInitScript(`window.calls = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd) => { window.calls.push(cmd); return null } }`)
     await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
     return page
