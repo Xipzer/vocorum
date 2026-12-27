@@ -365,7 +365,24 @@ test("the machine's own switch turns with the hub's, after the same confirm; one
     expect(told.mock.calls.filter(([type]) => type === 'TERMINAL_UPDATE')).toHaveLength(1)
   } finally { answers = true; told.mockRestore() }
   expect((await priv(url)).json()).toMatchObject({ machine_on: false })
-}, 30_000)
+  // The hub was just started again, and the machine is back some seconds after it.
+  const hellos = (hub.queues as unknown as { hellos: Map<string, unknown> }).hellos
+  const gone = () => { hellos.delete(MACHINE); dispatches.length = 0 }
+  await put({ on: false })
+  gone()
+  const back = setTimeout(() => void botCall('/hub/hello', 'POST', { features: ['terminal-switch'] }), 700)
+  expect((await put({ on: true, ...(await confirm('switch')) })).json()).toMatchObject({ hub_on: true, machine_on: true })
+  clearTimeout(back)
+  expect(turned()).toEqual([true])
+  // Off at once, whether it is there or not.
+  gone()
+  expect((await put({ on: false })).status).toBe(200)
+  const never = await put({ on: true, ...(await confirm('switch')) })
+  expect([never.status, never.json().error, turned()]).toEqual([504, 'This computer is not connected right now. Try again once it is.', []])
+  // One whose switch cannot be turned from here is not waited for.
+  await botCall('/hub/hello', 'POST', { features: ['machine-stats'] })
+  expect((await put({ on: true, ...(await confirm('switch')) })).json()).toMatchObject({ hub_on: true, machine_on: false, switches: false })
+}, 60_000)
 
 // One rule at a time with all else in order: take its check out of the hub and its test here fails.
 const url = `/client/machines/${MACHINE}/terminal`

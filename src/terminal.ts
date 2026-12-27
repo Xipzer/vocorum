@@ -184,12 +184,17 @@ export class Terminal {
   /** The machine's own switch, turned from here. It says so with its next hello. Off counts at once on the hub, so a
    *  machine that does not answer keeps nothing open. */
   private async turn(machine: string, on: boolean) {
-    if (this.machineOn(machine) === on || this.hub.queues.dispatch(machine, 'TERMINAL_SWITCH', { request: crypto.randomBytes(9).toString('base64url'), at: Date.now(), on }, SWITCH_FEATURE) === 0) return
-    for (const until = performance.now() + SWITCH_MS; this.machineOn(machine) !== on; await new Promise((resolve) => setTimeout(resolve, 50)))
+    const { queues } = this.hub
+    let told = false
+    for (const until = performance.now() + SWITCH_MS; this.machineOn(machine) !== on; await new Promise((resolve) => setTimeout(resolve, 50))) {
+      told ||= queues.dispatch(machine, 'TERMINAL_SWITCH', { request: crypto.randomBytes(9).toString('base64url'), at: Date.now(), on }, SWITCH_FEATURE) > 0
+      // It cannot be switched from here, or it is off and so is its terminal. After a start of the hub it is back in some seconds.
+      if (!told && (!on || queues.connected(machine))) return
       if (performance.now() > until) {
-        if (on) throw new HttpError(504, 'The machine did not turn its terminal on')
+        if (on) throw new HttpError(504, told ? 'The machine did not turn its terminal on' : 'This computer is not connected right now. Try again once it is.')
         return
       }
+    }
   }
 
   private owner(v: Viewer) {
