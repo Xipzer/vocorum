@@ -10,7 +10,10 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { cleanIos, launchIos } from './ios.ts'
 import { throwawayHub } from './hub.ts'
-import { nobodyAt, WATCHES } from './why.ts'
+import { WATCHES } from './why.ts'
+
+/** In the range of a tailnet, and no computer's of this one: what goes there is swallowed. The Mac has to be on a tailnet. */
+const NOBODY = '100.64.0.1'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const mac = process.env['VOCORUM_E2E_MAC'] ?? 'mac'
@@ -21,7 +24,7 @@ const forward = () => ssh('-o', 'ExitOnForwardFailure=yes', '-N', '-R', `127.0.0
 let way = forward(), failed = 0, asked = 0
 try {
   await sleep(2500)
-  const run = await launchIos({ app, link: await hub.pairLink('why'), ports: [] })
+  let run = await launchIos({ app, link: await hub.pairLink('why'), ports: [] })
   const ask = async (expression: string) => {
     const n = ++asked, answer = await run.ask(n, `own\n(async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
     if (answer === null) throw new Error(`the page did not answer: ${expression.slice(0, 80)}`)
@@ -43,11 +46,18 @@ try {
   way.kill()
   await once(way, 'exit')
   await phase('nothing listens there', 4_000, '502 no-connection refused')
-  const nobody = ssh(mac, 'python3', '-')
-  nobody.stdin.end(nobodyAt('127.0.0.1', port, 25))
+  /** The same app and sign-in, with the hub's computer at another address. */
+  const at = async (address: string) => {
+    await run.stop()
+    run.sh(`sed -i '' 's/"address": "[^"]*"/"address": "${address}"/' config/hub.json; grep -q '"address": "${address}"' config/hub.json`)
+    run = await launchIos({ app, link: '', ports: [] })
+    await sleep(5_000)
+    await ask(WATCHES)
+  }
+  await at(NOBODY)
   await phase('nobody says a word', 15_000, '502 no-connection silent')
-  await once(nobody, 'exit')
   way = forward()
+  await at('127.0.0.1')
   await phase('the hub is there again', 12_000, '204')
   await run.stop()
 } finally {
