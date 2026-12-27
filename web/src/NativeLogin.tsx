@@ -12,7 +12,7 @@ import { haptic } from './haptics.ts'
 import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, hubsReady, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
-import { appCan, appInfo, appPlatform, appVersion, canScan, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
+import { appCan, appInfo, appPlatform, appVersion, canScan, linkFailure, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { canBeCode, hubAddressOf, linkSign, pairLinkOf, usualPort, withPort } from './pair-link.ts'
 import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
@@ -158,6 +158,8 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
   }
   useEffect(() => {
     let opening = true
+    // The app has said how the link it pairs from came out: an answer from before that is old.
+    let over = false
     const load = async () => {
       const [i] = await Promise.all([appInfo().catch(() => null), hubsReady.catch(() => {})])
       const first = opening
@@ -167,7 +169,9 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
       setPaired(i.paired && !again ? (i.origin ?? '') : null)
       setPlace(i.place ?? null)
       // Opened by a link, the app may have started pairing before this page listened.
-      if (i.pairing) (setBusy(`Adding this device to ${i.pairing}`), setByLink(first))
+      if (i.pairing && !over) (setBusy(`Adding this device to ${i.pairing}`), setByLink(first))
+      // Or it had come to nothing by then, with nobody here to hear it: the app kept why.
+      if (first) void linkFailure().then((why) => { if (why) fail(why) })
       // A link opened here (a browser on this device handing over): with no hub yet this screen
       // pairs from it at once; with one, it waits in Advanced setup to be chosen.
       const pending = i.pendingLink
@@ -182,9 +186,10 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
     }
     void load()
     // A link opened while the app has no hub: the app pairs from it at once and reports here.
-    const pairing = (e: Event) => (quieten(), setBusy(`Adding this device to ${String((e as CustomEvent).detail ?? 'your hub')}`))
-    const done = () => setAdded(true)
-    const failed = (e: Event) => (setBusy(null), fail(String((e as CustomEvent).detail ?? 'That did not work. Try again.')))
+    const pairing = (e: Event) => ((over = false), quieten(), setBusy(`Adding this device to ${String((e as CustomEvent).detail ?? 'your hub')}`))
+    const done = () => ((over = true), setAdded(true))
+    // Heard, so the app need not keep it for the next page.
+    const failed = (e: Event) => ((over = true), void linkFailure(), setBusy(null), fail(String((e as CustomEvent).detail ?? 'That did not work. Try again.')))
     const events: Array<[string, (e: Event) => void]> = [['vocorum-pair-link', () => void load()], ['vocorum-pairing', pairing], ['vocorum-paired', done], ['vocorum-pair-failed', failed]]
     for (const [event, fn] of events) window.addEventListener(event, fn)
     return () => {

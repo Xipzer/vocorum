@@ -137,7 +137,7 @@ impl Home {
       hub: RwLock::new(None),
       events: Default::default(),
       pending_link: Mutex::new(None),
-      pairing: Mutex::new(None),
+      handed: Default::default(),
       place: Default::default(),
       bundles: crate::bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
       page: Default::default(),

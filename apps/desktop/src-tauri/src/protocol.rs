@@ -449,7 +449,7 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
     "device": hub.as_ref().map(|h| h.config.device_name.clone()),
     "pendingLink": pending,
     // The hub's short name while the app pairs from a handed-over link, else null (NativeLogin.tsx).
-    "pairing": home.pairing.lock().ok().and_then(|p| p.clone()),
+    "pairing": home.handed.hub(),
     "update": update,
     // When the publisher last signed his list of versions (app_list.rs); null where the hub has releases of its own.
     "publisher": publisher,

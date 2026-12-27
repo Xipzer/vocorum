@@ -367,3 +367,30 @@ check('with two hubs he is asked which one, and one press sends the code there',
     await s.close()
   }
 })
+
+// The link starts the app, which pairs from it before the page has loaded: `lost` is what it kept, `pairing` what it is still at.
+async function opened(kept: { lost?: string; pairing?: string }) {
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 780 }, reducedMotion: 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  await ctx.addInitScript(`window.lost = ${JSON.stringify(kept.lost ?? null)}; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd) => { if (cmd !== 'link_failed') return null; const why = window.lost; window.lost = null; return why } }`)
+  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.113', platform: 'linux', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, pairing: kept.pairing ?? null, features: ['pair-code', 'pair-advanced'] } }))
+  await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
+  const p = await ctx.newPage()
+  p.setDefaultTimeout(10_000)
+  await p.goto(`http://localhost:${t.hub.port}/`)
+  return { p, /** As the app tells a page that is there. */ fails: (why: string) => p.evaluate((why) => { Object.assign(window, { lost: why }); window.dispatchEvent(new CustomEvent('vocorum-pair-failed', { detail: why })) }, why), kept: () => p.evaluate(`window.lost`), close: () => ctx.close() }
+}
+
+check('a link that came to nothing before the page was there is said as it opens, and one it hears is not kept', async () => {
+  const USED = 'BAD_CODE: Pairing code already used', words = 'This code was already used. Ask for a new one.'
+  const late = await opened({ lost: USED })
+  expect(await late.p.getByRole('alert').innerText()).toContain(words)
+  expect(await late.p.getByRole('button', { name: 'Enter code' }).count()).toBe(1)
+  expect(await late.kept()).toBe(null)
+  await late.close()
+  const there = await opened({ pairing: 'attic' })
+  await there.p.getByText('Adding this device').first().waitFor()
+  await there.fails(USED)
+  expect(await there.p.getByRole('alert').innerText()).toContain(words)
+  await expect.poll(there.kept).toBe(null)
+  await there.close()
+}, 60_000)

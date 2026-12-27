@@ -32,6 +32,7 @@ mod frame;
 mod full_rate;
 mod gives_way;
 mod ground;
+mod handed;
 mod line;
 mod lock;
 mod homes;
@@ -117,8 +118,8 @@ pub struct State {
   hub: RwLock<Option<Arc<Hub>>>,
   events: events::Events,
   pending_link: Mutex<Option<String>>,
-  // The hub's short name while the app pairs from a handed-over link (/app/info "pairing").
-  pairing: Mutex<Option<String>>,
+  // The link the app pairs from by itself (/app/info "pairing", link_failed).
+  handed: handed::Handed,
   // Where a link or a tapped alert takes the page, kept until it has loaded (place.rs).
   place: place::Place,
   bundles: bundles::Bundles,
@@ -748,6 +749,12 @@ async fn pair_named(home: &Home, link: hub::PairLink, short: Option<String>, nam
   app_list::Seen::paired(&homes::shell(&home.app).dir, &hub.config.ca_sha256);
   hub.token().await.map_err(|e| e.message())?;
   Ok(Paired { hub: short.unwrap_or_else(|| link.name.split('.').next().unwrap_or(&link.name).to_string()) })
+}
+
+/// Why the link the app paired from by itself came to nothing, for the page that says it now (handed.rs).
+#[tauri::command]
+fn link_failed(home: Home) -> Option<String> {
+  home.handed.failure()
 }
 
 #[tauri::command]
@@ -1441,7 +1448,8 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
       show_main(app);
       // With no hub yet, the link pairs at once (the hand-off from a signed-in browser on this device)
       // and the page follows vocorum-pairing / vocorum-paired / vocorum-pair-failed (detail: the hub's
-      // short name, or the error as "WORD: sentence"); with a hub, the page shows it and asks.
+      // short name, or the error as "WORD: sentence"; one it was not there to hear waits, handed.rs);
+      // with a hub, the page shows it and asks.
       if shell(app).all().iter().all(|h| h.hub().is_none()) {
         // The app pairs from it and never puts it in pendingLink, so the page cannot spend the same
         // single-use code a second time.
@@ -1449,17 +1457,17 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
           let home = home.clone();
           let short = link.name.split('.').next().unwrap_or(&link.name).to_string();
           home.event("vocorum-pairing", short.as_str());
-          if let Ok(mut pairing) = home.pairing.lock() {
-            *pairing = Some(short.clone());
-          }
+          home.handed.begins(&short);
           tauri::async_runtime::spawn(async move {
-            let result = pair_with(&home, link, Some(short)).await;
-            if let Ok(mut pairing) = home.pairing.lock() {
-              *pairing = None;
-            }
-            match result {
-              Ok(paired) => home.event("vocorum-paired", paired.hub.as_str()),
-              Err(error) => home.event("vocorum-pair-failed", error.as_str()),
+            match pair_with(&home, link, Some(short)).await {
+              Ok(paired) => {
+                home.handed.over();
+                home.event("vocorum-paired", paired.hub.as_str());
+              }
+              Err(error) => {
+                home.handed.fails(&error);
+                home.event("vocorum-pair-failed", error.as_str());
+              }
             }
           });
           continue;
@@ -1583,6 +1591,7 @@ pub fn run() {
       app_icons::set_app_icon,
       waits::set_badge,
       pair,
+      link_failed,
       pair_by_code,
       pair_advanced,
       photos::scan_qr,

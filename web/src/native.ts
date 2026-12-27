@@ -140,6 +140,8 @@ export type AppAlert = { id: string; tag: string; channel_id?: string; message_i
 export const alertsThere = (): Promise<AppAlert[] | null> => appReady.then(() => (appCan('alerts-over') ? invoke<AppAlert[] | null>('alerts_there').catch(() => null) : []))
 export const alertsAway = (ids: string[]) => invoke('alerts_over', { ids }).catch(() => {})
 export const pairApp = (link: string) => invoke('pair', { link })
+/** Why the link the app paired from by itself came to nothing, said once. Null when there is nothing to say, and from an app that does not keep it. */
+export const linkFailure = () => invoke<string | null>('link_failed').catch(() => null)
 // A code typed from another device's screen (app feature "pair-code"). hub: the name shown under the
 // code, when the app found no hub by itself (its error then starts with NO_HUB). Errors start with a
 // fixed word: NO_HUB, BAD_CODE, NO_NETWORK.
