@@ -270,16 +270,24 @@ const isOver = (m: LiteMessage) => !m.components.length && OVER.test(m.content.t
 // The last thing said above a message.
 const saidAbove = (turn: LiteMessage[], at: number) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !isOver(m) && plainText(m.content.replace(FOOTER, '')))
 
-// What buttons sent as a message of their own stand under, whole: where the last thing said above them tells him about one
-// of them; else what it asks; else its last words.
-function wordsAbove(turn: LiteMessage[], at: number, labels: string[]) {
-  const said = saidAbove(turn, at)
-  // Spoilers are covered in the whole text first: one can run over several paragraphs.
-  const parts = said && hideSpoilers(said.content.replace(FOOTER, '')).split(/\n\s*\n/).map(plainText).filter(Boolean) || []
-  return parts.findLast((part) => labels.some((label) => part.includes(label))) ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? ''
-}
+// The last thing a text asks, in its own sentence. "Why now?" asks the reader nothing: he is told why.
+const ASKS_WORDS = 3
+const askedIn = (part: string) => part.split(/(?<=[.!?…]["”’)\]]*)\s+/).findLast((s) => /\?["”’)\]]*$/.test(s) && s.split(' ').length >= ASKS_WORDS)
 
-const before = (turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) => clip(wordsAbove(turn, turn.indexOf(asking), choices.map((c) => c.label)), 160)
+/** What a message says to one who reads only its question, whole: what it asks, then where it tells him about one of its
+ *  buttons; without a question that alone; else its last words. */
+function askingWords(content: string, labels: string[]) {
+  // Spoilers are covered in the whole text first: one can run over several paragraphs.
+  const parts = hideSpoilers(content.replace(FOOTER, '')).split(/\n\s*\n/).map(plainText).filter(Boolean)
+  const about = parts.findLast((part) => labels.some((label) => part.includes(label))), asks = parts.flatMap((part) => askedIn(part) ?? []).at(-1)
+  const words = about ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? ''
+  // One that asks by itself stays as it was written, unless its question would be cut off.
+  const whole = !asks || clip(words, BEFORE_MAX).includes(asks) ? words : words.includes(asks) ? `${asks} ${words.replace(asks, () => '').trim()}` : `${asks} ${words}`
+  // Called by his name, he is who reads it.
+  return whole.replace(/^(<@!?\d+>[,:]?\s*)+/, '')
+}
+const BEFORE_MAX = 160
+const before = (turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) => clip(askingWords(saidAbove(turn, turn.indexOf(asking))?.content ?? '', choices.map((c) => c.label)), BEFORE_MAX)
 
 /** What he answered with a press, or its agent took back: the question in words alone that stood above its buttons, with nothing
  *  asked between. Buttons that are still open are not answered: Kimaki closes every copy of the ones he pressed. */
@@ -304,8 +312,10 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   if (asking && fresh(asking.timestamp, ASK_TTL)) {
     const said = saidIn(turn, asking, ownerId)
     const whole = asked(said, ownerId)
-    const body = line(whole)
-    const choices = choicesOf(asking), above = !body && choices ? before(turn, asking, choices) : ''
+    const choices = choicesOf(asking), all = line(whole)
+    // One too long for a line would be cut off before its question.
+    const body = all.length > BEFORE_MAX && !permissionWords(whole) && askedIn(all) ? askingWords(whole, choices?.map((c) => c.label) ?? []) : all
+    const above = !body && choices ? before(turn, asking, choices) : ''
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
     // A question too long to be read whole here is answered where it can be read, and so is one about sudo: also where only
     // its code says so, or what stands above buttons sent alone, with a command that is a message of its own between them.

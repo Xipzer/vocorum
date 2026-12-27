@@ -165,6 +165,27 @@ describe('deriveState', () => {
     for (const words of ['The code is ||first\n\nsecond|| now.', 'It is ||first\n\nsecond\n\nKnown, let it in?|| so.', '||first\n\nsecond||']) expect(ask(words)?.before ?? '').not.toMatch(/first|second|Known/)
   })
 
+  test('buttons sent alone say what is asked first, then what they do', () => {
+    const ask = (words: string) => deriveState([owner('go'), bot(words), bot('', { components: buttons('Add it', 'Leave it out') })], OWNER, { now: NOW }).ask!.before
+    const does = 'What the buttons do: Add it: it goes into 0.2.7 if the checks pass. Leave it out: nothing changes.'
+    expect(ask(`It is built. One decision for you: do you want the lamp in the hall?\n\n${does}`)).toBe(`One decision for you: do you want the lamp in the hall? ${does}`)
+    // The last question counts, also after what the buttons do.
+    expect(ask(`Is it bright enough? It is.\n\n${does}\n\nMay it go in "today?"`)).toBe(`May it go in "today?" ${does}`)
+    // One that has both stays as it was written, unless its question would be cut off.
+    expect(ask('Add it puts the lamp in the hall. May I do that now?')).toBe('Add it puts the lamp in the hall. May I do that now?')
+    const long = 'Add it puts the lamp in the hall, over the door where the old one was, with the same switch and a new cable that is already in the wall and tested twice by now.'
+    expect(ask(`${long} May I do that now?`)).toMatch(/^May I do that now\? Add it puts the lamp in the hall, .+…$/)
+    // The same where the agent calls him by name, with buttons or without, and nothing changes in a short one.
+    const named = (words: string, ...more: LiteMessage[]) => deriveState([owner('go'), bot(`<@${OWNER}> ${words}`), ...more], OWNER, { now: NOW }).ask!.text
+    const report = 'The lamp is built and tested in both rooms, and the old one is in its box again, with the cable and the two screws that were left over from the first try.'
+    expect(named(`${report}\n\nShall the lamp go in?\n\n${does}`, bot('', { components: buttons('Add it', 'Leave it out') }))).toBe(`Shall the lamp go in? ${does}`)
+    expect(named(`${report}\n\nShall the lamp go in?`)).toBe('Shall the lamp go in?')
+    expect(named('The lamp is built. Shall it go in?\n\nNo hurry.')).toBe('The lamp is built. Shall it go in? No hurry.')
+    expect(named(`${report}\n\nLook at it tonight.`)).toMatch(/^The lamp is built and tested/)
+    // A question that only leads on is none, and without one it is as it was.
+    for (const lead of ['Why? It was dark.', 'Why now? It was dark.', 'It was dark.']) expect(ask(`${lead}\n\n${does}`)).toBe(does)
+  })
+
   test('disabled buttons do not wait', () => {
     const disabled = [{ type: 1, components: [{ type: 2, style: 3, label: 'Commit', custom_id: 'c', disabled: true }] }]
     expect(deriveState([owner('go'), bot(`Done\n${FOOTER}`, { components: disabled })], OWNER, { now: NOW }).state).toBe('done')
