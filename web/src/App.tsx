@@ -3051,7 +3051,7 @@ function Navigation() {
 
 // Lists a message is opened from that come back on Back (Main, leftList).
 const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links', 'asked'])
-type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'asked' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
+type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'asked' | 'threads' | 'members' | 'split' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'workspace'; channelId: string; /** Its address is left (Back, its X): it goes on its way out, and tells when it has. */ leaves?: true; /** Opened anew while the one before was still on that way. */ anew?: number } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
 // What a chat's page opens over itself. On an iPad Search alone: there the others are a card or a popover over the whole app.
 const OVER_PAGE = new Set(['search', 'threads', 'links', 'asked', 'agents', 'machines'])
 const staysUnder = (kind: string) => kind === 'search' || (isPhone() && OVER_PAGE.has(kind))
@@ -3483,7 +3483,11 @@ function Main() {
     if (!account) return
     const follow = () => {
       const id = boardForLocation(account)
-      setPanel(p => id && store.channel(id) ? (p?.kind === 'workspace' && p.channelId === id ? p : { kind: 'workspace', channelId: id }) : p?.kind === 'workspace' ? null : p)
+      setPanel(p => {
+        const was = p?.kind === 'workspace' ? p : null
+        if (!id || !store.channel(id)) return was && !was.leaves ? { ...was, leaves: true } : p
+        return was?.channelId !== id ? { kind: 'workspace', channelId: id } : was.leaves ? { kind: 'workspace', channelId: id, anew: (was.anew ?? 0) + 1 } : was
+      })
     }
     follow(); window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
@@ -3508,7 +3512,12 @@ function Main() {
     return () => window.removeEventListener(WORKSPACE_OPEN, openAt)
   }, [account, current, setCurrent])
   // An open Workspace has been seen: its button's mark for the agent's request goes.
-  const workspaceOpen = panel?.kind === 'workspace' ? panel.channelId : null
+  const workspaceOpen = panel?.kind === 'workspace' && !panel.leaves ? panel.channelId : null
+  const workspaceGone = useCallback(() => setPanel(p => p?.kind === 'workspace' && p.leaves ? null : p), [])
+  // Another chat came with the same step: the Workspace went with the one it was of.
+  useLayoutEffect(() => {
+    if (panel?.kind === 'workspace' && panel.leaves && panel.channelId !== current) workspaceGone()
+  }, [panel, current, workspaceGone])
   useEffect(() => {
     if (workspaceOpen) clearAsked(workspaceOpen)
   }, [workspaceOpen])
@@ -4122,7 +4131,7 @@ function Main() {
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
           onThreads={() => togglePanel({ kind: 'threads', channelId: channel.parent_id && state.threads.some((t) => t.id === channel.id) ? channel.parent_id : channel.id })}
           onMembers={() => members(channel.id)}
-          onWorkspace={() => { const open = panel?.kind === 'workspace' && panel.channelId === channel.id; setBoardLocation(state.me.id, channel.id, !open) }}
+          onWorkspace={() => { const open = workspaceOpen === channel.id; setBoardLocation(state.me.id, channel.id, !open) }}
         />
       ) : (
         <section className="chat no-channel">
@@ -4222,7 +4231,7 @@ function Main() {
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={closeOver} onOpen={openThread} onCreate={() => startThread(panel.channelId)} />}
-      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
+      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}.${panel.anew ?? 0}`} channelId={panel.channelId} ctx={ctx} leaves={panel.leaves} onGone={workspaceGone} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
       {panel?.kind === 'search' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={closeOver} onJump={jump} onOpen={(id) => (closeFor(id), open(id))} /></OverPage.Provider>}
       {panel?.kind === 'members' && (panel.modal && isPhone()
         ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={openLinked} /></PanelDrawer>

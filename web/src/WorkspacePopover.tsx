@@ -11,7 +11,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Attachment, Channel, Message } from './api.ts'
-import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
+import { boardForLocation, setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
 import { Failsafe } from './Failsafe.tsx'
 import { LitIcon } from './Empty.tsx'
@@ -198,14 +198,14 @@ function useRoom(on: boolean) {
   return room
 }
 
-type Props = { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: (channelId: string, messageId: string) => void }
+type Props = { channelId: string; ctx: MarkdownContext; /** Its address was left, and it is still drawn: `onGone` once it is off the screen. */ leaves?: boolean; onGone: () => void; onClose: () => void; onJump: (channelId: string, messageId: string) => void }
 
 // Drawn for what it shows, not each time the app around it is: its handlers reach it under one identity.
-export function WorkspacePopover({ channelId, ctx, ...handlers }: Props) {
-  return <Popover channelId={channelId} ctx={ctx} {...useStable(handlers)} />
+export function WorkspacePopover({ channelId, ctx, leaves, ...handlers }: Props) {
+  return <Popover channelId={channelId} ctx={ctx} leaves={leaves} {...useStable(handlers)} />
 }
 
-const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props) {
+const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, onClose, onJump }: Props) {
   drawn('workspace')
   const phone = useMediaQuery(PHONE)
   const { outputs, read, loading, more, loadEarlier } = useOutputs(channelId)
@@ -246,7 +246,10 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     const here = o?.versions[at]?.attachment
     return o && here && covered(o.versions.at(-1)!.attachment) ? `a:${here.id}` : `${i.id}@${versionAt(i, at)}`
   }
-  const address = useAddress()
+  // Once its address is left it keeps showing what it showed, for as long as it is on its way out.
+  const now = useAddress(), kept = useRef(now), left = leaves || (now === null && boardForLocation(viewer ?? '') !== channelId)
+  if (!left) kept.current = now
+  const address = left ? kept.current : now
   const want = parse(address)
   // Chosen once: looked at, it waits no more.
   const opensAt = useRef<string | null>(null)
@@ -280,7 +283,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   useEffect(() => {
     const was = named.current
     named.current = { last: address, away: address === null && (was.away || was.last !== null) }
-    if (!item || named.current.away) return
+    if (!item || left || named.current.away) return
     const value = addressOf(item, v)
     if (address !== value) setWorkspaceItem(viewer ?? '', channelId, value, false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -294,7 +297,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   useEffect(() => {
     // Keep the list live, but advance the reader on its own history entry.
     // Replacing the menu's entry would undo the advance on Escape or Back.
-    if (menuAt) return
+    if (menuAt || left) return
     const before = was.current
     was.current = item ? { id: item.id, latest } : null
     if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(viewer ?? '', channelId, addressOf(item, versionsOf(item) - 1), false)
@@ -353,12 +356,27 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       ? now : document.querySelector<HTMLElement>('.app > .chat .chat-history')
     focusBack(back, box.current)
   }
+  // Its own way out leaves the address once it is off the screen, and an address left first (Back, Forward, a link) takes
+  // the same way.
+  const off = useRef(false), addressLeft = useRef(leaves)
+  addressLeft.current = leaves
   const close = () => {
     giveBack()
-    if (phone) leave(box.current, onClose, popSheetMotion().out, true, () => { gone.current = false; setPull(null) })
-    else onClose()
+    const out = () => {
+      off.current = true
+      if (addressLeft.current) onGone()
+      else onClose()
+    }
+    if (phone) leave(box.current, out, popSheetMotion().out, true, () => { off.current = gone.current = false; setPull(null) })
+    else out()
   }
-  // Closed by its address (Back, Forward, a link) it unmounts without close: the keyboard still goes back.
+  useLayoutEffect(() => {
+    if (!leaves) return
+    if (off.current) onGone()
+    else close()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaves])
+  // Another chat in its place takes it out of the page without close: the keyboard still goes back.
   const leaving = useRef(giveBack)
   leaving.current = giveBack
   useLayoutEffect(() => () => leaving.current(), [])

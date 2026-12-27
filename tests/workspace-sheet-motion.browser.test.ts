@@ -55,6 +55,34 @@ test.skipIf(!behaviour)('it slides up from the foot of the screen, and down agai
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('Back takes it down the same way, as it was; opened again on that way, it comes up again and stays', async () => {
+  const { p, open, seen, sheet } = await phone(true)
+  try {
+    await open()
+    const at = (await seen()).at(-1)!
+    const back = async (ms: number) => {
+      await p.evaluate((ms) => { document.documentElement.style.setProperty('--popsheet-out', `${ms}ms`); history.back() }, ms)
+    }
+    await back(800)
+    await p.locator('.workspace-pop[data-leaving]').waitFor()
+    expect(await sheet.innerText()).toContain('Shots')
+    expect(await p.evaluate(() => Boolean(document.activeElement?.closest('.chat')))).toBe(true)
+    await sheet.waitFor({ state: 'detached' })
+    const down = await seen()
+    expect(down.at(-1)!.top, JSON.stringify(down)).toBeGreaterThan(at.top + 40)
+    expect(down.filter((x, i) => i && x.top < down[i - 1]!.top), 'it never comes back up').toEqual([])
+    expect(await p.evaluate(() => location.hash)).not.toContain('w=')
+    await open()
+    await back(3000)
+    await p.locator('.workspace-pop[data-leaving]').waitFor()
+    await p.evaluate(() => history.forward())
+    await p.locator('.workspace-pop:not([data-leaving])').waitFor()
+    await rest(p)
+    await p.waitForTimeout(3300)
+    expect((await seen()).at(-1)).toEqual(at)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('pulled down, it goes on from where the finger left it', async () => {
   const { p, open, seen, sheet } = await phone(true)
   try {
@@ -83,6 +111,10 @@ test.skipIf(!behaviour)('with motion reduced it is there, and gone, at once', as
     await open()
     await sheet.focus()
     await p.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    expect(new Set((await seen()).map((x) => x.top)).size).toBe(1)
+    await open()
+    await p.evaluate(() => history.back())
     await sheet.waitFor({ state: 'detached' })
     expect(new Set((await seen()).map((x) => x.top)).size).toBe(1)
   } finally { await p.context().close() }
