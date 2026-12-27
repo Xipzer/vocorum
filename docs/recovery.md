@@ -22,6 +22,8 @@ without it nobody can open that backup. You can see it again in **Settings, Back
 - `vocorum backup --nightly` says the same in a terminal. There you can also choose another computer that you reach
   by SSH without a password: `vocorum backup --nightly sftp:sam@example.com:/backups/vocorum`.
 
+So far this has been tried with a hub on Linux only, not yet with one on Windows or on a Mac.
+
 `vocorum backup ~/vocorum-backup` makes one whole copy at once, for example before a change you are unsure of. It is
 not locked and holds the hub's keys: keep it as private as the hub.
 
