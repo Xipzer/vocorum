@@ -168,7 +168,8 @@ export const DRAFT_KEPT_MAX = 25 * 1024 * 1024
 /** What an upload of it is known by on this device: an edited picture keeps its key, and with the time of its bytes one never
  *  goes on where another stopped. A photo of the phone's library the app names by its bytes as well. */
 export const uploadedAs = (u: Pick<DraftFile, 'key' | 'library' | 'file' | 'small' | 'less' | 'there'>) => (u.library && !u.small ? u.key + (u.less ? ':less' : '') : `${u.key}:${(sends(u) ?? u.there!.file).lastModified}`)
-export const uploadName = ({ name, spoiler, small }: Pick<DraftFile, 'name' | 'spoiler' | 'small'>) => (spoiler ? 'SPOILER_' : '') + (small ? name.replace(/\.hei[cf]$/i, '.jpg') : name)
+const nameOf = ({ name, small }: Pick<DraftFile, 'name' | 'small'>) => (small ? name.replace(/\.hei[cf]$/i, '.jpg') : name)
+export const uploadName = (u: Pick<DraftFile, 'name' | 'spoiler' | 'small'>) => (u.spoiler ? 'SPOILER_' : '') + nameOf(u)
 /** The bytes of it that this page has and sends. */
 export const sends = (u: Pick<DraftFile, 'file' | 'small'>) => u.small ?? u.file
 /** image, video, or what its type says. */
@@ -297,7 +298,8 @@ export function createDraftFiles(deps: {
       if (u.library) return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, library: u.library, ...(u.less && { less: u.less }), ...(u.whole && { whole: u.whole }), ...(u.small && fits && { file: whatOf(u.small), blob: u.small }), ...(u.attachment && { attachment: u.attachment }) }]
       if (!bytes) return []
       if (!fits && !u.attachment) return []
-      return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: whatOf(bytes), ...(fits && { blob: bytes }), ...(u.attachment && { attachment: u.attachment }), ...(u.note && { note: u.note }) }]
+      // The smaller one is all that is kept of it, under the name it goes up by.
+      return [{ key: u.key, name: nameOf(u), description: u.description, spoiler: u.spoiler, file: whatOf(bytes), ...(fits && { blob: bytes }), ...(u.attachment && { attachment: u.attachment }), ...(u.note && { note: u.note }) }]
     })
   }
   // One write at a time per draft, in order, each with the draft as it is by then; never
@@ -556,7 +558,7 @@ export function createDraftFiles(deps: {
         if (!(e instanceof UnreadableFile) || !bytes) return failed()
         if (u.library) {
           // The library has it still.
-          patch(home(draft, key), key, { small: undefined, upload: undefined })
+          patch(home(draft, key), key, { small: undefined, whole: true, upload: undefined })
           start(home(draft, key), key, quiet)
           return jobs.get(key)!
         }

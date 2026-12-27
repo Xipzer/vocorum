@@ -641,3 +641,21 @@ test('an app that makes them smaller itself is asked to, under a name of its own
   await after.settle()
   expect(after.going.map((g) => [g.less, g.key])).toEqual([[true, `${key}:less`]])
 })
+
+test('a HEIC from Files, made smaller, goes on under the same name after a restart', async () => {
+  const make = async () => new File([new Uint8Array(9)], 'x.jpg', { type: 'image/jpeg', lastModified: 7 })
+  const disk = new Map<string, KeptFile[]>(), up: string[] = []
+  const page = () => createDraftFiles({
+    upload: (_f, filename, _p, _s, key) => { up.push(`${filename} ${key}`); return new Promise(() => {}) },
+    small: { wants: () => true, make }, fetchBack: async () => null,
+    keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) },
+    library: async () => null,
+  } as never)
+  const settle = () => new Promise((r) => setTimeout(r, 5))
+  const one = page()
+  one.add('draft:a', [new File([new Uint8Array(99)], 'x.heic', { type: 'image/heic', lastModified: 3 })])
+  await settle(); await one.flushed(); await settle()
+  const two = page()
+  await two.restore('draft:a'); await settle()
+  expect(up).toEqual([`x.jpg ${one.list('draft:a')[0]!.key}:7`, up[0]])
+})
