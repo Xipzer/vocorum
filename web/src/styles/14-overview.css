@@ -2,6 +2,10 @@
 .overview .messages {
   background: var(--bg-2);
 }
+/* No message box stands under such a page: its last card ends above the home bar, with the room a page of Settings has there. */
+.overview > .messages:not(.chat-history) {
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+}
 /* The rows take the padding of what holds them. */
 .ov {
   min-width: 0;

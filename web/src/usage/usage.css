@@ -3,7 +3,7 @@
 .usage > .messages { overflow-y: var(--lane-y); }
 .usage .us {
   --us-side: max(var(--page-inset, 16px), 2%);
-  padding: 8px calc(var(--us-side) - var(--lane)) 48px var(--us-side);
+  padding: 8px calc(var(--us-side) - var(--lane)) 0 var(--us-side);
   container-type: inline-size;
   max-width: var(--measure-wide);
   /* The settings rows' own measures, as in the settings dialog. */
