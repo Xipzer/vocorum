@@ -434,6 +434,26 @@ check('signing in on a computer is said where he pressed, and nothing moves', as
   await done(p)
 }, 60_000)
 
+// On an iPad and a computer the card stands in the middle, with room round it.
+check('a card taller than the window, or than what a keyboard leaves of it, is scrolled to its end with the room under it', async () => {
+  for (const where of ['tablet', 'computer'] as const) {
+    const p = await open(where), { width, keys } = SIZES[where]
+    await press(p, 'Advanced setup')
+    await expect.poll(() => p.locator('.first').count()).toBe(1)
+    if (keys) await p.locator('#adv-code').focus().then(() => keyboard(p, where))
+    else await p.setViewportSize({ width, height: 420 })
+    const { tall, under } = await p.evaluate((keys) => {
+      const page = document.querySelector('.first')!, card = page.querySelector('.login-card')!
+      page.scrollTo({ top: page.scrollHeight, behavior: 'instant' })
+      const { height, bottom } = card.getBoundingClientRect()
+      return { tall: height - (innerHeight - keys), under: Math.round(innerHeight - keys - bottom) }
+    }, keys)
+    expect(tall, `${where}: taller than its room`).toBeGreaterThan(-48)
+    expect(under, where).toBe(24)
+    await done(p)
+  }
+}, 60_000)
+
 // The keyboard lies over the page. What he types in and what he presses then are whole, over it.
 for (const where of ['phone', 'small', 'side'] as const)
   check(`${where}: with the keyboard up the field he is in and the button are whole over it, on every step`, async () => {

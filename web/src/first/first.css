@@ -1069,6 +1069,8 @@ form > .code-field + .first-group:not(:last-child) {
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .first {
     display: grid;
+    /* As tall as the card: one that is taller than the window ran out of its row, and over the room under it. */
+    grid-template-rows: minmax(max-content, 1fr);
     place-items: safe center;
     --overlay-pad: 24px;
   }
