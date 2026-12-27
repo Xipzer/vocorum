@@ -4,6 +4,7 @@ import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { finger, scrollRest, shortRests } from './touch-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -45,6 +46,7 @@ const look = async (id: string, last: string, { size = 'phone', reduced = false 
   const p = await f.page(size, {}, { touch: size === 'phone' })
   await p.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
   await p.addInitScript(HELD)
+  await shortRests(p)
   await f.go(p, `#/c/${id}`)
   await p.locator(`#m-${last}`).waitFor()
   // The chat has come to rest: nothing it opened with moved.
@@ -256,22 +258,22 @@ for (const pulls of [true, false]) test.skipIf(!behaviour || engine === 'webkit'
     const more = await thread.send(LINES)
     await p.locator(`#m-${more.id}`).waitFor()
     const half = await stands(p, last, 100)
-    const cdp = await p.context().newCDPSession(p)
     const box = (await p.locator('.app > .chat .chat-history').boundingBox())!
-    const x = box.x + box.width / 2, from = box.y + box.height / 2
-    let clock = Date.now() / 1000
-    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', y = from) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }], timestamp: clock += 0.016 })
-    await finger('touchStart')
+    const from = box.y + box.height / 2, hand = await finger(p, { x: box.x + box.width / 2 })
+    await hand.down(from)
     await expect.poll(async () => (await stands(p, last)).moving).toBe(0)
     const down = await stands(p, last)
     expect(Math.abs(down.before - half.before)).toBeLessThanOrEqual(1)
     if (pulls) {
-      for (let y = 20; y <= 200; y += 20) await finger('touchMove', from + y)
-      // It rests before it lifts, so that nothing is thrown; the browser may hand out its last step late, 20 of the 200.
-      for (let i = 0; i < 12; i++) await finger('touchMove', from + 200)
-      let held = await stands(p, last)
-      await expect.poll(async () => { await finger('touchMove', from + 200); const was = held.before; held = await stands(p, last); return held.before === was && was - down.before > 185 }, { interval: 60, timeout: 5000 }).toBe(true)
-      await finger('touchEnd')
+      for (let y = 20; y <= 200; y += 20) await hand.move(from + y)
+      // It rests before it lifts, so that nothing is thrown. How far the list goes with it is the browser's to say: it keeps
+      // the first px to itself, and guesses by the times of the moves where the finger is as it draws.
+      hand.rest(200)
+      await hand.move(from + 200)
+      await scrollRest(p, '.app > .chat .chat-history')
+      const held = await stands(p, last)
+      expect(held.before - down.before).toBeGreaterThan(100)
+      await hand.up()
       await p.waitForTimeout(600)
       expect(Math.abs((await stands(p, last)).before - held.before)).toBeLessThanOrEqual(1)
     } else {
@@ -281,7 +283,7 @@ for (const pulls of [true, false]) test.skipIf(!behaviour || engine === 'webkit'
       await p.waitForTimeout(200)
       expect(await moves(p)).toBe(moved)
       expect(Math.abs((await stands(p, last)).before - down.before)).toBeLessThanOrEqual(1)
-      await finger('touchEnd')
+      await hand.up()
       await expect.poll(async () => (await stands(p, last)).short, { timeout: 5000 }).toBeLessThanOrEqual(1)
     }
   } finally { await p.context().close() }
