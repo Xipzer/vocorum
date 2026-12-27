@@ -13,8 +13,8 @@
 .outline-rows { pointer-events: none; }
 /* As a row that stands there itself (settings.css). */
 .settings-layer.phone .settings-heading + .outlines[data-of='setting'] { margin-top: 8px; }
-/* The words in them breathe with their list, not each for itself. */
-.outlines.outlines :is(.to-come, .shape-to-come) { animation: none; }
+/* The words and pictures in them breathe with their list, not each for itself. */
+html .outlines.outlines :is(.to-come, .shape-to-come) { animation: none; }
 .outlines .to-come { max-width: 100%; background: var(--skeleton); clip-path: inset(max(2px, 50% - 6px) 0 round 6px); }
 .outlines .to-come.name { background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 8.8%); }
 /* Words that may wrap: a bar for each line they take, however many those are on this width. */

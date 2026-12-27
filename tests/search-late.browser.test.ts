@@ -279,3 +279,22 @@ test.skipIf(!ready)('desktop: a letter typed over the finds draws none of them a
     await expect.poll(() => p.locator('[data-result] mark, [data-result] .snippet').count()).toBeGreaterThan(5)
   } finally { await p.context().close() }
 }, 60_000)
+
+// Of what loads the list breathes as one. Its pictures did so once more by themselves, twice as deep, and a slow computer had
+// some thirty motions to begin at a letter.
+test.skipIf(!ready)('desktop: the shapes of finds on their way have one motion, their list\'s', async () => {
+  const p = await open('desktop', {})
+  let answer = () => {}
+  const held = new Promise<void>((done) => { answer = done })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.route((url) => url.pathname === '/client/search', async (route) => { await held; await route.fallback().catch(() => {}) })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await search(p, 'anything')
+    const shapes = p.locator('.search-body .outlines')
+    await shapes.locator('.shape-to-come').first().waitFor({ state: 'attached' })
+    await p.waitForTimeout(400)
+    const moving = await shapes.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => ((a.effect as KeyframeEffect).target as Element).className))
+    expect([...new Set(moving)]).toEqual(['outlines'])
+  } finally { answer(); await p.context().close() }
+}, 60_000)
