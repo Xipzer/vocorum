@@ -4,6 +4,7 @@
 // the test (serveLikeTailscale). SLOW_PAGE=8 slows its pages, to prove a fix for a failure that
 // comes with load (slowPages in helpers.ts). It begins when it has a place (browser-place.ts). Every test file, of any kind,
 // is ended when it stands still (hang-watch.ts).
+import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest'
 import { browserPlace, sayWaiting } from './browser-place.ts'
@@ -17,6 +18,8 @@ process.env['VOCORUM_SYSTEMCTL'] ??= '/bin/false'
 process.env['VOCORUM_PROC'] ??= '/nonexistent'
 // Nor does a command here tell the hub this machine runs to read its files again: nobody listens on port 9.
 process.env['VOCORUM_PORT'] ??= '9'
+// Nor does one that names no hub mean the hub of this computer, whose people and servers are real.
+process.env['VOCORUM_DIR'] ??= path.join(os.tmpdir(), 'no-hub')
 
 // Here, not in a hook: a hook has a time limit, and the file's own begin after this. Of the hooks at the end the first
 // one named runs last.
