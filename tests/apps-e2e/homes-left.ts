@@ -13,6 +13,7 @@ import path from 'node:path'
 import tls from 'node:tls'
 import { his, line } from './homes-away.ts'
 import { IOS_SAID } from './ios.ts'
+import { photoSays } from './photo-says.ts'
 import type { Kit } from './homes.ts'
 
 const mac = process.env['VOCORUM_E2E_MAC'] ?? 'mac', HAND = '/tmp/vocorum-ios-hand'
@@ -505,34 +506,33 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   // megapixels, 6 MB each as the app sends them today. The line is as his was: 340 kB/s for all connections together.
   const LINE = 340_000, PHONE = { longest: 3840, quality: 0.8 }
   const features = await on<string[]>('own', `fetch('/app/info').then((r) => r.json()).then((i) => i.features)`)
-  let added = 0
+  let added = 0, grain = 0
+  /** With as much noise as makes them 6 MB as the app sends them today. */
   const heic = (count: number) => {
+    const picture = (noise: string, seed: string, file: string) => `/opt/homebrew/bin/ffmpeg -v error -y -f lavfi -i "testsrc2=size=4536x8064:rate=1,noise=alls=${noise}:allf=t:all_seed=${seed}" -frames:v 1 "${file}" </dev/null`
+    grain ||= Number(sh(`f=${HAND}/large; for n in 2 3 4 5 6 8 10 12 16; do ${picture('$n', '1', '$f.png')}; sips -s format jpeg -s formatOptions 90 "$f.png" --out "$f.jpg" >/dev/null; [ $(stat -f %z "$f.jpg") -gt 5500000 ] && break; done; rm "$f.png" "$f.jpg"; echo $n`))
     sh(`for i in $(seq ${count}); do f=${HAND}/large-$i
-      /opt/homebrew/bin/ffmpeg -v error -y -f lavfi -i "NOISE:allf=t:all_seed=$((i + ${added}))" -frames:v 1 "$f.png" </dev/null
+      ${picture(String(grain), `$((i + ${added}))`, '$f.png')}
       sips -s format heic "$f.png" --out "$f.heic" >/dev/null; xcrun simctl addmedia "$udid" "$f.heic" >/dev/null; rm "$f.png" "$f.heic"; done; sleep 2`)
     added += count
   }
-  /** The numbers the page gives the app from here on; none: as before `photos-size`. */
-  const asks = (form: typeof PHONE | null) => on('own', `(${form ? `localStorage.setItem('trial-size', '${JSON.stringify(form)}')` : `localStorage.removeItem('trial-size')`}, 1)`)
-  /** Of what came: how large each is, and its sides. */
-  const came = async (text: string) => Promise.all((await messages(text))[0]!.attachments.map(async ({ id }) => {
-    const bytes = fs.readFileSync(A.hub.attachments.fileOf((await A.hub.attachments.known(id))!))
-    for (let at = 2; bytes[0] === 0xff && at < bytes.length;) {
-      const mark = bytes[at + 1]!
-      if (mark >= 0xc0 && mark <= 0xc3) return { size: bytes.length, sides: `${bytes.readUInt16BE(at + 7)}x${bytes.readUInt16BE(at + 5)}` }
-      at += 2 + bytes.readUInt16BE(at + 2)
-    }
-    return { size: bytes.length, sides: 'no JPEG' }
-  }))
+  /** What he chose in Settings: the size of a phone's photo on mobile data for always, or the original. */
+  const asks = (form: typeof PHONE | null) => on('own', `(localStorage.setItem('photos:quality', '${form ? 'saver' : 'best'}'), 1)`)
+  const fileAt = async (id: string) => fs.readFileSync(A.hub.attachments.fileOf((await A.hub.attachments.known(id))!))
+  /** Of what came: how large each is, its sides, and what it says beside. */
+  const came = async (text: string) => Promise.all((await messages(text))[0]!.attachments.map(async ({ id }) => { const bytes = await fileAt(id); return { size: bytes.length, ...photoSays(bytes) } }))
   const kb = (bytes: number) => Math.round(bytes / 1000)
-  const sized = async (what: string, does: () => Promise<unknown>) => { if (features?.includes('photos-size')) await inBox(what, () => does().finally(() => asks(null)), 'size') }
+  const sized = async (what: string, does: () => Promise<unknown>) => { if (features?.includes('photos-size')) await inBox(what, () => does().finally(() => on('own', `(localStorage.removeItem('photos:quality'), 1)`)), 'size') }
+  /** Until the sheet lists all there are; a new Simulator has some of its own. */
+  const listed = async () => box.relist(Number(await on<number>('own', `window.__TAURI_INTERNALS__.invoke('photos_recent', { limit: 60 }).then((all) => all.filter((one) => one.kind === 'image').length)`)))
   if (only.some((one) => one.startsWith('size'))) heic(8)
 
   await sized('PNG and what is small already goes byte for byte, a picked one is made smaller as one of the library', async () => {
     line.is(GOOD); await asks(PHONE)
     const text = 'BYTE FOR BYTE'
-    await box.relist(8 + large.length + pictured.length); await box.write(text); await box.library('Photo', 3, 8 + 2); await box.send()
-    await within(text, 60, () => inChat(text)); await once(text)
+    await listed(); await box.write(text); await box.library('Photo', 3, 8 + 2)
+    at = Date.now(); ups = []; before = line.up()
+    await box.send(); await within(text, 60, () => inChat(text)); await once(text)
     assert.deepEqual((await files(text)).sort(), [...large].sort())
     await on('own', `(window.__p = {}, window.__TAURI_INTERNALS__.invoke('photos_pick').then((p) => { window.__p.picked = p }, (e) => { window.__p.failed = String(e) }), 1)`)
     await sleep(3000); sh(`touch ${HAND}/asks/pick`)
@@ -554,7 +554,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   for (const away of [54, 1]) for (const form of [null, PHONE]) await sized(`eight of 6 MB, the phone put away ${away} s after Send, ${form ? 'smaller' : 'as today'}`, async () => {
     line.is(LINE, true); await asks(form)
     const text = `EIGHT ${away} ${form ? 'SMALLER' : 'TODAY'}`, way = 'another app in front', from = line.up()
-    await box.relist(8 + large.length + pictured.length); await box.write(text); await box.library('Photo', 8)
+    await listed(); await box.write(text); await box.library('Photo', 8)
     if (away > 1) {
       at = Date.now(); ups = []; before = line.up()
       await box.send()
@@ -582,10 +582,10 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   })
 
   // Another form would be another upload at the hub under the same name, and what is up of the first is lost.
-  for (const [first, then, how] of [[PHONE, null, 'a pause'], [null, PHONE, 'a pause'], [PHONE, null, 'a new start of the app']] as const) await sized(`half up ${first ? 'smaller' : 'as it is'}, then ${how} and the page asks for the other: it goes on as it began, one upload at the hub`, async () => {
+  for (const [first, then, how] of [[PHONE, null, 'a pause'], [null, PHONE, 'a pause'], [PHONE, null, 'a new start of the app']] as const) await sized(`half up ${first ? 'smaller' : 'as it is'}, then ${how} and he chooses the other: it goes on as it began, one upload at the hub`, async () => {
     const text = `HELD ${first ? 'SMALLER' : 'AS IT IS'} ${how}`, had = await hubHas(), whole = first ? 1_000_000 : 6_000_000
     line.is(whole / 12, true); await asks(first)
-    await box.relist(8 + large.length + pictured.length); await box.write(text)
+    await listed(); await box.write(text)
     const from = line.up()
     await box.library('Photo', 1); await upBy(from, whole * 0.45)
     const once1 = await hubHas()
@@ -602,6 +602,33 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.deepEqual([once1.open - had.open, twice.open - had.open + twice.lying - had.lying, end.open - had.open, end.lying - had.lying], [1, 1, 0, 0])
     assert.ok(all < 1.35 * got!.size, `${kb(all)} kB went up for ${kb(got!.size)}`)
     return `in the chat ${took} s after Send; ${kb(all)} kB in all for ${kb(got!.size)}`
+  })
+
+  // The page keeps with each photo how it began (web/src/draft.ts `less`). The app does not go by that alone.
+  await sized('half up smaller, then the page asks for the original under the same name, also after a new start: the app keeps to the first', async () => {
+    const had = await hubHas(), from = line.up()
+    const up = (token: string, form: typeof PHONE | null) => on('own', `(async () => {
+      const inv = window.__TAURI_INTERNALS__.invoke, [photo] = await inv('photos_recent', { limit: 1 })
+      window.__p = {}
+      inv('photos_upload', { id: photo.id, token: '${token}', progress: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback(() => {}), parts: 'box:held-form', ...${JSON.stringify(form ?? {})} }).then((d) => { window.__p.done = d }, (e) => { window.__p.failed = JSON.stringify(e) })
+      return 1
+    })()`)
+    const rest = (token: string) => on('own', `window.__TAURI_INTERNALS__.invoke('photos_upload_cancel', { token: '${token}', keep: true, rest: true }).then(() => 1)`)
+    line.is(80_000, true)
+    await up('held-1', PHONE); await until('some of it is up', () => line.up() - from > 250_000, 60)
+    await rest('held-1'); await sleep(1000)
+    let was = line.up()
+    await up('held-2', null); await until('more of it is up', () => line.up() - was > 200_000, 60)
+    const second = await hubHas()
+    await sleep(1500); kill(); await stop(); await start(true); await signedIn()
+    line.is(GOOD)
+    await up('held-3', null)
+    const id = await until('it is whole', () => on<string>('own', `window.__p.failed ? 'failed ' + window.__p.failed : window.__p.done?.id ?? ''`), 60) as string
+    const got = photoSays(await fileAt(id)), size = (await fileAt(id)).length, end = await hubHas(), all = line.up() - from
+    assert.equal(got.sides, '2160x3840')
+    assert.deepEqual([second.open - had.open, end.open - had.open, end.lying - had.lying], [1, 0, 1])
+    assert.ok(all < 1.5 * size, `${kb(all)} kB went up for ${kb(size)}`)
+    return `${got.sides}, ${kb(all)} kB in all for ${kb(size)}`
   })
 
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
@@ -645,6 +672,38 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.equal((await messages(text))[0]!.attachments.length, count)
     for (let n = 1; n <= count; n++) assert.ok(lines.some((l) => l.includes(`file ${n} of ${count};`)) || took < 5, `iOS never had file ${n}: ${lines.join(' | ')}`)
     return `${gone}; ${made.filter((l) => l.time <= pressed).length} ready before Send, the last ${Math.max(0, made.at(-1)!.time - pressed)} ms after it; ${Math.min(...each)} to ${Math.max(...each)} ms each; in the chat after ${took} s`
+  })
+
+  // The last case with photos: they are dated far ahead, to stand first in the library.
+  await sized('a photo with the place in EXIF and in XMP, HEIC and JPEG: made smaller it has neither, but its time, and stands upright', async () => {
+    line.is(GOOD)
+    execFileSync('ssh', [mac, `cat > ${HAND}/placed.swift`], { input: fs.readFileSync(path.join(import.meta.dirname, 'placed.swift')) })
+    const there = Number(await on<number>('own', `document.querySelectorAll('.attach-tile[aria-label^=Photo]').length`))
+    sh(`cd ${HAND}; xcrun swiftc -O placed.swift -o placed
+      /opt/homebrew/bin/ffmpeg -v error -y -f lavfi -i "testsrc2=size=8064x4536:rate=1,noise=alls=${grain}:allf=t:all_seed=77" -frames:v 1 placed.png </dev/null
+      for k in heic jpg; do ./placed placed.png placed.$k; xcrun simctl addmedia "$udid" placed.$k >/dev/null; done; sleep 2`)
+    const PLACED = '2037:05:04 10:20:30', said = (of: ReturnType<typeof photoSays>) => ({ exifPlace: of.exifPlace, xmpPlace: of.xmpPlace, taken: of.taken })
+    for (const kind of ['heic', 'jpg']) {
+      const original = photoSays(execFileSync('ssh', [mac, `cat ${HAND}/placed.${kind}`], { maxBuffer: 1 << 28 }))
+      assert.deepEqual(said(original), { exifPlace: true, xmpPlace: true, taken: PLACED }, `the ${kind} proves nothing: ${JSON.stringify(original)}`)
+    }
+    const results: string[] = [], stands = (one: ReturnType<typeof photoSays>) => { const [w, h] = one.sides!.split('x').map(Number) as [number, number]; return (w > h) !== one.turned > 4 ? 'wide' : 'high' }
+    let today: string[] = []
+    for (const form of [null, PHONE]) {
+      const text = `PLACED ${form ? 'SMALLER' : 'TODAY'}`
+      await asks(form); await box.write(text); if (!form) await box.relist(there + 2)
+      await box.library('Photo', 2)
+      at = Date.now(); ups = []; before = line.up()
+      await box.send(); await within(text, 60, () => inChat(text)); await once(text)
+      const got = await came(text)
+      assert.equal(got.length, 2)
+      // The library gave the app the file with its places: a JPEG goes as it is.
+      if (!form) { assert.ok(got.some((one) => one.exifPlace && one.xmpPlace && one.taken === PLACED), JSON.stringify(got)); today = got.map(stands) }
+      else for (const one of got) assert.deepEqual([said(one), one.turned, ['3840x2160', '2160x3840'].includes(one.sides!)], [{ exifPlace: false, xmpPlace: false, taken: PLACED }, 1, true], JSON.stringify(one))
+      if (form) assert.deepEqual([got.map(stands), got.some((one) => one.sides === '2160x3840')], [today, true], JSON.stringify(got))
+      results.push(`${form ? 'smaller' : 'today'}: ${got.map((one) => `${kb(one.size)} kB, place in EXIF ${one.exifPlace}, in XMP ${one.xmpPlace}, ${one.taken}, ${one.parts.join(' + ')}`).join('; ')}`)
+    }
+    return results.join(' | ')
   })
 
   // Over a line that is there already iOS may begin without asking the app about the certificate (Away.swift).
