@@ -12,6 +12,7 @@ import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { parseTags, readAppliedTags, readAvailableTags, type ForumTag } from 'discord-digital-twin/src/forum-tags'
 import { channelToAPI, messageToAPI } from 'discord-digital-twin/src/serializers'
+import { snowflakeTime } from './discord/rest.ts'
 import { keepsFromAgents, P } from './access.ts'
 import { attemptOf } from './attempts.ts'
 import { HttpError } from './auth.ts'
@@ -345,6 +346,26 @@ export class Community {
     const changed = [...ids.filter((id) => !before.includes(id)), ...before.filter((id) => !ids.includes(id))]
     if (available.some((t) => t.moderated && changed.includes(t.id)) && !(await this.hub.access.can(v.userId, forum.id, P.MANAGE_THREADS))) throw new HttpError(403, 'Only people with Manage Threads can apply that tag')
     return ids
+  }
+
+  /** Whom an invitation made and who never came: no device ever, in no server, no code that works, and nothing said. Nobody
+   *  meets them again, but in the list of people and as a name that is taken. Somebody from Discord was here before the code. */
+  async forgetNeverCame(): Promise<number> {
+    const asked = (await this.db.execute({ sql: `SELECT user_id, min(created_at) AS at FROM pairings WHERE user_id IS NOT NULL AND user_id != ?1
+      AND user_id NOT IN (SELECT user_id FROM pairings WHERE user_id IS NOT NULL AND (used_at IS NOT NULL OR expires_at > ?2))
+      AND user_id NOT IN (SELECT user_id FROM devices WHERE user_id IS NOT NULL) AND user_id NOT IN (SELECT user_id FROM guests)
+      AND user_id NOT IN (SELECT user_id FROM profiles WHERE tailscale_login IS NOT NULL)
+      AND user_id NOT IN (SELECT user_a FROM dm_channels UNION SELECT user_b FROM dm_channels) GROUP BY user_id`, args: [this.hub.options.config.ownerUserId, Date.now()] })).rows
+      .filter((r) => r['at'] != null && Math.abs(Number(r['at']) - snowflakeTime(String(r['user_id']))) < 60_000).map((r) => String(r['user_id']))
+    let gone = 0
+    for (const id of asked) {
+      const of = { where: { userId: id } }
+      if (await this.hub.store.openCode(id) || await this.prisma.guildMember.count(of) || await this.prisma.threadMember.count(of) || await this.prisma.reaction.count(of) || await this.prisma.message.findFirst({ where: { authorId: id }, select: { id: true } })) continue
+      gone += (await this.prisma.user.deleteMany({ where: { id, bot: false } })).count
+      await this.db.batch(['pairings', 'profiles'].map((table) => ({ sql: `DELETE FROM ${table} WHERE user_id = ?`, args: [id] })), 'write')
+    }
+    if (gone) console.log(`[people] ${gone} invited who never came ${gone === 1 ? 'was' : 'were'} taken out`)
+    return gone
   }
 
   // People who have never had a device: imported from Discord, or invited and not yet joined.

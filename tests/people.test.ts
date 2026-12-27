@@ -266,3 +266,27 @@ test('in a server with no machine, the agents\' bot is not a member and its mach
   expect(state.machines).toEqual([])
   expect(state.presence[t.config.botUserId]).toBeUndefined()
 })
+
+test('whom an invitation made and who never came is gone at the next start, and nobody else', async () => {
+  const names = async () => (await t.hub.twin.prisma.user.findMany({ where: { bot: false } })).map((u) => u.username)
+  const invited = async (username: string) => (await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username } })).user.id as string
+  const out = async (id: string) => { await owner.json(`/client/guilds/${t.config.guildId}/members/${id}`, { method: 'DELETE' }) }
+  const never = await invited('nevercame'), open = await invited('codeworks'), wrote = await invited('wrote'), member = await invited('stillin'), tailnet = await invited('tailnet')
+  for (const id of [never, open, wrote, tailnet]) await out(id)
+  // From Discord, and once given a code: that person was there before any code.
+  const discord = await t.hub.twin.createUser({ id: '1400000000000000001', username: 'fromdiscord' })
+  await t.hub.store.createPairing("fromdiscord's first device", { userId: discord, ttlMs: -1 })
+  await t.hub.store.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE user_id IN (?, ?, ?, ?)', args: [never, wrote, member, tailnet] })
+  // Comes in by the name Tailscale gives, with no code.
+  await t.hub.store.db.execute({ sql: "INSERT INTO profiles (user_id, tailscale_login) VALUES (?1, 'sam@example.com') ON CONFLICT (user_id) DO UPDATE SET tailscale_login = excluded.tailscale_login", args: [tailnet] })
+  await t.hub.store.createPairing("codeworks's first device", { userId: open })
+  const { createdAt: _, ...said } = (await t.hub.twin.prisma.message.findFirst({ where: { channelId: general.id } }))!
+  await t.hub.twin.prisma.message.create({ data: { ...said, id: '1500000000000009001', authorId: wrote, nonce: null } as never })
+  const before = await names()
+  expect(await t.hub.community.forgetNeverCame()).toBe(1)
+  expect(before.filter((n) => n !== 'nevercame')).toEqual(await names())
+  expect(before).toContain('nevercame')
+  // The name is free again.
+  expect(await invited('nevercame')).not.toBe(never)
+  expect(await t.hub.community.forgetNeverCame()).toBe(0)
+})

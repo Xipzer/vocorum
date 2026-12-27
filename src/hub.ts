@@ -755,6 +755,7 @@ export class Hub {
       const owed = await this.twin.announceOwed()
       if (owed) console.log(`[hub] ${owed} message${owed === 1 ? '' : 's'} taken before the last stop given out now`)
     })
+    void this.community.forgetNeverCame().catch((error) => console.error('[people]', error))
     this.updates.start()
     this.agentUpdate.start()
     void startsWithComputer(this.options.paths).catch((error: Error) => console.error('[start]', error.message))
