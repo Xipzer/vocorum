@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import net from 'node:net'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Events, type AnyThreadChannel } from 'discord.js'
+import { asPage } from './as-page.ts'
 import { throwawayHub } from './hub.ts'
 import { launchLinux } from './linux.ts'
 import { nobodyAt, WATCHES } from './why.ts'
@@ -267,7 +268,7 @@ try {
       let over = 0
       const back = page === 'works' ? sleep(1_000).then(() => line.stands(10_000)) : page === 'stands' ? line.stands(10_000) : (line.leaves(), sleep(12_000).then(() => line.comes()))
       void back.then(() => { over = performance.now() })
-      await run.eval(`(window.said = {}, ((asks) => { for (const [what, init] of Object.entries(asks)) { const began = performance.now(); fetch('/client/channels/${hub.demo.kimaki.id}/messages?limit=5&n=' + began + (init.method && '${page}' === 'works' ? '&works' : ''), { cache: 'no-store', ...init }).then(async (r) => { const text = await r.text(); return r.ok ? r.status : r.status + ' ' + text }, (e) => e.name).then((status) => { window.said[what] = [status, Math.round(performance.now() - began)] }) } })({ read: {}, write: { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: '${text}' }) } }), 1)`)
+      await run.eval(`(window.said = {}, ((asks) => { for (const [what, init] of Object.entries(asks)) { const began = performance.now(); fetch('/client/channels/${hub.demo.kimaki.id}/messages?limit=5&n=' + began + (init.method && '${page}' === 'works' ? '&works' : ''), { cache: 'no-store', ...init }).then(async (r) => { const text = await r.text(); return r.ok ? r.status : r.status + ' ' + text }, (e) => e.name).then((status) => { window.said[what] = [status, Math.round(performance.now() - began)] }) } })({ read: {}, write: { method: 'POST', headers: ${asPage(hub.hub, hub.ownerId)}, body: JSON.stringify({ content: '${text}' }) } }), 1)`)
       await run.eval(`(() => {
         const box = document.querySelector('.chat .composer textarea')
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, '${message}')

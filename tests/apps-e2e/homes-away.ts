@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
+import { asPage } from './as-page.ts'
 import type { Kit } from './homes.ts'
 
 const SLOW = 2 * 1024 * 1024
@@ -158,7 +159,8 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
 }
 
 export async function away(kit: Kit, sh: (script: string) => string) {
-  const { work, on, until, sleep, check, open: start, signedIn, stop } = kit
+  const { A, work, ownerUserId, on, until, sleep, check, open: start, signedIn, stop } = kit
+  const PAGE = asPage(A.hub, ownerUserId)
   const { messages, leave, back, kill, picture, byte, hashOf, box, hashes: held } = his(kit, sh)
 
   sh('xcrun simctl privacy "$udid" grant photos dev.xipz.vocorum')
@@ -175,7 +177,7 @@ export async function away(kit: Kit, sh: (script: string) => string) {
       return 1
     })()`)
     const { upload } = await until('its id', () => on<{ upload?: string; total: number }>('own', `window.__p.upload ? window.__p : null`), 60) as { upload: string }
-    const said = await on<number>('own', `fetch('/client/channels/${work}/messages/when-uploaded', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: ${JSON.stringify(text)}, nonce: '${nonce}', enforce_nonce: true, attachmentIds: ['upload:${upload}'] }) }).then((r) => r.status)`)
+    const said = await on<number>('own', `fetch('/client/channels/${work}/messages/when-uploaded', { method: 'POST', headers: ${PAGE}, body: JSON.stringify({ content: ${JSON.stringify(text)}, nonce: '${nonce}', enforce_nonce: true, attachmentIds: ['upload:${upload}'] }) }).then((r) => r.status)`)
     assert.equal(said, 202)
     return upload
   }
@@ -296,7 +298,8 @@ export async function away(kit: Kit, sh: (script: string) => string) {
       const inv = window.__TAURI_INTERNALS__.invoke, file = new Uint8Array(${size}).map(${byte})
       const { id } = await ${begin(nonce, size)}
       const first = await fetch('/client/uploads/parts/' + id + '?at=0', { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: file.slice(0, 1 << 20) })
-      const said = await fetch('/client/channels/${work}/messages/when-uploaded', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: ${JSON.stringify(text)}, nonce: '${nonce}', enforce_nonce: true, attachmentIds: ['upload:' + id] }) })
+      const said = await fetch('/client/channels/${work}/messages/when-uploaded', { method: 'POST', headers: ${PAGE}, body: JSON.stringify({ content: ${JSON.stringify(text)}, nonce: '${nonce}', enforce_nonce: true, attachmentIds: ['upload:' + id] }) })
+      if (said.status !== 202) throw new Error('the message was refused: ' + said.status)
       for (let at = 1 << 20; at < file.length; at += 1 << 20) {
         await inv('away_keep', file.slice(at, at + (1 << 20)), { headers: { 'x-upload': id, 'x-from': '1048576', 'x-at': String(at), 'x-size': '${size}' } })
         window.__at = Math.min(at + (1 << 20), file.length)
@@ -306,10 +309,17 @@ export async function away(kit: Kit, sh: (script: string) => string) {
       window.__k = [id, first.status, said.status]
       return 1
     })().catch((e) => { window.__k = [String(e)] }), 1)`)
+  /** How much is put aside, once some is. A message that was refused never comes, however well its files go up. */
+  const pieces = async () => {
+    const [at, failed] = await until('some pieces', async () => { const now = await on<[number, string | null]>('own', `[window.__at, String(window.__k).includes('Error') ? String(window.__k) : null]`); return now && (now[0] || now[1]) ? now : null }, 60)
+    if (failed) throw new Error(failed)
+    return at
+  }
   const own = async (text: string, nonce: string, size = bytes) => {
     await putAside(text, nonce, size)
-    assert.deepEqual((await until('put aside', () => on<unknown[]>('own', 'window.__k ?? null'), 60)).slice(1), [200, 202])
-    return (await on<string[]>('own', 'window.__k'))![0]!
+    const [id, ...said] = await until('put aside', () => on<unknown[]>('own', 'window.__k ?? null'), 60)
+    assert.deepEqual(said, [200, 202], String(id))
+    return id as string
   }
 
   await check('a file of the page itself, put aside in the app: it goes on too', async () => {
@@ -323,7 +333,7 @@ export async function away(kit: Kit, sh: (script: string) => string) {
   await check('left while the page is still putting a file aside: it goes on all the same', async () => {
     const size = 200 * 1024 * 1024
     await putAside('AWAY NINE', '9009', size, true)
-    const at = await until('some pieces', () => on<number>('own', 'window.__at || null'), 60)
+    const at = await pieces()
     leave()
     rate = 20 * SLOW
     try {
@@ -343,7 +353,8 @@ export async function away(kit: Kit, sh: (script: string) => string) {
         const key = 'page-file-${nonce}-' + i
         ids.push((await fetch('/client/uploads/parts?key=' + key + '&size=' + size, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-filename': 'page.bin', 'x-size': String(size), 'x-upload-key': key } }).then((r) => r.json())).id)
       }
-      const said = await fetch('/client/channels/${work}/messages/when-uploaded', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: ${JSON.stringify(text)}, nonce: '${nonce}', enforce_nonce: true, attachmentIds: ids.map((id) => 'upload:' + id) }) })
+      const said = await fetch('/client/channels/${work}/messages/when-uploaded', { method: 'POST', headers: ${PAGE}, body: JSON.stringify({ content: ${JSON.stringify(text)}, nonce: '${nonce}', enforce_nonce: true, attachmentIds: ids.map((id) => 'upload:' + id) }) })
+      if (said.status !== 202) throw new Error('the message was refused: ' + said.status)
       window.__k = said.status
       ${begins}
       for (const [i, size] of sizes.entries()) {
@@ -359,7 +370,7 @@ export async function away(kit: Kit, sh: (script: string) => string) {
   await check('two files in one message, left in the middle of the first: both go on', async () => {
     const sizes = [60 * 1024 * 1024, 40 * 1024 * 1024]
     await several('AWAY TEN', '9010', sizes)
-    const at = await until('some pieces', () => on<number>('own', 'window.__at || null'), 60)
+    const at = await pieces()
     leave()
     rate = 20 * SLOW
     try {
