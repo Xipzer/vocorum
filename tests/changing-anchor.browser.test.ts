@@ -5,22 +5,25 @@ import { askOlder } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
-const rooms = new Map<string, { id: string; notes: Message[]; send: () => Promise<Message> }>()
+const rooms = new Map<string, { id: string; early: Message[]; notes: Message[]; send: () => Promise<Message> }>()
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
   const thread = await f.demo.website.threads.create({ name: 'Garden report' })
   for (const [name, room] of [['channel', f.demo.website], ['thread', thread]] as const) {
-    const notes = []
+    // Enough before what he has read that a link to the first of them leaves a stretch that is not loaded: what is new to
+    // him is read whole as the chat opens.
+    const early = [], notes = []
+    for (let i = 0; i < 160; i++) early.push(await room.send(`Early ${i}\nGreenhouse`))
     for (let i = 0; i < 168; i++) notes.push(await room.send(`Survey ${i}\nGreenhouse`))
-    rooms.set(name, { id: room.id, notes, send: () => room.send('A new report\nTwo raised beds\nAnd a pond') })
+    rooms.set(name, { id: room.id, early, notes, send: () => room.send('A new report\nTwo raised beds\nAnd a pond') })
   }
-}, 50_000)
+}, 120_000)
 afterAll(async () => { await f?.stop() })
 
 for (const name of ['channel', 'thread']) for (const load of ['older', 'gap', 'superseded']) {
   test.skipIf(!behaviour)(`${name}: losing the leading row while loading ${load} history keeps the next row in place`, async () => {
-    const { id, notes, send } = rooms.get(name)!
+    const { id, early, notes, send } = rooms.get(name)!
     const read = async () => (await f.hub.store.readState(f.owner))[id]
     const seen = notes[91]!.id
     await f.hub.store.setRead(f.owner, [[id, seen]])
@@ -32,14 +35,14 @@ for (const name of ['channel', 'thread']) for (const load of ['older', 'gap', 's
       const row = (key: string) => pane.locator(`#m-${key}`)
       const link = (key: string) => `#/c/${id}/${key}`
       const gap = load === 'gap'
-      const target = notes[gap ? 0 : 141]!.id
+      const target = (gap ? early[0]! : notes[141]!).id
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.evaluate(hash => { location.hash = hash }, link(target))
       await pane.locator(`#m-${target}.highlight`).waitFor({ timeout: 4000 })
       await p.locator('.chat .composer textarea').first().fill('Check the garden')
       if (gap) await pane.locator('[data-gap]').waitFor({ state: 'attached' })
       // Keep the page cursor intact: it is a visible interior row that goes.
-      const index = gap ? 125 : load === 'older' ? 133 : 137
+      const index = gap ? 48 : load === 'older' ? 133 : 137
       await row(notes[index]!.id).evaluate(el => el.scrollIntoView({ block: 'start' }))
       await p.waitForTimeout(150)
       const [first, next] = await pane.evaluate(el => {
@@ -89,7 +92,7 @@ for (const name of ['channel', 'thread']) for (const load of ['older', 'gap', 's
         placed = await hit.evaluate(el => el.getBoundingClientRect().top)
       }
       gate.resolve()
-      await row(notes[105]!.id).waitFor({ state: 'attached', timeout: 3000 })
+      await row(notes[gap ? 20 : 105]!.id).waitFor({ state: 'attached', timeout: 3000 })
       await pane.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) })
       expect(asked).toBe(1)
       expect.soft(changed).toBeCloseTo(at, 0)

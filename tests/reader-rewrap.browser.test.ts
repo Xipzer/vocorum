@@ -34,7 +34,12 @@ const settled = (p: Page) => p.waitForTimeout(800)
 
 async function middle(p: Page) {
   await p.locator('.messages .message').last().waitFor()
-  await p.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight * 0.45 })
+  // Once it stands, and by his hand: a chat that is still opening keeps its own place against a scroll nobody made.
+  await settled(p)
+  await p.locator('.chat-history').evaluate((el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true }))
+    el.scrollTop = el.scrollHeight * 0.45
+  })
   await settled(p)
 }
 

@@ -21,12 +21,13 @@ let demo: Awaited<ReturnType<typeof startDemoBot>>
 let owner: TestDevice
 let browser: Browser
 
-async function open(hash: string, still = false): Promise<Page> {
+async function open(hash: string, still = false, first?: (p: Page) => Promise<unknown>): Promise<Page> {
   const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, reducedMotion: still ? 'reduce' : 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const k = owner.cookie!.indexOf('=')
   await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const p = await c.newPage()
   p.setDefaultTimeout(8000)
+  await first?.(p)
   await p.goto(`${owner.origin}/${hash}`)
   await p.locator('.sidebar .channel', { hasText: 'kimaki' }).first().waitFor()
   return p
@@ -140,18 +141,21 @@ test.skipIf(!ready)('the jumped-to message pulses its tint twice, holds it and f
 test.skipIf(!ready)('a picture fades in once it has loaded, and a selection tick draws in', async () => {
   const png = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
   const posted = await demo.kimaki.send({ content: 'zz-motion picture', files: [{ name: 'chart.png', attachment: png }] })
-  const p = await open(`#/c/${demo.thread.id}`)
-  // Hold the picture back so the waiting state can be seen.
+  // Hold the picture back so the waiting state can be seen: from the first moment, for a chat's pictures may be read ahead.
   let release = () => {}
   const held = new Promise<void>((done) => (release = done))
-  await p.route(/\/attachments\//, async (route) => { await held; await route.continue() })
+  const p = await open(`#/c/${demo.thread.id}`, false, (p) => p.route(/\/attachments\//, async (route) => { await held; await route.continue() }))
   await p.goto(`${owner.origin}/#/c/${demo.kimaki.id}`)
   const img = p.locator(`#m-${posted.id} .media-open img`)
   await img.waitFor({ state: 'attached' })
   expect(await img.evaluate((el) => ['loading' in (el as HTMLElement).dataset, getComputedStyle(el).opacity])).toEqual([true, '0'])
+  // Heard in the page as it sets out: asked for from here it can be over.
+  const fades = img.evaluate((el) => new Promise((done) => el.addEventListener('transitionrun', (e) => done([(e as TransitionEvent).propertyName, getComputedStyle(el).transitionDuration]))))
+  // One that is there almost at once does not fade.
+  await p.waitForTimeout(400)
   release()
+  expect(await fades).toEqual(['opacity', '0.2s'])
   await expect.poll(() => img.evaluate((el) => 'loading' in (el as HTMLElement).dataset)).toBe(false)
-  expect(await img.evaluate((el) => [getComputedStyle(el).transitionProperty, getComputedStyle(el).transitionDuration])).toEqual(['opacity', '0.2s'])
   await expect.poll(() => img.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
 
   // Select messages: the tick scales in over 300 ms.

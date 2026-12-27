@@ -167,9 +167,12 @@ test.skipIf(!ready)('older history asked for from the bottom without moving: new
     // pressed while that load is on its way.
     const latest = /\/messages\?(?!.*before=)/
     await page.route(latest, async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue() })
-    const reloading = page.waitForRequest(latest)
+    const reloading = page.waitForRequest(latest), stated = page.waitForResponse(/\/client\/state/)
     await socket!.close()
     await reloading
+    // Until the hub has said how things stand the older page is asked for at once, and what was missed waits for it.
+    await (await stated).finished()
+    await page.waitForTimeout(300)
     expect(asked).toBe(0)
     await page.keyboard.press('ArrowUp')
     await page.unroute(latest)
