@@ -130,7 +130,7 @@ function Removing({ of, onClose }: { of: Entry & { machine: string }; onClose: (
   }
   return (
     <Confirm title="Remove this session?" action="Remove" danger onCancel={onClose} onConfirm={remove}>
-      <p>What ran goes from the hub. Its nightly backups can keep it for up to five weeks.</p>
+      <p>What ran goes from the hub. Its nightly backups can keep it up to five weeks.</p>
       <p>The shell's own history on {name} stays.</p>
       <FormError>{problem}</FormError>
     </Confirm>

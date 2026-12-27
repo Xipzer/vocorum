@@ -288,7 +288,7 @@ test.skipIf(!ready)('End ends it at once, and What ran keeps the commands', asyn
   expect(await remove.count()).toBe(1)
   const question = page.getByRole('dialog', { name: 'Remove this session?' })
   await remove.click()
-  await question.getByText('Its nightly backups can keep it for up to five weeks.').waitFor()
+  await question.getByText('Its nightly backups can keep it up to five weeks.').waitFor()
   await shot(page, 'record-remove-desktop')
   await question.getByRole('button', { name: 'Cancel' }).click()
   await question.waitFor({ state: 'detached' })
