@@ -32,12 +32,13 @@ const agentOf = (paths: HubPaths, machine: string) => {
   return { name: agentServiceName(paths, admin), pid: path.join(paths.root, admin ? 'admin-kimaki.pid' : 'kimaki.pid'), envFile: path.join(paths.root, `${machine}.env`) }
 }
 
-/** An agent's env file with what is written today. */
-export function mendedFor(paths: HubPaths, config: HubConfig, machine: string, env: string): string {
-  const ca = hubCertificate(config, paths)
-  // The file wins over the service, so one the person named there would be lost.
-  const his = ca && definedFor(agentOf(paths, machine), TRUSTED)?.value
-  return mendedEnv(env, config.port, his && trustsAnother(his, ca) ? null : ca)
+/** An agent's env file with what is written today. `starts`: the hub starts it with this file now. */
+export function mendedFor(paths: HubPaths, config: HubConfig, machine: string, env: string, starts = true): string {
+  const ca = hubCertificate(config, paths), how = definedFor(agentOf(paths, machine), TRUSTED)
+  // The file wins over the service, so one the person named there would be lost. What he starts in a way of his own, with
+  // this file, the hub cannot look into: he may name one there.
+  const his = how ? Boolean(ca && how.value && trustsAnother(how.value, ca)) : !starts
+  return mendedEnv(env, config.port, his ? null : ca)
 }
 
 /** Whether this agent runs with less than it would read at a start now; null: nobody can say yet. One that does not run
@@ -95,7 +96,7 @@ export class AgentCertificates {
       // One it may not read, or a full disk, does not keep the hub from starting.
       try {
         const env = fs.readFileSync(at, 'utf8')
-        const next = mendedFor(paths, config, machine, env)
+        const next = mendedFor(paths, config, machine, env, false)
         if (next !== env) writeWhole(at, next)
       } catch (error) {
         console.error(`[agents] ${at} could not be brought up to date: ${(error as Error).message}`)

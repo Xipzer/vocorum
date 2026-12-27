@@ -258,6 +258,18 @@ test.skipIf(!linux)('what the person wrote himself stays, in the file or in the 
   expect(restarts()).toEqual([])
 })
 
+test.skipIf(!linux)('an agent he starts in a service of his own, with this file, keeps what he named there', async () => {
+  systemctl('active')
+  devices(true)
+  const env = 'KIMAKI_BOT_TOKEN=a:b\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:1\nKIMAKI_STRADA_ENABLED=0\n'
+  fs.writeFileSync(at('desk.env'), env)
+  fs.mkdirSync(at('.config/systemd/user'), { recursive: true })
+  fs.writeFileSync(at('.config/systemd/user/my-agent.service'), `[Service]\nEnvironment=NODE_EXTRA_CA_CERTS=%t/my-roots.pem\nEnvironmentFile=%h/desk.env\nExecStart=/usr/bin/kimaki\n`)
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect(fs.readFileSync(at('desk.env'), 'utf8')).toBe(env)
+  expect(restarts()).toEqual([])
+})
+
 test('the line in an env file: ours is written and mended, another one is kept, and a login for another computer has none', () => {
   const his = at('his.pem'), env = 'KIMAKI_BOT_TOKEN=a:b\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:1\n'
   const line = (file: string) => env.replace('a:b\n', `a:b\nNODE_EXTRA_CA_CERTS=${file}\n`)
