@@ -58,6 +58,11 @@ export function footerItems(items: string[]): { at: number; id: string; effort?:
   return { at, id: m[1]!, ...(m[2] && { effort: m[2] }), source: source!, ...(agent && /^[a-z][\w-]*$/i.test(agent) && { agent }) }
 }
 
+/** The line that closes a run, anywhere in a message: how long it took (1), and the share of the context in use (2), which
+ *  Kimaki leaves out when the model tells no limit. Before the time stand at most the folder and the branch, and behind it
+ *  the share or, without one, the model, which is one word: "-# *Tests ⋅ 5m ⋅ all green*" is an agent's own line. */
+export const RUN_FOOTER = /^(?:-#|>) \*(?:[^*⋅\n]+ ⋅ ){0,2}(?=[<\d])(<1s|(?:\d+h ?)?(?:\d+m ?)?(?:\d+s)?) ⋅ (?:(\d+(?:\.\d+)?)%|[^\s*⋅]+)(?: ⋅ [^*⋅\n]+)*\*(?:\s*<@!?\d+>)?\s*$/m
+
 const FOOTER = /^(?:-#|>) [*_]([^*\n]+)[*_](?:\s*<@!?\d+>)?\s*$/
 const BETWEEN = /\s+[⋅·•]\s+/
 /** A whole run footer line: "-# *main ⋅ 2m 30s ⋅ 31% ⋅ model#level ⋅ agent*", or its "> *…* <@owner>" form. */
@@ -71,12 +76,8 @@ export function footerModel(content: string): Seen | null {
 /** What the same line says of the run itself: how long it took, and the share of the context in use at its end. */
 export function footerRun(content: string): { took: string; used?: number } | null {
   // The footer can be the last line of the message that ends the run.
-  const m = FOOTER.exec(content.trim().split('\n').at(-1)!)
-  if (!m) return null
-  const items = m[1]!.replace(/\\_/g, '_').split(BETWEEN), at = footerItems(items)?.at
-  if (at === undefined) return null
-  const share = /^(\d+(?:\.\d+)?)%$/.exec(items[at - 1]!)
-  return share ? { took: items[at - 2]!, used: Number(share[1]) } : { took: items[at - 1]! }
+  const m = RUN_FOOTER.exec(content.trim().split('\n').at(-1)!)
+  return m && { took: m[1]!, ...(m[2] && { used: Number(m[2]) }) }
 }
 
 /** Kimaki follows a switch with "-# Switched model to Claude Opus 5.5 (high)". */

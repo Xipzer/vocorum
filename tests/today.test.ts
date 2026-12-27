@@ -65,6 +65,12 @@ test('one line for each thread, its newest run first, and the rest of the day of
   expect((await today()).threads.map((r) => r.at)).toEqual((await today()).threads.map((r) => r.at).sort((a, b) => b - a))
 })
 
+test('the run of a model that tells no limit is told of too, and a line of the agent like it ends none', async () => {
+  const shed = await thread('The shed')
+  await say(shed, 'The shed has a new door', '-# *Boards ⋅ 5m ⋅ all dry*', 'The shed has a new lock too', '-# *master ⋅ <1s ⋅ one*')
+  expect(await waitFor(() => row(shed.id))).toMatchObject({ text: 'The shed has a new door', runs: 1 })
+})
+
 test('a run that ended without a word is passed over; an edited or deleted message is never told as it was', async () => {
   const well = await thread('The well')
   const [said] = await say(well, 'The well is deep enough', FOOTER)

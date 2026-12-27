@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { footerModel, threadModel } from '../src/thread-model.ts'
+import { footerModel, footerRun, RUN_FOOTER, threadModel } from '../src/thread-model.ts'
 
 describe('thread model', () => {
   test('the settled retry and resume name the selection without rewriting an older run', () => {
@@ -53,4 +53,26 @@ describe('thread model', () => {
     expect(threadModel(['-# *main ⋅ 3s ⋅ 2% ⋅ local-fast*'], known)).toEqual({ id: 'local-fast', provider: 'gpu-box', agent: 'build' })
     expect(threadModel([])).toBeNull()
   })
+})
+
+test('the line that closes a run is known in every form Kimaki gives it, and no line of an agent is taken for it', () => {
+  // Its formatFooter: the folder and the branch when they are not the usual ones, the time, the share when the model tells
+  // its limit, the model, the agent when it is not the usual one, and what still runs.
+  for (const [line, took, used] of [
+    ['-# *harbour ⋅ main ⋅ 3m 11s ⋅ 62% ⋅ claude-opus-5-6#high ⋅ build*', '3m 11s', 62],
+    ['-# *41s ⋅ 12% ⋅ big-model*', '41s', 12],
+    ['-# *master ⋅ <1s ⋅ one*', '<1s', undefined],
+    ['-# *12s ⋅ one*', '12s', undefined],
+    ['-# *1h 5m ⋅ maker/some\\_model:8b#high ⋅ My agent ⋅ 2 bg shells ⋅ 1 bg task*', '1h 5m', undefined],
+    ['-# *my project ⋅ fix/5m ⋅ 1m 0s ⋅ one ⋅ 1 bg task*', '1m 0s', undefined],
+    ['> *harbour ⋅ 12s ⋅ one* <@1>', '12s', undefined],
+  ] as const) {
+    for (const content of [line, `Done.\n${line}`]) expect(footerRun(content), content).toEqual({ took, ...(used && { used }) })
+    expect(RUN_FOOTER.test(`${line}\nMore`)).toBe(true)
+  }
+  for (const line of [
+    '-# *using maker/one ⋅ build*', '-# ┣ general ⋅ shell _sleep 5s ⋅ 5m ⋅ one_',
+    '-# *Tests ⋅ 5m ⋅ all green*', '-# *Fence ⋅ gate ⋅ well*', '-# *12 files ⋅ 3 tests*', '-# *Covered ⋅ 81% of the lines*',
+    '-# Tests ⋅ 5m ⋅ green', '*Tests ⋅ 5m ⋅ green*', '-# *Ready in ⋅ 5m*', '-# *12s*', '- *one ⋅ 5m ⋅ two*',
+  ]) expect(RUN_FOOTER.test(line), line).toBe(false)
 })

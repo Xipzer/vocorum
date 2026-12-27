@@ -41,6 +41,7 @@ import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useGoingUp, useSendingFiles } from './uploads.ts'
 import { useAgentBusy, useWork, type Work } from './working.ts'
 import { tryWords } from '../../src/run-words.ts'
+import { RUN_FOOTER } from '../../src/thread-model.ts'
 import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSendAgain, useSentAgain, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
@@ -433,9 +434,6 @@ function NotePlayer({ of, ...note }: { of: string } & React.ComponentProps<typeo
 function hasOpenComponents(components: Component[] | undefined): boolean {
   return (components ?? []).some((c) => ((c.type === 2 && c['style'] !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4)) ? !c['disabled'] : hasOpenComponents(c['components']) || (c['accessory'] ? hasOpenComponents([c['accessory']]) : false))
 }
-
-// A turn footer, which may end with a ping of the owner (a notification, not a question).
-const FOOTER = /^(-#|>) \*?[^\n]*⋅[^\n]*\d+%[^\n]*?\*?(\s*<@!?\d+>)?\s*$/m
 
 type RenderMessage = (m: Message, compact: boolean) => ReactNode
 
@@ -1538,7 +1536,7 @@ const MessageItem = memo(function MessageItem({
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
-  const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !FOOTER.test(message.content)
+  const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !RUN_FOOTER.test(message.content)
   // For the image viewer: who posted this and when, as the row names them, and the message's own Forward.
   const asIs = useRef(message)
   asIs.current = message

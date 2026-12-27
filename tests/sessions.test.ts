@@ -72,6 +72,9 @@ describe('deriveState', () => {
 
   test('a turn that ends with a footer is done', () => {
     expect(deriveState([owner('fix it'), bot('-# ┣ read *a.ts*'), bot(`Fixed.\n${FOOTER}`)], OWNER, { now: NOW }).state).toBe('done')
+    // Of a model that tells no limit it says no share.
+    expect(deriveState([owner('fix it'), bot('Fixed.'), bot('-# *master ⋅ <1s ⋅ one*')], OWNER, { now: NOW }).state).toBe('done')
+    expect(deriveState([owner('fix it'), bot('-# *Tests ⋅ 5m ⋅ all green*')], OWNER, { now: NOW }).state).toBe('idle')
   })
 
   test('live buttons wait for the owner and carry their choices', () => {

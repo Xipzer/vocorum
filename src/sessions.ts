@@ -16,7 +16,7 @@ import { Links } from './links.ts'
 import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
-import { threadModel, type ThreadModel } from './thread-model.ts'
+import { RUN_FOOTER, threadModel, type ThreadModel } from './thread-model.ts'
 import { READS_THREADS_FEATURE } from './thread-reading.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { computers } from './computers.ts'
@@ -92,9 +92,6 @@ export type LiteMessage = {
 }
 
 const TOOL_LINE = /^-# (.*(┣|◼︎|◼|■)|\*?_?thinking\b)/
-// An agent's turn footer: "-# *project ⋅ branch ⋅ 2m 30s ⋅ 31% ⋅ model*", or
-// "> *project ⋅ 12s ⋅ 4% ⋅ model* <@owner>" (Kimaki pings the owner at the end of a turn).
-export const FOOTER = /^(-#|>) \*?[^\n]*⋅[^\n]*\d+%[^\n]*?\*?(\s*<@!?\d+>)?\s*$/m
 const RISKY = /\b(send|pay|sign|delete|transfer|withdraw|merge|deploy)\b/i
 // A question nobody answered for a week, a failure nobody looked at for a week, or a
 // run that went quiet for an hour is history, not something that needs the owner now.
@@ -257,7 +254,7 @@ function currentTurn(messages: LiteMessage[], ownerId: string) {
 // The message with a question's words. An agent often asks him by name and sends its buttons as a message of their
 // own, with no words: one question. Only the last thing it said counts, an older mention is about something else.
 function saidIn(turn: LiteMessage[], asking: LiteMessage, ownerId: string) {
-  const words = (m: LiteMessage) => plainText(asked(m, ownerId).replace(FOOTER, ''))
+  const words = (m: LiteMessage) => plainText(asked(m, ownerId).replace(RUN_FOOTER, ''))
   if (words(asking)) return asking
   const said = turn.findLast((m) => m !== asking && !isToolOnly(m) && words(m))
   return said && asks(said, ownerId) ? said : asking
@@ -268,7 +265,7 @@ const OVER = /^-# (clicked "[\s\S]+"|no longer needed(: .+)?)$/
 const isOver = (m: LiteMessage) => !m.components.length && OVER.test(m.content.trim())
 
 // The last thing said above a message.
-const saidAbove = (turn: LiteMessage[], at: number) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !isOver(m) && plainText(m.content.replace(FOOTER, '')))
+const saidAbove = (turn: LiteMessage[], at: number) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !isOver(m) && plainText(m.content.replace(RUN_FOOTER, '')))
 
 // The last thing a text asks, in its own sentence. "Why now?" asks the reader nothing: he is told why.
 const ASKS_WORDS = 3
@@ -279,7 +276,7 @@ const askedIn = (part: string) => part.split(/(?<=[.!?…]["”’)\]]*)\s+/).fi
 function askingWords(content: string, labels: string[]) {
   // Covered in the whole text first: a spoiler can run over several paragraphs, and a password stand in the one after its
   // name. A block of code is left out as everywhere: taken apart at an empty line, it would be words.
-  const covered = hideSpoilers(displayText(cutText(content.replace(FOOTER, ''), PLAIN_MAX))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n')
+  const covered = hideSpoilers(displayText(cutText(content.replace(RUN_FOOTER, ''), PLAIN_MAX))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n')
   const parts = covered.split(/\n\s*\n/).map(plainText).filter(Boolean)
   const about = parts.findLast((part) => labels.some((label) => part.includes(label))), asks = parts.flatMap((part) => askedIn(part) ?? []).at(-1)
   const words = about ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? ''
@@ -336,7 +333,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   if (typingUntil > now) return { state: 'busy', since: at(last ?? messages[lastOwner]), ...(lastStep && { lastStep }) }
   if (last && isToolOnly(last) && fresh(last.timestamp, BUSY_TTL)) return { state: 'busy', since: last.timestamp, ...(lastStep && { lastStep }) }
   if (lastOwner >= 0 && !last && now - new Date(messages[lastOwner]!.timestamp).getTime() < 10 * 60_000) return { state: 'busy', since: messages[lastOwner]!.timestamp }
-  if (last && FOOTER.test(last.content) && fresh(last.timestamp, DONE_TTL)) return { state: 'done', since: last.timestamp }
+  if (last && RUN_FOOTER.test(last.content) && fresh(last.timestamp, DONE_TTL)) return { state: 'done', since: last.timestamp }
   return { state: 'idle', since: at(last) }
 }
 

@@ -14,8 +14,9 @@ import type { Hub } from './hub.ts'
 import { envelopeSource, withoutLines } from './writers.ts'
 import { maskSecrets, REDACTED } from './mask-secrets.ts'
 import { displayText } from './hidden-words.ts'
-import { deliveryOf, FOOTER, isToolOnly, plainText, wordsOf, type LiteMessage } from './sessions.ts'
+import { deliveryOf, isToolOnly, plainText, wordsOf, type LiteMessage } from './sessions.ts'
 import { hideSpoilers } from './spoiler-text.ts'
+import { RUN_FOOTER } from './thread-model.ts'
 import type { Outcome, TodayReply, TodayRun, TodayThread } from './today-types.ts'
 
 export const TODAY_FEATURE = 'today'
@@ -37,7 +38,7 @@ const timeOf = (id: string) => Number((BigInt(id) >> 22n) + 1_420_070_400_000n)
  *  A secret is hidden before lines are joined and cut: only the whole message shows that it is one. By the rules of what
  *  leaves its chat (a step, a queue), which also know a value by the name before or above it. */
 export function firstLine(content: string): string {
-  const parts = hideSpoilers(withoutLines(displayText(maskSecrets(content.replace(FOOTER, ''))))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n').split(/\n\s*\n|\n(?=\s*(?:[-*#>|]|\d+\.)\s?)/)
+  const parts = hideSpoilers(withoutLines(displayText(maskSecrets(content.replace(RUN_FOOTER, ''))))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n').split(/\n\s*\n|\n(?=\s*(?:[-*#>|]|\d+\.)\s?)/)
   const read = (part: string) => plainText(part.replace(/^\s*[-*]\s+/, '')).replace(/^\d+\.\s+/, '')
   // A few words in bold by themselves (whom it is for, what follows) are a heading too.
   const heads = (p: string) => /^\s*(#|\||-#)/.test(p) || (/^\s*(\*\*|__)(?:(?!\1).)+\1:?\s*$/.test(p) && read(p).length < SHORT)
@@ -73,7 +74,7 @@ export class Today {
       const found = await this.db.message.findMany({ where: { id: { gt: after }, authorId: { in: authors }, content: { startsWith: '-# *', contains: '⋅' } }, orderBy: { id: 'asc' }, select: { id: true, channelId: true, content: true } })
       for (const m of found) {
         if (m.id > this.last) this.last = m.id
-        if (!FOOTER.test(m.content)) continue
+        if (!RUN_FOOTER.test(m.content)) continue
         const list = this.runs.get(m.channelId)
         if (!list) this.runs.set(m.channelId, [m.id])
         else if (!list.includes(m.id)) list.push(m.id), list.sort()
@@ -101,7 +102,7 @@ export class Today {
     for (const row of rows.slice(1)) {
       if (!authors.has(row.authorId) || (row.type !== 0 && row.type !== 19) || envelopeSource(row.embeds) || /^-# » /.test(row.content)) break
       const m = lite(row)
-      if (isToolOnly(m) || (FOOTER.test(row.content) && row.content.startsWith('-# *'))) break
+      if (isToolOnly(m) || (RUN_FOOTER.test(row.content) && row.content.startsWith('-# *'))) break
       if (firstLine(wordsOf(m))) said = row
     }
     return { at: timeOf(footer), text: said ? firstLine(wordsOf(lite(said))) : '', message_id: said?.id ?? footer }

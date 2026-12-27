@@ -14,6 +14,7 @@ test('only the agent\'s words are said: no tool lines, thoughts, model line or f
   expect(runEnded(message)).toBe(true)
   expect(runEnded('-# *using some/model high ⋅ build*')).toBe(false)
   expect(runEnded('Done.')).toBe(false)
+  expect(runEnded('-# *Tests ⋅ 5m ⋅ all green*')).toBe(false)
 })
 
 test('a run that fails says why, and is over', () => {
@@ -161,6 +162,9 @@ test('when a run began, by its last line: rounded down as Kimaki does', () => {
   const at = 10_000_000
   const took = (time: string) => at - runBegan(`Done.\n-# *main ⋅ ${time} ⋅ 31% ⋅ some-model ⋅ build*`, at)!
   expect(['<1s', '3s', '59s', '1m 0s', '2m 30s', '1h 5m'].map(took)).toEqual([0, 3000, 59_000, 60_000, 150_000, 3_900_000])
+  // In the usual folder and branch the time is the first thing it says, and not every model has a share.
+  expect(runBegan('-# *2m 30s ⋅ 31% ⋅ some-model*', at)).toBe(at - 150_000)
+  expect(runBegan('-# *main ⋅ 3s ⋅ one*', at)).toBe(at - 3000)
   expect(runBegan('-# *using some/model ⋅ build*', at)).toBeNull()
   expect(runBegan('-# ✗ No credit left.', at)).toBeNull()
 })

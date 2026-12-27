@@ -5,11 +5,11 @@
 
 import { secretPlaces, secretsIn } from '../hidden-words.ts'
 import { hideSpoilers } from '../spoiler-text.ts'
+import { RUN_FOOTER } from '../thread-model.ts'
 import { sayNumbers } from './numbers.ts'
 
 const SUBTEXT = /^\s*-#\s/
 const TOOL = /^\s*(┣|◼︎|◼|■|⨯)\s/
-const FOOTER = /^-# \*(?!using )[^*]*⋅[^*]*\*\s*$/
 const FAILED = /^-# ✗\s+(.*)$/
 
 // What an agent writes under a line of --- is to be read and not heard: it is told so with what was said aloud (Kimaki's
@@ -32,15 +32,16 @@ export const agentText = (content: string) =>
     .trim()
 
 /** The footer of a run, or its failure: the agent's turn is over. */
-export const runEnded = (content: string) => content.split('\n').some((line) => FOOTER.test(line.trim()) || FAILED.test(line))
+export const runEnded = (content: string) => content.split('\n').some((line) => RUN_FOOTER.test(line.trim()) || FAILED.test(line))
 
-const TOOK = /^-# \*[^*]*?⋅ (?:<1s|(?:(\d+)h )?(?:(\d+)m ?)?(?:(\d+)s)?) ⋅/
+const TOOK = /^(?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?/
 
 /** The latest moment a run can have begun, from its footer and when that was posted: Kimaki rounds down what it took.
  *  Null for a message without one. */
 export function runBegan(content: string, postedAt: number): number | null {
-  const footer = content.split('\n').map((line) => line.trim()).findLast((line) => FOOTER.test(line))
-  const took = footer === undefined ? null : TOOK.exec(footer)
+  const footer = content.split('\n').map((line) => RUN_FOOTER.exec(line.trim())).findLast(Boolean)
+  // "<1s" has none of the three.
+  const took = footer ? TOOK.exec(footer[1]!) : null
   return took && postedAt - (Number(took[1] ?? 0) * 3600 + Number(took[2] ?? 0) * 60 + Number(took[3] ?? 0)) * 1000
 }
 

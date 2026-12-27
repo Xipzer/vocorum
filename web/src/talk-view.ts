@@ -7,6 +7,7 @@ import type { FigurePhase } from './VoiceFigure.tsx'
 import { isToolLine } from './steps.ts'
 import { plain } from './text.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
+import { RUN_FOOTER } from '../../src/thread-model.ts'
 
 export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; ended: boolean; steps: number; agentId: string | null; agentName: string | null; /** `sub` is a tip, not a state. */ teaches?: boolean; /** `heard` is not sent yet. */ open?: boolean }
 
@@ -30,9 +31,7 @@ export type TalkInput = {
 
 const newer = (a: string, b: string) => (a.length !== b.length ? a.length > b.length : a > b)
 
-// The run's end: Kimaki's footer, "-# *main ⋅ 2m 30s ⋅ 31% ⋅ model ⋅ agent*".
-const FOOTER = /^-#\s*\*[^*]*⋅[^*]*\*\s*$/
-// Or that it could not go on: "-# ✗ Free usage limit reached. …".
+// A run that could not go on: "-# ✗ Free usage limit reached. …".
 const FAILED = /^-# ✗\s+(.*)$/
 
 /** The agent's words of a message: code as "Code omitted.", tool lines and subtext left out. */
@@ -50,7 +49,7 @@ export function agentWords(content: string): { text: string; steps: number; ende
     if (fence) continue
     if (!line.trim()) continue
     if (isToolLine(line)) steps++
-    else if (FOOTER.test(line)) ended = true
+    else if (RUN_FOOTER.test(line)) ended = true
     else if (FAILED.test(line)) {
       ended = true
       out.push(`It could not go on: ${plain(FAILED.exec(line)![1]!)}`)
