@@ -177,7 +177,8 @@ vocorum backup [DIR] [--no-files] [--json]
 --nightly: the backup the hub makes each night, by itself. here (from the start): on
 this computer, without the files people sent. A folder, such as a drive, a cloud
 folder or another computer: there as well, with the files, locked with a key that
-is shown once here and in Settings, Backup. Alone it says how the last one went.
+is shown once here and in Settings, Backup. Only the owner chooses it: from an agent,
+another computer is offered to him there. Alone it says how the last one went.
 Otherwise one whole copy now, while the hub runs, into DIR (default:
 <state>/backups/<time>). Files people sent are hard links on the same disk
 (no extra space); --no-files leaves them out. Only its owner can read it.
@@ -564,12 +565,15 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   }
   if (command === 'backup' && flags['nightly'] !== undefined) {
     requireConfig()
-    const { choose, chooseFolder, readChoice, readState, sayHere, sayThere } = await import('./night-copy.ts')
+    const { choose, chooseFolder, offerPlace, readChoice, readState, sayHere, sayThere } = await import('./night-copy.ts')
     const to = str(flags['nightly'])
     if (to === 'here' || to === 'off') choose(paths, to)
     else if (to) {
       // Its key is for the owner's eyes: an agent's command has no terminal.
-      if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('A folder is chosen by the owner: in the app under Settings, Backup, or by typing this in a terminal.')
+      if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        const offered = offerPlace(paths, to) ? ' It is offered there now: he presses Use.' : ''
+        throw new Error(`A folder is chosen by the owner: in the app under Settings, Backup, or by typing this in a terminal.${offered}`)
+      }
       const key = await chooseFolder(paths, to.startsWith('sftp:') || to.startsWith('~') ? to : path.resolve(to))
       console.log(`Its key: ${key}\nKeep it somewhere else than on this computer: without it nobody can open that backup.`)
     }

@@ -126,6 +126,30 @@ test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put aw
   await p.context().close()
 }, 60_000)
 
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!ready)(`another computer an agent made ready stands there to be chosen, above the drives, and goes once it was: ${size}`, async () => {
+  const offer = { name: 'loft', path: 'sftp:sam@loft:/srv/backups/of-sam/vocorum-nightly' }
+  const { p, hub, page } = await open(size, { ...STATES.never, here: good, found: [offer, ...found] }, { machine: true })
+  const use = page.getByRole('button', { name: /^Use/ }), row = page.locator('.settings-item', { hasText: 'Loft PC' })
+  await row.waitFor()
+  await still(p, `backup-offered-${size}`)
+  if (!behaviour) return void (await p.context().close())
+  // Nothing is chosen by its standing there, and the drives come only when he wants a folder.
+  expect(await page.getByRole('radio', { name: /^On the hub’s computer/ }).isChecked()).toBe(true)
+  expect(await use.count()).toBe(1)
+  expect((await row.innerText()).trim()).toMatch(/^Loft PC\s*Suggested by an agent: sam@loft:\/srv\/backups\/of-sam\/vocorum-nightly\s*Use$/)
+  expect(await wide(p)).toBeLessThanOrEqual(0)
+  await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
+  await expect.poll(() => use.evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? ''))).toEqual(['Use Loft PC', 'Use Dropbox', 'Use attic', ''])
+  expect(hub.asked).toEqual([])
+  hub.now = { ...hub.now, found }
+  await use.first().click()
+  await page.getByText(KEY).waitFor()
+  expect(hub.asked).toEqual([{ folder: offer.path, confirmed: true }])
+  expect([await use.count(), await page.getByText('Loft PC').count()]).toEqual([0, 1])
+  await still(p, `backup-offered-key-${size}`)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('the page waits for no drive: what is found later comes in by itself', async () => {
   const { p, hub, page } = await open('desktop', { choice: 'here', here: good, found: [], looking: true })
   await page.getByText('84 MB').waitFor()

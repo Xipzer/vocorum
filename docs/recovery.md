@@ -23,7 +23,8 @@ without it nobody can open that backup. You can see it again in **Settings, Back
 - What you delete, a message or a secret, stays in the nightly backups for up to five weeks, and the one on the hub's
   computer is not locked.
 - `vocorum backup --nightly` says the same in a terminal. There you can also choose another computer that you reach
-  by SSH without a password: `vocorum backup --nightly sftp:sam@example.com:/backups/vocorum`.
+  by SSH without a password: `vocorum backup --nightly sftp:sam@example.com:/backups/vocorum`. Run by an agent, that
+  chooses nothing: **Settings, Backup** then offers you the place, and you press **Use**.
 
 So far this has been tried with a hub on Linux only, not yet with one on Windows or on a Mac.
 

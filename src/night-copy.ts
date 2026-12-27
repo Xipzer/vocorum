@@ -51,6 +51,7 @@ const stateFile = (paths: Root) => path.join(paths.root, 'backup-state.json')
 export const readChoice = (paths: Root) => read<Choice>(choiceFile(paths))
 export const readState = (paths: Root) => read<State>(stateFile(paths))
 export const writeState = (paths: Root, state: State) => writeWhole(stateFile(paths), JSON.stringify(state))
+const offerFile = (paths: Root) => path.join(paths.root, 'backup-offer.json')
 const programs = (paths: Root) => path.join(paths.root, 'restic')
 export const keyFile = (paths: Root) => path.join(paths.root, 'backup-key')
 
@@ -190,11 +191,34 @@ export async function chooseFolder(paths: HubPaths, wanted: string, name?: strin
     throw new Error(sayThere(why(error), folder))
   }
   writeWhole(choiceFile(paths), JSON.stringify({ folder, ...(name && { name }), since: Date.now() } satisfies Choice))
+  fs.rmSync(offerFile(paths), { force: true })
   return fs.readFileSync(file, 'utf8').trim()
 }
 export const choose = (paths: Root, to: 'here' | 'off') => writeWhole(choiceFile(paths), JSON.stringify((to === 'off' ? { off: true } : {}) satisfies Choice))
 
+// --- another computer an agent made ready
+
+// All that an offer can say: a computer's name or address, who signs in there, and a path. No word beside them, no letter
+// that looks like another, and nothing that ssh takes for an option (a name that begins with a hyphen).
+const OFFER = /^sftp:(?:[a-z0-9_][a-z0-9_.-]{0,63}@)?([a-z0-9][a-z0-9.-]{0,252}):(\/[a-z0-9_.+/ -]{0,300})$/i
+
+/** The one place that waits for the owner's press; nothing is ever copied to it before. Read as it is checked: any
+ *  program of this computer can write the file. */
+export function readOffer(paths: Root): Place | null {
+  const { folder } = read<{ folder?: unknown }>(offerFile(paths))
+  const computer = typeof folder === 'string' ? OFFER.exec(folder)?.[1] : undefined
+  return computer ? { name: computer, path: folder as string } : null
+}
+
+/** Whether it is one that can be offered. It takes the place of the one before. */
+export function offerPlace(paths: Root, folder: string): boolean {
+  if (!OFFER.test(folder)) return false
+  if (readChoice(paths).folder !== folder) writeWhole(offerFile(paths), JSON.stringify({ folder }))
+  return true
+}
+
 // --- what he reads
+
 
 const AGAIN = 'it tries again by itself'
 const SAID: Record<Why, string> = {
@@ -416,11 +440,11 @@ export class NightCopies {
 
   async view(): Promise<BackupView> {
     const choice = readChoice(this.paths), state = readState(this.paths)
-    const { off, folder, name } = choice, { here, there } = state
+    const { off, folder, name } = choice, { here, there } = state, offer = readOffer(this.paths)
     const days = daysWithout(choice, state)
     const told = (went: Went | undefined, say: (why: Why) => string) => went && { at: went.at, bytes: went.bytes, ...(went.why && { why: say(went.why) }), ...(went.why === 'away' && { away: true as const }) }
     return {
-      choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: this.found, looking: this.looking,
+      choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: [...(offer ? [offer] : []), ...this.found], looking: this.looking,
       ...(folder && { folder, ...(name && { name }), there: there?.folder === folder ? { ...told(there, (why) => sayThere(why, folder)), ...(days && { days }) } : undefined }),
     }
   }
@@ -455,7 +479,8 @@ export class NightCopies {
     if (pathname === SECRET && method === 'PUT') {
       await this.hub.stepUp.confirmed(v, 'vault-change:backup-key', body, origin)
       const folder = typeof body['folder'] === 'string' ? body['folder'].trim() : ''
-      if (remote(folder)) throw new HttpError(400, 'Another computer is chosen in the terminal: vocorum backup --nightly sftp:user@computer:/folder')
+      // Only what he saw as he pressed: another one may have been offered since.
+      if (remote(folder) && folder !== readOffer(this.paths)?.path) throw new HttpError(400, 'Another computer is chosen in the terminal: vocorum backup --nightly sftp:user@computer:/folder')
       const name = this.found.find((f) => folder === f.path || folder.startsWith(path.join(f.path, path.sep)))?.name
       const value = await chooseFolder(this.paths, folder, name).catch((error: Error) => { throw new HttpError(409, error.message) })
       await this.run()

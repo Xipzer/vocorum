@@ -28,7 +28,7 @@ export function BackupPage() {
   const [picking, setPicking] = useState(false)
   const [typed, setTyped] = useState('')
   const [key, setKey] = useState<string | null>(null)
-  const { place, elsewhere, trouble } = useBackupWords(now)
+  const { place, elsewhere, trouble, found } = useBackupWords(now)
   const { here: confirms } = useConfirmers()
   const choice = useFeedback({ latestOnly: true, target: 'backup' })
   const folder = useFeedback()
@@ -54,6 +54,8 @@ export function BackupPage() {
   }, [key])
   if (!now) return <Page title="Backup" stacked><Group title="Last backup">{unread ? <NotLoaded line reads={load}>{unread}</NotLoaded> : <Outlines of="setting" label="Loading your backup" />}</Group></Page>
 
+  // One made ready for him stands there without being looked for; the rest once he wants a folder.
+  const places = picking ? found : found.filter((f) => f.offered)
   const use = (path: string) => folder.run(async () => {
     const { value, ...said } = await confirmSecret<BackupView & { value: string }>(KEY, 'change', { folder: path })
     setNow(said)
@@ -77,7 +79,7 @@ export function BackupPage() {
               : <ConfirmElsewhere url="#/settings/backup" verb="Show or change" className="button" />}
           </Item>
         )}
-        {!picking && <Feedback text={folder.text} />}
+        {!picking && !places.length && <Feedback text={folder.text} />}
         {trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void choice.run(async () => setNow(await api.backUpNow()))}>{said}</FormError>)}
       </Group>
       <Group title="Every night">
@@ -94,16 +96,16 @@ export function BackupPage() {
         ]} />
         <Feedback text={choice.text} />
       </Group>
-      {picking && (
+      {(picking || places.length > 0) && (
         <Group title="Folder">
           {confirms ? <>
-            {now.found.map((f) => <Item key={f.path} label={f.name} note={f.path}><PressButton className="button" aria-label={`Use ${f.name}`} onPress={() => use(f.path)}>Use</PressButton></Item>)}
-            <form className="settings-field" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) void use(typed) }}>
+            {places.map((f) => <Item key={f.path} label={f.label} note={f.note}><PressButton className="button" aria-label={`Use ${f.label}`} onPress={() => use(f.path)}>Use</PressButton></Item>)}
+            {picking && <form className="settings-field" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) void use(typed) }}>
               <div className="settings-field-row"><PasteField className="settings-input" autoComplete="off" placeholder={now.found.length ? 'Another folder on the hub’s computer' : 'Full path on the hub’s computer'} aria-label="Full path of a folder" value={typed} onChange={(e) => setTyped(e.target.value)} />
               <PressButton className="button success" disabled={!typed.trim()} onPress={() => use(typed)}>Use</PressButton></div>
-            </form>
+            </form>}
           </> : <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/backup" verb="Choose" className="button" /></div>}
-          <p className="settings-note backup-command">For another computer, run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>
+          {picking && <p className="settings-note backup-command">For another computer, run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>}
           <Feedback text={folder.text} />
         </Group>
       )}

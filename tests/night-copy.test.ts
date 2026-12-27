@@ -18,7 +18,8 @@ import { addStored, restore, type Manifest } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { stillRuns } from '../src/folder-owner.ts'
 import { Hub } from '../src/hub.ts'
-import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, readState, sayThere, unpack, writeState } from '../src/night-copy.ts'
+import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, offerPlace, readChoice, readOffer, readState, sayThere, unpack, writeState } from '../src/night-copy.ts'
+import { offerOf } from '../src/night-copy-types.ts'
 import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
 import { RESTIC } from './global-setup.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
@@ -293,6 +294,31 @@ test('of another computer nothing is said that is of a drive, and its address is
     expect(said).toMatch(/\.$/)
   }
   expect(sayThere('away', '/media/sam/attic')).toContain('Plug its drive in')
+})
+
+test('an offer can say a computer, who signs in there and a path, and nothing else, also where the file was written by hand', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'offer-')), paths = { root }
+  try {
+    for (const good of ['sftp:sam@attic:/backups/vocorum', 'sftp:attic:/', 'sftp:sam@203.0.113.7:/srv/my backups']) {
+      expect(offerPlace(paths, good), good).toBe(true)
+      expect(readOffer(paths)?.path).toBe(good)
+    }
+    const last = readOffer(paths)
+    expect(last).toEqual({ name: '203.0.113.7', path: 'sftp:sam@203.0.113.7:/srv/my backups' })
+    for (const bad of ['/media/sam/drive', 'sftp:-oProxyCommand=x:/x', 'sftp:-x@attic:/x', 'sftp://attic/x', 'sftp:attic:x', 'sftp:attic:/x\nPress Use', 'sftp:attic:/x\n', 'sftp:Attic (yours):/x', 'sftp:\u0430ttic:/x', 'sftp:attic:/\u202eevil', `sftp:attic:/${'x'.repeat(400)}`]) {
+      expect(offerPlace(paths, bad), bad).toBe(false)
+      expect(readOffer(paths), bad).toEqual(last)
+      fs.writeFileSync(path.join(root, 'backup-offer.json'), JSON.stringify({ folder: bad, name: 'Attic' }))
+      expect(readOffer(paths), bad).toBe(null)
+      offerPlace(paths, last!.path)
+    }
+    expect(readChoice(paths)).toEqual({})
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+  // Only the hub's name for exactly that computer stands for it.
+  const named = (machine: string) => (machine === 'attic' ? 'Attic PC' : machine)
+  expect(offerOf('sftp:sam@attic:/backups', named)).toEqual({ place: 'Attic PC', address: 'sam@attic:/backups' })
+  expect(offerOf('sftp:sam@attic.example.com:/backups', named)).toEqual({ place: 'attic.example.com', address: 'sam@attic.example.com:/backups' })
+  expect(offerOf('/media/sam/attic', named)).toBe(null)
 })
 
 test('when one is owed: after half past three, for a night the computer was off, for a folder just chosen, and hours after a failure', () => {
@@ -609,6 +635,16 @@ test.skipIf(!ready)('in the terminal: the key is asked for and never said again,
 
   const agent = vocorum(t.paths.root, ['backup', '--nightly', at('others-drive')])
   expect(agent.stderr).toContain('A folder is chosen by the owner')
+  expect([agent.stderr.includes('offered'), readOffer(t.paths)]).toEqual([false, null])
+  // Another computer is offered to him, the newest alone, and nothing is chosen by that.
+  const before = readChoice(t.paths)
+  for (const folder of ['/first', '/second']) {
+    const offers = vocorum(t.paths.root, ['backup', '--nightly', `sftp:sam@attic:${folder}`])
+    expect([offers.status, offers.stdout]).toEqual([1, ''])
+    expect(offers.stderr).toContain('It is offered there now')
+  }
+  expect(readOffer(t.paths)).toEqual({ name: 'attic', path: 'sftp:sam@attic:/second' })
+  expect(readChoice(t.paths)).toEqual(before)
   const how = vocorum(t.paths.root, ['backup', '--nightly'])
   expect(how.stdout).toContain(`and in ${drive}`)
   expect(how.stdout + how.stderr).not.toContain(key)
@@ -632,6 +668,18 @@ test.skipIf(!ready)('in the app: the owner alone, the folder and the key only af
   expect((await owner.fetch('/client/secrets/backup-key', { method: 'PUT', json: { ...(await confirm('reveal')), folder: at('drive') } })).status).toBe(400)
   const other = await owner.fetch('/client/secrets/backup-key', { method: 'PUT', json: { ...(await confirm('change')), folder: 'sftp:sam@example.com:/x' } })
   expect(await other.json()).toMatchObject({ error: expect.stringContaining('in the terminal') })
+  // One that was offered to him he may choose, with the same confirm: that one alone, and not one that came in its place since.
+  const [mine, theirs] = ['sftp:sam@attic.invalid:/mine', 'sftp:sam@attic.invalid:/theirs'], put = (json: object) => owner.fetch('/client/secrets/backup-key', { method: 'PUT', json })
+  offerPlace(t.paths, mine)
+  expect((await owner.json('/client/backup')).found[0]).toEqual({ name: 'attic.invalid', path: mine })
+  expect((await put({ folder: mine })).status).toBe(400)
+  const asked = await put({ ...(await confirm('change')), folder: mine })
+  expect([asked.status, await asked.json()]).toEqual([409, { error: 'That computer did not answer. The next night catches up.' }])
+  expect(readOffer(t.paths)?.path).toBe(mine)
+  offerPlace(t.paths, theirs)
+  expect((await put({ ...(await confirm('change')), folder: mine })).status).toBe(400)
+  await chooseFolder(t.paths, at('drive'))
+  expect(readOffer(t.paths)).toBe(null)
   expect(await owner.json('/client/backup', { method: 'PUT', json: { choice: 'here' } })).toMatchObject({ choice: 'here' })
 
   const copies = new NightCopies(t.hub, JOB)

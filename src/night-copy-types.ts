@@ -10,7 +10,7 @@ export type BackupView = {
   here?: { at?: number; bytes?: number; why?: string }
   /** away: it was not there, which is no fault. days: so long has it had none, once that is two weeks. */
   there?: { at?: number; bytes?: number; why?: string; away?: true; days?: number }
-  /** Where a folder can be, as far as was looked. */
+  /** Where a folder can be, as far as was looked. First the other computer an agent made ready, where one was offered. */
   found: Array<{ name: string; path: string }>
   looking: boolean
 }
@@ -26,6 +26,13 @@ export function backupTrouble({ choice, here, there }: BackupView): Array<{ days
 
 /** The computer a store is on, as SSH calls it: sftp:sam@attic:/folder, sftp://sam@attic:22/folder. */
 const computerOf = (folder: string) => /^sftp:(?:\/\/)?(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)/.exec(folder)?.[1]
+
+/** What an offered one goes by: a name the hub has for exactly that computer, else its own, which nobody can dress up as
+ *  one of his (attic.example.com is no Attic). address: all of it, for who offers a place decides where the files go. */
+export function offerOf(folder: string, named: (machine: string) => string): { place: string; address: string } | null {
+  const computer = computerOf(folder)
+  return computer ? { place: computer.includes('.') ? computer : named(computer), address: folder.slice('sftp:'.length) } : null
+}
 
 /** What the chosen place goes by: another computer by the name the hub has for it, where it is one of its machines. */
 export function placeOf({ folder = '', name }: { folder?: string; name?: string }, machines: readonly string[], named: (machine: string) => string): { place: string; elsewhere: boolean } {
