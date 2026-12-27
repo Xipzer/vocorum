@@ -456,6 +456,8 @@ export class FriendJobs {
   async end(j: Job, why: string) {
     const g = this.going.get(j.id)
     if (!g) return past(j.state) ? undefined : this.over(j, why, j.state === 'open' ? 'ended' : 'refused')
+    // An agent that asks while the room still closes hears the reason as well.
+    j.why = why
     const closed = await this.shut(g)
     const f = this.friends.byId(j.friend), refused = Array.isArray(closed?.['refused']) ? closed['refused'].map(String) : []
     if (f && refused.length) await this.note(f, j.id, `Not let out to: ${listed(refused)}`)

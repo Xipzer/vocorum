@@ -190,3 +190,15 @@ test('what one job does can be read while it works, and nothing of another', { t
   expect((await hand('record', 'GET')).entries.length).toBeGreaterThan(entries.length)
   await hand(`jobs/${j.id}/stop`)
 })
+
+test('one who asks while the room still closes hears why', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  const j = await ask(), { rooms } = jobs(sam), was = rooms.ask.bind(rooms)
+  await hand(`jobs/${j.id}/yes`)
+  await waitFor(async () => (await jobs(robin).look(robin.friend(), j.id)).state === 'open')
+  let go!: () => void; const held = new Promise<void>((r) => { go = r })
+  rooms.ask = async (m, op, q) => { if (op === 'close') await held; return was(m, op, q) }
+  const stop = hand(`jobs/${j.id}/stop`)
+  try { await waitFor(async () => !(jobs(sam) as unknown as { going: Map<string, unknown> }).going.has(j.id)); await expect(run(j, 'ls')).rejects.toThrow('You stopped it') } finally { go(); rooms.ask = was }
+  await stop
+})

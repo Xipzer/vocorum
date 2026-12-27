@@ -388,8 +388,10 @@ test('Trusted, while two run already: it waits, and opens when one ends', { time
 
 test('it ends by the clock, at a restart, and with the friendship', { timeout: 90_000 }, async () => {
   const was = { ...LIMITS }
-  LIMITS.silent = 400
   const j = await opened(await ask())
+  // From its next word on: a busy computer needs longer than this to open one.
+  LIMITS.silent = 400
+  await jobs(robin).command(robin.friend(), j.id, 'true')
   await waitFor(async () => (await jobs(robin).look(robin.friend(), j.id)).state === 'ended', { timeout: 10_000 })
   await expect(jobs(robin).look(robin.friend(), j.id)).resolves.toMatchObject({ why: 'Ended after 10 minutes without a word' })
   Object.assign(LIMITS, was, { asked: 300 })
