@@ -211,7 +211,7 @@ test.skipIf(!ready)('from a phone: its passkey, and the terminal is there once t
   await press(phone).waitFor()
   await shot(phone, 'terminal-before-phone')
   await press(phone).click()
-  expect(await says(phone)).toEqual(["The browser on the hub's computer asks for a code too. You get it here: Settings, Devices, Add a device."])
+  expect(await says(phone)).toEqual(["The hub's computer asks for a code too. Get it here: Settings, Devices, Add a device."])
   await shot(phone, 'question-phone')
   await question(phone).getByRole('button', { name: 'Cancel' }).click()
   await question(phone).waitFor({ state: 'detached' })
