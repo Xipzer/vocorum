@@ -412,7 +412,7 @@ export class ClientEvents {
   }
 
   private hello(ws: WebSocket, { deviceId, userId }: DeviceConnection) {
-    const frame = this.asGiven({ ...this.sockets.get(ws)! }, JSON.stringify({ t: 'HELLO', d: { deviceId, userId, pulse: true } }))
+    const frame = this.asGiven({ ...this.sockets.get(ws)! }, JSON.stringify({ t: 'HELLO', d: { deviceId, userId, pulse: true, answers: true } }))
     if (frame) ws.send(`${frame.slice(0, -1)},"s":0}`)
   }
 
@@ -993,6 +993,8 @@ export class ClientEvents {
       } catch {
         return
       }
+      // A page that waits for an answer asks whether its line lives.
+      if (message?.op === 'pulse') return this.aside(ws, connection, 'PULSE')
       // {op: 'alerts.hello' | 'alerts.shown' | 'alerts.address', d}: what an app says about its alerts.
       if (guest && message?.op === 'focus' && message.d) message.d = pickOut(message.d, GUEST_FOCUS)
       else if (guest) return

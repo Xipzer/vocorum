@@ -581,7 +581,7 @@ type Said = (this: Guests, userId: string, data: Json) => unknown
 /** Everything the hub tells a guest's window by itself, and how he gets it. */
 export const GUEST_EVENTS: Readonly<Record<string, Said>> = {
   // His window's own: who he is here, that the line is alive, that the hub starts again.
-  HELLO: (_, d) => pick(d, ['deviceId', 'userId', 'pulse']),
+  HELLO: (_, d) => pick(d, ['deviceId', 'userId', 'pulse', 'answers']),
   PULSE: (_, d) => pick(d, []),
   HUB_RESTARTING: (_, d) => pick(d, ['update']),
   // What was shared changed: his app reads its state again.

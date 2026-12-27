@@ -676,6 +676,9 @@ const unpacked = (bytes: ArrayBuffer) => new Response(new Blob([bytes]).stream()
 // What is asked of the hub and not answered yet. A file that comes in parts lets it go first (arrival.ts), each question for
 // so long: one whose answer is lost held back every next part anew.
 export const FIRST_MS = 3000
+// The browser's line to the hub, asked for a sign of life while a question stands (connectEvents).
+const DOUBTFUL_MS = 500
+let doubt: (() => void) | null = null
 let open = 0
 const quiet = new Set<() => void>()
 /** Whether a question waits for its answer, and it is still its turn. */
@@ -692,8 +695,8 @@ async function ask<T>(path: string, init: Omit<Asks, 'limit'>, expectedStatus?: 
   open++
   let waits = true
   const over = () => { if (waits) { waits = false; if (!--open) for (const go of [...quiet]) go() } }
-  const timer = setTimeout(over, FIRST_MS)
-  try { return await askNow<T>(path, init, expectedStatus) } finally { clearTimeout(timer); over() }
+  const timer = setTimeout(over, FIRST_MS), doubts = setInterval(() => doubt?.(), DOUBTFUL_MS)
+  try { return await askNow<T>(path, init, expectedStatus) } finally { clearTimeout(timer); clearInterval(doubts); over() }
 }
 
 async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
@@ -1322,6 +1325,10 @@ const TRY_MS = 15_000
 const HANGS_MS = 3_000
 const MOMENT_MS = 20_000
 const LOOK_MS = 5_000
+// While a question of the page waits and the line says nothing, the hub is asked for a sign of life: not more often than
+// DOUBTS_MS, and it has ANSWERS_MS for it, or as long as opening the line took. As the apps do (events.rs).
+const DOUBTS_MS = 4_000
+const ANSWERS_MS = 2_000
 
 // Reconnecting event socket. `onOpen` runs after every (re)connect so the app can resync; `focus`
 // when the hub has just accepted the connection and is answering this window's focus, live runs included.
@@ -1363,17 +1370,43 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
   // When the hub was last heard. null: a hub of before, which sends no pulse, may be silent for long.
   let heard: number | null = null
   let began = 0
+  // In doubt another line is tried for beside the one there is, and whichever says something first is the good one: a line
+  // that is only full, or a hub that is busy, keeps what it has.
+  let beside: WebSocket | null = null
+  let answers = false, patience = ANSWERS_MS, doubted = -Infinity
+  let doubts: ReturnType<typeof setTimeout> | undefined
+  const trusted = () => {
+    clearTimeout(doubts)
+    doubts = undefined
+    const other = beside
+    beside = null
+    other?.close()
+  }
   // One socket at a time: opening clears the pending retry, and nothing is heard from a socket that was replaced.
   const open = () => {
     clearTimeout(retry)
     if (closed || socket) return
-    const ws = (socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`))
     heard = began = performance.now()
+    socket = dial()
+  }
+  const dial = () => {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`), dialled = performance.now()
     const accept = eventSequence(onOpen)
     ws.onmessage = (message) => {
+      if (beside === ws) {
+        const dead = socket
+        beside = null
+        ended(ws)
+        dead?.close()
+      }
       if (socket !== ws) return
       const frame = JSON.parse(String(message.data)) as { t: string; d: any; s?: number }
       if (heard !== null) heard = performance.now()
+      if (doubts) {
+        // It can be silent for that long and live.
+        if (beside) patience = Math.min(performance.now() - doubted + 1000, TRY_MS)
+        trusted()
+      }
       if (frame.t === 'PULSE') return
       if (!accept(frame)) return
       const { t, d } = frame
@@ -1381,6 +1414,8 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
         delay = 500
         restarting = 0
         if (!d?.pulse) heard = null
+        answers = Boolean(d?.answers)
+        patience = Math.min(Math.max(ANSWERS_MS, performance.now() - dialled), TRY_MS)
         liveSocket = ws
         sendFocus()
         status(true)
@@ -1390,15 +1425,40 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
       if (t === 'HUB_RESTARTING') restarting = performance.now() + RESTART_MS
       receive(t, d)
     }
-    ws.onclose = () => { if (socket === ws) ended() }
+    ws.onclose = () => {
+      if (beside === ws) beside = null
+      if (socket === ws) ended()
+    }
+    return ws
   }
-  const ended = () => {
-    socket = liveSocket = null
+  // `next`: the line that takes its place, there already or on its way.
+  const ended = (next = beside) => {
+    clearTimeout(doubts)
+    doubts = undefined
+    beside = liveSocket = null
+    socket = next
     status(false)
-    if (closed) return
+    if (next) heard = began = performance.now()
+    if (closed || next) return
     if (performance.now() < restarting) return void (retry = setTimeout(open, 300))
     retry = setTimeout(open, delay)
     delay = Math.min(delay * 2, 15_000)
+  }
+  // Runs `then` after `ms`, unless the line is heard before. Held up or asleep meanwhile, nothing was proved.
+  const unheard = (ms: number, then: () => void) => {
+    const from = Date.now()
+    doubts = setTimeout(() => (Date.now() - from > ms + 1000 ? trusted() : then()), ms)
+  }
+  doubt = () => {
+    const line = socket, now = performance.now()
+    if (doubts || !answers || heard === null || line !== liveSocket || line?.readyState !== WebSocket.OPEN) return
+    if (now - heard < DOUBTFUL_MS || now - doubted < DOUBTS_MS) return
+    doubted = now
+    line.send(JSON.stringify({ op: 'pulse' }))
+    unheard(patience, () => {
+      beside = dial()
+      unheard(patience * 3, () => { ended(); line.close() })
+    })
   }
   open()
   let looked = performance.now()
@@ -1430,7 +1490,8 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     closed = true
     clearTimeout(retry)
     clearInterval(watch)
-    openNow = null
+    trusted()
+    openNow = doubt = null
     document.removeEventListener('visibilitychange', wake)
     window.removeEventListener('online', wake)
     // Closing is asynchronous. Retire this viewer's callbacks before a new
