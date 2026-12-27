@@ -119,6 +119,7 @@ import { can, canSend, isHubOwner, P } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
 import { friendIn } from './friends/connect.ts'
 import { ConnectAgain, NotDelivered } from './friends/Connect.tsx'
+import { FriendJobCard } from './friends/FriendAgents.tsx'
 import { typedCommands } from './SlashCommand.tsx'
 import { useHasAgent } from './AgentCards.tsx'
 import { awaitsAnswer, nobodyHere } from './nobody-here.ts'
@@ -1045,7 +1046,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
   // A friend with a Vocorum of their own is none of this hub's people, and has a card all the same.
   const friend = useStore(() => friendIn(channelId)?.user_id === message.author.id)
   const profile = users.find((u) => u.id === message.author.id) ?? (friend ? message.author : undefined)
-  const name = authorName(bots, message.author, writerMachine(message.author, botName))
+  const said = authorName(bots, message.author, writerMachine(message.author, botName)), name = message.friend_job ? `${said}’s agent` : said
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const author = profile && { user: profile, machine: writerMachine(message.author, botName) }
   const openProfile = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
@@ -1908,7 +1909,7 @@ const MessageItem = memo(function MessageItem({
         {spoken && <div className="voice-note-label"><VoiceMark key={message.id} message={message} />Voice note</div>}
         <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript" dir={directionOf(message.content)}><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} went={wentOn(message.content)} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : message.friend_job ? <FriendJobCard channelId={channelId} was={message.friend_job} /> : spoken ? (!player && message.content && <div className="voice-transcript" dir={directionOf(message.content)}><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} went={wentOn(message.content)} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <RelayedWords said={said} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -2434,7 +2435,7 @@ function sourceOf({ message_reference: from }: Message, ctx: MarkdownContext) {
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && sameWriter(prev, message) && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !prev.friend_job && !message.friend_job && !keepsHead(message) && !message.talk && sameWriter(prev, message) && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.

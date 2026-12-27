@@ -1,3 +1,4 @@
+import type { FriendJob } from './friends/work.ts'
 import type { Schedule as ScheduleReceipt, ScheduledFile } from '../../src/schedule-contract.ts'
 import type { ScheduleRequest } from './schedule-receipt.ts'
 // Client API + event socket. Cookies carry the device session (same origin).
@@ -119,6 +120,8 @@ export type Message = {
   workspace?: { item: string; v: number; kind: 'html' | 'doc' | 'site' | 'email'; title: string }
   // Its agent asks for keys: the hub writes this field alone, and the chat draws the card to put them in.
   secret_ask?: SecretAsk
+  /** A job of a friend's agent on a computer here (friends/FriendAgents.tsx): the rest of it is in the friend's `work`. */
+  friend_job?: Pick<FriendJob, 'id'> & Partial<FriendJob>
   clicked_style?: number // the style of the button last pressed on it (chosen.ts)
 }
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart

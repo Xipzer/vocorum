@@ -8,10 +8,10 @@ import { Icon, Tick } from './icons.tsx'
 import { channelIcon } from './perms.ts'
 import { sideBySide } from './direction.ts'
 
-export function DestinationPicker({ picked, one, disabled, onPick }: { picked: string[]; /** It goes to a single place: a pick takes the last one's place. */ one?: boolean; disabled?: boolean; onPick: (id: string) => void }) {
+export function DestinationPicker({ picked, one, disabled, threadsBut, label = 'Destinations', onPick }: { picked: string[]; /** Threads alone, without these (destinations.ts). */ threadsBut?: string; label?: string; /** It goes to a single place: a pick takes the last one's place. */ one?: boolean; disabled?: boolean; onPick: (id: string) => void }) {
   const [query, setQuery] = useState('')
   const [at, setAt] = useState<string | null>(null)
-  const rows = useDestinations(query)
+  const rows = useDestinations(query, threadsBut)
   const search = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null)
   const stop = Math.max(0, rows.findIndex((r) => r.channel.id === (at ?? picked[0])))
   const go = (e: KeyboardEvent, to: number) => {
@@ -33,7 +33,7 @@ export function DestinationPicker({ picked, one, disabled, onPick }: { picked: s
           if (e.key === 'ArrowDown') go(e, stop)
           else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (rows[0] && !disabled) onPick(rows[0].channel.id) }
         }} />
-      <div ref={list} className="forward-list" {...(rows.length ? { role: one ? 'radiogroup' : 'listbox', 'aria-multiselectable': one ? undefined : true, 'aria-label': 'Destinations' } : {})}>
+      <div ref={list} className="forward-list" {...(rows.length ? { role: one ? 'radiogroup' : 'listbox', 'aria-multiselectable': one ? undefined : true, 'aria-label': label } : {})}>
         {rows.map(({ channel, label, parent, server, dm, thread }, i) => {
           const on = picked.includes(channel.id)
           const place = dm ? 'Direct Message' : sideBySide([thread && parent, server])

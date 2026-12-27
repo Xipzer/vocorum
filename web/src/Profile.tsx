@@ -29,6 +29,7 @@ import { W } from './menu-words.ts'
 import { send } from './outbox.ts'
 import { friendBy } from './friends/connect.ts'
 import { Disconnect } from './friends/Connect.tsx'
+import { AgentsButton } from './friends/FriendAgents.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { inSentence, sideBySide } from './direction.ts'
 
@@ -163,6 +164,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         {a.label}
       </button>
     ))}
+    {friend && <AgentsButton friendId={user.id} wide={!desktop} finish={finish} />}
     {friend && <Disconnect userId={user.id} wide={!desktop} onDone={() => finish(() => {})} />}
   </div>
   const devices = chips.length > 0 && (

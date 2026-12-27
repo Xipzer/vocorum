@@ -11,12 +11,14 @@ import { refusesMessage } from './takes-message.ts'
 
 export type Destination = { channel: Channel; label: string; parent: string; server: string; dm: boolean; thread: boolean; unread: boolean }
 
+const PRIVATE_THREAD = 12
 const writable = (c: Channel) => {
   if (THREAD_TYPES.has(c.type) ? c.thread_metadata?.archived : !(c.type === 0 || c.type === 5 || isDm(c))) return false
   return !refusesMessage(c)
 }
 
-export function useDestinations(query: string): Destination[] {
+/** `threadsBut`: threads alone, to be read and not written to, so archived ones too, without these. */
+export function useDestinations(query: string, threadsBut?: string): Destination[] {
   const state = useStore((d) => d.state)
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
@@ -27,7 +29,7 @@ export function useDestinations(query: string): Destination[] {
     const recent = recentVisits()
     const out: Array<Destination & { rank: number }> = []
     for (const c of [...state.channels, ...state.threads]) {
-      if (!writable(c)) continue
+      if (threadsBut === undefined ? !writable(c) : !THREAD_TYPES.has(c.type) || c.type === PRIVATE_THREAD || threadsBut.includes(c.id)) continue
       const dm = isDm(c)
       const thread = THREAD_TYPES.has(c.type)
       const label = dm ? dmName(c, state.me.id) : plain(c.name ?? '', () => null, () => null) || 'untitled'
@@ -39,5 +41,5 @@ export function useDestinations(query: string): Destination[] {
     }
     const last = (d: Destination) => lasts[d.channel.id] ?? '0'
     return out.sort((a, b) => b.rank - a.rank || (snowflakeGt(last(a), last(b)) ? -1 : snowflakeGt(last(b), last(a)) ? 1 : 0)).slice(0, 50)
-  }, [state, seen, lasts, query])
+  }, [state, seen, lasts, query, threadsBut])
 }

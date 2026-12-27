@@ -4,9 +4,10 @@
 import { call } from '../api.ts'
 import type { Taken } from '../OneOff.tsx'
 import { store } from '../store.ts'
+import type { Work } from './work.ts'
 
 /** `on`: connected; `off`: he disconnected; `left`: they did. `waiting`: his messages that are not over there yet. */
-export type Friend = { user_id: string; name: string; channel_id: string; state: 'on' | 'off' | 'left'; since: number; waiting: string[] }
+export type Friend = { user_id: string; name: string; channel_id: string; state: 'on' | 'off' | 'left'; since: number; waiting: string[]; /** Agents of both on each other’s computers; absent where the hub has none of it. */ work?: Work }
 
 /** One he made, as the hub knows it afterwards: without the link itself, of which it keeps only a hash. */
 export type FriendLink = Taken & { id: string }
@@ -49,6 +50,9 @@ export function watchFriends() {
   return () => ends.forEach((end) => end())
 }
 
-let host: (() => void) | null = null
-export const connectHost = (open: typeof host) => { host = open }
-export const openConnect = () => host?.()
+type Host = { connect: () => void; agents: (friendId: string) => void }
+let host: Host | null = null
+export const connectHost = (now: Host | null) => { host = now }
+export const openConnect = () => host?.connect()
+/** What a friend's agents may do here (FriendAgents.tsx). */
+export const openAgents = (friendId: string) => host?.agents(friendId)

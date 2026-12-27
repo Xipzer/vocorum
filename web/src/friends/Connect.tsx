@@ -16,6 +16,7 @@ import { PressButton } from '../PressButton.tsx'
 import { remindSaid } from '../remind.ts'
 import { SendMark } from '../SendMark.tsx'
 import { store, unnamed, useStore } from '../store.ts'
+import { FriendAgents } from './FriendAgents.tsx'
 import { connectApi, connectHost, connectLinkOf, friendBy, friendIn, keepFriend, mayConnect, openConnect, watchFriends, type FriendLink } from './connect.ts'
 import { inSentence } from '../direction.ts'
 
@@ -24,8 +25,9 @@ const why = (e: unknown) => (e instanceof ApiError && e.message) || 'The hub did
 /** Mounted once. */
 export function ConnectHost() {
   const [open, setOpen] = useState(false)
-  useEffect(() => { const end = watchFriends(); connectHost(() => { if (mayConnect()) setOpen(true) }); return () => { connectHost(null); end() } }, [])
-  return open && <Connect onClose={() => setOpen(false)} />
+  const [agents, setAgents] = useState<string | null>(null)
+  useEffect(() => { const end = watchFriends(); connectHost({ connect: () => { if (mayConnect()) setOpen(true) }, agents: setAgents }); return () => { connectHost(null); end() } }, [])
+  return open ? <Connect onClose={() => setOpen(false)} /> : agents && <FriendAgents friendId={agents} onClose={() => setAgents(null)} />
 }
 
 const NONE: FriendLink[] = []
