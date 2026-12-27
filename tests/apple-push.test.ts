@@ -468,7 +468,8 @@ test('a page that is back before its number was looked up counts itself again; a
   open.push(app)
   app.say('alerts.hello', { v: 1, shown: [], badge: 1 })
   app.focus(null, true)
-  await waitFor(() => t.hub.events.inFront(phone))
+  // A line counts as in front before its app has said a word: only its own word counts here.
+  await waitFor(() => kept().pushed === null)
   const id = await say(`${you()} look`)
   // It may be told first what it was still owed.
   await waitFor(() => app.alerts.some((a) => a.message_id === id) && kept().alerted.has(chat))
