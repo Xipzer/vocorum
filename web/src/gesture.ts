@@ -160,7 +160,11 @@ export function goes(el: HTMLElement, ...parts: Element[]): () => void {
   return () => { free(); back() }
 }
 
+/** The clear shield over a page that goes (nav-slide.ts) has the finger, and it is not to be taken from it: what he presses
+ *  there is only put off. */
+export const onShield = (at: EventTarget | null) => at instanceof Element && at.matches('.going-shield')
 const onGoing = (at: { clientX: number; clientY: number; target: EventTarget | null }) => {
+  if (onShield(at.target)) return false
   for (const el of going) {
     if (!el.isConnected) { going.delete(el); continue }
     const r = el.getBoundingClientRect()

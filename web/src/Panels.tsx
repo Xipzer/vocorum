@@ -37,7 +37,7 @@ import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
 import { focusWhenBack, MentionNotification, NotificationItem, Previewed, readOrNot } from './Notifications.tsx'
-import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, pressAgain, secondTap, useBackEntry, useLayer, useFocusKept } from './layers.ts'
+import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, pressesKept, underShields, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { useLineGlide } from './line-glide.ts'
@@ -68,7 +68,7 @@ import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
-import { copyRests, pageDrawn, pageLeaves, pageOff, pageRests, pageSlide } from './nav-slide.ts'
+import { goingShield, pageDrawn, pageLeaves, pageRests, pageSlide } from './nav-slide.ts'
 import { readFleetAgain, useFleetFailed } from './fleet.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
@@ -407,22 +407,14 @@ export const OverPage = createContext(false)
 // The panel moves, its hit surface stays put. A tablet popout dismisses
 // on the outside tap's click, never on the press that starts it.
 // It stays until the panel is gone: the app knows one panel at a time, and has this one for open until then. What he presses
-// behind it meanwhile is pressed at that moment. (Not the second tap of a quick double one, also where the first was on the
-// panel's own Back, nor one it stayed open after.)
+// behind it meanwhile is pressed at that moment. (Not one it stayed open after.) Over a page that goes lies another (nav-slide.ts).
 function PanelShield({ dashboard, close, at }: { dashboard?: boolean; /** Sends the panel off. False: it was on its way already. */ close?: () => boolean; at?: Ref<HTMLDivElement> }) {
-  const last = useRef<{ press: MouseEvent; behind: () => Element | null } | null>(null)
-  useEffect(() => () => {
-    const { press, behind } = last.current ?? {}
-    if (press && behind && performance.now() - press.timeStamp < 5000) setTimeout(() => { const on = behind(); if (on) pressAgain(press, on) })
-  }, [])
+  const [presses] = useState(pressesKept)
+  useEffect(() => presses.made, [])
   return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => {
     e.stopPropagation()
-    const press = e.nativeEvent, { clientX: x, clientY: y } = press
-    last.current = null
-    if (close?.() || secondTap()) return
-    // Only a copy of the page lies there (Notifications under its Bookmarks): the press is for the page, in the same place.
-    const place = copyRests(x), on = document.elementsFromPoint(x, y).find((el) => el !== e.currentTarget) ?? null
-    last.current = { press, behind: () => (place === null ? on : document.elementFromPoint(place, y)) }
+    const on = underShields(e.clientX, e.clientY)
+    if (close?.()) presses.drop(); else presses.keep(e.nativeEvent, () => on)
   }} />
 }
 const drawers = new Set<() => void>()
@@ -658,12 +650,13 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
       },
       gone: () => { if (box.current === el) dismiss.current.shut() },
       stays: () => dismiss.current.stays(),
+      ...(!modal && { waits: () => goingShield(el) }),
     })
   }, [pulls])
   // Keep the backdrop until the drawer has finished leaving. Dismiss on
   // click, so the lift cannot activate the page underneath.
   return <>
-    {!desktop && (form !== 'column') && <PanelShield at={shield} dashboard={form === 'form' || (dashboard && form === 'sheet')} close={() => !leaving.current && !pageOff(box.current) && (close(), true)} />}
+    {!desktop && (form !== 'column') && <PanelShield at={shield} dashboard={form === 'form' || (dashboard && form === 'sheet')} close={() => !leaving.current && (close(), true)} />}
     <aside ref={box} data-column={form === 'column' ? '' : undefined} onPointerDownCapture={press} onFocusCapture={kept} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary', 'aria-label': label, ...(covers && { tabIndex: -1 }) })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${tablet && form === 'page' ? ' whole-page' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}

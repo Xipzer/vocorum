@@ -123,7 +123,7 @@ import { reducedMotion } from './motion.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { chatsIn, chatStack, ghost, pageCopy, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
-import { lift, lower, navSlide, navSliding, pageCovered, pageGoes, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
+import { goingShield, lift, lower, navSlide, navSliding, pageCovered, pageGoes, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
 import { cover } from './pane-rest.ts'
 import { readNearest } from './next-chats.ts'
 import { holdEdge } from './edge.ts'
@@ -151,6 +151,7 @@ import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
+import { takenOff } from './taken-off.ts'
 import { foldEnded, lineText, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { activeThreads, indexThreads, isActiveThread, newestThreadFirst, snowflakeTime, needyThreads } from './thread-list.ts'
 import { useMessageAge, useThreadAge } from './message-age.ts'
@@ -939,12 +940,13 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
           const from = Math.min(1, dx / width), to = done ? 1 : 0
           // From where the finger let go, on the same curve as a tap on Back. The chat before
           // takes over once this one is off screen.
+          const shield = prior && done ? goingShield(top, prior) : null
           if (prior) return navSlide(from, to, () => {
-            if (done) {
+            if (shield) {
               // Held where the slide ended until the chat before replaces both.
               top.style.transform = 'translateX(100%)'
               if (stacked.current?.back(prior)) clear()
-              return
+              return takenOff(() => !prior.isConnected, () => shield(false), () => shield(true))
             }
             clear()
             prior.remove()

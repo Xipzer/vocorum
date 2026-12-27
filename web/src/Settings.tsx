@@ -76,7 +76,8 @@ import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { useHubGone, useWhenBack, useWhenCut } from './hub-away.ts'
 import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
-import { away, followSwipe, holdTaps } from './gesture.ts'
+import { away, followSwipe } from './gesture.ts'
+import { goingShield } from './nav-slide.ts'
 import { pullsAway } from './sheet-move.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
 import { W } from './menu-words.ts'
@@ -179,7 +180,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       const page = modal.below()
       goesFromHere(() => page?.setAttribute('data-uncovered', ''))
       modal.release()
-      return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, motionAt(layer.current!, '--page', '--page-ease').ms, true, stays, modal.waits)
+      return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, motionAt(layer.current!, '--page', '--page-ease').ms, true, stays, () => {
+        const ends = [goingShield(layer.current!.querySelector('.settings-push:not(.under)')!, null, true), modal.waits()]
+        return (gone) => { for (const end of ends) end(gone) }
+      }, true)
     }
     if (rises) {
       const fall = motionAt(layer.current!, '--settings-fall', '--settings-fall-ease')
@@ -470,7 +474,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       going = { off: gone, runs }
       const rest = () => { for (const a of runs) a.cancel() }
       // A section: the app hears it as the page sets off, so the list is his at once, as after Back.
-      const kept = gone && section !== null
+      const kept = gone && section !== null, shield = gone && !kept && page ? goingShield(page, list) : null
       if (kept) off()
       void Promise.all(runs.map((a) => a.finished)).then(() => {
         if (!gone) return going = null, rest()
@@ -478,10 +482,15 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         else off()
         takenOff(() => !page?.isConnected, () => {
           swiped.current = false
+          shield?.(false)
           slide(w, false)
           rest()
-        }, rest)
-      }, () => {})
+        }, () => { rest(); shield?.(true) })
+      }, () => {
+        // Cut short, it stands in its place again, and can be taken again.
+        shield?.(false)
+        if (going?.runs === runs) going = null
+      })
     }
     const down = (e: TouchEvent) => {
       if (e.touches.length !== 1 || e.touches[0]!.clientX >= 24 || !modal.top()) return
@@ -556,10 +565,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     settled.current = section === null && swiped.current
     swiped.current = false
   }, [section])
-  // What is still drawn of it as it goes lets no finger through to the list beneath.
+  // The list is his at once: only what he presses on what is left of the section waits for the row that will stand there.
   useLayoutEffect(() => {
-    const el = off !== null && layer.current?.querySelector('.settings-push.page')
-    if (el) return holdTaps(el)
+    const page = off !== null && layer.current?.querySelector('.settings-push.page'), end = page && goingShield(page, null, true)
+    if (end) return () => end(true)
   }, [off])
   useEffect(() => {
     if (off === null) return

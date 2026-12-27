@@ -41,10 +41,12 @@
 @media (hover: hover) {
   .dashboard-panel .ov-item:hover { background: var(--fill-hover); }
 }
-.panel-shield {
+.panel-shield, .going-shield {
   position: fixed; inset: var(--window-top, 0px) 0 0; z-index: var(--z-panel-under);
   touch-action: none;
 }
+/* Over the page that goes, a panel's or Settings' (nav-slide.ts). */
+.going-shield { z-index: var(--z-dialog); }
 .dashboard-scrim { background: color-mix(in srgb, var(--scrim) 82%, transparent); }
 .side-panel.dashboard-panel:not(.popout) {
   --pop-w: 562px; --panel-inset: 12px;

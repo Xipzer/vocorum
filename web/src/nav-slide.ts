@@ -2,6 +2,7 @@
 // finger or a second tap takes it over where it is, and what the hub sends waits until it is over.
 
 import { castEdge } from './edge.ts'
+import { pressesKept, secondTap, underShields } from './layers.ts'
 import { byTheClock } from './motion.ts'
 import { navFrame, navTiming, pageFrame } from './nav-motion.ts'
 import { store } from './store.ts'
@@ -148,9 +149,6 @@ const parents = new WeakMap<Element, Kept>()
 let leaving: Kept | null = null
 let shown: HTMLElement | null = null
 const unshow = () => { shown?.remove(); shown = null }
-/** While a page goes off the one it was opened from, only a copy of that one lies beneath: where what he sees of it at `x` stands
- *  once that is over, and it is itself again. Null: no copy, what he sees is itself. */
-export const copyRests = (x: number) => (shown ? x - new DOMMatrix(getComputedStyle(shown).transform).m41 : null)
 /** A page is about to be taken away: the one drawn in its place in this moment may be its own, or what it was opened from. */
 export function pageLeaves(page: HTMLElement) {
   const now = leaving = { page, scrolls: [...page.querySelectorAll('.panel-body')].map((el): [Element, number] => [el, el.scrollTop]) }
@@ -208,9 +206,6 @@ export function pageHold(page: HTMLElement) {
 }
 /** Another page is still on its way in over this one: a finger beside that one is not for this. */
 export const pageCovered = (page: Element) => Boolean(navRun?.page && navRun.page !== page && !navRun.to)
-const off = new WeakSet<Element>()
-/** The page is on its way off (Back, or a finger's let-go), or off already and only not taken out of the app yet. */
-export const pageOff = (page: Element | null) => Boolean(page && (navRun?.page === page ? navRun.to : off.has(page)))
 /** A finger draws the page down, off what it was opened from. Still on its way in, it goes on to its place from where it is,
  *  and what lies beneath with it. */
 export function pageDrawn(page: HTMLElement) {
@@ -249,6 +244,42 @@ export function pageSlide(page: HTMLElement, out: boolean, child = false, stays?
 export function pageGoes(copy: HTMLElement, page: HTMLElement) {
   slidePage(copy, app(page), 0, 1, 0, () => copy.remove())
 }
+/** A page that goes takes no press any more. A finger on what is left of it is for what will stand in that place, so the press
+ *  (the last one) is made once the page is gone. The same with one beside it, where what lies beneath cannot take it yet: the
+ *  app has the page for open until then, or only a still copy lies there. A clear shield over it all takes them. (`beneath`:
+ *  what he sees there is on its way to its place with this, and is pressed where it will stand.)
+ *  `his`: what lies beneath is his at once (a page of Settings). There is no shield then, and a press beside the page goes
+ *  through, but for the second tap of a quick double one. Returns what ends it: with the page `gone`, the press is made. */
+export function goingShield(page: Element, beneath: Element | null = shown, his = false): (gone: boolean) => void {
+  const presses = pressesKept(), heard = new AbortController(), el = document.createElement('div')
+  const press = (e: MouseEvent) => {
+    const { clientX: x, clientY: y } = e, { left, top } = page.getBoundingClientRect(), on = x >= left && y >= top
+    // (A key presses what has the focus.)
+    if (his && (!e.detail || (!on && !secondTap()))) return presses.drop()
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    const seen = underShields(x, y), at = on ? x : beneath && x - new DOMMatrix(getComputedStyle(beneath).transform).m41
+    presses.keep(e, () => (at === null ? seen : document.elementFromPoint(at, y)))
+  }
+  if (his) window.addEventListener('click', press, { capture: true, signal: heard.signal })
+  else {
+    el.className = 'going-shield'
+    el.setAttribute('aria-hidden', 'true')
+    // (From a chat the next swipe goes on, to the one before that.)
+    if (!page.matches('.chat')) el.dataset['swipe'] = 'off'
+    el.onclick = press
+    document.body.append(el)
+  }
+  const end = (gone: boolean) => {
+    clearTimeout(late)
+    heard.abort()
+    el.remove()
+    if (gone) presses.made()
+  }
+  // Whatever a way out comes to, the app is never without his presses for longer.
+  const late = window.setTimeout(end, 8000, false)
+  return end
+}
 const pageTiming = (from: number, to: number, velocity = 0) => navTiming(navMs('--page'), getComputedStyle(document.documentElement).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
 function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void, stays?: () => void) {
   const same = navRun?.page === page, was = navUnder(), at = navStop()
@@ -257,10 +288,10 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
     // The slide it turns round from has just taken away what it was opened from.
     under = beneath(page)
   }
-  const root = document.documentElement
+  // (A copy that goes lies over the app itself, which has every press at once.)
+  const root = document.documentElement, shield = to && !page.matches('.chat-ghost') ? goingShield(page) : null
   const settle = () => {
     delete root.dataset['paging']
-    if (to) off.add(page); else off.delete(page)
     // A page that has gone stays off the screen until it is taken away, and what it was opened from until it is back.
     page.style.transform = to && page.isConnected ? pageFrame(1).page.transform : ''
     for (const el of under) el.style.transform = el.style.filter = ''
@@ -270,9 +301,10 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
     else if (was) window.setTimeout(() => shown === was && unshow(), 1000)
     end?.()
     if (to) takenOff(() => !page.isConnected || navRun?.page === page, () => {
+      shield?.(false)
       stays?.()
       slidePage(page, beneath(page), 1, 0, 0)
-    })
+    }, () => shield?.(!page.isConnected))
   }
   const { duration, easing } = pageTiming(from, to, velocity)
   if (!(duration > 0) || from === to) return settle(), was?.tell?.()

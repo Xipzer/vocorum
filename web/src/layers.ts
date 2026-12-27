@@ -7,7 +7,7 @@ import { lostByReload } from './busy.ts'
 import { softKeyboardUp } from './keyboard.ts'
 import { dropKeyboard } from './viewport.ts'
 import type { Clock } from './motion.ts'
-import { seize } from './gesture.ts'
+import { onShield, seize } from './gesture.ts'
 import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
 import { fits } from './window-fits.ts'
@@ -158,7 +158,7 @@ export const onLayer = (target: EventTarget | null) => target instanceof Element
 const behind = (e: Event) => {
   const layer = top()
   const surface = layer && !layer.late ? layer.surface?.() : null
-  if (!surface || !(e.target instanceof Node) || surface.contains(e.target)) return false
+  if (!surface || !(e.target instanceof Node) || surface.contains(e.target) || onShield(e.target)) return false
   const at = 'touches' in e ? (e as TouchEvent).touches[0] : (e as MouseEvent)
   return !at || !document.elementsFromPoint(at.clientX, at.clientY).some((el) => surface.contains(el))
 }
@@ -433,6 +433,22 @@ export const secondTap = () => {
   const [now, was] = presses
   return Boolean(now && was && now.at - was.at < 400 && Math.hypot(now.x - was.x, now.y - was.y) < 24)
 }
+/** For something clear over what cannot take a press yet, while a page or a panel is still on its way out: the last press on it
+ *  is kept, and `made` once that is gone, `on` what is asked for then. The second tap of a quick double one is none. */
+export function pressesKept() {
+  let last: { press: MouseEvent; on: () => Element | null } | null = null
+  return {
+    keep(press: MouseEvent, on: () => Element | null) { last = secondTap() ? null : { press, on } },
+    drop() { last = null },
+    made() {
+      const kept = last
+      last = null
+      if (kept && performance.now() - kept.press.timeStamp < 5000) setTimeout(() => { const on = kept.on(); if (on) pressAgain(kept.press, on) })
+    },
+  }
+}
+/** What he sees at a place under those clear shields. */
+export const underShields = (x: number, y: number) => document.elementsFromPoint(x, y).find((el) => !el.matches('.panel-shield, .going-shield')) ?? null
 /** What opened a layer, pressed again while that is still on its way out: the press waits until it is gone, and is made then.
  *  (The app hears that it is closed only then. Until then it had it for open, and the press came to nothing.) Returns what ends
  *  the wait: with it `gone`, the press is made. */

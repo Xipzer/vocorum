@@ -12,7 +12,7 @@ import { permissionWords } from '../../src/permission-ask.ts'
 import { modelWords } from '../../src/thread-model.ts'
 import { componentText } from '../../src/message-words.ts'
 import { NOTE, WRITTEN } from '../../src/source-line.ts'
-import { goes } from './gesture.ts'
+import { away, goes } from './gesture.ts'
 import { clock, formatted, nearDay, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
@@ -241,7 +241,8 @@ export const foldEnded = ({ target, currentTarget }: { target: EventTarget; curr
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).
 // Not closed after all, it comes in again and `stays` (taken-off.ts). `waits`: what opened it, pressed until then (layers.ts).
-export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false, stays = () => {}, waits?: () => (gone: boolean) => void) {
+// `page`: one that was pushed over another, which is his again at once, also under what is left of it (nav-slide.ts).
+export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false, stays = () => {}, waits?: () => (gone: boolean) => void, page = false) {
   if (!el || document.hidden || motion() === 'auto' || (!phones && !fits(media('(--wide)')))) return done()
   if (el.dataset['leaving'] !== undefined) return
   // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
@@ -251,7 +252,7 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
   goesFromHere(() => { el.dataset['leaving'] = '' })
   // Its backdrop (not one of its parts) lets a finger through to what shows under it. So does a part that is clear itself
   // (data-clear, the stage of a picture): what it carries is drawn.
-  const release = goes(el, ...[...el.children].flatMap((part) => (part.hasAttribute('data-clear') ? [...part.children] : part))), served = waits?.()
+  const release = page ? away(el) : goes(el, ...[...el.children].flatMap((part) => (part.hasAttribute('data-clear') ? [...part.children] : part))), served = waits?.()
   // The exit is over when the animations it started are. They run on the page's frames, which
   // come late on a busy device: `ms` from the click would cut them short (a phone's sheet, whose
   // slide iOS starts once the busy page hands it over, was taken away 85% of the way down). The

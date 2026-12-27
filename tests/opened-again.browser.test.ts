@@ -3,8 +3,9 @@
 // phone, the iPad and the computer, by every way out that takes its time, its button pressed as soon as a finger finds it
 // beside what is still drawn of the thing. (One in a menu that went as it came cannot be pressed.) And the drawers of the message box in
 // windows so low that the chat's room says how tall they are: measured while they still took some of it, they came back lower.
+// A page that goes takes no press itself: a finger on what is left of it, or beside it, is for what lies beneath.
 // All of it takes many minutes: a run by itself takes the few that stand for the rest, a round before a release six of those in
-// turn, AGAIN=all every one, AGAIN=<words> those whose name has them.
+// turn (and four of the pages), AGAIN=all every one, AGAIN=<words> those whose name has them.
 import fs from 'node:fs'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -66,7 +67,7 @@ const reach = async (p: Page, by: Locator, one: Over) => {
   const card = await boxOf(p, one)
   return by.evaluate((el, [is, card]) => {
     const goes = [...document.querySelectorAll(is)].at(-1), r = el.getBoundingClientRect(), part = (n: number) => [0.5, 0.2, 0.8, 0.05, 0.95].map((x) => n * x)
-    const all = new CSSStyleSheet(), clear = (on: Element) => on.matches('.panel-shield, .settings-dim') || Boolean(goes && (goes.contains(on) || on.contains(goes)) && !on.contains(el))
+    const all = new CSSStyleSheet(), clear = (on: Element) => on.matches('.panel-shield, .going-shield, .settings-dim') || Boolean(goes && (goes.contains(on) || on.contains(goes)) && !on.contains(el))
     all.replaceSync(':root:root * { pointer-events: auto !important }')
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, all]
     try {
@@ -260,15 +261,23 @@ test.skipIf(!behaviour)('what he presses behind a panel that goes is pressed onc
   } finally { await p.context().close() }
 }, 60_000)
 
-/** What the app is pressed on from now on, the clear shield behind a panel left out: by a finger, or again once it may be. */
-const hears = (p: Page) => p.evaluate(() => {
+/** What is pressed from now on, by a finger, or again once it may be: what gets through to it, past the clear shields and what
+ *  the app itself holds back (on the window). `only`: it is heard, and opens nothing. */
+const hears = (p: Page, only = false) => p.evaluate((only) => {
   const heard: string[] = []
-  Object.assign(window, { heard })
-  addEventListener('click', (e) => {
-    const on = (e.target as Element).closest('[data-mention], [data-nav], button, a[href]')
-    if (!(e.target as Element).matches('.panel-shield')) heard.push(on ? `${on.closest('.side-panel') ? 'page' : 'app'}: ${on.getAttribute('data-mention') ?? on.getAttribute('data-nav') ?? on.getAttribute('aria-label')}` : 'nothing')
+  // (By the start of its words: an age in them goes on meanwhile.)
+  const who = (at: Element | null) => {
+    const on = at?.closest('[data-mention], [data-nav], button, a[href]')
+    return on && `${on.closest('.side-panel') ? 'page' : 'app'}: ${on.getAttribute('data-mention') ?? on.getAttribute('data-nav') ?? (on.getAttribute('aria-label') ?? on.textContent ?? '').replace(/\d+/g, '').slice(0, 24)}`
+  }
+  Object.assign(window, { heard, who })
+  document.addEventListener('click', (e) => {
+    const on = e.target as Element
+    if (on.matches('.panel-shield, .going-shield')) return
+    heard.push(who(on) ?? 'nothing')
+    if (only) { e.preventDefault(); e.stopImmediatePropagation() }
   }, true)
-})
+}, only)
 const heardOf = (p: Page) => p.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0))
 
 test.skipIf(!behaviour)('as a page goes, the second tap of a quick double one on its Back is none, and a press on the page beneath is that page’s', async () => {
@@ -343,34 +352,107 @@ test.skipIf(!behaviour)('as a page goes, the second tap of a quick double one on
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('a page of Settings as it goes: a finger on what still shows of it presses nothing, nor the row it hides', async () => {
-  const one = OVERS.find((o) => o.name === 'a section of Settings')!, p = await f.page(SCREENS.phone, { theme: 'dark' }, { touch: true, ios: true, motion: true })
+/** Who would take a press in each place, as it stands: `x,y`, in steps. */
+const standing = (p: Page) => p.evaluate(() => {
+  const { who } = window as unknown as { who: (at: Element | null) => string | null }, all: Record<string, string | null> = {}
+  for (let y = 25; y < innerHeight - 15; y += 10) for (let x = 15; x < innerWidth; x += 10) all[`${x},${y}`] = who(document.elementFromPoint(x, y))
+  return all
+})
+type Going = [screen: Screen, name: string, how: 'Back' | 'swiped' | 'pulled', where: 'on it' | 'beside it']
+const GOING: Going[] = [
+  ['phone', 'Notifications', 'Back', 'on it'], ['phone', 'Notifications', 'pulled', 'on it'], ['iPad', 'Notifications', 'Back', 'on it'],
+  ['phone', 'Bookmarks in Notifications', 'swiped', 'on it'],
+  ['phone', 'Search over a chat’s page', 'Back', 'on it'], ['iPad', 'Search over a chat’s page', 'swiped', 'on it'],
+  ['phone', 'a thread over its channel', 'swiped', 'on it'], ['phone', 'a thread over its channel', 'swiped', 'beside it'],
+  ['phone', 'a section of Settings', 'Back', 'on it'], ['phone', 'a section of Settings', 'swiped', 'on it'],
+  ['phone', 'a channel’s settings over its page', 'Back', 'on it'], ['phone', 'a channel’s settings over its page', 'swiped', 'on it'], ['phone', 'a channel’s settings over its page', 'swiped', 'beside it'],
+]
+/** What was pressed there, and what he meant: what lies beneath in that place, and nothing else. */
+async function pressedAsItGoes([screen, name, how, where]: Going) {
+  const one = OVERS.find((o) => o.name === name)!, p = await f.page(SCREENS[screen], { theme: 'dark' }, { touch: true, ios: true, motion: true }), { width } = SCREENS[screen]
+  const press = async (l: Locator) => { await l.first().waitFor(); await settle(p); await l.first().tap() }
+  const at: At = { p, f, s, screen, touch: true, press, look: async () => {} }, rest = async () => { await settle(p); await p.waitForTimeout(250); await settle(p) }
+  try {
+    await one.hub?.(at)
+    await one.from(at)
+    await one.by(at).scrollIntoViewIfNeeded()
+    await slower(p, 8)
+    await rest()
+    await hears(p)
+    const under = await standing(p)
+    await press(one.by(at))
+    await p.locator(one.is).first().waitFor()
+    await rest()
+    const over = await standing(p)
+    await hears(p, true)
+    // As soon as it sets off it stands almost still, with most of it left, however busy this computer is.
+    await p.evaluate((is) => {
+      const page = document.querySelector(is)!, look = () => {
+        const all = document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(a.effect!.getComputedTiming().endTime))
+        if (!all.some((a) => { const on = (a.effect as KeyframeEffect).target; return on && (page.contains(on) || on.contains(page)) })) return requestAnimationFrame(look)
+        for (const a of all) { a.currentTime = Number(a.effect!.getComputedTiming().endTime) * 0.12; a.playbackRate = 0.001 }
+        Object.assign(window, { onward: () => { for (const a of all) a.playbackRate = 1 } })
+      }
+      look()
+    }, one.is)
+    // (A finger lets go soon after a third of the way.)
+    if (how === 'Back') await p.evaluate(() => history.back())
+    else await stroke(p, how === 'swiped' ? { x: 6, y: 500 } : { x: width / 2, y: 30 }, how === 'swiped' ? 'right' : 'down', [[20, 30], [60, 60], [110, 90], [170, 120]])
+    await p.waitForFunction(() => 'onward' in window)
+    const box = await p.evaluate((is) => { const page = document.querySelector(is)!, r = (page.querySelector(':scope > .settings-push') ?? page).getBoundingClientRect(); return { left: r.left, top: r.top } }, one.is)
+    const [dx, dy] = [box.left, box.top].map((n) => Math.round(n / 10) * 10) as [number, number]
+    // (Well inside it: near its edge Chromium may take the finger to have meant what is next to it.)
+    const inside = (x: number, y: number, right = 0) => {
+      for (let i = -20; i <= right + 20; i += 10) for (let j = -20; j <= 20; j += 10) if (under[`${x + i},${y + j}`] !== under[`${x},${y}`]) return false
+      return true
+    }
+    const spot = Object.keys(under).find((place) => {
+      const [x, y] = place.split(',').map(Number) as [number, number], who = under[place]
+      // Its own there now is what stood as far to the left, or up. (What lies beneath is still on its way to its place.)
+      if (where === 'on it') return who && x > box.left + 6 && y > box.top + 6 && over[`${x - dx},${y - dy}`] !== who && inside(x, y)
+      return who && x < box.left - 6 && inside(x, y, width * 0.3)
+    })
+    if (!spot) return { meant: [`no such place, it is at ${Math.round(box.left)}, ${Math.round(box.top)}`], heard: [] }
+    await p.touchscreen.tap(...(spot.split(',').map(Number) as [number, number]))
+    await p.evaluate(() => (window as unknown as { onward: () => void }).onward())
+    await p.locator(one.is).first().waitFor({ state: 'detached' })
+    await rest()
+    return { meant: [under[spot]], heard: await heardOf(p) }
+  } finally { await p.context().close() }
+}
+test.skipIf(!behaviour)('a page that goes takes no press any more: a finger on what is left of it, or beside it, is for what lies beneath', async () => {
+  const left = [...inTurn(GOING, 4)], told: string[] = []
+  const next = async () => {
+    for (let one = left.shift(); one; one = left.shift()) {
+      // On a busy computer a swipe can come to nothing: it is made once more.
+      const { meant, heard } = await pressedAsItGoes(one).catch(() => pressedAsItGoes(one!)).catch((error: unknown) => ({ meant: [], heard: [String(error).split('\n')[0]!] }))
+      if (JSON.stringify(heard) !== JSON.stringify(meant)) told.push(`${one.join(', ')}: meant ${meant.join()}, pressed ${heard.join(', ') || 'nothing'}`)
+    }
+  }
+  await Promise.all(Array.from({ length: engine === 'webkit' ? 2 : 3 }, next))
+  expect(told).toEqual([])
+}, 300_000)
+
+test.skipIf(!behaviour)('a page whose way out is cut short leaves nothing over the app that takes his presses, and goes with the next swipe', async () => {
+  const one = OVERS.find((o) => o.name === 'a channel’s settings over its page')!, p = await f.page(SCREENS.phone, { theme: 'dark' }, { touch: true, ios: true, motion: true })
   const press = async (l: Locator) => { await l.first().waitFor(); await settle(p); await l.first().tap() }
   const at: At = { p, f, s, screen: 'phone', touch: true, press, look: async () => {} }
+  const off = () => stroke(p, { x: 6, y: 500 }, 'right', [[20, 30], [60, 60], [110, 90], [170, 120]])
   try {
+    await one.hub?.(at)
     await one.from(at)
-    await slower(p, 12)
-    for (const how of ['Back', 'swiped'] as const) {
-      await press(one.by(at))
-      await p.locator(one.is).first().waitFor()
-      await settle(p)
-      // (Let go soon after a third of the way: then it has some way to go.)
-      await (how === 'Back' ? p.evaluate(() => history.back()) : stroke(p, { x: 6, y: 500 }, 'right', [[20, 30], [60, 60], [110, 90], [170, 120]]))
-      expect(await midway(p, one.is), how).toBe(true)
-      await stopped(p, async () => {
-        const spot = await p.evaluate((is) => {
-          const x = document.querySelector(is)!.getBoundingClientRect().left + 6
-          const row = [...document.querySelectorAll('.settings-phone-row')].map((el) => el.getBoundingClientRect()).find((r) => r.top > 120 && r.bottom < innerHeight - 40 && document.elementFromPoint(x, r.top + r.height / 2)?.closest('.settings-phone-row'))
-          return row ? { x, y: row.top + row.height / 2 } : null
-        }, one.is)
-        expect(spot, `${how}: a row beneath what still shows`).not.toBeNull()
-        await p.touchscreen.tap(spot!.x, spot!.y)
-      })
-      await p.locator(one.is).waitFor({ state: 'detached' })
-      await settle(p)
-      await p.waitForTimeout(300)
-      expect(await p.locator(one.is).count(), `${how}: a page came`).toBe(0)
-    }
+    await press(one.by(at))
+    await p.locator(one.is).first().waitFor()
+    await settle(p)
+    await slower(p, 8)
+    await off()
+    await p.locator('.going-shield').waitFor({ state: 'attached' })
+    await p.evaluate(() => { for (const a of document.getAnimations()) a.cancel() })
+    await p.locator('.going-shield').waitFor({ state: 'detached', timeout: 4000 })
+    expect(await p.locator(one.is).count(), 'it stands there again').toBe(1)
+    await off()
+    await p.locator(one.is).first().waitFor({ state: 'detached' })
+    expect(await p.locator('.going-shield').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
 
