@@ -1133,6 +1133,9 @@ fn dock_answer_routes(id: &str) -> Result<(String, String), String> {
 fn step_up_reason(route: &str, action: &str) -> String {
   let name = route.split('/').nth(3).unwrap_or("");
   match action {
+    // The hub's own backup (src/night-copy.ts), which goes the way of the secrets.
+    "reveal" if name == "backup-key" => "show the key of your backup".into(),
+    "change" if name == "backup-key" => "choose the folder of your backup".into(),
     "reveal" => format!("show the secret {name}"),
     "change" => format!("change the secret {name}"),
     "switch" => format!("turn the terminal of {name} on or off"),
@@ -1157,6 +1160,8 @@ mod step_up_tests {
   fn the_question_names_the_act() {
     assert_eq!(step_up_reason("/client/secrets/api-key/confirm", "reveal"), "show the secret api-key");
     assert_eq!(step_up_reason("/client/machines/desk-pc/terminal/confirm", "open"), "open a terminal on desk-pc");
+    assert_eq!(step_up_reason("/client/secrets/backup-key/confirm", "reveal"), "show the key of your backup");
+    assert_eq!(step_up_reason("/client/secrets/backup-key/confirm", "change"), "choose the folder of your backup");
   }
 
   #[test]
