@@ -20,6 +20,7 @@ import type { Download } from './app-releases.ts'
 import { HttpError } from './auth.ts'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
+import { listenAt } from './open-door.ts'
 import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
 
 const WILDCARD = new Set(['0.0.0.0', '::', '', '*'])
@@ -551,7 +552,7 @@ export class PrivateListener {
         server.emit('connection', socket)
       })
       // Another hub on this computer may hold the port: then apps here use the private address.
-      const bound = await new Promise<boolean>((resolve) => front.once('error', () => resolve(false)).listen(port, '127.0.0.1', () => resolve(true)))
+      const bound = await listenAt(front, port, '127.0.0.1').then(() => true, () => false)
       if (bound) this.loopback.push(front)
       else console.error(`[private] 127.0.0.1:${port} is taken, so apps on this computer use ${this.config.address}`)
     }
@@ -564,10 +565,7 @@ export class PrivateListener {
     while (this.unbound.length) {
       const { server, port } = this.unbound[0]!
       try {
-        await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, this.config.address, () => {
-          server.off('error', reject)
-          resolve()
-        }))
+        await listenAt(server, port, this.config.address)
       } catch (error) {
         const { code } = error as NodeJS.ErrnoException
         // Windows says EACCES for a port in a range that it reserves.
@@ -594,10 +592,7 @@ export class PrivateListener {
     this.guard(server)
     server.on('request', onRequest)
     server.on('upgrade', onUpgrade)
-    await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, this.config.address, () => {
-      server.off('error', reject)
-      resolve()
-    }))
+    await listenAt(server, port, this.config.address)
     this.sites.set(port, server)
   }
 

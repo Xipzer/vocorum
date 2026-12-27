@@ -2536,23 +2536,24 @@ export function createServer({
   }
 }
 
-// Loopback by default: whoever reaches this port can drive the bots.
-export function startServer(components: ServerComponents, { port = 0, host = '127.0.0.1' }: { port?: number; host?: string } = {}): Promise<number> {
-  return new Promise((resolve, reject) => {
-    components.httpServer.once('error', reject)
-    components.httpServer.listen(port, host, () => {
-      const address = components.httpServer.address()
-      if (!address || typeof address === 'string') {
-        reject(new Error('Failed to get server address'))
-        return
-      }
-      const port = address.port
-      components.port = port
-      // @ts-expect-error -- updating private field after listen
-      components.gateway.port = port
-      resolve(port)
-    })
+const listenPlainly = (server: http.Server, port: number, host: string) => new Promise<void>((resolve, reject) => {
+  server.once('error', reject)
+  server.listen(port, host, () => {
+    server.off('error', reject)
+    resolve()
   })
+})
+
+// Loopback by default: whoever reaches this port can drive the bots.
+// `listenAt`: how the server gets its port, where the host has one open for it already.
+export async function startServer(components: ServerComponents, { port = 0, host = '127.0.0.1', listenAt = listenPlainly }: { port?: number; host?: string; listenAt?: (server: http.Server, port: number, host: string) => Promise<void> } = {}): Promise<number> {
+  await listenAt(components.httpServer, port, host)
+  const address = components.httpServer.address()
+  if (!address || typeof address === 'string') throw new Error('Failed to get server address')
+  components.port = address.port
+  // @ts-expect-error -- updating private field after listen
+  components.gateway.port = address.port
+  return address.port
 }
 
 // The doors, before a stop: no new connections; requests in flight get drainMs to be answered

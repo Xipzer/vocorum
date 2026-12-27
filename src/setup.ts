@@ -18,6 +18,7 @@ import { deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, HUB_NODE_FLAGS, HUB_PORT
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
 import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tailscale, tool, WINDOWS } from './platform.ts'
+import { knowsDoor } from './open-door.ts'
 
 export { backgroundPid, serviceManager, serviceName }
 
@@ -50,13 +51,14 @@ export async function stopBackground(paths: HubPaths) {
 // goes on serving (hub.ts lastCall; at most LAST_CALL_MS there). null: no hub answers (asked first,
 // so one that hangs costs seconds, not the whole wait), or one from before the last call (404);
 // the restart goes on either way.
-export async function lastCall(paths: HubPaths, config: HubConfig, withinMs = 60_000, calls = false): Promise<{ waited_ms: number; left: number; calls: number; hand: boolean } | null> {
+// `door`: its ports stay open until the next hub has them (open-door.ts), asked for right before the stop.
+export async function lastCall(paths: HubPaths, config: HubConfig, withinMs = 60_000, calls = false, door = false): Promise<{ waited_ms: number; left: number; calls: number; hand: boolean } | null> {
   if (typeof (await hubLatency(config, paths)) !== 'number') return null
   try {
     const res = await fetch(`http://127.0.0.1:${config.port}/admin/last-call`, {
       method: 'POST',
       headers: { authorization: `Bearer ${readSecret(paths.adminToken)}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ within_ms: withinMs, ...(calls && { calls }) }),
+      body: JSON.stringify({ within_ms: withinMs, ...(calls && { calls }), ...(door && { door }) }),
       signal: AbortSignal.timeout(withinMs + 5_000),
     })
     const answer = res.ok ? ((await res.json()) as { waited_ms?: unknown; left?: unknown; calls?: unknown; hand?: unknown }) : null
@@ -105,6 +107,11 @@ export async function restartHub(paths: HubPaths, repo: string, within = 30, las
     await startBackground(paths, repo)
   } else if (manager === 'task') await restartTask(unit, config.port)
   else {
+    if (manager === 'systemd') {
+      if (knowsDoor(repo)) await lastCall(paths, config, 0, false, true)
+      // One from before them would find its ports taken, if the version before it did not get as far as taking them.
+      else for (const what of [['stop'], ['clean', '--what=fdstore']]) await run('systemctl', ['--user', ...what, unit]).catch(() => {})
+    }
     const [cmd, args] = manager === 'launchd' ? ['launchctl', ['kickstart', '-k', `gui/${process.getuid?.()}/${launchdLabel(unit)}`]] : ['systemctl', ['--user', 'restart', unit]]
     await new Promise<void>((resolve, reject) => execFile(cmd as string, args as string[], (error) => (error ? reject(new Error(`${cmd} failed: ${error.message}. Is the service installed? vocorum setup`)) : resolve())))
   }
@@ -222,6 +229,9 @@ type Step = { step: string; status: 'done' | 'already' | 'planned' | 'skipped' |
 // What HUB_NODE_FLAGS was in the units of earlier versions.
 const EARLIER_FLAGS = [[], ['--optimize-for-size', '--max-semi-space-size=2']]
 
+// Over a restart systemd holds the hub's open ports, if the hub asks it to (open-door.ts).
+const KEEPS_DOORS = 'NotifyAccess=all\nFileDescriptorStoreMax=64\n'
+
 // Node flags only work on the command line, not in NODE_OPTIONS.
 export function unitFile(paths: HubPaths, repo: string, flags = HUB_NODE_FLAGS) {
   return `[Unit]
@@ -238,14 +248,15 @@ RestartSec=5
 TimeoutStopSec=15
 UMask=0077
 NoNewPrivileges=yes
-
+${KEEPS_DOORS}
 [Install]
 WantedBy=default.target
 `
 }
 
 /** A unit an earlier version of this setup wrote, word for word: it may be written anew. */
-export const earlierUnit = (text: string, paths: HubPaths, repo: string) => EARLIER_FLAGS.some((flags) => text === unitFile(paths, repo, flags))
+export const earlierUnit = (text: string, paths: HubPaths, repo: string) =>
+  [...EARLIER_FLAGS, HUB_NODE_FLAGS].some((flags) => text === unitFile(paths, repo, flags).replace(KEEPS_DOORS, ''))
 
 function launchdPlist(paths: HubPaths, repo: string) {
   const label = `dev.${serviceName(paths)}`

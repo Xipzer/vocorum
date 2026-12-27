@@ -39,6 +39,7 @@ import { handleShared } from './shared-services.ts'
 import { handleVoiceNames } from './voice-names.ts'
 import { VoiceNotes } from './voice-notes.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
+import { closeOthers, holdDoors, listenAt } from './open-door.ts'
 import { portOpening } from './switch-fence.ts'
 import { Charge } from './charge.ts'
 import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
@@ -358,6 +359,7 @@ export class Hub {
     })
     const webDir = options.webDir ?? path.resolve(import.meta.dirname, '../web/dist')
     this.twin = new DigitalDiscord({
+      listenAt,
       dbUrl: `file:${paths.twinDb}`,
       port: options.port ?? config.port,
       host,
@@ -725,6 +727,7 @@ export class Hub {
     void rebuildOldWaveforms(this).catch((error) => console.error('[voice]', error))
     await timed('private listener', () => this.privateListener?.start())
     await timed('workspace sites', () => this.workspace.sites.start())
+    closeOthers()
     await timed('workspace pages', () => this.workspace.pages.start())
     await timed('schedules', () => this.schedules.start())
     await timed('vault', () => this.vault.start())
@@ -765,7 +768,7 @@ export class Hub {
   // `calls`: an update asks whether anyone is in a call, a voice room or a talk (VoiceRooms.holding), which a
   // restart cuts; that is waited for as well, and whoever is still in one is told in the answer. `hand`: nobody is, but
   // somebody has the app in hand again (Updates.handCame). That counts as one of them, and is not waited for here.
-  async lastCall(withinMs = LAST_CALL_MS, calls = false): Promise<{ waited_ms: number; left: number; calls: number; hand: boolean }> {
+  async lastCall(withinMs = LAST_CALL_MS, calls = false, door = false): Promise<{ waited_ms: number; left: number; calls: number; hand: boolean; held: number }> {
     const started = performance.now()
     const ms = Math.max(0, Math.min(withinMs, LAST_CALL_MS))
     // Both waits share the one time: who asks waits no longer, and takes no answer for "no calls".
@@ -774,7 +777,9 @@ export class Hub {
     const last = rest()
     const left = (await Promise.all([this.twin.uploadsDone(last), this.privateListener?.uploadsDone(last) ?? 0])).reduce((sum, n) => sum + n, 0)
     const inCall = calls ? this.voice.holding() : 0, hand = calls && !inCall && (await this.updates.handCame())
-    return { waited_ms: Math.round(performance.now() - started), left, calls: hand ? 1 : inCall, hand }
+    // `door`: the version that starts next takes the ports over (open-door.ts).
+    const held = door && !inCall && !hand ? await holdDoors() : 0
+    return { waited_ms: Math.round(performance.now() - started), left, calls: hand ? 1 : inCall, hand, held }
   }
 
   async stop() {
@@ -1498,8 +1503,8 @@ export class Hub {
     }
     if (pathname === '/admin/app' && req.method === 'POST') return sendJson(res, 200, await this.updates.serveApp((await readJson(req))['version']))
     if (pathname === '/admin/last-call' && req.method === 'POST') {
-      const { within_ms, calls } = await readJson<{ within_ms?: unknown; calls?: unknown }>(req).catch((): { within_ms?: unknown; calls?: unknown } => ({}))
-      return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined, calls === true))
+      const { within_ms, calls, door } = await readJson<{ within_ms?: unknown; calls?: unknown; door?: unknown }>(req).catch((): { within_ms?: unknown; calls?: unknown; door?: unknown } => ({}))
+      return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined, calls === true, door === true))
     }
     // Memory and CPU of this process, for the resource budget (vocorum doctor, tests).
     if (pathname === '/admin/stats' && req.method === 'GET') {

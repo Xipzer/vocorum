@@ -319,6 +319,8 @@ async function main() {
       return
     }
     case 'start': {
+      // Before anything that can fail: ports held for a hub that does not start would leave everybody waiting.
+      ;(await import('./open-door.ts')).takeDoors()
       const { foreignData, portTaken, quietEnvironment, rehearsal } = await import('./rehearsal.ts')
       if (rehearsal()) {
         quietEnvironment(paths.root)

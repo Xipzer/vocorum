@@ -181,6 +181,8 @@ export interface DigitalDiscordOptions {
   gatewayProxy?: boolean
   // Fixed port and bind address. Default: a free port on 127.0.0.1.
   port?: number
+  /** How the server gets its port, where one may be open already (startServer). */
+  listenAt?: (server: import('node:http').Server, port: number, host: string) => Promise<void>
   host?: string
   // Start a voice server: gateway op 4 joins get VOICE_SERVER_UPDATE and
   // @discordjs/voice can connect and send audio, recorded as opus frames
@@ -427,7 +429,7 @@ export class DigitalDiscord {
 
   async listen(): Promise<void> {
     if (!this.server) throw new Error('DigitalDiscord is not prepared')
-    this.server.port = await startServer(this.server, { port: this.options.port, host: this.options.host })
+    this.server.port = await startServer(this.server, { port: this.options.port, host: this.options.host, listenAt: this.options.listenAt })
   }
 
   // Before stop(): stops taking connections, lets requests in flight be answered (drainMs) and
