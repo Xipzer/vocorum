@@ -21,7 +21,7 @@ import { RunFooter } from './RunFooter.tsx'
 import { LoginCode } from './login.tsx'
 import { modelName } from './providers.tsx'
 import { modelWords, usingItem } from '../../src/thread-model.ts'
-import { cellText, columnKinds, mayBreak, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
+import { cellText, columnKinds, mayBreak, PROSE_CELL, SHORT_HEADER, stacks } from './table-columns.ts'
 import { listen } from './perf.ts'
 import { useFold } from './found.ts'
 import { ENGLISH } from './time-format.ts'
@@ -1051,9 +1051,9 @@ function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, table: stri
 
 // GitHub pipe tables, sized to their contents within the lane. Columns that mostly hold numbers
 // sit on the right in even figures, unless the author aligned the column; numbers and short
-// values stay on one line and long text wraps at a readable width. Tables of three or more
-// columns that do not fit a narrow message (a phone, a narrow pane) turn into a card per row there, small ones as soon
-// as a word of theirs would break (mayBreak).
+// values stay on one line and long text wraps at a readable width. Tables that do not fit a narrow
+// message (a phone, a narrow pane) turn into a card per row there, small ones as soon as a line of
+// theirs would break (stacks, mayBreak).
 // Also draws tables that reach us another way (a Kimaki table sent as a Discord container).
 // boxed: drawn in Discord's container card, as a table sent as a container always was.
 export function MdTable({ block, ctx, id, boxed = false }: { block: { head: string[]; align: Array<'left' | 'right' | 'center' | null>; rows: string[][] }; ctx: MarkdownContext; id: string; boxed?: boolean }) {
@@ -1061,13 +1061,13 @@ export function MdTable({ block, ctx, id, boxed = false }: { block: { head: stri
   useScrollEdges(scroller, [block.head, ...block.rows].join('\n'))
   const kinds = columnKinds(block.head, block.rows)
   // As a card, a row is "header: value" pairs under its label. One still to be filled in has only headers to show.
-  const cards = block.head.length >= 3 && block.rows.some((r) => r.some((cell) => cell.trim()))
+  const cards = block.rows.some((r) => r.some((cell) => cell.trim())) && stacks(kinds, block.rows.length)
   const labels = block.head.map((h) => cellText(hideSpoilers(h)))
   const align = (j: number) => block.align[j] ?? (kinds[j] === 'num' ? 'right' : undefined)
   const cellClass = (j: number, cell: string) => (kinds[j] === 'num' && cellText(cell).length > PROSE_CELL ? 'num long' : kinds[j] === 'text' ? undefined : kinds[j])
   return (
     <div className={`md-table-card${boxed ? ' boxed' : ''}`}>
-      <div ref={scroller} className="kv-table-wrap md-table-wrap" data-cards={cards ? mayBreak(block.rows.length) : undefined}>
+      <div ref={scroller} className="kv-table-wrap md-table-wrap" data-cards={cards ? mayBreak(block.rows.length) : undefined} data-pairs={kinds.length === 2 ? '' : undefined}>
         <table className="kv-table md-table">
           <thead>
             <tr>

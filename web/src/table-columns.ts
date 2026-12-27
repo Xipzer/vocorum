@@ -77,7 +77,11 @@ export function tableShape(fields: string[], records: string[][]): 'grid' | 'car
   return records.length <= CARDS_AT_MOST && gridWidth(fields, records) > WIDE_GRID ? 'cards' : 'grid'
 }
 
-// What may break over two lines on a phone before a table of three or more columns is stacked there, a card per row:
+// Whether a table may be stacked on a phone, a card per row. Of two columns only a short one whose values are no sentences: a
+// long list of pairs is to run the eye down, and a sentence wraps beside its label as it would under it.
+export const stacks = (kinds: ColumnKind[], rows: number) => kinds.length > 2 || (kinds.length === 2 && rows <= CARDS_AT_MOST && kinds[1] !== 'prose')
+
+// What may break over two lines there before it is:
 // nothing in a small one, the headers in one of middling length. A long one is stacked only where it does not fit at
 // all: a column to run the eye down is worth a broken word.
 export type MayBreak = 'nothing' | 'headers' | 'words'

@@ -195,6 +195,10 @@
     gap: 2px 12px;
     padding: 8px 0;
   }
+  /* One value to a card: its label has the room it needs. */
+  .md-table-wrap[data-pairs][data-cards]:not([data-fits]) tbody tr {
+    grid-template-columns: fit-content(75%) minmax(0, 1fr);
+  }
   .md-table-card.boxed .md-table-wrap[data-cards]:not([data-fits]) tbody tr {
     padding: 10px 12px;
   }

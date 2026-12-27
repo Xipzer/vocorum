@@ -52,11 +52,17 @@ const CONTAINER = {
 }
 
 // A two-column comparison sent as a container (titled groups), as on a phone: its number column
-// under a short header ("Rye a day") must stay as wide as the header, never a letter a line.
+// under a short header ("Rye a day") must stay as wide as the header, never a letter a line. Long enough to stay a table.
 const RYE = {
   flags: 1 << 15,
-  components: [{ type: 17, components: [['Big ovens, 3 Jan to 14 May (132 days)', '60'], ['Small, since 15 May', '25'], ['Difference (most a baker can have sold)', '35']].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**Rye a day** ${value}` }]) }],
+  components: [{ type: 17, components: [['Big ovens, 3 Jan to 14 May (132 days)', '60'], ['Small, since 15 May', '25'], ['Difference (most a baker can have sold)', '35'], ...Array.from({ length: 6 }, (_, i) => [`Oven ${i + 4}`, `${20 + i}`])].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**Rye a day** ${value}` }]) }],
 }
+// Two columns as Kimaki sends them, a group of two lines per row: here one of them is too long for a line of a phone's table.
+const LENDERS = {
+  flags: 1 << 15,
+  components: [{ type: 17, components: [['Harbour bank `0x5309…f32f`', '176'], ['Quayside (bridge) `0x2fc6…befe`', '114'], ['Pier fund `0x88d2…51d3`', '111']].flatMap(([name, boats], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `**Lender** ${name}\n**Boats it paid for in our data** ${boats}` }]) }],
+}
+const COMMANDS = ['| Command | What it does |', '|---|---|', '| `/queue` | Waits until the work now going on is done, then sends your message |', '| `/undo` | Takes the last change back and leaves everything before it as it was |'].join('\n')
 
 const PAIR = ['| Basket | Orders |', '|---|---|', '| 2 or more | 512 |', '| None | 6,204 |'].join('\n')
 
@@ -109,7 +115,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   origin = `http://localhost:${hub.port}`
   cookie = (await pairedDevice(hub, 'Table layout')).cookie!
-  for (const [name, text] of Object.entries({ bakes: BAKES, wide: WIDE, pair: PAIR, container: CONTAINER, rye: RYE, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, six: SIX, shops6: shops(6), shops10: shops(10), many: MANY, quoted: BAKES.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${BAKES}`) }] } })) {
+  for (const [name, text] of Object.entries({ bakes: BAKES, wide: WIDE, pair: PAIR, container: CONTAINER, rye: RYE, lenders: LENDERS, commands: COMMANDS, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, six: SIX, shops6: shops(6), shops10: shops(10), many: MANY, quoted: BAKES.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${BAKES}`) }] } })) {
     const thread = await demo.kimaki.threads.create({ name: `Table ${name}` })
     await thread.send(text as never)
     threads[name] = thread.id
@@ -252,7 +258,7 @@ test.skipIf(!ready)('on a phone a table that fits stays a table, and one that do
 
 test.skipIf(!ready)('on a phone a small table stays one only with its words whole, a middling one with its labels and values so, a long one where it fits', async () => {
   // As a table: the most lines a header takes, and a label or value.
-  for (const [thread, display, headers, rest] of [['days', 'table-row', 1, 1], ['headers', 'grid'], ['six', 'table-row', 2, 1], ['shops6', 'grid'], ['shops10', 'table-row', 1, 2]] as const) {
+  for (const [thread, display, headers, rest] of [['days', 'table-row', 1, 1], ['headers', 'grid'], ['six', 'table-row', 2, 1], ['shops6', 'grid'], ['shops10', 'table-row', 1, 2], ['lenders', 'grid'], ['pair', 'table-row', 1, 1], ['commands', 'table-row', 1, 2]] as const) {
     const p = await open(390, 844, thread)
     try {
       expect(await shapes(p), thread).toEqual([[display, 0]])

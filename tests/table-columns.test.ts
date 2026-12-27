@@ -32,7 +32,7 @@ test('cell text drops markdown marks', () => {
 })
 
 // Which way a table of records reads: Discord's cards (a card per record) or the grid (a row per record).
-import { gridWidth, mayBreak, tableShape } from '../web/src/table-columns.ts'
+import { columnKinds, gridWidth, mayBreak, stacks, tableShape } from '../web/src/table-columns.ts'
 
 const records = (n: number, fields: string[], cell = (i: number, j: number) => `${i}${j}`) => Array.from({ length: n }, (_, i) => fields.map((_, j) => cell(i, j)))
 
@@ -70,4 +70,13 @@ test('five to eight records whose grid would be too wide for the chat stay as ca
 
 test('on a phone nothing breaks in a table of up to four rows, only the headers in one of up to eight', () => {
   expect([1, 4, 5, 8, 9, 40].map(mayBreak)).toEqual(['nothing', 'nothing', 'headers', 'headers', 'words', 'words'])
+})
+
+test('of two columns a short table is stacked too, but not a long one, nor one whose values are sentences', () => {
+  const may = (rows: string[][]) => stacks(columnKinds(['Lender', 'Boats it paid for in our data'], rows), rows.length)
+  const pairs = (n: number, value: string) => Array.from({ length: n }, (_, i) => [`Quayside bridge ${i}`, value])
+  expect([1, 4, 8, 9].map((n) => may(pairs(n, '114')))).toEqual([true, true, true, false])
+  expect(may(pairs(3, 'Waits until the work now going on is done, then sends it'))).toBe(false)
+  expect(stacks(['prose', 'num'], 3)).toBe(true)
+  expect([1, 9, 40].map((n) => stacks(['short', 'prose', 'num'], n))).toEqual([true, true, true])
 })

@@ -32,10 +32,10 @@ const CONTAINER = {
 }
 
 // A two-column comparison sent as a container (titled groups), as on a phone: its number column
-// under a short header ("Rye a day") must stay as wide as the header, never a letter a line.
+// under a short header ("Rye a day") must stay as wide as the header, never a letter a line. Long enough to stay a table.
 const RYE = {
   flags: 1 << 15,
-  components: [{ type: 17, components: [['Big ovens, 3 Jan to 14 May (132 days)', '60'], ['Small, since 15 May', '25'], ['Difference (most a baker can have sold)', '35']].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**Rye a day** ${value}` }]) }],
+  components: [{ type: 17, components: [['Big ovens, 3 Jan to 14 May (132 days)', '60'], ['Small, since 15 May', '25'], ['Difference (most a baker can have sold)', '35'], ...Array.from({ length: 6 }, (_, i) => [`Oven ${i + 4}`, `${20 + i}`])].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**Rye a day** ${value}` }]) }],
 }
 
 // As wide as a phone's message; and one far wider, in a file.
