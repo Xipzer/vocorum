@@ -295,7 +295,7 @@ function navigate(next: string) {
 }
 
 // Runs as the route changes, before anything renders for the new one (the chat stack's copy).
-const beforeRoute: { current: ((next: string | null) => void) | null } = { current: null }
+const beforeRoute: { current: ((next: string | null, back: boolean, carried: boolean) => void) | null } = { current: null }
 
 // Routes this window has shown, and the entries it created. A route seen here
 // and later withdrawn is not a destination for Back or Forward: the traversal
@@ -334,6 +334,9 @@ function useRoute(): [string | null, (id: string) => void] {
     } else entries.first = entries.at = entries.last = history.state.vocorumRoute
     entryRoutes.set(entries.at, taken)
     let takenAt = entries.at
+    // The browser has moved the pages itself (a swipe back in Safari): the app moves nothing after it.
+    let carried = false
+    const onPop = (e: PopStateEvent) => { carried = e.hasUAVisualTransition === true }
     const onHash = () => {
       // Inbox links open a panel over the current route. Keep the chat and its draft mounted.
       if (location.hash === '#/inbox' || location.hash.startsWith('#/requests/')) return
@@ -362,7 +365,10 @@ function useRoute(): [string | null, (id: string) => void] {
       leaveOldDashboard()
       // An entry history only passes through (layers.ts) is not drawn: the route is taken where the
       // steps end, which may have the same address and then no event of its own.
-      if (passingEntry()) return void afterLanding(ended)
+      if (passingEntry()) {
+        const his = carried
+        return void afterLanding(() => { carried ||= his; ended() })
+      }
       take(next)
     }
     const take = (next: string | null) => {
@@ -373,7 +379,7 @@ function useRoute(): [string | null, (id: string) => void] {
       // The chat Back leads to is shown as he left it (Chat.tsx).
       if (back && next) chatStack.cameBack(next)
       askChat(next)
-      beforeRoute.current?.(next)
+      beforeRoute.current?.(next, back, carried)
       setId(next)
     }
     const ended = () => {
@@ -385,9 +391,11 @@ function useRoute(): [string | null, (id: string) => void] {
       take(read())
     }
     takeRoute.current = onHash
+    window.addEventListener('popstate', onPop)
     window.addEventListener('hashchange', onHash)
     return () => {
       takeRoute.current = null
+      window.removeEventListener('popstate', onPop)
       window.removeEventListener('hashchange', onHash)
     }
   }, [])
@@ -3294,7 +3302,7 @@ function Main() {
   useEffect(() => {
     if (!location.hash) chatStack.clear()
     // The chat being left, copied before it goes, to lie beneath the one coming in.
-    beforeRoute.current = (next) => {
+    beforeRoute.current = (next, back, carried) => {
       // A link, notification or Back supersedes a pending cold row tap too.
       opening.current++
       coming.current?.remove()
@@ -3304,7 +3312,17 @@ function Main() {
       covered.current = null
       if (cover && (cover.to !== next || !isPhone() || motion() === 'auto')) cover.copy.remove()
       else if (cover) return void (show(coming.current = cover.copy, 30))
-      if (!isPhone() || next === route.current || listed.current || popping.current || !chat || motion() === 'auto') return
+      if (!isPhone() || next === route.current || listed.current || popping.current || !chat) return
+      const moves = !carried && motion() !== 'auto'
+      // The browser's Back is the move of the app's own.
+      if (back && next) {
+        chatStack.backTo(next)
+        const over = moves ? ghost(chat) : undefined
+        if (over) show(over, 40)
+        popping.current = { to: next, over }
+        return
+      }
+      if (!moves) return
       coming.current = ghost(chat)
       show(coming.current, 30)
     }

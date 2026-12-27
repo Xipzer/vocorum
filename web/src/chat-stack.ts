@@ -49,6 +49,12 @@ export const chatStack = {
   returned: () => returned,
   /** Back went there through the browser's history. */
   cameBack(to: string) { returned = to },
+  /** So, from a chat straight to another: what he went through after it is behind him. */
+  backTo(to: string) {
+    stack = stack.slice(0, Math.max(0, stack.lastIndexOf(to)))
+    for (const r of snapshots.keys()) if (!stack.includes(r)) snapshots.drop(r)
+    save()
+  },
   // `from` was left for `to` without the list in between.
   moved(from: string, to: string) {
     returned = null
