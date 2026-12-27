@@ -1025,7 +1025,7 @@ export class Hub {
       .filter((m) => (m.type === 0 || m.type === 19) && (!answer || m.timestamp > answer.timestamp))
     const threads = new Set((await db.channel.findMany({ where: { id: { in: asked.map((m) => m.id) } }, select: { id: true } })).map((c) => c.id))
     const tokens = [...this.botTokens].filter(([, name]) => name.toLowerCase() === machine.toLowerCase()).map(([token]) => token)
-    for (const m of asked) if (!threads.has(m.id)) for (const token of tokens) await this.twin.giveMessage(m.id, token, `[written ${m.timestamp.toISOString().slice(0, 16).replace('T', ' ')} UTC, before an agent was connected]`)
+    for (const m of asked) if (!threads.has(m.id)) for (const token of tokens) await this.twin.giveMessage(m.id, token, `${m.timestamp.toISOString().slice(0, 16).replace('T', ' ')} UTC, before an agent was connected`)
     promisesKept(this.options.paths)
   }
 

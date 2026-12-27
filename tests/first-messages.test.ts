@@ -52,8 +52,8 @@ test('the first agent of Home #general gets what was promised an answer, in orde
     for (const [i, words, ago] of [[0, 'Help me with my project', 40 * 60_000], [1, 'Are you there?', 60_000]] as const) {
       const [said, note] = heard[i]!.content.split('\n\n')
       expect(said).toBe(words)
-      expect(note).toMatch(/^\[written \d{4}-\d\d-\d\d \d\d:\d\d UTC, before an agent was connected\]$/)
-      expect(Math.abs(Date.parse(`${note!.slice(9, 25).replace(' ', 'T')}Z`) - at(ago).getTime())).toBeLessThan(120_000)
+      expect(note).toMatch(/^-# from \d{4}-\d\d-\d\d \d\d:\d\d UTC, before an agent was connected$/)
+      expect(Math.abs(Date.parse(`${note!.slice(8, 24).replace(' ', 'T')}Z`) - at(ago).getTime())).toBeLessThan(120_000)
     }
     // For the agent alone: his own message is as he wrote it.
     expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: heard[0]!.id } })).content).toBe('Help me with my project')

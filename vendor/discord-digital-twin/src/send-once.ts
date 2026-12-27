@@ -12,6 +12,7 @@ import type { Message, Prisma, PrismaClient } from './generated/client.js'
 import type { DiscordGateway } from './gateway.js'
 import { settled } from './log-sync.js'
 import { MessageNews } from './message-news.js'
+import { noteUnder } from './note-under.js'
 import { insertObligation, newObligationId, Obligations, type Obligation, type ObligationHooks } from './obligations.js'
 import { compareSnowflakes, timeOf } from './snowflake.js'
 
@@ -165,11 +166,11 @@ export class SendOnce {
 
   // As new to a client that saw it before it could take it: a library drops the create of a message
   // it still holds, so that client is told it went first.
-  async give(gateway: DiscordGateway, messageId: string, token: string, note?: string): Promise<number> {
+  async give(gateway: DiscordGateway, messageId: string, token: string, from?: string): Promise<number> {
     let given = 0
     await this.news.tell(messageId, (message, guildId) => {
       gateway.sendToToken(token, GatewayDispatchEvents.MessageDelete, { id: messageId, channel_id: message.channel_id, guild_id: guildId })
-      given = gateway.sendToToken(token, GatewayDispatchEvents.MessageCreate, { ...message, ...(note && { content: [message.content, note].filter(Boolean).join('\n\n') }), guild_id: guildId, mentions: message.mentions ?? [] })
+      given = gateway.sendToToken(token, GatewayDispatchEvents.MessageCreate, { ...message, ...(from && { content: noteUnder(message, from) }), guild_id: guildId, mentions: message.mentions ?? [] })
     })
     return given
   }
