@@ -176,7 +176,7 @@ test('the thread that asked hears of a yes, a no and the end, until it says it w
   expect(await bot('/ended')).toEqual({ jobs: [] })
   await hand(`jobs/${j.id}/stop`)
   await waitFor(async () => (await bot('/ended')).jobs[0]?.state === 'ended')
-  expect((await bot('/ended')).jobs[0].why).toBe('You stopped it')
+  expect((await bot('/ended')).jobs[0].why).toBe('Sam stopped it')
   await bot(`/${j.id}/told`, {})
   expect(await bot('/ended')).toEqual({ jobs: [] })
 })
@@ -239,7 +239,7 @@ test('a question: his agent looks in the room, he sends what it wrote; or he ans
     await bot(given[1]!['request'], { text: 'Nine' }, 'PUT'); await waitFor(async () => (await last()).state === 'draft')
     await hand(`jobs/${no.id}/no`)
     const said = await jobs(robin).look(robin.friend(), no.id)
-    expect(said).toMatchObject({ state: 'refused', why: 'You said no', answer: null })
+    expect(said).toMatchObject({ state: 'refused', why: 'Sam said no', answer: null })
     // Trusted: it goes by itself. One it has no answer to lies before him after all.
     await hand('level', 'POST', { level: 'trusted' })
     const t = await question('Still two?')
@@ -294,7 +294,7 @@ test('both have the record, and one that was changed is seen', async () => {
 test('No, Stop, and what a hub that does as it likes gets', { timeout: 60_000 }, async () => {
   const no = await ask()
   await hand(`jobs/${no.id}/no`)
-  expect(await jobs(robin).look(robin.friend(), no.id)).toMatchObject({ state: 'refused', why: 'You said no' })
+  expect(await jobs(robin).look(robin.friend(), no.id)).toMatchObject({ state: 'refused', why: 'Sam said no' })
   await expect(hand(`jobs/${no.id}/yes`)).rejects.toThrow('410')
   const j = await opened(await ask()), raw = (q: object) => robin.hub.friends.ask(robin.friend(), { op: 'job', id: j.id, ...q })
   // Without a yes, with another's number, out of turn, twice: nothing runs that was not to run, and nothing twice.
@@ -310,7 +310,7 @@ test('No, Stop, and what a hub that does as it likes gets', { timeout: 60_000 },
   await waitFor(async () => (await last()).commands === 2)
   await hand(`jobs/${j.id}/stop`)
   expect(await long).toMatchObject({ ended: 'stopped' })
-  expect(await jobs(robin).look(robin.friend(), j.id)).toMatchObject({ state: 'ended', why: 'You stopped it' })
+  expect(await jobs(robin).look(robin.friend(), j.id)).toMatchObject({ state: 'ended', why: 'Sam stopped it' })
   await hand(`jobs/${j.id}/leave`)
   expect((await last()).taken).not.toBeNull()
   await waitFor(() => !fs.readdirSync(roomsFolder(sam.hub.options.paths.root)).includes(`room-${j.id}`))

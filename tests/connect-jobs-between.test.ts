@@ -219,7 +219,7 @@ test('one who asks while the room still closes hears why', { timeout: 60_000 }, 
   let go!: () => void; const held = new Promise<void>((r) => { go = r })
   rooms.ask = async (m, op, q) => { if (op === 'close') await held; return was(m, op, q) }
   const stop = hand(`jobs/${j.id}/stop`)
-  try { await waitFor(async () => !(jobs(sam) as unknown as { going: Map<string, unknown> }).going.has(j.id)); await expect(run(j, 'ls')).rejects.toThrow('You stopped it') } finally { go(); rooms.ask = was }
+  try { await waitFor(async () => !(jobs(sam) as unknown as { going: Map<string, unknown> }).going.has(j.id)); await expect(run(j, 'ls')).rejects.toThrow('Sam stopped it') } finally { go(); rooms.ask = was }
   await stop
 })
 

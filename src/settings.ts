@@ -196,6 +196,7 @@ export class Settings {
       const name = body['global_name'] === null ? null : text(body['global_name'], 'global_name', 32)
       if (name) await this.hub.members.named(v.userId, name)
       await this.hub.twin.simulateUserUpdate({ userId: v.userId, globalName: name })
+      this.hub.friends.renamed(v.userId)
     }
     if (body['color'] !== undefined) {
       const color = body['color']

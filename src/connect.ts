@@ -261,6 +261,10 @@ export class Friends {
     const a = await this.ask(f, { op: 'hello', name: await this.nameOf(f.owner) })
     if (a.ok) await this.called(f, a['name'])
   }
+  /** The owner has another name: those who can be reached hear it now, the others when they come back. */
+  renamed(owner: string) {
+    for (const f of this.of(owner)) if (f.state === 'on' && this.reached(f)) void this.greet(f).catch(() => {})
+  }
   private async called(f: Friend, name: unknown) {
     if (named(name) === f.name) return
     await this.hub.twin.prisma.user.update({ where: { id: f.id }, data: { globalName: named(name) } })

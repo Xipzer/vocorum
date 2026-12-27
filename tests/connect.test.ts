@@ -46,6 +46,14 @@ test('the link is for one, for a day, and says no more than that it is over', as
   } finally { await max.t.cleanup() }
 }, 60_000)
 
+test('a new name is there at once', async () => {
+  const name = async () => (await robin.device.json('/client/friends')).friends[0].name
+  for (const one of ['Sam Reed', 'Sam']) {
+    await sam.device.json('/client/me', { method: 'PATCH', json: { global_name: one } })
+    await waitFor(async () => (await name()) === one, { timeout: 10_000 })
+  }
+})
+
 test('edits, deletions, reactions and replies reach the same message over there', async () => {
   const first = await sam.say('wrnog'), chat = sam.friend().channel
   await reads(robin, 'friend: wrnog')

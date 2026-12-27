@@ -42,6 +42,8 @@ export type Share = { id: string; friend: string; machine: string; folder: strin
 /** `draft`: of a question, an answer lies before the owner, or his agent had none. */
 export type JobState = 'asked' | 'open' | 'draft' | 'ended' | 'refused'
 const past = (s: JobState) => s === 'ended' || s === 'refused'
+/** A reason as it stands there speaks to that owner; here it is about him. */
+const asTheirs = (why: string, name: string) => why.replace(/^You (?=said|stopped)/, `${name} `).replace(/^This computer(?=’s Vocorum)/, name)
 const NO_ANSWER = 'Your agent had no answer'
 /** What waits for him where all else went in by itself. */
 const waiting = (left: Change[]) => {
@@ -697,7 +699,7 @@ export class FriendJobs {
     const state = (['asked', 'open', 'ended', 'refused'] as const).find((s) => s === a['state']) ?? (a.ok ? j.state : 'ended')
     if (state === j.state || state === 'asked') return j
     const answer = j.question && state === 'ended' ? asText(a['answer'], HELP.answer) || null : null
-    await this.save(j, { ...((known || (j.question && state === 'open')) && { told: state }), answer, state, why: line(a['why'] ?? a['how'], 200) || null, ...(state === 'open' ? { opened: Date.now() } : { ended: Date.now() }) })
+    await this.save(j, { ...((known || (j.question && state === 'open')) && { told: state }), answer, state, why: asTheirs(line(a['why'] ?? a['how'], 200), f.name) || null, ...(state === 'open' ? { opened: Date.now() } : { ended: Date.now() }) })
     await this.note(f, j.id, state === 'open' ? 'Opened' : answer ? `Answered: ${answer}` : `${state === 'refused' ? 'Not opened' : 'Closed'}. ${j.why ?? ''}`.trim())
     if (!known && j.told !== state && j.thread && j.machine) this.hub.queues.dispatch(j.machine, 'FRIEND_JOB_SETTLED', { id: j.id }, JOBS_OF_FRIENDS)
     if (j.thread && (j.question ? past(state) : !known)) await this.answered(f, j).catch((error) => console.error('[connect]', (error as Error).message))
