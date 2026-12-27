@@ -1542,7 +1542,7 @@ export function Composer({
   const slashQuery = !inviting && (!command || editingInvite) && !recording && /^\/(\S*)$/.exec(fromSlash(text) ?? '')?.[1]
   const schedulesOn = useStore((d) => d.reminders !== null)
   const servicesOn = useStore((d) => Boolean(d.services?.length))
-  const checkingAccess = useStore(d => !d.online || !!d.pendingAccess)
+  const checkingAccess = useStore(d => !(d.online || d.quiet) || !!d.pendingAccess)
   // Who else reads this chat sees that he types here (writing.ts): at his own keys only, never for a draft
   // that comes back or words put in for him, and over as soon as he sends, empties or leaves the box.
   const writer = !target && !recording && !editingInvite && !card && !command ? hub?.me.id : undefined

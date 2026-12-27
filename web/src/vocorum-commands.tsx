@@ -218,9 +218,10 @@ const chatOf = (channelId: string) => store.channel(channelId)
 // Only the chat's own server, never the primary-server fallback. Older hubs
 // without permission data cannot confirm that this person may invite anyone.
 function inviteGuild(channelId: string, confirming = false) {
-  const { state, pendingAccess, online } = store.data
+  const { state, pendingAccess, online, quiet } = store.data
   const chat = chatOf(channelId)
-  if (!state || !online || (pendingAccess && !confirming) || !chat?.guild_id || chat.guild_id === state.admin_guild_id) return
+  // A line that is back in a moment (`quiet`) takes nothing from what he may do.
+  if (!state || !(online || quiet) || (pendingAccess && !confirming) || !chat?.guild_id || chat.guild_id === state.admin_guild_id) return
   if (![0, 2, 5, 15].includes(chat.type) && !THREAD_TYPES.has(chat.type)) return
   const guild = state.guilds?.find(g => g.id === chat.guild_id)
   if (guild?.permissions && canInvite(guild.id) && can(P.VIEW_CHANNEL, chat)) return guild

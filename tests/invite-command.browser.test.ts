@@ -1,8 +1,10 @@
+import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { snowflake } from '../src/config.ts'
 import { behaviour, startFold, type Fold, watchSockets } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
@@ -10,7 +12,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 // The only invitation in this fixture is an intercepted request. Never create
 // an account, add a member, pair a device, send a message or share a link.
-async function fixture(phone = false, thread = false, dm = false) {
+async function fixture(phone = false, thread = false, dm = false, first?: (p: Page) => Promise<unknown>) {
   const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' })
   const id = thread ? f.demo.thread.id : f.demo.kimaki.id
   const guild = snowflake(), primary = f.demo.kimaki.guildId
@@ -63,6 +65,7 @@ async function fixture(phone = false, thread = false, dm = false) {
       : { ...c, guild_id: role.placed ? guild : undefined, permissions: role.visible ? c.permissions : String(P.SEND_MESSAGES) }),
     threads: s.threads.map(t => t.id === f.demo.thread.id ? { ...t, guild_id: guild } : t),
   }))
+  await first?.(p)
   await f.go(p, `#/c/${id}`)
   const box = p.locator('.composer textarea').first()
   await box.waitFor()
@@ -188,6 +191,25 @@ for (const phone of [false, true]) test.skipIf(!behaviour)(`/invite: local hando
     await safe()
   } finally { await p.context().close() }
 }, 30_000)
+
+for (const phone of [false, true]) test.skipIf(!behaviour)(`/invite: offered, open and pressed while the hub restarts, ${phone ? 'phone' : 'computer'}`, async () => {
+  let hub!: Awaited<ReturnType<typeof hubGap>>
+  const { p, box, option, action, card, writes } = await fixture(phone, false, false, async (page) => { hub = await hubGap(f, page) })
+  try {
+    await box.fill('/')
+    await option.waitFor()
+    expect(await hub.restart('.slash-item .slash-name'), 'the list of commands').toHaveLength(1)
+    await box.fill('/invite')
+    await hub.away({ update: true })
+    await box.press('Enter')
+    await action.waitFor()
+    await hub.back()
+    expect(await hub.restart('.vcard[aria-label="/invite"]'), 'the open invitation').toHaveLength(1)
+    expect(await card.innerText()).toContain('Studio')
+    expect(await p.getByText('You can’t invite people from this chat.').count()).toBe(0)
+    expect(writes).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('/invite: revocation removes the action, no grant or chat fallback, regrant needs a new choice', async () => {
   const { p, box, option, action, card, writes, role, refresh } = await fixture()
