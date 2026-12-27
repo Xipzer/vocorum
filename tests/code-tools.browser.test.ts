@@ -71,6 +71,8 @@ for (const theme of THEMES) {
       const code = block.locator('pre code')
       await code.hover({ position: { x: 4, y: 4 } })
       await shot(p, `${theme}-computer-rest`)
+      const room = await copy.evaluate((el) => { const b = el.getBoundingClientRect(), r = el.closest('.codeblock')!.getBoundingClientRect(); return [b.top - r.top, r.right - b.right].map((n) => Math.round(n * 2) / 2) })
+      expect(room[0], 'as far from the top as from the right').toBe(room[1])
       expect(await look(p), 'at rest').toMatchObject({ ...w.rest, shown: '1' })
       await copy.hover()
       await shot(p, `${theme}-computer-hover`)
