@@ -70,36 +70,40 @@ store.onEvent((type, data) => {
 const chatsOf = (page: Page) => [...new Set(page.results.map((r) => r.channel.id))]
 
 /** `keep`: the chat this is a list of, or `true` for a search over several; opened again it starts from what it held
- *  last, while it is read anew. */
-export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep?: string | true, hold?: string) {
+ *  last, while it is read anew. `changes`: told as what stands is about to give way to what was read in its place. */
+export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep?: string | true, hold?: string, changes?: () => void) {
   const key = JSON.stringify([query, order, within, context])
-  const access = useStore(d => d.accessVersion)
-  const [view, setView] = useState<{ access?: number; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string; before?: boolean }>()
-  const seq = useRef(0)
-  const load = useCallback(async (previous?: Page, offset = 0) => {
+  const grant = useGrant(keep === true ? undefined : keep), access = useStore(d => d.accessVersion)
+  const [view, setView] = useState<{ grant: string; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string; before?: boolean }>()
+  const seq = useRef(0), asked = useRef<number | undefined>(undefined), told = useRef(changes)
+  told.current = changes
+  // `again`: what stands, read anew as far as it goes. He is not shown that.
+  const load = useCallback(async (previous?: Page, offset = 0, again?: Page) => {
     const id = ++seq.current
-    const last = keep && !previous && !offset ? kept.get(key) : undefined
-    setView({ access, query, order, within, offset, page: previous ?? last, before: Boolean(last), busy: true })
+    asked.current = store.data.accessVersion
+    const last = again ?? (keep && !previous && !offset ? kept.get(key) : undefined)
+    setView({ grant, query, order, within, offset, page: previous ?? last, before: Boolean(last), busy: !again })
     try {
       const next = await api.search(query, offset + (previous?.results.length ?? 0), order, within, context)
       if (id !== seq.current) return
       // A page with nothing on it is the end, whatever was counted.
       let page = previous ? { ...next, total: next.results.length ? next.total : offset + previous.results.length, results: [...previous.results, ...next.results] } : next
       // Opened again as far down as he had it: read anew that far, or the rows he left would go from under him.
-      while (last && page.results.length < last.results.length && page.results.length < page.total) {
+      while (last && !offset && page.results.length < last.results.length && page.results.length < page.total) {
         const more = await api.search(query, page.results.length, order, within, context)
         if (id !== seq.current) return
         if (!more.results.length) break
         page = { ...more, results: [...page.results, ...more.results] }
       }
-      setView({ access, query, order, within, offset, page, busy: false })
+      if (again) told.current?.()
+      setView({ grant, query, order, within, offset, page, busy: false })
       if (keep && !offset) kept.set(key, page, keep === true ? chatsOf(page) : keep)
     } catch (e) {
       const denied = refused(e)
       if (denied) kept.drop(key)
-      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: couldNotRead("Couldn't load the results.", e) })
+      if (id === seq.current) setView({ grant, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: couldNotRead("Couldn't load the results.", e) })
     }
-  }, [key, within, access, keep])
+  }, [key, within, grant, keep])
   // `delay` is for words being typed: those it opens with are looked up at once.
   const open = useRef(false)
   useEffect(() => {
@@ -113,18 +117,22 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
       seq.current++
     }
   }, [query, delay, load])
-  const current = view?.query === query && view.access === access && view.order === order && view.within === within ? view : undefined
+  const current = view?.query === query && view.grant === grant && view.order === order && view.within === within ? view : undefined
   const page = current ? current.page : keep ? kept.get(key) : undefined
   // `hold`: while other words are looked up, what the last ones found stays until the answer is there, in a list of the
   // same kind (`hold`) and under the same access: each letter typed took the results away for grey lines.
-  const last = useRef<{ page: Page; query: string; access?: number; hold: string } | null>(null)
+  const last = useRef<{ page: Page; query: string; grant: string; hold: string } | null>(null)
   useLayoutEffect(() => {
     if (!query || current?.error) last.current = null
-    else if (hold && current?.page) last.current = { page: current.page, query, access, hold }
+    else if (hold && current?.page) last.current = { page: current.page, query, grant, hold }
   })
   const before = last.current
-  const held = hold && query && !page && !current?.error && before && before.query !== query && before.hold === hold && before.access === access && before.page.results.length ? before.page : undefined
-  useWhenBack(Boolean(keep && current?.error), () => { if (current?.before || !current?.page) void load() })
+  const held = hold && query && !page && !current?.error && before && before.query !== query && before.hold === hold && before.grant === grant && before.page.results.length ? before.page : undefined
+  // What was asked before a line was lost, or before a chat went, no longer counts, and what failed meanwhile never came.
+  // The same is asked anew, the page he turned to as well; what stands on his rights stays until the answer is there.
+  const again = () => { if (current) void load(undefined, current.offset, current.page) }
+  useEffect(() => { if (store.data.online && asked.current !== access) again() }, [access])
+  useWhenBack(Boolean(keep && current?.error), again)
   return {
     results: (page ?? held)?.results ?? [],
     total: (page ?? held)?.total ?? null,
@@ -138,7 +146,8 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     go: (page: number) => load(undefined, page * PAGE_SIZE),
     busy: Boolean(query) && (!current || current.busy),
     error: keep && current?.before && !saysFailed(page) ? undefined : current?.error,
-    more: () => (current?.before ? load() : load(current?.page, current?.offset)),
+    // While it is read anew there is nothing to add to: the pager asks again as that is there.
+    more: async () => { if (!current?.before || current.error) await load(current?.before ? undefined : current?.page, current?.offset) },
   }
 }
 

@@ -23,7 +23,7 @@ import { memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, Roste
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { parentName } from './guests/frames.ts'
-import { byId, DM_GUILD, dmName, firstPageIn, isDm, nameOfUser, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, firstPageIn, grantOf, isDm, nameOfUser, store, THREAD_TYPES, useGrant, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
@@ -257,18 +257,20 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const words = searchWords(text)
   const query = searching ? scoped(words) : ''
   const cards = desktop && (tab === 'messages' || tab === 'pins')
-  const found = useFinds(query, order, 250, within, cards && tools, true, tab)
+  const found = useFinds(query, order, 250, within, cards && tools, true, tab, () => rememberResult())
   const { busy, error } = found
-  const access = useStore(d => d.accessVersion)
+  const grant = useGrant(), granted = () => grant === grantOf(store.data)
   // The search response can predate a deletion, move or change of access.
   // Never borrow a title from a hit whose destination is no longer listed.
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
   const [denied, setDenied] = useState<ReadonlySet<string>>(() => new Set())
   const paging = useRef<{ visible: Set<string>; changed: boolean } | null>(null)
-  useLayoutEffect(() => () => { paging.current = null }, [query, order, within, tab, access])
-  useLayoutEffect(() => setDenied(new Set()), [access])
+  useLayoutEffect(() => () => { paging.current = null }, [query, order, within, tab, grant])
+  useLayoutEffect(() => setDenied(new Set()), [grant])
   useLayoutEffect(() => {
     const off = store.onEvent((type, data) => {
+      // Its rows go with a chat: who stood on one is in the field again.
+      if (type === 'CHANNEL_DELETE' || type === 'THREAD_DELETE') return rememberResult()
       const ids: string[] = type === 'MESSAGE_DELETE' ? [data.id] : type === 'MESSAGE_DELETE_BULK' ? data.ids : []
       if (!ids.length) return
       const pending = paging.current
@@ -345,7 +347,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     await load()
     if (paging.current !== pending) return
     paging.current = null
-    if (!pending.changed || store.data.accessVersion !== access) return
+    if (!pending.changed || !granted()) return
     // A visible deletion invalidates this offset. Restart once for this
     // explicit page turn, never in response to the refresh itself.
     rememberResult()
@@ -355,16 +357,22 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   useLayoutEffect(() => {
     // Read geometry before useFinds removes the old grant's rows. Keep
     // only the message ID, never the old result or its list index.
-    let version = store.data.accessVersion
+    let had = grantOf(store.data)
     const off = store.subscribe(() => {
-      if (version === store.data.accessVersion) return
-      version = store.data.accessVersion
+      if (had === grantOf(store.data)) return
+      had = grantOf(store.data)
       rememberResult()
     })
     return () => void off()
   }, [])
   // Discard the uncommitted picker, which may still name withdrawn choices.
-  useLayoutEffect(() => setFiltering(false), [access])
+  const offered = useRef(guildChannels)
+  useLayoutEffect(() => {
+    const withdrawn = offered.current.some(c => !byId(guildChannels, c.id))
+    offered.current = guildChannels
+    if (withdrawn) setFiltering(false)
+  }, [guildChannels])
+  useLayoutEffect(() => setFiltering(false), [grant])
   useLayoutEffect(() => {
     // The final hit on a numbered page can disappear while reading it.
     // Offset zero is terminal, including if no matches remain anywhere.
@@ -405,11 +413,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     // full labels. Recheck their geometry once, unless the reader has moved in between.
     if (busy || checking) resultPlace.current = { ...at, restored: el.scrollTop }
   }, [results, busy, checking])
-  const [counted, setCounted] = useState<{ query: string; within?: SearchWithin; access?: number; n: string } | null>(null)
+  const [counted, setCounted] = useState<{ query: string; within?: SearchWithin; grant: string; n: string } | null>(null)
   const messagesQuery = text ? scoped(words, 'messages') : ''
-  const messagesCount = counted && counted.access === access && counted.query === messagesQuery && counted.within === within ? counted.n : null
+  const messagesCount = counted && counted.grant === grant && counted.query === messagesQuery && counted.within === within ? counted.n : null
   // While he types on, the tabs beside it keep the room of the last count.
-  const countRoom = messagesCount ?? (tab === 'messages' && counted && counted.access === access ? counted.n : null)
+  const countRoom = messagesCount ?? (tab === 'messages' && counted && counted.grant === grant ? counted.n : null)
 
   // The field takes focus as search opens, and gives it back to what had it as search goes (the
   // layers' one rule): Escape from a search started in the message box types there again.
@@ -417,8 +425,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   useEffect(() => () => focusBack(opener), [opener])
   useEffect(() => input.current?.focus(), [])
   useEffect(() => {
-    if (total !== null && !found.held && query === messagesQuery) setCounted({ query, within, access, n: `${total}${found.capped ? '+' : ''}` })
-  }, [query, messagesQuery, within, access, total, found.capped, found.held])
+    if (total !== null && !found.held && query === messagesQuery) setCounted({ query, within, grant, n: `${total}${found.capped ? '+' : ''}` })
+  }, [query, messagesQuery, within, grant, total, found.capped, found.held])
 
   // Recent, with nothing typed: the newest pictures and videos here, as Discord's Photos & Media.
   const previewQuery = tab === 'recent' && !text ? scoped('', 'media') : ''
@@ -499,11 +507,13 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // the reader's cache without selecting the channel or marking it read.
   const [opening, setOpening] = useState<{ hit: SearchResult; from: string; ready: boolean } | null>(null)
   const [retry, setRetry] = useState<SearchResult | null>(null)
+  // By its message: the list he picked it in may be read anew while its chat is.
+  const opens = (r: SearchResult) => r.message.id === opening?.hit.message.id
   const request = useRef(0)
   const page = useStore(d => opening ? d.messages[opening.hit.channel.id] : undefined)
   useLayoutEffect(() => {
     const off = store.onEvent((type, data) => {
-      if (type !== 'MESSAGE_UPDATE' || !query || access !== store.data.accessVersion) return
+      if (type !== 'MESSAGE_UPDATE' || !query || !granted()) return
       const hit = results.find(r => r.message.id === data.id)
       if (!hit) return
       // Even a matching edit needs a fresh snippet and ranking. An old
@@ -517,7 +527,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       void found.go(found.page)
     })
     return () => void off()
-  }, [query, access, results])
+  }, [query, grant, results])
   useLayoutEffect(() => {
     const cancel = () => {
       request.current++
@@ -527,9 +537,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     cancel()
     window.addEventListener('hashchange', cancel)
     return () => { window.removeEventListener('hashchange', cancel); request.current++ }
-  }, [q, tab, order, within, found.page, access])
+  }, [q, tab, order, within, found.page, grant])
   const open = (r: SearchResult) => {
-    if (!destination(r) || store.data.accessVersion !== access || opening?.hit === r) return
+    if (!destination(r) || !granted() || opens(r)) return
     const mine = ++request.current, from = location.hash
     setRetry(null)
     const id = r.channel.id
@@ -544,7 +554,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       else store.dropAhead(id, r.message.id)
     }, e => {
       store.dropAhead(id, r.message.id)
-      if (mine !== request.current || store.data.accessVersion !== access) return
+      if (mine !== request.current || !granted()) return
       setOpening(null)
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
         setDenied(old => new Set(old).add(id))
@@ -555,12 +565,12 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   useLayoutEffect(() => {
     if (!opening) return
     const { hit, from, ready } = opening
-    const valid = from === location.hash && destination(hit) && (results.includes(hit) || preview.includes(hit))
+    const valid = from === location.hash && destination(hit) && (results.some(opens) || preview.some(opens))
     if (valid && !ready) return
     if (valid && (!page || page.loading || page.initialPending)) return
     request.current++
     setOpening(null)
-    if (!valid || store.data.accessVersion !== access) return store.dropAhead(hit.channel.id, hit.message.id)
+    if (!valid || !granted()) return store.dropAhead(hit.channel.id, hit.message.id)
     if (page?.initialFailed || page?.staleFrom) return setRetry(hit)
     if (!page?.hasMore && !page?.list.some(m => m.id === hit.message.id && m.channel_id === hit.channel.id)) {
       setGone(old => new Set(old).add(hit.message.id))
@@ -575,7 +585,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           top: el.scrollTop, focused: true, parked: true, through: found.results.length } })
     }
     onJump(hit.channel.id, hit.message.id)
-  }, [opening, page, results, preview, access])
+  }, [opening, page, results, preview, grant])
 
   // The field is one line that scrolls sideways, as Discord's: the in: chip is its start and goes off
   // to the left as he types, so the caret and his last words always show. The input is as wide as
@@ -703,7 +713,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
       : <span className="snippet">{plain(messageWords(m), nameOfUser, channelName).slice(0, cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
-    return <button key={m.id} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
+    return <button key={m.id} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>
         <Icon name={thread ? 'thread' : channelIcon(latest)} size={16} />
         <b>{plain(place.name ?? '') || 'Conversation'}</b>
