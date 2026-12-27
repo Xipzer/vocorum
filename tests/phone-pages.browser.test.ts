@@ -1,8 +1,10 @@
 // The pages agents publish, read on a phone: a table wider than the screen slides in its own place and never takes the page
 // with it, and a page is shown once its letters are there, so that its lines do not break anew before his eyes.
+import crypto from 'node:crypto'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Frame, Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
+import { briefingPage, checkBriefing, type Briefing } from '../src/briefing.ts'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 
@@ -35,6 +37,11 @@ beforeAll(async () => {
   await work.send('Here they are.')
   await waitFor(() => f.hub.sessions.summaryOf(work.id)?.machine)
   for (const kit of ['v1', 'v2', 'v3']) await put(`tables-${kit}`, page(kit))
+  const { default: sharp } = await import('sharp')
+  // Noise, so that it is large enough to be asked for by itself.
+  const shot = async (width: number, height: number) => ({ src: `data:image/png;base64,${(await sharp(crypto.randomBytes(width * height * 3), { raw: { width, height, channels: 3 } }).png().toBuffer()).toString('base64')}` })
+  const spec = { title: 'Three screens', sections: [{ title: 'Screens', items: [{ id: 'one', title: 'This one?', choices: [{ label: 'Yes' }], pairs: [[await shot(300, 650), await shot(300, 650)]], pictures: [await shot(400, 240)] }, { id: 'two', title: 'And this?', choices: [{ label: 'Yes' }] }] }] }
+  for (const kit of ['v2', 'v3']) await put(`shots-${kit}`, briefingPage((checkBriefing(spec) as { briefing: Briefing }).briefing, 'Three screens').replaceAll('/kit/v3/', `/kit/${kit}/`))
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
@@ -100,5 +107,27 @@ test.skipIf(!behaviour)('letters that do not come are not waited for', async () 
   try {
     await (await inside(p)).locator('h1').waitFor()
     await expect.poll(() => p.locator('.wsp-body .page-outline').count(), { timeout: 3000 }).toBe(0)
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!behaviour).each(['v2', 'v3'])('pictures that are still coming have their place already, kit %s', async (kit) => {
+  let come = () => {}
+  const wait = new Promise<void>((is) => { come = is })
+  const p = await onPhone(`shots-${kit}`, async (page) => { await page.route(/shots-v\d\.html\/\d+\?/, async (r) => { await wait; await r.continue() }) })
+  try {
+    const frame = await inside(p)
+    await frame.locator('.vk-brief-shot').nth(2).waitFor({ state: 'attached' })
+    await frame.evaluate(() => document.fonts.ready)
+    const places = () => frame.evaluate(() => [...document.querySelectorAll('.vk-brief-shot img, .vk-card-title')].map((e) => { const { left, top, width, height } = e.getBoundingClientRect(); return [left, top + scrollY, width, height].map(Math.round) }))
+    const before = await places()
+    come()
+    await frame.evaluate(() => { for (const i of document.images) i.loading = 'eager' })
+    await expect.poll(() => frame.evaluate(() => [...document.images].filter((i) => i.naturalWidth).length), { timeout: 5000 }).toBe(3)
+    await p.waitForTimeout(200)
+    expect(before).toEqual(await places())
+    // As large as they were drawn before the page knew their size.
+    const [[, , w, h] = [], , [, , wide, low] = []] = (await places()).filter((r) => r[2] !== 0).slice(1)
+    expect(h! / w!).toBeCloseTo(650 / 300, 1)
+    expect(low! / wide!).toBeCloseTo(240 / 400, 1)
   } finally { await p.context().close() }
 })

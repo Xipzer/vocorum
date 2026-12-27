@@ -50,6 +50,14 @@ test('the pictures of a Briefing leave its data, and the kit takes them by their
   expect(taken.page).toContain('src="/kit/v3/kit.js?parts"')
 })
 
+test('the kit is told how large the pictures are, so that one that is still coming has its place', () => {
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 1, 0x86, 0, 0, 3, 0x4c]), crypto.randomBytes(9000)])
+  const page = (kit: string) => apart(`<!doctype html><html><head>${kit}</head><body><img src="data:image/png;base64,${png.toString('base64')}"><img src="${picture}">`)!.page
+  expect(page('<script type="module" src="/kit/v3/kit.js"></script>')).toContain(`<meta name="vk-sizes" content='{"0":[390,844]}'>`)
+  // Nobody else asks.
+  expect(page('')).not.toContain('vk-sizes')
+})
+
 test('a page that may read the bytes keeps them', () => {
   const img = `<img src="${picture}">`
   for (const reads of ['ctx.getImageData(0, 0, 1, 1)', 'canvas.toDataURL()', 'new FileReader()']) expect(apart(`${img}<script>${reads}</script>`), reads).toBeNull()

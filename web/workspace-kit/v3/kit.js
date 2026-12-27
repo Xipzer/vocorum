@@ -505,14 +505,26 @@ const CALLOUT = { ok: 'ok', warn: 'warn', bad: 'bad', info: 'info', accent: 'inf
 // Pictures open in the kit's viewer (viewer.js): zoom into them, step through the item's set.
 const showPicture = (pictures, index) => openViewer(pictures, index)
 
+// How large the page's own pictures are, by their number (src/page-parts.ts): one that is still coming has its place.
+const sizes = readJson(document.querySelector('meta[name="vk-sizes"]')?.content)
+
 // A picture with its caption; a tall one (a phone's) is drawn narrow.
+const TALL = 1.25, TALLEST = 480
 function shot(picture, all, index) {
-  const img = h('img', { src: picture.src, alt: picture.caption ?? '', loading: 'lazy' })
+  const [width, height] = sizes?.[/^\/w\/.*\/(\d+)\?/.exec(picture.src)?.[1]] ?? []
+  const tall = height > width * TALL
+  const img = h('img', { src: picture.src, alt: picture.caption ?? '', loading: 'lazy', width, height, style: tall ? `width:${Math.min(width, TALLEST * width / height)}px` : undefined })
   const figure = h('figure', { class: 'vk-brief-shot', style: picture.width ? `max-width:${picture.width}px` : undefined },
     h('button', { type: 'button', class: 'vk-brief-shot-open', 'aria-label': `Enlarge ${picture.caption ?? `picture ${index + 1}`}`, onclick: () => showPicture(all, index) }, img),
     picture.caption ? h('figcaption', {}, picture.caption) : null)
-  const measure = () => figure.classList.toggle('vk-brief-portrait', img.naturalHeight > img.naturalWidth * 1.25)
-  if (img.complete) measure()
+  figure.classList.toggle('vk-brief-portrait', tall)
+  // A photo that says it lies on its side is the other way round than its size.
+  const measure = () => {
+    const stands = img.naturalHeight > img.naturalWidth * TALL
+    if (stands !== tall) img.removeAttribute('style')
+    figure.classList.toggle('vk-brief-portrait', stands)
+  }
+  if (img.complete && img.naturalWidth) measure()
   else img.addEventListener('load', measure, { once: true })
   return figure
 }

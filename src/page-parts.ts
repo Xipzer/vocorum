@@ -8,10 +8,11 @@
 // on a canvas, cuts the text up) keeps them. So nothing a page does changes, and one that is not understood is only slow.
 import fs from 'node:fs'
 import path from 'node:path'
+import { imageSize } from './attachments.ts'
 import { UNSIGNED } from './page-sign.ts'
 
 /** Raised when a page would come out differently: the ones made before are made again. */
-const MADE = 'page-1'
+const MADE = 'page-2'
 /** Text this short is no slower inside. */
 const WORTH = 6 * 1024
 const TYPES = 'image/(?:jpeg|png|webp|gif|avif)|video/(?:mp4|webm|quicktime)|audio/(?:mpeg|mp4|x-m4a|aac|ogg|webm|wav)'
@@ -141,10 +142,16 @@ export function takeApart(html: string, base: string): PageParts | null {
   // A browser draws with the kit it kept and asks for a newer one behind it: an older one knows no picture by its address.
   // So the pages made here name one it has not kept. (The kit's own files ask for each other the same way.)
   const page = taken.replace(/(\/kit\/v[23]\/kit\.js)(?=["'])/g, '$1?parts')
+  // How large its pictures are, for the kit: a picture that is not here yet has its place, and nothing moves when it comes.
+  const sizes = Object.fromEntries(parts.flatMap(({ type, data }, n) => {
+    const { width, height } = type.startsWith('image/') ? imageSize(data) : { width: null, height: null }
+    return width && height ? [[n, [width, height]]] : []
+  }))
   // Each of these would be asked for only once the one before it is read, a way there and back every time: the kit's own
   // parts, and what the page shows first.
   const kit = /\/kit\/v[23]\/(?=kit\.js\?parts)/.exec(page)?.[0]
   const early = [
+    ...(kit && Object.keys(sizes).length ? [`<meta name="vk-sizes" content='${JSON.stringify(sizes)}'>`] : []),
     ...(kit ? ['briefing.js?parts', 'viewer.js', 'pinch.js'].map((file) => `<link rel="modulepreload" href="${kit}${file}">`) : []),
     ...parts.flatMap(({ type }, n) => (type.startsWith('image/') ? [`<link rel="preload" as="image" href="${base}${n}?${UNSIGNED}">`] : [])).slice(0, 2),
   ].join('')
@@ -214,6 +221,8 @@ export class Pages {
       throw new Error('it is gone')
     }
     await fs.promises.rename(temp, folder)
+    // What an older hub made of it.
+    for (const name of await fs.promises.readdir(path.dirname(folder))) if (/^page-\d+$/.test(name) && name !== MADE) await fs.promises.rm(path.join(path.dirname(folder), name), { recursive: true, force: true })
     return path.join(folder, 'page.html')
   }
 }
