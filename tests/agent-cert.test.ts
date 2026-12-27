@@ -130,6 +130,8 @@ test.skipIf(!linux)('an agent that is back on the hub is started again within se
     told.mockReturnValue({} as never)
     t.hub.sessions.warmed = false
     await new Promise((resolve) => setTimeout(resolve, 600))
+    // The look of every minute knows no more.
+    await agents.tick()
     expect([pid(), agents.waiting]).toEqual([before, true])
     list.mockReturnValue([{ machine: 'desk', state: 'busy' }] as never)
     t.hub.sessions.warmed = true
@@ -364,7 +366,7 @@ test.skipIf(!linux)('Repair says why it does not start one', async () => {
   const first = pid(), before = fs.readFileSync(at('desk.env'), 'utf8')
   // Somebody else is at it, and starts it himself.
   const self = thisProcess()
-  for (const [file, what, why] of [['agent-update.json', { version: 'x', at: '', step: 'switch', by: self }, 'being updated'], ['connect.json', { machine: 'desk', stage: 'start', at: new Date().toISOString(), pid: process.pid }, 'being connected']] as const) {
+  for (const [file, what, why] of [['agent-update.json', { version: 'x', at: '', step: 'switch', by: self }, 'being updated'], ['connect.json', { machine: 'desk', stage: 'start', at: new Date().toISOString(), ...self }, 'being connected']] as const) {
     fs.writeFileSync(at(file), JSON.stringify(what))
     try { expect(await repair()).toEqual([{ machine: 'desk', started: false, why: expect.stringContaining(why) }]) } finally { fs.rmSync(at(file)) }
   }
@@ -495,9 +497,14 @@ test('the PATH of an agent ends with the hub\'s Node.js where it has none', () =
   fs.mkdirSync(at('p/dir/node'), { recursive: true })
   expect(withNode(at('p/dir'), ours, false)).toBe(on(at('p/dir'), brought))
   // The install script has it in front for what it starts itself.
-  expect(agentPath(on(brought, git, his), ours, false)).toBe(on(git, his))
-  expect(agentPath(on(brought, git), ours, false)).toBe(on(git, brought))
-  expect(agentPath(on(his, git), `${his}/node`, false)).toBe(on(his, git))
+  expect(agentPath(on(brought, git, his), ours, false, at('none'))).toBe(on(git, his))
+  expect(agentPath(on(brought, git), ours, false, at('none'))).toBe(on(git, brought))
+  expect(agentPath(on(his, git), `${his}/node`, false, at('none'))).toBe(on(his, git))
+  // And with the `vocorum` command, where that stands.
+  const home = path.dirname(path.dirname(folder('home/.local/bin', 'vocorum')))
+  expect(agentPath(on(his, git), `${his}/node`, false, home)).toBe(on(his, git, `${home}/.local/bin`))
+  expect(agentPath(on(git), ours, false, home)).toBe(on(git, brought, `${home}/.local/bin`))
+  expect(agentPath(on(`${home}/.local/bin`, his), ours, false, home)).toBe(on(`${home}/.local/bin`, his))
   // Windows: other names, and another mark between them.
   const win = folder('vocorum-node', 'node.exe', 'npm.cmd', 'npx.cmd', 'corepack.cmd'), hisWin = folder('p/win', 'node.exe', 'npm.cmd', 'npx.cmd')
   expect(withNode(git, `${win}/node.exe`, true)).toBe(`${git};${win}`)

@@ -53,11 +53,19 @@ export function nodeAfter(PATH: string, node = process.execPath, windows = WINDO
   return dirs.some((at) => inFolder(at.replace(/^"(.*)"$/, '$1'), 'node', windows)) ? '' : PATH && !PATH.endsWith(mark) ? mark + dir : dir
 }
 export const withNode = (PATH: string, node = process.execPath, windows = WINDOWS) => PATH + nodeAfter(PATH, node, windows)
+/** What goes to the end of an agent's PATH: that, and where the `vocorum` command stands (own-command.ts), which is on
+ *  no PATH on many Linux computers and Macs. On Windows it is on everybody's. */
+export function agentAfter(PATH: string, node = process.execPath, windows = WINDOWS, home = os.homedir()): string {
+  const after = nodeAfter(PATH, node, windows), bin = `${home}/.local/bin`
+  if (windows || PATH.split(':').includes(bin) || !inFolder(bin, 'vocorum', windows)) return after
+  return `${after}${/[^:]$/.test(PATH + after) ? ':' : ''}${bin}`
+}
 /** The PATH an agent is given. The install script puts the Node.js it brought in front for what it starts itself: an agent
  *  finds the person's own first. */
-export function agentPath(PATH = process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', node = process.execPath, windows = WINDOWS): string {
+export function agentPath(PATH = process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', node = process.execPath, windows = WINDOWS, home = os.homedir()): string {
   const dir = path.dirname(node), mark = between(windows)
-  return withNode(/[\\/]\.?vocorum-node([\\/]|$)/.test(dir) ? PATH.split(mark).filter((at) => at !== dir).join(mark) : PATH, node, windows)
+  const own = /[\\/]\.?vocorum-node([\\/]|$)/.test(dir) ? PATH.split(mark).filter((at) => at !== dir).join(mark) : PATH
+  return own + agentAfter(own, node, windows, home)
 }
 
 /** Takes npm.ps1 and npx.ps1 out of the Node.js that scripts/install.ps1 fetched. An agent's shell on Windows is PowerShell, which

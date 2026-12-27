@@ -10,7 +10,7 @@
 //
 // agent-cert.json says which certificate each of them reads, so a hub that starts again leaves them alone.
 //
-// The same start gives an agent the hub's Node.js, where the computer has none that it finds (platform.ts nodeAfter): at the
+// The same start gives an agent the hub's Node.js, where the computer has none that it finds (platform.ts agentAfter): at the
 // end of the PATH in what starts it. An agent that runs since before that is in `older`, and one start again serves both.
 // On Windows it also sees to it that this Node.js has an npm that runs there (dropScripts), which needs no start again.
 
@@ -22,7 +22,7 @@ import { envLine, hubCertificate, isHere, mendedEnv, quotedPaths, TRUSTED, trust
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
-import { agentRuns, agentServiceName, definedFor, defineMore, dropScripts, heldAsItWas, nodeAfter, readEnv, restartAgent } from './platform.ts'
+import { agentRuns, agentServiceName, definedFor, defineMore, dropScripts, heldAsItWas, agentAfter, readEnv, restartAgent } from './platform.ts'
 import { writeWhole } from './whole-file.ts'
 
 /** `starting`: these are being started again, and by which process. One that is stopped now, and whose process is gone, is
@@ -68,7 +68,7 @@ function mendFile(paths: HubPaths, config: HubConfig, machine: string): string |
   }
 }
 
-const lacksNode = (paths: HubPaths, machine: string) => defineMore(agentOf(paths, machine), 'PATH', (PATH) => nodeAfter(PATH))
+const lacksNode = (paths: HubPaths, machine: string) => defineMore(agentOf(paths, machine), 'PATH', (PATH) => agentAfter(PATH))
 /** What starts it gives it a Node.js from its next start on. */
 async function mendPath(paths: HubPaths, machine: string): Promise<void> {
   const write = lacksNode(paths, machine)
@@ -277,7 +277,8 @@ export class AgentCertificates {
 
   private async again(machine: string): Promise<boolean> {
     const { paths, config } = this.hub.options
-    if (await underWay(paths) || this.closed || atWork(this.hub, [machine])) return false
+    // After a crash nobody is known to work until the chats are read.
+    if (await underWay(paths) || this.closed || !this.hub.sessions.warmed || atWork(this.hub, [machine])) return false
     // He may have pressed Repair since this look began.
     const now = noted(paths)
     if (upToDate(now, machine, readsNow(paths, config, machine))) return true
