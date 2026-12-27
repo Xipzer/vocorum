@@ -217,6 +217,23 @@ for (const { size, surface } of inTurn(CASES, 3))
     expect({ found, missed }).toEqual({ found: [], missed: [] })
   }, 600_000)
 
+// "Row dismissed" becomes "2 rows dismissed" in a notice that stands in the middle: its sign and Undo went apart in one frame.
+for (const size of SIZES) test.skipIf(!ready)(`${size.id}: rows are dismissed one after the other, and nothing in the notice leaps`, async () => {
+  const p = await app(size)
+  try {
+    const panel = await openDashboardTab(p, 'Waiting', size.touch), notice = panel.locator('.cm-toast'), dismiss = size.touch ? panel.locator('[data-action="dismiss"]') : panel.getByRole('button', { name: 'Dismiss' })
+    await panel.locator('.ov-item').nth(1).waitFor()
+    await p.waitForTimeout(900)
+    for (const says of [/^Row dismissed/, /^2 rows dismissed/]) {
+      await watchLeaps(p)
+      await (size.touch ? dismiss.first().tap() : dismiss.first().click())
+      await expect.poll(() => notice.innerText()).toMatch(says)
+      await p.waitForTimeout(1100)
+      expect({ says: String(says), found: (await leaps(p)).found }).toEqual({ says: String(says), found: [] })
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('computer: a menu opens as tall as its rows, a press never makes it lower, and a smaller window takes it along', async () => {
   const p = await app(SIZES[0]!)
   try {

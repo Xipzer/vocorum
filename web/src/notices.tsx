@@ -15,6 +15,7 @@ import { Icon } from './icons.tsx'
 import { useLayerOpen } from './layers.ts'
 import { useFades } from './LineParts.tsx'
 import { focusHome } from './live-rows.ts'
+import { motionAt } from './motion.ts'
 import { store, useStore, type Notice } from './store.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { PHONE, useMediaQuery } from './viewport.ts'
@@ -184,11 +185,33 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
   )
 }
 
+/** As wide as its words, in the middle: with others it opens or closes to both sides from the width it had, and what stands
+ *  at its ends goes along. */
+function useOpens(bar: RefObject<HTMLElement | null>, text: string) {
+  const last = useRef({ text, box: null as DOMRect | null })
+  // Read before the new words are in it, and on its way too.
+  if (last.current.text !== text) last.current = { text, box: bar.current?.getBoundingClientRect() ?? null }
+  const run = useRef<Animation | null>(null)
+  useLayoutEffect(() => {
+    const el = bar.current, { box } = last.current
+    if (!el || !box) return
+    run.current?.cancel()
+    el.removeAttribute('data-opens')
+    const { ms, ease } = motionAt(el, '--move', '--ease-out'), now = el.getBoundingClientRect()
+    if (!ms || document.hidden || Math.abs(now.width - box.width) < 1 || now.height !== box.height) return
+    el.toggleAttribute('data-opens', true)
+    const mine = run.current = el.animate([{ width: `${box.width}px` }, { width: `${now.width}px` }], { duration: ms, easing: ease })
+    mine.onfinish = mine.oncancel = () => { if (run.current === mine) el.removeAttribute('data-opens') }
+  }, [bar, text])
+}
+
 /** What was done to a row here, with Undo: the last child of the panel or page, under its list. `offer`: useOffer's. */
 export function PanelNotice({ text, bad, undo, busy, offer }: { text: string; bad?: boolean; undo?: () => void; busy?: boolean; offer: object }) {
+  const bar = useRef<HTMLDivElement>(null)
+  useOpens(bar, text)
   if (bad) return <ErrorPill>{text}</ErrorPill>
   return (
-    <div className="snackbar cm-toast ok" {...focusHome} {...offer} data-row-action="" role="status">
+    <div ref={bar} className="snackbar cm-toast ok" {...focusHome} {...offer} data-row-action="" role="status">
       <Icon name="check" size={18} />
       <span>{text}</span>
       {undo && <button className="link-button snackbar-action" disabled={busy} onClick={undo}>Undo</button>}

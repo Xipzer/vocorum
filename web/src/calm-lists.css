@@ -407,6 +407,8 @@
   max-width: calc(100% - 2 * var(--page-inset));
   box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
 }
+/* On its way to another width (useOpens, notices.tsx) its words are cut, not wrapped. */
+.cm-toast[data-opens] > span { overflow: clip; white-space: nowrap; }
 /* A short list ends above the foot, and grows and shrinks without it. */
 .side-panel > .cm-toast { margin-block: auto max(12px, env(safe-area-inset-bottom)); }
 .side-panel > :has(+ .cm-toast) { margin-bottom: 8px; }

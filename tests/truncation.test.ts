@@ -154,6 +154,9 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/09-dialogs.css: .forward-sub', // 30 % of its row: which of two chats of one name it is
     'logs.css: .log-picked-words > small', // 40, and under that it goes whole, to a second line nobody sees
   ]],
+  ['cut only while its box gets wider: an ellipsis would come and go', [
+    'calm-lists.css: .cm-toast[data-opens] > span',
+  ]],
 ]
 
 test('every one-line rule gives way with an ellipsis or says it never shrinks', () => {
