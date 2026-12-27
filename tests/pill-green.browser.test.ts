@@ -58,7 +58,11 @@ const slowly = (p: Page, by: number) => p.evaluate((by) => {
 }, by)
 
 const red = '.offline-notice[data-says="failed"]:not(.leaving)', none = (p: Page) => p.locator('.offline-pill').first().waitFor({ state: 'detached', timeout: 20_000 })
-const quiet = (p: Page) => p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || !Number.isFinite(a.effect!.getComputedTiming().endTime)), undefined, { polling: 'raf', timeout: 20_000 })
+const quiet = async (p: Page) => {
+  await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || !Number.isFinite(a.effect!.getComputedTiming().endTime)), undefined, { polling: 'raf', timeout: 20_000 })
+  // The film's last frame is drawn after that, too.
+  await p.evaluate(() => new Promise<void>((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn()))))
+}
 
 /** A window with a chat open whose hub can be taken away; `refuse` in a browser: each try fails at once. */
 async function open(size: Parameters<Fold['page']>[0], how: Parameters<Fold['page']>[2] = {}, { refuse = false } = {}) {

@@ -28,6 +28,9 @@ const RETURN_MS = 1500
 const ANSWERS_MS = 30_000
 // The app takes a line for a full one, and waits, while another question of the page is on its way: they end together.
 const TOGETHER_MS = 300
+// What was asked before the loss can still be answered as it happens: the hub said that while it was there. Later than this,
+// only a line that stands brings it.
+const BEFORE_MS = 1000
 // The app carries his questions over one line, and one that died with the network answers none of them, also once there is
 // another. With no word for `after` it is asked for new ones, no sooner again than `apart`: that ends a try on its way. An
 // app that says "line-back" looks for new ones by itself.
@@ -94,6 +97,7 @@ const next = (ms = pace()) => {
 
 const heard = (asked: number) => {
   if (!lost()) return
+  if (gap && asked < gap.at && performance.now() - gap.at < BEFORE_MS) return
   const now = (silent = performance.now())
   if (gap) gap.answer ??= now
   // Once, not at every answer: a long answer may be on its way, slowly, and would begin again each time.

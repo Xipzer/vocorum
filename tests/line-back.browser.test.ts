@@ -59,6 +59,35 @@ test.skipIf(!behaviour)('a browser: after nine seconds without it, the hub is kn
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('an answer from before the loss that comes just after it is no sign: red stays red', async () => {
+  const { p, hub } = await open(false)
+  const says = () => p.evaluate(() => (window as any).__says as string[])
+  try {
+    await hub.away()
+    await p.locator(alarm).waitFor({ timeout: 8000 })
+    // What the page reads as the hub is back is answered, and the page has that only as the line has gone again.
+    await p.evaluate(() => {
+      const w = window as any, was = window.fetch
+      w.__held = 0
+      const free = new Promise<void>((go) => { w.__free = go })
+      window.fetch = async (...asked) => { const answer = await was(...asked); if (answer.ok && asked[1]?.method !== 'HEAD') { w.__held++; await free } return answer }
+    })
+    await hub.back()
+    await p.waitForFunction(() => (window as any).__held > 0 && document.querySelector('.offline-notice[data-says="back"]'), undefined, { polling: 'raf', timeout: 10_000 })
+    await hub.away()
+    await p.locator('.offline-notice[data-says="failed"]').waitFor({ timeout: 2000 })
+    await p.evaluate(() => {
+      const w = window as any, look = () => { const now = document.querySelector<HTMLElement>('.offline-notice')?.dataset['says'] ?? 'none'; if (w.__says.at(-1) !== now) w.__says.push(now) }
+      w.__says = []
+      look()
+      new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true })
+      w.__free()
+    })
+    await p.waitForTimeout(1500)
+    expect(await says()).toEqual(['failed'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the app: an answer takes the notice away and asks the app for the events, before they are there', async () => {
   const { p, hub, told, gone, fresh } = await open(true)
   try {
