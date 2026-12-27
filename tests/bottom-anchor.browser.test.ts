@@ -164,9 +164,11 @@ const cases: Array<{ name: string; modes?: Mode[]; room?: Mode[]; chromium?: Mod
       const r = (await last.boundingBox())!
       const cdp = await p.context().newCDPSession(p)
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 60, y: r.y + 12 }] })
-      await p.waitForTimeout(700)
+      // Held until the menu is there: a page that is behind has not counted the hold yet, and a lift then is a tap.
+      const reply = p.locator('.sheet-layer .sheet-item', { hasText: 'Reply' })
+      await reply.waitFor()
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await p.locator('.sheet-layer .sheet-item', { hasText: 'Reply' }).tap()
+      await reply.tap()
     }
     await p.getByRole('button', { name: 'Cancel reply' }).waitFor()
   } },
