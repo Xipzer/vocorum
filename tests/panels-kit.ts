@@ -185,15 +185,17 @@ export async function checkCardEdge(card: import('playwright-core').Locator, fil
     // edge for a copy of the stripe rather than assuming the last pixel is it.
     const right = Array.from({ length: Math.ceil(4 * scale) }, (_, i) => rgb(img.width - i - 1, img.height / 2))
     const has = (x: number, y: number) => rgb(x * scale, y < 0 ? img.height + y * scale : y * scale) === colour
+    // Where the inner curve of these corners has let the bar be 4px wide: 3px from each end of a corner of 8, 5px of one of 12.
+    const r = parseFloat(getComputedStyle(el).borderTopLeftRadius), solid = Math.ceil(r - Math.sqrt((r - 1) ** 2 - (r - 4) ** 2))
     return {
       solidMiddle: colour !== rgb(7 * scale, img.height / 2),
       // The accent touches the outline. A repeated sliver of it on the far
       // side can look like a second outline, even on a neutral preview.
       flush: middle(1.5) === colour && middle(5.5) !== colour,
       cleanRight: !right.includes(colour),
-      // The bar is inside the card's 1px outline and follows its inner curve (card-edges.css, Discord's):
-      // 4px from each end it is solid; the outline shows round it.
-      top: barIsEdge ? has(2, 4) : has(4, 4), bottom: barIsEdge ? has(2, -4) : has(4, -4),
+      // The bar is inside the card's 1px outline and follows its inner curve (card-edges.css, Discord's): under the curve it is
+      // solid; the outline shows round it.
+      top: barIsEdge ? has(2, 4) : has(4, solid), bottom: barIsEdge ? has(2, -4) : has(4, -1 - solid),
       roundTop: barIsEdge ? !has(0, 0) : !has(1, 1), roundBottom: barIsEdge ? !has(0, -0.5) : !has(1, -2),
       straightInside: !has(6, 3) && !has(6, -3),
     }

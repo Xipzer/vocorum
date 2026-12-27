@@ -201,7 +201,7 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
   }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, its one button by the middle of them, and two start under them', async () => {
+test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, and its buttons at its right by the middle of them, also two', async () => {
   const p = await f.page('phone')
   try {
     const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum. It was last seen there a week ago, by its own name.', ignorable: true }
@@ -212,19 +212,21 @@ test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, its o
       const at = content.locator(`[data-check="${id}"]`)
       await at.waitFor()
       const box = async (s: string) => (await at.locator(s).first().boundingBox())!
-      const [sign, words, note, button] = [await box('svg'), await box('.settings-item-text'), await box('.settings-item-note'), await box('.button')]
+      const [sign, words, note] = [await box('svg'), await box('.settings-item-text'), await box('.settings-item-note')]
+      const buttons = await Promise.all((await at.locator('.settings-actions > .button').all()).map(async (b) => (await b.boundingBox())!))
       expect(sign.x + sign.width).toBeLessThan(words.x)
       expect(sign.y).toBeGreaterThanOrEqual(words.y)
       expect(sign.y + sign.height).toBeLessThanOrEqual(words.y + words.height)
-      return { words, note, button }
+      expect(note.height).toBeGreaterThanOrEqual(3 * 18)
+      for (const b of buttons) expect(b.x).toBeGreaterThanOrEqual(words.x + words.width)
+      const [top, bottom] = [Math.min(...buttons.map((b) => b.y)), Math.max(...buttons.map((b) => b.y + b.height))]
+      expect(Math.abs((top + bottom) / 2 - (words.y + words.height / 2))).toBeLessThanOrEqual(1)
+      return { words, buttons }
     }
-    const one = await places('tailnet workshop')
-    expect(one.note.height).toBeGreaterThanOrEqual(3 * 18)
-    expect(one.button.x).toBeGreaterThanOrEqual(one.words.x + one.words.width)
-    expect(Math.abs(one.button.y + one.button.height / 2 - (one.words.y + one.words.height / 2))).toBeLessThanOrEqual(1)
-    const { words, button } = await places('tailnet desk')
-    expect(button.y).toBeGreaterThanOrEqual(words.y + words.height)
-    expect(Math.abs(button.x - words.x)).toBeLessThanOrEqual(1)
+    expect((await places('tailnet workshop')).buttons).toHaveLength(1)
+    const { words, buttons } = await places('tailnet desk')
+    expect(buttons).toHaveLength(2)
+    expect(words.width).toBeGreaterThanOrEqual(120)
   } finally {
     await p.context().close()
   }
