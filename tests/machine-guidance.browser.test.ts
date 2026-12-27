@@ -3,8 +3,9 @@ import { healthRows } from '../src/setup-health.ts'
 import { behaviour, startEmptyFold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
-// A hub that cannot connect its own computer from the app (connect-computer.browser.test.ts has one that can).
-const older = (features: string[] | undefined) => (features ?? []).filter(x => x !== 'machine-setup')
+// A hub that cannot connect its own computer from the app (connect-computer.browser.test.ts has one that can), nor move from
+// Discord, which came later.
+const older = (features: string[] | undefined) => (features ?? []).filter(x => x !== 'machine-setup' && x !== 'discord-move')
 
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home: string
