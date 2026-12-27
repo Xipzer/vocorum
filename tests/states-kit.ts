@@ -11,6 +11,7 @@ import type { UsageReport } from '../src/usage/allow.ts'
 import type { ServiceEvent } from '../web/src/api.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { dock, list, mac, samsMac, samsPc } from './dock-kit.ts'
+import { IOS_APP_FEATURES } from './fold-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 import { ago, channels, chat, DAY, dialog, docked, fleet, HOUR, menu, message, midnight, MIN, panel, pick, PICTURE, SEC, service, settings, type Surface, type Walk } from './surfaces-kit.ts'
@@ -176,6 +177,22 @@ export const STATES: Surface[] = [
     await press(p.getByRole('button', { name: 'Direct messages' }).first()); await p.locator('.dm-row').first().waitFor(); await look('Direct messages, people')
     await press(p.getByRole('button', { name: 'New message' }).first()); await p.getByRole('menuitem').first().waitFor(); await look('New message, to whom'); await p.keyboard.press('Escape'); await p.waitForTimeout(400)
     await menu(at, p.locator('.dm-row').first()); await look('Menu, a direct message')
+  } },
+  { name: 'someone with a Vocorum of their own', walk: async (at) => {
+    const { p, press, look, touch } = at, until = Date.now() + DAY, link = `vocorum://connect/${'a1B2'.repeat(40)}`
+    await rewriteState(p, (state) => ({ ...state, hub_owner: true, features: [...new Set([...(state.features ?? []), 'connect-v1'])] }))
+    // The app has a camera for the code.
+    if (touch) await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.97', platform: 'ios', paired: true, signedOut: false, origin: at.f.origin, device: 'phone', pendingLink: null, features: [...IOS_APP_FEATURES, 'scan'] } }))
+    await p.route('**/client/friends', (r) => r.fulfill({ json: { friends: [] } }))
+    await p.route('**/client/friends/link', (r) => r.fulfill({ json: r.request().method() === 'POST' ? { id: 'c1', link, until, places: 2, taken: [{ id: '1', name: 'Sam' }] } : { links: [] } }))
+    await p.route('**/client/friends/look', (r) => r.fulfill({ json: { name: 'Robin', until } }))
+    await channels(at)
+    await press(p.getByRole('button', { name: 'Direct messages' }).first()); await press(p.getByRole('button', { name: 'New message' }).first())
+    await p.getByRole('menuitem', { name: /^Connect with someone/i }).waitFor(); await pick(at, /^Connect with someone/i)
+    const links = dialog(at, 'Connect with someone')
+    await links.waitFor(); await look('Dialog, connect with someone')
+    await press(links.getByRole('button', { name: 'Make a link' })); await links.getByRole('img', { name: 'QR code of the link' }).waitFor(); await look('Dialog, connect with someone, a link of his')
+    await links.getByLabel('Got a link?').fill(link); await dialog(at, /^Connect with (?!someone)/).waitFor(); await look('Dialog, connect with someone, whose link it is')
   } },
   { name: 'servers in a folder', walk: async (at) => {
     const { p, press, look } = at, names = ['Alpha', 'Bravo', 'Cedar', 'Delta'], id = (i: number) => `70000000000000000${i}`

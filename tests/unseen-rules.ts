@@ -116,6 +116,7 @@ export const UNSEEN: Unseen[] = [
   [/\.terminal-page > \.empty/, 'a terminal with no machine to open (ages-alone)'],
   [/\.tm-(setup|machine) > \.command-line/, 'a machine that is set up by a command (terminal-view)'],
   [/\.not-loaded, \.loading-rows/, 'limits that could not be read (usage-limits)'],
+  ['sign-all', 'a login signed in on every computer, one approval each (sign-in-all)'],
   [/\.pl-uses:only-of-type/, 'a login that is not in use, one of several (usage-limits)'],
   ['ended', 'a terminal that has ended (terminal-view)'],
   // --- settings
