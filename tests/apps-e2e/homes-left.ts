@@ -631,6 +631,32 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     return `${got.sides}, ${kb(all)} kB in all for ${kb(size)}`
   })
 
+  // As the page says it on mobile data: the size for all that lies in the box, and none for a film or a PNG as it sends them.
+  if (features?.includes('photos-size')) await inBox('a film and a PNG got ready on mobile data are sent as they are, and nothing is read a second time, also as the line changes', async () => {
+    line.is(GOOD); await sleep(1500)
+    type Item = { id: string; kind: string; name: string }
+    const all = (await on<Item[]>('own', `window.__TAURI_INTERNALS__.invoke('photos_recent', { limit: 60 })`))!
+    const ids = [all.find((one) => one.kind === 'video')!.id, all.find((one) => /png$/i.test(one.name))!.id]
+    const ready = (form: typeof PHONE | null) => on('own', `window.__TAURI_INTERNALS__.invoke('photos_ready', ${JSON.stringify({ ids, ...form })}).then(() => 1)`)
+    const read = () => [...words('ready before Send'), ...words('written for an upload')].map((l) => l.text)
+    await ready(PHONE); await until('both are ready', () => read().length >= 2, 60)
+    for (const [i, id] of ids.entries()) {
+      await on('own', `(() => {
+        window.__p = {}
+        window.__TAURI_INTERNALS__.invoke('photos_upload', { id: '${id}', token: 'ready-${i}', progress: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback(() => {}), parts: 'box:ready-${i}' }).then((d) => { window.__p.done = d }, (e) => { window.__p.failed = JSON.stringify(e) })
+        return 1
+      })()`)
+      const done = await until('it is whole', () => on<string>('own', `window.__p.failed ? 'failed ' + window.__p.failed : window.__p.done?.id ?? ''`), 60) as string
+      assert.match(done, /^\d+$/)
+    }
+    const sent = read(); await ready(null); await sleep(4000)
+    const after = read(); await ready(PHONE); await sleep(4000)
+    const back = read(), what = `read out by Send: ${sent.length}, after the line changed: ${after.length}, and back: ${back.length}; ${back.join(' | ')}`
+    await on('own', `window.__TAURI_INTERNALS__.invoke('photos_ready', { ids: [] }).then(() => 1)`)
+    assert.deepEqual([sent.length, after.length, back.length], [2, 2, 2], what)
+    return what
+  }, 'ready')
+
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
   await test('another computer answers at the address as iOS begins: the log says who ended it, and it arrives in the end', async () => {
     const text = 'STRANGER', way = 'another app in front', folder = fs.mkdtempSync('/tmp/vocorum-stranger-')
