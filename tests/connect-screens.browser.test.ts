@@ -251,3 +251,46 @@ test.skipIf(!ready).each([['phone', 'link'], ['desktop', 'yes']] as const)('on a
     await p.context().close()
   }
 }, 90_000)
+
+test.skipIf(!ready)('a link opened outside the app: whose it is, and Yes; a newer one in its place; nothing keeps it', async () => {
+  const [lou, mia] = [await side('Lou', relay.url, folders.dir), await side('Mia', relay.url, folders.dir)]
+  friends.push(lou, mia)
+  const made = async (who: Side) => ((await who.device.json('/client/friends/link', { method: 'POST', json: { places: 1 } })) as { link: string }).link
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true }), taken: string[] = []
+  let holds: string | null = await made(lou)
+  const first = holds
+  await p.exposeFunction('took', (link: string) => { taken.push(link); if (holds === link) holds = null })
+  await p.route('**/app/info', async (route) => route.fulfill({ json: { version: '0.2.114', platform: 'ios', paired: true, signedOut: false, origin: f.origin, device: 'phone', pendingLink: null, connectLink: holds, features: [...IOS_APP_FEATURES, 'connect-link'] } }))
+  await p.addInitScript(() => {
+    const app = (window as any).__TAURI_INTERNALS__, invoke = app.invoke
+    app.invoke = (cmd: string, args: { link: string }) => (cmd === 'connect_taken' ? (window as any).took(args.link) : invoke(cmd, args))
+  })
+  const comes = async (link: string) => { holds = link; await p.evaluate(() => window.dispatchEvent(new Event('vocorum-connect-link'))) }
+  try {
+    // The app was started with it.
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('dialog', { name: 'Connect with Lou?' }).waitFor()
+    expect(taken).toEqual([first])
+    const second = await made(mia)
+    await comes(second)
+    await p.getByRole('dialog', { name: 'Connect with Mia?' }).waitFor()
+    expect(await p.getByRole('dialog').count()).toBe(1)
+    expect(await p.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }, location.href, history.state]))).not.toContain('vocorum://connect')
+    await p.getByRole('button', { name: 'Yes, connect' }).tap()
+    await p.getByRole('dialog').waitFor({ state: 'detached' })
+    await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.hub.friends.all().find((x) => x.name === 'Mia')!.channel}`)
+    // The hub could not look: the same one pressed again is looked at again, over the refusal that stands there.
+    await p.route('**/client/friends/look', (r) => r.fulfill({ status: 503, json: { error: 'Not now.' } }), { times: 1 })
+    await comes(second)
+    await p.getByRole('alert').filter({ hasText: 'Not now.' }).waitFor()
+    // It leads to the chat they have.
+    await comes(second)
+    await p.getByRole('button', { name: 'Yes, connect' }).tap()
+    await p.getByRole('dialog').waitFor({ state: 'detached' })
+    // Read anew, nothing is asked again.
+    await p.reload()
+    await p.locator('.composer').waitFor()
+    await p.waitForTimeout(500)
+    expect(await p.getByRole('dialog').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 120_000)

@@ -8,8 +8,9 @@ import { Avatar } from '../Avatar.tsx'
 import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { view } from '../guests/view.ts'
 import { goTo } from '../layers.ts'
-import { canScan, scanQr } from '../native.ts'
+import { appInfo, canScan, invoke, native, scanQr } from '../native.ts'
 import { PasteField } from '../PasteField.tsx'
 import { OneOff, OneOffRow } from '../OneOff.tsx'
 import { PressButton } from '../PressButton.tsx'
@@ -24,18 +25,33 @@ const why = (e: unknown) => (e instanceof ApiError && e.message) || 'The hub did
 
 /** Mounted once. */
 export function ConnectHost() {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<{ link?: string; n?: number } | null>(null)
   const [agents, setAgents] = useState<string | null>(null)
-  useEffect(() => { const end = watchFriends(); connectHost({ connect: () => { if (mayConnect()) setOpen(true) }, agents: setAgents }); return () => { connectHost(null); end() } }, [])
-  return open ? <Connect onClose={() => setOpen(false)} /> : agents && <FriendAgents friendId={agents} onClose={() => setAgents(null)} />
+  const signedIn = useStore((d) => !!d.state)
+  // One he opened outside, which the app holds until it is taken. It opens a door: it is nowhere but in this window's memory.
+  useEffect(() => {
+    if (!signedIn || !native || view) return
+    const look = () => void appInfo().then(async ({ connectLink }) => {
+      const link = connectLink && connectLinkOf(connectLink)
+      if (!link) return
+      await invoke('connect_taken', { link })
+      if (mayConnect()) setOpen((was) => ({ link, n: (was?.n ?? 0) + 1 })) // The same one pressed again is looked at again.
+      else store.fail(store.data.state?.hub_owner ? 'Your Vocorum cannot connect with others yet.' : 'Only the owner of this Vocorum can connect with others.')
+    }).catch(() => {})
+    look()
+    window.addEventListener('vocorum-connect-link', look)
+    return () => window.removeEventListener('vocorum-connect-link', look)
+  }, [signedIn])
+  useEffect(() => { const end = watchFriends(); connectHost({ connect: () => { if (mayConnect()) setOpen({}) }, agents: setAgents }); return () => { connectHost(null); end() } }, [])
+  return open ? <Connect key={open.n} link={open.link} onClose={() => setOpen(null)} /> : agents && <FriendAgents friendId={agents} onClose={() => setAgents(null)} />
 }
 
 const NONE: FriendLink[] = []
 type Sent = { link: string; name: string }
 
-function Connect({ onClose }: { onClose: () => void }) {
+function Connect({ link, onClose }: { link: string | undefined; onClose: () => void }) {
   const [from, setFrom] = useState<Sent | null>(null)
-  return from ? <Yes {...from} onClose={onClose} /> : <Links onSent={setFrom} onClose={onClose} />
+  return from ? <Yes {...from} onClose={onClose} /> : <Links link={link} onSent={setFrom} onClose={onClose} />
 }
 
 /** Setup asks nobody's name, and here it goes to somebody who knows him: who has none gives it first. It is asked for until
@@ -58,7 +74,7 @@ function useNameFirst() {
 let kept: { id: string; link: string } | null = null
 const ends = (until: number) => `Ends ${remindSaid(until)}`
 
-function Links({ onSent, onClose }: { onSent: (sent: Sent) => void; onClose: () => void }) {
+function Links({ link: opened, onSent, onClose }: { link: string | undefined; onSent: (sent: Sent) => void; onClose: () => void }) {
   const links = useStore((d) => d.friendLinks) ?? NONE
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
@@ -90,6 +106,7 @@ function Links({ onSent, onClose }: { onSent: (sent: Sent) => void; onClose: () 
     const { signal } = (asked.current = new AbortController())
     connectApi.look(link, signal).then(({ name }) => { if (!signal.aborted) onSent({ link, name }) }, (e: unknown) => { if (!signal.aborted) setRefused(why(e)) })
   }
+  useEffect(() => { if (opened) put(opened) }, [])
   const scan = async () => {
     const text = await scanQr('connect').catch(() => null), link = text && connectLinkOf(text)
     if (link) put(link)

@@ -7,7 +7,7 @@ import { eventSequence } from './event-sequence.ts'
 import { lets, view } from './guests/view.ts'
 
 type Frame = { t: string; d: any; s?: number }
-type Info = { /** With app feature "two-hubs": this page's place among the hubs of this app. `named`: he confirmed its name. */ place?: { id: string; name: string; named: boolean; others: number; new: boolean }; version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[]; /** What the way out is at that moment, as `vocorum:network` says it. */ network?: string; ui?: { running: number | null; ready: number | null; builtin: number } }
+type Info = { /** With app feature "two-hubs": this page's place among the hubs of this app. `named`: he confirmed its name. */ place?: { id: string; name: string; named: boolean; others: number; new: boolean }; version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** With app feature "connect-link": a link to connect with someone that he opened, until `connect_taken`. */ connectLink?: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[]; /** What the way out is at that moment, as `vocorum:network` says it. */ network?: string; ui?: { running: number | null; ready: number | null; builtin: number } }
 
 export const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
