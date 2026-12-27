@@ -8,6 +8,7 @@ import { HubLink } from './hubs/Hubs.tsx'
 import { addHub } from './hubs/hubs.ts'
 import { appCan, appInfo, native } from './native.ts'
 import { openOutside } from './outside.ts'
+import { linkSign } from './pair-link.ts'
 
 const SAID = 'pair-link-said'
 
@@ -41,8 +42,8 @@ export function PairLinkHost() {
         .then((i) => {
           const link = i.pendingLink
           // Once per link: the app keeps it until it is used or the app closes.
-          if (!link || !i.paired || sessionStorage.getItem(SAID) === link) return
-          sessionStorage.setItem(SAID, link)
+          if (!link || !i.paired || sessionStorage.getItem(SAID) === linkSign(link)) return
+          sessionStorage.setItem(SAID, linkSign(link))
           const here = hostOf(i.origin)
           const there = hostOf(link, 'h')
           if (here && appCan('two-hubs')) return setAdd({ link, here: i.place?.name ?? short(here) })

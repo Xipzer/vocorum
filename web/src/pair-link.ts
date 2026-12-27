@@ -37,3 +37,13 @@ export const usualPort = (port: string): 'app' | 'setup' | null => {
 
 /** A host with its port, as `hubAddressOf` reads it. */
 export const withPort = (host: string, port: string | null) => (port ? `${host.includes(':') ? `[${host}]` : host}:${port}` : host)
+
+/** What this tab remembers of a link he has seen: a sign of it, never the link, whose code lets a device in. The salt is the
+ *  tab's own, so two links don't come to the same sign by chance. */
+export function linkSign(link: string): string {
+  const SALT = 'pair-link-salt', salt = sessionStorage.getItem(SALT) ?? crypto.getRandomValues(new Uint32Array(4)).join('.')
+  sessionStorage.setItem(SALT, salt)
+  let a = 0x811c9dc5, b = 5381
+  for (const c of salt + link + salt) { const n = c.codePointAt(0)!; a = Math.imul(a ^ n, 0x01000193); b = Math.imul(b, 33) ^ n }
+  return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`
+}

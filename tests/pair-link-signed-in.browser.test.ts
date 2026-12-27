@@ -65,6 +65,8 @@ check('a code for the hub this app is on: already added, nothing to do', async (
   await p.locator('.composer, .channel-list, .sidebar').first().waitFor()
   await p.waitForTimeout(500)
   expect(await p.getByRole('dialog').count()).toBe(0)
+  // What the tab keeps of it is no link: its code lets a device in.
+  expect(await p.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toMatch(/vocorum:\/\/|ABCDEFGHJK/)
   await context.close()
 })
 

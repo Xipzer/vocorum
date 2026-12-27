@@ -13,7 +13,7 @@ import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, hubsReady, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
 import { appCan, appInfo, appPlatform, appVersion, canScan, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
-import { canBeCode, hubAddressOf, pairLinkOf, usualPort, withPort } from './pair-link.ts'
+import { canBeCode, hubAddressOf, linkSign, pairLinkOf, usualPort, withPort } from './pair-link.ts'
 import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { CodeField, PLACES } from './first/CodeField.tsx'
@@ -177,8 +177,8 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
       if (i.paired) setStep('advanced')
       // Without a question only while the app has no hub at all, or where he said yes to this link before: the name was
       // given with it. His yes is for that link alone, also when it came to nothing.
-      else if (i.place?.others && (!i.place.named || (sessionStorage.getItem(YES_LINK) ?? pending) !== pending)) setAsked(pending)
-      else (sessionStorage.setItem(YES_LINK, pending), setByLink(first), void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}`, () => pairApp(pending)))
+      else if (i.place?.others && (!i.place.named || (sessionStorage.getItem(YES_LINK) ?? linkSign(pending)) !== linkSign(pending))) setAsked(pending)
+      else (sessionStorage.setItem(YES_LINK, linkSign(pending)), setByLink(first), void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}`, () => pairApp(pending)))
     }
     void load()
     // A link opened while the app has no hub: the app pairs from it at once and reports here.
@@ -330,7 +330,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
       over={asked && beside && (
         <HubLink link={asked} beside={beside.name} onClose={() => setAsked(null)} add={async (name) => {
           await nameHub(name)
-          sessionStorage.setItem(YES_LINK, asked)
+          sessionStorage.setItem(YES_LINK, linkSign(asked))
           void run(`Adding ${name}`, () => pairApp(asked))
         }} />
       )}
