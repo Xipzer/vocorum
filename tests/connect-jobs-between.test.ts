@@ -164,3 +164,15 @@ test('Trusted may ask three questions at once, Normal one', { timeout: 60_000 },
   expect((await work()).jobs.slice(0, 3).map((x: Job) => [x.state, x.line])).toEqual([['asked', false], ['asked', false], ['asked', false]])
   for (const j of [one, ...more]) await hand(`jobs/${j.id}/no`)
 })
+
+test('the agent hears that it ended before a large folder is looked through', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  const j = await ask(), { rooms } = jobs(sam), was = rooms.ask.bind(rooms), wait = LIMITS.wait
+  await hand(`jobs/${j.id}/yes`)
+  await waitFor(async () => (await jobs(robin).look(robin.friend(), j.id)).state === 'open')
+  let go!: () => void; const held = new Promise<void>((r) => { go = r })
+  rooms.ask = async (m, op, q) => { if (op === 'changes') await held; return was(m, op, q) }
+  LIMITS.wait = 200
+  try { expect((await jobs(robin).finish(robin.friend(), j.id)).state).toBe('ended') } finally { go(); rooms.ask = was; LIMITS.wait = wait }
+  await waitFor(async () => (await last()).taken !== null)
+})

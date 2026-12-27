@@ -64,6 +64,12 @@ export type Job = { id: string; friend: string; side: 'gives' | 'asks'; share: s
 const WORDS = 1_000_000
 type Running = { /** The computer whose Kimaki looks for the answer. */ helper: string | null; at: Share; job: Job; command: string; n: number; done: Promise<Ran> | null; ran: Ran | null; hour: NodeJS.Timeout; still: NodeJS.Timeout }
 
+/** Waited for as long as an answer over the road may take; it goes on behind that. */
+const soon = (work: Promise<unknown>) => {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([work, new Promise((r) => { timer = setTimeout(r, LIMITS.wait) })]).finally(() => clearTimeout(timer))
+}
+
 type Said = { code: number; out: string; ended?: string }
 const line = (v: unknown, most: number) => (typeof v === 'string' ? v.slice(0, most * 4).normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, most) : '')
 /** A command as the record shows it: every sign that no eye sees is written out. */
@@ -224,7 +230,8 @@ export class FriendJobs {
     // What the owner has before he sends it is his alone.
     if (act === 'state') return { ok: true, state: j.state === 'draft' ? 'open' : j.state, why: j.state === 'draft' ? '' : (j.why ?? ''), ...(j.state === 'ended' && j.answer !== null && { answer: j.answer }) }
     const g = this.going.get(id)
-    if (act === 'end') { await this.end(j, `${f.name}’s agent was done`); return { ok: true } }
+    // What was changed in a large folder is looked through after the answer.
+    if (act === 'end') { await soon(this.end(j, `${f.name}’s agent was done`)); return { ok: true } }
     if (!g || j.state !== 'open' || j.question) return { ok: false, why: 'closed', how: j.why }
     this.alive(g)
     if (act === 'run') return this.run(f, g, q)
@@ -252,10 +259,7 @@ export class FriendJobs {
     this.lapse(j)
     // Two run here already: it waits, and opens when one has ended.
     // A large folder takes its time: the agent hears that it asked, and of the room as soon as it stands.
-    if (this.level(f) === 'trusted') {
-      let timer: NodeJS.Timeout | undefined
-      await Promise.race([this.byItself(f, j), new Promise((r) => { timer = setTimeout(r, LIMITS.wait) })]).finally(() => clearTimeout(timer))
-    }
+    if (this.level(f) === 'trusted') await soon(this.byItself(f, j))
     return { ok: true, state: j.state, why: j.why ?? '' }
   }
 

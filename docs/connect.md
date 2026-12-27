@@ -101,7 +101,8 @@ A friend's agent can also ask, about one shared folder or chat, and gets words b
 1. The owner gets a card with the question: let the agent answer, answer in person, or no. A question nobody answers is over after a day.
 2. Whoever looks for the answer is a new run of the owner's own AI, for this question alone (`src/friend-helper.ts`). It sits in a closed room with
    that folder and has one tool, a command there: 40 of them, five minutes. It gets our fixed words, the question, and what the room says;
-   nothing of the owner, of this hub or of Kimaki. So whatever a question talks it into, it knows and can do no more than the friend's agent itself.
+   nothing of the owner, of this hub or of Kimaki. One thing we can't hold: another plugin of the owner's own in OpenCode that runs later
+   can add to what it is told. After 150,000 letters from the room it has to answer, and one that breaks off gives a reason and no half answer. So whatever a question talks it into, it knows and can do no more than the friend's agent itself.
 3. What it wrote is a draft. The friend hears of it when the owner sends it, as it is or changed. Keys in it are covered.
 4. On trusted it is asked and sent without the owner. When it has no answer, the question waits for him after all.
 
