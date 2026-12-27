@@ -104,6 +104,8 @@
 .select-trigger[aria-busy=true] { opacity: var(--disabled-opacity); cursor: progress; }
 .action-row > .select:only-child { margin: 0; }
 .message-body > .action-row:has(> .select:only-child) { margin: 2px 0; }
+/* One under another they stand as far apart as in a box. */
+.message-body > .action-row + :is(.action-row, .action-row:has(> .select:only-child)) { margin-top: 8px; }
 /* Components V2 container: a content-width card, Discord's geometry (r8, 1px rule,
    16px inset, 8px between children), accent as a 4px bar on the left. */
 .container {

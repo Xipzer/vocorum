@@ -35,3 +35,17 @@ test.skipIf(!ready).each([440, 320])('a button beside words leaves them their ro
     expect(sections[1]!.off).toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready).each([440, 320])('lists of choices under one another are as far apart as in a box, at %i', async (width) => {
+  const p = await f.page({ width, height: 800 }, {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const gaps = async (name: string) => {
+      const all = p.locator(`#m-${ids[name]} .select-trigger`)
+      await all.first().waitFor()
+      return all.evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).flatMap((r, i, a) => (i ? [Math.round(r.top - a[i - 1]!.bottom)] : [])))
+    }
+    expect(await gaps('box')).toEqual([8])
+    expect(await gaps('lists')).toEqual([8, 8])
+  } finally { await p.context().close() }
+}, 60_000)
