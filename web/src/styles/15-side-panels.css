@@ -5,6 +5,8 @@
    (search, the split view, the member list, popouts, an output at full size). */
 .side-panel {
   --dock-w: clamp(380px, 380px + var(--past-1920) * 0.285, 22vw);
+  /* How far in all of a drawer stands: its title, its tabs, its headings and its cards. */
+  --panel-inset: 16px;
   width: var(--dock-w);
   flex: none;
   display: flex;

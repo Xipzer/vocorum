@@ -91,7 +91,7 @@
   display: flex;
   gap: var(--control-pad);
   flex: none;
-  padding: 0 var(--control-pad);
+  padding: 0 var(--page-inset);
   overflow-x: auto;
   scrollbar-width: none;
   border-bottom: 1px solid var(--line-strong);
@@ -277,10 +277,7 @@
   }
   .search-panel.whole-page .search-page-field:focus-within { border-color: var(--accent); box-shadow: none; }
   .search-panel.whole-page .search-chip { padding-block: 4px; }
-  .search-panel.whole-page .search-tabs {
-    gap: 24px;
-    padding-inline: 16px;
-  }
+  .search-panel.whole-page .search-tabs { gap: 24px; }
   .search-panel.whole-page .search-tab {
     height: 40px;
     font: var(--fw-semibold) var(--fs-small) / 20px var(--font);

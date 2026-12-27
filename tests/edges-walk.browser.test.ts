@@ -45,14 +45,12 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^near (left|right) span\.db-face\.db-more /, 3.3, 'how many more, in a circle as small as the letters before it'],
   [/^beside (start|end) .* in div\.talk-screen$/, 4, 'a stage with round buttons, no card with rows'],
   [/^beside start svg\.flip in div\.wsp-grab-area$/, 4, 'the arrow to an older version stands before the title, with a finger’s room'],
-  [/^beside start span\.avatar\.inline in aside\.side-panel\.pins-panel$/, 5.9, 'a small picture before a name, over words that have none'],
   [/^beside start div\.selection-dock\.bulk-bar /, 4, 'the bar of picked rows is a card of its own over the list'],
   [/^beside start \.footer-line > span in div\.composer-box$/, 4, 'words under the model, whose mark has a round ground'],
-  [/^beside start svg\.ov-section-icon /, 1.7, 'an icon drawn narrower than its box'],
-  [/^beside (start|end) \.icon-button > svg in (aside\.side-panel\.(machines|channel)-panel|div\.(footer|modal\.dock-dialog|settings-layer\.phone|sheet\.panel-sheet))$/, 6.3, 'the icon of a round button: its ground stands on the line, or its middle does'],
+  [/^beside (start|end) \.icon-button > svg in (aside\.side-panel\.channel-panel|div\.(footer|modal\.dock-dialog|settings-layer\.phone|sheet\.panel-sheet))$/, 6.3, 'the icon of a round button: its ground stands on the line, or its middle does'],
   [/^beside start button\.commands-tab\.on /, 6, 'a round tab, over rows with an icon'],
   [/^beside start \.wsl-scroll > h3 /, 3, 'over the pictures of its rows; the way out above them has an icon'],
-  [/^beside start (div\.panel-section\.notif-section|h3\.cm-section-head) in aside\.side-panel\.inbox-panel$/, 5.9, 'a heading of the Inbox, on the line of its rows and not of the tools'],
+  [/^beside start div\.panel-section\.notif-section in aside\.side-panel\.inbox-panel$/, 5.9, 'a heading of the Inbox, on the line of its rows and not of the tools'],
   // What lights under a mouse, a finger or a hold.
   [/^near (top|bottom) .* in div\.message(\.[\w-]+)*, pressed$/, 1, 'the lines of a chat stand as close as that'],
   [/^near (top|bottom) .* in div\.log-row(\.\w+)*(, pressed)?$/, 1, 'the lines of a log stand as close as that, and one of them is picked'],
@@ -64,11 +62,8 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^near (top|right) (button\.close|\.titlebar-controls > button) in (the window|div\.(titlebar|settings-layer)), pressed$/, 0, 'the window’s own buttons, up to its corner'],
   [/^near (right|bottom) button\.job-stop in div\.job-entry\.running, pressed$/, 0, 'its word ends where the times do, its reach is the corner of the row'],
   [/^near left button\.icon-button in aside\.side-panel\.machines-panel, pressed$/, 0, 'the way back: its arrow stands where the words under it begin'],
-  // As they are drawn so far: another place for them is another look.
-  [/^beside start (button\.tab|svg\.panel-icon|h3\.db-h) in aside\.side-panel\.(agents|machines)-panel$/, 4, 'title and tabs of a panel have an inset of their own'],
+  // Looked at, and they stay: another place for them would be another look.
   [/^near (left|right) button\.tab(\.on)? in aside\.side-panel\.agents-panel$/, 4.2, 'six tabs just fit the narrowest phone'],
-  [/^beside start button\.search-tab(\.on)? /, 4, 'seven tabs just fit; the first stands before the field'],
-  [/^beside start h2\.settings-phone-heading /, 4, 'the name of a channel or a server, a heading over its rows'],
   [/^near top button\.icon-button\.(today-more|asked-settle) in div\.db-card(, pressed)?$/, 1, 'a button is 32 high everywhere, and here on the first of two lines, which is nearer to the edge than half of that'],
 ]
 const placeOf = (one: Near & { rule: 'near' } | Beside & { rule: 'beside' }) => one.rule === 'near' ? `near ${one.side} ${one.what} in ${one.card}${one.lit ? ', pressed' : ''}` : `beside ${one.line} ${one.what} in ${one.card}`

@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 16px 8px 4px;
+  margin: 16px 8px 4px 0;
   font: 600 13px/18px var(--font);
   color: var(--text-muted);
 }
@@ -411,7 +411,7 @@
 .side-panel > .cm-toast { margin-block: auto max(12px, env(safe-area-inset-bottom)); }
 .side-panel > :has(+ .cm-toast) { margin-bottom: 8px; }
 .cm-hidden {
-  margin: 20px 8px 0 28px;
+  margin: 20px 8px 0 32px;
   font: 400 13px/18px var(--font);
   color: var(--note-text);
 }

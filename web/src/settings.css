@@ -1522,9 +1522,9 @@ select.settings-input {
   margin: 16px 0 0;
 }
 .settings-phone-heading {
-  margin: 24px 4px 8px;
-  font: 600 13px/18px var(--font);
-  color: var(--text-faint);
+  margin: 24px 0 8px;
+  font: 500 16px/20px var(--font);
+  color: var(--text-muted);
 }
 .settings-phone-list section:not(:has(.settings-phone-heading)) {
   margin-top: 24px;
@@ -1651,11 +1651,6 @@ select.settings-input {
   display: none;
 }
 .menu-drawer .settings-phone-list > .settings-search { height: 40px; }
-.menu-drawer .settings-phone-heading {
-  margin: 24px 0 8px;
-  font: 500 16px/20px var(--font);
-  color: var(--text-muted);
-}
 /* A channel's settings on a phone are a sheet, as Discord's Thread Settings: the sheets' surface,
    its top a little way under the status bar with the sheets' rounded corners, and what it was
    opened from in view above it, dimmed. Its heads need no room for the status bar. */

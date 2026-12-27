@@ -99,15 +99,15 @@ test.skipIf(!behaviour)('a phone: Back after a pinned message opened from the ch
     await p.locator('.chat-header .chat-title').first().tap()
     const page = p.locator('.channel-panel')
     await page.getByRole('tab', { name: 'Pins' }).tap()
-    // A hold is its menu, and nothing more as the finger leaves.
-    if (await page.locator('.pin .notification-hold').count()) {
-      await holdRow(page.locator('.pin .notification-hold').first())
-      await p.locator('.sheet[role=menu]').waitFor()
-      await p.waitForTimeout(300)
-      await p.goBack()
-      await p.locator('.sheet[role=menu]').waitFor({ state: 'detached' })
-      expect(await page.count()).toBe(1)
-    }
+    // A hold is its menu, and nothing more as the finger leaves. Not on a grey row: those go as the list comes.
+    const row = page.locator('.pin:not(.outlines *) .notification-hold').first()
+    await row.waitFor()
+    await holdRow(row)
+    await p.locator('.sheet[role=menu]').waitFor()
+    await p.waitForTimeout(300)
+    await p.goBack()
+    await p.locator('.sheet[role=menu]').waitFor({ state: 'detached' })
+    expect(await page.count()).toBe(1)
     // Anywhere on it, as in every other list; not only its arrow.
     await page.locator('.pin-text', { hasText: 'Tide gauge reading' }).tap()
     await page.waitFor({ state: 'detached' })

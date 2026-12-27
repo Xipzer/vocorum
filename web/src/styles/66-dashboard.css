@@ -27,7 +27,7 @@
 .usage-bar.close { --state: var(--warn-text); }
 .usage-bar.stopped { --state: var(--danger-text); }
 /* Under a list's title, over the list. */
-.db-accounts-past { margin: 0; padding: 0 2px 8px; font: 400 13px/18px var(--font); color: var(--text); }
+.db-accounts-past { margin: 0; padding: 0 0 8px; font: 400 13px/18px var(--font); color: var(--text); }
 /* His own limit on it, over both its edges. */
 .usage-bar:has(> b) { overflow: visible; }
 .usage-bar > b, .pl-track > b { position: absolute; inset: -3px auto; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-strong); }
@@ -44,7 +44,7 @@
 
 .db-h { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; font: 600 14px/20px var(--font); color: var(--text-strong); }
 /* A list on a card, its rows divided by hairlines, under a quiet heading with a word at its right end. */
-.db-list-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 0 2px; font: 600 13px/18px var(--font); color: var(--text-muted); }
+.db-list-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font: 600 13px/18px var(--font); color: var(--text-muted); }
 .db-list-head > .num { font-weight: 400; }
 .db-list-says { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .db-card + :is(.db-list-head, .db-card) { margin-top: 20px; }

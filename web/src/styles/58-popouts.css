@@ -44,7 +44,7 @@
     max-height: none;
   }
   .popout .panel-head {
-    padding: 0 16px;
+    padding: 0 var(--panel-inset);
     gap: 8px;
     border-bottom-color: var(--line-card);
   }
@@ -59,7 +59,7 @@
   .popout .panel-body {
     flex: 0 1 auto;
     min-height: 0;
-    padding: 4px calc(16px - var(--lane)) 16px 16px;
+    padding: 4px calc(var(--panel-inset) - var(--lane)) 16px var(--panel-inset);
   }
   .threads-panel.popout .panel-title {
     flex: none;
@@ -77,6 +77,9 @@
   }
   .popout .panel-section {
     padding: 0;
+  }
+  .popout .pin {
+    padding-inline: 0;
   }
 }
 

@@ -1,11 +1,10 @@
 /* The title bar and bottom bar open the same two lists, over the current chat. */
 .side-panel.dashboard-panel {
   --dashboard-card: color-mix(in srgb, var(--bg-3), var(--text-strong) 4%);
-  --panel-inset: 16px;
   background: var(--bg-3);
   border-radius: var(--r-group);
   overflow: hidden;
-  & .panel-head { flex: none; height: 60px; background: transparent; padding: 8px 16px 0; border: 0; gap: 8px; }
+  & .panel-head { flex: none; height: 60px; background: transparent; padding: 8px var(--panel-inset) 0; border: 0; gap: 8px; }
   & .panel-title { font: 600 20px/24px var(--font); }
   & .panel-icon { display: block; color: var(--text-strong); }
   & .panel-back { display: none; }
@@ -60,7 +59,7 @@
   & .run-row { padding-bottom: 2px; }
   & .panel-body .empty { margin-block: 22dvh 0; }
 }
-.inbox-panel .compact-scope { justify-content: flex-start; padding: 8px 16px; }
+.inbox-panel .compact-scope { justify-content: flex-start; padding: 8px var(--panel-inset); }
 .inbox-panel .mentions-page { margin: 0; padding: 0; width: 100%; }
 
 .dashboard-panel .schedule-scope {

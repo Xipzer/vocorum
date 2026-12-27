@@ -208,7 +208,7 @@
 .scheduled-list.edits .reminder-row:not(.scheduled) > .reminder-cancel { margin-left: calc(var(--hit) + 8px); }
 .scheduled-list .reminder-row.routine { padding-right: calc(8px + var(--row-ends) + 8px); }
 /* What heads its lists stands where it does in the other lists of Agents, the note under them where their words do. */
-.agents-panel .scheduled-list .panel-section { padding-inline: 2px; }
+.agents-panel .scheduled-list .panel-section { padding-inline: 0; }
 .scheduled-list .panel-note { margin-inline: 8px; padding-inline: 12px; }
 /* A computer's drawers have an inset of their own: a row ends where the cards beside it end. */
 html[data-desktop] :is(.inbox-panel, .agents-panel) .panel-body > :is(.reminder-row, .panel-note) { margin-inline: 0; }
