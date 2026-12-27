@@ -141,28 +141,44 @@ test('a posted message with an upload reaches the bot; the file is served only w
   }).toEqual({ unsigned: 404, tampered: 404, session: 200 })
 })
 
+const guard = ['nosniff', "default-src 'none'; sandbox"]
+const sentFile = async (name: string, type: string, body: Buffer, content: string) => {
+  const upload = await phone.json('/client/uploads', { method: 'POST', headers: { 'content-type': type, 'x-filename': name }, body })
+  await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content, attachmentIds: [upload.id] } })
+  return (await waitFor(() => received.find((m) => m.content === content))).attachments.first()!.url
+}
+const headersOf = async (url: string) => {
+  const res = await fetch(url, { method: 'HEAD' })
+  return [res.headers.get('content-type'), res.headers.get('content-disposition')!.split(';')[0], res.headers.get('x-content-type-options'), res.headers.get('content-security-policy')]
+}
+
 test('a PDF is shown in place only when asked, and only a file that is one', async () => {
-  const send = async (name: string, type: string, body: Buffer, content: string) => {
-    const upload = await phone.json('/client/uploads', { method: 'POST', headers: { 'content-type': type, 'x-filename': name }, body })
-    await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content, attachmentIds: [upload.id] } })
-    return (await waitFor(() => received.find((m) => m.content === content))).attachments.first()!.url
-  }
-  const headers = async (url: string) => {
-    const res = await fetch(url, { method: 'HEAD' })
-    return [res.headers.get('content-type'), res.headers.get('content-disposition')!.split(';')[0], res.headers.get('x-content-type-options'), res.headers.get('content-security-policy')]
-  }
-  const guard = ['nosniff', "default-src 'none'; sandbox"]
-  const real = await send('report.pdf', 'application/pdf', Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n'), 'a real pdf')
+  const real = await sentFile('report.pdf', 'application/pdf', Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n'), 'a real pdf')
   // Any link to it downloads, as before; the embed asks to be shown.
-  expect(await headers(real)).toEqual(['application/octet-stream', 'attachment', ...guard])
-  expect(await headers(`${real}&inline=1`)).toEqual(['application/pdf', 'inline', ...guard])
+  expect(await headersOf(real)).toEqual(['application/octet-stream', 'attachment', ...guard])
+  expect(await headersOf(`${real}&inline=1`)).toEqual(['application/pdf', 'inline', ...guard])
   const shown = await fetch(`${real}&inline=1`, { headers: { range: 'bytes=0-4' } })
   expect([shown.status, shown.headers.get('content-type'), await shown.text()]).toEqual([206, 'application/pdf', '%PDF-'])
-  // A page that calls itself a PDF, and a PDF's bytes under another type: both still download.
-  const page = await send('page.pdf', 'application/pdf', Buffer.from('<html><script>alert(1)</script></html>'), 'not a pdf')
-  expect(await headers(`${page}&inline=1`)).toEqual(['application/octet-stream', 'attachment', ...guard])
-  const other = await send('page.html', 'text/html', Buffer.from('%PDF-1.7 <script>alert(1)</script>'), 'pdf bytes as a page')
-  expect(await headers(`${other}&inline=1`)).toEqual(['application/octet-stream', 'attachment', ...guard])
+  // A page that calls itself a PDF still downloads; a PDF's bytes under a page's type are letters, never a PDF.
+  const page = await sentFile('page.pdf', 'application/pdf', Buffer.from('<html><script>alert(1)</script></html>'), 'not a pdf')
+  expect(await headersOf(`${page}&inline=1`)).toEqual(['application/octet-stream', 'attachment', ...guard])
+  const other = await sentFile('page.html', 'text/html', Buffer.from('%PDF-1.7 <script>alert(1)</script>'), 'pdf bytes as a page')
+  expect(await headersOf(`${other}&inline=1`)).toEqual(['text/plain; charset=utf-8', 'inline', ...guard])
+})
+
+test('a text file is shown as plain text only when asked, whatever kind of text it is', async () => {
+  for (const [name, type] of [['notes.txt', 'text/plain'], ['data.json', 'application/json; charset=utf-8'], ['page.html', 'text/html'], ['run.js', 'text/javascript']] as const) {
+    const url = await sentFile(name, type, Buffer.from('<script>alert(1)</script> \u00e9'), `whole ${name}`)
+    expect([name, ...(await headersOf(url))]).toEqual([name, 'application/octet-stream', 'attachment', ...guard])
+    expect([name, ...(await headersOf(`${url}&inline=1`))]).toEqual([name, 'text/plain; charset=utf-8', 'inline', ...guard])
+    const part = await fetch(`${url}&inline=1`, { headers: { range: 'bytes=0-7' } })
+    expect([part.status, part.headers.get('content-type'), await part.text()]).toEqual([206, 'text/plain; charset=utf-8', '<script>'])
+  }
+  // What a browser would run or draw by its own type, and what nobody said is text.
+  for (const [name, type] of [['drawing.svg', 'image/svg+xml'], ['page.xhtml', 'application/xhtml+xml'], ['notes.bin', 'application/octet-stream']] as const) {
+    const url = await sentFile(name, type, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), `whole ${name}`)
+    expect([name, ...(await headersOf(`${url}&inline=1`))]).toEqual([name, 'application/octet-stream', 'attachment', ...guard])
+  }
 })
 
 test('bot uploads land on disk, not in the database as data: URIs', async () => {

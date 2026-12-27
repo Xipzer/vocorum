@@ -161,7 +161,9 @@ for (const theme of ['vocorum', 'dark']) {
       await target.getByLabel('View whole file').click()
       const tab = await opened
       expect(await tab.locator('body').innerText()).toContain('Second line')
-      expect(tab.url()).toBe(origin + file.url)
+      const asked = new URL(file.url, origin)
+      asked.searchParams.set('inline', '1')
+      expect(tab.url()).toBe(asked.href)
       await tab.close()
       // Browser-managed downloads bypass Playwright routing. Intercept the
       // click at the handoff and read its exact target through the fixture.
@@ -177,7 +179,7 @@ for (const theme of ['vocorum', 'dark']) {
       })
       expect(handed).toEqual({ name: file.filename, data: [...original] })
       expect(saves).toEqual([])
-      expect(reads).toEqual(Array(4).fill(file.url))
+      expect(reads).toEqual([file.url, file.url, `${file.url}&inline=1`, file.url])
       await check(`retry-${code}`)
     } finally { await ctx.close() }
   }, 15_000)

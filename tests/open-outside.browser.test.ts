@@ -76,12 +76,27 @@ for (const device of ['phone', 'tablet'] as const) {
   }, 60_000)
 }
 
+test.skipIf(!behaviour)('a browser: View whole file shows the text in its own tab, a page as its letters', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    // Sent from the app: a bot of the test gives a file no type of its own, and such a file downloads.
+    await p.evaluate(async (chat) => {
+      const upload = await (await fetch('/client/uploads', { method: 'POST', headers: { 'content-type': 'text/html', 'x-filename': 'page.html' }, body: '<!doctype html>\n<b>letters</b>\n' })).json()
+      await fetch(`/client/channels/${chat}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'whole', attachmentIds: [upload.id] }) })
+    }, f.demo.thread.id)
+    const [tab] = await Promise.all([p.waitForEvent('popup'), p.locator('.message', { hasText: 'page.html' }).getByRole('link', { name: 'View whole file' }).click()])
+    await tab.waitForLoadState()
+    expect(await tab.locator('body').innerText()).toContain('<b>letters</b>')
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the desktop app: View whole file goes to the browser, by the address of the hub, and not into Downloads', async () => {
   const p = await f.page('desktop', {}, { windows: true })
   try {
     await p.context().route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.70', platform: 'windows', paired: true, signedOut: false, origin: 'https://hub.invalid', device: 'desktop', pendingLink: null, features: [] } }))
     await f.go(p, `#/c/${f.demo.thread.id}`)
-    expect(await p.locator(`#m-${files}`).getByRole('link', { name: 'View whole file' }).getAttribute('href')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/notes\.txt/)
+    expect(await p.locator(`#m-${files}`).getByRole('link', { name: 'View whole file' }).getAttribute('href')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/notes\.txt\?.*inline=1$/)
     await p.locator(`#m-${files} .media-open`).first().click()
     expect(await p.getByRole('link', { name: 'Open in browser' }).getAttribute('href')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/dawn\.png/)
     // Pressed, each asks for a window there, which the app hands to the browser. What the app saves is asked for at its own address.

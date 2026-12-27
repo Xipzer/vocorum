@@ -21,6 +21,13 @@ export function mediaLink(url: string): string {
   return at.origin === location.origin ? `${shareOrigin()}${at.pathname}${at.search}` : at.href
 }
 
+/** The link that shows a text file in the browser: without the word the hub sends it as a download. */
+export function textLink(url: string): string {
+  const at = new URL(url, location.href)
+  if (at.origin === location.origin) at.searchParams.set('inline', '1')
+  return mediaLink(at.href)
+}
+
 /** Whether the page can read this picture itself, which copying, saving and drawing on it need: the hub's own, or one
  *  made here. One from elsewhere the browser shows and does not hand over; that is opened. */
 export const readable = (url: string) => /^(blob|data):/.test(url) || new URL(url, location.href).origin === location.origin

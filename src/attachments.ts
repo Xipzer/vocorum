@@ -481,9 +481,12 @@ export class AttachmentStore {
     // A PDF is shown in place only when the request asks (?inline=1: an embed that draws it), and only
     // a file that is one: uploaded as a PDF and starting as one. Any other link to it still downloads.
     const pdf = !preview && !media && url.searchParams.get('inline') === '1' && row.contentType.split(';')[0]!.trim().toLowerCase() === 'application/pdf' && (await startsWith(file, '%PDF-'))
-    const inline = media || pdf
+    // A text file too, only when asked, and never as the type it was stored with: a page or a script is shown as its letters.
+    const letters = !preview && /^(text\/|application\/(json|xml|javascript|x-ndjson)\b)/.test(row.contentType)
+    const plain = letters && url.searchParams.get('inline') === '1'
+    const inline = media || pdf || plain
     // A long video or a large file is read in parts (seeking, resuming): one byte range per request.
-    const text = Boolean(words) || (!preview && /^(text\/|application\/(json|xml|javascript|x-ndjson)\b)/.test(row.contentType))
+    const text = Boolean(words) || letters
     const named = url.searchParams.has('packed') ? askedRange(`bytes=${url.searchParams.get('packed')}`, stat.size) : null
     const keep = cache && !(named && req.headers.range) ? 'private, max-age=31536000, immutable' : 'no-store'
     if (text && Array.isArray(named) && named[1] - named[0] < PACK_MOST && req.method === 'GET') {
@@ -507,7 +510,7 @@ export class AttachmentStore {
     }
     res.writeHead(byHeader ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' || width === 'agent' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' || width === 'agent' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : plain ? 'text/plain; charset=utf-8' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       'accept-ranges': 'bytes',
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),

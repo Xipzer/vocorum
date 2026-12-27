@@ -28,7 +28,7 @@ import { AudioPlayer } from './AudioPlayer.tsx'
 import { playingFile } from './VoiceMini.tsx'
 import { backWithHub } from './film-back.ts'
 import { watchFilm } from './film-watch.ts'
-import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
+import { copyPicture, mediaLink, readable, textLink, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useMobile, useReducedMotion } from './viewport.ts'
 import { asSeen, motionAt, reducedMotion } from './motion.ts'
@@ -1666,7 +1666,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
         )}
         {text !== null && <>
           {shownThere && <WorkspaceButton run={shownThere} />}
-          <a className="icon-button text-file-whole" href={mediaLink(a.url)} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
+          <a className="icon-button text-file-whole" href={textLink(a.url)} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
             <Icon name="external" />
           </a>
           <a className="icon-button" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
