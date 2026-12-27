@@ -1513,6 +1513,7 @@ export class Hub {
       return sendJson(res, 200, { ok: true })
     }
     if (pathname === '/admin/app' && req.method === 'POST') return sendJson(res, 200, await this.updates.serveApp((await readJson(req))['version']))
+    if (pathname === '/admin/update' && req.method === 'POST') return sendJson(res, 200, (this.updates.hears(), { ok: true }))
     if (pathname === '/admin/last-call' && req.method === 'POST') {
       const { within_ms, calls, door } = await readJson<{ within_ms?: unknown; calls?: unknown; door?: unknown }>(req).catch((): { within_ms?: unknown; calls?: unknown; door?: unknown } => ({}))
       return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined, calls === true, door === true))

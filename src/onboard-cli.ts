@@ -215,6 +215,8 @@ the old machine's hub folder and any copy of the backup, or keep them offline.`,
 Shows what is new where this hub was cloned from, with each version's notes, and
 installs it: a backup first, then the new code, its packages and a build, then a
 restart. If any step fails, the version you had is put back and started again.
+It runs by itself from then on: a closed terminal or an agent that ends does not
+stop it, and vocorum update again follows the one that runs.
   --check   only say what is available; change nothing
   --yes     install without asking
   --signed-commit   print the commit to merge into a copy you changed (docs/update-with-an-agent.md)
@@ -283,7 +285,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job'])
+const BOOLEAN = new Set(['help', 'apart', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -721,9 +723,31 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         console.log('Nothing changed.')
         return true
       }
+      // Only here, where somebody typed it: a closed window does not end it half-way.
+      process.on('SIGHUP', () => {})
       const result = await updates.apply(paths, repo, { unsigned: commit, log: (line) => console.log(line) })
       if (result?.status === 'failed') process.exitCode = 1
       return true
+    }
+    const apart = await import('./update-apart.ts')
+    // Only as startUpdater asks it: what may be run without a question (--check) never installs.
+    if (flags[apart.APART] === true && flags['yes'] === true && flags['check'] !== true) {
+      apart.staysAwake()
+      if ((await updates.apply(paths, repo, { log: (line) => console.log(line) }))?.status === 'failed') process.exitCode = 1
+      return true
+    }
+    // From here on it goes on without this command, which only says how far it is.
+    const follow = async (since: number, start?: () => Promise<unknown>) => {
+      if (!json) console.log('It goes on by itself, also when this command ends. To follow it again: vocorum update')
+      let last = ''
+      const run = await apart.follow(paths, { since, log: (line) => json ? (last = line) : console.log(line) }, start)
+      await emit(run ?? { status: 'failed', error: last }, () => {})
+      if (run?.status !== 'done') process.exitCode = 1
+      return true
+    }
+    if (flags['check'] !== true && updates.updating(paths)) {
+      if (!json) console.log('An update is running already.')
+      return follow(updates.lastRun(paths)?.started_at ?? 0)
     }
     const checked = await (flags['check'] === true ? updates.check : updates.lookToInstall)(paths, repo)
     if (!checked.supported) {
@@ -753,10 +777,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         return true
       }
     }
-    const result = await updates.apply(paths, repo, { log: json ? () => {} : (line) => console.log(line) })
-    await emit(result, () => {})
-    if (result?.status === 'failed') process.exitCode = 1
-    return true
+    return follow(Date.now(), () => apart.startUpdater(paths, repo))
   }
   if (command === 'doctor') {
     const { doctor, printChecks } = await import('./doctor.ts')

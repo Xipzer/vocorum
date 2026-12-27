@@ -84,6 +84,10 @@ export async function serveApp(paths: HubPaths, version: string): Promise<boolea
   return res?.ok === true
 }
 
+const serviceThere = async (unit: string, manager: Awaited<ReturnType<typeof serviceManager>>) => (manager === 'systemd' ? fs.existsSync(path.join(os.homedir(), `.config/systemd/user/${unit}.service`)) : manager === 'launchd' ? fs.existsSync(launchdFile(unit)) : manager === 'task' ? (await taskState(unit)) !== null : false)
+/** A restart is its service manager's to do. Else whoever restarts it starts it. */
+export const keptByService = async (paths: HubPaths) => backgroundPid(paths) === null && serviceThere(serviceName(paths), await serviceManager())
+
 // Restarts this hub (its service, or its background process) and waits until it answers, for
 // `within` seconds (an update's start has more to do first: update-stage.ts startAllowance).
 // `lastCallMs`: how long the uploads in progress get first (lastCall); 0 when the caller has made
@@ -95,7 +99,7 @@ export async function restartHub(paths: HubPaths, repo: string, within = 30, las
   if (call && call.waited_ms >= 1_000) console.log(`vocorum: waited ${Math.round(call.waited_ms / 1000)} s for ${call.left ? `uploads in progress; ${call.left} still arriving, going on` : 'an upload in progress to finish'}`)
   const unit = serviceName(paths)
   const manager = await serviceManager()
-  const installed = manager === 'systemd' ? fs.existsSync(path.join(os.homedir(), `.config/systemd/user/${unit}.service`)) : manager === 'launchd' ? fs.existsSync(launchdFile(unit)) : manager === 'task' ? (await taskState(unit)) !== null : false
+  const installed = await serviceThere(unit, manager)
   // No service: the hub runs as a background process (setup started it, or the @reboot line).
   if (!installed || backgroundPid(paths)) {
     const background = backgroundPid(paths)

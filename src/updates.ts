@@ -438,6 +438,8 @@ export function publisherSilent(paths: HubPaths, now = Date.now()): boolean {
   return !!trust.keys && checked?.supported === true && !!checked.signed && now - Date.parse(checked.signed) > SILENT
 }
 
+export const lastRun = (paths: HubPaths): Run | null => load(paths).run ?? null
+
 /** When the version that runs was made (ms), as far as it is known. */
 export function versionDate(paths: HubPaths): number {
   const { checked } = load(paths)
@@ -595,11 +597,13 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {}, uns
 async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Checked, { supported: true }> & { target: string }, log: (line: string) => void): Promise<Run> {
   const state: Run = { from: checked.current.commit, to: checked.target, started_at: Date.now(), finished_at: null, status: 'running', step: 'backup', error: null, pid: process.pid, beat_at: Date.now() }
   const { run: before, ready } = load(paths), again = ready === state.to
+  let told: Promise<void> | null = null
   const step = (name: string, line: string) => {
     state.step = name
     state.beat_at = Date.now()
     save(paths, { run: state, ready: undefined })
     log(line)
+    told ??= import('./update-apart.ts').then(({ tellHub }) => tellHub(paths))
   }
   // A sign of life that cannot be written is a missed one: it must not end the update, nor what runs under it.
   const beat = setInterval(() => {
@@ -618,6 +622,8 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
   try {
     if (!recent) {
       step('backup', 'Backing up the hub')
+      // The hub hears of it first: this process answers nothing while it copies a database.
+      await told
       await backup(paths, kept)
       // This one and two earlier ones are enough to go back with; each holds both databases.
       for (const dir of [...earlier.whole.map((b) => b.dir), kept].slice(0, -3)) fs.rmSync(dir, { recursive: true, force: true })
@@ -819,6 +825,12 @@ export class Updates {
     return running(this.saved().run)
   }
 
+  // What the page is told. A computer that slept in the middle of it wakes with a beat that is late, and an updater that
+  // goes on.
+  private goesOn(run: Run) {
+    return running(run) || updating(this.paths)
+  }
+
   get mode(): UpdateMode {
     return modeOf(this.hub.options.config)
   }
@@ -860,7 +872,7 @@ export class Updates {
 
   summary() {
     const saved = this.saved()
-    const run = saved.run?.status === 'running' && !running(saved.run) ? { ...saved.run, status: 'failed' as const, error: updateSaid('stopped') } : (saved.run ?? null)
+    const run = saved.run?.status === 'running' && !this.goesOn(saved.run) ? { ...saved.run, status: 'failed' as const, error: updateSaid('stopped') } : (saved.run ?? null)
     // reach: where an update's new screens show. Browsers and phone pages load them from the hub
     // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
     // screens: whether the bundle with this version's screens is there, on its way, or not to come.
@@ -999,11 +1011,8 @@ export class Updates {
     if (performance.now() - this.begunTick < 60_000) return
     this.begun = Date.now()
     this.begunTick = performance.now()
-    const { detach } = await import('./discord/local.ts')
-    const { backgroundPid } = await import('./setup.ts')
-    // A hub run as a service is restarted by its service manager, so the updater needs a unit of
-    // its own to outlive it. A hub run in the background is started again by the updater itself.
-    await detach(this.paths, 'update', ['update', '--yes'], { cli: path.join(this.repo, 'bin/vocorum.js'), unit: backgroundPid(this.paths) === null }).catch((error) => {
+    const { startUpdater } = await import('./update-apart.ts')
+    await startUpdater(this.paths, this.repo).catch((error) => {
       this.ended()
       // Refused, and said why (a hub on a copy of the data): that is the answer.
       if (error instanceof HttpError) throw error
@@ -1011,6 +1020,12 @@ export class Updates {
       throw new HttpError(500, `The update did not start. ${updateSaid(whyFailed(error, 'start'))}`)
     })
     this.follow(this.begun)
+  }
+
+  /** POST /admin/update, from an updater that begins: this hub may not have started it. */
+  hears() {
+    const { run } = this.saved()
+    if (run && running(run) && !this.following) this.follow(run.started_at)
   }
 
   // The update this hub started is over, or never began: his press is used up, and the next one starts another.
@@ -1032,7 +1047,7 @@ export class Updates {
       const { run } = this.saved()
       const ours = run && run.started_at >= since - 1000 ? run : null
       // A run whose updater died is told as summary() reads it: failed.
-      const status = ours && (ours.status !== 'running' || running(ours) ? ours.status : 'failed')
+      const status = ours && (ours.status !== 'running' || this.goesOn(ours) ? ours.status : 'failed')
       if (status && status !== told) {
         told = status
         this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })

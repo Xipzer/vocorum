@@ -189,6 +189,10 @@ export function findSecrets(m: Text): Array<{ kind: string; value: string }> {
   return found.filter((f) => !found.some((o) => o !== f && o.value.length < f.value.length && f.value.includes(o.value)))
 }
 
+// What git, pnpm and an import may need of the shell they were asked in.
+// By name alone: a proxy's address can hold a password, and a command line is for all to read.
+const REACH = ['VOCORUM_DISCORD_API', 'SSH_AUTH_SOCK', 'GIT_SSH_COMMAND', ...['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap((name) => [name, name.toLowerCase()])]
+
 // Runs this same command again as its own service, so it survives the agent's
 // shell and machine restarts. systemd-run where there is systemd, else a
 // detached process with its output in a log file.
@@ -203,7 +207,7 @@ export async function detach(paths: HubPaths, name: string, argv: string[], { cl
   const unit = `vocorum-${name}-${Date.now().toString(36)}`
   const hasSystemd = ownUnit && process.platform === 'linux' && (spawnSync('systemctl', ['--user', 'is-system-running'], { encoding: 'utf8' }).stdout ?? '').trim() !== ''
   if (hasSystemd) {
-    const result = spawnSync('systemd-run', ['--user', `--unit=${unit}`, '--collect', `--setenv=VOCORUM_DIR=${paths.root}`, `--setenv=PATH=${process.env['PATH'] ?? ''}`, ...(process.env['VOCORUM_DISCORD_API'] ? ['--setenv=VOCORUM_DISCORD_API'] : []), '-p', `StandardOutput=append:${log}`, '-p', `StandardError=append:${log}`, node, ...args], { encoding: 'utf8', env: process.env })
+    const result = spawnSync('systemd-run', ['--user', `--unit=${unit}`, '--collect', `--setenv=VOCORUM_DIR=${paths.root}`, `--setenv=PATH=${process.env['PATH'] ?? ''}`, ...REACH.filter((name) => process.env[name]).map((name) => `--setenv=${name}`), '-p', `StandardOutput=append:${log}`, '-p', `StandardError=append:${log}`, node, ...args], { encoding: 'utf8', env: process.env })
     if (result.status === 0) {
       recordJob(paths, { name, unit, pid: null, log, started: new Date().toISOString() })
       return `Running as ${unit}. Follow it with: vocorum discord status (log: ${log})`
