@@ -113,6 +113,7 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: a level, a fol
     await look.getByRole('button', { name: 'Read cart.ts' }).click()
     await look.getByText(`+two-${size}`).waitFor()
     await shot('look')
+    expect(await mine.locator('.approval').or(mine).first().getAttribute('data-edge')).toBe('waiting')
     await press('Take 2 files')
     await look.waitFor({ state: 'detached' })
     await mine.getByText('Part of it is in your folder, 1 file left.').waitFor()
@@ -124,6 +125,7 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: a level, a fol
     await mine.getByText('What you took is in your folder.').waitFor()
     await press('Put back')
     await mine.getByText('The room is closed and empty.').waitFor()
+    expect(await mine.locator('.approval').or(mine).first().getAttribute('data-edge')).toBeNull()
     expect(fs.readFileSync(path.join(shop, 'cart.ts'), 'utf8')).toBe('one\n')
     expect(fs.existsSync(path.join(shop, `new-${size}.txt`))).toBe(false)
 

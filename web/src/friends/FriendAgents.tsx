@@ -269,8 +269,10 @@ function Ended({ friend, job }: { friend: Friend; job: FriendJob }) {
   const long = minutes(job.opened ?? job.asked, job.ended ?? job.asked)
   const left = open && changes ? changes.length : 0
   const stand = !open ? (job.back ? 'What you took is in your folder.' : 'The room is closed and empty.') : job.back ? `Part of it is in your folder, ${files(left)} left.` : !changes ? '' : left ? `Changed ${files(left)}. Your folder is as it was.` : 'Nothing was changed.'
+  // Something of it waits for his hand, as one that asks does: known before its files are read, so its edge comes with it.
+  const waits = open && (job.held || !changes || changes.length > 0)
   return (
-    <div className="approval">
+    <div className={`approval${waits ? ' open' : ''}`} data-edge={waits ? 'waiting' : undefined}>
       <div className="approval-head"><Icon name="terminal" size={16} /><b>{jobTitle(job)}</b></div>
       <p className="friend-words" dir="auto">{job.what}</p>
       <p className="approval-note">{`${job.why && job.why !== `${friend.name}’s agent was done` ? `${job.why}. ` : ''}${long[0]!.toUpperCase()}${long.slice(1)}, ${commands(job.commands)}.`}</p>

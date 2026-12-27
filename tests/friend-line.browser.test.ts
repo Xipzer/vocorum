@@ -135,6 +135,7 @@ test.skipIf(!ready)('what was held of it is a card, with why, and asks for him',
   try {
     await row(p, 'held').locator('.approval').getByText('1 file waits: it starts something by itself').waitFor()
     expect(await line(p, 'held').count()).toBe(0)
+    expect(await row(p, 'held').locator('.approval').getAttribute('data-edge')).toBe('waiting')
     await row(p, 'held').getByRole('button', { name: 'Look' }).waitFor()
     await atRest(p); await still(p, 'phone-friend-line-held')
   } finally { delete JOBS['held']; await p.context().close() }
