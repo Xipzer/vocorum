@@ -18,7 +18,7 @@ const WORKING = new Set(['install', 'setup', 'start'])
 const LINE: Record<string, string> = {
   install: 'Downloading Kimaki, the program that runs your agent.',
   setup: 'Starting your agent.',
-  start: 'Your agent is starting for the first time. This can take a few minutes.',
+  start: 'Your agent is starting for the first time.',
 }
 const ANSWERED = 'Your message is answered once an agent is connected.'
 const FAILED: Record<string, string> = {
