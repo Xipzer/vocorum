@@ -2,6 +2,7 @@
 // object it was, and nobody is told of it: the page was drawn anew for each of the answers.
 import { afterEach, expect, test, vi } from 'vitest'
 import { api, type HubStateIn } from '../web/src/api.ts'
+import { elapsedRun, sampledEnds } from '../web/src/run-clock.ts'
 import { store } from '../web/src/store.ts'
 
 const me = { id: '31', username: 'Owner' }
@@ -47,4 +48,23 @@ test('a return on which nothing is new tells the page of the state alone', async
   await settled()
   expect(told.flat()).toContain('machines')
   off()
+})
+
+test('a run of which only a part is new keeps its clock: since when it goes, and how far what it left running is', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
+  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  const now = Date.now(), model = { id: 'opus', provider: 'anthropic' }, activity = { source: 'agent', working: true, workers: false, background: 1, endsFrom: now - 60_000, endsAt: now + 60_000 }
+  let lastStep = 'Reads the plan'
+  vi.spyOn(api, 'state').mockImplementation((async () => structuredClone(given)) as never)
+  vi.spyOn(api, 'overview').mockImplementation((async () => structuredClone({ machines: lists.overview.machines, sessions: [{ id: '71', title: 'Pier', state: 'busy', machine: 'one', runStartedAt: now - 300_000, lastStep, model, activity }], server_time_ms: now })) as never)
+  const read = async () => {
+    await store.loadState()
+    for (let i = 0; i < 20; i++) await new Promise((done) => setTimeout(done))
+    const one = store.data.sessions['71']!
+    return [one.lastStep, elapsedRun(one) !== null, sampledEnds(one) !== undefined]
+  }
+  Object.assign(store.data, { online: true })
+  expect(await read()).toEqual(['Reads the plan', true, true])
+  lastStep = 'Writes the test'
+  expect(await read()).toEqual(['Writes the test', true, true])
 })

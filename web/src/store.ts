@@ -23,7 +23,7 @@ import { unclear } from './guests/unclear.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { facesRead } from './kept-faces.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
-import { forgetRunClocks, sampleRun } from './run-clock.ts'
+import { forgetRunClocks, keepRunClock, sampleRun } from './run-clock.ts'
 import { forgetRuns, watchRun } from './run-watch.ts'
 import { because, failureText } from './failure.ts'
 import { redNote } from './red-notes.ts'
@@ -1367,9 +1367,11 @@ class Store {
   }
 
   private setFleet(machines: MachineSummary[], sessions?: Data['sessions']) {
-    const before = this.data.machines
+    const before = this.data.machines, kept = sessions && keepSame(this.data.sessions, sessions)
+    // One of which only a part is new is another object than the one read, and a run's clock is its object's.
+    for (const id in kept) if (kept[id] !== sessions![id]) keepRunClock(kept[id]!, sessions![id]!)
     this.batch(() => {
-      this.land({ machines, ...(sessions && { sessions, sessionsRead: true, sessionsFailed: false }) })
+      this.land({ machines, ...(kept && { sessions: kept, sessionsRead: true, sessionsFailed: false }) })
       if (machines === before || !this.fleetListeners.size || !this.ownsFleet()) return
       const next = new Map(machines.map(m => [m.name, m.registration_id]))
       const removed = new Set<string>()
