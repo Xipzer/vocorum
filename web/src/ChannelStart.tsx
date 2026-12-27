@@ -6,6 +6,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
+import { AnswersAtHome } from './ConnectComputer.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { useFleet } from './fleet.ts'
 import { Folds } from './Fold.tsx'
@@ -14,7 +15,6 @@ import { homeFromAlone, onlineHome, offersProjects, visibleHome } from './home-m
 import { useAwaySaid } from './hub-away.ts'
 import { ProjectDialogs } from './NewProject.tsx'
 import { Icon } from './icons.tsx'
-import { goTo } from './layers.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -69,7 +69,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {!thread && !firstRun && (
         <Folds onGrows={endKept}>{alone && (
           <div className="start-project">
-            <p>No agent is in this server. Yours answers in <button className="link-button" onClick={() => goTo(`#/c/${alone}`)}>Home</button>.</p>
+            <p><AnswersAtHome home={alone} /></p>
           </div>
         )}</Folds>
       )}

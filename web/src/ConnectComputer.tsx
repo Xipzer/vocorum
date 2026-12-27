@@ -12,6 +12,7 @@ import { PressButton } from './PressButton.tsx'
 import { Empty } from './Empty.tsx'
 import { endKept } from './follow.ts'
 import type { IconName } from './icons.tsx'
+import { goTo } from './layers.ts'
 import { machineName, store, useStore } from './store.ts'
 
 const WORKING = new Set(['install', 'setup', 'start'])
@@ -169,6 +170,9 @@ export function NoAgents({ icon, title = 'No agents yet', children }: { icon: Ic
     </>
   )
 }
+
+/** In a server without an agent: where his answers. */
+export const AnswersAtHome = ({ home }: { home: string }) => <>No agent is in this server. Yours answers in <button className="link-button" onClick={() => goTo(`#/c/${home}`)}>Home</button>.</>
 
 /** Under a first message on a hub with no agent: why nothing answers, and the way on. */
 export function NobodyAnswers({ channel, message }: { channel: string; /** Null while it is on its way to the hub. */ message: string | null }) {

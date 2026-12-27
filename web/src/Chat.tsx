@@ -142,8 +142,9 @@ import { VoiceNoteRow } from './VoiceNotesHere.tsx'
 import { LoginContext, useAskedLogin } from './login.tsx'
 import { PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
-import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers, useComing } from './ConnectComputer.tsx'
+import { agentless, AnswersAtHome, noAgentYet, NobodyAnswers, nobodyAnswers, useComing } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
+import { homeFromAlone } from './home-machine.ts'
 import { goTo, layerOpen, useLayer, useLayerOpen } from './layers.ts'
 import { travellingList } from './scroll-anchor.ts'
 import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, SPEEDS, voiceClock, waveBars, waveformBytes } from './waveform.ts'
@@ -2947,6 +2948,7 @@ export function Chat({
   // The hub's owner, before any machine has connected: the start of a channel shows what to do first.
   const firstRun = useStore(noAgentYet)
   // There the line over the message box says it, not a second one under his message.
+  const answersAt = useStore((d) => homeFromAlone(d, channel.guild_id))
   const unanswered = useStore((d) => nobodyAnswers(channel.guild_id)(d) && !nobodyHere(d, channel.id))
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
@@ -4568,6 +4570,7 @@ export function Chat({
           {/* From his message's first frame, also before the hub has it: the line came after it and pushed the chat up once more. In here
               the chat keeps its end as it grows: its button came in under the message box. */}
           {unanswered && !dm && (sending || (lastOwnerId && lastOwnerId === list.at(-1)?.id)) && <NobodyAnswers channel={channel.id} message={sending ? null : lastOwnerId!} />}
+          {answersAt && !dm && (sending || (lastOwnerId && lastOwnerId === list.at(-1)?.id)) && <div className="nobody-answers" role="status"><span><AnswersAtHome home={answersAt} /></span></div>}
         </div>
         <JobHistory channelId={channel.id} follow={follow} />
         <PassRows key={`passes-${channel.id}`} chat={channel.id} open={setSheet} follow={follow} />

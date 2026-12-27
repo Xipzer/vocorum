@@ -1,4 +1,4 @@
-import type { HubState, MachineSummary } from './api.ts'
+import type { GuildMember, HubState, MachineSummary } from './api.ts'
 import type { store } from './store.ts'
 
 // Keep the assignment while offline so an open form stays with its owner.
@@ -23,12 +23,23 @@ export function onlineHome(d: typeof store.data) {
 /** A new hub, to its owner: one channel to write in and no thread yet. */
 export const oneChat = (state: HubState | null) => state?.first_steps === true && !state.threads.length && state.channels.filter((c) => c.type === 0).length === 1
 
-/** Where his agent answers, told in a server that holds nobody but him: what he writes there reaches no one. */
+// Asked at every change of anything, by each chat that stands open.
+let asked: { users: HubState['users']; members: GuildMember[]; only: boolean } | null = null
+function onlyHim({ users, me }: HubState, members: GuildMember[]) {
+  if (asked?.users !== users || asked.members !== members) {
+    const away = new Set(users.filter((u) => u.pending || u.discord).map((u) => u.id))
+    asked = { users, members, only: members.some((m) => m.user_id === me.id) && members.every((m) => m.user_id === me.id || away.has(m.user_id)) }
+  }
+  return asked.only
+}
+
+/** Where his agent answers, told in a server that holds no agent and nobody else who has been here: what he writes there reaches
+ *  no one. A server brought from Discord names all its people and bots, of whom none is here yet. */
 export function homeFromAlone(d: typeof store.data, guildId?: string) {
   const home = onlineHome(d), state = d.state
   if (!home || !state || !guildId || guildId === (state.input_guild_id ?? state.guild.id)) return null
   const members = state.members?.[guildId]
-  return members?.length === 1 && members[0]!.user_id === state.me.id ? home.channel_id : null
+  return members && !d.machines.some((m) => m.agent_guilds?.includes(guildId)) && onlyHim(state, members) ? home.channel_id : null
 }
 
 /** Whether Create Channel makes this computer's new folder and its agent too (channel-agent.ts); in this server, or in any it works in. */
