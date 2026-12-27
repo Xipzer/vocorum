@@ -2,7 +2,7 @@
 // through a relay on the hub's own ports of another address; while the line is gone it takes every connection and carries
 // nothing, and those made then stay without an answer for good, as after lost packets.
 //
-//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press] [hidden] [seconds gone]
+//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press|change] [hidden] [seconds gone]
 //
 // asks: the page puts small questions meanwhile, as it does while the line is down: one every 0.5 s, every 3 s after 3 minutes,
 // each given up after 4 s. refused: the hub no longer
@@ -11,6 +11,8 @@
 // stands: the hub stands still for ten seconds with a read, a change and a message under way; tunnel: the line is gone without a word for twelve.
 // works: the same as stands, and the hub works on the change for twenty seconds. upload: files go up over a slow line as the event
 // stream begins anew. press: an agent's button in the tunnel, each second time heard by the hub, whose answer is lost.
+// change: he makes a new channel private in its settings; what the hub got and what the page says. After it which of the above
+// it is: stands, works, tunnel or dies.
 
 import net from 'node:net'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Events, type AnyThreadChannel } from 'discord.js'
@@ -81,7 +83,9 @@ const streams = () => sockets().length
 const [tls] = (hub.hub.privateListener as unknown as { servers: import('node:http').Server[] }).servers
 const answers = tls!.listeners('request') as Array<(...of: unknown[]) => void>
 tls!.removeAllListeners('request')
-tls!.on('request', (request, response) => void setTimeout(() => { for (const one of answers) one.call(tls, request, response) }, request.url?.includes('&works') ? 20_000 : 0))
+const changes: string[] = []
+tls!.on('request', (request, response) => { if (request.method === 'PUT' && request.url?.endsWith('/private')) changes.push(request.url) })
+tls!.on('request', (request, response) => void setTimeout(() => { for (const one of answers) one.call(tls, request, response) }, request.url?.includes('&works') || seen === 'works' && request.url?.endsWith('/private') ? 20_000 : 0))
 const until = async (what: string, ms: number, is: () => boolean | Promise<boolean>, step = 5) => {
   const began = performance.now()
   while (!(await is())) {
@@ -101,7 +105,30 @@ try {
       await new Promise((r) => setTimeout(r, !down ? 20 : down < 180_000 ? 500 : 3000))
     } })(), 1)`)
   }
-  if (page === 'press') {
+  if (page === 'change') {
+    for (let i = 0; i < Number(times); i++) {
+      const channel = await hub.demo.kimaki.guild.channels.create({ name: `change-${i}` })
+      await run.eval(`(location.hash = '#/c/${channel.id}', 1)`)
+      const add = `[...document.querySelectorAll('.chat button')].find((b) => b.textContent.includes('Add members or roles'))`
+      await until('the way to its settings', 30_000, () => run.eval<boolean>(`Boolean(${add})`), 200)
+      await run.eval(`(${add}.click(), 1)`)
+      const choice = `document.querySelector('.settings-layer [role=switch][aria-label="Private channel"], .settings-layer label [role=switch]')`
+      await until('the switch', 20_000, () => run.eval<boolean>(`Boolean(${choice})`), 200)
+      await sleep(5_000)
+      const heard = seen === 'tunnel' && i % 2 === 1, had = changes.length
+      if (seen === 'works') void sleep(1_000).then(() => line.stands(10_000))
+      else if (seen === 'stands') void line.stands(10_000)
+      else if (seen === 'dies') line.dies()
+      else { line.leaves(heard); void sleep(12_000).then(() => line.comes()) }
+      await run.eval(`(window.words = [], ((began) => { const look = () => { for (const one of document.querySelectorAll('[role=alert]')) { const said = one.textContent.trim(); if (said && !window.words.some((w) => w[1] === said)) window.words.push([Math.round(performance.now() - began), said]) } }; clearInterval(window.looks); window.looks = setInterval(look, 50) })(performance.now()), ${choice}.click(), 1)`)
+      await sleep(30_000)
+      const isPrivate = await run.eval(`${choice}?.getAttribute('aria-checked')`)
+      console.log(JSON.stringify({ page, seen, heard, hubGot: changes.length - had, said: await run.eval('window.words'), shows: isPrivate, off: await run.eval(`Boolean(${choice}?.disabled)`) }))
+      line.buries()
+      await run.eval(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), location.reload(), 1)`)
+      await sleep(4_000)
+    }
+  } else if (page === 'press') {
     let pressed = 0
     hub.demo.bot.removeAllListeners(Events.InteractionCreate)
     hub.demo.bot.on(Events.InteractionCreate, (i) => {
@@ -183,7 +210,10 @@ try {
       await until('the stream', 40_000, () => page !== 'tunnel' ? streams() > 0 : sockets().some((one) => !old.includes(one)))
       const stream = Math.round(performance.now() - began)
       await until('both answers', 70_000, () => run.eval<boolean>('Object.keys(window.said).length === 2'), 100).catch(() => {})
-      rows.push({ stream, ...(await run.eval<object>('window.said')), kept: await kept(text), messageAfterLine: await sent, messages: await kept(message) })
+      const messageAfterLine = await sent
+      // What was on its way is there by now, or never.
+      await sleep(page === 'works' ? 12_000 : 2_000)
+      rows.push({ stream, ...(await run.eval<object>('window.said')), kept: await kept(text), messageAfterLine, messages: await kept(message) })
       line.buries()
     }
     for (const row of rows) console.log(JSON.stringify({ page, ...(row as object) }))
