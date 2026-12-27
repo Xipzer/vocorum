@@ -399,7 +399,7 @@ export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: num
 // The bundle a page last said it loaded, and when.
 export type DeviceLoaded = { seq: number; commit: string | null; at: number }
 
-export type BotRow = { machine: string; clientId: string; secretHash: string; createdAt: number; revokedAt: number | null }
+export type BotRow = { machine: string; clientId: string; secretHash: string; createdAt: number; revokedAt: number | null; /** What its Kimaki last said it takes beside a message (sessions.ts). */ takes?: string[] }
 
 // The key a bot token is registered under: clientId plus the hash of its secret.
 export function botTokenKey(token: string) {
@@ -507,6 +507,7 @@ export class HubStore {
     for (const row of await this.rows("SELECT machine, secret FROM bots WHERE secret != ''")) {
       await this.db.execute({ sql: "UPDATE bots SET secret_hash = ?, secret = '' WHERE machine = ?", args: [sha256(String(row['secret'])), String(row['machine'])] })
     }
+    await this.addColumn('bots', 'takes', 'TEXT')
     // Who wrote a message is kept with it (writers.ts), once in a table of its own.
     await this.db.execute('DROP TABLE IF EXISTS message_posters')
     // Several people: devices and pairing codes belong to a user (NULL: the owner).
@@ -979,7 +980,12 @@ export class HubStore {
       secretHash: String(row['secret_hash']),
       createdAt: Number(row['created_at']),
       revokedAt: row['revoked_at'] == null ? null : Number(row['revoked_at']),
+      ...(row['takes'] != null && { takes: String(row['takes']).split(' ') }),
     }))
+  }
+  async setBotTakes(clientId: string, takes: string[]) {
+    const now = takes.join(' ') || null
+    await this.db.execute({ sql: 'UPDATE bots SET takes = ? WHERE client_id = ? AND takes IS NOT ?', args: [now, clientId, now] })
   }
 
   async revokeBot(machine: string): Promise<boolean> {

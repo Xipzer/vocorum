@@ -22,6 +22,15 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
   comes due and fails then. A forward takes none (400). It is fixed at send: an edit keeps it.
 - The message carries `delivery`, and so does the MESSAGE_CREATE its bot gets, beside the content.
 
+## The model a thread starts on
+
+A message in a project channel begins a thread. With `start: { model: "provider/model", variant? }` beside its content the
+bot starts that thread on this model and thinking level instead of the channel's; the channel's own stay as they are. It is
+kept on the message, in the MESSAGE_CREATE and in every later read of it, so a bot that was away still has it. 400 in a
+thread, on a forward, and where it names no model. A bot that takes it says `start-model` in its hello, and the machine's
+`features` name it, also while the machine is away. A model the bot does not have is said in a reply to the message, and no
+thread begins.
+
 ## Joining
 
 Someone who sends a text and a photo a few seconds later means one thing. A send with `join: true` and

@@ -37,6 +37,10 @@ export const RETRYING_FEATURE = 'session-retrying'
 export const GOES_ON_FEATURE = 'first-plan-goes-on'
 // Its Kimaki puts the number of a picture tapped during a voice note into the words (`voice_marks`).
 export const VOICE_MARKS_FEATURE = 'voice-marks'
+// Its Kimaki starts a message's thread on the model the message names (`start`).
+export const START_MODEL_FEATURE = 'start-model'
+// A message waits for a computer that is away, and what goes beside it too: so these are known of one that is.
+const MESSAGE_FEATURES = [VOICE_MARKS_FEATURE, START_MODEL_FEATURE]
 export type Choice = { customId: string; label: string; style: number }
 // Left to the next hub, which may be a newer version (carried.ts): another form of it needs another VERSION there.
 export type SessionSummary = {
@@ -73,7 +77,7 @@ export type SessionSummary = {
 export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, activity, ...state }: SessionSummary): SessionSummary {
   return { ...state, ...(activity && { activity: { ...activity, endsAt: undefined, endsFrom: undefined } }), ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
-// features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE).
+// features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE, "start-model": START_MODEL_FEATURE).
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Why it is away, and since when. */ away?: AwayAs; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
 
 export type LiteMessage = {
@@ -996,6 +1000,11 @@ export class Sessions {
     await this.recompute(channelId)
   }
 
+  /** A bot said hello, and what it can do. */
+  async botSays(key: string, features: readonly string[]) {
+    await this.hub.store.setBotTakes(key.split(':')[0]!, MESSAGE_FEATURES.filter((feature) => features.includes(feature)))
+  }
+
   async machines(sessions: Iterable<SessionSummary> = this.published.values()): Promise<MachineSummary[]> {
     const categories = (await this.hub.twin.channels.all()).filter((c) => c.type === 4 && this.hub.guildIds.has(c.guildId ?? '')).sort((a, b) => a.position - b.position)
     await this.reloadBots()
@@ -1021,9 +1030,9 @@ export class Sessions {
       const here = this.hub.queues.connected(name)
       const reads = here ? this.hub.threadReading.offered(name, key) : then?.features?.includes(READS_THREADS_FEATURE)
       const goesOn = here ? this.hub.queues.hasFeature(name, GOES_ON_FEATURE, key) : then?.features?.includes(GOES_ON_FEATURE)
-      const marks = here ? this.hub.queues.hasFeature(name, VOICE_MARKS_FEATURE, key) : then?.features?.includes(VOICE_MARKS_FEATURE)
+      const takes = MESSAGE_FEATURES.filter((feature) => here ? this.hub.queues.hasFeature(name, feature, key) : (then?.features ?? bot?.takes)?.includes(feature))
       const online = key ? connected.has(key) || this.hub.carried.holds(name) : null
-      const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : []), ...(goesOn ? [GOES_ON_FEATURE] : []), ...(marks ? [VOICE_MARKS_FEATURE] : [])]
+      const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : []), ...(goesOn ? [GOES_ON_FEATURE] : []), ...takes]
       return {
         name,
         online,

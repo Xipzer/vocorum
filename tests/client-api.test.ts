@@ -252,6 +252,45 @@ test('a voice note takes files with it, and says when one of them was tapped', a
   expect((await phone.json('/client/state')).features).toContain('voice-with-files')
 })
 
+test('a message in a channel names the model its thread begins on; anything else there is refused', async () => {
+  const send = (json: object, channel = general) => phone.fetch(`/client/channels/${channel}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) })
+  const start = { model: 'example/quick-2', variant: 'high' }
+  const packet = new Promise<Record<string, unknown>>((resolve) => bot.on('raw' as never, ((p: { t: string; d: Record<string, unknown> }) => { if (p.t === 'MESSAGE_CREATE' && p.d['content'] === 'On another model') resolve(p.d) }) as never))
+  const once = { nonce: '77001', enforce_nonce: true }
+  const posted = await (await send({ content: 'On another model', start: { ...start, name: 'Quick' }, ...once })).json() as { id: string }
+  expect(posted).toMatchObject({ start })
+  expect((await packet)['start']).toEqual(start)
+  // Told again (a restart of the bot, a lost answer): the same message, with the same model.
+  expect(await bot.rest.get(`/channels/${general}/messages/${posted.id}`)).toMatchObject({ start })
+  expect(await (await send({ content: 'On another model', start: { model: 'example/other' }, ...once })).json()).toMatchObject({ id: posted.id, start })
+  expect(await (await send({ content: 'On its own' })).json()).not.toHaveProperty('start')
+  for (const wrong of ['example/quick-2', {}, { model: 'quick' }, { model: 'example/quick 2' }, { model: `example/${'x'.repeat(200)}` }, { ...start, variant: 'a b' }, { ...start, variant: 5 }]) expect((await send({ content: 'No', start: wrong })).status).toBe(400)
+  const thread = await phone.json(`/client/channels/${general}/messages/${posted.id}/threads`, { method: 'POST', json: { name: 'Begun' } })
+  expect((await send({ content: 'In it', start }, thread.id)).status).toBe(400)
+})
+
+test('what a bot takes beside a message is known while its computer is away too', async () => {
+  const minted = await t.hub.store.addBot('attic')
+  await t.hub.reload()
+  const guildId = (await phone.json('/client/state')).guild.id as string
+  await t.hub.twin.prisma.channel.create({ data: { id: '910000000000000001', type: 4, guildId, name: 'attic' } })
+  const attic = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, version: '10' } })
+  const ready = new Promise<void>((resolve) => attic.once('clientReady', () => resolve()))
+  const token = `${minted.clientId}:${minted.secret}`
+  await attic.login(token)
+  await ready
+  const hello = async (features: string[]) => expect((await fetch(`${t.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ features }) })).status).toBe(200)
+  const said = async () => { const m = (await t.hub.sessions.machines()).find((one) => one.name === 'attic'); return { online: m?.online, features: m?.features ?? [] } }
+  try {
+    await hello(['delivery', 'start-model', 'voice-marks', 'first-plan-goes-on'])
+    expect((await said()).features).toEqual(['first-plan-goes-on', 'voice-marks', 'start-model'])
+  } finally { await attic.destroy() }
+  await waitFor(async () => (await said()).online === false)
+  // What only a computer that is there can do is not offered then.
+  expect((await said()).features).toEqual(['voice-marks', 'start-model'])
+  expect((await t.hub.store.listBots()).find((b) => b.machine === 'attic')?.takes).toEqual(['voice-marks', 'start-model'])
+})
+
 test('a silent message keeps SUPPRESS_NOTIFICATIONS and nothing else the client asks for', async () => {
   const posted = await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'quiet update', flags: (1 << 12) | (1 << 2) | (1 << 15) } })
   expect(posted.flags).toBe(1 << 12)

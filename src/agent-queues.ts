@@ -545,6 +545,7 @@ export class AgentQueues {
     await this.hub.inbox.hello(machine, key, features, body['projects'])
     await this.hub.questions.hello(machine, features)
     await this.hub.channelAgents.hello(key, features)
+    await this.hub.sessions.botSays(key, features)
     await this.hub.agentChats.hello(machine, body['chats'])
     await this.hub.sessions.learnCategories()
     this.hub.planUsage.tellOwnLimits(machine, true)

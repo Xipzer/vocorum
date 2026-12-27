@@ -135,6 +135,14 @@ const marksOf = (value: unknown, files: number): Array<{ at: number; n: number }
   const { at, n } = (mark ?? {}) as Body
   return typeof at === 'number' && at >= 0 && at < 86_400 && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= files ? [{ at: Math.round(at * 100) / 100, n: n as number }] : []
 })
+// The model the thread this message begins runs on (docs/agent-queues.md).
+const startOf = (value: unknown): { model: string; variant?: string } | null => {
+  if (value === undefined || value === null) return null
+  const { model, variant } = (typeof value === 'object' ? value : {}) as Body
+  if (typeof model !== 'string' || !/^[^\s/]+\/\S+$/.test(model) || model.length > 200) throw new HttpError(400, 'start.model must be a provider and its model, as provider/model')
+  if (variant !== undefined && (typeof variant !== 'string' || !/^\S{1,64}$/.test(variant))) throw new HttpError(400, 'start.variant must be a thinking level')
+  return { model, ...(variant && { variant }) }
+}
 type InteractionAnswer = { interactionId: string; acknowledged: boolean; type: number | null; data: unknown }
 
 // A message was asked to carry a file the hub does not hold whole: it has no row for it (the upload
@@ -1988,6 +1996,8 @@ export class ClientApi {
     // Queue, fork or add instead of interrupting: only where the thread's agent takes it now, never
     // turned into an interrupt. A forward carries none.
     const chosen = body['delivery'] === undefined || body['delivery'] === null ? null : isDelivery(body['delivery']) ? body['delivery'] : badDelivery()
+    const start = startOf(body['start'])
+    if (start && thread) throw new HttpError(400, 'start goes with a message that begins a thread, not one in it')
     // Writing in an archived thread opens it (thread-touched.ts, for whoever writes). A send opens it first, as on
     // Discord: a bot that started since knows only the open threads, and hears nothing said in another. Nor is a
     // queue on offer there before: the hub keeps no session of an archived thread.
@@ -2001,7 +2011,7 @@ export class ClientApi {
     const reference = body['message_reference'] as Body | undefined
     if (reference?.['type'] === 1) {
       const source = await this.messageIn(v, str(reference['channel_id'], 'message_reference.channel_id'), str(reference['message_id'], 'message_reference.message_id'), P.READ_MESSAGE_HISTORY)
-      if (body['content'] || chosen || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
+      if (body['content'] || chosen || start || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
       const from = await this.prisma.channel.findUnique({ where: { id: source.channelId } })
       if (grant !== this.hub.access.generation) throw new HttpError(409, 'Permissions changed. Check the source and destination again.')
       await reopen()
@@ -2050,7 +2060,7 @@ export class ClientApi {
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replied && { type: MessageType.Reply, messageReference: { message_id: replied.id, channel_id: replied.channelId, guild_id: channel.guildId ?? undefined } }),
-      ...((delivery || spoken || marks.length) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }), ...(marks.length && { voice_marks: marks }) } }),
+      ...((delivery || spoken || marks.length || start) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }), ...(marks.length && { voice_marks: marks }), ...(start && { start }) } }),
       ...(nonce !== null && { nonce, once }),
       ...(grown && { inPlaceOf: grown.inPlaceOf }),
       ...(forItsBot && { forItsBot }),
