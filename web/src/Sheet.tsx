@@ -304,8 +304,9 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   // from inside, it has already slid.
   const entry = useBackEntry(true, () => {
     const el = layer.current
-    if (el?.matches('.phone, .pop') && el.dataset['leaving'] === undefined) slideAway(end)
-    else end()
+    if (!el?.matches('.phone, .pop') || el.dataset['leaving'] !== undefined) return end()
+    closing.current = true
+    slideAway(end)
   }, spec.place)
   // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
   // right-clicked message stays focused under its menu and takes the same keys for itself:

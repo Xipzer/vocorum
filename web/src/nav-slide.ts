@@ -205,6 +205,8 @@ export function pageHold(page: HTMLElement) {
 }
 /** Another page is still on its way in over this one: a finger beside that one is not for this. */
 export const pageCovered = (page: Element) => Boolean(navRun?.page && navRun.page !== page && !navRun.to)
+/** The page is on its way off: Back, or a finger's let-go. */
+export const pageOff = (page: Element | null) => Boolean(page && navRun?.page === page && navRun.to)
 /** A finger draws the page down, off what it was opened from. Still on its way in, it goes on to its place from where it is,
  *  and what lies beneath with it. */
 export function pageDrawn(page: HTMLElement) {

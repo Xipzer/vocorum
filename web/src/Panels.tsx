@@ -35,7 +35,7 @@ import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
 import { focusWhenBack, MentionNotification, NotificationItem, Previewed, readOrNot } from './Notifications.tsx'
-import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, useBackEntry, useLayer, useFocusKept } from './layers.ts'
+import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, pressAgain, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { useLineGlide } from './line-glide.ts'
@@ -66,7 +66,7 @@ import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
-import { pageDrawn, pageLeaves, pageRests, pageSlide } from './nav-slide.ts'
+import { pageDrawn, pageLeaves, pageOff, pageRests, pageSlide } from './nav-slide.ts'
 import { readFleetAgain, useFleetFailed } from './fleet.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
@@ -401,8 +401,21 @@ export const OverPage = createContext(false)
 
 // The panel moves, its hit surface stays put. A tablet popout dismisses
 // on the outside tap's click, never on the press that starts it.
-function PanelShield({ dashboard, close, at }: { dashboard?: boolean; close?: () => void; at?: Ref<HTMLDivElement> }) {
-  return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => { e.stopPropagation(); close?.() }} />
+// It stays until the panel is gone: the app knows one panel at a time, and has this one for open until then. What he presses
+// behind it meanwhile is pressed at that moment. (Not the second tap of a quick double one, nor one it stayed open after.)
+function PanelShield({ dashboard, close, at }: { dashboard?: boolean; /** Sends the panel off. False: it was on its way already. */ close?: () => boolean; at?: Ref<HTMLDivElement> }) {
+  const last = useRef<{ press: MouseEvent; behind?: Element } | null>(null)
+  useEffect(() => () => {
+    const { press, behind } = last.current ?? {}
+    if (press && behind && performance.now() - press.timeStamp < 5000) setTimeout(() => pressAgain(press, behind))
+  }, [])
+  return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => {
+    e.stopPropagation()
+    const press = e.nativeEvent, was = last.current?.press
+    const twice = was && press.timeStamp - was.timeStamp < 300 && Math.hypot(press.clientX - was.clientX, press.clientY - was.clientY) < 24
+    last.current = { press }
+    if (!close?.() && !twice) last.current.behind = document.elementsFromPoint(press.clientX, press.clientY).find((el) => el !== e.currentTarget)
+  }} />
 }
 const drawers = new Set<() => void>()
 /** Sends the sheet a panel stands in on its way, as its own Back does. Whether there is one. */
@@ -636,7 +649,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // Keep the backdrop until the drawer has finished leaving. Dismiss on
   // click, so the lift cannot activate the page underneath.
   return <>
-    {!desktop && (form !== 'column') && <PanelShield at={shield} dashboard={form === 'form' || (dashboard && form === 'sheet')} close={close} />}
+    {!desktop && (form !== 'column') && <PanelShield at={shield} dashboard={form === 'form' || (dashboard && form === 'sheet')} close={() => !leaving.current && !pageOff(box.current) && (close(), true)} />}
     <aside ref={box} data-column={form === 'column' ? '' : undefined} onPointerDownCapture={press} onFocusCapture={kept} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary', 'aria-label': label, ...(covers && { tabIndex: -1 }) })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${tablet && form === 'page' ? ' whole-page' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}

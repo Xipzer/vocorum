@@ -76,7 +76,7 @@ import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { useHubGone, useWhenBack, useWhenCut } from './hub-away.ts'
 import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
-import { away, followSwipe } from './gesture.ts'
+import { away, followSwipe, holdTaps } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
 import { W } from './menu-words.ts'
@@ -150,15 +150,24 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const rises = phone && !chrome && !pushes
   const themeLabel = useThemeLabel(drawer)
   // A channel's settings opened from that stack takes its place over the same profile. An iPad's own
-  // profile (its form card) stays beneath Settings the same way, out of reach until Settings leaves.
+  // profile (its form card) stays beneath Settings the same way, out of reach until Settings leaves:
+  // from then on it is his (`cover`), and beneath Settings (data-beneath-settings) until that is gone.
   const overProfile = !chrome
+  const cover = useRef<((on: boolean) => void) | null>(null)
   useLayoutEffect(() => {
     if (!overProfile) return
     const profile = document.querySelector('.self-sheet')?.closest<HTMLElement>('.sheet-layer.phone')
-    if (profile && !profile.hasAttribute('data-away')) return away(profile)
+    if (!profile || profile.hasAttribute('data-away')) return
+    let back: (() => void) | undefined
+    const set = cover.current = (on: boolean) => { back?.(); back = on ? away(profile) : undefined }
+    profile.dataset['beneathSettings'] = ''
+    set(true)
+    return () => { set(false); delete profile.dataset['beneathSettings'] }
   }, [overProfile])
+  const stays = () => { cover.current?.(true); modal.again() }
   // The app behind is usable again as soon as the layer starts to fade.
   const shut = () => {
+    cover.current?.(false)
     // A drawer keeps the focus and holds the app until it is down, but the card it was opened from
     // comes forward again as it falls, not after it.
     if (pushes) {
@@ -167,15 +176,15 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       const page = modal.below()
       goesFromHere(() => page?.setAttribute('data-uncovered', ''))
       modal.release()
-      return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, motionAt(layer.current!, '--page', '--page-ease').ms, true, modal.again)
+      return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, motionAt(layer.current!, '--page', '--page-ease').ms, true, stays, modal.waits)
     }
     if (rises) {
       const fall = motionAt(layer.current!, '--settings-fall', '--settings-fall-ease')
       modal.drop(fall)
-      return leave(layer.current, () => closeRef.current(), fall.ms, true, modal.again)
+      return leave(layer.current, () => closeRef.current(), fall.ms, true, stays, modal.waits)
     }
     modal.release()
-    leave(scrim.current ?? layer.current, () => closeRef.current(), undefined, false, modal.again)
+    leave(scrim.current ?? layer.current, () => closeRef.current(), undefined, false, stays, modal.waits)
   }
   // Its Back entry (layers.ts): Back closes it, and a menu or sheet opened inside it closes alone.
   const entry = useBackEntry(true, shut)
@@ -346,7 +355,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const group = head.closest<HTMLElement>('.settings-group') ?? head
     box.scrollTo({ top: i === 0 ? 0 : box.scrollTop + group.getBoundingClientRect().top - box.getBoundingClientRect().top, behavior: motion() === 'auto' ? 'auto' : 'smooth' })
   }
-  const pick = (item: NavItem) => (item.run ? item.run() : onSection(item.id))
+  // Picked while the last page still goes: that one comes back from where it is, and the list goes from where it is.
+  const pick = (item: NavItem) => (item.run ? item.run() : off === null ? onSection(item.id) : goesFromHere(() => flushSync(() => onSection(item.id))))
   // Discord's settings search: the nav keeps the sections whose name or settings match.
   const [query, setQuery] = useState('')
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -418,7 +428,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const [off, setOff] = useState<string | null>(null)
   if (was !== section) {
     setWas(section)
-    setOff(phone && section === null && !swiped.current && motion() !== 'auto' ? was : null)
+    setOff(phone && section === null && motion() !== 'auto' ? was : null)
   }
   useEffect(() => {
     const el = layer.current
@@ -455,9 +465,13 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       clear()
       going = { off: gone, runs }
       const rest = () => { for (const a of runs) a.cancel() }
+      // A section: the app hears it as the page sets off, so the list is his at once, as after Back.
+      const kept = gone && section !== null
+      if (kept) off()
       void Promise.all(runs.map((a) => a.finished)).then(() => {
         if (!gone) return going = null, rest()
-        off()
+        if (kept) setOff(null)
+        else off()
         takenOff(() => !page?.isConnected, () => {
           swiped.current = false
           slide(w, false)
@@ -522,13 +536,15 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         // The page beneath a pushed one stays out of sight: it is going too.
         if (pushes && page) page.style.visibility = 'hidden'
         else modal.drop(clock)
+        cover.current?.(false)
         fromRef.current?.()
       },
       gone() {
         modal.release()
         closeRef.current()
       },
-      stays: modal.again,
+      stays,
+      waits: modal.waits,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, sheet, drawer, section])
@@ -536,10 +552,15 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     settled.current = section === null && swiped.current
     swiped.current = false
   }, [section])
+  // What is still drawn of it as it goes lets no finger through to the list beneath.
+  useLayoutEffect(() => {
+    const el = off !== null && layer.current?.querySelector('.settings-push.page')
+    if (el) return holdTaps(el)
+  }, [off])
   useEffect(() => {
     if (off === null) return
     // A page that draws no frames never ends its move.
-    const timer = window.setTimeout(() => setOff(null), 600)
+    const timer = window.setTimeout(() => setOff(null), motionAt(layer.current!, '--page', '--page-ease').ms + 230)
     return () => window.clearTimeout(timer)
   }, [off])
 
@@ -585,7 +606,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             </div>
           </div>
           {top !== null && (
-            <div className={`settings-push page${going ? ' off' : rooted ? ' root' : ''}`} key={top} data-away={going || undefined} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
+            <div className={`settings-push page${going ? (swiped.current || settled.current ? ' still' : ' off') : rooted ? ' root' : ''}`} key={top} data-away={going || undefined} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
               <header className="settings-phone-head">
                 <SheetDismiss mode="pushed" onClick={() => {
                   // A page within the section, or a pending form (Invite, device rename or sign out), owns Back first.

@@ -250,7 +250,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     if (box && !box.hasAttribute('data-leaving') && img && tile && !zoomed.current && !box.hasAttribute('data-pinched') && tileFrame(img, tile)) {
       box.dataset['returning'] = ''
     }
-    leave(box, () => closed(selected), 130, true, () => { delete box?.dataset['returning'] })
+    // The chat behind is his as soon as it starts to go.
+    modal.release()
+    leave(box, () => closed(selected), 130, true, () => { delete box?.dataset['returning']; modal.again() }, modal.waits)
   }
   // How far fingers have zoomed it, once they have let go (pinch.ts).
   const [pinchScale, setPinchScale] = useState(1)
@@ -357,7 +359,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   })
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
   // back to the picture's thumbnail afterwards.
-  useModal(layer, () => onClose(), {
+  const modal = useModal(layer, () => onClose(), {
     key: (e) => {
       if (e.key === 'Tab') setBare(false)
       if (items.length < 2 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
@@ -678,7 +680,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
           <Icon name="close" />
         </button>
       </div>}
-      <div ref={stage} className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onWant ? ' lone-picture' : ''}`}>
+      <div ref={stage} data-clear className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onWant ? ' lone-picture' : ''}`}>
         {[-1, 0, 1].filter((by) => !by || sides.includes(by)).map((by) => {
           const i = beside(by), it = by ? items[i]! : item, still = it.video ? best(i) : undefined
           const picturing = { item: it, first: () => best(i), copy: screenCopy(it), current: !by, fill: Boolean(onWant), ready }

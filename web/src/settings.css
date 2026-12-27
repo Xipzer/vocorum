@@ -1436,7 +1436,7 @@ select.settings-input {
   visibility: hidden;
   animation: settings-list-under var(--page) var(--page-ease);
 }
-.settings-push.list.still {
+.settings-push:is(.list, .page).still {
   animation: none;
 }
 .settings-push.list.back {
@@ -1578,7 +1578,7 @@ select.settings-input {
 }
 /* The profile stays beneath Settings, including while a finger draws it down.
    Other sheets (e.g. a confirmation within Settings) still open above it. */
-.sheet-layer.phone[data-away]:has(.self-sheet) { z-index: var(--z-covered); }
+.sheet-layer.phone[data-beneath-settings] { z-index: var(--z-covered); }
 .settings-layer.phone.menu-drawer {
   top: max(16px, calc(var(--screen-top) + 10px));
   border-radius: 40px 40px 0 0;

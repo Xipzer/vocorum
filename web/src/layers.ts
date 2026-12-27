@@ -362,8 +362,9 @@ export function focusNow(): HTMLElement | null {
 // pressed, until the focus moves or a key is pressed (from then the focus says what opens a layer).
 let pressed: HTMLElement | null = null
 const TEXT = 'input, textarea, [contenteditable]'
+const controlAt = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>('button, a[href], [role=button], [tabindex]') : null)
 if (typeof document !== 'undefined') {
-  document.addEventListener('pointerdown', (e) => { pressed = e.target instanceof Element ? e.target.closest<HTMLElement>('button, a[href], [role=button], [tabindex]') : null }, true)
+  document.addEventListener('pointerdown', (e) => { pressed = controlAt(e.target) }, true)
   document.addEventListener('focusin', () => { pressed = null }, true)
   document.addEventListener('keydown', () => { pressed = null }, true)
 }
@@ -420,6 +421,28 @@ export function openerNow(opener: HTMLElement): HTMLElement | null {
   if (same.length === 1) return same[0]!
   const outer = within.get(opener)
   return outer ? openerNow(outer) : null
+}
+/** A press made again, on `on`: the same one, where that is still in the page. */
+export const pressAgain = (press: MouseEvent, on: Element) => on.isConnected && on.dispatchEvent(new (press.constructor as typeof MouseEvent)('click', press))
+/** What opened a layer, pressed again while that is still on its way out: the press waits until it is gone, and is made then.
+ *  (The app hears that it is closed only then. Until then it had it for open, and the press came to nothing.) Returns what ends
+ *  the wait: with it `gone`, the press is made. */
+export function pressWaits(opener: HTMLElement | null) {
+  let press: MouseEvent | null = null
+  const listeners = new AbortController()
+  window.addEventListener('click', (e) => {
+    const on = controlAt(e.target)
+    press = on && opener && on === openerNow(opener) ? e : null
+    if (!press) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }, { capture: true, signal: listeners.signal })
+  return (gone: boolean) => {
+    listeners.abort()
+    if (!gone || !press) return
+    const on = press.target as Element, now = on.isConnected ? on : openerNow(opener!)
+    if (now) pressAgain(press, now)
+  }
 }
 /** Focus goes back to what opened a layer as it goes: one rule for every layer that took focus
  *  (a modal, the search field). `root`: the layer, while it is still in the page. `back`: what was
@@ -514,7 +537,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
 /** A modal layer over `root`: on the stack, Tab kept inside, and focus back to what opened it
  *  when it goes. `hold` takes the app behind from him (holdApp). `release()` does the going early, for a
  *  layer that animates out: from then the keys are no longer its own; `again()` takes it all back, where it
- *  stays after all (taken-off.ts). `layer`: all that it
+ *  stays after all (taken-off.ts). `waits`: what opened it, pressed while it goes (pressWaits). `layer`: all that it
  *  draws, where `root` is only its card (the dim round a sheet is the sheet's too): a touch
  *  outside it, where it is not under the finger, is refused. */
 export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null>; /** A phone card (see Card): it stacks over another. */ card?: Card | null; /** See vacated. */ place?: string } = {}) {
@@ -553,7 +576,7 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
     return () => release()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hold, round])
-  return { ...layer, release: (clock?: Clock) => letGo.current?.(clock), again: () => setRound((n) => n + 1) }
+  return { ...layer, release: (clock?: Clock) => letGo.current?.(clock), again: () => setRound((n) => n + 1), waits: () => pressWaits(back.pressed ?? opener) }
 }
 
 // --- Back

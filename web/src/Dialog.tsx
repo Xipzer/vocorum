@@ -81,7 +81,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
     if (!exit) return onClose()
     // The app behind is usable, and focus back in it, as soon as the dialog starts to leave.
     modal.release()
-    leave(overlay.current, onClose, exit, isPhone(), modal.again)
+    leave(overlay.current, onClose, exit, isPhone(), modal.again, modal.waits)
   }
   const modal = useModal(card, close, { hold: true, layer: overlay })
   // Back closes it, and it alone when it is over another layer (layers.ts).
@@ -95,11 +95,10 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
       may: () => isPhone() && modal.top(),
       dim: () => overlay.current && { el: overlay.current, part: '::before' },
       layer: () => overlay.current,
-      gone() {
-        modal.release()
-        onCloseRef.current()
-      },
+      goes: () => modal.release(),
+      gone: () => onCloseRef.current(),
       stays: modal.again,
+      waits: modal.waits,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pulls])

@@ -19,7 +19,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { PageOutline } from './Outlines.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
-import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
+import { backNow, focusBack, focusNow, openerNow, pressWaits, useLayer } from './layers.ts'
 import { parkOnList } from './live-rows.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { bytes, previewUrl, SpoilerCover } from './Media.tsx'
@@ -326,7 +326,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
     sized.current = null
     if (el && from) sizeGlides(el, from, el.querySelector<HTMLElement>(':scope > .wsp-body'))
   }, [mode])
-  const [opener] = useState(focusNow)
+  const [opener] = useState(focusNow), [by] = useState(() => backNow().pressed)
   const focused = useRef<HTMLElement | null>(null)
   // Enter on the opener should reach the popover even when that button
   // goes away. A Workspace restored by navigation must not take the draft.
@@ -367,7 +367,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
       if (addressLeft.current) onGone()
       else onClose()
     }
-    if (phone) leave(box.current, out, popSheetMotion().out, true, () => { off.current = gone.current = false; setPull(null) })
+    if (phone) leave(box.current, out, popSheetMotion().out, true, () => { off.current = gone.current = false; setPull(null) }, () => pressWaits(by ?? opener))
     else out()
   }
   useLayoutEffect(() => {

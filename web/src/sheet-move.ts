@@ -61,6 +61,8 @@ export type Card = {
   gone: () => void
   /** Not closed after all: it comes back up. */
   stays?: () => void
+  /** What opened it, pressed until it is gone (layers.ts). */
+  waits?: () => (gone: boolean) => void
   /** What the lift did, for the record (perf.ts released). */
   did?: (out: 'closed' | 'rests' | 'back' | 'cut', dy: number, last?: { v: number; gap: number; moves: number }) => void
 }
@@ -115,6 +117,7 @@ export function cardMove(el: HTMLElement, card: Card) {
         card.goes?.(clock)
         free = goes(card.layer?.() ?? el, el)
       } else card.along?.(null, clock)
+      const served = going ? card.waits?.() : undefined
       const rest = () => { run.cancel(); light?.cancel() }
       void run.finished.then(() => {
         delete root.dataset['pulled']
@@ -123,10 +126,11 @@ export function cardMove(el: HTMLElement, card: Card) {
         takenOff(() => !el.isConnected, () => {
           going = false
           free()
+          served?.(false)
           card.stays?.()
           by.end(h, 0, true)
           rest()
-        })
+        }, () => served?.(true))
       }, () => light?.cancel())
     },
   }

@@ -243,8 +243,8 @@ export const foldEnded = ({ target, currentTarget }: { target: EventTarget; curr
 
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).
-// Not closed after all, it comes in again and `stays` (taken-off.ts).
-export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false, stays = () => {}) {
+// Not closed after all, it comes in again and `stays` (taken-off.ts). `waits`: what opened it, pressed until then (layers.ts).
+export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false, stays = () => {}, waits?: () => (gone: boolean) => void) {
   if (!el || document.hidden || motion() === 'auto' || (!phones && !fits(media('(--wide)')))) return done()
   if (el.dataset['leaving'] !== undefined) return
   // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
@@ -252,8 +252,9 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
   const running = (): Animation[] => el.getAnimations?.({ subtree: true }).filter((a) => 'animationName' in a || 'transitionProperty' in a) ?? []
   const before = new Set(running())
   goesFromHere(() => { el.dataset['leaving'] = '' })
-  // Its backdrop (not one of its parts) lets a finger through to what shows under it.
-  const release = goes(el, ...el.children)
+  // Its backdrop (not one of its parts) lets a finger through to what shows under it. So does a part that is clear itself
+  // (data-clear, the stage of a picture): what it carries is drawn.
+  const release = goes(el, ...[...el.children].flatMap((part) => (part.hasAttribute('data-clear') ? [...part.children] : part))), served = waits?.()
   // The exit is over when the animations it started are. They run on the page's frames, which
   // come late on a busy device: `ms` from the click would cut them short (a phone's sheet, whose
   // slide iOS starts once the busy page hands it over, was taken away 85% of the way down). The
@@ -270,8 +271,9 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
     done()
     takenOff(() => !el.isConnected, () => {
       delete el.dataset['leaving']
+      served?.(false)
       stays()
-    })
+    }, () => served?.(true))
   }
   const unseen = () => { if (document.hidden) end() }
   document.addEventListener('visibilitychange', unseen)
