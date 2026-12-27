@@ -787,6 +787,15 @@ export class ClientApi {
       if (method === 'DELETE') await cancelConnect(this.hub.options.paths)
       return send(method === 'POST' ? 202 : 200, await localMachine(this.hub.options.paths, here, await this.hub.sessions.computers(), await this.hub.homeGeneral()))
     }
+    // The hub's computer stays awake while it is plugged in (keep-awake.ts): its owner's, from any of his devices.
+    if (pathname === '/client/setup/awake' && (method === 'GET' || method === 'PUT')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sets up its computer')
+      const { awake, keepAwake } = await import('./keep-awake.ts')
+      if (method === 'GET') return send(200, { ...await awake(this.hub.options.paths), sleeps: this.hub.sleep.says().sleeps })
+      const { on } = await readJson<{ on?: unknown }>(req)
+      if (typeof on !== 'boolean') throw new HttpError(400, 'on is true or false')
+      return send(200, { ...await keepAwake(this.hub.options.paths, on), sleeps: this.hub.sleep.says().sleeps })
+    }
     // His other devices (reach.ts): it opens a port on his private network, so only at that computer, by its owner.
     if (pathname === '/client/setup/reach' && (method === 'GET' || method === 'POST')) {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner lets other devices in')
@@ -1228,6 +1237,8 @@ export class ClientApi {
       me: { id: userId },
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(userId),
+      // Said by the devices while the hub does not answer.
+      hub_computer: this.hub.sleep.says(),
       // Whether anything answers here, for the first steps and the line under a message (computers.ts).
       agent: computers.agent,
       // To the owner until a second device has signed in: the first steps stay when the first agent is there, which takes a minute.

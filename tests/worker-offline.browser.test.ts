@@ -8,10 +8,11 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM']
 test.skipIf(!executablePath)('after an interrupted shell upgrade the browser can start offline and retire old entries on recovery', async () => {
   const worker = fs.readFileSync(new URL('../web/public/sw.js', import.meta.url))
   let revision = 'one'
-  let missing = false
+  let missing = false, silent = false
   const requests: string[] = []
   const server = http.createServer((req, res) => {
     const path = req.url ?? ''
+    if (silent) return
     res.setHeader('cache-control', 'no-store')
     if (path === '/sw.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(worker)
     if (path === '/') {
@@ -62,6 +63,11 @@ test.skipIf(!executablePath)('after an interrupted shell upgrade the browser can
     expect(requests.filter(p => p === '/assets/index-three.js')).toHaveLength(1)
     await ctx.setOffline(true)
     await page.reload()
+    expect(await page.locator('body').textContent()).toBe('three')
+    // Its computer sleeps: nothing refuses, and nothing answers.
+    await ctx.setOffline(false)
+    silent = true
+    await page.reload({ timeout: 9000 })
     expect(await page.locator('body').textContent()).toBe('three')
   } finally {
     await browser.close()

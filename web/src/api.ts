@@ -225,6 +225,8 @@ export type HubState = {
   unattended_guilds?: string[]
   /** Whose the categories are that do not say it by their name. */
   category_machines?: Record<string, string>
+  /** What the hub runs on, and whether that goes to sleep (the hub's hub-computer.ts). */
+  hub_computer?: { kind: 'Mac' | 'PC' | 'computer'; sleeps: boolean }
   /** Whether this hub has an agent (the hub's computers.ts); a hub from before this does not say. */
   agent?: AgentState
   inbox_alerts?: InboxAlerts
@@ -781,7 +783,19 @@ const onTheirWay = new Set<() => void>()
 /** Whether the hub answers, asked in the fewest bytes. A refusal is no such answer, nor is what the app or a proxy says in its
  *  place; a hub of before knows no question of this kind (404), and is there. */
 export const hubAnswers = (signal: AbortSignal, asked = performance.now()) => fetch('/client/auth/status', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal })
-  .then((r) => { const is = r.ok || r.status === 404; if (is) for (const heard of answered) heard(asked); return is }, () => false)
+  .then((r) => {
+    const is = r.ok || r.status === 404
+    if (is) for (const heard of answered) heard(asked)
+    else miss(r.headers.get('x-vocorum-why') ?? (computerAnswers(r) ? 'refused' : null), asked)
+    return is
+  }, () => { miss(null, asked); return false })
+// The hub's own computer answers for its name on a tailnet, and finds nothing where Vocorum listens. Anywhere else a 502 may be
+// from a computer between.
+const computerAnswers = (r: Response) => r.status === 502 && r.headers.get('x-vocorum-app') === null && location.hostname.endsWith('.ts.net')
+const missed = new Set<(said: string | null, took: number) => void>()
+const miss = (said: string | null, asked: number) => { for (const heard of missed) heard(said, performance.now() - asked) }
+/** Told how each such question ended without an answer: what is known of why, and how long it stood. */
+export const onMissed = (tell: (said: string | null, took: number) => void) => void missed.add(tell)
 
 /** The hub is in reach again. What went out on the line that was lost may never be answered, and had its whole limit
  *  still to wait, with all that he sent after it: one that has stood still ends now, and goes again. */
@@ -858,6 +872,8 @@ export type AppDownload = { platform: string; file: string; url?: string; versio
 // The hub's own computer as a machine (src/connect-machine.ts).
 /** Whether his other devices can connect to this hub (src/reach.ts). */
 export type Reach = { state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
+/** Whether the hub's computer can be, and is, kept awake while it is plugged in (the hub's keep-awake.ts). */
+export type Awake = { can: boolean; on: boolean; sleeps: boolean }
 export type LocalMachine = { computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts?: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; old?: OldOpencode | null; failed: 'install' | 'setup' | 'start' | null }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
@@ -1117,6 +1133,8 @@ export const api = {
   // Settings, Setup and health: the hub owner's checks in plain words (src/setup-health.ts).
   setupHealth: (fresh = false) => call<SetupHealth>(`/client/setup/health${fresh ? '?fresh=1' : ''}`),
   localMachine: () => call<LocalMachine>('/client/setup/machine'),
+  awake: () => call<Awake>('/client/setup/awake'),
+  keepAwake: (on: boolean) => call<Awake>('/client/setup/awake', { method: 'PUT', json: { on } }),
   connectComputer: () => call<LocalMachine>('/client/setup/machine', { method: 'POST', json: {} }),
   /** Whether other devices can connect, and the press that lets them (src/reach.ts): only on the hub's own computer. */
   reach: () => call<Reach>('/client/setup/reach'),

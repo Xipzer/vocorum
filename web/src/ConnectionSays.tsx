@@ -16,8 +16,9 @@ const READ_MS = { moved: 700, still: 1200 }
 /** A flash says "tried, no". Not again within this, or it would blink. */
 const FLASH_REST_MS = 3000
 
-/** `away`: there is something to say of the line, `calm`: without alarm. `elsewhere`: that is said where he looks already. */
-export function useConnectionSays({ away, calm, online, elsewhere }: { away: boolean; calm: boolean; online: boolean; elsewhere: boolean }) {
+/** `away`: there is something to say of the line, `calm`: without alarm. `unsure`: that is not known yet, and red that
+ *  stands there stays until it is. `elsewhere`: that is said where he looks already. */
+export function useConnectionSays({ away, calm, unsure, online, elsewhere }: { away: boolean; calm: boolean; unsure: boolean; online: boolean; elsewhere: boolean }) {
   const [was, setWas] = useState<Said>({ says: 'away', gone: true, again: false, turned: false })
   // Whether it can still be seen, on its way out too.
   const [drawn, setDrawn] = useState(false)
@@ -27,7 +28,7 @@ export function useConnectionSays({ away, calm, online, elsewhere }: { away: boo
   // that has left. What is not seen says nothing: he comes back to a pill that is gone.
   const leaves = online && was.says === 'back' && was.gone && drawn
   const now: Said = online && !was.gone && was.says !== 'away' && !document.hidden ? { ...was, says: 'back', again: false }
-    : (away && !leaves) || again ? { says: calm ? 'away' : 'failed', gone: false, again, turned: false }
+    : (away && !leaves) || again ? { says: calm || (unsure && (was.gone || was.says === 'away') && !again) ? 'away' : 'failed', gone: false, again, turned: false }
     : { ...was, gone: true, again: false }
   if (now.says !== was.says || now.gone !== was.gone || now.again !== was.again || now.turned !== was.turned) setWas(now)
   const back = now.says === 'back' && !now.gone

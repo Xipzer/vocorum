@@ -18,6 +18,7 @@ import { closeAside } from 'discord-digital-twin/src/aside'
 import { notBefore } from 'discord-digital-twin/src/snowflake'
 import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
+import { SleepWatch } from './hub-computer.ts'
 import { ComputerStates, type LooksOver } from './computer-state.ts'
 import { Inbox } from './inbox.ts'
 import { envelopeSource, Writers } from './writers.ts'
@@ -230,6 +231,7 @@ export class Hub {
   readonly boards: WorkspaceBoards
   readonly queues: AgentQueues
   readonly computerStates: ComputerStates
+  readonly sleep: SleepWatch
   readonly inbox: Inbox
   readonly writers: Writers
   readonly merged: Merged
@@ -358,6 +360,7 @@ export class Hub {
     this.boards = new WorkspaceBoards(this)
     this.queues = new AgentQueues(this)
     this.computerStates = new ComputerStates(this)
+    this.sleep = new SleepWatch(this.options.paths)
     this.inbox = new Inbox(this)
     this.writers = new Writers(this)
     this.merged = new Merged(this)
@@ -719,6 +722,7 @@ export class Hub {
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
     void this.computerStates.start()
+    void this.sleep.start()
     await this.threadReading.start()
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
@@ -858,6 +862,7 @@ export class Hub {
     this.fullAccess.stop()
     this.addComputer.stop()
     this.computerStates.stop()
+    this.sleep.stop()
     this.sessions.stop()
     this.queues.stop()
     this.voice.stop()

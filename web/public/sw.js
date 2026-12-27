@@ -120,6 +120,14 @@ async function stashShare(request) {
   catch { return redirect('share-again') }
 }
 
+// A hub whose computer sleeps refuses nothing: the browser waits a minute and longer for it, over an empty window. After this
+// long what is kept is shown; the page finds out by itself how the hub is.
+const SILENT_MS = 5000
+const orKept = (answer, kept) => new Promise((done, fail) => {
+  const timer = setTimeout(() => void kept().then((r) => { if (r) done(r) }, () => {}), SILENT_MS)
+  answer.then(done, fail).finally(() => clearTimeout(timer))
+})
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (event.request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') {
@@ -141,23 +149,26 @@ self.addEventListener('fetch', (event) => {
     // A gateway can answer during an upgrade even when the UI is not ready.
     // Recover the shell only. Redirects and access decisions stay authoritative.
     const cached = async () => (await caches.open(CACHE)).match('/')
-    event.respondWith(response.then(async r => {
+    const answer = response.then(async r => {
       if (url.pathname !== '/' || r.redirected || ![502, 503, 504].includes(r.status)) return r
       return (await cached().catch(() => undefined)) ?? r
-    }, cached))
+    }, cached)
+    event.respondWith(url.pathname === '/' ? orKept(answer, cached) : answer)
     return
   }
   // The theme script runs before the first paint: fresh when online, cached when not.
   if (url.pathname === '/theme.js') {
-    event.respondWith(
+    const kept = () => caches.match('/theme.js')
+    event.respondWith(orKept(
       fetch(event.request)
         .then((response) => {
           const copy = response.clone()
           if (response.ok) caches.open(CACHE).then((cache) => cache.put('/theme.js', copy))
           return response
         })
-        .catch(() => caches.match('/theme.js')),
-    )
+        .catch(kept),
+      kept,
+    ))
     return
   }
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/emoji/')) {

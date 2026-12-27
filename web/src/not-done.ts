@@ -99,6 +99,7 @@ export const NOT_DONE: readonly Named[] = [
   named('POST', 'setup/machine', 'The agent was not connected.'),
   named('DELETE', 'setup/machine', 'It was not cancelled.'),
   named('PUT', 'setup/machine/promised', null),
+  named('PUT', 'setup/awake', 'Whether it stays awake was not changed.'),
   named('POST', 'setup/reach', 'The hub was not opened to your devices.'),
   named('POST', 'setup/health/(ignore|confirm-account)', 'It was not changed.'),
   named('POST', 'setup/health/cure', 'It did not work.'),

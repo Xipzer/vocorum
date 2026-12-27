@@ -488,6 +488,8 @@ export class Guests {
       guest: true,
       me: { id: userId },
       hub_owner: false,
+      // Only that it sleeps, so that he is not left with a fault; what it is stays the owner's.
+      hub_computer: { kind: 'computer', sleeps: this.hub.sleep.says().sleeps },
       // In a view the device is the owner's, and none of the guest's.
       device: { id: device.id, name: device.viewedBy ? '' : device.name },
       features: [GUESTS_FEATURE],

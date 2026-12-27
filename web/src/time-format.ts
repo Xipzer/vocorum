@@ -76,6 +76,8 @@ export const weekdayTime = (t: When) => formatted(at(t), 'weekTime')
 export const untilTime = (t: number, now = Date.now()) => (t - now < 23 * 3_600_000 ? clock(t) : t - now < 6 * 86_400_000 ? weekdayTime(t) : dateTime(t))
 /** A time gone by, after "from": "20:53" of today, else with its day: "4 Dec, 12:05". */
 export const fromTime = (t: number) => (new Date(t).toDateString() === new Date().toDateString() ? clock(t) : dateTime(t))
+/** The same, and of the day before in words: "yesterday 22:10". */
+export const seenTime = (t: number) => (new Date(t).toDateString() === new Date(Date.now() - 86_400_000).toDateString() ? `yesterday ${clock(t)}` : fromTime(t))
 // A day and time without the separators some languages put between them: "Fri 4 Dec 12:05".
 export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
 export const shortDate = (date: Date) => formatted(date, 'date')

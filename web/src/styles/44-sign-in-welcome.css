@@ -154,7 +154,7 @@
   cursor: pointer;
 }
 @media (hover: hover) {
-  .welcome-step:hover {
+  .welcome-step:hover:not(.welcome-awake) {
     background: var(--bg-4);
     color: var(--text);
   }
@@ -213,6 +213,14 @@
 .connect-progress {
   flex: none;
   margin-top: 6px;
+}
+/* A row whose button alone is pressed; "Turn on" and "Turn off" take one place. */
+.welcome-awake {
+  cursor: default;
+}
+.welcome-awake > .button {
+  flex: none;
+  min-width: 88px;
 }
 /* Under a first message nobody can answer yet. */
 .nobody-answers {

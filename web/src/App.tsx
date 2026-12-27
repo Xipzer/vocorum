@@ -80,6 +80,8 @@ import { alertActions, bellSheet, effective, serverMuteAction, threadActions, us
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable, isKeyKept, type KeyKept, keyKeptWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
+import { hubComputer, lastSeen, useWhyAway } from './why-away.ts'
+import { seenTime } from './time-format.ts'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { PasteField } from './PasteField.tsx'
@@ -2989,8 +2991,11 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // It answers again (line-back.ts): that is the line, before its events are there. What was kept is under its words until the
   // hub's own is here, after "Connected" where they were red, but they say no more that there is no connection.
   const near = useLineAnswers() || online, hoped = useLineHoped()
-  const calm = Boolean(restarting || connecting || near || hoped)
-  const { says, gone, again, back, end, setDrawn } = useConnectionSays({ away, calm, online: near, elsewhere: told })
+  const why = useWhyAway(), computer = useStore(hubComputer)
+  // A computer that sleeps, or a device with no way to it, is no fault: said once, with nothing to press.
+  const rests = why === 'asleep' || why === 'no-tailnet' || why === 'offline'
+  const calm = Boolean(restarting || connecting || near || hoped || rests)
+  const { says, gone, again, back, end, setDrawn } = useConnectionSays({ away, calm, unsure: why === 'unsure', online: near, elsewhere: told })
   const { pills, ruler } = usePlaces(!gone, chat, listed, phone)
   // "Connected" is for who saw it red, and is said once: not where none is up, nor after it was sent away.
   const up = pills.some((p) => p.up)
@@ -2998,12 +3003,13 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   useLayoutEffect(() => setDrawn(pills.length > 0))
   useFlash(says === 'failed' && !gone && !back && up, gone, on, fails)
   const size = usePillSize(() => ruler.current)
-  const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
+  const waits = <>{keptAt !== undefined && why !== 'asleep' && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
+  const quiet = says === 'away'
   const words = (tab?: number) => <>
-    <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
+    <span className="offline-words">{rests && !restarting && !near && !hoped ? why === 'asleep' ? `${computer} seems to be asleep or off, last seen ${seenTime(lastSeen())}.` : why === 'no-tailnet' ? 'Tailscale is off on this device.' : 'No internet.' : quiet ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : why === 'stopped' ? `Vocorum stopped on ${computer.replace(/^./, (c) => c.toLowerCase())}.` : 'Couldn’t connect to the hub.'}{waits}</span>
     {waiting > 0 && <button className="offline-act" tabIndex={tab} onClick={callOffElsewhere}>Cancel</button>}
-    {!calm && <button className="offline-act round" tabIndex={tab} aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
+    {!quiet && <button className="offline-act round" tabIndex={tab} aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
   </>
   // Back: it goes with the words it had.
   const last = useRef(words)

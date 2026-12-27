@@ -217,6 +217,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
   const hubUnit = serviceName(paths)
   const units = [hubUnit, hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`, `kimaki-${hubUnit}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')]
+  if (!stopOnly) units.push(`${hubUnit}-awake`)
   const admin = adminPaths(paths)
   const lockPort = (env?: string) => Number(env && fs.existsSync(env) ? readEnv(env)['KIMAKI_LOCK_PORT'] : 0) || 0
   const envs = fs.existsSync(paths.root) ? fs.readdirSync(paths.root).filter((f) => f.endsWith('.env')).map((f) => path.join(paths.root, f)) : []

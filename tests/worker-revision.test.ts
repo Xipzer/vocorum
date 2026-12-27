@@ -43,7 +43,7 @@ function fixture() {
   }
   let network: Response | Promise<Response> | undefined
   const fetch = async () => { if (!network) throw new Error('offline'); return (await network).clone() }
-  vm.runInNewContext(worker, { self, fetch, caches, Request, Response, URL, navigator: {} })
+  vm.runInNewContext(worker, { self, fetch, caches, Request, Response, URL, navigator: {}, setTimeout: (run: () => void, ms: number) => setTimeout(run, ms / 100), clearTimeout })
   async function send(path: string, body?: Response | Promise<Response>, type = 'fetch') {
     network = body
     let result: Promise<Response> | undefined
@@ -64,6 +64,18 @@ function fixture() {
   }
   return { press, opened, send, clients, names, seed, has: (path: string) => saved.has(key(path)), lazy, interrupt: () => { interrupt = true } }
 }
+
+test('a hub that says nothing at all opens on what is kept, and an answer that comes in time is taken', async () => {
+  const { send, lazy } = fixture()
+  const late = (body: Response, ms: number) => new Promise<Response>((done) => setTimeout(done, ms, body))
+  expect(await send('/', late(html('candidate'), 400))).toBe(root('previous'))
+  expect(await send('/', late(html('candidate'), 5))).toBe(root('candidate'))
+  // Nothing is kept of the theme yet: its answer is waited for.
+  expect(await send('/theme.js', late(new Response('light'), 100))).toBe('light')
+  expect(await send('/theme.js', late(new Response('dark'), 400))).toBe('light')
+  expect(await send('/client/state', late(new Response('{}'), 1))).toBeUndefined()
+  expect(await send(lazy)).toBe(lazy)
+})
 
 test('an interrupted navigation leaves the last working shell available offline', async () => {
   const { send } = fixture()

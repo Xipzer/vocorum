@@ -9,6 +9,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { useGrows } from './card-grows.ts'
+import { AwakeStep } from './KeepAwake.tsx'
 import { endKept } from './follow.ts'
 import { onlineHome } from './home-machine.ts'
 import { native } from './native.ts'
@@ -124,6 +125,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
           </button>
           {/* The app or a phone comes first, then a voice for it. */}
           {at === 0 && connected && owner && <TalkStep />}
+          {at === 0 && <AwakeStep />}
         </Fragment>
       ))}
       <SkipTips />

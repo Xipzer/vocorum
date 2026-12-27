@@ -1,0 +1,112 @@
+// Why the hub does not answer, as far as this device can tell, for the one line that says it (App.tsx OfflineNotice). Three
+// things a person does three different things about looked the same: this device has no network, or no way into the tailnet;
+// the hub's computer is on and Vocorum does not run there; or that computer sleeps, which is every evening for a hub on a
+// laptop and no fault at all.
+//
+// A computer that is on refuses at once; one that sleeps says nothing. A browser learns only how long it took, and a name it
+// cannot find fails as fast, so there a fast no is not taken for "stopped", unless the hub's computer itself says it (api.ts
+// computerAnswers). The app hears which it was and says it on its own answer in the hub's place: x-vocorum-why, `refused`,
+// `silent`, `off-tailnet`, or `offline` for no network at all; a word not known here counts as none. That it sleeps is said
+// only of a computer that does (the hub's hub-computer.ts): of one that always runs, no answer is as likely this device's own
+// weak line. And only that it seems so: a browser whose Tailscale is off hears the same silence.
+
+import { useSyncExternalStore } from 'react'
+import { onMissed } from './api.ts'
+import { store } from './store.ts'
+
+// `unsure`: it looks like one of them, and not for long enough to say so. Nothing is called a fault yet.
+export type WhyAway = 'offline' | 'no-tailnet' | 'stopped' | 'asleep' | 'unsure'
+
+// So much silence is a computer that sleeps, not a line that is slow for a moment.
+const SILENT_MS = 12_000
+// A hub that starts again, by itself or for its update, refuses for some seconds too.
+const REFUSED_MS = 8000
+// A question that stood this long met silence, and one at once was a no. Several share a line, and end with it: a quick end
+// so soon after a silent one is no word of its own.
+const STOOD_MS = 1500, SHARED_MS = 5000
+
+const SAYS = ['refused', 'silent', 'off-tailnet', 'offline']
+
+let why: WhyAway | null = null, silentSince = 0, refusedSince = 0, stood = -Infinity, down = false, noTailnet = false, asked = false, lost = 0
+let timer: number | undefined
+const listeners = new Set<() => void>()
+
+const gone = () => { const { state, online, eventsClosed, keptAt } = store.data; return Boolean(state) && !online && (Boolean(eventsClosed) || keptAt !== undefined) }
+const seen = (now: number): WhyAway | null => {
+  if (!gone()) return null
+  if (down || navigator.onLine === false) return 'offline'
+  if (noTailnet) return 'no-tailnet'
+  if (refusedSince) return now - refusedSince >= REFUSED_MS ? 'stopped' : 'unsure'
+  if (store.data.state?.hub_computer?.sleeps !== true) return null
+  if (silentSince) return now - silentSince >= SILENT_MS ? 'asleep' : 'unsure'
+  return asked ? null : 'unsure'
+}
+const look = () => {
+  const now = performance.now(), next = seen(now)
+  window.clearTimeout(timer)
+  // The questions come seldom once it lasts: it is said when it is time, not at the next of them.
+  if (next === 'unsure' && (refusedSince || silentSince)) timer = window.setTimeout(look, (refusedSince ? refusedSince + REFUSED_MS : silentSince + SILENT_MS) - now + 1)
+  if (next === why) return
+  why = next
+  for (const tell of [...listeners]) tell()
+}
+
+// How one small question to the hub ended without its answer (line-back.ts).
+function unanswered(word: string | null, took: number) {
+  const now = performance.now(), said = word && SAYS.includes(word) ? word : null
+  asked = true
+  if (said) down = said === 'offline'
+  noTailnet = said === 'off-tailnet'
+  if (said === 'refused') refusedSince ||= now
+  else if (said) refusedSince = 0
+  if (said === 'silent' || (said === null && took >= STOOD_MS)) {
+    stood = now
+    silentSince ||= now - took
+  } else if (said !== null || now - stood > SHARED_MS) silentSince = 0
+  look()
+}
+
+/** When the hub was here last, in milliseconds; for a page that opened without it, when that told it what is shown. */
+export const lastSeen = () => store.data.keptAt ?? (lost || Date.now())
+
+const anew = () => { silentSince = refusedSince = 0; stood = -Infinity; down = noTailnet = asked = false }
+if (typeof document !== 'undefined') {
+  let here = false
+  onMissed(unanswered)
+  store.subscribe(() => {
+    const online = store.data.online
+    if (here && !online) lost = Date.now()
+    here = online
+    if (!gone()) anew()
+    look()
+  })
+  window.addEventListener('vocorum:network', (e) => {
+    anew()
+    down = (e as CustomEvent<{ path?: string } | null>).detail?.path?.startsWith('down') ?? false
+    look()
+  })
+  for (const sign of ['online', 'offline']) window.addEventListener(sign, () => { anew(); look() })
+  // He was away, and nothing was asked meanwhile. What was said last stands until it is known anew: a computer that slept
+  // when he left is not doubted each time he looks.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || why === 'asleep' || why === 'stopped') return
+    const was = down
+    anew()
+    down = was
+    look()
+  })
+}
+
+const heard = (tell: () => void) => {
+  listeners.add(tell)
+  return () => void listeners.delete(tell)
+}
+/** Whether it is one that ends when somebody wakes that computer: the hub is looked for less often (line-back.ts). */
+export const seemsAsleep = () => why === 'asleep'
+export const useWhyAway = () => useSyncExternalStore(heard, () => why)
+
+/** "Your Mac"; to who does not run the hub, "The hub’s Mac". */
+export const hubComputer = (d: typeof store.data) => {
+  const kind = d.state?.hub_computer?.kind ?? 'computer'
+  return d.state?.hub_owner === true ? `Your ${kind}` : `The hub’s ${kind}`
+}

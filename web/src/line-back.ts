@@ -8,10 +8,13 @@ import { hubAnswers, lineBack, lineHeard, onAnswered, reconnectNow } from './api
 import { tellGap } from './load-record.ts'
 import { appCan, freshHub, native } from './native.ts'
 import { store } from './store.ts'
+import { seemsAsleep } from './why-away.ts'
 
 /** From the loss on, or his last touch, how far apart the questions go out: often while it is most likely to end or he
  *  waits for it, seldom once it lasts. */
 const PACE: Array<[until: number, every: number]> = [[180_000, 500], [600_000, 3000], [Infinity, 15_000]]
+// A computer that sleeps answers none of them, and each stands until it is given up.
+const ASLEEP_MS = 3000
 // A weak line can take seconds to answer. A browser has six connections at most, and his own questions need them too.
 const LIMIT_MS = 4000, MOST = native ? 8 : 3
 // An answer holds this long: the events have that time to come, undisturbed by more questions.
@@ -71,7 +74,7 @@ const ask = () => {
   asking.add(one)
   if (gap) gap.asked++
 }
-const pace = () => { const gone = performance.now() - wanted; return PACE.find(([until]) => gone < until)![1] }
+const pace = () => { const gone = performance.now() - wanted, every = PACE.find(([until]) => gone < until)![1]; return seemsAsleep() ? Math.max(every, ASLEEP_MS) : every }
 const renew = () => {
   const now = performance.now()
   if (!native || appCan('line-back') || now - silent < RENEW.after || now - renewed < (pace() > PACE[0]![1] ? RENEW.late : RENEW.apart)) return
