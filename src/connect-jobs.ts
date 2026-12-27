@@ -9,11 +9,15 @@
 import crypto from 'node:crypto'
 import type http from 'node:http'
 import path from 'node:path'
+import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
+import { MessageFlags } from 'discord-api-types/v10'
 import { HttpError } from './http-error.ts'
 import { FriendHelper, HELP, type Helped, noAgent } from './friend-helper.ts'
 import type { Friend, Friends } from './connect.ts'
+import { unnamed } from './connect-box.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import type { Link } from './links.ts'
 import { maskSecrets } from './mask-secrets.ts'
 import { type Answer } from './road.ts'
 import type { Change, Left } from './room/files.ts'
@@ -23,7 +27,7 @@ import { plain as visible, threadWords } from './thread-words.ts'
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE
 /** Not settings: numbers to begin with. */
-export const LIMITS = { asked: 60 * MINUTE, question: DAY, whole: 60 * MINUTE, silent: 10 * MINUTE, command: 30 * MINUTE, aDay: 20, atOnce: 2, commands: 300, keep: 7 * DAY, wait: 20_000 }
+export const LIMITS = { asked: 60 * MINUTE, question: DAY, whole: 60 * MINUTE, silent: 10 * MINUTE, command: 30 * MINUTE, aDay: 20, atOnce: 2, looks: 3, trusted: { questions: 3, aDay: 100 }, commands: 300, keep: 7 * DAY, wait: 20_000 }
 const FOR = 200, COMMAND = 20_000, HEAD = 20_000, TAIL = 80_000, ID = /^[a-f0-9]{24}$/
 
 /** A Kimaki whose agents can work at a friend's; a hub says it while rooms are on. */
@@ -37,6 +41,11 @@ export type Share = { id: string; friend: string; machine: string; folder: strin
 /** `draft`: of a question, an answer lies before the owner, or his agent had none. */
 export type JobState = 'asked' | 'open' | 'draft' | 'ended' | 'refused'
 const past = (s: JobState) => s === 'ended' || s === 'refused'
+/** What waits for him where all else went in by itself. */
+const waiting = (left: Change[]) => {
+  const one = left.length === 1, mine = left.filter((c) => c.yours).length
+  return `${one ? '1 file waits' : `${left.length} files wait`}: ${mine === left.length ? `you changed ${one ? 'it' : 'them'} too` : mine ? 'you changed some too, others start something' : `${one ? 'it starts' : 'they start'} something by ${one ? 'itself' : 'themselves'}`}`
+}
 /** `side`: `gives` where the room is, `asks` where the agent is. `why`: how it ended. `back`: what was taken into the folder may still be put back. */
 export type Job = { id: string; friend: string; side: 'gives' | 'asks'; share: string; name: string; what: string; state: JobState; why: string | null; asked: number; opened: number | null; ended: number | null; commands: number; taken: number | null; back: boolean
   /** Where an agent here asked: its thread and computer, the state it was told of, and the name it gave its last command. */
@@ -48,7 +57,9 @@ export type Job = { id: string; friend: string; side: 'gives' | 'asks'; share: s
   /** What was shared is a chat; also known when it is shared no more. */
   chat: boolean
   /** Where its folder is: what was changed, and the way back, outlive the share. */
-  place: { machine: string; folder: string } | null }
+  place: { machine: string; folder: string } | null
+  /** It goes without him: one quiet line in the chat, no card. `held`: until this, which waits for his hand. `files`: how many were changed. */
+  line: boolean; held: string | null; files: number }
 /** Of a chat, the newest. */
 const WORDS = 1_000_000
 type Running = { /** The computer whose Kimaki looks for the answer. */ helper: string | null; at: Share; job: Job; command: string; n: number; done: Promise<Ran> | null; ran: Ran | null; hour: NodeJS.Timeout; still: NodeJS.Timeout }
@@ -91,7 +102,7 @@ export class FriendJobs {
       "CREATE TABLE IF NOT EXISTS friend_levels (friend TEXT PRIMARY KEY, level TEXT NOT NULL)",
       'CREATE TABLE IF NOT EXISTS friend_shares (id TEXT PRIMARY KEY, friend TEXT NOT NULL, machine TEXT NOT NULL, folder TEXT NOT NULL, name TEXT NOT NULL, show TEXT NOT NULL DEFAULT \'[]\', chat TEXT)',
       `CREATE TABLE IF NOT EXISTS friend_jobs (id TEXT PRIMARY KEY, friend TEXT NOT NULL, side TEXT NOT NULL, share TEXT NOT NULL, name TEXT NOT NULL, what TEXT NOT NULL, state TEXT NOT NULL, why TEXT,
-        asked INTEGER NOT NULL, opened INTEGER, ended INTEGER, commands INTEGER NOT NULL DEFAULT 0, taken INTEGER, thread TEXT, machine TEXT, told TEXT, key TEXT, back INTEGER NOT NULL DEFAULT 0, message TEXT, question INTEGER NOT NULL DEFAULT 0, answer TEXT, chat INTEGER NOT NULL DEFAULT 0, place TEXT)`,
+        asked INTEGER NOT NULL, opened INTEGER, ended INTEGER, commands INTEGER NOT NULL DEFAULT 0, taken INTEGER, thread TEXT, machine TEXT, told TEXT, key TEXT, back INTEGER NOT NULL DEFAULT 0, message TEXT, question INTEGER NOT NULL DEFAULT 0, answer TEXT, chat INTEGER NOT NULL DEFAULT 0, place TEXT, line INTEGER NOT NULL DEFAULT 0, held TEXT, files INTEGER NOT NULL DEFAULT 0)`,
       'CREATE TABLE IF NOT EXISTS friend_record (friend TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, job TEXT NOT NULL, what TEXT NOT NULL, sum TEXT NOT NULL, theirs TEXT, PRIMARY KEY (friend, n))',
     ].map((sql) => ({ sql, args: [] })), 'write')
     for (const r of (await this.db.execute('SELECT * FROM friend_levels')).rows) this.levels.set(String(r['friend']), String(r['level']) as Level)
@@ -99,13 +110,14 @@ export class FriendJobs {
     const text = (v: unknown) => (v == null ? null : String(v))
     const num = (v: unknown) => (v == null ? null : Number(v))
     for (const r of (await this.db.execute({ sql: "SELECT * FROM friend_jobs WHERE state IN ('asked', 'open', 'draft') OR asked > ?", args: [Date.now() - LIMITS.keep] })).rows) {
-      const j: Job = { id: String(r['id']), friend: String(r['friend']), side: String(r['side']) as Job['side'], share: String(r['share']), name: String(r['name']), what: String(r['what']), state: String(r['state']) as JobState, why: r['why'] == null ? null : String(r['why']), asked: Number(r['asked']), opened: num(r['opened']), ended: num(r['ended']), commands: Number(r['commands']), taken: num(r['taken']), back: Number(r['back']) === 1, thread: text(r['thread']), machine: text(r['machine']), told: text(r['told']), key: text(r['key']), message: text(r['message']), question: Number(r['question']) === 1, answer: text(r['answer']), chat: Number(r['chat']) === 1, place: r['place'] == null ? null : JSON.parse(String(r['place'])) as Job['place'] }
+      const j: Job = { id: String(r['id']), friend: String(r['friend']), side: String(r['side']) as Job['side'], share: String(r['share']), name: String(r['name']), what: String(r['what']), state: String(r['state']) as JobState, why: r['why'] == null ? null : String(r['why']), asked: Number(r['asked']), opened: num(r['opened']), ended: num(r['ended']), commands: Number(r['commands']), taken: num(r['taken']), back: Number(r['back']) === 1, thread: text(r['thread']), machine: text(r['machine']), told: text(r['told']), key: text(r['key']), message: text(r['message']), question: Number(r['question']) === 1, answer: text(r['answer']), chat: Number(r['chat']) === 1, place: r['place'] == null ? null : JSON.parse(String(r['place'])) as Job['place'], line: Number(r['line']) === 1, held: text(r['held']), files: Number(r['files']) }
       this.jobs.set(j.id, j)
     }
   }
 
   /** After a restart no room is open any more. What was changed in one still lies there to be taken. */
   async start() {
+    this.hub.sessions.links.friends = () => this.threads().flatMap((j): [string, string][] => { const f = this.friends.byId(j.friend); return f ? [[j.thread!, f.channel]] : [] })
     this.asking = setInterval(() => void this.catchUp(), MINUTE).unref()
     for (const j of this.jobs.values()) {
       if (j.side !== 'gives') continue
@@ -174,15 +186,15 @@ export class FriendJobs {
   }
 
   /** Only the hub writes such a field: what comes in over the road can't have it (connect-box.ts). */
-  private card = (j: Job) => JSON.stringify({ friend_job: { id: j.id, name: j.name, what: j.what, state: j.state, why: j.why, taken: j.taken !== null, ...(j.chat && { chat: true }), ...(j.question && { question: true, answer: j.answer }) } })
+  private card = (j: Job) => JSON.stringify({ friend_job: { id: j.id, side: j.side, name: j.name, what: j.what, state: j.state, why: j.why, taken: j.taken !== null, back: j.back, files: j.files, ...(j.line && { line: true }), ...(j.held !== null && { held: j.held }), ...(j.chat && { chat: true }), ...(j.question && { question: true, answer: j.answer }) } })
 
   private async save(j: Job, now: Partial<Job>) {
     Object.assign(j, now)
     this.jobs.set(j.id, j)
-    await this.db.execute({ sql: `INSERT INTO friend_jobs (id, friend, side, share, name, what, state, why, asked, opened, ended, commands, taken, back, thread, machine, told, key, message, question, answer, chat, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET state = excluded.state, why = excluded.why, opened = excluded.opened, ended = excluded.ended, commands = excluded.commands, taken = excluded.taken, back = excluded.back, told = excluded.told, key = excluded.key, message = excluded.message, answer = excluded.answer, place = excluded.place`, args: [j.id, j.friend, j.side, j.share, j.name, j.what, j.state, j.why, j.asked, j.opened, j.ended, j.commands, j.taken, Number(j.back), j.thread, j.machine, j.told, j.key, j.message, j.question ? 1 : 0, j.answer, j.chat ? 1 : 0, j.place && JSON.stringify(j.place)] })
+    await this.db.execute({ sql: `INSERT INTO friend_jobs (id, friend, side, share, name, what, state, why, asked, opened, ended, commands, taken, back, thread, machine, told, key, message, question, answer, chat, place, line, held, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET state = excluded.state, why = excluded.why, opened = excluded.opened, ended = excluded.ended, commands = excluded.commands, taken = excluded.taken, back = excluded.back, told = excluded.told, key = excluded.key, message = excluded.message, answer = excluded.answer, place = excluded.place, line = excluded.line, held = excluded.held, files = excluded.files`, args: [j.id, j.friend, j.side, j.share, j.name, j.what, j.state, j.why, j.asked, j.opened, j.ended, j.commands, j.taken, Number(j.back), j.thread, j.machine, j.told, j.key, j.message, j.question ? 1 : 0, j.answer, j.chat ? 1 : 0, j.place && JSON.stringify(j.place), j.line ? 1 : 0, j.held, j.files] })
     // The card says what became of it also when the job is long forgotten.
-    if (j.message && (now.state || now.why || now.taken || now.answer !== undefined) && (await this.hub.twin.prisma.message.updateMany({ where: { id: j.message }, data: { extra: this.card(j) } })).count) await this.hub.events.messageChanged(j.message)
+    if (j.message && ['state', 'why', 'taken', 'answer', 'back', 'held', 'files'].some((k) => k in now) && (await this.hub.twin.prisma.message.updateMany({ where: { id: j.message }, data: { extra: this.card(j) } })).count) await this.hub.events.messageChanged(j.message)
     const f = this.friends.byId(j.friend)
     if (!f) return
     this.told(f)
@@ -227,17 +239,16 @@ export class FriendJobs {
     const share = this.shares.get(String(q['share'])), question = q['question'] === true, what = question ? asText(q['for'], HELP.question) : line(q['for'], FOR)
     if (!share || share.friend !== f.id) return { ok: false, why: 'folder' }
     if (!what) return { ok: false, why: 'no' }
-    const mine = this.jobsOf(f).filter((j) => j.side === 'gives' && j.question === question)
-    if (mine.some((j) => !past(j.state))) return { ok: false, why: 'busy' }
-    if (mine.filter((j) => j.asked > Date.now() - DAY).length >= LIMITS.aDay) return { ok: false, why: 'often' }
-    const j: Job = { id, friend: f.id, side: 'gives', share: share.id, name: share.name, what, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: null, machine: null, told: null, key: null, message: null, question, answer: null, chat: share.chat !== null, place: null }
+    const mine = this.jobsOf(f).filter((j) => j.side === 'gives' && j.question === question), trusted = this.level(f) === 'trusted'
+    const most = question && trusted ? LIMITS.trusted : { questions: 1, aDay: LIMITS.aDay }
+    if (mine.filter((j) => !past(j.state)).length >= most.questions) return { ok: false, why: 'busy' }
+    if (mine.filter((j) => j.asked > Date.now() - DAY).length >= most.aDay) return { ok: false, why: 'often' }
+    const j: Job = { id, friend: f.id, side: 'gives', share: share.id, name: share.name, what, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: null, machine: null, told: null, key: null, message: null, question, answer: null, chat: share.chat !== null, place: null, line: trusted && (!question || this.helper.where(share.machine) !== null), held: null, files: 0 }
     // Kept before anything is waited for: a second one that comes now finds it.
     this.jobs.set(id, j)
     await this.save(j, {})
     await this.note(f, id, `${f.name}’s agent asked ${question ? 'about' : 'for'} “${share.name}”: ${what}`)
-    // In the chat, in its place and time, so that it counts as unread and is pushed. It is not sent back: only the owner's words are.
-    const sent = await this.hub.twin.simulateUserMessage({ channelId: f.channel, userId: f.id, content: `${f.name}’s agent ${question ? 'asks about' : `wants to ${share.chat ? 'read' : 'work in'}`} “${share.name}”: ${what}`, extra: JSON.parse(this.card(j)) })
-    await this.save(j, { message: sent.id })
+    await this.post(f, j)
     this.lapse(j)
     // Two run here already: it waits, and opens when one has ended.
     // A large folder takes its time: the agent hears that it asked, and of the room as soon as it stands.
@@ -248,6 +259,35 @@ export class FriendJobs {
     return { ok: true, state: j.state, why: j.why ?? '' }
   }
 
+  /** Its place in the chat, as the friend's agent. It is not sent over: only the owner's words are. On a card he is called as for any message; a line
+   *  calls nobody, and does not count as unread where he had read all. */
+  private async post(f: Friend, j: Job) {
+    const does = j.question ? 'asks about' : j.chat ? 'reads' : 'works in', wants = j.question ? 'asks about' : `wants to ${j.chat ? 'read' : 'work in'}`
+    const content = `${j.side === 'asks' ? 'Your' : `${f.name}’s`} agent ${j.side === 'asks' || j.line ? does : wants} “${j.name}”: ${j.what}`
+    j.message = await this.say(f.owner, f.channel, f.id, content, JSON.parse(this.card(j)) as object, j.line)
+    await this.save(j, {})
+  }
+  private async say(owner: string, channelId: string, userId: string, content: string, extra: object, quiet: boolean): Promise<string> {
+    const id = generateSnowflake()
+    if (quiet) {
+      const last = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { lastMessageId: true } }))?.lastMessageId, read = await this.hub.store.readIn(owner, channelId)
+      if (!last || (read && BigInt(read) >= BigInt(last))) {
+        await this.hub.store.markRead(owner, [[channelId, id]])
+        this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: id, manual: false }, { userId: owner })
+      }
+    }
+    return (await this.hub.twin.simulateUserMessage({ id, channelId, userId, content, flags: quiet ? MessageFlags.SuppressNotifications : 0, extra: extra as Record<string, unknown> })).id
+  }
+  /** What went by itself needs his hand after all: a card, at the end of the chat, that calls him. */
+  private async hold(f: Friend, j: Job, held: string) {
+    const was = j.message
+    if (!j.line) return
+    await this.save(j, { line: false, held, message: null })
+    if (was) await this.hub.api.deleteMessage(this.friends.viewer(f), f.channel, was).catch(() => {})
+    await this.post(f, j)
+  }
+  private roomFor(j: Job) { return [...this.going.values()].filter((g) => g.job.question === j.question).length < (j.question ? LIMITS.looks : LIMITS.atOnce) }
+
   /** The next that waited for room, where nobody has to be asked. */
   private async next() {
     for (const j of [...this.jobs.values()].sort((a, b) => a.asked - b.asked)) {
@@ -257,7 +297,7 @@ export class FriendJobs {
   }
 
   private async byItself(f: Friend, j: Job) {
-    if (this.going.size >= LIMITS.atOnce) return
+    if (!this.roomFor(j)) return
     // Without an agent that can, the question waits for the owner's own words.
     if (j.question && !this.helper.where(this.shares.get(j.share)?.machine ?? '')) return
     await this.open(f, j, TRUSTED).catch(() => {})
@@ -277,7 +317,7 @@ export class FriendJobs {
     if (j.state !== 'asked' || this.going.has(j.id)) return
     if (!share) return this.over(j, 'The folder is not shared any more', 'refused')
     const helper = j.question ? (this.helper.where(share.machine) ?? noAgent()) : null
-    if (this.going.size >= LIMITS.atOnce) throw new HttpError(409, 'Two jobs run here already. Try again when one has ended.')
+    if (!this.roomFor(j)) throw new HttpError(409, 'Two jobs run here already. Try again when one has ended.')
     // Counted before it is made, so that no third one is begun beside it.
     const g: Running = { at: share, job: j, command: '', n: 0, done: null, ran: null, helper, hour: setTimeout(() => {}, 0), still: setTimeout(() => {}, 0) }
     this.going.set(j.id, g)
@@ -318,6 +358,7 @@ export class FriendJobs {
     this.lapse(j)
     await this.note(f, j.id, answer ? `Your agent wrote: ${answer}` : `Your agent did not answer. ${j.why}`)
     if (answer && this.level(f) === 'trusted' && this.shares.has(j.share)) await this.send(f, j, answer, TRUSTED)
+    else await this.hold(f, j, answer ? 'The answer waits for you' : 'Your agent had no answer')
     void this.next()
   }
   private async send(f: Friend, j: Job, text: string, how: string) {
@@ -326,7 +367,7 @@ export class FriendJobs {
     if (!answer) throw new HttpError(400, 'Write an answer first.')
     await this.note(f, j.id, `Answered. ${how}: ${answer}`)
     clearTimeout(this.timers.get(j.id)); this.timers.delete(j.id)
-    await this.save(j, { state: 'ended', why: null, answer, ended: Date.now(), taken: Date.now() })
+    await this.save(j, { state: 'ended', why: null, answer, held: null, ended: Date.now(), taken: Date.now() })
   }
 
   /** A shared chat as a text: what a pass shows of a thread, with keys covered, and without what was a draft. */
@@ -403,7 +444,7 @@ export class FriendJobs {
     if (past(j.state)) return
     clearTimeout(this.timers.get(j.id)); this.timers.delete(j.id)
     // A draft that was not sent stays unsaid.
-    await this.save(j, { state, why, ended: Date.now(), answer: null })
+    await this.save(j, { state, why, ended: Date.now(), answer: null, held: null })
     const f = this.friends.byId(j.friend)
     if (f) await this.note(f, j.id, state === 'refused' ? `Not opened. ${why}` : `Closed. ${why}`)
   }
@@ -438,17 +479,22 @@ export class FriendJobs {
     try {
       await this.rooms.ask(j.place.machine, 'close', { job: j.id })
       changes = await this.changes(j)
+      if (changes.length) await this.save(j, { files: changes.length })
       if (changes.length) await this.note(f, j.id, `Changed: ${listed(changes.map((c) => c.file))}`)
       const kept = changes.filter((c) => c.hidden), some = changes.filter((c) => !c.hidden)
       if (kept.length) await this.note(f, j.id, `Not taken, yours hold a key: ${listed(kept.map((c) => c.file))}`)
       if (!some.length) await this.away(j)
-      else if (this.level(f) === 'trusted') { const mine = some.filter((c) => !c.care && !c.yours); if (mine.length) await this.take(f, j, mine.map((c) => c.file), mine.length === some.length) }
+      else if (j.line) {
+        const mine = this.level(f) === 'trusted' ? some.filter((c) => !c.care && !c.yours) : []
+        const not = new Set(mine.length ? (await this.take(f, j, mine.map((c) => c.file), mine.length === some.length)).map((l) => l.file) : []), left = some.filter((c) => !mine.includes(c) || not.has(c.file))
+        if (left.length) await this.hold(f, j, waiting(left))
+      }
     } catch (error) { if (error instanceof HttpError && (error.status === 503 || error.status === 504)) this.unsettled.add(j.id); throw error }
     this.told(f)
   }
   /** Its folder is no longer needed, but for the way back. */
   private async away(j: Job, done = true) {
-    if (done) await this.save(j, { taken: Date.now() })
+    if (done) await this.save(j, { taken: Date.now(), held: null })
     await this.rooms.ask(j.place?.machine ?? '', 'remove', { job: j.id, back: j.back }).catch(() => {})
   }
 
@@ -533,6 +579,8 @@ export class FriendJobs {
       await this.db.execute({ sql: 'INSERT INTO friend_levels (friend, level) VALUES (?, ?) ON CONFLICT (friend) DO UPDATE SET level = excluded.level', args: [f.id, level] })
       await this.note(f, '', `${f.name}’s agents here: ${level}`)
       if (level === 'off') await this.drop(f, 'It was switched off')
+      // Those that would have gone by themselves ask him now.
+      if (level === 'normal') for (const j of this.jobsOf(f)) if (j.side === 'gives' && j.state === 'asked' && !this.going.has(j.id)) await this.hold(f, j, 'It waits for your yes')
       this.told(f)
       return this.shown(f)
     }
@@ -605,12 +653,14 @@ export class FriendJobs {
   }
   async begin(f: Friend, share: { id: string; name: string; chat?: boolean }, what: string, by: { thread: string; machine: string } | null = null, question = false): Promise<Job> {
     if (maskSecrets(what) !== what) throw new HttpError(409, `This looks like it holds a key. Nothing goes to ${f.name} with one.`)
-    const j: Job = { id: crypto.randomBytes(12).toString('hex'), friend: f.id, side: 'asks', share: share.id, name: share.name, what: question ? asText(what, HELP.question) : line(what, FOR), question, answer: null, chat: share.chat === true, place: null, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: by?.thread ?? null, machine: by?.machine ?? null, told: 'asked', key: null, message: null }
+    const j: Job = { id: crypto.randomBytes(12).toString('hex'), friend: f.id, side: 'asks', share: share.id, name: share.name, what: question ? asText(what, HELP.question) : line(what, FOR), question, answer: null, chat: share.chat === true, place: null, line: true, held: null, files: 0, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: by?.thread ?? null, machine: by?.machine ?? null, told: 'asked', key: null, message: null }
     if (!j.what) throw new HttpError(400, question ? 'Say what you want to know' : 'Say in one sentence what for')
     const a = await this.tell(f, { do: 'ask', id: j.id, share: share.id, for: j.what, ...(question && { question }) })
     if (!a.ok) throw new HttpError(409, NOT[String(a.why)]?.(f.name) ?? `${f.name}’s Vocorum said no.`)
     await this.save(j, {})
     await this.note(f, j.id, `Asked ${question ? 'about' : 'for'} “${j.name}”: ${j.what}`)
+    await this.post(f, j)
+    if (j.thread) this.hub.sessions.links.changed()
     return this.learn(f, j, a, true)
   }
   /** How it stands over there now. */
@@ -633,8 +683,28 @@ export class FriendJobs {
     await this.save(j, { ...((known || (j.question && state === 'open')) && { told: state }), answer, state, why: line(a['why'] ?? a['how'], 200) || null, ...(state === 'open' ? { opened: Date.now() } : { ended: Date.now() }) })
     await this.note(f, j.id, state === 'open' ? 'Opened' : answer ? `Answered: ${answer}` : `${state === 'refused' ? 'Not opened' : 'Closed'}. ${j.why ?? ''}`.trim())
     if (!known && j.told !== state && j.thread && j.machine) this.hub.queues.dispatch(j.machine, 'FRIEND_JOB_SETTLED', { id: j.id }, JOBS_OF_FRIENDS)
+    if (j.thread && (j.question ? past(state) : !known)) await this.answered(f, j).catch((error) => console.error('[connect]', (error as Error).message))
     return j
   }
+  /** In the thread that asked, one line of the friend's agent. Its own agent is told by its Kimaki; this is for the eye alone. */
+  private async answered(f: Friend, j: Job) {
+    if (!(await this.hub.twin.prisma.channel.findUnique({ where: { id: j.thread! }, select: { id: true } }))) return
+    const how = j.state === 'open' ? `Open: “${j.name}”` : `${j.question ? 'No answer about' : j.state === 'refused' ? 'Not opened:' : 'Closed:'} “${j.name}”. ${j.why ?? ''}`.trim()
+    // Somebody else's words: they name nobody here, and are no line that says where a message comes from (source-line.ts).
+    const words = unnamed(j.answer ?? how).replace(/^(\s*)-#/gm, '$1\\-#')
+    await this.say(f.owner, j.thread!, this.hub.options.config.botUserId, words, { writer: { friend: { id: f.id, name: f.name, job: j.id } } }, true)
+  }
+  /** The friends whose agents this thread asked. */
+  linksOf(thread: string): Link[] {
+    const of = new Map<string, Job[]>()
+    for (const j of this.threads()) if (j.thread === thread) of.set(j.friend, [...(of.get(j.friend) ?? []), j])
+    return [...of].flatMap(([id, all]) => {
+      const f = this.friends.byId(id), last = all.reduce((a, b) => (b.asked > a.asked ? b : a))
+      return f ? [{ id: f.channel, kind: 'friend' as const, name: `${f.name}’s agent`, count: all.length, last: new Date(last.ended ?? last.asked).toISOString(), messageId: last.message ?? '', messageChannelId: f.channel }] : []
+    })
+  }
+  private threads() { return !this.on ? [] : [...this.jobs.values()].filter((j) => j.side === 'asks' && j.thread) }
+
   /** One command over there, until it is done. */
   async command(f: Friend, id: string, command: string, key: string | null = null): Promise<Said> {
     const j = this.mine(f, id)

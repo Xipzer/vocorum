@@ -74,7 +74,8 @@ test('asked, one yes, commands, the end, and what was changed waits to be taken'
   await expect(jobs(robin).command(robin.friend(), j.id, 'ls')).rejects.toThrow('over')
   expect(await last()).toMatchObject({ state: 'ended', commands: 2, taken: null })
   expect(await card()).toMatchObject({ friend_job: { state: 'ended', why: 'Robin’s agent was done', what: 'Run the tests' } })
-  expect(JSON.stringify(await robin.device.json(`/client/channels/${robin.friend().channel}/messages`))).not.toContain('friend_job')
+  // Over there it is one line, of its own agent; the card did not go over.
+  expect((await robin.device.json(`/client/channels/${robin.friend().channel}/messages`)).messages.flatMap((m: { friend_job?: object }) => m.friend_job ?? [])).toMatchObject([{ side: 'asks', line: true, state: 'ended' }])
   const { changes } = await hand(`jobs/${j.id}/changes`, 'GET')
   expect(changes.map((c: { file: string; care: boolean }) => [c.file, c.care])).toEqual([['run.sh', true], ['src/cart.ts', false]])
   expect(changes.map((c: { added: number; removed: number }) => [c.added, c.removed])).toEqual([[1, 0], [1, 0]])
@@ -371,7 +372,7 @@ test('Trusted, while two run already: it waits, and opens when one ends', { time
   const was = LIMITS.atOnce, going = jobs(sam)['going']
   LIMITS.atOnce = 1
   // Somebody else's.
-  going.set('other', { job: { id: 'other' } } as never)
+  going.set('other', { job: { id: 'other', question: false } } as never)
   const j = await ask()
   expect(j.state).toBe('asked')
   going.delete('other')

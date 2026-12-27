@@ -948,7 +948,8 @@ export class ClientApi {
     if ((params = match('/client/channels/:id/links', pathname)) && method === 'GET') {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       const view = await this.hub.access.view(v.userId)
-      return send(200, { links: (await this.hub.sessions.links.of(params['id']!, readable(view))).filter((link) => view.listed.has(link.id)) })
+      const links = (await this.hub.sessions.links.of(params['id']!, readable(view))).filter((link) => view.listed.has(link.id))
+      return send(200, { links: this.hub.access.isHubOwner(v.userId) ? [...this.hub.friends.jobs.linksOf(params['id']!), ...links] : links })
     }
     const mode = await this.hub.channelCoordinator.handleClient(req, pathname, v)
     if (mode !== undefined) return send(200, mode)

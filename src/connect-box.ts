@@ -37,7 +37,7 @@ type Item = { n: number; do: (typeof DO)[number]; id?: string; text?: string; wh
 
 const sum = (text: string) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 32)
 /** Numbers of people, channels and pictures mean something on one hub alone, and would name somebody else on the other. */
-const unnamed = (text: string) => text.replace(/<(@[&!]?|#)(\d{1,20})>/g, '$1$2').replace(/<a?:(\w{1,32}):\d{1,20}>/g, ':$1:')
+export const unnamed = (text: string) => text.replace(/<(@[&!]?|#)(\d{1,20})>/g, '$1$2').replace(/<a?:(\w{1,32}):\d{1,20}>/g, ':$1:')
 const words = (v: unknown, most: number) => (typeof v === 'string' ? unnamed(v.slice(0, most)) : '')
 const ref = (v: unknown): Ref | undefined => {
   const { mine, id } = (v ?? {}) as Record<string, unknown>

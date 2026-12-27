@@ -18,11 +18,12 @@ import { displayText } from './hidden-words.ts'
 import { cutText, hideSpoilers } from './spoiler-text.ts'
 import { cutTo } from './signs.ts'
 
-export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
+/** `friend`: the agent of a friend with a Vocorum of their own; `id` is the chat with him. */
+export type LinkKind = 'liaison' | 'friend' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
 // The last message between two sessions, as one line: where it was written, by whom, and when.
 export type Exchange = { messageId: string; channelId: string; authorId: string; at: string; text: string }
 // `out` and `in`: when this session last named the other, and the other last named it.
-export type Link = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: Exchange }
+export type Link = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: Exchange; name?: string }
 export type Ref = { thread?: string; session?: string; parent?: boolean }
 
 const SESSION = /\bses_[A-Za-z0-9]{24,28}\b/g
@@ -94,7 +95,10 @@ export class Links {
   ) {}
 
   // Coalesced: tell clients the link counts changed so open views reload theirs.
-  private changed() {
+  /** The chats with friends whose agents a thread asked: known to the hub's owner alone. */
+  friends: () => Iterable<[thread: string, chat: string]> = () => []
+
+  changed() {
     if (this.notify) return
     this.notify = setTimeout(() => {
       this.notify = null
@@ -297,7 +301,7 @@ export class Links {
       links.push({ id, kind, count: all.length, last, messageId: all[0]!.messageId, messageChannelId: all[0]!.from, out: newest(to), in: newest(from) })
     }
     await this.exchanges(links)
-    const rank: Record<LinkKind, number> = { liaison: 0, parent: 1, spawned: 2, mentions: 3, mentioned: 4 }
+    const rank: Record<LinkKind, number> = { liaison: 0, friend: 1, parent: 2, spawned: 3, mentions: 4, mentioned: 5 }
     return links.sort((a, b) => rank[a.kind] - rank[b.kind] || (a.last < b.last ? 1 : -1))
   }
 
@@ -325,6 +329,7 @@ export class Links {
     if (!this.scanned) return null
     const pairs = new Set<string>(), may = view && readable(view)
     for (const rows of this.byMessage.values()) for (const r of rows) if (!view || (may!.has(r.from) && view.listed.has(r.to))) pairs.add(r.from < r.to ? `${r.from}:${r.to}` : `${r.to}:${r.from}`)
+    if (!view) for (const [thread, chat] of this.friends()) pairs.add(`${thread}:${chat}`)
     const counts: Record<string, number> = {}
     for (const pair of pairs) for (const id of pair.split(':')) counts[id] = (counts[id] ?? 0) + 1
     return counts

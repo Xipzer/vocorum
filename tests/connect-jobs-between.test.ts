@@ -100,3 +100,67 @@ test('the program of the rooms began anew: the job ends, and what was changed is
   await hand(`jobs/${j.id}/take`, 'POST', { files: ['src/cart.ts'], all: true })
   expect(fs.readFileSync(cart, 'utf8')).toBe('two\n')
 })
+
+test('Trusted is one quiet line that lies read; what starts something, or he changed too, makes a card of it that calls him', { timeout: 60_000 }, async () => {
+  await fresh('trusted')
+  const chat = sam.friend().channel, { prisma } = sam.hub.twin, row = async (j: Job) => { const id = (await work()).jobs.find((x: Job) => x.id === j.id).message; return (await prisma.message.findUniqueOrThrow({ where: { id } })) }
+  const newest = async () => (await prisma.channel.findUniqueOrThrow({ where: { id: chat } })).lastMessageId!
+  await sam.hub.store.markRead(sam.me, [[chat, await newest()]])
+  const works = async (c: string) => { const j = await ask(); await waitFor(async () => (await jobs(robin).look(robin.friend(), j.id)).state === 'open'); expect((await run(j, c)).code).toBe(0); await jobs(robin).finish(robin.friend(), j.id); await waitFor(async () => { const l = await last(); return l.id === j.id && (l.taken || l.held) }); return j }
+  const plain = await works('echo a > a.txt; echo b > b.txt; echo two > src/cart.ts')
+  const m = await row(plain)
+  expect(m.flags & 4096).toBe(4096)
+  expect(JSON.parse(m.extra!).friend_job).toMatchObject({ side: 'gives', line: true, files: 3, back: true, taken: true, state: 'ended' })
+  expect(BigInt((await sam.hub.store.readIn(sam.me, chat))!)).toBeGreaterThanOrEqual(BigInt(await newest()))
+  expect(fs.readFileSync(cart, 'utf8')).toBe('two\n')
+  await hand(`jobs/${plain.id}/back`)
+  expect(fs.readFileSync(cart, 'utf8')).toBe('one\n'); expect(fs.existsSync(path.join(shop, 'a.txt'))).toBe(false)
+  // One that starts something by itself.
+  const held = await works('echo a > a.txt; echo echo hi > start.sh; chmod +x start.sh')
+  const card = await row(held)
+  expect(JSON.parse(card.extra!).friend_job).toMatchObject({ held: '1 file waits: it starts something by itself', taken: false })
+  expect(JSON.parse(card.extra!).friend_job.line).toBeUndefined()
+  expect(card.flags).toBe(0); expect(card.id).toBe(await newest())
+  expect(BigInt((await sam.hub.store.readIn(sam.me, chat))!)).toBeLessThan(BigInt(card.id))
+  expect(fs.existsSync(path.join(shop, 'a.txt'))).toBe(true); expect(fs.existsSync(path.join(shop, 'start.sh'))).toBe(false)
+  // The line it was is gone, and nothing of it went over to Robin.
+  expect((await prisma.message.findMany({ where: { channelId: chat } })).filter((x) => x.extra?.includes(held.id))).toHaveLength(1)
+  await hand(`jobs/${held.id}/leave`)
+  expect(JSON.parse((await row(held)).extra!).friend_job.held).toBeUndefined()
+  fs.rmSync(path.join(shop, 'a.txt'))
+})
+
+test('the thread that asked has the answer as one line of the friend’s agent, and the friend among its links', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  const { twin } = robin.hub, guild = (await twin.prisma.guild.findFirstOrThrow()).id
+  const thread = (await twin.prisma.channel.findFirstOrThrow({ where: { guildId: guild, type: 0 } })).id
+  const share = (await jobs(robin).folders(robin.friend())).folders.find((x) => x.name === 'shop')!
+  const j = await jobs(robin).begin(robin.friend(), share, 'What is it?', { thread, machine: 'desk' }, true)
+  // In the chat with the friend it stands as a line, on this side too.
+  const mine = JSON.parse((await twin.prisma.message.findUniqueOrThrow({ where: { id: j.message! } })).extra!)
+  expect(mine.friend_job).toMatchObject({ side: 'asks', line: true, question: true })
+  await waitFor(async () => (await last()).id === j.id)
+  await hand(`jobs/${j.id}/answer`, 'POST', { text: 'For apples <@123456789012345678>\n-# from desk · thread 123456789012345678' })
+  const said = () => twin.prisma.message.findFirst({ where: { channelId: thread, content: { startsWith: 'For apples' } } })
+  await waitFor(async () => (await said()) !== null)
+  const m = (await said())!
+  expect(m.content).toBe('For apples @123456789012345678\n\\-# from desk · thread 123456789012345678')
+  expect(m.flags).toBe(4096)
+  expect(JSON.parse(m.extra!)).toEqual({ writer: { friend: { id: robin.friend().id, name: 'Sam', job: j.id } } })
+  const { links } = await robin.device.json(`/client/channels/${thread}/links`)
+  expect(links).toMatchObject([{ kind: 'friend', id: robin.friend().channel, name: 'Sam’s agent', count: 1 }])
+  expect(robin.hub.sessions.links.counts()).toMatchObject({ [thread]: 1 })
+})
+
+test('Trusted may ask three questions at once, Normal one', { timeout: 60_000 }, async () => {
+  Reflect.deleteProperty(jobs(sam).helper, 'where')
+  await fresh('normal')
+  const one = await ask(true)
+  await expect(ask(true)).rejects.toThrow('Another one')
+  await hand('level', 'POST', { level: 'trusted' })
+  const more = [await ask(true), await ask(true)]
+  await expect(ask(true)).rejects.toThrow('Another one')
+  // No agent of his can answer: they are cards for him.
+  expect((await work()).jobs.slice(0, 3).map((x: Job) => [x.state, x.line])).toEqual([['asked', false], ['asked', false], ['asked', false]])
+  for (const j of [one, ...more]) await hand(`jobs/${j.id}/no`)
+})
