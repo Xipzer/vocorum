@@ -374,7 +374,9 @@ impl Hub {
     Ok(hub)
   }
 
-  /// Nothing comes over these connections any more: what still waits on one hears so now, not when TCP gives up.
+  /// Nothing seems to come over these connections any more: what still waits on one hears so now, not when TCP gives up. A
+  /// change only where its connection does not answer a question either: a hub that stood still answers on the new line and
+  /// on this one in the same moment, and may be at work on it.
   pub fn over(&self) {
     self.dead.send_replace(true);
   }
@@ -705,9 +707,16 @@ impl Hub {
       let (http, over) = line.take().map_err(HubError::Other)?;
       let began = std::time::Instant::now();
       let ping = || crate::line::send(http.head(self.url("/client/auth/status")).header(KEY_HEADER, &self.config.key_id));
+      let given_up = async {
+        self.gone().await;
+        if !crate::line::silent(&line.heard, began, GIVEN_UP, ping).await {
+          std::future::pending::<()>().await;
+        }
+      };
       let answer = tokio::select! {
         answer = crate::line::send(ask(&http)) => answer,
         _ = crate::line::died(&line.heard, began, STILL, ping) => return Err(cut()),
+        _ = given_up => return Err(cut()),
       };
       match answer {
         Ok(response) => return Ok(over.carries(response)),
@@ -743,6 +752,7 @@ impl Hub {
     let mut retried = false;
     let _goes_up = line.heard.goes_up(body.len());
     let cut = if crate::protocol::writes(&method) { unanswered } else { no_way };
+    let again = !crate::protocol::writes(&method) || crate::protocol::twice(&method, path_and_query);
     loop {
       let token = self.token().await?;
       let asked = self.over_line(line, cut, |http| {
@@ -753,7 +763,7 @@ impl Hub {
       let mut dead = self.dead.subscribe();
       let response = tokio::select! {
         response = asked => response?,
-        _ = dead.wait_for(|dead| *dead) => return Err(cut()),
+        _ = dead.wait_for(|dead| *dead), if again => return Err(cut()),
       };
       if response.status() == reqwest::StatusCode::UNAUTHORIZED && !retried {
         self.invalidate(&token).await;
@@ -815,6 +825,8 @@ impl AsyncWrite for Tcp {
 
 /// How long an old connection may leave a small question without an answer, the hub being there again on a new one.
 const STILL: Duration = Duration::from_secs(5);
+/// The same for one that was given up (`Hub::over`): its event stream has left a question open for longer already.
+const GIVEN_UP: Duration = Duration::from_secs(1);
 
 /// A quiet connection is asked for a sign of life after the first time, then in rounds of the second, this many before it ends.
 const PROVES: (Duration, Duration, u32) = (Duration::from_secs(10), Duration::from_secs(5), 3);

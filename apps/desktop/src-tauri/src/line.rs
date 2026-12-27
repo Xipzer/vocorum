@@ -269,14 +269,22 @@ pub async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::
 /// after as long again. A hub that stands still greets nobody. HTTP/1.1 (a hub of before) asks it over a connection of its
 /// own, so there nothing ends here; the system's own proof (hub.rs PROVES) does.
 pub async fn died<F: std::future::Future>(heard: &Heard, began: Instant, limit: Duration, asked: impl Fn() -> F) {
+  while !silent(heard, began, limit, &asked).await {
+    tokio::time::sleep(limit).await;
+  }
+}
+
+/// `died`, asked once.
+pub async fn silent<F: std::future::Future>(heard: &Heard, began: Instant, limit: Duration, asked: impl Fn() -> F) -> bool {
   loop {
     let greeted = heard.greeted_since(began).await;
     let waits = limit + Duration::from_secs((heard.0.ahead.load(Ordering::Relaxed).min(AHEAD) / SLOWEST) as u64);
-    match tokio::time::timeout(waits, asked()).await {
-      // The stream broke off meanwhile: it counts from the next one.
-      Err(_) if *heard.0.greeted.borrow() == Some(greeted) => return,
-      Err(_) => {}
-      Ok(_) => tokio::time::sleep(limit).await,
+    if tokio::time::timeout(waits, asked()).await.is_ok() {
+      return false;
+    }
+    // Else the stream broke off meanwhile: it counts from the next one.
+    if *heard.0.greeted.borrow() == Some(greeted) {
+      return true;
     }
   }
 }
@@ -348,6 +356,8 @@ mod tests {
     let at = Instant::now();
     died(&heard, began, LIMIT, never).await;
     assert!((LIMIT..LIMIT * 3).contains(&at.elapsed()));
+    assert!(silent(&heard, began, LIMIT, never).await);
+    assert!(!silent(&heard, began, LIMIT, || std::future::ready(())).await);
     // The new stream broke off as the question was open: it counts from the next greeting.
     let at = Instant::now();
     let breaks = async {

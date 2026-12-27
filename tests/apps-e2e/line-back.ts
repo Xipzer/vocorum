@@ -2,7 +2,7 @@
 // through a relay on the hub's own ports of another address; while the line is gone it takes every connection and carries
 // nothing, and those made then stay without an answer for good, as after lost packets.
 //
-//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press|change] [hidden] [seconds gone]
+//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press|change|message] [hidden] [seconds gone]
 //
 // asks: the page puts small questions meanwhile, as it does while the line is down: one every 0.5 s, every 3 s after 3 minutes,
 // each given up after 4 s. refused: the hub no longer
@@ -12,7 +12,7 @@
 // works: the same as stands, and the hub works on the change for twenty seconds. upload: files go up over a slow line as the event
 // stream begins anew. press: an agent's button in the tunnel, each second time heard by the hub, whose answer is lost.
 // change: he makes a new channel private in its settings; what the hub got and what the page says. After it which of the above
-// it is: stands, works, tunnel or dies.
+// it is: stands, works, tunnel or dies. message: he sends one on a line that died; press takes dies too.
 
 import net from 'node:net'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Events, type AnyThreadChannel } from 'discord.js'
@@ -105,7 +105,27 @@ try {
       await new Promise((r) => setTimeout(r, !down ? 20 : down < 180_000 ? 500 : 3000))
     } })(), 1)`)
   }
-  if (page === 'change') {
+  if (page === 'message') {
+    // Sent on a line that died, with new ones that work.
+    await run.eval(`(location.hash = '#/c/${hub.demo.kimaki.id}', 1)`)
+    await until('the message box', 20_000, () => run.eval<boolean>(`Boolean(document.querySelector('.chat .composer textarea'))`), 200)
+    for (let i = 0; i < Number(times); i++) {
+      await sleep(6_000)
+      line.dies()
+      await run.eval(`(() => {
+        const box = document.querySelector('.chat .composer textarea')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'message ${i}')
+        box.dispatchEvent(new Event('input', { bubbles: true }))
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+        return 1
+      })()`)
+      const count = () => hub.hub.twin.prisma.message.count({ where: { content: `message ${i}` } })
+      const there = Math.round(await until('the message', 90_000, async () => (await count()) > 0, 20))
+      await sleep(8_000)
+      console.log(JSON.stringify({ page, there, messages: await count(), said: await run.eval('[...document.querySelectorAll("[role=alert]")].map((e) => e.textContent.trim()).filter(Boolean)') }))
+      line.buries()
+    }
+  } else if (page === 'change') {
     for (let i = 0; i < Number(times); i++) {
       const channel = await hub.demo.kimaki.guild.channels.create({ name: `change-${i}` })
       await run.eval(`(location.hash = '#/c/${channel.id}', 1)`)
@@ -145,9 +165,10 @@ try {
       const press = `[...document.querySelectorAll('.message button:not([disabled])')].find((b) => b.textContent.includes('Go on then'))`
       await until('the button', 20_000, () => run.eval<boolean>(`Boolean(${press})`), 200)
       const [before, heard] = [pressed, i % 2 === 1]
-      line.leaves(heard)
+      if (seen === 'dies') line.dies()
+      else line.leaves(heard)
       await run.eval(`(${press}.click(), 1)`)
-      await sleep(12_000)
+      if (seen !== 'dies') await sleep(12_000)
       const inside = pressed - before
       line.comes()
       const began = performance.now()

@@ -517,7 +517,7 @@ pub fn writes(method: &reqwest::Method) -> bool {
 
 /// Whether the hub may be asked this twice. Of an upload in parts it takes each byte once: a part only where the last one
 /// ended, and else it says where that is. Begun or finished twice it is still one file.
-fn twice(method: &reqwest::Method, path: &str) -> bool {
+pub fn twice(method: &reqwest::Method, path: &str) -> bool {
   method == reqwest::Method::GET || path.starts_with("/client/uploads/parts")
 }
 
