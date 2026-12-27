@@ -735,7 +735,8 @@ select.settings-input {
 }
 .settings-two {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* A field has a width of its own, wider than half a narrow card. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1077,15 +1078,21 @@ select.settings-input {
 }
 .settings-list-edit {
   flex: 1;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: 8px;
 }
+/* Its Save stands in it: with less than this beside Cancel, that goes under it. */
 .settings-list-edit .settings-field {
-  flex: 1;
+  flex: 1 1 220px;
+  min-width: 0;
 }
+/* On the middle of the field it stands beside, as the field's own Save (.settings-field-row). */
 .settings-list-edit > .button {
-  margin-bottom: 8px;
+  margin-bottom: calc(8px + (var(--set-field, 40px) - 32px) / 2);
 }
 .settings-online {
   flex: none;
@@ -1641,6 +1648,7 @@ select.settings-input {
    is drawn (SheetDismiss: not on a touch screen); the title starts where the rows do. */
 .menu-drawer .settings-push.list .settings-phone-head {
   grid-template-columns: minmax(0, 1fr) 44px;
+  padding-inline: 16px;
 }
 .menu-drawer .settings-push.list .settings-phone-head > span:first-child {
   display: none;
@@ -1733,8 +1741,7 @@ select.settings-input {
 .settings-layer.phone .settings-member-main > .icon-button {
   margin-block: 4px;
 }
-.settings-field + .settings-actions,
-.settings-feedback + .settings-actions,
+.settings-field + .settings-said:empty + .settings-actions,
 .settings-said:has(> .settings-feedback) + .settings-actions {
   margin-top: 8px;
 }
@@ -2158,7 +2165,7 @@ select.settings-input {
 
 /* The app's version and build at the end of the sections: small, muted, selectable to copy. */
 .settings-version {
-  margin: 16px 10px 0;
+  margin: 16px 8px 0;
   font-size: 12px;
   line-height: 16px;
   color: var(--text-muted);
@@ -2379,6 +2386,9 @@ select.settings-input {
   .settings-machine-colour:hover { background: var(--fill-hover); color: var(--text-strong); }
 }
 .settings-machine > [id]:not([hidden]) { container-type: inline-size; padding: 4px 0 12px; }
+/* On a phone the card's row round both has the room (.settings-list > *). */
+.settings-layer.phone .settings-machine > .settings-item { min-height: calc(var(--sheet-row-h) - 20px); padding: 0; }
+.settings-layer.phone .settings-machine > [id]:not([hidden]) { padding-bottom: 6px; }
 .colour-choice {
   display: grid;
   grid-template-columns: auto auto;

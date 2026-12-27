@@ -840,14 +840,14 @@ function MachineColours() {
   }
   return (
     <Group title="Machines" note="A role's colour comes first.">
-      {machines.map(([machine, bot]) => {
+      <div className="settings-list">{machines.map(([machine, bot]) => {
         const current = bot.color != null ? hex(bot.color) : null
         return (
           <MachineColour key={`${machine}:${bot.discord_user_id}`} name={bot.name} machine={machine} colour={current}>
             <ColourChoice target={`machine:${machine}`} machine={{ name: machine, id: bot.discord_user_id }} label={`${bot.name} colour`} value={current} onSave={(color, active) => save(machine, bot.discord_user_id, color, active)} />
           </MachineColour>
         )
-      })}
+      })}</div>
     </Group>
   )
 }
