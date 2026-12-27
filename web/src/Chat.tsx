@@ -1027,12 +1027,13 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
   </>
 }
 /** All that it wrote. Each of several begins with who it is from: its thread, where that is known. */
-const RelayedWords = ({ said: { words, parts }, ctx }: { said: Relayed; ctx: MarkdownContext }) => parts
-  ? <><Markdown text={words.slice(0, words.indexOf('\n'))} ctx={ctx} />{parts.map((part, i) => <RelayedPart key={i} part={part} ctx={ctx} />)}</>
-  : <Markdown text={words} ctx={ctx} />
+const RelayedWords = ({ said: { words, parts }, ctx }: { said: Relayed; ctx: MarkdownContext }) => <>
+  {words && <Markdown text={words} ctx={ctx} />}
+  {parts?.map((part, i) => <RelayedPart key={i} part={part} ctx={ctx} />)}
+</>
 function RelayedPart({ part: { who, words, thread, at }, ctx }: { part: Part; ctx: MarkdownContext }) {
   const known = useStore((d) => Boolean(writerThread(d.state, { thread }))), person = !known && who
-  return <div className="relayed-part">{known ? <WriterThread id={thread!} at={at} ctx={ctx} /> : !person && <AgentName>Another agent</AgentName>}{!person && ' '}<Markdown text={person ? `${who} ${words}` : words} ctx={ctx} /></div>
+  return <div className="relayed-part">{known ? <WriterThread id={thread!} at={at} ctx={ctx} /> : !person && <AgentName>Another agent</AgentName>}{!person && ' '}<Markdown text={person ? `**${who}** ${words}` : words} ctx={ctx} /></div>
 }
 
 function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {
@@ -3965,7 +3966,7 @@ export function Chat({
     while (current() && waits < 10) {
       if (scroller.current?.querySelector(`#m-${id}`)) break
       const loaded = store.data.messages[channel.id]
-      const note = standsIn(loaded?.list, id)
+      const note = standsIn(loaded?.list, id, (m) => hasRow(m, loaded!.list) && !isToolOnly(m))
       if (note) { id = note; continue }
       // Another page being fetched does not prevent revealing a loaded job.
       if (loaded?.list.some(m => m.id === id && m.channel_id === channel.id)) {
@@ -4086,13 +4087,11 @@ export function Chat({
     const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(id, onEntry.after) && !snowflakeGt(id, onEntry.through)
     return Boolean(onReturn || (!following && seen && snowflakeGt(id, seen)))
   }
-  const unread = entry?.list.filter((m) => {
-    if (m.channel_id !== channel.id || m.private_reply || m.board_carrier || over.has(m.id)) return false
-    return isNew(m.id) && Boolean(heldAt || !(m.author.id === state.me.id || calledBy(m, state.me.id)))
-  })
+  const unread = entry?.list.filter((m) => isNew(m.id) && !over.has(m.id) && hasRow(m, entry.list)
+    && Boolean(heldAt || !(m.author.id === state.me.id || calledBy(m, state.me.id))))
   // The oldest loaded message is already new and older history is not loaded, or new messages
   // run into a gap that is not loaded: there are more.
-  const moreNew = Boolean(unread?.length && ((entry?.hasMore && unread[0]!.id === entry.list.find((m) => m.channel_id === channel.id && !m.private_reply)?.id) || entry?.gaps?.some((g) => !snowflakeGt(unread[0]!.id, g.before))))
+  const moreNew = Boolean(unread?.length && ((entry?.hasMore && unread[0]!.id === entry.list.find((m) => hasRow(m, entry.list))?.id) || entry?.gaps?.some((g) => !snowflakeGt(unread[0]!.id, g.before))))
   // On the way to the newest the list lets go of all before the last page: what is new still began where it did, and is
   // no fewer. The bar said another number and another time for as long as it still stood.
   const began = useRef<{ id: string; count: number; at?: string }>(undefined)

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type Message } from './api.ts'
 import { snowflakeGt, store, useLast } from './store.ts'
 import { known } from './known.ts'
+import { repeats } from './relayed.ts'
 
 const PAGE = 100
 export type UnreadLines = {
@@ -15,14 +16,19 @@ export type UnreadLines = {
   capped: boolean
   /** The oldest unread message. */
   first?: string
+  /** The newest message of the chat, also one that has no line. */
+  to?: string
 }
 const NONE: UnreadLines = { lines: [], count: 0, capped: false }
+
+/** What has a row in the chat is a line here. */
+const isLine = (m: Message) => !m.board_carrier && !repeats(m)
 
 const cards = known<UnreadLines>()
 /** What the card showed last, while nothing was said or read there since. */
 const cardOf = (channelId: string, seen: string | undefined) => {
   const kept = cards.get(`${channelId}:${seen}`)
-  return kept?.lines[0]?.id === store.last(channelId) ? kept : undefined
+  return kept?.to && kept.to === store.last(channelId) ? kept : undefined
 }
 store.onEvent((type, d) => {
   if (type === 'MESSAGE_UPDATE' || type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') cards.revise((kept, key) => key.startsWith(`${d.channel_id}:`) ? undefined : kept)
@@ -54,6 +60,7 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     let ids: Set<string> | null = null
     let lines: Message[] = []
     let first: string | undefined
+    let to: string | undefined
     let capped = false
     // Changes heard while a read is on its way: its page can be older than they are.
     let heard: Map<string, { m: Message; made: boolean } | null> | null = null
@@ -61,10 +68,11 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     const publish = () => {
       if (!live) return
       fail(channelId)
-      const card = { lines, count: ids!.size, capped, first }
+      const card = { lines, count: ids!.size, capped, first, to }
       cards.set(`${channelId}:${seen}`, card)
       setShown(card)
     }
+    const upTo = (id: string | undefined) => { if (id && (!to || snowflakeGt(id, to))) to = id }
     const add = (m: Message) => {
       if (ids!.has(m.id)) return
       if (ids!.size < PAGE) ids!.add(m.id)
@@ -76,12 +84,13 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     const read = async () => {
       const turn = ++reading
       const during = heard = new Map<string, { m: Message; made: boolean } | null>()
+      to = undefined
       try {
         const page = await api.newest(channelId, PAGE)
-        const unread = page.messages.filter((m) => !m.board_carrier && fresh(m.id))
+        const unread = page.messages.filter((m) => isLine(m) && fresh(m.id))
         // A page full of unread messages does not reach the first of them.
         const begins = seen && page.hasMore && page.messages.every((m) => fresh(m.id))
-          ? (await api.messagesAfter(channelId, seen, 2)).messages.find((m) => !m.board_carrier)?.id : undefined
+          ? (await api.messagesAfter(channelId, seen, 5)).messages.find(isLine)?.id : undefined
         if (!live || turn !== reading) return
         ids = new Set()
         lines = []
@@ -90,6 +99,7 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
         for (const m of unread) if (during.get(m.id) !== null) add({ ...m, ...during.get(m.id)?.m })
         for (const h of during.values()) if (h?.made) add(h.m)
         if (begins) first = begins
+        upTo(page.messages.findLast((m) => !m.board_carrier)?.id)
         publish()
       } catch {
         if (!live || turn !== reading || ids) return
@@ -113,8 +123,9 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     const stop = store.onEvent((type, d) => {
       if (d?.channel_id !== channelId) return
       if (type === 'MESSAGE_CREATE' && !d.board_carrier && fresh(d.id)) {
-        heard?.set(d.id, { m: d, made: true })
-        if (ids) { add(d); publish() }
+        upTo(d.id)
+        if (isLine(d)) heard?.set(d.id, { m: d, made: true })
+        if (ids) { if (isLine(d)) add(d); publish() }
       } else if (type === 'MESSAGE_UPDATE') {
         const change = (m?: Message): Message => ({ ...m, ...d })
         const before = heard?.get(d.id)
@@ -129,7 +140,7 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     // The chat moved past what was heard, as after a reconnect or a read that failed.
     check.current = () => {
       const newest = store.last(channelId)
-      if (!heard && newest && (!ids || snowflakeGt(newest, lines[0]?.id ?? seen))) void read()
+      if (!heard && newest && (!ids || snowflakeGt(newest, to ?? seen))) void read()
     }
     void read()
     return () => {

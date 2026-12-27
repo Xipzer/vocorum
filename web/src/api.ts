@@ -71,6 +71,9 @@ export type Message = {
   voice_marks?: Array<{ at: number; n: number }>
   /** Its words, which its agent's bot wrote out (spoken-words.tsx): only as it is drawn. */
   heard?: string
+  /** Of several taken together and written out once more: those that stand nowhere else in the chat, by their place among them,
+   *  from 0. Not there where the hub does not know. */
+  unsaid?: Array<{ part: number; writer?: Writer }>
   // Said aloud in a thread's talk and posted by the hub as its person's message (the Talk bot heard it).
   talk?: boolean
   // It took the place of this one: he went on after a pause, and the hub joined the two.

@@ -20,6 +20,7 @@ import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-
 import { AgentQueues } from './agent-queues.ts'
 import { Inbox } from './inbox.ts'
 import { envelopeSource, Writers } from './writers.ts'
+import { Merged } from './merged.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth, NotAMember, TAGGED } from './auth.ts'
@@ -225,6 +226,7 @@ export class Hub {
   readonly queues: AgentQueues
   readonly inbox: Inbox
   readonly writers: Writers
+  readonly merged: Merged
   readonly files: MessageFiles
   readonly events: ClientEvents
   readonly counts: ThreadCounts
@@ -351,6 +353,7 @@ export class Hub {
     this.queues = new AgentQueues(this)
     this.inbox = new Inbox(this)
     this.writers = new Writers(this)
+    this.merged = new Merged(this)
     this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
     this.attachments = new AttachmentStore(paths.attachments, readSecret(paths.signingKey), this.store, () => this.attachmentBaseUrl)

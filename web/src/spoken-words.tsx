@@ -4,6 +4,7 @@ import type { Message } from './api.ts'
 import { PlainWords } from './markdown.tsx'
 import { saidByTag } from './queue.ts'
 import { isVoiceNote } from './recording.ts'
+import { repeats } from './relayed.ts'
 import { agentWords } from './text.ts'
 
 const withFiles = (m: Message) => isVoiceNote(m) && (m.attachments?.length ?? 0) > 1
@@ -13,17 +14,20 @@ const noteOf = (m: Message, list: readonly Message[]) => {
   const note = list.find((n) => n.id === m.message_reference!.message_id)
   return note && withFiles(note) && note.channel_id === m.channel_id ? note : undefined
 }
-/** Where a message stands that has no row of its own because it is a note's words, or said by the head of what it answers. */
-export const standsIn = (list: readonly Message[] | undefined, id: string) => {
-  const m = list?.find((m) => m.id === id)
+/** Where a message stands that has no row of its own because it is a note's words, or said by the head of what it answers. One that
+ *  only repeats what stands in the chat: the row before it (`row` says what has one), or the first after it. */
+export const standsIn = (list: readonly Message[] | undefined, id: string, row: (m: Message) => boolean) => {
+  const at = list?.findIndex((m) => m.id === id) ?? -1, m = list?.[at]
+  if (m && repeats(m)) return (list!.slice(0, at).findLast(row) ?? list!.slice(at).find(row))?.id
   return m && (noteOf(m, list!)?.id ?? saidByTag(m, list!))
 }
-export const isWords = (m: Message, list: readonly Message[]) => Boolean(noteOf(m, list)) || saidByTag(m, list) !== undefined
+const unseen = (m: Message, list: readonly Message[]) => repeats(m) || saidByTag(m, list) !== undefined
+export const isWords = (m: Message, list: readonly Message[]) => Boolean(noteOf(m, list)) || unseen(m, list)
 
 const joined = new WeakMap<Message, { by: Message; row: Message }>()
 /** The rows as they are drawn: each such note with its words, and those without a row. */
 export function withWords(all: Message[]): Message[] {
-  const list = all.some((m) => saidByTag(m, all) !== undefined) ? all.filter((m) => saidByTag(m, all) === undefined) : all
+  const list = all.some((m) => unseen(m, all)) ? all.filter((m) => !unseen(m, all)) : all
   const words = new Map<Message, Message>()
   for (const m of list) { const note = noteOf(m, list); if (note && !words.has(note)) words.set(note, m) }
   if (!words.size) return list

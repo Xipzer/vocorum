@@ -1611,7 +1611,7 @@ export class ClientApi {
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
       return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id) }
     })))
-    return Promise.all(messages.map((message) => asRead(this.hub, v.userId, message)))
+    return Promise.all(messages.map(async (message) => asRead(this.hub, v.userId, await this.hub.merged.told(message))))
   }
 
   // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's. Nor by the id

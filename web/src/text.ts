@@ -11,7 +11,7 @@ import { mediaType } from '../../src/media-type.ts'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { modelWords } from '../../src/thread-model.ts'
 import { componentText } from '../../src/message-words.ts'
-import { WRITTEN } from '../../src/source-line.ts'
+import { NOTE, WRITTEN } from '../../src/source-line.ts'
 import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
@@ -172,9 +172,6 @@ export { machineLabel } from '../../src/shown-name.ts'
 
 // How a person is shown: their display name, else their username.
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
-
-// What Kimaki says under such a prompt, on its last lines.
-const NOTE = /^-# (?:Merged into one queued message|No longer queued|Still queued, see below|Removed from queue|Read <t:\d+:t>|Edited|One message deleted|News, starts no run)$/
 
 /** What another agent wrote, as its own words: a prompt the chat's bot wrote out for it (Kimaki's formatEcho) is small print
  *  after a mark, and says under it where it is from and that it waits. The head above and the queue say that. `notes`: what Kimaki says of it stays, as the small line it is. */

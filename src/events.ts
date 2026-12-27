@@ -24,6 +24,7 @@ import { messagePreview } from './preview-text.ts'
 import { Writing } from './writing.ts'
 import { AccessNews } from './access-news.ts'
 import { asRead, marked } from './thread-marks.ts'
+import { namesSource } from './writers.ts'
 import { ChannelType } from 'discord-api-types/v10'
 
 const LOG_SENT = process.env['VOCORUM_DEBUG'] === '1'
@@ -636,6 +637,7 @@ export class ClientEvents {
 
   private async deliverToReaders(event: string, data: unknown, audience: Audience, current?: (socket: WebSocket) => boolean) {
     const message = event === 'SAVED_MESSAGE_CREATE' || event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
+    if (event === 'MESSAGE_UPDATE') data = await this.hub.merged.told(data as Data)
     // A job belongs to the grant at issue, even for a reader reached after a slow first window.
     const jobGrant = event === 'THREAD_JOB' ? this.hub.access.generation : undefined
     const grants = message || jobGrant !== undefined ? new Map<string, number>() : undefined
@@ -784,6 +786,7 @@ export class ClientEvents {
     // Not waited for: what is asked in a thread goes one after the other, and an ask that is being posted waits for this.
     if (event === 'MESSAGE_DELETE' && data.id) void this.hub.secretAsks.deleted([data.id]).catch((error) => console.error('[secret ask]', error))
     if (event === 'MESSAGE_DELETE' && data.id) await this.hub.api.gone({ messageIds: [data.id] })
+    if (data.channel_id && (event === 'MESSAGE_UPDATE' ? namesSource(data) || !data.author?.bot : event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK')) this.hub.merged.forget(data.channel_id)
     if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })
     if (event === 'THREAD_CREATE' || event === 'CHANNEL_CREATE') this.hub.shares.grew(data)
     if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
@@ -809,6 +812,7 @@ export class ClientEvents {
       if (messageId && emoji?.name) data = { ...data, count: await this.hub.twin.prisma.reaction.count({ where: { messageId, emoji: emoji.name } }) } as Data
     }
     if (event === 'MESSAGE_UPDATE' && data.id && this.hub.boards.carriers([data.id]).has(data.id)) data = { ...data, board_carrier: true }
+    if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') data = await this.hub.merged.told(data)
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = (await this.hub.boards.withoutCarriers([{ ...data, id: data.id, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }]))[0]!
     // A DM's deletion says what its list line shows now; only its two sides hear it.
     if ((event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK') && data.channel_id && this.hub.dms.get(data.channel_id)) data = { ...data, last_message: await this.hub.dms.lastMessage(data.channel_id) }

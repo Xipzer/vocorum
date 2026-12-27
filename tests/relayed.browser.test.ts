@@ -261,6 +261,7 @@ check('what leads nowhere is not blue: several messages of several agents, one t
     // Gone, or not for him: a thread he has no name of.
     'Another agent, of a thread he does not know': await sent('-# » **CLI:** From far away.\n-# from studio · thread 1500000000000000001'),
   }
+  await him(room.id, 'Water it.')
   const one = await sent(several(['Garden: the fern is out.', garden.id], ['Holly is in.', garden.id])), some = await sent(several(['The moss is dry.', garden.id], ['Water it.', undefined, 'Sam'], ['It is wet.', seeds.id]))
   const p = await open('desktop')
   try {
@@ -288,14 +289,15 @@ check('what leads nowhere is not blue: several messages of several agents, one t
     expect(await words(line(p, one))).toBe('Garden pages 2 messages The fern is out. Holly is in.')
     expect(await look(line(p, one).locator('b'))).toEqual(steps)
     expect((await line(p, one).boundingBox())!.height).toBe(high)
-    // Open, each begins with its own thread, or with the grey block; a person's as it is written.
+    // Open, each begins with its own thread, or with the grey block. A person's words stand in the chat as his: they are not here again.
     const all = [one, some, plain['2 messages'], plain['3 messages'], plain['Another agent']]
     for (const id of all) await press(arrow(p, id), false)
     const parts = (id: string) => row(p, id).locator('.relayed > *').evaluateAll((all) => all.map((e) => [e.textContent, e.querySelector('a')?.getAttribute('href')?.split('/')[2]]))
     await expect.poll(() => parts(one)).toEqual([['Merged 2 queued messages', undefined], ['Garden pages 14:40: Garden: the fern is out.', garden.id], ['Garden pages 14:41: Holly is in.', garden.id]])
     expect(await words(line(p, one))).toBe('Garden pages 2 messages')
     expect(await parts(plain['2 messages'])).toEqual([['Merged 2 queued messages', undefined], ['Garden pages 14:40: The fern is out.', garden.id], ['Seed list 14:41: Holly is in.', seeds.id]])
-    expect(await parts(some)).toEqual([['Merged 3 queued messages', undefined], ['Garden pages 14:40: The moss is dry.', garden.id], ['Sam 14:41: Water it.', undefined], ['Seed list 14:42: It is wet.', seeds.id]])
+    expect(await words(line(p, some))).toBe('2 messages')
+    expect(await parts(some)).toEqual([['Garden pages 14:40: The moss is dry.', garden.id], ['Seed list 14:42: It is wet.', seeds.id]])
     expect((await parts(plain['3 messages'])).map(([text]) => text)).toEqual(['Merged 3 queued messages', 'Another agent 14:45: The pictures are cut to the new size.', 'Another agent 14:47: The price of the fern is 12.', expect.stringMatching(/^Another agent 14:49: The page is up\.\s*Merged into one queued message$/)])
     expect(await look(row(p, plain['3 messages']).locator('.relayed-part b').first())).toEqual(grey)
     // Several are as quiet as one by itself: their lines are not taken for a table of names and what they are.

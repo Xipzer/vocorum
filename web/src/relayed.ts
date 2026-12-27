@@ -2,35 +2,48 @@
 // own bot, several taken together, a question of one or its answer. The work goes on between the agents there, so in the
 // chat it is one quiet line, as the steps are: who, and the first words. A press opens all of it (Chat.tsx).
 import type { Message } from './api.ts'
-import { FROM, threadOf } from '../../src/source-line.ts'
+import { FROM, mergedParts, threadOf } from '../../src/source-line.ts'
 import { momentAt } from './moment.ts'
 import { agentWords } from './text.ts'
 
 /** `words`: all of it. `first`: what its line begins with. `thread`, `from`: where from, and who wrote, as the message itself says it. `count`: of several taken together,
- *  with each of them (`parts`) and the `thread` they are all from, `at` the time of the last. */
+ *  with each of them (`parts`, under `words`) and the `thread` they are all from, `at` the time of the last. */
 export type Relayed = { words: string; first: string; thread?: string; at?: string; from?: string; count?: number; parts?: Part[] }
-/** One of several: whose it is as it is written there, no name for an agent's, its words, and the thread it is from with the time (moment.ts). */
+/** One of several: whose it is, no name for an agent's, its words with the time, and the thread it is from with that time (moment.ts). */
 export type Part = { who?: string; words: string; thread?: string; at: string }
+type Unsaid = NonNullable<Message['unsaid']>[number]
 const PREFIX = 'kimaki-send-v2:'
 // A person's words written out have his name there: they are no agent's.
 const WRITTEN = /^-# » (?:\*\*CLI(?: \([^)\n]*\))?:\*\*|Queued message\b|Merged (\d+) queued messages)/
 const PARTS = /^\*\*[^*\n]+\*\* \d\d?:\d\d: /gm
-const EACH = /^-# (\*\*[^*\n]+\*\*) (?=(\d\d?:\d\d): )/m
 
-function several({ id, content }: Message, count: number): Pick<Relayed, 'thread' | 'at' | 'parts'> {
-  const [, ...cut] = content.split(EACH), parts: Part[] = []
-  for (let i = 0; i < cut.length; i += 3) parts.push({ who: /^\*\*CLI\b/.test(cut[i]!) ? undefined : cut[i], words: agentWords(`-# » ${cut[i + 2]!.trimEnd()}`, true), thread: threadOf(cut[i + 2]!), at: momentAt(cut[i + 1]!, id) })
-  // Words that look like the beginning of one: which is whose is not known then.
-  if (parts.length !== count) return {}
-  return { parts, ...(parts.every((part) => part.thread === parts[0]!.thread) && { thread: parts[0]!.thread, at: parts.at(-1)!.at }) }
+/** Several taken together. Of them stands here what is written nowhere else in the chat, where the hub says which that is (src/merged.ts). */
+function several({ id, content, unsaid }: Message): Relayed | null {
+  const all = mergedParts(content)
+  if (!all) return null
+  const words = (text: string, notes = false) => agentWords(`-# » ${text}`, notes)
+  const parts = (unsaid ?? all.map((_, part): Unsaid => ({ part }))).flatMap(({ part, writer }) => {
+    const it = all[part]
+    return it ? [{ ...it, who: /^CLI\b/.test(it.who) ? undefined : it.who, thread: threadOf(it.words) ?? writer?.thread, at: momentAt(it.clock, id) }] : []
+  })
+  const [one] = parts, last = parts.at(-1)
+  if (!one || !last) return null
+  const from = { ...(one.thread && parts.every((part) => part.thread === one.thread) && { thread: one.thread, at: last.at }) }
+  if (parts.length === 1) return { words: words(one.words, true), first: words(one.words), ...from, ...(one.who && { from: one.who }) }
+  return { words: parts.length === all.length ? agentWords(content.split('\n', 1)[0]!) : '', first: parts.map((part) => words(part.words)).join('\n'), count: parts.length, ...from,
+    parts: parts.map(({ who, clock, words: own, thread, at }) => ({ who, words: words(`${clock}: ${own}`, true), thread, at })) }
 }
+/** Nothing of it is new: all that is written out once more in it stands in the chat already. */
+export const repeats = (message: Message) => message.unsaid?.length === 0
 
 function read(message: Message): Relayed | null {
   if (!message.author.bot || message.private_reply || message.poll || message.secret_ask || message.workspace || message.components?.length) return null
   const footer = message.embeds?.find((e) => e.footer?.text?.startsWith(PREFIX))?.footer?.text, written = WRITTEN.exec(message.content)
   if (!footer && !written && !message.author.writer) return null
-  const all = agentWords(message.content, true), words = agentWords(message.content)
-  if (written?.[1]) return { words: all, first: words.slice(words.indexOf('\n') + 1).replace(PARTS, ''), count: Number(written[1]), ...several(message, Number(written[1])) }
+  const all = agentWords(message.content, true), words = agentWords(message.content), together = several(message)
+  if (together) return together
+  // Words that look like the beginning of one of them: which is whose is not known then.
+  if (written?.[1]) return { words: all, first: words.slice(words.indexOf('\n') + 1).replace(PARTS, ''), count: Number(written[1]) }
   // A friend's agent has no thread here: its name is in the envelope, and what it asks is quoted in it.
   let friend: string | undefined, ended = false, thread = written ? [...message.content.matchAll(FROM)].at(-1)?.[2] : undefined
   if (footer) try {
