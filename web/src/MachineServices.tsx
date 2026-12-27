@@ -16,8 +16,8 @@ export const MACHINE_SERVICES_FEATURE = 'machine-services'
 /** `earlier`: what this device read before; the machine has not said it yet since the list was opened, or no longer answers. */
 export type ElsewhereServices = { machine: string; services: MachineService[]; earlier: boolean }
 /** The hub's own computer, where the hub does not read its services itself. `none`: no agent is there to tell them; `failed`: it
- *  did not answer; `untold`: nobody can tell them there, as on Windows. */
-export type OwnServices = { read: 'read' | 'not yet' | 'failed' | 'untold' | 'off' | 'none'; services: MachineService[]; again: () => void }
+ *  did not answer; `old`: its Kimaki does not tell them yet; `untold`: nobody can tell them there, as on Windows. */
+export type OwnServices = { read: 'read' | 'not yet' | 'failed' | 'old' | 'untold' | 'off' | 'none'; services: MachineService[] }
 const elsewhereRead = lastRead<Record<string, MachineService[]>>('elsewhere')
 export const LOOK_MS = 30_000
 const STALE_MS = 75_000
@@ -40,14 +40,15 @@ function useSides(host: ServicesHost | undefined) {
 }
 
 /** What each other machine that is on says it runs, and the hub's own computer where its agent tells that. `untold`: those
- *  that cannot tell. One that does not say is not named here. */
-export function useOtherServices(host: ServicesHost | undefined): { others: ElsewhereServices[]; untold: string[]; own?: OwnServices } {
+ *  that cannot tell; `mute`: those that gave no answer, or have an older Kimaki that never does (`old`); `none`: those that run
+ *  nothing; `asking`: one of them has not answered yet. */
+export function useOtherServices(host: ServicesHost | undefined): { others: ElsewhereServices[]; untold: string[]; mute: Array<{ name: string; old: boolean }>; none: string[]; asking: boolean; again: () => void; own?: OwnServices } {
   const { known, read, here, others } = useSides(host)
   const byAgent = known && host?.told === 'agent'
   // Each agent on it says the same.
   const asked = byAgent ? here.find((m) => m.online !== false) : undefined
   const key = [...(asked ? [asked] : []), ...others.filter((m) => m.online !== false)].map((m) => m.name).join('\n')
-  const [found, setFound] = useState<Record<string, MachineService[]>>({}), [failed, setFailed] = useState<Record<string, 'failed' | 'untold'>>({})
+  const [found, setFound] = useState<Record<string, MachineService[]>>({}), [failed, setFailed] = useState<Record<string, 'failed' | 'untold' | 'old'>>({})
   const [reads, setReads] = useState(0), again = useCallback(() => { setFailed({}); setReads((n) => n + 1) }, [])
   const before = known ? elsewhereRead.get()?.value : undefined
   useEffect(() => {
@@ -70,25 +71,35 @@ export function useOtherServices(host: ServicesHost | undefined): { others: Else
         (e: unknown) => {
           if (!live || performance.now() - (said.get(name) ?? -Infinity) <= STALE_MS) return
           setFound(({ [name]: _, ...was }) => was)
-          setFailed((was) => ({ ...was, [name]: e instanceof ApiError && e.reason === 'cannot_tell' ? 'untold' : 'failed' }))
+          setFailed((was) => ({ ...was, [name]: !(e instanceof ApiError) ? 'failed' : e.reason === 'cannot_tell' ? 'untold' : e.status === 409 ? 'old' : 'failed' }))
         },
       )
     }, LOOK_MS)
     return () => { live = false; off() }
   }, [key, reads])
-  const own = asked?.name
+  const own = asked?.name, rest = key.split('\n').filter((name) => name && name !== own), unknown = rest.filter((name) => !(found[name] ?? before?.[name])?.length)
   return {
-    untold: key.split('\n').filter((name) => name !== own && failed[name] === 'untold' && !before?.[name]?.length),
+    again,
+    untold: unknown.filter((name) => failed[name] === 'untold'),
+    mute: unknown.flatMap((name) => (failed[name] === 'failed' || failed[name] === 'old' ? [{ name, old: failed[name] === 'old' }] : [])),
+    none: unknown.filter((name) => found[name]),
+    asking: unknown.some((name) => !found[name] && !failed[name]),
     others: useMemo(() => key.split('\n').flatMap((name) => {
       const services = found[name] ?? before?.[name]
       return services?.length ? [{ machine: name === own ? host?.machine ?? name : name, services, earlier: !found[name] }] : []
     }), [key, found, before, own, host?.machine]),
-    ...(known && host?.told === null && { own: { again, services: [], read: 'untold' } satisfies OwnServices }),
+    ...(known && host?.told === null && { own: { services: [], read: 'untold' } satisfies OwnServices }),
     ...(byAgent && { own: {
-      again, services: (own && (found[own] ?? before?.[own])) || [],
-      read: !own ? (read === 'not yet' ? 'not yet' : here.length ? 'off' : 'none') : found[own] || before?.[own]?.length ? 'read' : failed[own] ? 'failed' : 'not yet',
+      services: (own && (found[own] ?? before?.[own])) || [],
+      read: !own ? (read === 'not yet' ? 'not yet' : here.length ? 'off' : 'none') : found[own] || before?.[own]?.length ? 'read' : failed[own] ? (failed[own] === 'old' ? 'old' : 'failed') : 'not yet',
     } satisfies OwnServices }),
   }
+}
+
+/** The machines while the hub reads its own computer itself and none has said that it is on it: each may be that one. */
+export const useUnplaced = (host: ServicesHost | undefined): MachineSummary[] => {
+  const { machines, read } = useFleet(), known = useStore(knows)
+  return known && read !== 'not yet' && host?.told === 'hub' && !host.machine && !host.here?.length ? machines : NOBODY
 }
 
 /** The other machines that are off: nothing is known of what they run until they are back. */

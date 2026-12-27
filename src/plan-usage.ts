@@ -365,7 +365,8 @@ export class PlanUsage {
 
   // One list for the owner: an account several machines run on is one line with all of them, its
   // numbers from the machine that read them last. Only machines that still have a bot are counted.
-  async read(): Promise<{ accounts: PlanAccount[] }> {
+  // `silent`: the computers that never told theirs, so that no account is not taken for none being there.
+  async read(): Promise<{ accounts: PlanAccount[]; silent?: string[] }> {
     const now = Date.now()
     const active = await this.machines()
     const lines = this.lines(active, now).map((held) => {
@@ -423,7 +424,8 @@ export class PlanUsage {
         threads: [...threads].flatMap(([id, { machine, working }]) => (names.has(id) ? [{ id, name: names.get(id)!, machine, working: working ?? this.hub.sessions.summaryOf(id)?.state === 'busy' }] : [])),
       }
     })
-    return { accounts }
+    const silent = (await this.hub.sessions.machines()).filter((m) => m.online !== null && !this.reports.has(m.name.toLowerCase())).map((m) => m.name)
+    return { accounts, ...(silent.length > 0 && { silent }) }
   }
 
   // POST /client/usage/plans/<id>/activate, DELETE /client/usage/plans/<id> {machines?}: <id> is a line's

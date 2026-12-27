@@ -154,9 +154,12 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
   }
 }
 
+// Of the reply whose accounts are shown: the computers that never told theirs.
+let silentPlans: string[] | undefined
+export const usePlansSilent = () => { usePlanReport(); return silentPlans }
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
-const { useReport: usePlanReport, useEarlier: usePlansEarlier, useAsking: usePlansAsked, useFailed: usePlansFailed, again: readPlansAgain, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
-  'plans', 'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts,
+const { useReport: usePlanReport, useEarlier: usePlansEarlier, useAsking: usePlansAsked, useFailed: usePlansFailed, again: readPlansAgain, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[]; silent?: string[] }, PlanAccount[] | null>(
+  'plans', 'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => { silentPlans = reply.silent; return reply.accounts },
   (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null,
   () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes(PLAN_ACCOUNT_FEATURE))
 export { usePlansEarlier, actionAccounts, guardAccountAction, usePlansAsked, usePlansFailed, readPlansAgain }

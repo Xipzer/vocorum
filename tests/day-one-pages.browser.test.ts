@@ -60,6 +60,8 @@ test.skipIf(!behaviour)('a channel\'s permissions name the agent as the chat doe
 
 test.skipIf(!behaviour)('without a plan it is said what answers until then', async () => {
   const p = await f.page('desktop')
+  // Its machine has reported, and has none.
+  await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [] } }))
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.getByRole('button', { name: /^Machines\b/ }).click()
   await p.locator('.machines-panel').getByRole('tab', { name: 'Usage' }).click()

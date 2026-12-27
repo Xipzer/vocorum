@@ -536,7 +536,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     far('render-farm', { status: 'restarting', restarts: 6, error: 'No space left on device', memory: null, description: 'Films' }),
   ] })
   try {
-    const head = panel(p).locator('.service-head').last()
+    // The others give no answer, which is said below it.
+    const head = panel(p).locator('.service-elsewhere:has(.db-card) .service-head')
     await expect.poll(() => words(head)).toMatch(/^On \S.* 8 2\.4 GB$/)
     const name = (await words(head)).match(/^On (.*) 8 2/)![1]!
     const rows = head.locator('xpath=following-sibling::*[1]').locator('.service-hold')

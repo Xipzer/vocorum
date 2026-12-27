@@ -18,11 +18,19 @@ export const awaySince = (m: Of) => `${awayState(m)}${m?.away?.since ? `, last s
 export const awayAround = (m: Of): [before: string, after: string] =>
   m?.away?.why === 'asleep' ? ['', ' is asleep or off'] : m?.away?.why === 'stopped' ? ['The agent on ', ' has stopped'] : ['', ' is offline']
 
+/** The same, of one by its name. */
+export const howAway = (machine: string) => awayState(found(store.data.machines, machine))
+
 const line = (m: Of, name: string) => awayAround(m).join(name)
 /** Why nothing can be done on it now; nothing where it is there, or not known. */
 export const awayNow = (machine: string) => { const m = found(store.data.machines, machine); return m && m.online === false ? awayState(m) : undefined }
 /** "Desk is asleep or off", with no full stop. */
 export const awayLine = (machine: string) => line(found(store.data.machines, machine), machineName(machine))
+
+/** In an empty place that only they could fill: nobody was there to ask, which is not that there is none. */
+export const noneWhileAway = (what: string, computers = 1) => `No ${what} while ${computers === 1 ? 'it is' : 'they are'} offline`
+/** The same of computers that are there and do not tell it, as one with an older Kimaki. */
+export const noneSaidYet = (what: string, computers = 1) => `No ${what} from ${computers === 1 ? 'this computer' : 'these computers'} yet`
 
 const same = (a: Of, b: Of) => a?.online === b?.online && a?.away?.why === b?.away?.why && a?.away?.since === b?.away?.since
 /** The computer as the hub lists it, for the words above. */

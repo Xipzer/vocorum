@@ -24,7 +24,8 @@ import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
 import { formAsks, formThread } from './open-forms.ts'
 import { NotLoaded } from './NotLoaded.tsx'
-import { readFleetAgain, useFleetFailed, useSessionsRead } from './fleet.ts'
+import { awayLine, noneWhileAway } from './computer-away.ts'
+import { readFleetAgain, useFleet, useFleetFailed, useSessionsRead } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { Outlines } from './Outlines.tsx'
 import { dismissForm } from './workspace-items.ts'
@@ -314,13 +315,15 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   const row = (id: string) => ({ onOpen, onForm, names, onDismiss, arriving: known.current !== null && !known.current.has(id) })
   const { title, icon, none } = LISTS[only]
   const noAgents = useStore(agentless)
+  // What runs on a computer that is away nobody knows; what waits, failed or ended there the hub was told.
+  const fleet = useFleet().machines, cut = fleet.filter((m) => m.online === false), there = fleet.filter((m) => m.online !== null).length
   return (<>
     {/* Outside the list: the pointer on it does not hold the rows as they are. What he brings back shows at once. */}
     {undo.length > 0 && at.current && createPortal(<PanelNotice text={undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`} offer={offer}
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
       {failed && !before && <NotLoaded line={shown.length + beside.length > 0} reads={readFleetAgain} meanwhile={shown.length + beside.length ? null : <Outlines of="session" label="Loading agents" />}>Couldn't load the agents.</NotLoaded>}
-      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of="session" label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
+      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of="session" label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : only === 'busy' && cut.length > 0 ? <Empty icon="running" title={cut.length === there ? noneWhileAway('runs', there) : none}>{cut.length < there && `${cut.map((m) => awayLine(m.name)).join(', ')}.`}</Empty> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>

@@ -31,7 +31,7 @@ import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
-import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
+import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, usePlansSilent, readPlansAgain, type Machine } from './dashboard-reports.ts'
 import { every } from './seconds.ts'
 import { E } from './emoji.tsx'
 import { firstSign } from '../../src/signs.ts'
@@ -121,7 +121,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
           // The hub counts every wait and failure on the machine; what he dismissed is his own.
           const left = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
           const waiting = left('waiting'), failed = left('failed')
-          const cls = fleet !== 'read' ? 'unknown' : off ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
+          const cls = fleet !== 'read' ? 'unknown' : !m.online ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
           return (
             <div key={m.name} className={`db-machine ${cls}`}>
@@ -141,7 +141,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                     {fleet === 'unread' ? <Unread of="000" /> : fleet === 'failed' ? null : off ? awaySince(m) : m.running || waiting ? <>
                       {m.running > 0 && <Tally of="running" n={m.running} />}
                       {waiting > 0 && <Tally of="waiting" n={waiting} />}
-                    </> : 'Idle'}
+                    </> : m.online === null ? 'No agent' : 'Idle'}
                     {failed > 0 && !off && <span className="db-failed"><Tally of="failed" n={failed} /></span>}
                   </span>
                 </span>
@@ -220,7 +220,7 @@ function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const { machines, read } = useFleet()
   const live = useMachineLive(), earlier = useFrom(useMachinesEarlier()), numbers = useMachinesFailed(), fleet = useFleetFailed()
   if (!machines.length && read !== 'not yet') return <Empty icon="server" title="No machines connected" />
-  const online = machines.filter(m => m.online !== false).length
+  const online = machines.filter(m => m.online).length
   return <>
     {/* One line for both, and its Retry reads both. */}
     {(fleet || numbers) && <InboxRead line error={fleet ? "Couldn't load the machines." : "Couldn't load the numbers."} retry={() => { if (fleet) readFleetAgain(); if (numbers) readMachinesAgain() }} />}
@@ -241,12 +241,12 @@ function AddsComputer() {
 }
 
 function Usage({ onOpen }: { onOpen: Open }) {
-  const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = useFrom(usePlansEarlier())
+  const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = useFrom(usePlansEarlier()), silent = usePlansSilent()
   const [now, setNow] = useState(Date.now())
   useEffect(() => every(30_000, () => setNow(Date.now())), [])
   if (!accounts && failed) return <InboxRead wait={<AccountsUnread />} error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
-  if (!accounts?.length) return <NoPlan><UsageLink onOpen={onOpen} /></NoPlan>
+  if (!accounts?.length) return <NoPlan silent={silent}><UsageLink onOpen={onOpen} /></NoPlan>
   return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead line error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }
 

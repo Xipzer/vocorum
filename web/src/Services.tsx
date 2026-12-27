@@ -8,6 +8,7 @@ import { lasted } from './expected.ts'
 import { askAbout, firstOf, StartedRows, useStartedPrograms, useStopStarted, type Started } from './StartedPrograms.tsx'
 import { api, showsServices, type Service, type ServicesHost, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
+import { howAway, noneSaidYet, noneWhileAway } from './computer-away.ts'
 import { NoAgents } from './ConnectComputer.tsx'
 import { openSiteInWorkspace } from './board-route.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
@@ -15,7 +16,7 @@ import { Icon } from './icons.tsx'
 import { liveRows } from './live-rows.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { Logs } from './Logs.tsx'
-import { askAboutOther, LOOK_MS, OtherServices, useMachinesOff, useOtherServices } from './MachineServices.tsx'
+import { askAboutOther, LOOK_MS, OtherServices, useMachinesOff, useOtherServices, useUnplaced } from './MachineServices.tsx'
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs } from './Panels.tsx'
@@ -240,6 +241,8 @@ function ServiceRow({ service: s, status, tools }: { service: Service; status: S
   )
 }
 
+// Beside the name of a computer of which nothing is known.
+const UNHEARD = { untold: 'Shown for Linux and Mac only', failed: 'No answer', old: 'Not told yet' } as const
 const OPENED = 'servicesProjects'
 const kept = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(OPENED) ?? '{}') as Record<string, boolean> } catch { return {} } }
 // Few enough to read at a glance: the projects stand open.
@@ -277,7 +280,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const threadNames = useStore((d) => d.state?.threads)
   const machineName = useMachineName()
   // An agent's page offers its own only when that agent owns one; a thread always does.
-  const { others: everywhere, untold, own } = useOtherServices(host), off = useMachinesOff(host)
+  const { others: everywhere, untold, mute, none: without, asking: awaited, again, own } = useOtherServices(host), off = useMachinesOff(host), unplaced = useUnplaced(host)
   // With no agent on it but Admin, whose name is not that of the computer, it has none.
   const ownName = host?.machine ? machineName(host.machine) : 'the hub’s machine'
   const nameOf = (machine: string) => (host?.here?.includes(machine.toLowerCase()) ? ownName : machineName(machine))
@@ -287,6 +290,8 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const others = !narrowed ? everywhere : 'thread' in narrowed ? [] : ofAgent(narrowed.agent)
   const services = narrowed && all ? all.filter((s) => inScope(narrowed, s) || all.some((t) => inScope(narrowed, t) && t.runs === s.unit)) : all
   const threadId = narrowed && 'thread' in narrowed ? narrowed.thread : undefined
+  // What runs in a thread is known on the hub's own computer alone.
+  const runsOn = useStore((d) => (threadId ? d.sessions[threadId]?.machine : undefined)), afar = runsOn && host?.here && !host.here.includes(runsOn.toLowerCase()) ? runsOn : undefined
   const [unit, setUnit] = useState<string | null>(null)
   // Back from one service, the list stands where he left it.
   const listBox = useRef<HTMLDivElement>(null), left = useRef(0)
@@ -412,8 +417,32 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   )
   // The field and its counts stand from the start, so the list does not move down when it comes.
   const nothing = !list.length && !sites?.length && !started.length && !away.length
-  const mine = narrowed ? undefined : own, silent = !error && mine?.read === 'failed'
-  const unread = (!all && !error) || (nothing && mine?.read === 'not yet')
+  const mine = narrowed ? undefined : own
+  const unread = (!all && !error) || (nothing && (mine?.read === 'not yet' || (!narrowed && awaited)))
+  // The computers of which nothing is known here, each with why, and those that said that they run nothing.
+  const unheard: Array<{ name: string; why: 'off' | keyof typeof UNHEARD; says?: string }> = narrowed ? [] : [
+    ...(mine?.read === 'old' ? [{ name: ownName, why: mine.read }] : []),
+    ...(mine?.read === 'off' || (mine?.read === 'untold' && !nothing) ? [{ name: ownName, why: mine.read, says: howAway(host?.machine ?? '') }] : []),
+    ...untold.map((name) => ({ name: machineName(name), why: 'untold' as const })),
+    ...(cutOff ? [] : mute.map(({ name, old }) => ({ name: machineName(name), why: old ? 'old' as const : 'failed' as const }))),
+    ...off.map((name) => ({ name: machineName(name), why: 'off' as const, says: howAway(name) })),
+    // Beside a list they are left out: it may be the list of one of them.
+    ...(nothing ? unplaced : []).flatMap((m) => (m.online === null ? [] : [{ name: machineName(m.name), ...(m.online ? { why: 'old' as const } : { why: 'off' as const, says: howAway(m.name) }) }])),
+  ]
+  const empty = [...(narrowed || !services || unplaced.length > 0 || (mine && mine.read !== 'read') ? [] : [ownName]), ...without.map(machineName)]
+  const only = !empty.length && own?.read !== 'untold' && mine?.read !== 'none' && new Set(unheard.map((u) => u.why)).size === 1 ? unheard[0]!.why : undefined
+  const silent = !error && (mine?.read === 'failed' || (nothing && only === 'failed'))
+  // "No services" is said of those that answered: of the others, why nothing is known.
+  const why = () => {
+    if (threadId && (afar || (own && own.read !== 'untold'))) return <Empty icon="service" title="Not listed by thread">{afar ? `On ${machineName(afar)}` : 'On a Mac'} they are all under All.</Empty>
+    if (own?.read === 'untold') return <Empty icon="service" title="Not shown for this machine">Services are shown for Linux and Mac.</Empty>
+    if (mine?.read === 'none') return <NoAgents icon="service" title="No agent here yet" />
+    if (only === 'untold') return <Empty icon="service" title={unheard.length === 1 ? 'Not shown for this machine' : 'Not shown for these machines'}>Services are shown for Linux and Mac.</Empty>
+    if (only) return <Empty icon="service" title={only === 'off' ? noneWhileAway('services', unheard.length) : noneSaidYet('services', unheard.length)} />
+    if (!empty.length) return unheard.length > 0 && <Empty icon="service" title="No services now" />
+    const all = !unheard.length
+    return <Empty icon="service" title={all ? 'No services' : `No services on ${empty.length > 2 ? `${empty.length} machines` : empty.join(' and ')}`}>{narrowed ? 'Services this agent runs show here.' : `What runs in the background on ${empty.length > 1 ? 'these machines' : 'this machine'} shows here.`}</Empty>
+  }
   return (
     <Panel title="Services" icon="service" count={[...list.filter((s) => s.kind === 'service'), ...(mine?.services ?? [])].filter((s) => s.status === 'running').length} onClose={onClose}>
       {offered && (
@@ -423,7 +452,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
         {error && <NotLoaded line={!nothing} reads={load} meanwhile={nothing ? <ServicesUnread /> : null}>{error}</NotLoaded>}
-        {silent && <NotLoaded line={!nothing} reads={mine.again} meanwhile={nothing ? <ServicesUnread /> : null}>Couldn't load the services.</NotLoaded>}
+        {silent && <NotLoaded line={!nothing} reads={again} meanwhile={nothing ? <ServicesUnread /> : null}>Couldn't load the services.</NotLoaded>}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {(unread || list.length + started.length + away.length > 0) && (
           <div className="service-find">
@@ -445,9 +474,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
               </>
             )}
-            {services?.length === 0 && !error && nothing && (own?.read === 'untold' ? <Empty icon="service" title="Not shown for this machine">Services are shown for Linux and Mac.</Empty> : mine?.read === 'none' ? <NoAgents icon="service" title="No agent here yet" /> : (!mine || mine.read === 'read') && (
-              <Empty icon="service" title="No services">{!threadId ? 'What runs in the background on this machine shows here.' : own ? 'On a Mac they are all under All.' : 'Services this agent runs show here.'}</Empty>
-            ))}
+            {services?.length === 0 && !error && nothing && !silent && why()}
             {rest.length > 0 && (
               <>
                 <h3 className="db-list-head service-head">
@@ -471,10 +498,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
             )}
             {byAgents(started, true)}
             {elsewhere}
-            {!narrowed && [
-              ...(mine?.read === 'off' || (mine?.read === 'untold' && !nothing) ? [[ownName, mine.read] as const] : []),
-              ...untold.map((name) => [machineName(name), 'untold'] as const), ...off.map((name) => [machineName(name), 'off'] as const),
-            ].map(([name, why]) => <div key={name} className="service-elsewhere"><h3 className="db-list-head service-head">On {name} <span className="db-list-says">{why === 'off' ? 'Offline' : 'Shown for Linux and Mac only'}</span></h3></div>)}
+            {!(nothing && only && unheard.length === 1) && unheard.map(({ name, why, says }) => <div key={name} className="service-elsewhere"><h3 className="db-list-head service-head">On {name} <span className="db-list-says">{why === 'off' ? says : UNHEARD[why]}</span></h3></div>)}
           </>
         )}
         </div>

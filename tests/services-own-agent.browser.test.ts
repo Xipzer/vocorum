@@ -62,11 +62,11 @@ test.skipIf(!ready)('while its own agent is off, Admin tells them, still under t
 
 test.skipIf(!ready)('"No services" is said of an answer alone', async () => {
   const own = { ...MAC, machine: 'studio', here: ['studio'] }
-  for (const [says, line] of [[[], /^No services/], ['off', /On Studio Offline$/], [504, /Couldn't load the services\. Retry$/], ['cannot tell', /Couldn't load the services\. Retry$/]] as Array<[Says, RegExp]>) {
+  for (const [says, line] of [[[], /^No services/], ['off', /^No services while it is offline$/], [504, /Couldn't load the services\. Retry$/], ['cannot tell', /Couldn't load the services\. Retry$/]] as Array<[Says, RegExp]>) {
     const { p, says: now } = await open(own, { studio: says })
     try {
       await expect.poll(() => words(p)).toMatch(line)
-      if (says !== 504 && !Array.isArray(says)) expect(await words(p)).not.toContain('No services')
+      if (says !== 504 && !Array.isArray(says)) expect(await words(p)).not.toMatch(/No services(?! while it is offline)/)
       if (says !== 504) continue
       now['studio'] = [job('dev.vocorum')]
       await panel(p).getByRole('button', { name: 'Retry' }).click()
@@ -106,11 +106,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await expect.poll(() => words(alone.p)).toBe(line)
     expect([...alone.asked]).toEqual([])
   } finally { await alone.p.context().close() }
-  // Beside others: one line each, and one that only failed to answer has none.
+  // Beside others: one line each, and one that gave no answer says so.
   const { p } = await open(own, { studio: 'cannot tell', attic: [job('backup')], office: 'cannot tell', porch: 504 }, { size })
   try {
-    await panel(p).getByText('On Office').waitFor()
-    expect(await panel(p).locator('.service-head').evaluateAll((all) => all.map((el) => el.textContent))).toEqual(['On Attic 190 MB', 'On Studio Shown for Linux and Mac only', 'On Office Shown for Linux and Mac only'])
+    await panel(p).getByText('On Porch').waitFor()
+    expect(await panel(p).locator('.service-head').evaluateAll((all) => all.map((el) => el.textContent))).toEqual(['On Attic 190 MB', 'On Studio Shown for Linux and Mac only', 'On Office Shown for Linux and Mac only', 'On Porch No answer'])
     expect(await panel(p).locator('.service-head').evaluateAll((all) => new Set(all.map((el) => el.getBoundingClientRect().height)).size)).toBe(1)
   } finally { await p.context().close() }
 }, 60_000)

@@ -38,7 +38,10 @@ afterAll(async () => {
 
 test('two machines report; the owner reads one list, an account on both as one line with the newest numbers', async () => {
   expect((await owner.json('/client/state')).features).toContain('plan-usage')
+  // No account yet, and it says of whom that is not known.
+  const silent = async () => ((await owner.json('/client/usage/plans')) as { silent?: string[] }).silent
   expect(await plans()).toEqual([])
+  expect(await silent()).toEqual(['desk', 'laptop'])
   const guild = bot.guilds.cache.get(t.config.guildId)!
   const channel = (await guild.channels.create({ name: 'project', type: ChannelType.GuildText })) as TextChannel
   const thread = await channel.threads.create({ name: 'Deploy Fixer' })
@@ -46,8 +49,10 @@ test('two machines report; the owner reads one list, an account on both as one l
   const key = { id: 'anthropic:key:4f2a', provider: 'Claude', kind: 'key', name: 'Agents key', hint: 'sk-…4f2a', status: 'credit', since: 500, until: null, limits: [{ label: 'Requests per minute', used: 30, limit: 50, unit: 'requests' }], last_limited: { at: 400, ms: 60_000 }, spend: { today: 1.5, month: 20 } }
   expect(await (await report([max, key])).json()).toEqual({ accounts: 2 })
   await waitFor(() => frames.some((f) => f.t === 'USAGE_PLANS'))
+  expect(await silent()).toEqual(['laptop'])
   // The other machine runs the same login, read later.
   expect((await report([{ ...max, limits: [{ id: '5h', label: '5-hour limit', used: 55 }], threads: [], read_at: 2000 }], two)).status).toBe(200)
+  expect(await silent()).toBeUndefined()
   const list = await plans()
   expect(list).toHaveLength(2)
   const login = list.find((a) => a['id'] === max.id)!

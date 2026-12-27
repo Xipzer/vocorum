@@ -70,6 +70,8 @@ export class Asks {
     const saying = this.hub.queues.showing(ASKS_FEATURE), on = thread ? this.hub.sessions.summaryOf(thread)?.machine : undefined
     // Where it is not known who runs it every one is asked; so they are where that machine does not tell it now, and it is named.
     const told = on && saying.includes(on) ? [on] : saying, missing: string[] = on && !saying.includes(on) ? [on] : []
+    // One that is off, or whose Kimaki does not tell it, holds some all the same: an empty list is not that nothing was asked.
+    if (!on) missing.push(...(await this.hub.sessions.machines()).filter((m) => m.online !== null && !saying.includes(m.name.toLowerCase())).map((m) => m.name))
     // One that does not know `thread` yet tells of all: what is not of it is left out below.
     const of = thread ? { thread } : {}
     let more = false as boolean

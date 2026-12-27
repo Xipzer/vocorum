@@ -22,7 +22,7 @@ import { store, useMachineName, useStore } from '../store.ts'
 import { activeOn, asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, ownLimits, pastOwnLimits, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, week, type PlanAccount, type PlanLimit } from '../plans.ts'
 import { InRows, SideBySide, threadCount } from './computers.tsx'
 
-type Answer = { accounts: PlanAccount[] }
+type Answer = { accounts: PlanAccount[]; silent?: string[] }
 
 const kept = known<PlanAccount[]>()
 
@@ -193,6 +193,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   // The login as it was when asked, and not with its line: that one is another as soon as another machine reads the login,
   // and what is being typed went with it.
   const [limiting, setLimiting] = useState<{ a: PlanAccount; ask: number } | null>(null)
+  const silent = useRef<string[]>(undefined)
   const asks = useRef(0), limit = (a: PlanAccount) => setLimiting({ a, ask: ++asks.current })
   useEffect(() => {
     let live = true
@@ -202,6 +203,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
         ? void call<Answer>('/client/usage/plans').then(
             (a) => {
               kept.set('', a.accounts)
+              silent.current = a.silent
               if (live) (setAccounts(asOf(a.accounts, Date.now())), setError(null), setNow(Date.now()))
             },
             (e: Error) => {
@@ -225,7 +227,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)} meanwhile={accounts ? null : <Outlines of="plan" label="Loading the limits" />}>{error}</NotLoaded>
   if (!accounts) return error ? failed : <Outlines of="plan" label="Loading the limits" />
   if (accounts.length === 0)
-    return <NoPlan />
+    return <NoPlan silent={silent.current} />
   const all = placed(accounts, fleet), ordered = inOrder(all), past = pastOwnLimits(all, nameOf)
   // One he has to sign in to again stands with the others, first of them; what nothing runs on is folded away.
   const signedOut = ordered.filter((a) => a.status === 'login' && !actionNeeded(a))

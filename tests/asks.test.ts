@@ -36,9 +36,9 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await yard?.bot.destroy(); await shed?.bot.destroy(); await t?.cleanup() })
 
-test('no machine that tells it: the list is not offered, and empty', async () => {
+test('no machine that tells it: the list is not offered, and an empty one names them', async () => {
   expect((await owner.json('/client/state')).features).not.toContain('asks')
-  expect(await owner.json(`/client/asks?since=${since}`)).toEqual({ asks: [], missing: [] })
+  expect(await owner.json(`/client/asks?since=${since}`)).toEqual({ asks: [], missing: ['yard', 'shed'] })
   for (const one of [yard, shed]) expect(((await (await hub('/hub/hello', 'POST', { features: ['asks'] }, one)).json()) as { features: string[] }).features).toContain('asks')
   expect((await owner.json('/client/state')).features).toContain('asks')
 })
@@ -119,4 +119,8 @@ test('of a thread whose machine is off: it is named as missing, so that an empty
   const reply = owner.fetch(`/client/asks?since=${since}&thread=${thread.id}`)
   await hub(`/hub/asks/${(await waitFor(() => shed.asked[m]))!['request']}`, 'PUT', { asks: [] }, shed)
   expect(await (await reply).json()).toEqual({ asks: [], missing: ['yard'] })
+  // So it is in the list of everything, where nobody else has one either.
+  const n = shed.asked.length, whole = owner.fetch(`/client/asks?since=${since}`)
+  await hub(`/hub/asks/${(await waitFor(() => shed.asked[n]))!['request']}`, 'PUT', { asks: [] }, shed)
+  expect(await (await whole).json()).toEqual({ asks: [], missing: ['yard'] })
 }, 20_000)

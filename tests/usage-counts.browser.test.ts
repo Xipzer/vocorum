@@ -32,7 +32,7 @@ const machineUsage = async (p: Page) => {
   await openMachines(p)
   const machines = p.locator('.machines-panel')
   await machines.getByRole('tab', { name: 'Usage' }).click()
-  await machines.getByText('No AI plan connected').waitFor()
+  await machines.getByText(/^No accounts from (this computer|these computers) yet$/).waitFor()
   return machines.getByRole('button', { name: 'Usage page' })
 }
 const mentions = async (p: Page) => {
@@ -321,9 +321,9 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
     expect(await page.locator('.sidebar').getByText('Usage', { exact: true }).count()).toBe(0)
     const report = await machineUsage(page)
     await report.click()
-    // The page opens on Limits; a hub that reports none yet says so. What was counted is its second view.
+    // The page opens on Limits; where no computer has reported any yet it says so. What was counted is its second view.
     await page.getByRole('tab', { name: 'Limits', selected: true }).waitFor()
-    await page.getByText('No AI plan connected').waitFor()
+    await page.getByText(/^No accounts from (this computer|these computers) yet$/).waitFor()
     expect(page.url()).toBe(`${origin}/#/x/usage`)
     await page.getByRole('tab', { name: 'Activity' }).click()
     const table = page.getByRole('table', { name: 'Where the time goes' })

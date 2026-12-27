@@ -5,8 +5,10 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { accountGroups, accountScope, activate, listed, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
+import { awayLine, noneSaidYet, noneWhileAway } from './computer-away.ts'
 import { useFleetOrder } from './dashboard-reports.ts'
 import { Empty } from './Empty.tsx'
+import { useFleet } from './fleet.ts'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit, UsageLimit } from './KeyLimit.tsx'
 import { useSignInAt } from './login.tsx'
@@ -160,10 +162,19 @@ export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | 
   return accounts?.length ? <AccountList accounts={accounts} now={now} onOpen={onOpen} /> : null
 }
 
-/** In place of the accounts where no machine has one to report. */
-export function NoPlan({ children }: { children?: ReactNode }) {
-  const connect = useSignInAt()
-  return <Empty icon="key" title="No AI plan connected" action={connect && <button type="button" className="button success" onClick={connect}>Connect a plan</button>}>Until then your agents use a free model, which soon reaches its limit.{children}</Empty>
+/** In place of the accounts where no machine has one to report. `silent`: the machines that never told theirs. */
+export function NoPlan({ silent = [], children }: { silent?: string[] | undefined; children?: ReactNode }) {
+  const connect = useSignInAt(), fleet = useFleet().machines
+  const action = connect && <button type="button" className="button success" onClick={connect}>Connect a plan</button>
+  if (silent.length > 0) {
+    const away = silent.filter((name) => fleet.find((m) => m.name === name)?.online === false), n = silent.length
+    // The others said that they have none: these alone may have one.
+    const some = fleet.some((m) => m.online !== null && !silent.includes(m.name))
+    return <Empty icon="key" title={some ? 'No AI plan known' : away.length === n ? noneWhileAway('accounts', n) : noneSaidYet('accounts', n)} action={away.length < n && action}>
+      {some && `${silent.map((name) => (away.includes(name) ? awayLine(name) : `${machineName(name)} has not told its own yet`)).join(', ')}.`}{children}
+    </Empty>
+  }
+  return <Empty icon="key" title="No AI plan connected" action={action}>Until then your agents use a free model, which soon reaches its limit.{children}</Empty>
 }
 
 /** The accounts on their way, each line where it will be. */

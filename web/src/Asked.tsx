@@ -4,8 +4,10 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Ask, AsksReply, AskState } from '../../src/asks-types.ts'
 import { ApiError, call } from './api.ts'
+import { awayLine, noneSaidYet, noneWhileAway } from './computer-away.ts'
 import { Empty } from './Empty.tsx'
 import { lasted } from './expected.ts'
+import { useFleet } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { lastRead } from './last-read.ts'
@@ -97,7 +99,7 @@ export function AskedPanel({ thread, onClose, onJump }: { thread: string; onClos
 
 export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen: (id: string) => void; onJump: Jump }) {
   drawn('asked')
-  const { again, ...told } = useAsks(thread), { reply, earlier, failed, away } = useStill({ ...told, away: useAwaySaid() })
+  const { again, ...told } = useAsks(thread), { reply, earlier, failed, away } = useStill({ ...told, away: useAwaySaid() }), fleet = useFleet().machines
   const users = useStore((d) => d.state?.users), named = useStore((d) => nameVersion(d.state))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const names = useCallback((text: string) => plain(text), [users, named])
@@ -116,6 +118,11 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
 
   if (!reply) return failed ? <NotLoaded reads={again} meanwhile={<div className="today"><Outlines of="ask" label="Loading what you asked" /></div>}>Couldn&apos;t load what you asked.</NotLoaded> : <div className="today"><Outlines of="ask" label="Loading what you asked" /></div>
   const want = query.trim().toLowerCase()
+  // An empty list says nothing where the machine that has it did not tell.
+  const isOff = (name: string) => fleet.some((m) => m.online === false && m.name.toLowerCase() === name.toLowerCase())
+  const missing = reply.missing, inPart = missing.filter((name) => !isOff(name))
+  const lacks = missing.length > 0 && `Something is missing: ${[...missing.filter(isOff).map(awayLine), ...(inPart.length ? [`${inPart.map(machineName).join(', ')} did not answer in full`] : [])].join(', ')}.`
+  const untold = missing.length > 0 && (thread !== undefined || fleet.every((m) => m.online === null || missing.some((name) => name.toLowerCase() === m.name.toLowerCase())))
   const list = reply.asks.filter((a) => !trivial(a) && (!want || asTyped(`${names(a.words)} ${a.note ?? ''} ${names(a.title)}`).includes(asTyped(want))))
   return (
     <div className="today asked">
@@ -132,8 +139,9 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
           </section>
         })}
       </div>
-      {!list.length && <Empty done={!want} icon={want ? 'search' : 'check'} title={want ? 'Nothing like that' : 'Nothing open'} />}
-      {reply.missing.length > 0 && <p className="today-none">Something is missing: {reply.missing.map(machineName).join(', ')} did not answer in full.</p>}
+      {!list.length && (untold && !want ? <Empty icon="clock" title={missing.every(isOff) ? noneWhileAway('answers', missing.length) : noneSaidYet('answers', missing.length)} />
+        : <Empty done={!want && !missing.length} icon={want ? 'search' : 'check'} title={want ? 'Nothing like that' : 'Nothing open'}>{!want && lacks}</Empty>)}
+      {lacks && (want || list.length > 0) && <p className="today-none">{lacks}</p>}
       {reply.more && <p className="today-none">There are more than fit here. The newest are shown.</p>}
     </div>
   )
