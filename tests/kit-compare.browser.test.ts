@@ -51,6 +51,24 @@ for (const n of [2, 8]) for (const width of [360, 1280]) for (const light of [fa
   } finally { await p.close() }
 }, 60_000)
 
+for (const width of [360, 390]) check(`the four facts on a phone, ${width} wide: no word is broken in two, and each stands under its name`, async () => {
+  const metro = ['1 min, Trianglen', '8 min, Frederiksberg', '2 min, Enghave Plads'], view = ['South, not shown', 'Harbour, unproven', 'Yard']
+  const { p } = await open({ title: 'Flats', things: metro.map((m, i) => ({ name: `Flat ${i}`, facts: { 'All in, a month': `${19 + i},050 kr.`, Metro: m, View: view[i], Size: `${88 + i * 10} m²` } })) }, width)
+  try {
+    const broken = await p.locator('.vk-cmp-line').evaluateAll((lines) => lines.flatMap((line) => {
+      const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT), out: string[] = []
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) for (const w of t.nodeValue!.matchAll(/\S+/g)) {
+        const r = document.createRange(); r.setStart(t, w.index); r.setEnd(t, w.index + w[0].length)
+        if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(w[0])
+      }
+      return out
+    }))
+    expect(broken).toEqual([])
+    const lefts = await p.locator('.vk-cmp-line').evaluateAll((lines) => lines.map((l) => [...l.children].map((c) => Math.round(c.getBoundingClientRect().left)).join()))
+    expect(new Set(lefts).size).toBe(1)
+  } finally { await p.close() }
+}, 60_000)
+
 check('two side by side: a number before each name and on each picture, and one chosen twice changes places', async () => {
   const { p } = await open(spec(4), 360)
   try {

@@ -117,7 +117,9 @@ function drawCompare(target, said) {
 
     // All of them: as many facts as the width holds, the rest is further down.
     const first = c.differ.slice(0, 4), glance = make('div', 'vk-cmp-glance')
-    glance.style.setProperty('--vk-cmp-n', String(first.length))
+    // Each as wide as its longest word asks, a short value being one word: "Frederiksberg" beside "88 m²" is not broken.
+    const asks = (said) => said.length <= 10 ? said.length : Math.max(...said.split(/\s+/).map((w) => w.length))
+    glance.style.setProperty('--vk-cmp-cols', first.map((f) => `minmax(0, ${Math.min(14, Math.max(6, ...[f.name, ...f.values].map(asks)))}fr)`).join(' '))
     glance.append(make('div', 'vk-cmp-line vk-cmp-labels', ...first.map((f) => make('span', '', f.name))))
     for (const [i, t] of c.things.entries()) {
       const p = t.pictures[0]

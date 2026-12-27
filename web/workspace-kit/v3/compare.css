@@ -29,7 +29,7 @@
 .vk-cmp-name { display: block; min-height: 20px; margin-bottom: 1px; color: var(--vk-text-strong); font-size: 15px; line-height: 20px; }
 .vk-cmp-name b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .vk-cmp-row :is(.vk-cmp-good, .vk-cmp-bad) { display: block; }
-.vk-cmp-line { display: grid; grid-template-columns: repeat(var(--vk-cmp-n), minmax(0, 1fr)); gap: 8px; margin-top: 6px; overflow-wrap: anywhere; }
+.vk-cmp-line { display: grid; grid-template-columns: var(--vk-cmp-cols); gap: 8px; margin-top: 6px; overflow-wrap: anywhere; }
 .vk-cmp-labels { margin: 0; padding: 7px 12px; color: var(--vk-text-muted); font-size: 12px; line-height: 16px; }
 .vk-cmp-two small { display: block; color: var(--vk-text-muted); font-size: 12px; line-height: 16px; }
 .vk-cmp-good { color: var(--vk-text-strong); }
