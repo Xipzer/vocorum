@@ -427,7 +427,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       )
       if (drawn && !bar && !c['spoiler']) return drawn
       return (
-        <SpoilerCover key={c['spoiler'] ? 'covered' : 'open'} spoiler={Boolean(c['spoiler'])}>
+        <SpoilerCover key={c['spoiler'] ? 'covered' : 'open'} spoiler={Boolean(c['spoiler'])} className="words">
           <div className={`container${bar ? ' accented' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
             {drawn || <ComponentList components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
           </div>

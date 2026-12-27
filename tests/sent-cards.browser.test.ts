@@ -15,6 +15,7 @@ beforeAll(async () => {
   await say('sections', { flags: V2, components: [{ type: 17, components: [section('**Breadcrumbs**\nTwo of nine pages', 'Open the comparison'), { type: 14 }, section('**Header**', 'Open')] }] })
   await say('lists', { content: 'Three lists', components: [pick('a'), pick('b'), pick('c')] })
   await say('box', { flags: V2, components: [{ type: 17, components: [pick('d'), pick('e')] }] })
+  await say('hidden', { flags: V2, components: [{ type: 17, spoiler: true, components: [{ type: 10, content: 'The answer is nine' }] }] })
   await say('many', { content: 'Which of them?', components: [{ type: 1, components: [{ type: 3, custom_id: 'many', placeholder: 'Select an option', max_values: 12, options: Array.from({ length: 12 }, (_, i) => ({ label: `Option ${i + 1}`, value: String(i) })) }] }] })
   await say('form', { content: 'A form', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Fill in', custom_id: 'fill' }] }] })
   await say('file', { content: 'The rows', files: [new AttachmentBuilder(Buffer.from('name,count\npears,12\n'), { name: 'rows.csv' })] })
@@ -93,5 +94,17 @@ test.skipIf(!ready)('the button of a file field is one of ours', async () => {
     // Safari's engine answers with the field's own style here, so there only the height tells.
     if (process.env['FOLD_ENGINE'] !== 'webkit') expect(await field.evaluate((e) => { const s = getComputedStyle(e, '::file-selector-button'); return { height: s.height, border: s.borderTopWidth, font: s.fontFamily.includes('Inter') } })).toEqual({ height: '32px', border: '0px', font: true })
     expect(Math.round((await field.boundingBox())!.height)).toBe(40)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a covered box of words does not look like a file', async () => {
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const cover = p.locator(`#m-${ids['hidden']} .spoiler-file`)
+    await cover.waitFor()
+    expect(await cover.locator('.file-glyph').isVisible()).toBe(false)
+    await cover.tap()
+    await p.locator(`#m-${ids['hidden']} .container`).getByText('The answer is nine').waitFor()
   } finally { await p.context().close() }
 }, 60_000)
