@@ -11,6 +11,7 @@ import { PressButton } from './PressButton.tsx'
 import { initials } from './ServerRail.tsx'
 import { Radios } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { StopButton } from './StopButton.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { numberText } from './time-format.ts'
 import { E } from './emoji.tsx'
@@ -77,7 +78,7 @@ export function useMove(): Moving | null {
         state: g.state === 'step' || g.state === 'reading' ? 'done' : g.state === 'off' ? 'problem' : 'todo',
         line: { step: 'In step with Discord', off: 'Discord side is not running', reading: g.left ? `Bringing its history over, about ${count(g.left, 'minute')} left` : g.of ? `Bringing its history over: ${g.read} of ${count(g.of, 'channel')}` : 'Bringing its history over', behind: 'Discord has newer messages', unknown: 'Discord did not answer' }[g.state],
         actions: <>
-          <button className="button" onClick={() => setAsking('stop')}>Stop</button>
+          <StopButton onClick={() => setAsking('stop')} />
           {(g.state === 'off' || g.state === 'behind') && <PressButton className="button" onPress={() => tell(api.mendMove)}>{g.state === 'off' ? 'Start' : 'Catch up'}</PressButton>}
         </>,
       })).concat(alone ? [{ id: 'discord-phone', title: 'Add your phone', icon: 'handset' as const, state: 'done' as const, line: 'Use Vocorum on another device too', actions: <button className="button" onClick={() => sessionActions.settings?.('add-device')}>Add</button> }] : [])
@@ -87,7 +88,7 @@ export function useMove(): Moving | null {
     needs: rows.filter((r) => r.state !== 'done').length,
     servers: move.on ? move.servers.map((g) => g.id) : [],
     question: asking === 'move' && move.found ? <MoveSheet found={move.found} onClose={() => setAsking(null)} onMove={(copy) => tell(() => api.moveFromDiscord(copy)).then(() => setAsking(null))} />
-      : asking === 'stop' && <Confirm title="Stop working with Discord?" action="Stop" onCancel={() => setAsking(null)} onConfirm={() => tell(api.stopMove).then(() => setAsking(null))}>
+      : asking === 'stop' && <Confirm title="Stop working with Discord?" action="Stop" danger onCancel={() => setAsking(null)} onConfirm={() => tell(api.stopMove).then(() => setAsking(null))}>
         <p>Your own Kimaki runs on Discord again. Nothing is deleted, here or there.</p>
       </Confirm>,
   }

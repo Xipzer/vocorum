@@ -277,7 +277,7 @@ test.skipIf(!ready)('services: Machines flags a failure, the panel groups units,
   await panel.locator('.history li', { hasText: 'Restart requested' }).waitFor()
   await panel.locator('.history li', { hasText: 'Restarted' }).waitFor()
   await page.screenshot({ path: path.join(shots, 'service-detail.png') })
-  // Stop is reversible and asks first: a neutral button beside Restart, not a red one.
+  // Stop is reversible and asks first: only its word is red, its ground is that of Restart beside it.
   await expectFill(panel.getByRole('button', { name: 'Stop' }), NEUTRAL)
   await panel.getByRole('button', { name: 'Stop' }).click()
   await page.locator('.sheet').getByRole('menuitem', { name: 'Stop' }).click()

@@ -10,6 +10,7 @@ import { choices, stopRun, levelName, runKey, supportsStop, type Apply, type Run
 import { useRunAge } from './message-age.ts'
 import { below, Sheet, usePress, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
+import { StopButton } from './StopButton.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
@@ -22,9 +23,9 @@ type Props = {
 type Act = (kind: RunAction, runs: SessionSummary[], anchor: Element) => void
 const info = (label: string): SheetAction => ({ label, disabled: true, run() {} })
 
-function StopButton({ runs, act, busy, on, icon = false }: { runs: SessionSummary[]; act: Act; busy: boolean; on: boolean; icon?: boolean }) {
+function StopRuns({ runs, act, busy, on, square }: { runs: SessionSummary[]; act: Act; busy: boolean; on: boolean; square?: 'alone' }) {
   const canStop = useStore(() => runs.every(supportsStop))
-  return <button className={icon ? 'icon-button' : undefined} aria-label="Stop" title={canStop ? 'Stop the current run' : 'Stop is unavailable on this bot'} disabled={busy || !canStop} onClick={e => act('Stop', runs, e.currentTarget)}>{icon ? <Waits icon="stop" size={18} on={on} failed={null} /> : <Waits on={on} failed={null}>Stop</Waits>}</button>
+  return <StopButton square={square} on={on} aria-label="Stop" title={canStop ? 'Stop the current run' : 'Stop is unavailable on this bot'} disabled={busy || !canStop} onClick={e => act('Stop', runs, e.currentTarget)} />
 }
 
 const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, selecting, busy, doing, arriving, toggle, act }: Omit<Props, 'known' | 'items'> & {
@@ -59,7 +60,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
       </div>
       {desktop && clock}
       {!selecting && <div className="run-tools">
-        <StopButton runs={[s]} act={act} busy={busy} on={doing === 'Stop'} icon={desktop} />
+        <StopRuns runs={[s]} act={act} busy={busy} on={doing === 'Stop'} square={desktop ? 'alone' : undefined} />
         {desktop && dismiss}
       </div>}
       {extensions.map(e => e.OverviewNote && <e.OverviewNote key={e.id} session={s} />)}
@@ -153,7 +154,7 @@ export function Running({ items, known, ...row }: Props) {
       {selecting && <div className="run-bar">
         <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}><Waits on={doing?.kind === 'Model'} failed={null}>Model</Waits></button>
         <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}><Waits on={doing?.kind === 'Reasoning'} failed={null}>Reasoning</Waits></button>
-        <StopButton runs={selected} act={act} busy={busy || !selected.length} on={doing?.kind === 'Stop'} />
+        <StopRuns runs={selected} act={act} busy={busy || !selected.length} on={doing?.kind === 'Stop'} />
       </div>}
       <button className="link-button run-select" onClick={() => selecting ? clear() : setMode(true)}>{selecting ? 'Cancel' : 'Select'}</button>
     </div>

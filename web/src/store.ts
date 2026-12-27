@@ -138,7 +138,7 @@ function retained(page: ChannelMessages, keep: number, cut?: string) {
   return { ...page, list: tail, hasMore: true, gaps: openGaps(tail, page.gaps) }
 }
 
-export type NoticeAction = { label: string; run: () => void }
+export type NoticeAction = { label: string; danger?: boolean; run: () => void }
 /** Where only a fresh page helps: an app has no reload of its own. */
 export const RELOAD: NoticeAction = { label: 'Reload', run: () => location.reload() }
 /** `chat`: whose box it stands over, when that chat is on screen. `here`: it goes when he leaves that chat.

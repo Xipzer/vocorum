@@ -10,6 +10,7 @@ import path from 'node:path'
 import ts from 'typescript-ast'
 import { preprocessCSS, resolveConfig, type CSSOptions } from 'vite'
 import { expect, test } from 'vitest'
+import { writtenIn, writtenStops } from './stop-source-kit.ts'
 
 const dir = path.resolve(import.meta.dirname, '../web/src')
 const under = (folder: string): string[] => fs.readdirSync(path.join(dir, folder), { withFileTypes: true })
@@ -351,6 +352,13 @@ test('a red button is one of two, soft-danger to offer and danger to confirm, dr
   const scoped = listed.flatMap((f) => [...read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
     .filter(([, rule, body]) => /[\w\]):]\s+\.button\.(?:soft-)?danger/.test(rule!) && /(?:^|[\s;])(?:background|color):/.test(body!)).map(([, rule]) => `${f}: ${rule!.trim()}`))
   expect(scoped).toEqual([])
+})
+
+// Twenty buttons that stop something had six looks. What a walk reaches is read there (stop-kit.ts).
+test('what stops or ends something is drawn by StopButton, or by the same two words', () => {
+  expect(writtenStops(`<><button className="button" onClick={() => go('Stop')}>Go</button>\n<button aria-label="Stop it" /><PressButton className="button"><Icon name="stop" /></PressButton><button className="link-button soft-danger">End</button>
+    <Confirm title="Stop?" action="Stop" /><Confirm title="End?" action="End" danger /><Rows actions={[{ label: 'Stop', run }, { label: 'Stop', danger: true, run }]} /></>`, 'x.tsx').map((one) => one.split(' ', 1)[0])).toEqual(['x.tsx:2', 'x.tsx:2', 'x.tsx:3', 'x.tsx:3'])
+  expect(writtenIn(dir)).toEqual([])
 })
 
 type Node = { type: string; parent?: Node; selectors?: string[] }

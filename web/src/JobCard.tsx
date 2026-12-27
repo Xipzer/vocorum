@@ -92,7 +92,7 @@ function CancelJob({ job, children }: { job: Job; children?: ReactNode }) {
   const error = failed ? job.cancel?.error || 'Cancellation failed' : request === 'failed' ? 'Cancellation not confirmed' : null
   const control = <div className="job-cancel" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
     {error && <span role="alert" className="job-error" dir="auto">{error}</span>}
-    {!failed && <button type="button" className="job-stop" disabled={!online || pending}
+    {!failed && <button type="button" className="job-stop soft-danger" disabled={!online || pending}
       aria-label={`${pending ? 'Cancellation requested for' : 'Cancel'} ${job.label}${online ? '' : ' (offline)'}`}
       onClick={send}>{online || pending ? <Waits on={pending} failed={!!error}>Cancel</Waits> : 'Offline'}</button>}
   </div>
@@ -258,7 +258,7 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
         <Output opened={opened} />
         {mayStopBackground() && <div className="work-foot">
           {stopping === 'failed' && <span role="alert" className="job-error">Not stopped. Try again.</span>}
-          <button type="button" className="job-stop" aria-label={`Stop ${name}`} disabled={stopping === 'sent'}
+          <button type="button" className="job-stop soft-danger" aria-label={`Stop ${name}`} disabled={stopping === 'sent'}
             onClick={(e) => setAsks({ title: `Stop “${name}”?`, confirm: true, at: below(e.currentTarget), groups: [[{ label: 'Stop', icon: 'stop', red: true, costly: true, run: () => void stop() }]] })}><Waits on={stopping === 'sent'} failed={stopping === 'failed'}>Stop</Waits></button>
         </div>}
       </div>

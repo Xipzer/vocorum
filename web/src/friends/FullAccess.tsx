@@ -7,7 +7,7 @@ import { api, type FullAccess } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
 import { Icon } from '../icons.tsx'
 import { useStore } from '../store.ts'
-import { Waits } from '../WaitRing.tsx'
+import { StopButton } from '../StopButton.tsx'
 import { count, Ended, type EndedShown } from './Ended.tsx'
 
 const NOBODY: FullAccess[] = []
@@ -40,7 +40,7 @@ export function FullAccessLine() {
           <Icon name="monitor" size={20} />
           <span>{one ? <><b dir="auto">{one.name}</b> {one.devices ? 'has full access to this computer' : 'will have full access once signed in'}</> : <><b>{people.length} people</b> have full access</>}</span>
         </button>
-        {one ? <button type="button" className="button" disabled={!!busy} onClick={() => void end(one)}><Waits on={!!busy} failed={null}>End access</Waits></button>
+        {one ? <StopButton disabled={!!busy} on={!!busy} onClick={() => void end(one)}>End access</StopButton>
           : <button type="button" className="button" onClick={() => setShown({ of: 'list' })}>Show</button>}
       </>}
     </div>
@@ -59,7 +59,7 @@ function People({ people, busy, onEnd, onClose }: { people: FullAccess[]; busy: 
         {people.map((p) => (
           <li key={p.id}>
             <span><b dir="auto">{p.name}</b><small>{p.devices ? `Signed in on ${count(p.devices, 'device')}` : 'Not signed in yet'}</small></span>
-            <button type="button" className="button" disabled={!!busy} onClick={() => onEnd(p)}><Waits on={busy === p.id} failed={null}>End access</Waits></button>
+            <StopButton disabled={!!busy} on={busy === p.id} onClick={() => onEnd(p)}>End access</StopButton>
           </li>
         ))}
       </ul>

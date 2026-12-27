@@ -16,6 +16,7 @@ import { iosApp } from './native.ts'
 import { PasteField } from './PasteField.tsx'
 import { named, signedOutOn, type PlanAccount } from './plans.ts'
 import { looksWhole, SIGN_IN_FEATURE, SignInRun, type Row } from './sign-in-all.ts'
+import { StopButton } from './StopButton.tsx'
 import { machineName, store, useMachineName, useStore } from './store.ts'
 import { useMediaQuery } from './viewport.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -83,7 +84,7 @@ function SignInAll({ spec, onClose }: { spec: Open; onClose: () => void }) {
       onClose={onClose}
       onSubmit={() => { if (asks && looksWhole(typed)) void run.answer(typed) }}
       footer={(close) => at !== null ? <>
-        <button type="button" className="button" onClick={close}>Stop</button>
+        <StopButton onClick={close} />
         <button type="button" className={`button${opened ? '' : ' success'}`} disabled={!page || !asks} onClick={run.open}>{opened ? 'Open again' : 'Open page'}</button>
       </> : follows ? <>
         <button type="button" className="button" onClick={close}>Done</button>

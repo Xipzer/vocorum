@@ -257,7 +257,8 @@
   flex-shrink: 0;
 }
 @media (hover: hover) { .queue-again:hover { color: var(--text-strong); } }
-.snackbar .snackbar-action { flex: none; margin-right: 8px; font-weight: 600; color: var(--text-strong); }
+.snackbar .snackbar-action { flex: none; margin-right: 8px; font-weight: 600; }
+.snackbar .snackbar-action:not(.soft-danger) { color: var(--text-strong); }
 
 /* A phone gives a long one the line under the name and time. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {

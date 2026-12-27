@@ -16,6 +16,7 @@ import { OneOff, OneOffRow } from '../OneOff.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { remindSaid } from '../remind.ts'
 import { SendMark } from '../SendMark.tsx'
+import { StopButton } from '../StopButton.tsx'
 import { store, unnamed, useStore } from '../store.ts'
 import { FriendAgents } from './FriendAgents.tsx'
 import { connectApi, connectHost, connectLinkOf, friendBy, friendIn, keepFriend, mayConnect, openConnect, watchFriends, type FriendLink } from './connect.ts'
@@ -178,7 +179,7 @@ export function Disconnect({ userId, wide, onDone }: { userId: string; wide: boo
   if (friend?.state !== 'on') return null
   const end = () => connectApi.end(userId).then((now) => { keepFriend(now); setAsks(false); onDone() }, (e: unknown) => { setAsks(false); store.fail(why(e)) })
   return <>
-    <button type="button" className={`button${wide ? ' wide' : ''}`} aria-haspopup="dialog" onClick={() => setAsks(true)}>Disconnect</button>
+    <StopButton className={wide ? 'wide' : undefined} aria-haspopup="dialog" onClick={() => setAsks(true)}>Disconnect</StopButton>
     {asks && <Confirm title={`Disconnect from ${inSentence(friend.name)}?`} action="Disconnect" danger onCancel={() => setAsks(false)} onConfirm={end}>
       <p>You can still read the chat. To write again, send a new link.</p>
     </Confirm>}

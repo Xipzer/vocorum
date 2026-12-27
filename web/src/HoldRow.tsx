@@ -45,6 +45,8 @@ type HoldRowProps = {
 
 // How many of a row's actions stand on it on touch.
 const QUICK = 2
+// The square that stops something has one look wherever it stands alone (07-buttons-containers.css).
+const look = (a: RowAction) => `icon-button${a.icon === 'stop' ? ' soft-danger' : a.tone === 'destructive' ? ' danger' : ''}`
 
 // The size of the row's main line: the largest its words are set in (a title over its smaller lines
 // of time and place), words only a screen reader has left out. Read from the row, so no list states it.
@@ -179,7 +181,7 @@ export function HoldRow({ children, actions, label, title, headless = false, car
         <button type="button" className="button" onClick={e => fresh(e) && setAskingId(undefined)}>Cancel</button>
         <button type="button" className="button danger" onClick={e => fresh(e) && choose(asking)}>{asking.confirm.label}</button>
       </> : list.map(a => (
-        <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={a.disabled}
+        <button key={a.id} type="button" className={look(a)} data-action={a.id} disabled={a.disabled}
           aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={() => choose(a)}>
           {a.icon ? <Icon name={a.icon} /> : a.label}
         </button>
@@ -195,7 +197,7 @@ export function HoldRow({ children, actions, label, title, headless = false, car
     {quick.length > 0 && <div className="hold-row-quick" role="group" aria-label={`Quick actions for ${label}`} data-own-touch="">
       {quick.map(a => {
         const on = waiting && ran === a.id
-        return <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={!on && a.disabled} aria-disabled={on || undefined}
+        return <button key={a.id} type="button" className={look(a)} data-action={a.id} disabled={!on && a.disabled} aria-disabled={on || undefined}
           aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={e => { e.stopPropagation(); if (!on) tap(a, e.currentTarget) }}>
           {a.icon ? <Waits icon={a.icon} on={on} failed={ran === a.id ? refused : false} /> : a.label}
         </button>

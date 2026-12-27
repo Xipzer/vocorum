@@ -8,6 +8,7 @@ import { FormError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { PressButton } from './PressButton.tsx'
 import { fitsCode, QrCode } from './QrCode.tsx'
+import { StopButton } from './StopButton.tsx'
 import { isMobile } from './viewport.ts'
 import { inSentence } from './direction.ts'
 
@@ -46,7 +47,7 @@ export function OneOffRow({ of, way, to, until, onEnd }: { of: Kind; way: Taken;
         <b>{way.taken.length ? <>{way.places > 1 && `${way.taken.length} of ${way.places}: `}{listed(way.taken.map((t) => t.name))}</> : `For ${to ? inSentence(to) : many(way.places, of)}`}</b>
         <small>{!full ? until : of === 'person' ? 'The link has ended.' : 'The code has ended.'}</small>
       </span>
-      {!full && onEnd && <PressButton className="button" onPress={onEnd}>{of === 'person' ? 'End link' : 'End code'}</PressButton>}
+      {!full && onEnd && <StopButton onPress={onEnd}>{of === 'person' ? 'End link' : 'End code'}</StopButton>}
     </div>
   )
 }

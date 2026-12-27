@@ -9,6 +9,7 @@ import { STATES } from './states-kit.ts'
 import { chat, fillSurfaces, SURFACES, walkSurfaces, type Filled } from './surfaces-kit.ts'
 import { largeIcons, rows, sizes } from './rules-kit.ts'
 import { sameParts } from './same-part-kit.ts'
+import { stops } from './stop-kit.ts'
 
 const classic = behaviour && engine === 'chromium'
 // Every surface there is, on each screen (surfaces-kit.ts), as Discord draws it (parity size-table.md, size-phone-discord.md).
@@ -48,7 +49,7 @@ for (const screen of inTurn(['computer', 'iPad', 'phone'] as const, 2)) {
     const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
     const found: Record<string, string[]> = {}
     const missed = await walkSurfaces(f, s, screen, async (p, where) => {
-      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen)]
+      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen), ...await stops(p)]
       if (wrong.length) found[where] = [...new Set(wrong)]
     })
     expect(found).toEqual({})

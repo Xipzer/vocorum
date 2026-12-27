@@ -8,6 +8,7 @@ import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { PasteField } from '../PasteField.tsx'
 import { PressButton } from '../PressButton.tsx'
+import { StopButton } from '../StopButton.tsx'
 import { Waits } from '../WaitRing.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { clockLeft, untilTime } from '../text.ts'
@@ -107,7 +108,7 @@ function InviteDialog({ onOpen }: { onOpen: (route: string) => void }) {
   )
   return (
     <Dialog title="Send them this link" className="dock-dialog" onClose={close} footer={(leave) => <>
-      <PressButton className="button danger" busy={busy} onPress={() => run('endInvite', { dock: made.dock }, close)}>End link</PressButton>
+      <StopButton disabled={busy} onPress={() => run('endInvite', { dock: made.dock }, close)}>End link</StopButton>
       <button className="button" onClick={leave}>Done</button>
     </>}>
       <button type="button" className="dock-link-field" onClick={() => void copy(made.link)} aria-label="Copy the link"><code>{made.link}</code><Icon name={copied ? 'check' : 'copy'} size={18} /></button>

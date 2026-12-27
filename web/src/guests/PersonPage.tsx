@@ -17,6 +17,7 @@ import { sessionActions } from '../session-actions.ts'
 import { Confirm } from '../SettingsKit.tsx'
 import { store } from '../store.ts'
 import { dayMonth, headTime, nearDay } from '../text.ts'
+import { StopButton } from '../StopButton.tsx'
 import { Waits } from '../WaitRing.tsx'
 import { mayShare, readsHere } from './guests.ts'
 import { looksAway } from '../native.ts'
@@ -108,7 +109,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="person-does">
         {guest && <button type="button" className="button primary" onClick={() => void looksAway().then(() => viewAs(id, readsHere(id)))}>View as {inSentence(name)}{talking && ' (ends your call)'}</button>}
         {guest && <button type="button" className="button" disabled={making === true} onClick={() => { if (!devices.length) return void make(); setMaking(false); setStillOn(devices.length) }}><Waits on={making === true} failed={null}>New code</Waits></button>}
-        <button type="button" className="button soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
+        <StopButton disabled={ending} on={ending} onClick={() => void end(person)}>End access</StopButton>
       </div>
       {stillOn !== null && <Confirm text={`${inSentence(name)} is signed in on ${count(stillOn, 'device')}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onConfirm={() => void make(true)} onCancel={() => setStillOn(null)} />}
       {making === null && <FormError>There is no new code. Try again.</FormError>}
@@ -220,7 +221,7 @@ function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: 
         <Icon name={KIND[s.kind]} size={18} />
         {kept ? <Stopped name={s.name} kept={kept} onOver={onOver} /> : <>
           {items ? <button type="button" className="person-more" aria-expanded={open} onClick={() => setOpen(!open)}><span>{said}</span><Icon name="chevron" size={16} /></button> : <span>{said}</span>}
-          <button type="button" className="button" aria-label={`Stop sharing: ${s.name}`} disabled={busy} onClick={onStop}><Waits on={busy} failed={null}>Stop sharing</Waits></button>
+          <StopButton aria-label={`Stop sharing: ${s.name}`} disabled={busy} on={busy} onClick={onStop}>Stop sharing</StopButton>
         </>}
       </div>
       {failed && <FormError>{inSentence(s.name)} is still shared. Try again.</FormError>}
@@ -241,7 +242,7 @@ function Items({ share, items, read, onLast }: { share: string; items: { id: str
             <div className="person-row">
               {k ? <Stopped name={i.name} kept={k} onOver={() => void over(i.id)} /> : <>
                 <span><b dir="auto">{i.name}</b></span>
-                <button type="button" className="button" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => (items.length > 1 ? void stop(i) : onLast())}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>
+                <StopButton aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} on={busy.has(i.id)} onClick={() => (items.length > 1 ? void stop(i) : onLast())}>Stop sharing</StopButton>
               </>}
             </div>
             {failed.has(i.id) && <FormError>{inSentence(i.name)} is still shared. Try again.</FormError>}

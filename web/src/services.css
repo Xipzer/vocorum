@@ -77,7 +77,7 @@ span.service-filter { display: flex; align-items: center; }
 .service-detail .status-rows { margin-top: 8px; }
 .service-detail .status-row > span { min-width: 0; overflow-wrap: anywhere; }
 .service-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.service-actions > .button:not(.success, .ask-agent) .waits-words > svg { color: var(--text-muted); }
+.service-actions > .button:not(.success, .soft-danger, .ask-agent) .waits-words > svg { color: var(--text-muted); }
 .service-actions > .ask-agent { margin-left: auto; background: var(--fill-control-hover); }
 @media (hover: hover) { .service-actions > .button:not(.success):hover:not(:disabled) { background: var(--fill-press); } }
 .service-outcome { display: flex; gap: 10px; margin-top: 8px; padding: 11px 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); font: 400 14px/20px var(--font); color: var(--text); }

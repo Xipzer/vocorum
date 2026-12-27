@@ -658,7 +658,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
             {service.description && <p className="service-desc" dir="auto">{service.description}</p>}
             <div className="service-actions">
               {presses.map((d) => (
-                <button key={d.verb + d.target} type="button" className={`button${d.verb === 'start' ? ' success' : ''}`} disabled={busy || d.disabled} onClick={(e) => act(d, below(e.currentTarget, 'start'))}>
+                <button key={d.verb + d.target} type="button" className={`button${d.verb === 'start' ? ' success' : d.icon === 'stop' ? ' soft-danger' : ''}`} disabled={busy || d.disabled} onClick={(e) => act(d, below(e.currentTarget, 'start'))}>
                   <Waits icon={d.icon} on={under.has(pressOf(d))} failed={!!refused}>{d.label}</Waits>
                 </button>
               ))}

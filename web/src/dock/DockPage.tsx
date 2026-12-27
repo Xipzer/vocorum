@@ -6,6 +6,7 @@ import { drawnWords, justText, textItem, TextRow } from '../copy-menu.tsx'
 import { Empty } from '../Empty.tsx'
 import { ErrorNote, FormError } from '../ErrorNote.tsx'
 import { PressButton } from '../PressButton.tsx'
+import { StopButton } from '../StopButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { LoadingMark } from '../LoadingRows.tsx'
 import { W } from '../menu-words.ts'
@@ -136,7 +137,7 @@ function Compare({ dock }: { dock: Dock }) {
   const starts = dock.starts !== false && dock.state !== 'joining'
   return (
     <Step icon={warning ? 'warn' : 'shield'} title={!warning ? 'Now compare a code' : DIFFERED.has(warning.why) ? 'The codes did not match' : 'It was stopped'} foot={<>
-      <button className="button" onClick={() => openAsk({ kind: 'undock', dock: dock.id })}>End link</button>
+      <StopButton onClick={() => openAsk({ kind: 'undock', dock: dock.id })}>End link</StopButton>
       {starts && <PressButton className="button success" busy={busy} onPress={() => run('compare', { dock: dock.id })}>{warning ? 'Try again' : 'Start'}</PressButton>}
     </>}>
       {warning && DIFFERED.has(warning.why) ? `Someone may stand between you. ${triesLeft(warning.runs)}`

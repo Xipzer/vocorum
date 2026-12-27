@@ -74,10 +74,30 @@
 .button:disabled {
   cursor: not-allowed;
 }
-/* A destructive step that still asks first, or can be undone: neutral fill, red label.
-   Filled red (.danger) is for the final confirmation. */
-.button.soft-danger {
+/* A destructive step that still asks first, or can be undone, and all that stops or ends something (StopButton.tsx):
+   neutral fill, red label, its sign a little quieter. In a line of text the word alone is red. A square alone is half as
+   red, for a list has many. Filled red (.danger) is for the final confirmation. */
+:is(.button, .link-button, .line-link, .job-stop).soft-danger,
+.line-link.soft-danger > strong {
   color: var(--danger-text);
+}
+.button.soft-danger .waits-words > svg {
+  opacity: 0.8;
+}
+.icon-button.soft-danger:not(:disabled) {
+  color: color-mix(in srgb, var(--danger-text) 55%, var(--text-muted));
+}
+.icon-button.soft-danger:is(:focus-visible, :active):not(:disabled) {
+  color: var(--danger-text);
+}
+.icon-button.soft-danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+@media (hover: hover) {
+  .icon-button.soft-danger:hover:not(:disabled) {
+    color: var(--danger-text);
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+  }
 }
 .select {
   position: relative;

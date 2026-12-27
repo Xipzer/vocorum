@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode
 import type { Channel } from './api.ts'
 import { call } from './api.ts'
 import { PressButton } from './PressButton.tsx'
+import { StopButton } from './StopButton.tsx'
 import { copySoon, copyText, showCopyResult } from './clipboard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
@@ -71,7 +72,7 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
     await loadPasses()
     await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
     if (lineInSight(pass.id)) return store.notice('Pass copied.', undefined, { pill: true })
-    store.notice(`Pass copied. Only this thread. Unused, it lasts until ${untilTime(pass.unused_until)}; used, a day from then.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
+    store.notice(`Pass copied. Only this thread. Unused, it lasts until ${untilTime(pass.unused_until)}; used, a day from then.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', danger: true, run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
   }
   try {
     await copySoon(link)
@@ -110,13 +111,13 @@ function lineInSight(id: string) {
 function Line({ id, icon = 'linked', children, note, acts }: { id?: string; icon?: 'linked' | 'key'; children: ReactNode; note?: ReactNode; acts: ReactNode }) {
   return <div className="pass-row" id={id}><Icon name={icon} size={20} /><div className="pass-says"><span className="pass-line">{children}<span className="pass-acts">{acts}</span></span>{note && <span className="pass-note">{note}</span>}</div></div>
 }
-const Act = ({ label, run }: { label: string; run: (el: HTMLElement) => void }) => <button className="line-link" onClick={(e) => run(e.currentTarget)}><strong>{label}</strong></button>
+const Act = ({ label, ends, run }: { label: string; ends?: boolean; run: (el: HTMLElement) => void }) => <button className={`line-link${ends ? ' soft-danger' : ''}`} onClick={(e) => run(e.currentTarget)}><strong>{label}</strong></button>
 
 function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spec: SheetSpec) => void }) {
   const read = pass.log.findLast((l) => l.what === 'read')
   return <Line id={`pass-${pass.id}`} icon="key" acts={<>
     <Act label="Change" run={(el) => open(changeSheet(pass, below(el)))} />
-    <Act label="End" run={() => void end(pass.id).catch(orSay('The pass was not ended.'))} />
+    <Act label="End" ends run={() => void end(pass.id).catch(orSay('The pass was not ended.'))} />
   </>} note={first && 'What your friend’s agent reads goes to its model, and stays with them afterwards.'}>
     {pass.used_at
       ? <><strong dir="auto">{pass.calls}</strong>’s agent may read this thread until {untilTime(pass.ends_at)}{read && <span className="pass-quiet"> · read {fromTime(read.at)}</span>}</>
@@ -178,7 +179,7 @@ function Talk({ pass, asked }: { pass: Pass; asked: PassQuestion[] }) {
 const stopUse = (f: FriendPass) => void end(f.id).catch(orSay('The pass was not stopped.'))
 const thread = (f: FriendPass) => <strong>{inSentence(f.name)}{f.owner && <>, at {inSentence(f.owner)}’s</>}</strong>
 function FriendLine({ friend: f, first }: { friend: FriendPass; first: boolean }) {
-  return <Line acts={<Act label="Stop" run={() => stopUse(f)} />} note={first && <>Your agent will read what {inSentence(f.owner || 'your friend')}’s thread says. Use passes only from people you trust.</>}>
+  return <Line acts={<Act label="Stop" ends run={() => stopUse(f)} />} note={first && <>Your agent will read what {inSentence(f.owner || 'your friend')}’s thread says. Use passes only from people you trust.</>}>
     {f.state === 'reaching' ? <>{f.owner ? <>{inSentence(f.owner)}’s</> : 'Your friend’s'} Vocorum can’t be reached yet. It is tried again by itself</> : <>Your agent here may read and ask {thread(f)}, until {untilTime(f.ends_at)}</>}
   </Line>
 }
@@ -215,10 +216,10 @@ export function PassesPage() {
   if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
   const used = (p: Pass) => p.kind ? `Lent to ${p.calls}. Today ${Math.ceil((p.used_ms ?? 0) / 60_000)} of ${p.minutes} minutes` : `${p.calls}’s agent, until ${untilTime(p.ends_at)}`
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
-    {!p.ended_at && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
+    {!p.ended_at && <StopButton onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</StopButton>}
   </Item>
   const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${inSentence(f.owner)}’s ${f.name}` : `${f.name}${f.owner ? `, at ${inSentence(f.owner)}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use while free. What they send goes to ${inSentence(f.owner || 'your friend')}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
-    {f.state !== 'ended' && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
+    {f.state !== 'ended' && <StopButton onPress={() => feedback.run(() => end(f.id), 'Stopped.')} />}
   </Item>
   return (
     <Page title="Passes">

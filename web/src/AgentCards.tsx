@@ -21,6 +21,7 @@ import { STATE_WORDS, stateWord } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
 import { duration } from '../../src/duration.ts'
 import { below, sessionActions, type SheetSpec } from './Sheet.tsx'
+import { StopButton } from './StopButton.tsx'
 import { agentIn, byId, sameValues, store, useLinkedSessions, useStore } from './store.ts'
 import { askWords, fromTime, linkless, plain, shortAgo, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
@@ -72,7 +73,7 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
         <b className="num">{title}</b>
         {under && <span className="agent-under" dir="auto">{under}</span>}
       </span>
-      {working ? supportsStop(session) && <button className="button" onClick={() => stopOrSay(session)}>Stop</button>
+      {working ? supportsStop(session) && <StopButton onClick={() => stopOrSay(session)} />
         : sleep && speaks && <button className="button" onClick={() => wake(id)}>Wake</button>}
     </div>
   )

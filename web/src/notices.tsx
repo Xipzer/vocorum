@@ -175,7 +175,7 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
       {!notice.going && !notice.plain && <Icon name={!notice.bad ? 'check' : head ? 'error' : 'warn'} size={notice.bad ? 16 : 18} />}
       <span>{notice.going ? <WaitLine>{notice.text}</WaitLine> : notice.text}</span>
-      {[notice.action, notice.also].map((a) => a && <button key={a.label} className="link-button snackbar-action" onClick={() => { store.clearNotice(notice); a.run() }}>{a.label}</button>)}
+      {[notice.action, notice.also].map((a) => a && <button key={a.label} className={`link-button snackbar-action${a.danger ? ' soft-danger' : ''}`} onClick={() => { store.clearNotice(notice); a.run() }}>{a.label}</button>)}
       {notice.bad && (
         <button className="icon-button" onClick={() => store.clearNotice(notice)} aria-label="Dismiss">
           <Icon name="close" />

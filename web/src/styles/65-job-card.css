@@ -116,7 +116,6 @@
   padding-inline: var(--control-pad);
   min-height: var(--hit);
   border-radius: var(--r-control);
-  color: var(--danger-text);
   font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 .job-stop:disabled { color: var(--text-muted); }

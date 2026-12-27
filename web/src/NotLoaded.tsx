@@ -76,7 +76,7 @@ export function NotLoaded({ children, line = false, reads, retry = reads, meanwh
       {all.length > 0 && <div className="not-loaded-acts">
         {all.map((a) => a.href
           ? <a key={a.label} className={button} href={a.href} download={a.download} onClick={press(a)}>{a.label}</a>
-          : <button key={a.label} ref={a === again ? pressed : undefined} type="button" className={button} disabled={a.disabled} onClick={press(a)}>{a === again ? <Ring on={trying} failed={failed}>{a.label}</Ring> : a.label}</button>)}
+          : <button key={a.label} ref={a === again ? pressed : undefined} type="button" className={`${button}${a.danger ? ' soft-danger' : ''}`} disabled={a.disabled} onClick={press(a)}>{a === again ? <Ring on={trying} failed={failed}>{a.label}</Ring> : a.label}</button>)}
       </div>}
     </div>
   )
