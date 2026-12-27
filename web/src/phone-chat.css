@@ -231,6 +231,9 @@
   .chat-header .chat-titles:has(.crumbs > .chat-title):not(:has(button.sub-topic)) {
     position: relative;
     min-height: 44px;
+    /* Cut across only, a box that holds something placed has no foot for WebKit: the whole head was a picture as large as
+       the screen, laid over the chat at each frame. The name and the line under it end by themselves. */
+    overflow: visible;
     & .chat-title::before {
       content: '';
       position: absolute;
