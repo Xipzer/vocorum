@@ -30,6 +30,7 @@ class Bot {
   constructor(readonly name: string, readonly token: string) {}
   async online() {
     const client = this.client = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${hub.localUrl}/api` } })
+    client.on('error', () => {})
     client.on('raw', (p: { t: string }) => { if (p.t === 'TERMINAL_RELAY' && this.client === client) this.dial() })
     const up = once(client, 'clientReady')
     await client.login(this.token)
@@ -40,8 +41,13 @@ class Bot {
   async offline() {
     this.ws?.terminate()
     this.ws = null
-    await this.client?.destroy()
+    await this.leave()
+  }
+  /** Off the gateway, its line to the relay left as it is. */
+  async leave() {
+    const client = this.client
     this.client = null
+    await client?.destroy()
   }
   dial() {
     const ws = this.ws = new WebSocket(`ws://127.0.0.1:${hub.port}/hub/terminal/relay`, { headers: { authorization: `Bot ${this.token}` } })
@@ -134,7 +140,9 @@ const back = (by = mine) => priv(`${url()}/back`, { method: 'POST', json: {}, be
 const history = async () => (await priv(`${url()}/history`)).json().entries as Array<{ kind: string; text: string | null; session: string }>
 const said = async (session: string) => (await history()).filter((e) => e.session === session).map((e) => [e.kind, e.text])
 const rows = async () => (await hub.store.db.execute('SELECT * FROM terminal_open')).rows
-const stop = async () => { await hub.stop(); desk.ws = null }
+// discord.js dials a hub that goes again by itself, and throws where nobody can catch it when that attempt is cut off, or
+// put away before it is through. So the machine is off the gateway first; its line still ends with the hub.
+const stop = async () => { await desk.leave(); await hub.stop(); desk.ws = null }
 async function start() {
   hub = new Hub({ paths: t.paths, config, port, webDir: `${t.paths.root}/web` })
   await hub.start()
