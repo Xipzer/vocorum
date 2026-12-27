@@ -32,7 +32,7 @@ import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.t
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
-import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
+import { choiceFor, giveBack, namesAgent, setChoice, startsOnPicked, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { Avatar } from './Avatar.tsx'
 import { fitX } from './place.ts'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -907,7 +907,7 @@ export function Composer({
     if (sending.current || last?.going || heldTarget?.during) return
     setPress(undefined)
     if (last) return
-    if (press.start && !choiceFor(channelId)) setChoice(channelId, press.start)
+    giveBack(channelId, press.start ?? undefined)
     void send(press.way)
   })
   useEffect(() => {
@@ -1052,6 +1052,7 @@ export function Composer({
     const keep = (why?: unknown) => {
       store.dropNonce(channelId, d.nonce)
       putBack(gone)
+      giveBack(channelId, going.start)
       if (why) onError(why)
       return keepVoice({ ...d, reason: d.reason ?? (why instanceof Error ? why.message : typeof why === 'string' ? why : 'Recording kept.') })
     }
@@ -1085,8 +1086,15 @@ export function Composer({
   const goingNow = (way?: Way): Going => {
     const delivery = deliveryNow(way)
     const joined = pressSend(channelId, !delivery && !target && joiningOffered(store.data.state) && !(busy && way === 'interrupt'))
-    return delivery ? { delivery } : joined
+    return { ...(delivery ? { delivery } : joined), ...startNow() }
   }
+  // The model picked for the thread this message begins. It is that thread's: once the message is on its way the next one
+  // begins on the channel's again.
+  const startNow = () => {
+    const start = startsHere && !target && startsOnPicked(channelId) ? choiceFor(channelId) : null
+    return start ? { start } : {}
+  }
+  const started = (start: Going['start']) => { if (start) setChoice(channelId, null) }
   // How the note being recorded goes, as it is sent: a key with Enter or one of the ways in the box.
   const sendNote = (way: Way) => recorder.send(goingNow(way))
   const [recorder, rec] = useRecorder({
@@ -1096,6 +1104,7 @@ export function Composer({
       const along = takenBy.current.get(nonce)
       takenBy.current.delete(nonce)
       if (along) setSaid('Sending the voice message.')
+      started(going.start)
       const sent = along ? deliverWith({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, marks: along.marks }, along.files, going) : deliverVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...going })
       // As with words: the note has its reply with it, however long it waits, and what he sends next is no answer to the same.
       if (replyTo) onCancelReply()
@@ -1238,6 +1247,7 @@ export function Composer({
   const phone = useMediaQuery(PHONE)
   const desktop = useDesktop()
   const startsHere = useStore(() => startsThreads(store.channel(channelId)))
+  const picksWithAll = useStore(() => startsOnPicked(channelId))
   const revokedPhotos = useRef(new Set<string>())
   const rowUploads = desktop ? NO_UPLOADS : uploads
   const thumbs = useLeaving(rowUploads, revokedPhotos.current)
@@ -1355,6 +1365,7 @@ export function Composer({
   // its words come back into the box, ahead of what is typed since.
   useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent, files) => {
     // He took it back himself (Cancel, uploads.ts, which brings its files).
+    giveBack(channelId, sent.start)
     if (!cause) {
       if (content) recoverText(content, 'before')
       return
@@ -1387,7 +1398,7 @@ export function Composer({
         }
         const revision = textRevision.current
         const typed = body === sent.content ? content : `${SILENT_PREFIX.exec(content)?.[0] ?? ''}${body}`
-        const intent = { channelId, content: body, ...(typed !== body && { typed }), ...(sent.flags && { flags: sent.flags }), ...(sent.reply && { reply: sent.reply }), ...(sent.delivery && { delivery: sent.delivery }), ...(sent.attachments && { attachments: sent.attachments, descriptions: sent.descriptions }), ...(secretOk && { secretOk }) }
+        const intent = { channelId, content: body, ...(typed !== body && { typed }), ...(sent.flags && { flags: sent.flags }), ...(sent.reply && { reply: sent.reply }), ...(sent.delivery && { delivery: sent.delivery }), ...startNow(), ...(sent.attachments && { attachments: sent.attachments, descriptions: sent.descriptions }), ...(secretOk && { secretOk }) }
         handOver()
         let ok = false
         try {
@@ -1397,6 +1408,7 @@ export function Composer({
             if (result.error === outbox.attachmentChanged) setGuard(null)
             return onError(result.error)
           }
+          started(intent.start)
           if (files.length) draftFiles.spent(draftKey, files.map((u) => u.key))
           if (textRevision.current === revision) setText(t => t === content ? '' : t.startsWith(`${content}\n`) ? t.slice(content.length + 1) : t)
           if (sent.reply && replyIn(channelId)?.id === sent.reply.id) setReply(channelId, null)
@@ -2319,8 +2331,8 @@ export function Composer({
     }
     if (checkingPhotos.current && files.some(u => u.library)) return onError('Checking photo access. Try sending again.')
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
-    // A new thread on a picked model starts with it, as /new-session; never a message and a switch after.
-    const startModel = startsHere && !target && !files.length && !replyTo && takesModel(channelId) ? choiceFor(channelId) : null
+    // To a bot that takes no model beside a message it goes as /new-session, and his words are no message then.
+    const startModel = startsHere && !target && !files.length && !replyTo && !startsOnPicked(channelId) && takesModel(channelId) ? choiceFor(channelId) : null
     if (startModel) return startThread(body, startModel)
     // The words are kept before their emoji are looked up: a slow list must not hold them in the box.
     const drawn = emojiNow(checked ?? body, guildId), words = drawn ?? checked ?? body
@@ -2351,6 +2363,7 @@ export function Composer({
       // With files too it is the outbox's from here, and in the chat: its box is free, however long they take.
       const result = files.length ? sendFiles(intent, files, draftKey, replyTo ?? undefined) : outbox.send(intent, replyTo ?? undefined)
       if (!result.saved) return onError(result.error)
+      started(going.start)
       // At once, not with the next drawing: an app that ends in between would have the words in the chat and in the box.
       writeDraft(draftKey, '')
       setText((t) => (t === content ? '' : t))
@@ -2496,13 +2509,17 @@ export function Composer({
   const sendRetained = (d: VoiceDraft) => {
     if (resending.current === d.key) return
     // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
-    const { nonce, reason } = d, given = reason ? { key: d.key, blob: d.blob, name: d.name, nonce, ...(d.words && { words: d.words }), reply: replyTo?.id, ping: replyPing, ...(d.delivery && { delivery: d.delivery }) } : d
-    if (!speaksWith || !d.marks || !nonce || !uploads.length) return void deliverVoice(given)
+    const { nonce, reason } = d, given = reason ? { key: d.key, blob: d.blob, name: d.name, nonce, ...(d.words && { words: d.words }), reply: replyTo?.id, ping: replyPing, ...(d.delivery && { delivery: d.delivery }), ...startNow() } : { ...d, ...(!d.start && startNow()) }
+    if (!speaksWith || !d.marks || !nonce || !uploads.length) {
+      if (given.start !== d.start) started(given.start)
+      return void deliverVoice(given)
+    }
     if (uploads.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
     resending.current = d.key
-    const gone = uploads, delivery = d.delivery && { delivery: d.delivery }
+    const gone = uploads, going = { ...(d.delivery && { delivery: d.delivery }), ...startNow() }
     showWith(nonce, gone, d.marks, d.meta?.durationSecs ?? 0, d.delivery)
-    void deliverWith({ ...given, nonce, marks: d.marks }, gone, delivery ?? {}).then((is) => is === STORED ? noteTaken(d) : undefined).catch(() => {}).finally(() => { resending.current = undefined })
+    started(going.start)
+    void deliverWith({ ...given, nonce, marks: d.marks }, gone, going).then((is) => is === STORED ? noteTaken(d) : undefined).catch(() => {}).finally(() => { resending.current = undefined })
   }
   const discardVoice = (at: SheetAt) =>
     setSheet({
@@ -2559,7 +2576,7 @@ export function Composer({
       })}>
         {startsHere && !target && (
           <NewThreadModel channelId={channelId} agent={namesAgent(text)} openSheet={setSheet}
-            fixed={uploads.length || retained ? 'Attachments start with the channel’s model' : replyTo ? 'Replies start with the channel’s model' : null} />
+            fixed={picksWithAll ? null : uploads.length || retained ? 'Attachments start with the channel’s model' : replyTo ? 'Replies start with the channel’s model' : null} />
         )}
         {retained && (
           <div className="footer-line voice-recovery" data-row-action="" role="group" aria-label="Voice recording">

@@ -1,17 +1,19 @@
 // The model a new thread starts on, picked above the box before its first message. In a
 // project channel each message starts a session; its bot's /model autocomplete lists the models, the
 // channel's own first. A changed choice belongs to that channel's draft for this viewer (kept across
-// reloads like the draft text) and goes with the message as /new-session's model and variant, when the
-// bot's /new-session takes them. Never a message first and a switch after: the session would already
+// reloads like the draft text) and goes with the message, which begins the thread on it (`start`,
+// busy-contract.ts). To a bot from before that it goes as /new-session's model and variant, when its
+// /new-session takes them. Never a message first and a switch after: the session would already
 // have started on the channel's model.
 
 import { useEffect, useSyncExternalStore } from 'react'
 import { api, botAnswered, type Channel } from './api.ts'
 import { inputOwner } from './input-owner.ts'
-import { store, useAgentOnline } from './store.ts'
+import { agentIn, store, useAgentOnline } from './store.ts'
+import { takesStart, type Start } from './busy-contract.ts'
 import { isChoice, parseChoice, type ModelChoice } from './models.ts'
 
-export type NewThreadChoice = { model: string; variant?: string; /** As the bot's list names it. */ name?: string }
+export type NewThreadChoice = Start
 
 const has = (channelId: string, command: string, option: string) =>
   store.commandsFor(channelId).some((c) => c.name === command && c.options?.some((o) => o.name === option))
@@ -21,8 +23,14 @@ export function startsThreads(channel: Channel | null | undefined): boolean {
   return channel?.type === 0 && has(channel.id, 'model', 'model')
 }
 
+/** A message here can name the model its thread begins on. */
+export const startsOnPicked = (channelId: string) => {
+  const machine = agentIn(store.data.state, store.channel(channelId))
+  return takesStart(store.data.machines.find((m) => m.name === machine))
+}
 /** The bot's /new-session takes a model for that session only. */
-export const takesModel = (channelId: string) => has(channelId, 'new-session', 'model')
+const commandTakesModel = (channelId: string) => has(channelId, 'new-session', 'model')
+export const takesModel = (channelId: string) => startsOnPicked(channelId) || commandTakesModel(channelId)
 
 // --- The choice, per viewer and channel, in localStorage like the draft text.
 
@@ -63,6 +71,11 @@ export function setChoice(channelId: string, choice: NewThreadChoice | null) {
   } catch { /* unavailable: it lasts this page */ }
   cache.set(channelId, choice)
   for (const l of listeners) l()
+}
+
+/** A message that named it came back to the box, or never left it: the model too, unless another was picked since. */
+export function giveBack(channelId: string, start: NewThreadChoice | undefined) {
+  if (start && !choiceFor(channelId)) setChoice(channelId, start)
 }
 
 export function useChoice(channelId: string): NewThreadChoice | null {
@@ -130,7 +143,7 @@ export function useChannelModel(channelId: string): ModelChoice | null | undefin
 /** The message names an agent (`/x-agent`): its agent's model comes before the channel's. */
 export const namesAgent = (text: string) => /(^|\s)\/[\w-]+-agent\b/.test(text)
 
-/** Start the thread with the picked model: /new-session prompt, model and variant. */
+/** Start the thread with the picked model where the bot takes none beside a message: /new-session prompt, model and variant. */
 export async function startWith(channelId: string, prompt: string, choice: NewThreadChoice) {
   const options = [
     { name: 'prompt', type: 3, value: prompt },

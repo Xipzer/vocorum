@@ -36,7 +36,9 @@ export type Delivery = 'add' | 'queue' | 'fork'
 export const isDelivery = (v: unknown): v is Delivery => v === 'add' || v === 'queue' || v === 'fork'
 /** How a send goes: the way he chose, or none, and then the hub may join it to his last message
  *  there. joinAfter: the ms since he last pressed Send in this chat, on this device. */
-export type Going = { delivery?: Delivery; join?: true; joinAfter?: number }
+export type Going = { delivery?: Delivery; join?: true; joinAfter?: number; start?: Start }
+/** The model he picked for the thread his message begins. `name`: as the bot's list has it, for this device alone. */
+export type Start = { model: string; variant?: string; name?: string }
 export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
 /** id: the bot's own. messageId: when the item is a message in the hub, which then supplies
  *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
@@ -85,6 +87,8 @@ export const speaksWithFiles = (state: HubState | null | undefined) => offers(st
 /** This chat's agent is told which of those files he tapped while he spoke, and at which word. */
 export const threadTakesMarks = (state: HubState | null | undefined, session: SessionSummary | undefined, machine: { features?: string[] } | undefined) =>
   speaksWithFiles(state) && (!session || threadTakesDelivery(state, session)) && Boolean(machine?.features?.includes('voice-marks'))
+/** This computer's agent begins a thread on the model its message names. */
+export const takesStart = (machine: { features?: string[] } | undefined) => Boolean(machine?.features?.includes('start-model'))
 /** How many items wait in the thread's queue (sent only while the hub vouches for it). */
 export const queuedOf = (session: SessionSummary | undefined) => {
   const n = raw(session)[QUEUED]
@@ -114,10 +118,13 @@ export const mergedOf = (m: Message): boolean => raw(m)[MERGED] === true
 export const withDelivery = (m: Message, delivery: Delivery | undefined): Message => (delivery ? ({ ...m, [DELIVERY]: delivery } as Message) : m)
 
 /** The fields a send or a scheduled message carries for a way other than interrupt. */
-export const deliveryFields = ({ delivery, join, joinAfter }: Going): Record<string, unknown> =>
-  delivery ? { [DELIVERY]: delivery } : join ? { join: true, ...(joinAfter !== undefined && { join_after: joinAfter }) } : {}
+export const deliveryFields = ({ delivery, join, joinAfter, start }: Going): Record<string, unknown> => ({
+  ...(delivery ? { [DELIVERY]: delivery } : join ? { join: true, ...(joinAfter !== undefined && { join_after: joinAfter }) } : {}),
+  ...(start && { start: { model: start.model, ...(start.variant && { variant: start.variant }) } }),
+})
 /** A kept send's own, read back from the device. */
-export const goingOk = (o: Going) => (o.delivery === undefined || isDelivery(o.delivery)) && (o.join === undefined || o.join === true) && (o.joinAfter === undefined || Number.isSafeInteger(o.joinAfter))
+export const goingOk = (o: Going) => (o.delivery === undefined || isDelivery(o.delivery)) && (o.join === undefined || o.join === true) && (o.joinAfter === undefined || Number.isSafeInteger(o.joinAfter)) &&
+  (o.start === undefined || (typeof o.start?.model === 'string' && (o.start.variant === undefined || typeof o.start.variant === 'string')))
 
 // Another agent than the thread's own; what is missing in it is not this reader's to know.
 function readWriter(v: unknown): { writer?: Writer } {

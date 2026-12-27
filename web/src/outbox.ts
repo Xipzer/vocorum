@@ -1197,7 +1197,7 @@ async function recoverAttachments(o: Outgoing): Promise<DraftFile[]> {
 const sameIntent = (row: Outgoing, o: Outgoing) => row.nonce === o.nonce && row.channelId === o.channelId &&
   row.author === o.author && row.owner === o.owner && row.fileKey === o.fileKey &&
   row.delivery === o.delivery && row.content === o.content && row.flags === o.flags && row.secretOk === o.secretOk &&
-  row.reply?.id === o.reply?.id && row.reply?.ping === o.reply?.ping && row.spoken === o.spoken && JSON.stringify(row.marks) === JSON.stringify(o.marks) &&
+  row.reply?.id === o.reply?.id && row.reply?.ping === o.reply?.ping && row.spoken === o.spoken && JSON.stringify([row.marks, row.start]) === JSON.stringify([o.marks, o.start]) &&
   row.attachments?.length === o.attachments?.length && !row.attachments?.some((a, i) =>
     a.id !== o.attachments?.[i]?.id || row.descriptions?.[a.id] !== o.descriptions?.[a.id])
 const sameAttempt = (row: Outgoing, o: Outgoing) => !row.failed && sameIntent(row, o)
