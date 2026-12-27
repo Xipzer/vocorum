@@ -277,9 +277,12 @@ async function walk(scene: Scene, size: Size, left: () => boolean) {
 }
 
 // Meant so: these alone, and only at that press.
-const MEANT: Array<{ press: RegExp; only: RegExp }> = [
+const MEANT: Array<{ press: RegExp; only: RegExp; /** And only where that is all that moved. */ once?: true }> = [
   // What he wrote stands in the chat as he sends it, and waits there with its own Retry.
   { press: /\.send Send |Send anyway/, only: /^(his words are gone|nothing told)/ },
+  // It stands there at once, and what is over it goes up by its height, one time (message-glide.browser.test.ts). A chat
+  // that scrolls has it so too; seen here is one too short for that.
+  { press: /\.send Send |Send anyway/, only: /^jumps: .* by 0, -\d+$/, once: true },
   // The choices of a command's field: he can go on without them.
   { press: /^slash-form .*slash-item/, only: /^(his words are gone|nothing told)/ },
   // The app's own errand beside what he pressed.
@@ -310,7 +313,7 @@ function faults(s: Seen): string[] {
   if (fresh.some((l) => /^(No |Nothing |You're all)/.test(l) && !TOLD.test(l)) && told.some((h) => h.kind.startsWith('not-loaded'))) wrong.push('says there is nothing beside that it did not load')
   for (const jump of s.jumps) wrong.push(`jumps: ${jump}`)
   const at = `${s.scene} ${s.key} `
-  return [...new Set(wrong)].filter((w) => !MEANT.some((m) => m.press.test(at) && m.only.test(w)))
+  return [...new Set(wrong)].filter((w) => !MEANT.some((m) => m.press.test(at) && m.only.test(w) && (!m.once || s.jumps.length === 1)))
 }
 
 /** Whether the time is not up yet. The day of a scene stands still, and Date with it. */
