@@ -1920,7 +1920,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },
   { id: 'passes', label: 'Passes', icon: 'linked', keywords: 'copy pass friend agent link share thread end stop' },
-  { id: 'backup', label: 'Backup', icon: 'archive', keywords: 'last backup every night nightly copy restore key folder drive usb dropbox icloud onedrive google drive on the hub’s computer its key off' },
+  { id: 'backup', label: 'Backup', icon: 'archive', keywords: 'last backup every night nightly copy restore key folder drive usb dropbox icloud onedrive google drive another computer ssh sftp on the hub’s computer its key off' },
   { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'hub setup health status doctor checks discord import migrate machines tailscale security level certificate service talk speak aloud listen voice nvidia' },
 ]
 const APP_SECTIONS: NavItem[] = [

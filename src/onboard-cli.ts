@@ -574,7 +574,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const choice = readChoice(paths), state = readState(paths)
     await emit({ ...choice, here: state.here, there: state.there }, () => {
       console.log(choice.off ? 'No backup is made at night.' : `A backup is made each night: on this computer${choice.folder ? `, and in ${choice.folder}` : ''}.`)
-      for (const [name, went, say] of [['On this computer', state.here, sayHere], [state.there?.folder, state.there, sayThere]] as const) if (went) console.log(`${name}: ${went.at ? `last ${new Date(went.at).toLocaleString()}, ${((went.bytes ?? 0) / 1e6).toFixed(0)} MB` : 'none yet'}${went.why ? `. ${say(went.why)}` : ''}`)
+      for (const [name, went, say] of [['On this computer', state.here, sayHere], [state.there?.folder, state.there, (why: Parameters<typeof sayThere>[0]) => sayThere(why, state.there!.folder)]] as const) if (went) console.log(`${name}: ${went.at ? `last ${new Date(went.at).toLocaleString()}, ${((went.bytes ?? 0) / 1e6).toFixed(0)} MB` : 'none yet'}${went.why ? `. ${say(went.why)}` : ''}`)
     })
     return true
   }

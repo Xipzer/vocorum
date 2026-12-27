@@ -14,7 +14,7 @@ import { PressButton } from './PressButton.tsx'
 import { confirmSecret } from './secret-confirm.ts'
 import { room } from './service-words.ts'
 import { Feedback, Group, Item, Page, Radios, useFeedback } from './SettingsKit.tsx'
-import { store } from './store.ts'
+import { store, useMachineName, useStore } from './store.ts'
 import { dateTime } from './text.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { failedBackup } from '../../src/night-copy-types.ts'
@@ -22,7 +22,19 @@ import { failedBackup } from '../../src/night-copy-types.ts'
 const KEY = 'backup-key'
 const folderName = (path: string, found: BackupView['found']) => found.find((f) => path === f.path || path.startsWith(`${f.path}/`))?.name ?? path
 
+/** The computer a store is on, as SSH calls it: sftp:sam@attic:/folder, sftp://sam@attic:22/folder. */
+const computerOf = (folder: string) => /^sftp:(?:\/\/)?(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)/.exec(folder)?.[1]
+/** By the name the hub has for it, where it is one of its machines. */
+function useComputerName() {
+  const machines = useStore((d) => d.state?.machines), named = useMachineName()
+  return (host: string) => {
+    const short = host.split('.')[0]!
+    return short === host || machines?.some((m) => m.toLowerCase() === short.toLowerCase()) ? named(short) : host
+  }
+}
+
 export function BackupPage() {
+  const computerName = useComputerName()
   const [now, setNow] = useState<BackupView | null>(() => knownBackup.get('') ?? null)
   useKnown(knownBackup, '', now)
   const [unread, setUnread] = useState<string | null>(null)
@@ -60,6 +72,7 @@ export function BackupPage() {
     setPicking(false)
     setTyped('')
   })
+  const computer = computerOf(now.folder ?? '')
   const last = (went: BackupView['there']) => running ? <WaitLine>Making one now</WaitLine> : went?.at ? `${dateTime(went.at)} · ${room(went.bytes ?? 0)}` : went?.why ? 'None yet' : 'None yet. The first comes by itself soon.'
   const place = (label: string, went: BackupView['there'], control?: React.ReactNode) => (
     <Item label={label} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
@@ -69,9 +82,9 @@ export function BackupPage() {
       {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
       <Group title="Last backup">
         {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : place('On the hub’s computer', now.here)}
-        {now.folder && place(folderName(now.folder, now.found), now.there, confirms && !picking && <button className="button" onClick={() => setPicking(true)}>Change</button>)}
+        {now.folder && place(computer ? computerName(computer) : folderName(now.folder, now.found), now.there, confirms && !picking && <button className="button" onClick={() => setPicking(true)}>Change</button>)}
         {now.folder && (
-          <Item label="Its key" note={key === null ? 'Opens the backup in your folder. Keep it somewhere else.' : <span className="settings-secret-value"><code>{key}</code></span>}>
+          <Item label="Its key" note={key === null ? `Opens the backup ${computer ? 'there' : 'in your folder'}. Keep it somewhere else.` : <span className="settings-secret-value"><code>{key}</code></span>}>
             {confirms ? <PressButton className="button" onPress={() => (key !== null ? setKey(null) : folder.run(async () => setKey((await confirmSecret<{ value: string }>(KEY, 'reveal')).value)))}>{key !== null ? 'Hide' : 'Show'}</PressButton>
               : <ConfirmElsewhere url="#/settings/backup" verb="Show or change" className="button" />}
           </Item>
@@ -87,7 +100,7 @@ export function BackupPage() {
           return choice.run(async () => setNow(await api.chooseBackup(to)))
         }} options={[
           { id: 'here', label: 'On the hub’s computer', note: 'Everything but the files people sent.' },
-          { id: 'folder', label: 'Also in a folder I choose', note: 'With the files. A drive or a cloud folder.' },
+          { id: 'folder', label: 'Also in a folder I choose', note: 'With the files. A drive, a cloud folder or another computer.' },
           { id: 'off', label: 'Off' },
         ]} />
         <Feedback text={choice.text} />
@@ -101,6 +114,7 @@ export function BackupPage() {
               <PressButton className="button success" disabled={!typed.trim()} onPress={() => use(typed)}>Use</PressButton></div>
             </form>
           </> : <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/backup" verb="Choose" className="button" /></div>}
+          <p className="settings-note backup-command">For another computer, run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>
           <Feedback text={folder.text} />
         </Group>
       )}

@@ -16,7 +16,7 @@ import { addStored, backup, night, restore } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { stillRuns } from '../src/folder-owner.ts'
 import { Hub } from '../src/hub.ts'
-import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, readState, tonight, unpack, writeState } from '../src/night-copy.ts'
+import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, readState, sayThere, tonight, unpack, writeState } from '../src/night-copy.ts'
 import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
 import { RESTIC } from './global-setup.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
@@ -248,6 +248,15 @@ test.skipIf(!ready || process.platform === 'win32')('killed in the middle it lea
   expect(readState(t.paths)).toEqual(was)
   expect(fs.existsSync(tree)).toBe(false)
 }, 90_000)
+
+test('of another computer nothing is said that is of a drive, and its address is not in it', () => {
+  for (const why of ['full', 'away', 'denied', 'key', 'damaged', 'other'] as const) {
+    const said = sayThere(why, 'sftp:sam@attic:/backups')
+    expect(said, why).not.toMatch(/drive|sftp|attic|“/i)
+    expect(said).toMatch(/\.$/)
+  }
+  expect(sayThere('away', '/media/sam/attic')).toContain('Plug its drive in')
+})
 
 test('when one is owed: after half past three, for a night the computer was off, for a folder just chosen, and hours after a failure', () => {
   const at = (day: number, hour: number, minute = 0) => new Date(2030, 0, day, hour, minute)

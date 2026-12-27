@@ -177,7 +177,7 @@ export async function chooseFolder(paths: HubPaths, wanted: string): Promise<str
     })
   } catch (error) {
     console.error(`[backup] ${(error as Error).message}`)
-    throw new Error(sayThere(why(error)))
+    throw new Error(sayThere(why(error), folder))
   }
   writeWhole(choiceFile(paths), JSON.stringify({ folder } satisfies Choice))
   return fs.readFileSync(file, 'utf8').trim()
@@ -197,13 +197,19 @@ const SAID: Record<Why, string> = {
   other: `It did not work. ${AGAIN[0]!.toUpperCase()}${AGAIN.slice(1)}. If this stays, ask your agent to look at backup.log in the hub’s folder.`,
 }
 export const sayHere = (why: Why) => SAID[why] || SAID.other
-export const sayThere = (why: Why) => ({
+const ON_ANOTHER: Partial<Record<Why, string>> = {
+  full: `The disk of that computer is full. Free some space there: ${AGAIN}.`,
+  away: 'That computer did not answer. The next night catches up.',
+  denied: 'The hub may not write in that folder. Allow it on that computer, or choose another.',
+  damaged: 'What is stored there can no longer be read. Delete that folder, then choose it again.',
+}
+export const sayThere = (why: Why, folder: string) => (remote(folder) && ON_ANOTHER[why]) || (({
   full: `That folder is full. Free some space there: ${AGAIN}.`,
   away: 'The folder was not there. Plug its drive in, or start its program: the next night catches up.',
   denied: 'The hub may not write in that folder. Allow it on the hub’s computer, or choose another.',
   key: 'That folder has a backup with another key. Choose another folder.',
   damaged: `What is stored there can no longer be read. Delete the folder “${IN_FOLDER}” in it, then choose it again.`,
-} as Partial<Record<Why, string>>)[why] ?? SAID[why]
+} as Partial<Record<Why, string>>)[why] ?? SAID[why])
 
 // --- in the hub
 
@@ -324,7 +330,7 @@ export class NightCopies {
     const told = (went: Went | undefined, say: (why: Why) => string) => went && { at: went.at, bytes: went.bytes, ...(went.why && { why: say(went.why) }), ...(went.why === 'away' && { away: true as const }) }
     return {
       choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: await foundFolders(),
-      ...(folder && { folder, there: told(there?.folder === folder ? there : undefined, sayThere) }),
+      ...(folder && { folder, there: told(there?.folder === folder ? there : undefined, (why) => sayThere(why, folder)) }),
     }
   }
 

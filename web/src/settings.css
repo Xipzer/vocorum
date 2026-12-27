@@ -2222,6 +2222,15 @@ select.settings-input {
   margin-top: 8px;
 }
 
+/* Settings, Backup: how another computer is chosen. */
+.backup-command {
+  margin-top: 16px;
+}
+.backup-command code {
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--mono);
+  word-break: break-word;
+}
+
 /* Add a device: the QR code (its own light card, so it scans in either theme) beside the short
    code and what to do with it. */
 .settings-add {

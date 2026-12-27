@@ -18,16 +18,19 @@ const HOME = process.env['BACKUP_HOME'] ?? os.tmpdir()
 const found = ['Dropbox', 'attic'].map((name) => ({ name, path: `${HOME}/${name}` }))
 const good = { at: AT, bytes: 84e6 }
 const FULL = 'The disk of the hub’s computer is full. Free some space there: it tries again by itself.'
+// The pictures may show another name than the tests.
+const OTHER = process.env['BACKUP_OTHER'] ?? 'attic'
 const STATES = {
   never: { choice: 'here' },
   making: { choice: 'here', running: true },
   normal: { choice: 'folder', folder: found[0]!.path, here: good, there: { at: AT, bytes: 6.8e9 } },
   failed: { choice: 'here', here: { at: AT - 3 * 86_400_000, bytes: 84e6, why: FULL } },
   away: { choice: 'folder', folder: found[1]!.path, here: good, there: { at: AT - 86_400_000, bytes: 6.8e9, away: true, why: 'The folder was not there. Plug its drive in, or start its program: the next night catches up.' } },
+  other: { choice: 'folder', folder: `sftp:sam@${OTHER}:/backups/vocorum`, here: good, there: { at: AT, bytes: 6.8e9 } },
   off: { choice: 'off', here: good },
 } satisfies Record<string, Partial<BackupView>>
 
-async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true } = {}) {
+async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true, machine = false } = {}) {
   const p = await f.page(size, { theme })
   const hub = { now: { running: false, found, ...first } as BackupView, asked: [] as unknown[] }
   await p.addInitScript(() => {
@@ -35,7 +38,8 @@ async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', co
     Object.assign(window, { PublicKeyCredential: class {} })
     Object.defineProperty(navigator, 'credentials', { value: { get: async () => ({ id: 'AQ', rawId: bytes, type: 'public-key', getClientExtensionResults: () => ({}), response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: null } }) } })
   })
-  await rewriteState(p, (s) => ({ ...s, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }] }))
+  await rewriteState(p, (s) => ({ ...s, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }],
+    ...(machine && { machines: [...s.machines, 'loft'], machine_bots: { ...s.machine_bots, loft: { ...Object.values(s.machine_bots ?? {})[0], name: 'Loft PC' } } }) }))
   await p.route('**/client/backup', (r) => {
     if (r.request().method() === 'POST') { hub.asked.push('now'); hub.now = { ...hub.now, running: true } }
     if (r.request().method() === 'PUT') { hub.asked.push(r.request().postDataJSON()); hub.now = { ...hub.now, choice: r.request().postDataJSON().choice, folder: undefined } }
@@ -67,12 +71,14 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
     await still(p, `backup-${name}-${typeof size === 'string' ? size : 'tablet'}-${theme}`)
     if (behaviour) {
       const said = await page.innerText()
-      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: 'The folder was not there.', off: 'The last one is from' }[name]!
+      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: 'The folder was not there.', other: 'With the files. A drive, a cloud folder or another computer.', off: 'The last one is from' }[name]!
       expect(said).toContain(expected)
       // He reads it on a phone as well, which is not the hub's.
       expect(said).not.toMatch(/this computer/i)
       expect(said.includes('Making one now')).toBe(name === 'making')
       if (name === 'normal') expect(said).toContain('6.8 GB')
+      expect(said).not.toContain('sftp:')
+      if (name === 'other') expect(said).toMatch(new RegExp(`^${OTHER[0]!.toUpperCase()}${OTHER.slice(1)}$`, 'm'))
       if (name === 'failed') expect(said).toContain('84 MB')
       // Red is for what went wrong; a drive that is away is none.
       expect(await pill(p).count()).toBe(name === 'failed' ? 1 : 0)
@@ -91,6 +97,7 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
 test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put away with the app; back to the hub’s own takes no confirm', async () => {
   const { p, hub, page } = await open('desktop', STATES.never)
   await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
+  await page.locator('.backup-command').scrollIntoViewIfNeeded()
   await still(p, 'backup-choose-desktop')
   if (!behaviour) return void (await p.context().close())
   expect(hub.asked).toEqual([])
@@ -111,6 +118,26 @@ test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put aw
   await page.getByRole('radio', { name: /^On the hub’s computer/ }).click({ force: true })
   await expect.poll(() => hub.asked.at(-1)).toEqual({ choice: 'here' })
   await expect.poll(() => page.getByText(KEY).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('another computer goes by the hub’s name for it, else by its own in SSH; how it is chosen is said where a folder is', async () => {
+  const { p, hub, page } = await open('phone', STATES.other, { machine: true })
+  const label = page.locator('.settings-item').nth(1).locator('.settings-label')
+  const named = async (folder: string) => {
+    hub.now = { ...hub.now, folder }
+    await p.evaluate(() => { location.hash = '#/settings/devices' })
+    await page.getByRole('radiogroup', { name: 'Every night' }).waitFor({ state: 'detached' })
+    await p.evaluate(() => { location.hash = '#/settings/backup' })
+    return expect.poll(() => label.innerText())
+  }
+  await (await named('sftp://sam@attic:2222/backups')).toBe('Attic')
+  await (await named('sftp:203.0.113.7:/backups')).toBe('203.0.113.7')
+  await (await named('sftp:sam@attic.example.com:/backups')).toBe('attic.example.com')
+  await (await named('sftp:sam@loft.example.com:/backups')).toBe('Loft PC')
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByText('vocorum backup --nightly sftp:attic:/folder').waitFor()
+  expect(await wide(p)).toBeLessThanOrEqual(0)
   await p.context().close()
 }, 60_000)
 
