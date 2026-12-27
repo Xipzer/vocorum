@@ -1293,7 +1293,7 @@ pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>, further: 
     return Err("The hub sent back a bad key id".into());
   }
   let key_entry = further.map(|id| format!("{id}.{}", registered.key_id));
-  secrets::put(dir, key_entry.as_deref().unwrap_or(&registered.key_id), &seed)?;
+  keys().saving(|| secrets::put(dir, key_entry.as_deref().unwrap_or(&registered.key_id), &seed)).await?;
   let config = HubConfig { key_entry, key_id: registered.key_id, device_id: registered.device.id, device_name: registered.device.name, approval_tag: approval.map(|k| k.tag), ..draft };
   config.save(dir)?;
   Ok(config)

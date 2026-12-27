@@ -216,6 +216,13 @@ impl Keys {
     before()
   }
 
+  /// Saves a key with no quiet read beside it: on a Mac that takes the whole app's leave to ask him, and a save into a
+  /// locked keychain needs it. A read that does not end holds it up for `PATIENCE` only: one with a window has that leave.
+  pub async fn saving<T>(&self, save: impl FnOnce() -> T) -> T {
+    let _one = self.one_read().await;
+    save()
+  }
+
   /// The entry was saved anew or deleted: said after that is done, so who reads later finds nothing old in the store either.
   pub fn changed(&self, dir: &Path, entry: &str) {
     let mut known = self.known();
@@ -434,6 +441,41 @@ mod tests {
       assert_eq!(run.get(Why::Clock, &Store::default()).await, Ok(1), "quiet: {quiet}");
       assert_eq!(first.await.unwrap(), Ok(1));
     }
+  }
+
+  #[tokio::test]
+  async fn a_key_is_saved_after_a_quiet_read_and_does_not_wait_for_a_window_to_be_closed() {
+    let run = Run::new("saving");
+    // The switch of a Mac: off while a quiet read is out.
+    let allowed = Arc::new(Mutex::new(true));
+    let (begun, has_begun) = std::sync::mpsc::channel();
+    let (keys, dir, switch) = (run.0, run.1.clone(), allowed.clone());
+    let quiet = tokio::spawn(async move {
+      keys.key(&dir, "k", Why::Clock, move |_| {
+        *switch.lock().unwrap() = false;
+        begun.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(80));
+        *switch.lock().unwrap() = true;
+        locked()
+      }).await
+    });
+    tokio::task::spawn_blocking(move || has_begun.recv().unwrap()).await.unwrap();
+    assert!(run.0.saving(|| *allowed.lock().unwrap()).await, "saved while nobody could be asked");
+    assert!(quiet.await.unwrap().is_err());
+    let (close, closes) = std::sync::mpsc::channel::<()>();
+    let (up, is_up) = std::sync::mpsc::channel();
+    let dir = run.1.clone();
+    let window = tokio::spawn(async move {
+      keys.key(&dir, "k", Why::Press, move |_| {
+        up.send(()).unwrap();
+        let _ = closes.recv();
+        closed()
+      }).await
+    });
+    tokio::task::spawn_blocking(move || is_up.recv().unwrap()).await.unwrap();
+    tokio::time::timeout(PATIENCE * 3, run.0.saving(|| ())).await.expect("it waits for the window");
+    close.send(()).unwrap();
+    assert!(window.await.unwrap().is_err());
   }
 
   // The keyring on Linux. A focus behind its closed window asks no more, his press does.
