@@ -2511,7 +2511,8 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
           {/* The thread filter, ours, takes the place Discord gives Events: there it is a square like Invite. */}
           {!isGuest(state) && <span className={desktop ? 'side-filter' : 'side-filter side-tool field-box'}><ThreadFilter key={guild} mask={mask} change={changeMask}/></span>}</div>
       </div>
-      <ListPills list={listRef} edge="top" />
+      {/* Each goes with the list that called it: over the next server's it would take a press meant for a row. */}
+      <ListPills key={`top-${guild}`} list={listRef} edge="top" />
       <div className="channel-list" ref={listRef} {...holdHandlers}>
         {!q && extensions.map((e) => e.SidebarRow && <e.SidebarRow key={e.id} active={current === `x:${e.id}`} onOpen={() => onOpen(`x:${e.id}`)} />)}
         {!q && extensions.map(e => e.BeforeChannels && <e.BeforeChannels key={e.id} current={current} onOpen={onOpen} />)}
@@ -2655,7 +2656,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
           <div role="status"><Empty icon="search" title="No matching channels or threads">{!isGuest(state) && <button className="link-button" onClick={() => sessionActions.search?.(undefined, q)}>Search messages</button>}</Empty></div>
         ) : null)}
       </div>
-        <ListPills list={listRef} edge="bottom" />
+        <ListPills key={`bottom-${guild}`} list={listRef} edge="bottom" />
         <BulkBar kind="threads" onSheet={setSheet} />
       </>
       )}

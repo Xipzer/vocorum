@@ -123,6 +123,39 @@ for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true],
   }, 30_000)
 }
 
+for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true], ['iPad', { width: 1194, height: 834 }, true], ['computer', 'desktop', false]] as const) {
+  test.skipIf(!ready)(`${name}: a pill goes with the server whose list called it`, async () => {
+    const garden = await f.hub.store.addGuild(`Garden ${name}`)
+    await f.hub.reload()
+    await f.hub.twin.simulateChannelCreate({ guildId: garden.id, name: 'beds' })
+    const p = await f.page(size, {}, { ios: touch, touch })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.sidebar .user-panel').locator('visible=true').waitFor()
+      await p.locator('.sidebar .channel-list').evaluate((e) => { e.scrollTop = (e.scrollHeight - e.clientHeight) / 2 })
+      await p.waitForTimeout(3700)
+      for (const id of [rooms[turn]!, rooms.at(-1 - turn)!]) await ((await f.demo.kimaki.client.channels.fetch(id)) as TextChannel).send('new')
+      turn++
+      await expect.poll(() => p.locator('.list-pill').count(), { timeout: 3000 }).toBe(2)
+      const over = p.evaluate((called) => new Promise<number>((resolve) => {
+        let frames = 0, since = 0
+        const look = () => {
+          if (document.querySelector('.side-title-pill')?.textContent?.includes(called)) {
+            since ||= performance.now()
+            if (document.querySelector('.list-pill')) frames++
+            if (performance.now() - since > 600) return resolve(frames)
+          }
+          requestAnimationFrame(look)
+        }
+        look()
+      }), garden.name)
+      await p.locator(`.rail .rail-item[title="${garden.name}"]`).click()
+      expect(await over).toBe(0)
+    } finally { await p.context().close() }
+  }, 30_000)
+}
+
 // A finger's flicks follow one another, so the list rests only at its very top: the pill stood there until then, a
 // thousand px past the row it told of, with nothing new to see.
 for (const [name, size] of [['phone', { width: 440, height: 956 }], ['iPad', { width: 1032, height: 1376 }]] as const) for (const edge of ['top', 'bottom'] as const) {

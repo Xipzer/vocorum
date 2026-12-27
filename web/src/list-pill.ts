@@ -49,7 +49,8 @@ export function springPill(pill: HTMLElement, edge: 'top' | 'bottom', way: 'in' 
   active.set(pill, run)
   if (entering && !interrupted) {
     pill.style.pointerEvents = 'none'
-    setTimeout(() => pill.style.removeProperty('pointer-events'), PILL_THROUGH_MS)
+    // Counted from its first picture: a busy page draws it later than it is there.
+    void run.ready.catch(() => {}).then(() => setTimeout(() => pill.style.removeProperty('pointer-events'), PILL_THROUGH_MS))
   }
   return run
 }
