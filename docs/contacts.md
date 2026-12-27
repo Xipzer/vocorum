@@ -12,7 +12,8 @@ code and not measured.
 | The hub | `github.com` | A minute after it starts and every six hours, to look for a new version. It sends one small request. GitHub sees your hub's internet address, as every site does | `vocorum config set updates off`, then restart the hub |
 | OpenCode, which runs your agents | `models.opencode.ai` | When it starts and every five minutes, for the list of models and their prices | `OPENCODE_DISABLE_MODELS_FETCH=1` in the agent's environment. It then lists no models by itself |
 | Kimaki, which connects your agents to the hub, about its own use | nobody | It can report how much it is used to its makers | [Off already](#what-we-switched-off) |
-| Kimaki, while an agent sleeps or waits for other agents (from the source) | The provider of that agent's model | Every 4 minutes the chat once more, with a short question of its own, so that it stays ready, for up to 45 minutes of sleep or 90 of waiting. Most of that is charged at the lower price for what is kept. When the waiting is over and the chat is large, it has it summed up, and the agent goes on from that. Both use your plan or key | No switch yet |
+| The same Kimaki, if you signed it in to Claude or ChatGPT (from the source) | `api.anthropic.com`, `chatgpt.com` | Every five minutes, with your own sign-in: how much of your plan is used, when it is free again, and whose plan it is. With a Claude key: whether it has credit. This fills **Usage** on your hub, which its owner sees, a key by its last four characters. These are not addresses the two have described for other programs | `KIMAKI_PLAN_REPORT=0` in the agent's environment file (`<name>.env` in the hub's folder), then restart the agent |
+| The same Kimaki, while an agent sleeps or waits for other agents (from the source) | The provider of that agent's model | The chat once more, with a short question of its own, so that it stays ready. Most of that is charged at the lower price for what is kept. With Claude about every 54 minutes, for up to 8 hours; else every 4 minutes, for up to 45 minutes of sleep or 90 of waiting. When the waiting is over and the chat is large, it has it summed up, and the agent goes on from that. Both use your plan or key | `KIMAKI_KEEP_WARM=0` in the same file, then restart the agent |
 | [Talk](talk.md), if you set it up | nobody | Its library ONNX Runtime can report its use to Microsoft | [Off already](#what-we-switched-off) |
 
 ## What we switched off
@@ -34,6 +35,13 @@ their source code: nothing you wrote or said, no sound, no file.
   An agent that an earlier version set up stops this at its next start after the update. If you run a Kimaki
   that Vocorum did not set up, add that line to its environment yourself.
 
+Until the version after 0.2.111, Kimaki also told every agent to put each change of your files on `critique.work`, a public
+server, with the link in its answer. Its maker says such an address cannot be guessed, is in no search engine, and does not
+last. Whoever has it can read the page. An agent was also told to give an app on your computer a public address when you
+should look at it. Kimaki comes like that from its makers. In Vocorum's an agent does either only when you ask. Whether yours
+did the first shows in its answers: search for `critique.work`. A Kimaki that Vocorum did not set up still does both, unless
+you start it with `--disable-prompt critique-diffs --disable-skills kimaki-tunnel`.
+
 ## When you use it
 
 | What you do | What it contacts | Why | Switch it off |
@@ -41,7 +49,9 @@ their source code: nothing you wrote or said, no sound, no file.
 | Write to an agent | The provider of the model you chose | It gets the conversation, and what the agent reads for it | Use a model on your own computer |
 | Write to an agent before you choose a model | `opencode.ai` | OpenCode's free model answers. Nothing is asked of it before you write | Sign in to a provider with `/login`, or choose a model with `/model` |
 | Post a link | The site of the link | The hub reads the page once, for its [preview](link-previews.md). The site sees your hub's address, not who sent the link | **Link previews** in **Settings, Privacy** |
-| Send a voice message | The provider of your plan or key, if it can turn speech into text (from the source) | Else your hub's computer does it itself | Remove that key |
+| Send a voice message | The provider of your plan or key, if it can turn speech into text (from the source) | It gets the sound. With a key of OpenAI or Google also up to 400 file names of the project and your agents' names, so that it spells them right. Without a plan or key your hub's computer does it itself | Remove that key |
+| Call an agent (from the source) | `chatgpt.com` or `api.openai.com`, by your plan or key | They get your voice, your own instructions for agents (`AGENTS.md`), and the names of your projects, skills and the people in the call | Do not use a call |
+| Ask for a page of your changes, or for a public link to an app on your computer (from the source) | `critique.work`, `opentunnel.xyz` | Anyone with the address can open it | Do not ask for one |
 | Turn on notifications | Apple's, Google's, Microsoft's or Mozilla's service, by the device (from the source) | It passes the notification to your device, encrypted | Turn notifications off on that device |
 | Use a desktop or phone app | `github.com` (from the source) | When an app asks its hub for an update, the hub looks for one, once an hour at most | `vocorum config set updates off` |
 | Bring Discord over | `discord.com`, `cdn.discordapp.com` (from the source) | Your bot reads your servers | Do not connect Discord |

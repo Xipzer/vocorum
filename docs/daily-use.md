@@ -11,7 +11,7 @@ channel list on a phone.
   failed, what is being worked on, what got done. **Running** and **Failed** have the controls,
   **Waiting** has the questions, to answer there, and **Scheduled** what starts later by itself.
 - **Machines** shows each computer, its load and its log, and on Linux and Mac the services your agents
-  run there. The agent that Vocorum sets up does not report to **Usage** yet, so that page stays empty.
+  run there. **Usage** has what your Claude and ChatGPT plans have left, and what a key has spent.
 - **Inbox** lists what is for you, what is unread, where you are mentioned, your bookmarks and your
   reminders.
 
