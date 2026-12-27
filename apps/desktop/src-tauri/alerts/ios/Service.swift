@@ -37,7 +37,11 @@ final class Service: UNNotificationServiceExtension {
     // and this one takes its place without a sound.
     let center = UNUserNotificationCenter.current()
     center.getDeliveredNotifications { there in
-      let same = there.filter { ($0.request.content.userInfo["__EXTRA__"] as? [String: Any])?["alert_id"] as? String == words.alert_id }
+      // Only his own hub's come through Apple; another's in the app says its hub.
+      let same = there.filter {
+        let extra = $0.request.content.userInfo["__EXTRA__"] as? [String: Any]
+        return extra?["hub"] == nil && extra?["alert_id"] as? String == words.alert_id
+      }
       center.removeDeliveredNotifications(withIdentifiers: same.map { $0.request.identifier })
       self.finish(content)
     }

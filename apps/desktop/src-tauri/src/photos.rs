@@ -103,6 +103,27 @@ fn plain(status: StatusCode) -> Reply {
   Response::builder().status(status).header(header::CACHE_CONTROL, "no-store").body(Cow::Borrowed(&b""[..])).unwrap()
 }
 
+/// An alert's id in the one list the phone keeps of those shown (Kept.swift). As the hub gave it for his own, whose alerts
+/// also come through Apple and are noted there without the app; a further hub's has that hub before it.
+#[cfg(any(target_os = "ios", test))]
+fn shown_as(hub: &str, id: &str) -> String {
+  if hub == "own" { id.into() } else { format!("{hub} {id}") }
+}
+
+/// Those of one hub, by its own ids: no hub hears of another's.
+#[cfg(any(target_os = "ios", test))]
+fn shown_of(hub: &str, mut ids: Vec<String>) -> Vec<String> {
+  ids.retain_mut(|id| match id.split_once(' ') {
+    None => hub == "own",
+    Some((of, its)) => {
+      let mine = of == hub;
+      *id = its.into();
+      mine
+    }
+  });
+  ids
+}
+
 #[cfg(target_os = "ios")]
 mod ios {
   use std::collections::HashMap;
@@ -540,8 +561,8 @@ mod ios {
     answer.map_err(|e| e.to_string()).and_then(|a| a).map_err(|e| eprintln!("[vocorum] {command}: {e}")).ok()
   }
 
-  /// What the hub is told as a connection begins.
-  pub async fn alerts_kept(home: &crate::homes::Home) -> crate::events::Kept {
+  /// What this hub is told as a connection begins.
+  pub async fn alerts_kept(home: &Home) -> crate::events::Kept {
     #[derive(Deserialize)]
     struct There {
       built: bool,
@@ -550,7 +571,7 @@ mod ios {
     }
     let there = soon::<There>(&home.app, "alertsShown", json!({ "on": home.is_own() })).await;
     // No answer in time: a hub that once heard "no number" would forget what this device's page has said.
-    there.map_or(crate::events::Kept { badge: true, ..Default::default() }, |t| crate::events::Kept { badge: t.built, ids: t.ids, numbers: t.numbers })
+    there.map_or(crate::events::Kept { badge: true, ..Default::default() }, |t| crate::events::Kept { badge: t.built, ids: super::shown_of(home.id(), t.ids), numbers: t.numbers })
   }
 
   /// The red number on the icon: what waits at all hubs, as it is when its turn comes.
@@ -577,12 +598,12 @@ mod ios {
   }
 
   /// Takes the id as shown. False when Apple brought this alert already.
-  pub async fn alert_is_new(app: &AppHandle, id: &str) -> bool {
+  pub async fn alert_is_new(home: &Home, id: &str) -> bool {
     #[derive(Deserialize)]
     struct New {
       new: bool,
     }
-    soon::<New>(app, "alertShown", json!({ "id": id })).await.is_none_or(|n| n.new)
+    soon::<New>(&home.app, "alertShown", json!({ "id": super::shown_as(home.id(), id) })).await.is_none_or(|n| n.new)
   }
 
   /// What the hub is to know: the address and the key its alerts are locked to, or null when alerts are off
@@ -1150,6 +1171,16 @@ mod upload_failure_tests {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_hub_hears_only_of_its_own_alerts_and_the_same_id_at_two_hubs_is_two_alerts() {
+    let further = "00112233445566778899aabbccddeeff";
+    let kept: Vec<String> = [("own", "a"), (further, "b"), ("own", "c"), (further, "a")].iter().map(|(hub, id)| shown_as(hub, id)).collect();
+    assert_eq!(kept.iter().collect::<std::collections::HashSet<_>>().len(), 4);
+    assert_eq!((shown_of("own", kept.clone()), shown_of(further, kept)), (vec!["a".to_string(), "c".into()], vec!["b".to_string(), "a".into()]));
+    // What an app from before, or the alert extension, has noted.
+    assert_eq!((shown_of("own", vec!["x".into()]), shown_of(further, vec!["x".into()])), (vec!["x".to_string()], vec![]));
+  }
 
   #[test]
   fn a_video_id_is_a_library_id_and_nothing_else() {

@@ -983,7 +983,7 @@ impl Events {
       drop(inner);
       #[cfg(target_os = "ios")]
       let new = new && match id {
-        Some(id) => crate::photos::alert_is_new(&home.app, id).await,
+        Some(id) => crate::photos::alert_is_new(home, id).await,
         None => true,
       };
       if new {
