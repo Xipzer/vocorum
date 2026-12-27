@@ -16,6 +16,7 @@ import { activityState, isWorking } from './activity.ts'
 import type { SessionState, SessionSummary } from './api.ts'
 import { useFormWaits } from './open-forms.ts'
 import { lastRun } from './run-clock.ts'
+import { toldSession } from './kept-fleet.ts'
 import { authorName, machineOf, store, useAgentName, userById, useStore } from './store.ts'
 import { every } from './seconds.ts'
 
@@ -94,8 +95,8 @@ function sawRun(id: string, busy: boolean, clocked: boolean) {
 export function useWork(channelId: string): Work {
   const typers = useTypers(channelId)
   // The summary's state only: its other fields change with every message.
-  const clocked = useStore((d) => isClocked(d.sessions[channelId]))
-  const stepUntil = useStore((d) => freshUntil(d.sessions[channelId]))
+  const clocked = useStore((d) => isClocked(toldSession(d, channelId)))
+  const stepUntil = useStore((d) => freshUntil(toldSession(d, channelId)))
   const [, aged] = useState(0)
   const stepFresh = stepUntil > Date.now()
   useEffect(() => {
@@ -108,7 +109,7 @@ export function useWork(channelId: string): Work {
   const agent = useAgentName(channelId)
   const bots = typers.filter((t) => t.bot)
   const evidence = summaryBusy || live || bots.length > 0
-  const busy = useStore((d) => Boolean(channelId) && isWorking(d.sessions[channelId], evidence))
+  const busy = useStore((d) => Boolean(channelId) && isWorking(toldSession(d, channelId), evidence))
   sawRun(channelId, busy, clocked)
   return {
     busy,

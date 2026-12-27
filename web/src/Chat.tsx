@@ -32,6 +32,7 @@ import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
 import { sampledEnds } from './run-clock.ts'
+import { toldSession } from './kept-fleet.ts'
 import { isOffer } from '../../src/offer.ts'
 import type { Ends } from '../../src/ends.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
@@ -848,7 +849,7 @@ function InboxState({ message }: { message: Message }) {
   // tenth of a second later, and moved the chat a second time.
   const expected = useStore((d) => {
     if (!message.local) return undefined
-    const session = d.sessions[message.channel_id]
+    const session = toldSession(d, message.channel_id)
     return (session && threadTakesDelivery(d.state, session) ? session.machine : d.messages[message.channel_id]?.list.findLast((m) => m.inbox)?.inbox?.machine) || undefined
   })
   const behind = useBehind(message), machineName = useMachineName(), again = useSentAgain(message, message.inbox?.state === 'failed'), sendAgain = useSendAgain(message)
@@ -2716,12 +2717,12 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
   const sleep = useSleep(channelId, work.busy)
-  const background = useInBackground(channelId), ends = useStore((d) => sampledEnds(d.sessions[channelId]) ?? null)
-  const end = useStore((d) => runEnd(d.sessions[channelId]))
+  const background = useInBackground(channelId), ends = useStore((d) => sampledEnds(toldSession(d, channelId)) ?? null)
+  const end = useStore((d) => runEnd(toldSession(d, channelId)))
   // Whose run is out of reach, or who would have to answer what he wrote last and is not there. A message the hub keeps
   // for its agent says under itself whom it waits for.
   const away = useAwayMachine(channelId), asked = useStore((d) => { const last = d.messages[channelId]?.list.at(-1); return !last?.inbox && last?.author.id === d.state?.me.id })
-  const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null }) ?? (asked ? away : null)
+  const lost = useStore((d) => { const s = toldSession(d, channelId); return s?.activity?.outOfReach ? s.machine : null }) ?? (asked ? away : null)
   const typed = useHasDraft(channelId), nobody = useStore((d) => (typed || awaitsAnswer(d, channelId)) && nobodyHere(d, channelId))
   // Only the hub's owner can, and Setup and health is where.
   const connects = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('setup-health') === true)

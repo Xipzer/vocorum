@@ -12,6 +12,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, reportLive, type ThreadLive } from './api.ts'
+import { toldSession } from './kept-fleet.ts'
 import { store } from './store.ts'
 
 export type LiveTool = { id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }
@@ -190,7 +191,9 @@ store.onEvent((t, d) => {
   }
 })
 
-// A thread looked at here starts working: a run may have begun before it was opened.
+// A thread looked at here starts working: a run may have begun before it was opened. By the hub's word: of what the app only
+// opened on, no hub may be there to ask.
+const works = (of: typeof store.data.sessions, id: string) => toldSession({ sessions: of }, id)?.state === 'busy'
 let sessions = store.data.sessions
 store.subscribe(() => {
   if (resume.size && !store.data.pendingAccess) {
@@ -201,7 +204,7 @@ store.subscribe(() => {
   const was = sessions
   sessions = store.data.sessions
   if (was === sessions) return
-  for (const id of listeners.keys()) if (watched(id) && !runs.has(id) && sessions[id]?.state === 'busy' && was[id]?.state !== 'busy') askLive(id)
+  for (const id of listeners.keys()) if (watched(id) && !runs.has(id) && works(sessions, id) && !works(was, id)) askLive(id)
 })
 
 const subscribers = new Map<string, (listener: () => void) => () => void>()
@@ -217,7 +220,7 @@ const subscribe = (threadId: string) => {
       leaving.delete(threadId)
       if (first) tellHub()
       // Opened mid-run: the events so far are not here.
-      if (first && !runs.has(threadId) && store.data.sessions[threadId]?.state === 'busy') askLive(threadId)
+      if (first && !runs.has(threadId) && works(store.data.sessions, threadId)) askLive(threadId)
       return () => {
         set.delete(listener)
         if (set.size) return

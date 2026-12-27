@@ -393,6 +393,11 @@ export type SessionSummary = {
   runStartedAt?: number | null // source epoch ms; older hubs have no execution clock
   /** This device only: the start as last read, from a lost connection (which leaves `runStartedAt` null) until it is read again. */
   runWas?: number
+  /** This device only: nobody vouches any more for its going on. When the hub last said so: from a lost connection, and of what
+   *  the app opened on (`kept`), until the hub speaks of it again. */
+  asOf?: number
+  /** This device only: what the app opened on, before any word of the hub (kept-fleet.ts). */
+  kept?: true
   ask?: { text: string; messageId: string; saidIn?: string; before?: string; choices?: Array<{ customId: string; label: string; style: number }>; openOnly?: boolean }
   lastStep?: string
   error?: string

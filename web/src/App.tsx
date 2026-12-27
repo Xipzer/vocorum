@@ -1066,7 +1066,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       selection.clear()
       onOpen(thread.id)
     }} {...press} {...card.hover} {...pin?.props}>
-      {state === 'busy' && <BusyHalo />}
+      {state === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
       <span className="channel-name" dir="auto"><E>{title}</E></span>
       {pin && <PinMark />}
       <DraftMark channelId={thread.id} />
@@ -1256,7 +1256,7 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
   useRowLight(row, session && state === 'waiting')
   return (
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
-      {state === 'busy' && <BusyHalo />}
+      {state === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
       <Icon name={link.kind === 'friend' ? 'linked-friend' : 'link'} size={14} />
       <span className="channel-name" dir="auto"><E>{name}</E></span>
       <DraftMark channelId={link.id} />
@@ -1386,7 +1386,7 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
         <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private Channel (locked)' : undefined}>{finger && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name" dir="auto"><E>{channel.name}</E></span>
-      {session && state === 'busy' && <BusyHalo />}
+      {session && state === 'busy' && <BusyHalo still={session.asOf !== undefined} />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}

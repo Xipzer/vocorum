@@ -40,6 +40,8 @@ const read = (id: string, until: number) => new Promise<void>((resolve, reject) 
 })
 
 export const supportsStop = (s: SessionSummary) => store.commandsFor(s.id).some(c => c.name === 'abort')
+/** Not of a run the app only opened on: no hub said that it goes on. Where the line went meanwhile, a Stop waits for it (stopRun). */
+export const offersStop = (s: SessionSummary) => !s.kept && supportsStop(s)
 
 export const stopRun: Apply = async s => {
   if (!supportsStop(s)) throw new Error('This bot does not support /abort.')
@@ -55,7 +57,7 @@ export const stopOrSay = (s: SessionSummary): void => void stopRun(s).catch((err
 
 /** Stop, as every menu of a thread has it: in a group of its own, away from what leaves or deletes the thread. */
 export const stopAction = (s: SessionSummary | undefined): SheetAction[] =>
-  s && worksNow(s.id) && supportsStop(s) ? [{ label: 'Stop the Run', icon: 'stop', red: true, still: () => worksNow(s.id), run: () => stopOrSay(s) }] : []
+  s && worksNow(s.id) && offersStop(s) ? [{ label: 'Stop the Run', icon: 'stop', red: true, still: () => worksNow(s.id), run: () => stopOrSay(s) }] : []
 
 // Each session retains its own reasoning level when the target supports it. Changing only
 // reasoning must likewise leave each thread on its own model, even across machines.

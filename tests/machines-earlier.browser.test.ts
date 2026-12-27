@@ -264,9 +264,9 @@ test.skipIf(!ready)('the services and numbers go from the device of a person who
     await p.reload()
     await p.locator('.chat-header').waitFor()
     // As soon as the hub says so, with no panel opened and the app not put away; what anyone may see stays.
-    await expect.poll(kept).toEqual(['machines', 'sessions'])
+    await expect.poll(kept).toEqual(['fleet'])
     await p.reload()
-    expect(await kept()).toEqual(['machines', 'sessions'])
+    expect(await kept()).toEqual(['fleet'])
   } finally { it.release(); await p.context().close() }
 }, 60_000)
 

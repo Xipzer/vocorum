@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type BackgroundItem, type SessionSummary, type ThreadBackground } from './api.ts'
 import { steadyEnds } from '../../src/ends.ts'
 import { whenMissSaid } from './hub-away.ts'
+import { toldSession } from './kept-fleet.ts'
 import { sameMoment } from './run-clock.ts'
 import { store, useGrant, useStore } from './store.ts'
 
@@ -18,7 +19,7 @@ export const backgroundOf = (session: SessionSummary | undefined) => (session?.a
 export const inBackground = (session: SessionSummary | undefined) => backgroundOf(session) > 0 && !session!.activity!.working
 /** A thread's state as its dot shows it. What waits for him, failed or works says more. */
 export const shownState = (session: SessionSummary | undefined) => (!session ? 'idle' : (session.state === 'idle' || session.state === 'done') && inBackground(session) ? 'background' : session.state)
-export const useInBackground = (id: string) => useStore((d) => inBackground(d.sessions[id]))
+export const useInBackground = (id: string) => useStore((d) => inBackground(toldSession(d, id)))
 
 // The machine works its times out from the hub's clock anew for each answer, a moment more or less each time: a time told
 // once stands, or a row's "14 mins" could go back to "13 mins".
@@ -43,7 +44,7 @@ const kept = (of: string, count: number) => { const was = latest.get(of); return
 
 /** The list while `on`, and with it the output of the one that is `open`. `items` is null until it is first told. */
 export function useThreadBackground(thread: string, on: boolean, open: string | null) {
-  const count = useStore((d) => backgroundOf(d.sessions[thread]))
+  const count = useStore((d) => backgroundOf(toldSession(d, thread)))
   const known = useStore((d) => Boolean(d.state?.features?.includes('thread-background')) && d.online && !d.pendingAccess)
   const [told, setTold] = useState<Told | null>(null)
   const [failed, setFailed] = useState(false)

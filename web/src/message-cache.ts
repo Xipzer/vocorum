@@ -16,6 +16,7 @@ import { keptDb } from './device-db.ts'
 import { forgetAhead } from './ahead.ts'
 import { KEEP_DAYS, forgetLastOwner, lastOwner, setLastOwner } from './kept-owner.ts'
 import { forgetStart } from './kept-start.ts'
+import { forgetFleet } from './kept-fleet.ts'
 import { forgetFaces, openFaces } from './kept-faces.ts'
 import { forgetPages, keepPagesOf, openPages } from './kept-pages.ts'
 import { forgetPreviews, openPreviews, previewsChanged, previewsOf } from './kept-previews.ts'
@@ -369,6 +370,7 @@ export async function forgetMessages() {
   try {
     forgetLastOwner()
     forgetAhead()
+    forgetFleet()
     // What each panel read last (last-read.ts).
     for (const key of Object.keys(localStorage)) if (key.startsWith(LAST_READ)) localStorage.removeItem(key)
   } catch {}

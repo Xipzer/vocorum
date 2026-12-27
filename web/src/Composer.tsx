@@ -11,6 +11,7 @@ import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
 import { closedEmoji, suggestEmoji, type Standard } from './emoji-suggest.ts'
+import { toldSession } from './kept-fleet.ts'
 import { agentIn, authorName, byId, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
@@ -878,7 +879,7 @@ export function Composer({
   // Offered in this thread (whether or not its agent works), and working now.
   const choice = useDeliveryOffered(channelId) && !target
   const busy = useSendChoice(channelId)
-  const adds = useStore((d) => threadTakesAdd(d.state, d.sessions[channelId])) && choice
+  const adds = useStore((d) => threadTakesAdd(d.state, toldSession(d, channelId))) && choice
   // How a message sent `way` goes: add and queue only while there is a run to add to or wait behind.
   const deliveryNow = (way?: Way): Delivery | undefined => (choice && way && way !== 'interrupt' && (way === 'fork' || (busy && (way !== 'add' || adds))) ? way : undefined)
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -1038,7 +1039,7 @@ export function Composer({
   }, [tapped])
   // A voice note takes the files in the box with it (R249), and says at which word he tapped which of them.
   const speaksWith = useStore((d) => speaksWithFiles(d.state)) && !target
-  const takesMarks = useStore((d) => { const machine = d.sessions[channelId]?.machine ?? agentIn(d.state, store.channel(channelId)); return threadTakesMarks(d.state, d.sessions[channelId], d.machines.find((m) => m.name === machine)) }) && speaksWith
+  const takesMarks = useStore((d) => { const machine = d.sessions[channelId]?.machine ?? agentIn(d.state, store.channel(channelId)); return threadTakesMarks(d.state, toldSession(d, channelId), d.machines.find((m) => m.name === machine)) }) && speaksWith
   type Marked = NonNullable<VoiceDraft['marks']>
   const marks = useRef<Marked>([])
   const [lit, setLit] = useState<string | null>(null)
@@ -1899,7 +1900,7 @@ export function Composer({
   const schedulesStart = useStore((d) => d.state?.features?.includes('schedule-start') === true)
   const schedulesFiles = useStore((d) => d.state?.features?.includes('schedule-files') === true)
   const canAttachText = takesFiles && !command && !localInput && text.trim()
-  const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
+  const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, toldSession(d, channelId)))
   // Even if a peer changes the draft back to the submitted words, an
   // observed replacement invalidates any earlier permission to remove it.
   const peerRevision = useRef(0)

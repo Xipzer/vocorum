@@ -38,14 +38,15 @@ export function ThreadFilter({ mask, change }: { mask: number; change: (n: numbe
 // plain white pip. It breathes only while its row is in view: one observer for every row, no
 // scroll-time geometry scans.
 let visible: IntersectionObserver | undefined
-export function BusyHalo() {
+/** `still`: nobody vouches for the run (`asOf`), so it stands. */
+export function BusyHalo({ still }: { still: boolean }) {
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    const row = ref.current?.parentElement
-    if (!row || typeof IntersectionObserver === 'undefined') return
+    const halo = ref.current, row = halo?.parentElement
+    if (still || !row || typeof IntersectionObserver === 'undefined') return
     visible ??= new IntersectionObserver(entries => { for (const e of entries) e.target.querySelector(':scope > .mark-halo')?.toggleAttribute('data-visible', e.isIntersecting) })
     visible.observe(row)
-    return () => visible?.unobserve(row)
-  }, [])
+    return () => { visible?.unobserve(row); halo.removeAttribute('data-visible') }
+  }, [still])
   return <span ref={ref} className="mark-halo" aria-hidden="true" />
 }

@@ -17,6 +17,7 @@ import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, keptWhole, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { takesPlace } from './row-key.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
+import { doing, keepFleet, keptFleet, unvouched } from './kept-fleet.ts'
 import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
 import { unclear } from './guests/unclear.ts'
@@ -91,6 +92,8 @@ const HOLD_MS = 5000
 const CATCH_UP_MS = 10_000
 // How long a chat opened on what the device kept waits with its newest messages for the hub's first state (openKept).
 const FIRST_STATE_MS = 5000
+// What his agents do is kept on the device so long after it changed, with all that changes until then.
+const FLEET_KEPT_MS = 3000
 const RETRY_MS = [2000, 30_000] as const
 
 // Messages a channel keeps once no view shows it, and once its reader is back at the newest.
@@ -177,8 +180,10 @@ type Data = {
   quiet?: boolean
   seen: Record<string, string>
   sessions: Record<string, SessionSummary>
-  /** Whether the hub's list of sessions has been read since the app opened (it is empty until then). */
+  /** Whether the hub's list of sessions has been read since the app opened. Until then it is empty, or what this device kept (`sessionsKept`). */
   sessionsRead: boolean
+  /** `sessions` begin with what this device kept (kept-fleet.ts): the hub has not said yet what its agents do now. */
+  sessionsKept?: true
   /** The last try to read them failed; it is tried again by itself. */
   sessionsFailed?: boolean
   machines: MachineSummary[]
@@ -536,9 +541,6 @@ class Store {
   // The jobs whose cards stand on a page of messages come with it (jobs.ts): what takes them, where they are to be asked for.
   private cardsOf: (thread: string) => PageCards | undefined = () => undefined
   onPageCards(ask: (thread: string) => PageCards | undefined) { this.cardsOf = ask }
-  // Before a change of access empties what the hub said, for the same person: what stood there is still in `data`.
-  private emptying = new Set<() => void>()
-  onEmptying(keep: () => void) { this.emptying.add(keep) }
 
   // Caches must see each accepted snapshot after replay, even if a phone
   // slide holds render subscriptions across a loss and restoration of access.
@@ -964,6 +966,29 @@ class Store {
     return true
   }
 
+  private fleetTimer: ReturnType<typeof setTimeout> | undefined
+  /** What his agents do and the computers, as the hub said it last, for a start that has not heard it yet (kept-fleet.ts).
+   *  `now`: as it stands, the app is put away or this is about to be asked anew. */
+  saveFleet(now = false) {
+    clearTimeout(this.fleetTimer)
+    this.fleetTimer = undefined
+    const { state, sessions, machines, sessionsRead, pendingAccess } = this.data
+    const owner = state && `${state.bot.id}:${state.me.id}`
+    // Signed out in another window: nothing of him is written again.
+    if (owner && sessionsRead && !pendingAccess && lastOwner() === owner) keepFleet(owner, { at: this.heardAt, sessions, machines }, now)
+  }
+  private fleetMoved() { this.fleetTimer ??= setTimeout(() => this.saveFleet(), FLEET_KEPT_MS) }
+  // The hub's own list of the agents is on the page, also while it is asked again (`sessionsRead`).
+  private fleetTold = false
+  /** Until the hub has said what the agents do, it stands as this device kept it: a row opens in its colour and its place.
+   *  The computers do not stand here: what is offered there, or said of one that is away, is by the hub's word alone. */
+  private openFleet(owner: string) {
+    const kept = this.fleetTold || !this.data.state || isGuest(this.data.state) ? undefined : keptFleet(owner)
+    if (!kept) return
+    const known = Object.values(kept.sessions).filter((s) => readable(this.channel(s.id))).map((s) => [s.id, { ...unvouched(s, kept.at), kept: true as const }])
+    this.set({ sessions: { ...Object.fromEntries(known), ...this.data.sessions }, sessionsKept: true })
+  }
+
   private startTimer: ReturnType<typeof setTimeout> | undefined
   private startSaved = -Infinity
   // When the hub last told this window something: what is kept is as old as that, not as the moment it is kept.
@@ -1163,10 +1188,11 @@ class Store {
         this.privacyWrites.clear()
         this.set({ privacyDraft: {} })
         this.loadingOverview = null
+        this.fleetTold = false
         this.servicesHeard++
         this.replicasHeard++
         this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, viewerVersion: (this.data.viewerVersion ?? 0) + 1,
-          linked: {}, opened: {}, privateReplies: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, servicesHost: undefined, replicas: undefined })
+          linked: {}, opened: {}, privateReplies: {}, sessions: {}, sessionsRead: false, sessionsKept: undefined, machines: [], routines: [], services: null, servicesHost: undefined, replicas: undefined })
       }
       if (previous && (previous.me.id !== state.me.id || previous.device.id !== state.device.id || state.hub_owner === false)) {
         this.inboxLoads.delete('requests')
@@ -1232,6 +1258,7 @@ class Store {
         forgetRuns()
         for (const reset of this.viewerCaches) reset()
       }
+      this.openFleet(owner)
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
       // Repair the snapshot before telling any readers. Compare each arrival
@@ -1371,7 +1398,9 @@ class Store {
     // One of which only a part is new is another object than the one read, and a run's clock is its object's.
     for (const id in kept) if (kept[id] !== sessions![id]) keepRunClock(kept[id]!, sessions![id]!)
     this.batch(() => {
-      this.land({ machines, ...(kept && { sessions: kept, sessionsRead: true, sessionsFailed: false }) })
+      this.land({ machines, ...(kept && { sessions: kept, sessionsRead: true, sessionsKept: undefined, sessionsFailed: false }) })
+      this.fleetTold ||= Boolean(kept)
+      this.fleetMoved()
       if (machines === before || !this.fleetListeners.size || !this.ownsFleet()) return
       const next = new Map(machines.map(m => [m.name, m.registration_id]))
       const removed = new Set<string>()
@@ -1430,6 +1459,7 @@ class Store {
     const machines = recount && this.data.state?.hub_owner === false && this.data.sessionsRead
       ? memberMachines(this.data.machines, sessions) : this.data.machines
     this.set({ sessions, machines })
+    if (doing(prior) !== doing(session)) this.fleetMoved()
   }
 
   // A choice shows at once; if the hub does not take it, it is put back and the caller hears why.
@@ -1764,7 +1794,7 @@ class Store {
   private forgetRuns() {
     const lost: [SessionSummary, SessionSummary][] = []
     const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => {
-      const now = s.runStartedAt == null ? s : { ...s, runStartedAt: null, runWas: s.runStartedAt }
+      const now = unvouched(s, this.heardAt)
       lost.push([now, s])
       return [id, now]
     }))
@@ -3758,6 +3788,8 @@ class Store {
     // the audience for the server's subsequent ACCESS_CHANGED.
     const selfRemoved = t === 'GUILD_MEMBER_REMOVE' && typeof d.user?.id === 'string' && d.user.id === this.data.state?.me.id
     const refresh = t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE' || selfRemoved
+    // While who may see what is asked again, an open list stands as it was a moment ago (fleet.ts), not as it was last written.
+    if (refresh && !replay) this.saveFleet(true)
     if (!replay && (refresh || t === 'CHANNEL_DELETE' || t === 'THREAD_DELETE')) {
       const drop = <T,>(all: Record<string, T>) => {
         if (refresh) return {}
@@ -3787,10 +3819,11 @@ class Store {
         }, 150)
         this.servicesHeard++
         this.replicasHeard++
-        for (const keep of this.emptying) keep()
+        // The hub's owner runs its machines: what they do stands while rights are read again, and the answer replaces it.
+        const owns = this.data.state?.hub_owner === true
+        this.fleetTold &&= owns
         this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, sessionsRead: false, routines: [], services: null, servicesHost: undefined, replicas: undefined,
-          // The hub's owner runs its machines: what they do stands while rights are read again, and the answer replaces it.
-          ...(this.data.state?.hub_owner !== true && { links: {}, sessions: {}, machines: [] }) })
+          ...(!owns && { links: {}, sessions: {}, sessionsKept: undefined, machines: [] }) })
       }
     }
     // A replay can carry a newer receipt, but must not undo an edit or
@@ -5018,10 +5051,10 @@ nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? passIn(store.
 if (typeof document !== 'undefined') {
   // First of all that hear of it: he sees the page as it is now.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.endBurst() })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); flushKept() } })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); store.saveFleet(true); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.front() })
-  window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(); flushKept() })
+  window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(); store.saveFleet(true); flushKept() })
 }
 
 // The names of chats something was told, and a number that changes only when one of them is another now, or gone: whoever

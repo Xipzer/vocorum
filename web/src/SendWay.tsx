@@ -32,6 +32,7 @@ import { liveRows } from './live-rows.ts'
 import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
 import { onLayer, useLayer } from './layers.ts'
+import { toldSession } from './kept-fleet.ts'
 import { authorName, machineOf, store, useAgentName, useGrant, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
 import { failureText } from './failure.ts'
@@ -91,10 +92,10 @@ export function stripOf(state: HubState | null | undefined, session: SessionSumm
 /** The thread's agent is working and a send can be something other than an interrupt. */
 export function useSendChoice(channelId: string) {
   const working = useAgentBusy(channelId)
-  return useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId], Date.now(), working)?.busy))
+  return useStore((d) => Boolean(stripOf(d.state, toldSession(d, channelId), Date.now(), working)?.busy))
 }
 /** The thread offers the choice, whether or not its agent works. */
-export const useDeliveryOffered = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId])))
+export const useDeliveryOffered = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, toldSession(d, channelId))))
 // Ticks once a second while `on`.
 function useSecond(on: boolean) {
   const [, tick] = useState(0)
@@ -121,7 +122,7 @@ const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent ru
 // Jobs and queued messages share the count, the panel and its motion.
 /** The agent's sleep while it stands: not while it works, and gone when its time has passed. */
 export function useSleep(channelId: string, busy: boolean) {
-  const session = useStore((d) => d.sessions[channelId])
+  const session = useStore((d) => toldSession(d, channelId))
   const sleep = stripOf(useStore((d) => d.state), session, Date.now(), busy)?.sleep ?? null
   useSecond(Boolean(sleep))
   return sleep
@@ -165,7 +166,7 @@ export function BackgroundWords({ sleep, ends }: { sleep: Sleep | null; ends: En
 }
 
 export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit }: { channelId: string; busy: boolean; children: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void }) {
-  const session = useStore((d) => d.sessions[channelId])
+  const session = useStore((d) => toldSession(d, channelId))
   const hub = useStore((d) => d.state)
   const strip = stripOf(hub, session, Date.now(), busy)
   const queue = useThreadQueue(channelId, threadTakesDelivery(hub, session))
@@ -173,7 +174,7 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
   const isPhone = useMediaQuery(PHONE)
   const count = queue?.total ?? strip?.queued ?? 0
   const running = jobs.filter(live)
-  const beside = useStore((d) => backgroundOf(d.sessions[channelId]))
+  const beside = useStore((d) => backgroundOf(toldSession(d, channelId)))
   // What the list itself came to, for as long as nothing began or ended since.
   const [total, setTotal] = useState<{ n: number; of: string } | null>(null)
   const of = `${channelId} ${running.map((j) => j.id).join()} ${beside}`

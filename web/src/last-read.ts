@@ -2,6 +2,7 @@
 // begins with that, drawn as from earlier, until the hub's own answer takes its place. For the person signed in here,
 // not older than his chats may be, and gone with them when he signs out or the hub signs this device out.
 
+import { forgetFleet } from './kept-fleet.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { LAST_READ as PREFIX } from './message-cache.ts'
 import { store } from './store.ts'
@@ -11,7 +12,8 @@ type Entry = { at: number; value: unknown }
 const held = new Map<string, Entry | null>()
 const fresh = new Set<string>()
 const sources = new Map<string, () => unknown>()
-const everyones = new Set<string>()
+// The agents and computers stand among these, and are written by themselves (kept-fleet.ts).
+const everyones = new Set<string>(['fleet'])
 let owner: string | undefined
 let failed = false
 
@@ -69,6 +71,7 @@ function dropAll(which: (name: string) => boolean) {
  *  window has of it written again as he presses Reload: that may be the same. */
 export function forgetLastRead() {
   failed = true
+  forgetFleet(true)
   dropAll(() => true)
   for (const name of held.keys()) held.set(name, null)
   fresh.clear()

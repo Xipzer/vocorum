@@ -16,7 +16,7 @@ import { Icon } from './icons.tsx'
 import { modelActions } from './ModelMenus.tsx'
 import { selectedModel } from './models.ts'
 import { useRowsGlide } from './rows-glide.ts'
-import { stopOrSay, supportsStop } from './run-actions.tsx'
+import { offersStop, stopOrSay } from './run-actions.tsx'
 import { STATE_WORDS, stateWord } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
 import { duration } from '../../src/duration.ts'
@@ -73,8 +73,8 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
         <b className="num">{title}</b>
         {under && <span className="agent-under" dir="auto">{under}</span>}
       </span>
-      {working ? supportsStop(session) && <StopButton onClick={() => stopOrSay(session)} />
-        : sleep && speaks && <button className="button" onClick={() => wake(id)}>Wake</button>}
+      {working ? offersStop(session) && <StopButton onClick={() => stopOrSay(session)} />
+        : sleep && speaks && !session.kept && <button className="button" onClick={() => wake(id)}>Wake</button>}
     </div>
   )
 }
