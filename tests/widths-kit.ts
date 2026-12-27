@@ -86,7 +86,7 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
     if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el) || layer(a.el) !== layer(b.el)) continue
     const both = meet(a.r, b.r)
     // Two lines of one text stand as close as they like; an icon in a field or a badge on an icon is meant so.
-    if (both.width <= 3 || both.height <= 5 || a.el.closest('.stage, .retry-ring, .send-mark, .profile-dock, .badge, .avatar, [class*=badge]') || b.el.closest('.badge, .send-mark, .profile-dock, .avatar, [class*=badge]')) continue
+    if (both.width <= 3 || both.height <= 5 || a.el.closest('.stage, .send-mark, .profile-dock, .badge, .avatar, [class*=badge]') || b.el.closest('.badge, .send-mark, .profile-dock, .avatar, [class*=badge]')) continue
     if ((/^(input|select)$/.test(a.el.localName) || /^(input|select)$/.test(b.el.localName)) && a.el.parentElement!.contains(b.el) ) continue
     // In the middle of a row that has the field's name too, its icon begins above it.
     if (a.el.localName === 'svg' && b.el.localName === 'input' && b.el.parentElement!.contains(a.el)) continue

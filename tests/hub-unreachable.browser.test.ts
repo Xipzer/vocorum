@@ -1,12 +1,13 @@
-// "Can't reach the hub" at launch (HubUnreachable.tsx, retry.ts): the centred card with a ring that
-// counts down to the next try on the same clock that makes the try, turns while a try is out, and
-// when the hub answers completes into a tick while the card fades into the app drawn under it.
-// Try again is a plain button. With reduced motion the card is gone at once and the ring steps.
+// "Can't reach the hub" at launch (HubUnreachable.tsx, retry.ts), in the picture of the first screens: the line from this
+// device to the V is open and the others are out of sight. The ring round this device counts down to the next try on the
+// same clock that makes the try, and turns while a try is out. When the hub answers, line and ring close in green while the
+// card fades into the app drawn under it. What is wrong, where that is known, has its mark where it is: on this device or
+// on the V. With reduced motion the card is gone at once and the ring steps.
 // FOLD_SHOTS takes the stills, both themes, desktop and phone.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { behaviour, iosApp, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -14,7 +15,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-const STATUS = '**/client/auth/status'
+const STATUS = '**/client/auth/status', HUB = '**/client/**'
 // A page whose hub does not answer: every status check fails at once, and each is counted.
 async function unreachable(size: Size = 'desktop', storage: Record<string, string> = {}) {
   const p = await f.page(size, storage)
@@ -48,24 +49,22 @@ test.skipIf(!behaviour)('on a phone the words wrap in even lines, not with one w
 
 test.skipIf(!behaviour)('the ring counts down on the clock that makes the try: a try goes out when it reaches the end, and at no other time', async () => {
   const { p, tries } = await unreachable()
-  // Opened at localhost, on the hub's own computer: what to look at there. Try again is a plain button (not green, not the accent).
+  // Opened at localhost, on the hub's own computer: what to look at there.
   expect(await p.locator('.hub-unreachable .login-head > p').first().textContent()).toBe('Check that Vocorum is running on this computer. It tries again by itself.')
+  // The one way on from here, so the green button.
   const again = p.getByRole('button', { name: 'Try again' })
-  expect(await again.getAttribute('class')).toBe('button wide')
-  // It counts whole seconds down from 5, the ring's number and the line under the words alike.
+  expect(await again.getAttribute('class')).toBe('button success wide')
+  // It counts whole seconds down from 5, the ring round this device and the line under the words alike.
   await expect.poll(() => seconds(p)).toBe(5)
-  expect(await p.locator('.retry-ring .num').textContent()).toBe('5')
   const from = tries.length
   // (A loaded machine may show the test fewer of the seconds than there were: it waits for "at most".)
   await expect.poll(() => seconds(p), { timeout: 6_000, interval: 100 }).toBeLessThanOrEqual(3)
-  // The ring's number is the line's, and the ring's line is as long as the seconds left: a fifth
-  // gone for each one (stepped, with reduced motion).
+  // The ring is as long as the seconds left: a fifth gone for each one (stepped, with reduced motion).
   const drawn = await p.locator('.hub-unreachable').evaluate((card) => {
-    const line = card.querySelector('.retry-ring .left')!
-    return { said: card.querySelector('.retry-status')!.textContent, num: Number(card.querySelector('.retry-ring .num')!.textContent), offset: parseFloat(getComputedStyle(line).strokeDashoffset), animation: getComputedStyle(line).animationName }
+    const line = card.querySelector('.stage-ring .left')!
+    return { left: Number(/in (\d) s/.exec(card.querySelector('.retry-status')!.textContent!)![1]), offset: parseFloat(getComputedStyle(line).strokeDashoffset), animation: getComputedStyle(line).animationName }
   })
-  expect(drawn.said).toBe(`Trying again in ${drawn.num} s`)
-  expect([Math.round(drawn.offset), drawn.animation]).toEqual([Math.round(100 * (1 - drawn.num / 5)), 'none'])
+  expect([Math.round(drawn.offset), drawn.animation]).toEqual([Math.round(100 * (1 - drawn.left / 5)), 'none'])
   // No try went out while it counted; one does when the count is out, and it starts again from 5.
   expect(tries.length).toBe(from)
   await expect.poll(() => tries.length, { timeout: 6_000, interval: 100 }).toBe(from + 1)
@@ -96,27 +95,27 @@ test.skipIf(!behaviour)('the ring keeps counting and no try goes out early when 
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('a try that is out turns the ring; when the hub answers the ring completes into a tick and the card fades into the app under it, in under a second', async () => {
+test.skipIf(!behaviour)('a try that is out turns the ring; when the hub answers line and ring close in green and the card fades into the app under it, in under a second', async () => {
   const { p } = await unreachable()
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   // With motion, each second's stretch of the ring is drawn as it passes.
-  await expect.poll(() => p.locator('.retry-ring .left').evaluate((c) => getComputedStyle(c).animationName)).toBe('retry-drain')
+  await expect.poll(() => p.locator('.stage-ring .left').evaluate((c) => getComputedStyle(c).animationName)).toBe('stage-left')
   // The next try is held: the ring turns and the line says so.
   const release = await hold(p)
   await p.getByRole('button', { name: 'Try again' }).click()
-  await p.locator('.retry-ring.trying .turn').waitFor()
+  await p.locator('.stage[data-tries="now"]').waitFor()
   expect(await status(p)).toBe('Trying now')
-  expect(await p.locator('.retry-ring .num').count()).toBe(0)
-  // What the page shows from the answer on: the card's layer with its tick over the app, then nothing of it. How long it takes
-  // is read from its own move.
+  expect(await p.evaluate(() => { const css = (s: string) => getComputedStyle(document.querySelector(s)!); return [css('.stage-ring').animationName, css('.stage-ring .arc').opacity, document.querySelectorAll('.stage-ring .left').length] })).toEqual(['send-turn', '1', 0])
+  // What the page shows from the answer on: the card's layer, closed, over the app, then nothing of it. How long it takes is
+  // read from its own move.
   type Seen = { back: boolean; tick: boolean; app: boolean; words: string | null; takes: number }
   await p.evaluate(() => {
     const seen: Seen[] = ((window as unknown as { seen: unknown }).seen = [])
     const note = () => {
       const layer = document.querySelector('.hub-unreachable')
-      seen.push({ back: Boolean(layer?.classList.contains('back')), tick: Boolean(layer?.querySelector('.retry-ring.back .tick')), app: Boolean(document.querySelector('.sidebar')), words: layer?.querySelector('.retry-status')?.textContent ?? null, takes: Number(layer?.getAnimations()[0]?.effect!.getComputedTiming().endTime ?? 0) })
+      seen.push({ back: Boolean(layer?.hasAttribute('data-gone')), tick: Boolean(layer?.querySelector('.stage[data-state="added"] .tick')), app: Boolean(document.querySelector('.sidebar')), words: layer?.querySelector('h1:not(.first-name *)')?.textContent ?? null, takes: Number(layer?.getAnimations()[0]?.effect!.getComputedTiming().endTime ?? 0) })
     }
-    new MutationObserver(note).observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+    new MutationObserver(note).observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-gone', 'data-state'] })
   })
   release()
   await p.locator('.sidebar .channel').first().waitFor()
@@ -138,14 +137,95 @@ test.skipIf(!behaviour)('reduced motion: when the hub answers the card is gone a
   await p.evaluate(() => {
     const w = window as unknown as { lasts?: number[] }
     new MutationObserver(() => {
-      w.lasts ??= document.querySelector('.hub-unreachable.back')?.getAnimations().map((a) => Math.round(Number(a.effect!.getComputedTiming().endTime)))
-    }).observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+      w.lasts ??= document.querySelector('.hub-unreachable[data-gone]')?.getAnimations().map((a) => Math.round(Number(a.effect!.getComputedTiming().endTime)))
+    }).observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-gone'] })
   })
   await p.unroute(STATUS)
   await p.getByRole('button', { name: 'Try again' }).tap()
   await p.locator('.sidebar').first().waitFor({ state: 'attached' })
   await p.locator('.hub-unreachable').waitFor({ state: 'detached' })
   expect(await p.evaluate(() => (window as unknown as { lasts?: number[] }).lasts)).toEqual([0])
+  await p.context().close()
+}, 60_000)
+
+// Where it stands in the picture (first/Stage.tsx), as drawn: which of the ways are dimmed, what this device wears, what the V does.
+const picture = (p: Page) => p.locator('.stage').evaluate((stage) => {
+  const css = (s: string) => getComputedStyle(stage.querySelector(s)!)
+  const path = (s: string) => stage.querySelector(`${s} path`)?.getAttribute('d') ?? null
+  return {
+    others: [...new Set([...stage.querySelectorAll('.stage-way:not(.own)')].map((way) => getComputedStyle(way).opacity))],
+    open: css('.own .stage-dashes').opacity === '1' && css('.own .stage-whole').opacity === '0', own: path('.own .stage-sign'), hub: path('.stage-hub'), dark: getComputedStyle(stage.querySelector('.v-ground')!, '::after').opacity === '1', glow: css('.stage-glow').opacity,
+  }
+})
+const NOTHING = "Can't reach the hub. Check the connection and try again."
+const WHY = { 'x-vocorum-app': 'no-connection' }
+test.skipIf(!behaviour)('the picture says where it is: on this device, at the hub, or only that nothing answers', async () => {
+  const seen: Record<string, Awaited<ReturnType<typeof picture>>> = {}
+  for (const [name, title, answer] of [
+    ['away', "Can't reach the hub", { status: 502, headers: WHY, json: { error: NOTHING } }],
+    ['silent', "Can't reach the hub", { status: 502, headers: { ...WHY, 'x-vocorum-why': 'silent' }, json: { error: NOTHING } }],
+    ['offline', 'No internet', { status: 502, headers: { ...WHY, 'x-vocorum-why': 'offline' }, json: { error: NOTHING } }],
+    ['tailscale', 'Tailscale is off on this device', { status: 502, headers: { ...WHY, 'x-vocorum-why': 'off-tailnet' }, json: { error: NOTHING } }],
+    ['locked', 'Unlock this device', { status: 502, json: { error: 'x', reason: 'key-locked' } }],
+    ['certificate', 'Your hub’s certificate has changed', { status: 502, json: { error: 'x', reason: 'certificate' } }],
+  ] as const) {
+    const p = await f.page('phone', {}, { ios: true })
+    // A phone knows its hub by name: at localhost it would be the hub's own computer.
+    await iosApp(p.context(), 'https://hub.example.test', 'phone')
+    await p.route(HUB, (r) => r.fulfill(answer))
+    await p.goto(`${f.origin}/`)
+    const card = p.locator('.hub-unreachable')
+    await card.getByRole('heading', { name: title }).waitFor()
+    // Nothing but the title where the title says all, and never what was not asked: the hub is not out of reach then.
+    expect(await card.innerText(), name).toMatch(title === "Can't reach the hub" ? /Check this device is on your network/ : /^(?![^]*on your network)/)
+    seen[name] = await picture(p)
+    await p.context().close()
+  }
+  // The rest is out of sight only where nothing of it can be seen from here.
+  expect(seen['away']).toMatchObject({ others: ['0.3'], open: true, hub: null, dark: false })
+  expect(seen['silent']).toEqual(seen['away'])
+  for (const name of ['offline', 'tailscale', 'locked']) {
+    expect(seen[name], name).toMatchObject({ others: ['1'], open: true, hub: null, dark: false })
+    expect(seen[name]!.own, name).not.toBe(seen['away']!.own)
+  }
+  expect(seen['offline']!.own).toBe(seen['tailscale']!.own)
+  expect(seen['certificate']).toMatchObject({ others: ['0.3'], open: true, own: seen['away']!.own, dark: false })
+  expect(seen['certificate']!.hub).toBe(seen['offline']!.own)
+}, 90_000)
+
+test.skipIf(!behaviour)('a hub that refuses for more than some seconds has stopped: its V is dark, until it answers', async () => {
+  const p = await f.page('phone')
+  let away = true
+  await p.clock.install()
+  await p.route(HUB, (r) => (away ? r.fulfill({ status: 502, headers: { ...WHY, 'x-vocorum-why': 'refused' }, json: { error: NOTHING } }) : r.fallback()))
+  await p.goto(`${f.origin}/`)
+  const title = p.locator('.hub-unreachable .login-head h1')
+  await expect.poll(() => title.textContent().catch(() => null)).toBe("Can't reach the hub")
+  // One that starts again refuses for a moment too.
+  await p.clock.runFor(5500)
+  await expect.poll(() => status(p)).toMatch(/in \d s/)
+  expect(await title.textContent()).toBe("Can't reach the hub")
+  expect((await picture(p)).dark).toBe(false)
+  await p.clock.runFor(5500)
+  await expect.poll(() => title.textContent()).toBe('Vocorum stopped on this computer')
+  await expect.poll(() => picture(p)).toMatchObject({ others: ['0.3'], open: true, dark: true, glow: '0' })
+  expect((await picture(p)).hub).not.toBeNull()
+  // It answers, and what he has there is still on its way: nothing is said of it that is not so, and nothing leaps.
+  let send = () => {}
+  const held = new Promise<void>((done) => (send = done))
+  await p.route('**/client/state*', async (r) => { await held; await r.fallback() })
+  away = false
+  const heard = p.waitForResponse((r) => r.url().endsWith('/client/auth/status') && r.ok())
+  await p.getByRole('button', { name: 'Try again' }).tap()
+  await heard
+  await p.clock.runFor(300)
+  expect(await title.textContent()).toBe('Vocorum stopped on this computer')
+  expect((await picture(p)).dark).toBe(true)
+  send()
+  await expect.poll(() => title.textContent().catch(() => null)).toBe('Connected')
+  // Its V is lit as the tick comes, and no mark says any more that it stopped.
+  expect(await picture(p)).toMatchObject({ dark: false, hub: null })
+  await p.locator('.sidebar').first().waitFor({ state: 'attached' })
   await p.context().close()
 }, 60_000)
 
@@ -160,16 +240,16 @@ for (const theme of ['vocorum', 'dark'] as const)
       // A try that is out.
       const release = await hold(p)
       await p.getByRole('button', { name: 'Try again' }).click()
-      await p.locator('.retry-ring.trying').waitFor()
+      await p.locator('.stage[data-tries="now"]').waitFor()
       await still(p, `hub-card-trying-${size}-${theme}`)
       // The hub answers: the tick, held at the moment before the layer starts to fade, then half faded.
       await p.emulateMedia({ reducedMotion: 'no-preference' })
-      await p.addStyleTag({ content: '.hub-unreachable.back { animation-play-state: paused !important; }' })
+      await p.addStyleTag({ content: '.hub-unreachable[data-gone] { animation-play-state: paused !important; }' })
       release()
-      await p.locator('.hub-unreachable.back .tick').waitFor()
+      await p.locator('.hub-unreachable[data-gone] .tick').waitFor({ state: 'attached' })
       await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
       await still(p, `hub-card-back-${size}-${theme}`)
-      await p.addStyleTag({ content: '.hub-unreachable.back { animation: none !important; opacity: 0.45; }' })
+      await p.addStyleTag({ content: '.hub-unreachable[data-gone] { animation: none !important; opacity: 0.45; }' })
       await still(p, `hub-card-fading-${size}-${theme}`)
       await p.context().close()
     }, 90_000)

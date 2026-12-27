@@ -280,9 +280,6 @@
   /* One card padding: callouts, code, files, embeds. */
   --card-pad: 10px 12px;
   --shadow-float: 0 12px 24px rgb(0 0 0 / 0.24);
-  /* The ring that counts down to a retry (HubUnreachable.tsx): its box, and its room to the title under it. */
-  --retry-ring: 44px;
-  --retry-ring-gap: 16px;
   /* A document's page (a PDF's, PdfPages.tsx): white in every theme, as a printed page is. Set here
      only, never per theme; pdf.ts fills its canvas from it, so the page and its drawing cannot differ. */
   --paper: #ffffff;

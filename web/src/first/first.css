@@ -155,6 +155,25 @@
   opacity: 0.13;
   translate: 0 0.9px;
 }
+/* What is wrong with the hub, at the corner of its V where no way goes. */
+.stage-hub {
+  --size: 30;
+  position: absolute;
+  left: calc(50% + 14 * var(--u));
+  top: calc((118 + 14) * var(--u));
+  width: calc(var(--size) * var(--u));
+  height: calc(var(--size) * var(--u));
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--group);
+  box-shadow: 0 0 0 calc(3 * var(--u)) var(--bg-1);
+  color: var(--warn-text);
+}
+.stage-hub > svg {
+  width: 56%;
+  height: 56%;
+}
 /* A way from the V to a device: the line begins at the tile's edge and ends at the device's. */
 .stage-way {
   width: 0;
@@ -415,6 +434,9 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
     animation: stage-closes var(--page) var(--ease-out) calc(var(--wait) + var(--move) + var(--nth) * 60ms) both;
     transform-origin: 0 50%;
   }
+  & .stage-hub {
+    animation: tile-comes var(--page) var(--ease-out) calc(var(--wait) + var(--page)) backwards;
+  }
   & .stage-device {
     animation: device-comes var(--page) var(--page-ease) calc(var(--wait) + var(--move) + var(--nth) * 60ms) both;
   }
@@ -456,6 +478,10 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
   height: auto;
   pointer-events: none;
   animation: first-goes var(--move) var(--ease-out) var(--after, 0ms) both;
+}
+/* Its line closes first, and he sees that. */
+.first.hub-unreachable {
+  --after: calc(var(--move) * 2);
 }
 @keyframes first-goes {
   to { opacity: 0; }

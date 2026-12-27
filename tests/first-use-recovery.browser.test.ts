@@ -14,7 +14,7 @@ for(const theme of ['vocorum','dark']) {
       await p.route('**/client/state',r=>r.fulfill({status:401,json:{error:'Fixture'}}))
       await p.route('**/client/auth/register/options',r=>r.fulfill({status:400,json:{error:'Pairing code expired'}}))
       await p.goto(f.origin)
-      await p.locator('.retry-ring').waitFor()
+      await p.locator('.stage[data-tries]').waitFor()
       await p.screenshot({path:path.join(shots,`offline-${theme}.png`)})
       offline=false
       await p.getByRole('button',{name:'Try again'}).click()

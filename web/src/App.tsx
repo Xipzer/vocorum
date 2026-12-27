@@ -83,14 +83,14 @@ import { alertActions, bellSheet, effective, serverMuteAction, threadActions, us
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable, isKeyKept, type KeyKept, keyKeptWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
-import { hubComputer, lastSeen, useWhyAway } from './why-away.ts'
+import { hubComputer, lastSeen, unanswered, useWhyAway, whySaid } from './why-away.ts'
 import { seenTime } from './time-format.ts'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { PasteField } from './PasteField.tsx'
 import { Field, First, Head, Row, Rows } from './first/First.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
-import { accountRefused, checkFirst, deviceName, loginError } from './login.ts'
+import { accountRefused, deviceName, loginError } from './login.ts'
 import { explain, Tooltips } from './Tooltip.tsx'
 import { ThreadCard, useSidebarPreview, useThreadCard } from './ThreadCard.tsx'
 import { BulkModelHost, modelActions } from './ModelMenus.tsx'
@@ -3004,7 +3004,7 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
   const quiet = says === 'away'
   const words = (tab?: number) => <>
-    <span className="offline-words">{rests && !restarting && !near && !hoped ? why === 'asleep' ? `${computer} seems to be asleep or off, last seen ${seenTime(lastSeen())}.` : why === 'no-tailnet' ? 'Tailscale is off on this device.' : 'No internet.' : quiet ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : why === 'stopped' ? `Vocorum stopped on ${computer.replace(/^./, (c) => c.toLowerCase())}.` : 'Couldn’t connect to the hub.'}{waits}</span>
+    <span className="offline-words">{rests && !restarting && !near && !hoped ? why === 'asleep' ? `${computer} seems to be asleep or off, last seen ${seenTime(lastSeen())}.` : `${whySaid(why, computer)}.` : quiet ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : why === 'stopped' ? `${whySaid(why, computer)}.` : 'Couldn’t connect to the hub.'}{waits}</span>
     {waiting > 0 && <button className="offline-act" tabIndex={tab} onClick={callOffElsewhere}>Cancel</button>}
     {!quiet && <button className="offline-act round" tabIndex={tab} aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
   </>
@@ -4352,6 +4352,7 @@ export function App() {
     if (checking.current || adding.current || loggingOut()) return window.clearTimeout(late)
     let over = () => {}
     checking.current = new Promise((done) => { over = done })
+    const began = performance.now()
     setTrying(true)
     try {
       // The state is asked for with the sign-in check, not after its answer: nothing in the request
@@ -4402,6 +4403,7 @@ export function App() {
       // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a key that is
       // kept back is his to free: the card says so, which what was kept would hide.
       if (!key && !strange(e) && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
+      if (hubAway(e)) unanswered(e instanceof ApiError ? e.why : null, performance.now() - began)
       setError(failureText(e))
       setKeyKept(key)
       setNewCert(strange(e))
@@ -4482,7 +4484,7 @@ export function App() {
     return () => { window.clearTimeout(timer); close() }
   }, [noServer, phase, kept])
   // The card: the hub did not answer, or has not yet for 3 s. When it answers, the card stays one
-  // moment over what comes next (the app, or sign-in), its ring completing, and fades into it. So does sign-in over the app.
+  // moment over what comes next (the app, or sign-in), its line closing, and fades into it. So does sign-in over the app.
   const unreachable = phase === 'error' || (phase === 'loading' && slow), signingIn = phase === 'login'
   const [was, setWas] = useState({ unreachable, signingIn })
   const [back, setBack] = useState(false), [entered, setEntered] = useState(false)
@@ -4500,8 +4502,10 @@ export function App() {
       state={!unreachable ? 'back' : trying ? 'trying' : 'waiting'}
       left={left}
       whole={RETRY_MS / 1000}
+      wears={keyKept ? 'key' : locked ? 'warn' : undefined}
+      hub={newCert ? 'warn' : undefined}
       title={newCert ? NEW_CERTIFICATE.title : locked?.title}
-      note={newCert ? NEW_CERTIFICATE.note : locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? `${checkFirst()} It tries again by itself.` : error}
+      note={newCert ? NEW_CERTIFICATE.note : locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? undefined : error}
       onTry={press}
       onAdd={newCert ? () => { adding.current = true; setPhase('login') } : undefined}
       onGone={() => setBack(false)}

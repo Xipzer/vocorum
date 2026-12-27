@@ -110,7 +110,7 @@ describe.each(engines)('in %s', (engine, there, launch) => {
     await card.getByText('Trying again in 5 s').waitFor()
     answer = { status: 200, body: { signedIn: false, device: null, open: false, local: false } }
     await page.evaluate(() => window.dispatchEvent(new Event('vocorum:hub-fresh')))
-    await card.waitFor({ state: 'detached', timeout: 3000 })
+    await page.locator('.hub-unreachable[data-gone]').waitFor({ timeout: 3000 })
     expect(await asked(page)).toBe(0)
     await page.context().close()
   }, 40_000)

@@ -478,6 +478,8 @@ export class ApiError extends Error {
   ) {
     super(message)
   }
+  /** What answered in the hub's place says of why (why-away.ts). */
+  why: string | null = null
 }
 
 /** How much of a file the app is handed at a time (see `upload`): also how finely it can say how far it has gone. */
@@ -749,6 +751,7 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   } catch (error) {
     // An app may hand on half an answer as if it were whole. A page of HTML is something else in the hub's place.
     if (error instanceof SyntaxError && reads && !text.trimStart().startsWith('<')) lost()
+    if (error instanceof ApiError) error.why = whyNone(response)
     throw error
   }
 }
@@ -790,12 +793,13 @@ export const hubAnswers = (signal: AbortSignal, asked = performance.now()) => fe
   .then((r) => {
     const is = r.ok || r.status === 404
     if (is) for (const heard of answered) heard(asked)
-    else miss(r.headers.get('x-vocorum-why') ?? (computerAnswers(r) ? 'refused' : null), asked)
+    else miss(whyNone(r), asked)
     return is
   }, () => { miss(null, asked, !signal.aborted); return false })
 // The hub's own computer answers for its name on a tailnet, and finds nothing where Vocorum listens. Anywhere else a 502 may be
 // from a computer between.
-const computerAnswers = (r: Response) => r.status === 502 && r.headers.get('x-vocorum-app') === null && location.hostname.endsWith('.ts.net')
+const computerAnswers = (r: Response) => r.status === 502 && r.headers.get('x-vocorum-app') === null && typeof location !== 'undefined' && location.hostname.endsWith('.ts.net')
+const whyNone = (r: Response) => r.headers.get('x-vocorum-why') ?? (computerAnswers(r) ? 'refused' : null)
 const missed = new Set<(said: string | null, took: number, broke: boolean) => void>()
 const miss = (said: string | null, asked: number, broke = false) => { for (const heard of missed) heard(said, performance.now() - asked, broke) }
 /** Told how each such question ended without an answer: what is known of why, how long it stood, and whether its line broke off

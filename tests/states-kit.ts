@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { ChannelType, type TextChannel, type ThreadChannel } from 'discord.js'
+import type { Route } from 'playwright-core'
 import type { BackupView } from '../src/night-copy-types.ts'
 import type { UsageReport } from '../src/usage/allow.ts'
 import type { ServiceEvent } from '../web/src/api.ts'
@@ -554,6 +555,23 @@ export const STATES: Surface[] = [
     await rewriteState(p, (state) => ({ ...state, guild: null, guilds: [] }))
     await p.goto(`${f.origin}/`)
     await p.getByRole('heading', { name: 'No servers yet' }).waitFor(); await look('No server yet')
+  } },
+  { name: 'unreachable, and why', walk: async (at) => {
+    const { p, f, look } = at
+    // The app, which knows its hub by name: at localhost it would be the hub's own computer, and no network is missed there.
+    await first(at, { paired: true, origin: 'https://hub.example.test' })
+    let why = ''
+    const none = (r: Route) => r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection', 'x-vocorum-why': why }, json: { error: "Can't reach the hub. Check the connection and try again." } })
+    await p.route('**/client/auth/status', none)
+    await p.route(/\/client\/state(\?|$)/, none)
+    for (const [said, words] of [['offline', 'No internet'], ['refused', /^Vocorum stopped on /]] as const) {
+      why = said
+      await p.goto(`${f.origin}/`)
+      await p.getByRole('heading', { name: words }).waitFor({ timeout: 20_000 }); await look(`The hub is not there: ${said}`)
+    }
+    await p.route('**/client/auth/status', (r) => r.fulfill({ status: 502, json: { error: 'No', reason: 'certificate' } }))
+    await p.goto(`${f.origin}/`)
+    await p.getByRole('button', { name: 'Add this device again' }).waitFor(); await look('The hub has another certificate')
   } },
   { name: 'something went wrong', walk: async (at) => {
     const { p, f, look } = at

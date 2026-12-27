@@ -1,4 +1,5 @@
-// Why the hub does not answer, as far as this device can tell, for the one line that says it (App.tsx OfflineNotice). Three
+// Why the hub does not answer, as far as this device can tell, for the one line that says it (App.tsx OfflineNotice) and for
+// the card of a start that has nothing to show without it (HubUnreachable.tsx). Three
 // things a person does three different things about looked the same: this device has no network, or no way into the tailnet;
 // the hub's computer is on and Vocorum does not run there; or that computer sleeps, which is every evening for a hub on a
 // laptop and no fault at all.
@@ -11,7 +12,7 @@
 // as likely this device's own weak line. And only that it seems so: a browser whose Tailscale is off hears the same silence.
 
 import { useSyncExternalStore } from 'react'
-import { onMissed } from './api.ts'
+import { onAnswered, onMissed } from './api.ts'
 import { hubOrigin, native, ownComputer } from './native.ts'
 import { store } from './store.ts'
 
@@ -47,7 +48,8 @@ const ownPort = () => !native && store.data.state?.device?.here === true && ownA
 /** Whether a missing network is why the hub does not answer. `said`: the app's word for why, which knows that better than the browser. */
 export const noNetwork = (said?: string | null) => (said ? said === 'offline' : navigator.onLine === false) && !atHub()
 
-const gone = () => { const { state, online, eventsClosed, keptAt } = store.data; return Boolean(state) && !online && (Boolean(eventsClosed) || keptAt !== undefined) }
+// (Nothing of it yet: a start.)
+const gone = () => { const { state, online, eventsClosed, keptAt } = store.data; return !online && (!state || Boolean(eventsClosed) || keptAt !== undefined) }
 const seen = (now: number): WhyAway | null => {
   if (!gone()) return null
   if (noNetwork(told)) return 'offline'
@@ -67,8 +69,8 @@ const look = () => {
   for (const tell of [...listeners]) tell()
 }
 
-// How one small question to the hub ended without its answer (line-back.ts).
-function unanswered(word: string | null, took: number, broke = false) {
+/** How a question to the hub ended without its answer: a small one (line-back.ts), or a start's own (App.tsx). */
+export function unanswered(word: string | null, took: number, broke = false) {
   const now = performance.now(), said = word && SAYS.includes(word) ? word : !ownPort() ? null : broke ? 'refused' : 'silent'
   asked = true
   if (said) told = said
@@ -89,6 +91,8 @@ const anew = () => { silentSince = refusedSince = 0; stood = -Infinity; told = n
 if (typeof document !== 'undefined') {
   let here = false
   onMissed(unanswered)
+  // A start it has answered: he signs in, or what he has there is on its way.
+  onAnswered(() => { if (!store.data.state) (anew(), look()) })
   store.subscribe(() => {
     const online = store.data.online
     if (here && !online) lost = Date.now()
@@ -121,6 +125,10 @@ const heard = (tell: () => void) => {
 /** Whether it is one that ends when somebody wakes that computer: the hub is looked for less often (line-back.ts). */
 export const seemsAsleep = () => why === 'asleep'
 export const useWhyAway = () => useSyncExternalStore(heard, () => why)
+
+/** It in words, without their full stop: the card has them as its title. */
+export const whySaid = (why: 'offline' | 'no-tailnet' | 'stopped', computer: string) =>
+  why === 'offline' ? 'No internet' : why === 'no-tailnet' ? 'Tailscale is off on this device' : `Vocorum stopped on ${computer.replace(/^./, (c) => c.toLowerCase())}`
 
 /** "Your Mac"; to who does not run the hub, "The hub’s Mac"; on that computer itself, "This computer". */
 export const hubComputer = (d: typeof store.data) => {

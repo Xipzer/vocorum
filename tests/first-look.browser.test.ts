@@ -1,6 +1,6 @@
 // The first screens (web/src/first/): adding a device, signing in, and what else has the window to itself. One picture says
 // how it stands, the V of a start is the one it has, and a step is one move from where things were. What the app says of a
-// code is in app-first-screen.browser.test.ts.
+// code is in app-first-screen.browser.test.ts, a hub that does not answer in hub-unreachable.browser.test.ts.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page, Route } from 'playwright-core'
@@ -88,6 +88,7 @@ const sent = (p: Page) => p.evaluate(() => (window as unknown as App).asked.map(
 const code = async (p: Page, typed: string) => { await press(p, 'Enter code'); await p.locator('#pairing-code').pressSequentially(typed) }
 const keyboard = async (p: Page, where: Where) => { await overlayOn(p); await appKeyboard(p, SIZES[where].keys); await p.waitForTimeout(300) }
 const LINK = 'vocorum://pair?h=studio.example.net&a=203.0.113.7&p=47443&fp=ab&c=ABCDEFGHJK'
+const NO_HUB = { status: 502, headers: { 'x-vocorum-app': 'no-connection' }, json: { error: "Can't reach the hub. Check the connection and try again." } }
 
 // What the window's own bar has: the ways back and on, the place, what waits for him; and its buttons.
 const bar = (p: Page) => p.evaluate(() => {
@@ -98,6 +99,8 @@ check('in the window’s bar there is nothing of the app before the app is there
   const nothing = { arrows: 0, place: 0, alerts: 0, window: 3 }
   for (const [name, opts, go] of [
     ['signed out', { info: { paired: true, signedOut: true, origin: 'https://203.0.113.7' } }],
+    ['away', { status: (r: Route) => r.fulfill(NO_HUB) }],
+    ['another certificate', { status: (r: Route) => r.fulfill({ status: 502, json: { error: 'x', reason: 'certificate' } }) }],
     ['no servers', { signedIn: true, state: async (r: Route) => { const s = await (await r.fetch()).json(); await r.fulfill({ json: { ...s, guild: null, guilds: [] } }) } }],
     ['adding', {}, async (p: Page) => {
       expect(await bar(p), 'start').toEqual(nothing)
@@ -253,7 +256,7 @@ check('a hub that took the code and then says nothing for some seconds has the c
   await p.locator('.first[data-busy]').waitFor()
   await answer(p)
   await p.getByRole('heading', { name: 'Connected' }).waitFor()
-  await p.locator('.hub-unreachable .retry-ring.trying').waitFor({ timeout: 6_000 })
+  await p.locator('.hub-unreachable .stage[data-tries="now"]').waitFor({ timeout: 6_000 })
   await done(p)
 }, 60_000)
 
@@ -429,7 +432,7 @@ check('a code of ten letters does not go at its sixth: with one more in time it 
   }
 }, 60_000)
 
-check('no code goes by itself out of Advanced setup or beside a hub he names', async () => {
+check('no code goes by itself out of Advanced setup, beside a hub he names, or where this device is added again', async () => {
   const p = await open('phone')
   await press(p, 'Advanced setup')
   await p.locator('#adv-code').pressSequentially('ABC123')
@@ -448,6 +451,20 @@ check('no code goes by itself out of Advanced setup or beside a hub he names', a
   await p.waitForTimeout(900)
   expect(await sent(p)).toEqual([['ABC123', null]])
   await done(p)
+
+  const again = await open('phone', { info: { paired: true, origin: 'https://203.0.113.7' }, status: (r) => r.fulfill({ status: 502, json: { error: 'x', reason: 'certificate' } }) })
+  await press(again, 'Add this device again')
+  await code(again, 'ABC123')
+  await again.waitForTimeout(900)
+  expect(await sent(again)).toEqual([])
+  // Added again, it stays so until the page is loaded anew for the hub as it is now.
+  await again.evaluate(() => new MutationObserver(() => sessionStorage.setItem('last', document.querySelector('.stage')?.getAttribute('data-state') ?? '')).observe(document.body, { subtree: true, childList: true, attributes: true }))
+  await press(again, 'Add this device')
+  const anew = again.waitForEvent('load')
+  await answer(again)
+  await anew
+  expect(await again.evaluate(() => sessionStorage.getItem('last'))).toBe('added')
+  await done(again)
 }, 60_000)
 
 check('nothing of a code stands anywhere but in its field and in the one command', async () => {
@@ -512,6 +529,9 @@ test.skipIf(!behaviour || engine === 'webkit')('every word on them can be read, 
     await expect.poll(() => p.locator('.first').count()).toBe(1)
     await reads(p, `${name}, advanced`)
     await done(p)
+    const away = await open(where, { kept, status: (r) => r.fulfill(NO_HUB) })
+    await reads(away, `${name}, away`)
+    await done(away)
   }))
   expect([...weak]).toEqual([])
 }, 120_000)

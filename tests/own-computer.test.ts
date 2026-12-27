@@ -9,7 +9,7 @@ const PAGES = 'https://pages.example.test:8443', NETWORK = 'Check this device is
 const LOCAL = 'https://localhost:47443', NAMED = 'https://hub.example.test:47443'
 const hub = vi.hoisted(() => ({ missed: (_said: string | null, _took: number, _broke: boolean) => {}, data: {} as { state: Record<string, unknown>; online: boolean; eventsClosed: boolean } }))
 vi.mock('react', () => ({ useSyncExternalStore: (_: unknown, now: () => unknown) => now() }))
-vi.mock('../web/src/api.ts', () => ({ onMissed: (tell: typeof hub.missed) => { hub.missed = tell } }))
+vi.mock('../web/src/api.ts', () => ({ onAnswered: () => {}, onMissed: (tell: typeof hub.missed) => { hub.missed = tell } }))
 vi.mock('../web/src/store.ts', () => ({ store: { subscribe: () => () => {}, data: hub.data } }))
 beforeEach(() => {
   vi.useFakeTimers()
