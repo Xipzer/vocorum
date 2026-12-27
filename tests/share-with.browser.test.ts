@@ -104,6 +104,23 @@ check('everything so far: looked through first, once, and what was found stands 
   await p.context().close()
 })
 
+// The menu it was opened from is still on its way out on a busy phone: the dialog stands over it, and what the dialog opens over both.
+check('what a dialog opens lies over it, also once the menu both came from is gone', async () => {
+  const { p } = await open('desktop')
+  await p.evaluate(() => { const menu = document.createElement('div'); menu.className = 'sheet-layer'; menu.id = 'slow-menu'; menu.style.display = 'none'; document.body.append(menu) })
+  await ofThread(p)
+  const d = dialog(p)
+  await p.evaluate(() => document.getElementById('slow-menu')!.remove())
+  await d.getByRole('radio', { name: 'Everything so far' }).check()
+  await d.getByRole('button', { name: 'Look' }).click()
+  const look = p.getByRole('dialog', { name: /^What is in/ }), done = look.getByRole('button', { name: 'Done' })
+  await expect.poll(() => done.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })).toBe(true)
+  await done.click()
+  await look.waitFor({ state: 'detached' })
+  expect(await d.count()).toBe(1)
+  await p.context().close()
+})
+
 check('someone new: made in the same press as the share, and the code stands there to send', async () => {
   const { p, of, say } = await open('desktop', { fails: true })
   await ofThread(p)

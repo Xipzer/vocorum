@@ -72,8 +72,9 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
 }) {
   const overlay = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLElement>(null)
-  // Opened from a sheet that stays, it stands over it. A list it opens itself comes later and is over both.
-  const [over] = useState(() => Boolean(document.querySelector('.sheet-layer:not([data-leaving])')))
+  // Opened from a sheet that stays, it stands over it, and one opened from there over that, whether the sheet is
+  // still there or not. A list it opens itself comes later and is over both.
+  const [over] = useState(() => Boolean(document.querySelector(':is(.sheet-layer, .overlay.over-sheet):not([data-leaving])')))
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const close = () => {

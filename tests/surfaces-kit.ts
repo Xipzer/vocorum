@@ -438,7 +438,8 @@ export const SURFACES: Surface[] = [
     await thread.send('Which boats are you asking about?')
     let line: WebSocketRoute | undefined
     const tell = (op: string, more: object = {}) => line!.send(JSON.stringify({ op, ...more }))
-    await p.context().addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream })
+    // On the prototype: WebKit makes `navigator.mediaDevices` anew, without what was put on it.
+    await p.context().addInitScript(() => { MediaDevices.prototype.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream })
     await p.routeWebSocket(/\/client\/voice/, (ws) => { line = ws; ws.onMessage(() => {}) })
     await rewriteState(p, (state) => ({ ...state, talk: voice }))
     await chat(at, thread.id)
