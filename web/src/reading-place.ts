@@ -23,7 +23,7 @@ export const inView = (a: Held, el: HTMLElement) => {
   return !at || (at.bottom > view.top && at.top < view.bottom)
 }
 
-type Stood = { rows: Array<{ id: string; top: number }>; scroll: number; width: number; height: number }
+type Stood = { rows: Array<{ id: string; top: number }>; scroll: number; left: number; width: number; height: number }
 type Across = { id: string; at: number; share: number | null; width: number }
 
 export class ReadingPlace {
@@ -121,10 +121,13 @@ export class ReadingPlace {
   // A move of its own that no scroll event has told of yet.
   private echo = false
   // How far the list has been scrolled since it stood there. One that got shorter than that is fitted to its new end by the
-  // browser: nobody's scroll.
+  // browser: nobody's scroll. It can be taller again by now: WebKit lays some new parts out in two steps, and fits the list
+  // to the first. Then nothing has told of a scroll, and it stood no further from its end than a row can be short.
   private scrolled(el: HTMLElement, was: Stood) {
-    const fitted = !this.follow.handOn() && was.scroll > el.scrollHeight - el.clientHeight && fromEnd(el) <= 1
-    return fitted ? 0 : el.scrollTop - was.scroll
+    const by = el.scrollTop - was.scroll
+    const fitted = by < 0 && !this.follow.handOn() && ((was.scroll > el.scrollHeight - el.clientHeight && fromEnd(el) <= 1) ||
+      (this.follow.at === was.scroll && was.left < el.clientHeight))
+    return fitted ? 0 : by
   }
 
   // The first message whose foot is past the line: the one across it, or else the next.
@@ -172,7 +175,7 @@ export class ReadingPlace {
       const row = el.querySelector(`#${CSS.escape(this.press.id)}`), box = row?.getBoundingClientRect()
       if (row && box!.bottom > view && box!.top < bottom) held.unshift({ id: row.id, top: box!.top - view - this.off(row) })
     }
-    this.stood = { rows: held, scroll: el.scrollTop, width: el.clientWidth, height: el.clientHeight }
+    this.stood = { rows: held, scroll: el.scrollTop, left: fromEnd(el), width: el.clientWidth, height: el.clientHeight }
   }
 
   // All he sees, the pressed one first and then the nearest to it: it can be among those he deletes, and the next is kept.

@@ -55,3 +55,40 @@ for (const up of [5, 40]) test.skipIf(!behaviour)(`${up} px above the newest mes
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+// The first code, and a step of an agent's, are laid out in two goes by WebKit: the list is shorter in between, and is fitted
+// to that. It is taller again before anything is told.
+for (const [name, size, how] of [
+  ['a computer', { width: 1280, height: 800 }, {}],
+  ['a phone', { width: 390, height: 844 }, { touch: true, ios: true }],
+] as const) test.skipIf(!behaviour)(`${name}: 5 px above the newest message, code and steps out of view move nothing`, async () => {
+  const p = await f.page(size, {}, how)
+  try {
+    const th = await f.demo.kimaki.threads.create({ name: `Over ${name}` })
+    const m = await th.send('The one that changes')
+    let last = m
+    for (let i = 0; i < 22; i++) last = await th.send(`After ${i}\nand more\nand more`)
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator(`#m-${last.id}`).waitFor()
+    await p.waitForTimeout(1200)
+    const pane = p.locator('.app > .chat .chat-history')
+    for (const [what, act] of [
+      ['code', () => m.edit('```ts\nconst a = 1\nconst b = 2\n```')],
+      ['a step', () => th.send('-# ┣ shell _check 1_')],
+      ['a second step', () => th.send('-# ┣ shell _check 2_')],
+    ] as const) {
+      const tall = await pane.evaluate(async (el, { touch, id }) => {
+        el.dispatchEvent(touch ? new Event('touchstart', { bubbles: true }) : new WheelEvent('wheel', { deltaY: -5, bubbles: true }))
+        el.scrollTop = el.scrollHeight - el.clientHeight - 5
+        if (touch) el.dispatchEvent(new Event('touchend', { bubbles: true }))
+        await new Promise((done) => setTimeout(done, 700))
+        ;(window as unknown as { was: number }).was = document.getElementById(`m-${id}`)!.getBoundingClientRect().top
+        return el.scrollHeight
+      }, { touch: 'touch' in how, id: last.id })
+      await act()
+      await expect.poll(() => pane.evaluate((el) => el.scrollHeight)).toBeGreaterThan(tall + 10)
+      await p.waitForTimeout(600)
+      expect.soft(Math.abs(await p.evaluate((id) => document.getElementById(`m-${id}`)!.getBoundingClientRect().top - (window as unknown as { was: number }).was, last.id)), what).toBeLessThanOrEqual(1)
+    }
+  } finally { await p.context().close() }
+}, 60_000)

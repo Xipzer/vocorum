@@ -123,7 +123,7 @@ export class Following {
   // Where the list last put or saw the view. A scroll event can come after the pane changed
   // again (the list's own catch-up, or the browser fitting the position to a shorter list,
   // then the typing line taking room): only a move up from here is the reader leaving the end.
-  private at = 0
+  at = 0
   // The view was given to the reader while still at the end (a jump about to scroll away from
   // it). That scroll's first events find it within the end's few px: they are not an arrival there.
   private leaving = false
