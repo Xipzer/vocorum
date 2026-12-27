@@ -352,7 +352,7 @@ export class Community {
   /** Whom an invitation made and who never came: no device ever, in no server, no code that works, and nothing said. Nobody
    *  meets them again, but in the list of people and as a name that is taken. Somebody from Discord was here before the code. */
   async forgetNeverCame(): Promise<number> {
-    const asked = (await this.db.execute({ sql: `SELECT user_id, min(created_at) AS at FROM pairings WHERE user_id IS NOT NULL AND user_id != ?1
+    const asked = (await this.db.execute({ sql: `SELECT user_id, min(created_at) AS at FROM pairings WHERE user_id IS NOT NULL AND user_id NOT LIKE 'guild:%' AND user_id != ?1
       AND user_id NOT IN (SELECT user_id FROM pairings WHERE user_id IS NOT NULL AND (used_at IS NOT NULL OR expires_at > ?2))
       AND user_id NOT IN (SELECT user_id FROM devices WHERE user_id IS NOT NULL) AND user_id NOT IN (SELECT user_id FROM guests)
       AND user_id NOT IN (SELECT user_id FROM profiles WHERE tailscale_login IS NOT NULL)

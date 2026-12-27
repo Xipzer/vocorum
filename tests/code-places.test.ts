@@ -45,6 +45,13 @@ const comes = async (code: string, login?: string) => {
 const friend = (code: string) => comes(code, `friend${++friends}@example.test`)
 const refused = (code: string, words: RegExp, as: (code: string) => Promise<unknown> = comes) => expect(as(code)).rejects.toThrow(words)
 
+test('an invite for several that nobody used does not stop the clearing of people who never came', async () => {
+  // First here: a used one for the same server would hide it.
+  const made = await invite({ places: 2 })
+  await end(made.id)
+  await expect(hub.community.forgetNeverCame()).resolves.toBe(0)
+})
+
 test('a code for three devices lets in three of his own, each to be signed out alone, and no fourth', async () => {
   const made = await make({ places: 3 })
   expect(made).toMatchObject({ places: 3, taken: [], id: expect.stringMatching(/^[0-9a-f]{32}$/) })
