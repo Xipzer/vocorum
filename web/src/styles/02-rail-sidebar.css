@@ -451,6 +451,7 @@ button img,
 }
 .category-name > svg {
   order: 1;
+  flex: none;
 }
 .category-name.collapsed svg {
   transform: rotate(-90deg);
@@ -721,7 +722,7 @@ button img,
   width: 16px;
   height: 16px;
 }
-.category:has(> .category-add) > .category-name {
+.category:has(> .category-add) .category-name {
   padding-right: 32px;
 }
 @media (hover: hover) {

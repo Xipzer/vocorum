@@ -271,7 +271,7 @@
     font-size: 12px;
     box-shadow: 0 0 0 2px var(--bg-2);
   }
-  .chat-header .icon-button.menu > .back-badge.capped {
+  .chat:not(.voice-view) > .chat-header .icon-button.menu > .back-badge.capped {
     padding-inline: 4px;
     font-size: 11px;
   }

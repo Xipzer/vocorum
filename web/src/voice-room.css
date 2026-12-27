@@ -224,7 +224,7 @@
     border-radius: 8px;
     font: 600 15px/20px var(--font);
   }
-  .voice-tile-name > svg {
+  .voice-tile-name svg {
     width: 16px;
     height: 16px;
   }

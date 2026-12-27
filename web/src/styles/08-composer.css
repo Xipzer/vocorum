@@ -512,6 +512,8 @@
   font: 600 13px/18px var(--font);
 }
 .snackbar.over-layer.bad :is(svg, button) { color: inherit; }
+/* Round, as the end it stands in, and as far from it on every side. */
+.snackbar.over-layer.bad > .icon-button { margin-right: 4px; border-radius: 50%; }
 .snackbar.over-layer.bad span { padding-block: 2px; }
 .snackbar.over-layer.bad .snackbar-action { text-decoration: underline; text-underline-offset: 2px; }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {

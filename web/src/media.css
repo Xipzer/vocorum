@@ -478,7 +478,7 @@ img:not([src]) {
   text-align: start;
   cursor: pointer;
 }
-.spoiler-file > svg,
+.spoiler-file > .file-glyph,
 .spoiler-file-lines {
   opacity: 0.35;
   filter: blur(3px);

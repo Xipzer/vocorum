@@ -48,7 +48,7 @@
   padding: 0 calc(20px - var(--lane)) 12px 20px;
 }
 .switcher-head {
-  padding: 10px 10px 6px;
+  padding: 10px 12px 6px;
   font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
 }
 .switcher-item {
