@@ -91,6 +91,12 @@ test('the alert of a chat that was deleted, or that he may no longer see, is ove
     expect(await over([gone, listed])).toEqual([gone])
     expect(asked).toEqual(['101'])
 
+    // Let in again, and the next alert is there before the page hears of it.
+    answer = (id) => json(200, { id, type: 11 })
+    expect(await over([{ ...gone, message_id: '52' }])).toEqual([])
+    expect(asked).toEqual(['101', '101'])
+    asked.length = 1
+
     // The list lacks it, and the hub has it: he was let into it a moment ago, or it is not listed yet.
     answer = (id) => json(200, { id, type: 11 })
     page({ accessVersion: 2 })
@@ -107,6 +113,11 @@ test('the alert of a chat that was deleted, or that he may no longer see, is ove
       page({ accessVersion: 4, ...not })
       expect(await over([gone])).toEqual([])
     }
+    expect(asked).toEqual([])
+
+    // A guest's page has no such question, and does not ask in vain at each change.
+    page({ accessVersion: 4, state: { ...state, guest: true } })
+    expect(await over([gone])).toEqual([])
     expect(asked).toEqual([])
 
     // No answer, another one, and one from before his rights changed again say nothing. It is asked again.

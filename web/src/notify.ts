@@ -139,18 +139,28 @@ export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gon
 })
 
 /** The same, with the chats that were deleted or that he may no longer see: the page does not list those, and asks the hub
- *  once about each until his rights change (`asked`). */
+ *  about each (`asked`), again when his rights change and at a newer alert: he may have been let in again since. */
 export function overWithGone() {
-  let asked = new Map<string, boolean>(), access: number | undefined
+  let asked = new Map<string, { of: string; gone: boolean }>(), access: number | undefined
   return async <A extends ShownAlert>(shown: A[]): Promise<A[]> => {
     if (!store.upToDate() || !store.data.state) return []
+    // The hub answers no such question of a guest's.
+    if (isGuest(store.data.state)) return alertsOver(shown)
     if (access !== store.data.accessVersion) [asked, access] = [new Map(), store.data.accessVersion]
-    const its = asked, unlisted = new Set(shown.flatMap(({ channel_id: id }) => (id && /^\d+$/.test(id) && !store.channel(id) ? [id] : [])))
-    await Promise.all([...unlisted].filter((id) => !its.has(id)).map(async (id) => {
+    const its = asked, unlisted = new Map<string, string>()
+    // Each with the newest message an alert names.
+    for (const { channel_id: id, message_id: at } of shown) {
+      if (!id || !/^\d+$/.test(id) || store.channel(id)) continue
+      const newest = unlisted.get(id) ?? '0'
+      unlisted.set(id, at && snowflakeGt(at, newest) ? at : newest)
+    }
+    await Promise.all([...unlisted].filter(([id, of]) => its.get(id)?.of !== of).map(async ([id, of]) => {
       const gone = await store.chatGone(id)
-      if (gone !== undefined) its.set(id, gone)
+      if (gone === undefined) its.delete(id)
+      else its.set(id, { of, gone })
     }))
-    return store.upToDate() ? alertsOver(shown, store.data, new Set([...unlisted].filter((id) => its === asked && its.get(id) && !store.channel(id)))) : []
+    const gone = [...unlisted].filter(([id, of]) => its === asked && its.get(id)?.of === of && its.get(id)?.gone && !store.channel(id))
+    return store.upToDate() ? alertsOver(shown, store.data, new Set(gone.map(([id]) => id))) : []
   }
 }
 
