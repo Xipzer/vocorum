@@ -246,7 +246,7 @@ async function behind(p: Page, [where, button, tab]: (typeof DOORS)[number]) {
 /** Everything drawn, in parts: each row, message, button and line with its classes, labels, marks and words. */
 export const drawn = (p: Page) => p.evaluate(() => {
   // What he does to a row himself, and what a page says to its own code.
-  const OWN = /^(data-(press|live-rows|row-action|reply|scrolling|wheeling|placed|instant|nav|held|lit.*|prepending|at|tip|visible|unseen)|aria-(expanded|hidden|haspopup|live|controls|posinset|setsize)|title)$/
+  const OWN = /^(data-(press|live-rows|row-action|reply|scrolling|wheeling|placed|instant|nav|held|lit.*|prepending|at|tip|visible|unseen|rests)|aria-(expanded|hidden|haspopup|live|controls|posinset|setsize)|title)$/
   const STATES = /^(last-read|hover|focus|pressed|still|arriv.*|enter.*|leav.*|new-row|settled|glide.*|lit|flash)$/
   // How long something goes on, or since when: the clock's own.
   const clocks = (s: string) => s.replace(/\s+/g, ' ').trim().replace(/\b\d+ ?(ms|s|m|h|d|min|mins|sec|secs|seconds?|minutes?|hours?)\b/g, '#').replace(/(# ?)+/g, '# ').replace(/just now|now$/, '# ').trim()
