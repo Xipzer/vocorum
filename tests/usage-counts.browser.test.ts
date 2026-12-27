@@ -186,12 +186,14 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
       }),
       panel('Pinned Messages', 'pins', () => head('Pinned Messages').click()),
       panel('Members', 'members', () => head('Members').click()),
+      panel('Agent', 'agent', () => head('Agent').click()),
       panel('Threads', 'threads', () => head('Threads').click()),
       panel('Inbox', 'inbox', () => page.getByRole('button', { name: /Inbox/ }).first().click()),
       panel('Agents', 'agents', () => page.getByRole('button', { name: /^Agents\b/ }).click()),
       panel('Machines', 'machines', () => openMachines(page)),
       // The message box.
-      { what: 'a message sent', counts: ['composer/send'], run: async () => { await toThread(); await say(TYPED) } },
+      // More than one: among the top actions below stand those done most.
+      { what: 'messages sent', counts: ['composer/send'], run: async () => { await toThread(); await say(TYPED); await say(`${TYPED} Again.`) } },
       {
         what: 'a voice note sent',
         counts: ['voice-note/send'],
