@@ -6,6 +6,7 @@ const harness = vi.hoisted(() => ({
   snapshot: () => {},
   held: undefined as Set<() => void> | undefined,
   reset: () => {},
+  cards: (_thread: string): { land: (jobs?: unknown[]) => void; drop: () => void } | undefined => undefined,
   call: vi.fn(),
   leave: () => {},
   changed: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock('../web/src/store.ts', () => ({ store: {
   onSnapshot: (fn: () => void) => { harness.snapshot = fn },
   whenTold: (fn: () => void) => harness.held ? harness.held.add(fn) : fn(),
   onViewerChange: (fn: () => void) => { harness.reset = fn },
+  onPageCards: (fn: typeof harness.cards) => { harness.cards = fn },
   subscribe: () => () => {}, data: harness.data, channel: (id: string) => ({ id }),
 } }))
 // What the device keeps of them has a test of its own; it needs a real window.
@@ -282,6 +284,54 @@ test('leaving and reconnecting during cancellation never repeats the action and 
 })
 
 const work = { thread_id: 'here', id: 'copy', message_id: 'card', run_id: 'one', state: 'running', cancellable: true }
+test('the jobs that come with a page of messages: never older than what the line said, and only until the thread itself is read', async () => {
+  vi.stubGlobal('window', globalThis)
+  try {
+    const modulePath = '../web/src/jobs.ts'
+    const { useReadJobs, useJobFor } = await import(modulePath)
+    const of = (id: string, value: number, more = {}) => ({ ...work, id, message_id: `of-${id}`, value, updated_at: value, ...more })
+    const says = (job: ReturnType<typeof of>) => harness.event('THREAD_JOB', { thread_id: 'here', job })
+    const whole = Promise.withResolvers<unknown>()
+    harness.call.mockReset().mockReturnValueOnce(whole.promise)
+    // Not open yet: one moves on and one goes while the page is on its way.
+    const page = harness.cards('here')!
+    says(of('a', 5))
+    harness.event('THREAD_JOB', { thread_id: 'here', deleted: true, id: 'b' })
+    page.land([of('a', 3), of('b', 3), of('c', 3), of('d', 3, { thread_id: 'there' })])
+    page.drop()
+    const shows = () => ['a', 'b', 'c', 'd'].map((id) => useJobFor('here', `of-${id}`)?.value)
+    expect(shows()).toEqual([5, undefined, 3, undefined])
+    // It opens, and reads them all; a second page meanwhile changes nothing that was said since.
+    useReadJobs('here')
+    expect(harness.call).toHaveBeenCalledTimes(1)
+    says(of('c', 7))
+    expect(harness.cards('here')).toBeUndefined()
+    whole.resolve({ jobs: [of('a', 6)] })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(shows()).toEqual([6, undefined, 7, undefined])
+    // A page asked for before the thread was read, and later than that.
+    harness.leave(); harness.reset()
+    const late = harness.cards('here')!
+    harness.call.mockResolvedValue({ jobs: [] })
+    useReadJobs('here')
+    await Promise.resolve()
+    await Promise.resolve()
+    late.land([of('a', 6)])
+    expect(shows()).toEqual([undefined, undefined, undefined, undefined])
+    // Nobody who may not see them asks.
+    harness.leave(); harness.reset()
+    const { features } = harness.data.state
+    harness.data.state.features = []
+    expect(harness.cards('here')).toBeUndefined()
+    harness.data.state.features = features
+  } finally {
+    harness.leave(); harness.reset()
+    for (const off of harness.off.splice(0)) off()
+    vi.unstubAllGlobals()
+  }
+})
+
 test('a held snapshot retires even the first pending job list and resumes shared readers once', async () => {
   vi.stubGlobal('window', globalThis)
   const features = harness.data.state.features

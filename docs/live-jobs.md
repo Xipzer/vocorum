@@ -146,6 +146,8 @@ An app knows the hub has these routes from `jobs` in `features` of `GET /client/
 
 - `GET /client/threads/{thread}/jobs` gives `{"jobs": [Job]}`: the unfinished first, then the
   finished, newest first. Who may read the thread may read its jobs.
+- `GET /client/channels/{thread}/messages?jobs=1` has `jobs` beside `messages`: those whose
+  `message_id` is on that page, so a card stands there from the first frame. Without any there is no such field.
 - Gateway event `THREAD_JOB`, to the windows that can see the thread: `{"thread_id", "job"}` on every
   change, and `{"thread_id", "id", "deleted": true}` when a job is removed.
 

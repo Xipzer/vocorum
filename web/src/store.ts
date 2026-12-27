@@ -1,6 +1,7 @@
 // One external store for hub state, message caches and typing, fed by the
 // REST API and the event socket.
 
+import type { Job } from './jobs.ts'
 import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { keepSame } from './keep-same.ts'
 import { chatsFirst, opens } from './chat-first.ts'
@@ -392,6 +393,8 @@ type ThreadRepair = {
 
 type ThreadEdit = { thread: Channel; access: number | undefined; before: DmPreview; after: DmPreview }
 
+/** Takes the jobs that come with a page of messages, once; `drop`: the page is over, whether it came or not. */
+export type PageCards = { land: (jobs?: Job[]) => void; drop: () => void }
 type MessagePage = Awaited<ReturnType<typeof api.messages>>
 // An answer with older messages that took longer came over a slow line.
 const SLOW_MS = 600
@@ -522,6 +525,9 @@ class Store {
   }
   private privacyWrites = new Map<string, symbol>()
   onViewerChange(reset: () => void) { this.viewerCaches.add(reset) }
+  // The jobs whose cards stand on a page of messages come with it (jobs.ts): what takes them, where they are to be asked for.
+  private cardsOf: (thread: string) => PageCards | undefined = () => undefined
+  onPageCards(ask: (thread: string) => PageCards | undefined) { this.cardsOf = ask }
   // Before a change of access empties what the hub said, for the same person: what stood there is still in `data`.
   private emptying = new Set<() => void>()
   onEmptying(keep: () => void) { this.emptying.add(keep) }
@@ -1949,10 +1955,11 @@ class Store {
   }
 
   // The chat in the address, asked for beside the first state, until it opens.
-  private early?: { id: string; page: ReturnType<typeof api.messages>; stop: AbortController; begun?: { history: ReturnType<Store['beginHistory']>; access?: number } }
+  private early?: { id: string; page: ReturnType<typeof api.messages>; stop: AbortController; cards?: PageCards; begun?: { history: ReturnType<Store['beginHistory']>; access?: number } }
   private dropEarly() {
     this.early?.stop.abort()
     this.early?.begun?.history.finish()
+    this.early?.cards?.drop()
     this.early = undefined
   }
   /** As the app starts: the chat it opens on is asked for with the state, not a whole answer after it. */
@@ -1961,10 +1968,10 @@ class Store {
     this.dropEarly() // Of a try before, whose state never came.
     let read: string | undefined
     try { read = JSON.parse(localStorage.getItem(`seen:${lastOwner()}`) ?? '{}')?.[channelId] } catch { /* the hub knows */ }
-    const stop = new AbortController(), page = api.messages(channelId, undefined, stop.signal, false, undefined, read ?? '0')
+    const cards = this.cardsOf(channelId), stop = new AbortController(), page = api.messages(channelId, undefined, stop.signal, false, undefined, read ?? '0', Boolean(cards))
     page.catch(() => {})
     chatsFirst([channelId], [state, page])
-    this.early = { id: channelId, page, stop }
+    this.early = { id: channelId, page, stop, cards }
   }
   // After a gap the chats he is looking at are asked for with the state, not a whole answer after it. They land once the
   // state is in, which knows what he read elsewhere meanwhile. Asked for since the line spoke, a page is whole: what
@@ -2103,6 +2110,9 @@ class Store {
     const seen = this.data.seen[channelId], chat = this.channel(channelId)
     const read = !older && (firstPage || current?.kept) && seen && snowflakeGt(last, seen) && !(chat && this.isOutput(chat)) ? seen : undefined
     if (asked || read) this.withPage.set(channelId, seen)
+    // Only with an answer that is asked for once: a job changes all the time, and the page asked for at each greeting would
+    // never be the one this device has (held-answers.ts).
+    const cards = asked ? asked.cards : read ? this.cardsOf(channelId) : undefined
     const stretch = read ? this.beginHistory(channelId) : undefined
     const beside = older || asked || read || (this.resuming && this.data.presencePending !== false) ? undefined : this.beside.get(channelId)
     // A private reply told or closed since is not in `history`: the page would undo it.
@@ -2150,7 +2160,7 @@ class Store {
       // Check the pan at arrival: another may have started since the request.
       // Even a failed read removes the loading rows above the reader.
       const signal = (catchUp ?? initial)?.signal
-      const ask = () => api.messages(channelId, before, signal, false, undefined, read)
+      const ask = () => api.messages(channelId, before, signal, false, undefined, read, Boolean(read && cards))
       if (asked) signal?.addEventListener('abort', () => asked.stop.abort(), { once: true })
       if (ready) signal?.addEventListener('abort', () => ready.stop.abort(), { once: true })
       let sinceState = !ready
@@ -2224,6 +2234,7 @@ class Store {
       }
       // Asked for beside the state, it may be from before a change the state counts and no event tells (an import).
       const version = sinceState ? readAt : undefined
+      cards?.land(page.jobs)
       if (!keep || !first) this.setMessages(channelId, entered({ list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, staleFrom, readAt: version, through }), save)
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
@@ -2275,6 +2286,7 @@ class Store {
       if (earlier && !earlier.waiting && this.pendingEarlier.get(channelId) === earlier) this.cancelEarlier(channelId)
       history.finish()
       if (asked || read) this.withPage.delete(channelId)
+      cards?.drop()
       if (stretch && this.ahead.get(channelId)?.history !== stretch) stretch.finish()
       window.clearTimeout(givenUp)
       if (initial && this.initialPages.get(channelId) === initial) this.initialPages.delete(channelId)

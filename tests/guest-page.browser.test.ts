@@ -34,6 +34,7 @@ async function guest(size: 'desktop' | 'phone', { threads = () => [f.demo.thread
   const kimaki = f.demo.kimaki.id, guildId = f.hub.options.config.guildId
   await p.route('**/client/**', async (r) => {
     const url = new URL(r.request().url()), id = /channels\/(\d+)/.exec(url.pathname)?.[1]
+    if (url.searchParams.has('jobs')) refused.push(`the jobs with ${url.pathname.replace(/\d{15,}/g, '#')}`)
     if (OPEN.some((o) => o.test(url.pathname)) && (!id || say.threads.includes(id))) return r.fallback()
     refused.push(`${r.request().method()} ${url.pathname.replace(/\d{15,}/g, '#')}`)
     return r.fulfill({ status: 404, json: { message: 'Not found' } })

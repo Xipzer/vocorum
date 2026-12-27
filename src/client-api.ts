@@ -1640,7 +1640,16 @@ export class ClientApi {
   // where it is further. The chat opens at that message, so where it lies above the page, the stretch round it comes in the
   // same answer, its two sides as after= and before= give them, and he waits once instead of twice. `history`: the chat's
   // count of changes from before it was read.
+  // `jobs=1`: with the jobs whose cards stand on these messages, which would otherwise come after them and take their place.
   async messages(v: Viewer, channelId: string, query: URLSearchParams) {
+    if (query.get('jobs') !== '1') return this.around(v, channelId, query)
+    const [page, { jobs }] = await Promise.all([this.around(v, channelId, query), this.hub.jobs.read(channelId)])
+    const stretch = 'read' in page ? [...page.read.newer.messages, ...page.read.older.messages] : []
+    const ids = new Set([...page.messages, ...stretch].map((m) => m.id)), cards = jobs.filter((job) => job.message_id && ids.has(job.message_id))
+    return cards.length ? { ...page, jobs: cards } : page
+  }
+
+  private async around(v: Viewer, channelId: string, query: URLSearchParams) {
     const told = query.get('read')
     if (!told || query.get('before') || query.get('after')) return this.page(v, channelId, query)
     if (!/^\d{1,20}$/.test(told)) throw new HttpError(400, 'read must be a message id')

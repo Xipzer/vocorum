@@ -100,3 +100,22 @@ test.skipIf(!ready || engine !== 'webkit')('Edit at the end of a chat: it rests 
     expect(rests).toEqual(['open: 0 px off its end', 'closed: 0 px off its end', 'a new message: 0 px off its end'])
   } finally { await p.context().close() }
 }, 60_000)
+
+// Asked for only once the chat stood there, the jobs came after the messages, and their cards took the place of the words.
+test.skipIf(!ready)('a page that loads with a chat with jobs: what is above a card stays', async () => {
+  const p = await f.page('desktop', {}, { motion: true })
+  try {
+    // Any line; all jobs of the thread are the last to come.
+    await p.route(/\/client\//, async (r) => { await new Promise((done) => setTimeout(done, r.request().url().endsWith('/jobs') ? 800 : 200)); await r.continue() })
+    // The device has been told once what this person may see.
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await p.locator('.chat-history .message').first().waitFor()
+    await p.goto('about:blank')
+    await f.go(p, `#/c/${s.jobs.id}`)
+    await p.locator('.chat-history .message').first().waitFor()
+    await film(p, '.chat-history .message')
+    await p.locator('.job-card').first().waitFor()
+    await p.waitForTimeout(1500)
+    expect(steps(await cut(p))).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)

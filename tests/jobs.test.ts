@@ -317,6 +317,23 @@ test('a completed card keeps its progress through late reports and a newer retry
   expect((await t.hub.jobs.read(id)).jobs).toMatchObject([{ ...card, state: 'failed', value: 2, error: 'A check failed' }])
 })
 
+test('a page of messages brings the jobs whose cards stand on it, to an app that asks for them', async () => {
+  const thread = await session('cards on a page'), sent: { id: string }[] = []
+  for (let i = 0; i < 6; i++) sent.push(await thread.send(`Line ${i}`))
+  await put(thread.id, 'old', { label: 'Old', message_id: sent[0]!.id })
+  await put(thread.id, 'new', { label: 'New', message_id: sent[5]!.id })
+  await put(thread.id, 'bare', { label: 'No card' })
+  const page = async (query: string) => (await owner.json(`/client/channels/${thread.id}/messages?${query}`)) as { jobs?: Job[]; messages: unknown[]; read?: unknown }
+  expect((await page('limit=2&jobs=1')).jobs?.map((j) => j.id)).toEqual(['new'])
+  // The stretch round the message he read last is on the page too.
+  const read = await page(`limit=2&read=${sent[0]!.id}&jobs=1`)
+  expect(read.read).toBeTruthy()
+  expect(read.jobs?.map((j) => j.id).sort()).toEqual(['new', 'old'])
+  // None there: not a word of them, and none to who does not ask.
+  expect(await page(`limit=2&before=${sent[4]!.id}&jobs=1`)).not.toHaveProperty('jobs')
+  expect(await page('limit=2')).not.toHaveProperty('jobs')
+})
+
 test('a reused job id on a different message leaves the previous card readable only in history', async () => {
   const thread = await session('job history')
   const first = await thread.send('First card')

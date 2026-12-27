@@ -6,8 +6,9 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
+import { lastOwner } from './kept-owner.ts'
 import { lastRead } from './last-read.ts'
-import { store } from './store.ts'
+import { store, type PageCards } from './store.ts'
 
 export type JobState = 'running' | 'stalled' | 'done' | 'failed'
 export type Job = {
@@ -208,9 +209,56 @@ function clearJobs() {
   lists.clear()
   cards.clear()
 }
+// Whether the person signed in here had jobs when the hub last said how things stand: a guest has none, nor has a hub without
+// them, and as the app starts nobody asks for what is refused.
+const HAS = 'jobsFor'
+let noted: string | null | undefined
+function note() {
+  const { state, keptAt } = store.data
+  if (!state?.me || keptAt !== undefined) return
+  const now = state.features?.includes(FEATURE) ? `${state.bot.id}:${state.me.id}` : null
+  if (now === noted) return
+  noted = now
+  try { if (now) localStorage.setItem(HAS, now); else localStorage.removeItem(HAS) } catch { /* storage unavailable: read after the messages */ }
+}
+const had = () => {
+  try { const who = localStorage.getItem(HAS); return who !== null && who === lastOwner() } catch { return false }
+}
+// The pages on their way with the jobs whose cards stand on them, and what the line said of those jobs meanwhile: undefined
+// for one removed. The page may be from before that.
+const coming = new Map<string, Set<Map<string, Job | undefined>>>()
+/** The jobs of a page of messages, where this window has not read the thread's. */
+function pageCards(thread: string): PageCards | undefined {
+  if (lists.has(thread) || !(store.data.state ? available(thread) && !denied.has(thread) : had())) return
+  const told = new Map<string, Job | undefined>(), all = coming.get(thread) ?? new Set()
+  coming.set(thread, all.add(told))
+  return {
+    land(jobs = NONE) {
+      // Its own reading is whole, and newer than any page.
+      if (!available(thread) || denied.has(thread) || (lists.has(thread) && !pending.has(thread))) return
+      const now = new Map((lists.get(thread) ?? NONE).map((j) => [j.id, j]))
+      for (const job of jobs) {
+        if (job.thread_id !== thread || told.has(job.id) || pending.get(thread)?.has(job.id)) continue
+        const old = now.get(job.id)
+        if (!old || freshness(job, old) > 0) now.set(job.id, job)
+      }
+      for (const [id, job] of told) if (job && !now.has(id)) now.set(id, job)
+      if (!now.size) return
+      // These are some of its jobs: what opens the thread reads them all.
+      if (!shown.has(thread)) { recent.add(thread); failed.add(thread) }
+      replace(thread, order([...now.values()]))
+    },
+    drop() {
+      all.delete(told)
+      if (!all.size && coming.get(thread) === all) coming.delete(thread)
+    },
+  }
+}
 if (typeof window !== 'undefined') {
+  store.onPageCards(pageCards)
   store.onViewerChange(clearJobs)
   store.onSnapshot(() => {
+    note()
     for (const thread of new Set([...lists.keys(), ...pending.keys(), ...shown.keys()])) {
       if (available(thread)) continue
       const view = shown.get(thread)
@@ -234,6 +282,7 @@ if (typeof window !== 'undefined')
     }
     if (type !== 'THREAD_JOB') return
     const d = data as { thread_id: string; job?: Job; id?: string; deleted?: boolean }
+    for (const told of coming.get(d.thread_id) ?? []) if (d.deleted ? d.id : d.job) told.set(d.deleted ? d.id! : d.job!.id, d.deleted ? undefined : d.job)
     if (!shown.has(d.thread_id) && !recent.has(d.thread_id)) return
     if (!available(d.thread_id) || denied.has(d.thread_id)) return
     const now = lists.get(d.thread_id) ?? NONE

@@ -9,6 +9,7 @@ import { view } from './guests/view.ts'
 import { waits } from './waited-for.ts'
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
+import type { Job } from './jobs.ts'
 import type { Release } from '../../src/release-types.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
 import type { ServerOrder, ServerStep } from '../../src/server-order.ts'
@@ -896,10 +897,10 @@ export const api = {
   // connection, so the hub holds no push subscription for it and says "off" whatever he chose).
   state: (resume?: boolean, signal?: AbortSignal) => (native ? Promise.all([readState(resume, signal), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume, signal)),
   /** `read`: how far he has read, 0 for what the hub knows. Where that lies above the newest page, the stretch round it
-   *  comes with it. */
-  messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50, read?: string) =>
-    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> } }>(
-      `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}${read ? `&read=${read}` : ''}`,
+   *  comes with it. `jobs`: and the jobs whose cards stand on these messages. */
+  messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50, read?: string, jobs = false) =>
+    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> }; jobs?: Job[] }>(
+      `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}${read ? `&read=${read}` : ''}${jobs ? '&jobs=1' : ''}`,
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200)),
   newest: (channelId: string, limit: number) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}`),
