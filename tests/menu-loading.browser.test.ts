@@ -36,7 +36,7 @@ for (const size of ['desktop', 'phone'] as const) {
     await box.fill(command)
     await p.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: new RegExp(command) }).first().click()
     const card = p.locator('.vcard')
-    await card.getByRole('status', { name: label }).locator('.vcard-row').first().waitFor()
+    await card.getByRole('status', { name: label }).locator('.mark').waitFor()
     await shot(p, `${size}${command.replace('/', '-')}-slow`)
     await line.cut()
     await card.getByRole('alert').waitFor()
