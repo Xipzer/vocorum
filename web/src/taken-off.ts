@@ -33,8 +33,10 @@ export function goesFromHere(go: () => void) {
   for (const run of document.getAnimations()) {
     const effect = run.effect as KeyframeEffect, was = under.filter((u) => u.target === effect.target && u.pseudoElement === effect.pseudoElement)
     if (!was.length || was.some((u) => u.run === run)) continue
-    const [first, ...rest] = effect.getKeyframes()
-    effect.setKeyframes([Object.assign({}, first, ...was.map((u) => u.at)) as Keyframe, ...(rest as Keyframe[])])
+    const [first, ...rest] = effect.getKeyframes(), { easing } = effect.getTiming()
+    // WebKit runs a transition whose frames are set by a script through its curve twice, unless the curve stands in the frames.
+    if ('transitionProperty' in run) effect.updateTiming({ easing: 'linear' })
+    effect.setKeyframes([Object.assign({}, first, 'transitionProperty' in run && { easing }, ...was.map((u) => u.at)) as Keyframe, ...(rest as Keyframe[])])
     for (const u of was) u.replaced = true
   }
   // What is taken over is at its end: the dark behind a sheet, say, whose way in would lie over its way out.

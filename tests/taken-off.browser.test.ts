@@ -400,6 +400,35 @@ test.skipIf(!behaviour)('where he sees a thing is asked by the clock: on its way
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('what goes from where he sees it goes by the curve that the stylesheet gives it', async () => {
+  const p = await app()
+  try {
+    const off = await p.evaluate(() => {
+      const { goesFromHere } = window as unknown as { goesFromHere: (go: () => void) => void }, CURVE = 'cubic-bezier(0.4, 0, 0.9, 0.3)', all: Record<string, number> = {}
+      document.head.append(Object.assign(document.createElement('style'), { textContent: `@keyframes goes { to { translate: 0 700px } } .goes { animation: goes 400ms ${CURVE} forwards } .slides { translate: 0 700px; transition: translate 400ms ${CURVE} }` }))
+      const curve = new Animation(new KeyframeEffect(null, null, { duration: 400, easing: CURVE }))
+      for (const off of ['goes', 'slides']) {
+        const el = document.body.appendChild(document.createElement('div'))
+        el.style.cssText = 'position: fixed; top: 100px; width: 200px; height: 60px'
+        const comes = el.animate([{ translate: '0 400px' }, { translate: '0 0' }], { duration: 600, easing: 'linear' })
+        comes.pause()
+        comes.currentTime = 300
+        goesFromHere(() => { el.className = off })
+        const way = el.getAnimations().find((a) => a !== comes)!
+        way.pause()
+        for (const at of [0, 100, 200, 300]) {
+          way.currentTime = curve.currentTime = at
+          all[`it ${off}, after ${at} ms`] = el.getBoundingClientRect().top - 100 - (200 + 500 * curve.effect!.getComputedTiming().progress!)
+        }
+        el.remove()
+      }
+      return all
+    })
+    expect(Object.keys(off)).toHaveLength(8)
+    for (const [what, far] of Object.entries(off)) expect(Math.abs(far), `${what}: ${far} px from there`).toBeLessThan(2)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('what sets off in the moment its last move is over has its whole way, from its place', async () => {
   const p = await app()
   try {
