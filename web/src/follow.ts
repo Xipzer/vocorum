@@ -140,6 +140,10 @@ export class Following {
   private coasting = false
   // His fling, until it is known to have stopped (coasts). `coasting` is while the list yields to it.
   private fling?: { quiet: number }
+  // The finger just lifted had gone somewhere: the list may glide on from it, whichever way that was.
+  private slid = false
+  /** How many times he put a hand to the list: a finger, a wheel's step, a key, a throw. */
+  hands = 0
   // Why the view was last let go of the end: what Jump to present says of a press that did not stay there.
   lost: 'his' | 'moved' | 'rows' | 'jump' = 'his'
   private pane?: HTMLElement
@@ -249,6 +253,8 @@ export class Following {
     this.coasting = !down && this.finger !== null && this.upright() && Math.abs(this.finger.dy) > SLOP
     // A finger on the list stops a fling. One that lifts may leave one: also where the page, standing still,
     // was told of none of its moves.
+    this.slid = !down && this.finger !== null && Math.hypot(this.finger.dx, this.finger.dy) > SLOP
+    if (down) this.hands++
     window.clearTimeout(this.fling?.quiet)
     this.fling = !down && this.finger && (this.coasting || (this.pane && this.pane.scrollTop !== this.finger.from)) ? { quiet: 0 } : undefined
     if (this.fling) this.coasts()
@@ -325,6 +331,10 @@ export class Following {
   handOn() {
     return this.held || performance.now() < this.his || Boolean(this.coasting && this.fling)
   }
+  /** The finger on the list goes sideways: a swipe to the side or back, under which an iPhone moves the list a few px. */
+  get aside() {
+    return this.held && this.finger !== null && Math.abs(this.finger.dx) > Math.abs(this.finger.dy)
+  }
   /** His hand moves the list, or holds it, or it still goes on from there. A press that is over is none of these. */
   get moves() {
     return this.held || ((!this.press || this.coasting) && this.handOn())
@@ -333,6 +343,7 @@ export class Following {
    *  stop it there. */
   nudge(wheel: boolean | 'down' = false, sent = false) {
     this.takeRoom(sent)
+    this.hands++
     this.touched(Boolean(wheel))
     this.down = wheel === 'down'
   }
@@ -363,7 +374,9 @@ export class Following {
   // WebKit continues a trackpad pan or drag in the coordinates it started on.
   // Fetch ahead, but insert rows only once the pan stops or, where the page may place
   // the list under it, runs out of rows.
-  // A resting finger waits for lift. Wheel input and its momentum share the
+  // A resting finger waits for lift, and any finger's glide for its end: after a slanted swipe, more sideways than up,
+  // iOS glides on too, and wrote its own offset over the page's place. That read as his next move up, and asked for the
+  // next page: eleven of them ran by in a second and a half. Wheel input and its momentum share the
   // normal input lifetime, including when each step gets its own scrollend.
   // `here`: the page is here and only waits for this.
   beforePrepend(el: HTMLElement, here = false) {
@@ -377,7 +390,7 @@ export class Following {
       this.pending.here ||= here
       return this.pending.ready
     }
-    const remaining = () => this.coasting && this.fling ? Math.max(this.his - performance.now(), MOMENT) : this.wheel || this.coasting ? this.his - performance.now() : 0
+    const remaining = () => this.fling ? Math.max(this.his - performance.now(), MOMENT) : this.wheel || this.coasting || this.slid ? this.his - performance.now() : 0
     if (!this.finger && remaining() <= 0) return
     let timer: number | undefined, release!: () => void
     const ready = new Promise<void>(resolve => { release = resolve })
@@ -654,8 +667,13 @@ export class Following {
     // to (seen in the Simulator). A list that moves with nothing laid out and nothing of ours behind it
     // is that glide.
     if (SYSTEM_GLIDE && !told && !taken && !laid && typeof this.state !== 'object' && Math.abs(el.scrollTop - this.at) > 1) {
+      if (!this.fling) this.hands++
       this.fling = { quiet: 0 }
       hand = this.coasting = true
+    } else if (this.slid && told && !this.held && !this.fling && !laid && typeof this.state !== 'object' && Math.abs(el.scrollTop - this.at) > 1) {
+      // The glide began after the finger had gone.
+      this.fling = { quiet: 0 }
+      hand = true
     }
     if (this.fling) this.coasts()
     if (hand) {

@@ -56,6 +56,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const quiet = useRef<number>(undefined)
   const moved = useRef(0)
   const top = useRef(0)
+  // One page for each time he puts a hand to the list (follow.hands): the one the last page was asked for by. What the
+  // list does after that by itself, or as the page lands, asks for no other.
+  const by = useRef(-1)
   // While the scroll bar is held, no page is added: the thumb follows the pointer only.
   const dragging = useRef(false)
 
@@ -120,7 +123,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
 
   useLayoutEffect(() => {
     const el = scroller.current
-    spot.page = null; dragging.current = false; pending.current = undefined; setFailed(undefined)
+    spot.page = null; dragging.current = false; pending.current = undefined; by.current = -1; setFailed(undefined)
     span.current = {}; fillRead.current = 0; setState('ready'); refill()
     return () => { clearTimeout(fade.current); if (el) { delete el.dataset.scrolling; delete el.dataset.prepending } }
   }, [channel, scroller])
@@ -187,6 +190,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     if (!el || !first || !entry?.hasMore || entry.loading || spot.page) return
     wanted.current = false
     armed.current = 0
+    if (!fill && !button) by.current = follow.hands
     // A native upward scroll can precede its scroll event. Give the reader
     // that move before the skeleton correction records a new scrollTop.
     if (button) follow.release()
@@ -199,7 +203,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     spot.pageDue(el, held)
     // The placeholder and its replacement both change the native scroll range.
     // When the response is ready first there is no need to draw a placeholder.
-    const ready = !fill && !button ? follow.beforePrepend(el) : undefined
+    const ready = !button ? follow.beforePrepend(el) : undefined
     if (ready) void ready.then(() => {
       if (!held.arrived && mine === asked.current && spot.page === held && scroller.current === el) setState('loading')
     })
@@ -285,7 +289,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   }, [gone, waits, stands])
 
   useLayoutEffect(() => {
-    if (wanted.current && entry && !entry.loading) void older()
+    if (wanted.current && entry && !entry.loading && by.current !== follow.hands) void older()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry])
 
@@ -484,7 +488,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     onTouchMove: (e: React.TouchEvent) => {
       if (e.touches.length !== 1) return
       const y = e.touches[0]?.clientY ?? touchY.current
-      if (Math.abs(y - touchY.current) > 1) { input(y > touchY.current); touchY.current = y }
+      if (Math.abs(y - touchY.current) > 1 && !follow.aside) { input(y > touchY.current); touchY.current = y }
     },
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       // A native desktop scrollbar drag (buttons and message text are not scroll gestures).
@@ -515,7 +519,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       top.current = el.scrollTop
       moved.current = performance.now()
       if (dragging.current) reveal()
-      else if ((performance.now() < armed.current || (up && follow.handOn())) && nearTop(el)) void older()
+      else if (by.current !== follow.hands && !follow.aside && (performance.now() < armed.current || (up && follow.handOn())) && nearTop(el)) void older()
       else reserve.current()
       nearGap.current()
       if (up) ahead.current()

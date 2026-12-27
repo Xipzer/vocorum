@@ -13,8 +13,9 @@ type Marked = { __coast?: Coast; __by?: string }
 /** Drags the list by 90 px and lets go; resolves at the let-go, with the list coasting. `far` px more
  *  over `ms`: over 0 toward newer messages (the finger goes up), under 0 toward older ones. `told`: false for a
  *  throw from a list caught while it still glides, of whose finger WebKit on iOS tells the page nothing. `swings`: at
- *  its top it goes on past it and back, and scrolls all the while, as an iPhone's does. */
-export const fling = (list: Locator, far = 1400, ms = 900, told = true, swings = false) => list.evaluate(async (el, { far, ms, told, swings }) => {
+ *  its top it goes on past it and back, and scrolls all the while, as an iPhone's does. `side`: px the finger goes to the
+ *  left on its way, more than 90 for a slanted swipe that iOS lets the list glide on from all the same. */
+export const fling = (list: Locator, far = 1400, ms = 900, told = true, swings = false, side = 0) => list.evaluate(async (el, { far, ms, told, swings, side }) => {
   const w = window as unknown as Marked
   const way = Math.sign(far)
   const coast: Coast = w.__coast = { moving: true, slow: false }
@@ -30,10 +31,10 @@ export const fling = (list: Locator, far = 1400, ms = 900, told = true, swings =
   fire('touchstart', [touch(x, y)], [touch(x, y)])
   for (let i = 1; i <= 6; i++) {
     await new Promise((r) => requestAnimationFrame(r))
-    fire('touchmove', [touch(x, y - way * 15 * i)], [touch(x, y - way * 15 * i)])
+    fire('touchmove', [touch(x - side * i / 6, y - way * 15 * i)], [touch(x - side * i / 6, y - way * 15 * i)])
     el.scrollTop += way * 15
   }
-  fire('touchend', [], [touch(x, y - way * 90)])
+  fire('touchend', [], [touch(x - side, y - way * 90)])
   const from = el.scrollTop, t0 = performance.now()
   // The slow end: when each of its pixels comes, after `ms`.
   const slow = [17, 17, 33, 33, 50, 50, 67, 67, 80, 80].reduce<number[]>((at, wait) => [...at, (at.at(-1) ?? 0) + wait], [])
@@ -59,7 +60,7 @@ export const fling = (list: Locator, far = 1400, ms = 900, told = true, swings =
     }))
   }
   requestAnimationFrame(step)
-}, { far, ms, told, swings })
+}, { far, ms, told, swings, side })
 
 /** A trackpad's stroke on an iPad and the glide the system runs after it, `far` px toward older messages
  *  over `ms`, with the wheel event of each step. The system keeps its own offset, on past the top and back,
