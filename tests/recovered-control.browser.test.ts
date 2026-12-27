@@ -6,6 +6,7 @@ import path from 'node:path'
 import { build } from 'esbuild'
 import { chromium, type Browser } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { plainText } from '../web/src/command-text.ts'
 
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map(d => path.join(cache, d, 'chrome-linux64/chrome')).find(f => fs.existsSync(f)) : undefined)
@@ -242,7 +243,8 @@ for (const change of ['edited', 'edited then replaced', 'edited in flight', 'ret
       expect.soft(after.commands).toHaveLength(sends)
       expect.soft(after.uploads).toEqual(Array(sends).fill('first'))
       expect(after.bytes).toBe(replaced ? 'other' : null)
-      if (replaced) expect(after.text).toBe(edited)
+      // Behind a chip the box keeps a little room, which is not of the words.
+      if (replaced) expect(plainText(after.text).trimEnd()).toBe(edited)
       else expect(after.commands.at(-1)?.options).toContainEqual({ name: 'words', type: 3, value: 'edited' })
     } finally { await context.close() }
   })
