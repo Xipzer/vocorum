@@ -50,6 +50,8 @@ for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, h
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     const members = p.locator('.channel-panel')
     await members.waitFor()
+    // A thread's page opens at its agent.
+    await members.getByRole('tab', { name: 'Members' }).tap()
     const first = await members.locator('.member, .members-group, .member-row').first().evaluate(rect)
     expect(first.top, 'the members start under the header').toBeGreaterThanOrEqual(bar)
     // Search, a whole page (Panels.tsx panelForm), keeps what it holds clear of the bar too.
