@@ -102,7 +102,7 @@ const videoProbe = `async (recent) => {
     ov.photo = (await ask(V(photo.id))).status
     ov.gone = (await ask(V('bm90LWFuLWlk'))).status
     ov.bad = [(await ask(V('../etc passwd'))).status, (await ask(V('pick-1234'))).status, (await ask('/app/photos/video/')).status]
-    ov.post = (await ask(V(small.id), { method: 'POST', body: 'x' })).status
+    ov.post = (await ask(V(small.id), { method: 'POST', headers: { 'x-vocorum-input': 'a:b' }, body: 'x' })).status
     // The id the page sends is the one photos_recent gives (URL-safe base64 of the library's own
     // identifier, which has slashes); the library's raw identifier is not an id here.
     const local = atob(small.id.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - small.id.length % 4) % 4))
@@ -284,7 +284,7 @@ const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: strin
   // After the report: Log Out, as the profile sheet does. The test checks from the hub's side that the
   // device was revoked there, not only forgotten by the app.
   try {
-    out.logout = await fetch('/client/auth/logout', { method: 'POST' }).then((r) => r.status)
+    out.logout = await fetch('/client/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.status)
   } catch (e) {
     out.logout = String(e)
   }

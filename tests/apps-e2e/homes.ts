@@ -95,7 +95,7 @@ async function until<T>(what: string, is: () => Promise<T | false | null | undef
 type Said = { v?: unknown; e?: string }
 const invoke = (page: Page, cmd: string, args: object = {}) => on<Said>(page, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ e: String(e) }))`)
 const get = async (page: Page, at: string) => (await on<{ status: number; text: string }>(page, `fetch(${JSON.stringify(at)}).then(async (r) => ({ status: r.status, text: (await r.text()).slice(0, 4000) }))`))!
-const logOut = (page: Page) => on(page, `fetch('/client/auth/logout', { method: 'POST' }).then(() => 1, () => 1)`).catch(() => null)
+const logOut = (page: Page) => on(page, `fetch('/client/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(() => 1, () => 1)`).catch(() => null)
 const join = (page: Page, query: string, leaveOther?: boolean) => on<Said>(page, `window.__TAURI_INTERNALS__.invoke('voice_open', { query: ${JSON.stringify(query)}, leaveOther: ${leaveOther}, channel: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback((m) => { if (JSON.stringify(m).includes('another hub')) window.__t.why = true }) }).then((v) => ({ v }), (e) => ({ e: String(e) }))`)
 type Row = { id: string; name: string; own: boolean; here: boolean; front: boolean; unread: number; call: boolean }
 const list = async () => (await invoke('own', 'hubs'))!.v as Row[]
