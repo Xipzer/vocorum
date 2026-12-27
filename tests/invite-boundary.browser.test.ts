@@ -39,6 +39,8 @@ async function fixture(theme: string, phone = false) {
     }
     // The perf log is telemetry too: WebKit flushes it while these run.
     if (path === '/client/read' || path === '/client/telemetry' || path === '/client/perf') return r.fulfill({ json: {} })
+    // An agent is told to get ready at the first key, with no word of what is typed.
+    if (path === `/client/channels/${id}/soon` && req.postData() === null) return r.fulfill({ json: {} })
     // By its bytes; by its name where WebKit gives no body for a Blob upload.
     if (path === '/client/uploads' && (req.postDataBuffer()?.equals(Buffer.from('kept bytes')) ?? req.headers()['x-filename'] === 'kept.txt')) {
       writes.push('kept file')
