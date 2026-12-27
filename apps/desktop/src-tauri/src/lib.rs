@@ -29,6 +29,7 @@ mod forms;
 mod closing;
 #[cfg(desktop)]
 mod frame;
+mod full_rate;
 mod gives_way;
 mod ground;
 mod line;
@@ -1498,7 +1499,7 @@ pub fn run() {
   }
   let _ = rustls::crypto::ring::default_provider().install_default();
   #[cfg_attr(mobile, allow(unused_mut))]
-  let mut builder = spelling::start(tauri::Builder::default());
+  let mut builder = full_rate::start(spelling::start(tauri::Builder::default()));
   #[cfg(target_os = "macos")]
   {
     builder = builder.menu(|app| {

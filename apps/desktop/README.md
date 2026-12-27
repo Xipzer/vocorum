@@ -206,7 +206,10 @@ are then reported as skipped, because they would replace or speak as your app.
 
 - **Windows (WebView2):** Chromium based, so it behaves like Chrome.
 - **macOS and iPhone (WebKit):** behaves like Safari. The microphone needs the
-  usage text in `Info.plist`, which is included.
+  usage text in `Info.plist`, which is included. WebKit holds what a page draws
+  itself near 60 pictures a second, on a 120 Hz screen too; the app turns that
+  off where WebKit has the switch (`src-tauri/src/full_rate.rs`), and the page's
+  root says whether it took (`data-full-rate`).
 - **Linux (WebKitGTK):** the most fragile engine. The app turns on WebKitGTK's
   media stream setting so voice notes work. It also turns off WebKitGTK's GPU
   compositing, which falls back to software GL on many machines and then costs
