@@ -27,7 +27,7 @@ import { byId, DM_GUILD, dmName, firstPageIn, grantGuard, grantOf, isDm, nameOfU
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
-import { dateTime, messageWords, plain } from './text.ts'
+import { fromTime, messageWords, plain } from './text.ts'
 import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -725,7 +725,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           {!cards && avatar}
           <b style={{ color: messageAuthorColor(state, store.channel(place.id), m.author) }}>{name}</b>
           {cards && m.author.bot && <BotTag />}
-          <time className="num" dateTime={m.timestamp}>{cards ? dateTime(m.timestamp) : when(m.timestamp)}</time>
+          <time className="num" dateTime={m.timestamp}>{cards ? fromTime(Date.parse(m.timestamp)) : when(m.timestamp)}</time>
           {cards && m.pinned && <Icon name="pin" size={14} />}
         </span>
         {excerpt}

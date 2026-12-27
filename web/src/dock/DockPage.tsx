@@ -11,7 +11,7 @@ import { LoadingMark } from '../LoadingRows.tsx'
 import { appPlatform } from '../native.ts'
 import { handling } from '../perf.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from '../Sheet.tsx'
-import { clock, dayTime, displayName, fullStamp, headDay, shortDate } from '../text.ts'
+import { clock, dayLine, displayName, fullStamp, headDay, shortDate } from '../text.ts'
 import { useStore } from '../store.ts'
 import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
@@ -243,7 +243,7 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
   entries.forEach((e, i) => {
     const today = new Date(e.at).toDateString()
     if (today !== day) {
-      rows.push(<div key={`d${today}`} className="day-divider"><span>{today === new Date().toDateString() ? 'Today' : dayTime(new Date(e.at))}</span></div>)
+      rows.push(<div key={`d${today}`} className="day-divider"><span>{dayLine(e.at)}</span></div>)
       ;[day, before] = [today, null]
     }
     if (isLine(e)) {

@@ -76,7 +76,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, dayMonth, fullStamp, headDay, headTime, lineOf, lineText, longDay, messageWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, dayLine, dayMonth, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
@@ -2360,13 +2360,6 @@ export function SearchField({ onSearch, guildId }: { onSearch: () => void; guild
   )
 }
 
-const dayLabel = (iso: string) => {
-  const d = new Date(iso).toDateString()
-  if (new Date().toDateString() === d) return 'Today'
-  if (new Date(Date.now() - 86_400_000).toDateString() === d) return 'Yesterday'
-  return longDay(iso)
-}
-
 // The callback and the first visible reply are two different events. A late
 // reply can be fetched without sending the command (and its side effects) twice.
 // Its words are also said through `say`: a live region that was there before them (one that
@@ -2396,8 +2389,7 @@ function CommandReceipt({ name, id, channelId, dismiss, say }: { name: string; i
 }
 
 const when = (iso: string) => {
-  const label = dayLabel(iso)
-  return label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : `on ${label}`
+  return nearDay(iso).toLowerCase() || `on ${dayLine(iso)}`
 }
 
 // A try that comes through at once is not told of: a line that comes and goes in a moment says nothing.
@@ -2448,7 +2440,7 @@ function items(list: Message[], over: ReadonlySet<string>, gaps?: Gap[], reveal?
     const sent = sentAt(message)
     if (sent < day || sent >= nextDay) {
       enter(sent)
-      out.push({ kind: 'day', id: `day-${message.id}`, label: dayLabel(message.timestamp) })
+      out.push({ kind: 'day', id: `day-${message.id}`, label: dayLine(message.timestamp) })
       prev = undefined
     }
     const cut = Boolean(before && gaps?.some((g) => !snowflakeGt(before!.id, g.after) && snowflakeGt(message.id, g.after)))
@@ -2529,7 +2521,7 @@ function feedItems(list: Message[]): FeedItem[] {
     const d = day(list[i]!)
     let end = i
     while (end < list.length && day(list[end]!) === d) end++
-    out.push({ kind: 'day', id: `day-${list[i]!.id}`, label: dayLabel(list[i]!.timestamp), count: end - i })
+    out.push({ kind: 'day', id: `day-${list[i]!.id}`, label: dayLine(list[i]!.timestamp), count: end - i })
     const alike = new Map<string, Message[]>()
     const today = list.slice(i, end).map((m) => {
       const sig = signature(m), same = (sig && alike.get(sig)) || []
@@ -4403,7 +4395,7 @@ export function Chat({
               const line = scroller.current?.querySelector('.new-divider')
               if (line) follow.show(scroller.current!, ...landing(line), () => arrived())
             }}>
-              {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${dayLabel(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
+              {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${nearDay(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
             </button>
             <button className="new-bar-read" onClick={markRead}>
               Mark as Read

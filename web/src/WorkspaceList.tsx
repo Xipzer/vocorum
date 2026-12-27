@@ -9,7 +9,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { formAsks } from './open-forms.ts'
 import { openPdf } from './pdf.ts'
 import { DrawerClose, type SheetAction } from './Sheet.tsx'
-import { clock, headDay } from './text.ts'
+import { clock, headDay, nearDay } from './text.ts'
 import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
 import { WaitLine } from './WaitRing.tsx'
 
@@ -234,9 +234,4 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
   )
 }
 
-function day(at: number) {
-  const that = new Date(at).toDateString()
-  if (that === new Date().toDateString()) return 'Today'
-  if (that === new Date(Date.now() - 86_400_000).toDateString()) return 'Yesterday'
-  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(new Date(at).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })
-}
+const day = (at: number) => nearDay(at) || new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(new Date(at).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })

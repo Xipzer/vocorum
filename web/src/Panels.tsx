@@ -59,7 +59,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { askWords, clock, saidIn, dateTime, dayMonth, dayYear, lineOf, longDay, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
+import { askWords, clock, saidIn, dateTime, dayLine, dayMonth, dayYear, lineOf, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -1438,7 +1438,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
             const item = mentions[i]!
             setMenu(mentionMenu(item, !!unread?.(item), { x: e.clientX, y: e.clientY }, () => onJump(channel.id, m.id), onDismiss && (() => onDismiss([item]))))
           } : undefined}>
-          {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{longDay(new Date(m.timestamp))}</span></div>}
+          {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{dayLine(m.timestamp)}</span></div>}
           <div className="cm-main" data-opens={channel.id} role={desktop ? undefined : 'button'} tabIndex={desktop ? undefined : 0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
             <AuthorAvatar author={m.author} channel={channel} name={shownAuthor(state, channel.id, m.author)} size="inline" />
             <span className="inbox-by"><b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>

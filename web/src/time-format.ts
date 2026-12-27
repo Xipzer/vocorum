@@ -85,5 +85,14 @@ export const shortDate = (date: Date) => formatted(date, 'date')
 export const dayMonth = (t: When) => formatted(at(t), 'dayMonth')
 export const dayYear = (t: When) => formatted(at(t), 'dayYear')
 export const longDay = (t: When) => formatted(at(t), 'longDay')
+/** Today and yesterday by their names; an older day has none, and whoever asks writes its date. */
+export function nearDay(t: When): 'Today' | 'Yesterday' | '' {
+  const day = at(t).toDateString(), before = new Date()
+  if (day === before.toDateString()) return 'Today'
+  before.setDate(before.getDate() - 1)
+  return day === before.toDateString() ? 'Yesterday' : ''
+}
+/** The line over what was written on a day, in every chat and list: "Today", "Yesterday", "4 December 2026". */
+export const dayLine = (t: When) => nearDay(t) || longDay(t)
 // The whole date and time, as Discord's tooltip on a message's time and its <t:…:F> stamps read.
 export const fullStamp = (iso: string) => formatted(new Date(iso), 'full')

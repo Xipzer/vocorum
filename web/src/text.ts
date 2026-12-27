@@ -24,7 +24,7 @@ import { goesFromHere, takenOff } from './taken-off.ts'
 import { wholeAddress } from '../../src/whole-address.ts'
 import { timestampDate } from '../../src/relative-time.ts'
 
-export { clock, clockSeconds, dateTime, dayMonth, dayTime, dayYear, fromTime, fullStamp, hourCycle, hourOptions, longDay, saveTimeFormat, savedTimeFormat, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
+export { clock, clockSeconds, dateTime, dayLine, dayMonth, dayTime, dayYear, fromTime, fullStamp, hourCycle, hourOptions, longDay, nearDay, saveTimeFormat, savedTimeFormat, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
 
 // Limit the Markdown work after masking. Its mark patterns take the square
 // of the length on a long run of * or _.
