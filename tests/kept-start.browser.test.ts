@@ -328,6 +328,24 @@ test.skipIf(!behaviour)('an alert pressed on a cold start with a hub that comes 
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour)('the message of an alert is waited for while the read that brings it is still to come', async () => {
+  const { p, lose, back } = await kept('phone')
+  await p.goto('about:blank'); await lose()
+  const m = await say('The words of the alert'); for (const n of [1, 2]) await say(`After it ${n}`)
+  let refused = 0
+  await p.route(`**/channels/${f.demo.thread.id}/messages?*`, (r) => refused++ < 2 ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.fallback())
+  await p.goto(`${f.origin}/#/c/${f.demo.thread.id}/${m.id}`)
+  await note(p).waitFor({ timeout: 9000 })
+  await back()
+  const told = p.getByText('That message is no longer here').waitFor({ timeout: 20_000 }).then(() => 'gone', () => 'nothing')
+  await p.locator(`#m-${m.id}`).waitFor({ timeout: 20_000 })
+  await expect.poll(() => p.locator(`#m-${m.id}`).evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight }), { timeout: 6000 }).toBe(true)
+  expect(refused).toBeGreaterThan(1)
+  expect(await p.getByText('That message is no longer here').count()).toBe(0)
+  await p.context().close()
+  expect(await told).toBe('nothing')
+}, 90_000)
+
 test.skipIf(!behaviour)('an alert of a chat the device does not know yet opens it once the hub is there', async () => {
   const { p, lose, back } = await kept('phone')
   await p.goto('about:blank'); await lose()

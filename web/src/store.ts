@@ -63,6 +63,9 @@ export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: bool
 /** Its newest page is in: only then does what is here say whether a message exists. A read on its way, as a press begins
  * one before he lets go, is not it. */
 export const firstPageIn = (page: ChannelMessages | undefined): page is ChannelMessages => Boolean(page && !page.initialPending && !page.initialFailed)
+/** The message may have come after what is here, and the read that brings it is still to come: nothing says it is gone. */
+export const stillToCome = (page: ChannelMessages | undefined, id: string) => Boolean(page?.staleFrom && snowflakeGt(id, page.staleFrom) &&
+  !page.list.some((m) => m.id === id) && !page.gaps?.some((g) => snowflakeGt(id, g.after) && snowflakeGt(g.before, id)))
 /** Something is known of it: messages, or that it has none. That stands while it is asked for again (as the app starts, as the
  * line comes back), so only what is not known shows outlines: `loading` alone does not say which. */
 export const pageKnown = (page: ChannelMessages | undefined) => Boolean(page && (page.list.length || (firstPageIn(page) && !page.hasMore)))
@@ -2298,8 +2301,8 @@ class Store {
   }
 
   /** Until no page of this chat is being read any more, `ms` at the longest. */
-  read(channelId: string, ms: number) {
-    return this.until(() => this.data.messages[channelId]?.loading === false, ms)
+  read(channelId: string, ms: number, id?: string) {
+    return this.until(() => this.data.messages[channelId]?.loading === false && !(id && stillToCome(this.data.messages[channelId], id)), ms)
   }
 
   private until(met: () => boolean, ms: number) {
