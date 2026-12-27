@@ -63,7 +63,7 @@ export function shareOrigin(): string {
 export const ownComputer = (hostname: string) => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname)
 /** The page is open in a browser on the hub's own computer, and no network lies between them. In the app every page has such an
  *  address, wherever its hub is. */
-const atHub = () => !native && ownComputer(location.hostname)
+export const atHub = () => !native && ownComputer(location.hostname)
 /** Whether a missing network is why the hub does not answer. */
 export const noNetwork = () => navigator.onLine === false && !atHub()
 

@@ -87,7 +87,7 @@ import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { PasteField } from './PasteField.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
-import { accountRefused, deviceName, loginError } from './login.ts'
+import { accountRefused, checkFirst, deviceName, loginError } from './login.ts'
 import { explain, Tooltips } from './Tooltip.tsx'
 import { ThreadCard, useSidebarPreview, useThreadCard } from './ThreadCard.tsx'
 import { BulkModelHost, modelActions } from './ModelMenus.tsx'
@@ -4490,7 +4490,7 @@ export function App() {
       left={left}
       whole={RETRY_MS / 1000}
       title={newCert ? NEW_CERTIFICATE.title : locked?.title}
-      note={newCert ? NEW_CERTIFICATE.note : locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}
+      note={newCert ? NEW_CERTIFICATE.note : locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? `${checkFirst()} It tries again by itself.` : error}
       onTry={press}
       onAdd={newCert ? () => { adding.current = true; setPhase('login') } : undefined}
       onGone={() => setBack(false)}

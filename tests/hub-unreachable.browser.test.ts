@@ -48,8 +48,8 @@ test.skipIf(!behaviour)('on a phone the words wrap in even lines, not with one w
 
 test.skipIf(!behaviour)('the ring counts down on the clock that makes the try: a try goes out when it reaches the end, and at no other time', async () => {
   const { p, tries } = await unreachable()
-  // The card as it was: the same words, and Try again a plain button (not green, not the accent).
-  expect(await p.locator('.hub-unreachable .login-head > p').first().textContent()).toBe('Check this device is on your network. It tries again by itself.')
+  // Opened at localhost, on the hub's own computer: what to look at there. Try again is a plain button (not green, not the accent).
+  expect(await p.locator('.hub-unreachable .login-head > p').first().textContent()).toBe('Check that Vocorum is running on this computer. It tries again by itself.')
   const again = p.getByRole('button', { name: 'Try again' })
   expect(await again.getAttribute('class')).toBe('button wide')
   // It counts whole seconds down from 5, the ring's number and the line under the words alike.

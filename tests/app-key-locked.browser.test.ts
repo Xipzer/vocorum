@@ -76,6 +76,7 @@ describe.each(engines)('in %s', (engine, there, launch) => {
     // Then the hub really is away: the card says that again, and its button leaves the key alone.
     answer = { status: 502, body: { error: "Can't reach the hub. Check the connection and try again.", reason: null } }
     await card.getByRole('heading', { name: "Can't reach the hub" }).waitFor()
+    await card.getByText('Check this device is on your network. It tries again by itself.').waitFor()
     await card.getByRole('button').click()
     await page.locator('.retry-status', { hasText: 'Trying again' }).waitFor()
     expect(await asked(page)).toBe(1)

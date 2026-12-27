@@ -1,4 +1,8 @@
 import { failureText } from './failure.ts'
+import { atHub } from './native.ts'
+
+/** What to look at when the hub cannot be reached. */
+export const checkFirst = () => (atHub() ? 'Check that Vocorum is running on this computer.' : 'Check this device is on your network.')
 
 /** The hub answers, and refuses the Tailscale account this device is on: whose it is there, and the one way on.
  *  `whole` says both where no title stands above it. */
@@ -15,7 +19,7 @@ export function loginError(e: unknown) {
   // The browser says the same thing for "cancelled" and "this device has no passkey here".
   if (name === 'NotAllowedError' || name === 'AbortError') return 'No passkey was used. On a new device, pair it with a code below.'
   if (name === 'InvalidStateError') return 'This device already has a passkey for the hub. Sign in instead.'
-  if (/failed to fetch|networkerror|load failed/i.test(message)) return "Can't reach the hub. Check this device is on your network."
+  if (/failed to fetch|networkerror|load failed/i.test(message)) return `Can't reach the hub. ${checkFirst()}`
   // Each with its one fix (the hub says which; an older hub only says "unknown or expired").
   if (/pairing code expired/i.test(message)) return 'This code has expired. Ask for a new one.'
   if (/pairing code already used/i.test(message)) return 'This code was already used. Ask for a new one.'
