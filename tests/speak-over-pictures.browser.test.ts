@@ -6,7 +6,7 @@ import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
-import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { atRest, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 import { leaps, watchLeaps, type Leap } from './leaps-kit.ts'
 
@@ -97,6 +97,34 @@ const last = (p: Page) => p.evaluate(async (id) => ((await fetch(`/client/channe
 const before = new WeakMap<Page, string>()
 const sentBy = async (p: Page) => { const m = await last(p); return m.id === before.get(p) ? [] : names(m) }
 const names = (m: Sent) => m.attachments.map((a) => a.filename.replace(/^voice-message\..*/, 'voice'))
+
+// What opens over the box or says "Release to Send" stands above the pictures: also when their row was measured on its way.
+for (const size of ['phone', { width: 1024, height: 1366 }] as const) test.skipIf(!behaviour)(`the room over the box is that of the pictures, while their row comes and after: ${size === 'phone' ? size : 'iPad'}`, async () => {
+  const p = await open(size, (p) => p.context().addInitScript(() => {
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...how) { const run = animate.apply(this, how); if (this.matches('.upload-row')) run.pause(); return run }
+  }))
+  try {
+    const room = () => p.evaluate(async () => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      const row = document.querySelector<HTMLElement>('.upload-row')!, foot = row.closest<HTMLElement>('.footer')!, box = foot.querySelector('.composer')!.getBoundingClientRect()
+      return { moves: row.getAnimations().length, over: Math.round(box.top - parseFloat(foot.style.getPropertyValue('--stack-h')) - row.querySelector('.upload-thumb')!.getBoundingClientRect().top) }
+    })
+    // The row comes on its way only to somebody who looks on at the chat's end, and not in the first second of the chat.
+    await expect.poll(() => p.locator('.chat-history').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1)
+    await atRest(p, '.chat-history > *')
+    await p.waitForTimeout(1200)
+    await pick(p)
+    const coming = await room()
+    expect(coming.moves).toBe(1)
+    await p.evaluate(() => { for (const run of document.querySelector('.upload-row')!.getAnimations()) run.finish() })
+    const there = await room()
+    // Clear of them, and no gap either.
+    expect(there.over).toBeLessThanOrEqual(0)
+    expect(there.over).toBeGreaterThan(-30)
+    expect(coming.over).toBe(there.over)
+  } finally { await p.context().close() }
+})
 
 for (const [name, size] of [['phone', 'phone'], ['iPad', { width: 1024, height: 1366 }]] as const) {
   test.skipIf(!speaks)(`${name}: holding the mic beside Send, a tap on a picture marks the moment, and all goes as one message`, async () => {

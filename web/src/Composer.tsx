@@ -1264,7 +1264,12 @@ export function Composer({
   useLayoutEffect(() => {
     const row = rowEnd.current, footer = row?.closest<HTMLElement>('.footer')
     if (!row || !footer) return
+    let gone = false
     const place = () => {
+      if (gone) return
+      // On its way in (foot-grows.ts) the row does not stand where it will: what was read before holds until it is there.
+      const moves = row.getAnimations()
+      if (moves.length) return void Promise.allSettled(moves.map((a) => a.finished)).then(place)
       const last = reasonsEnd.current ?? row
       footer.style.setProperty('--stack-h', `${last.offsetTop + last.offsetHeight + (last === row ? 0 : parseFloat(getComputedStyle(last).marginBottom))}px`)
     }
@@ -1272,7 +1277,7 @@ export function Composer({
     const watch = new ResizeObserver(place)
     watch.observe(row)
     if (reasonsEnd.current) watch.observe(reasonsEnd.current)
-    return () => { watch.disconnect(); footer.style.removeProperty('--stack-h') }
+    return () => { gone = true; watch.disconnect(); footer.style.removeProperty('--stack-h') }
   }, [thumbs.length > 0, anyFailed])
   const markEnds = useRef(() => {})
   useLayoutEffect(() => {
