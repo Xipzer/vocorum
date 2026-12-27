@@ -129,6 +129,15 @@ export async function screenBars(p: Page, { top, bottom }: { top: number; bottom
     await route.fulfill({ response: res, body: css })
   })
 }
+type Bars = { top?: number; bottom?: number; left?: number; right?: number }
+/** Bars that change while a page is open, as its window is turned or made smaller, in either engine: what asks for them arrives asking by names of
+ *  ours, with these sizes until `turnBars` sets others. (Chromium's own override leaves a rule it has read before with the bars of then.)
+ *  Before the page opens. */
+export const namedBars = (p: Page, bars: Bars = {}) => p.context().route(/\.(css|js)(\?|$)/, async (route) => {
+  const res = await route.fetch(), text = await res.text()
+  await route.fulfill({ response: res, body: text.replace(/env\(safe-area-inset-(top|bottom|left|right)(?:, *[^()]*)?\)/g, (_, side: keyof Bars) => `var(--bar-${side}, ${bars[side] ?? 0}px)`) })
+})
+export const turnBars = (p: Page, bars: Bars) => p.evaluate(`(() => { ${(['top', 'bottom', 'left', 'right'] as const).map((side) => `document.documentElement.style.setProperty('--bar-${side}', '${bars[side] ?? 0}px')`).join('; ')} })()`)
 /** Resolves once a page opened as the app runs with the keyboard lying over it (html[data-kb-overlay]), as on his devices. */
 export const overlayOn = (p: Page) => p.waitForFunction("'kbOverlay' in document.documentElement.dataset")
 

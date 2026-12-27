@@ -90,7 +90,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .panel-tabs { width: 100%; height: 100%; gap: 8px; }
   & .panel-tabs .tab { flex: 1; min-width: 0; font: 600 14px/20px var(--font); padding: 0 0 8px; }
   & .inbox-read-all[aria-pressed=true] { color: var(--tab-accent, var(--accent-mark)); }
-  & .panel-body { padding: 16px calc(var(--panel-inset) - var(--lane)) 16px var(--panel-inset); }
+  & .panel-body { padding: 16px calc(var(--panel-inset) - var(--lane)) var(--foot-room) var(--panel-inset); }
   & .panel-body > .panel-section:first-child { margin-top: 0; }
   & :is(.inbox-card,.result.thread-row) { border-radius: var(--r-group); background: var(--inbox-row); border: 1px solid var(--line-raised); }
   & .inbox-card { --words: 72px; margin: 0 0 16px; padding: 0; }
@@ -113,7 +113,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
    440pt wide): rows 24 in, a round 48 avatar, the sentence 17 after it in 16/20 with the verb bold,
    how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
    lines, 30 between rows. Recent Activity heads the list in the muted 15. */
-.panel-body.notifications { --lane-y: auto; padding: 0; }
+.panel-body.notifications { --lane-y: auto; padding: 0 0 var(--page-foot); }
 /* Its rows light from edge to edge, so the page has no room at its sides: what is no row stands a page's inset in by itself,
    where it does on the page of Reminders. A request went from one edge of the glass to the other. */
 .notifications > :is(.reminder-row, .request-card, .not-loaded.line) { margin-inline: var(--page-inset); }

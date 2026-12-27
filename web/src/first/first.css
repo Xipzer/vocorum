@@ -3,7 +3,7 @@
 
 /* A phone: the picture has all the room there is, and what is pressed stands at the foot, in reach of a thumb. */
 .first {
-  --foot: max(24px, env(safe-area-inset-bottom));
+  --foot: var(--sheet-foot);
   --under: 0px;
   position: relative;
   display: flex;

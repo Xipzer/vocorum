@@ -59,7 +59,7 @@
   .popout .panel-body {
     flex: 0 1 auto;
     min-height: 0;
-    padding: 4px calc(var(--panel-inset) - var(--lane)) 16px var(--panel-inset);
+    padding: 4px calc(var(--panel-inset) - var(--lane)) var(--foot-room) var(--panel-inset);
   }
   .threads-panel.popout .panel-title {
     flex: none;

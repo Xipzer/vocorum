@@ -403,7 +403,7 @@
   flex: none;
   align-self: center;
   /* Clear of the home bar where a device has one. */
-  margin: 8px auto max(24px, env(safe-area-inset-bottom));
+  margin: 8px auto var(--sheet-foot);
   width: max-content;
   max-width: calc(100% - 2 * var(--page-inset));
   box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);

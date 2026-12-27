@@ -108,7 +108,7 @@
   width: auto;
   max-width: none;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
-  padding: 8px 16px max(24px, env(safe-area-inset-bottom));
+  padding: 8px 16px var(--sheet-foot);
   /* It passes its place on the way up (--popsheet-in-ease): its colour goes on below its foot. */
   box-shadow: 0 32px 0 var(--sheet);
   /* A sheet taller than the screen scrolls under the finger; pulled down from its top it
@@ -258,7 +258,7 @@
   margin: 0;
   max-height: none;
   border-radius: 0;
-  padding: 0 16px max(24px, env(safe-area-inset-bottom));
+  padding: 0 16px var(--sheet-foot);
   background: var(--sheet);
 }
 .sheet-layer.phone.tablet.whole-page .sheet-head {
@@ -288,7 +288,7 @@
 .sheet-layer.phone.tablet.whole-page .sheet[role=dialog] > .sheet-scroll {
   flex: 1;
   min-height: 0;
-  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  padding-bottom: var(--sheet-foot);
 }
 button.drawer-close {
   position: absolute;
@@ -546,7 +546,7 @@ button.sheet-way-out:focus-visible {
 .sheet-layer.phone .choice-sheet {
   /* About half a portrait screen for a full page of choices, more room in landscape. */
   max-height: min(87.6dvh, calc(100dvh - var(--screen-top) - 12px)); touch-action: auto; overflow: hidden;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: var(--sheet-foot);
 }
 .sheet-layer.phone .choice-sheet :is(.grab, .sheet-head) { flex: none; touch-action: none; }
 .sheet-layer.phone .choice-sheet .sheet-head { position: relative; justify-content: center; text-align: center; }
@@ -560,7 +560,7 @@ button.sheet-way-out:focus-visible {
   --sheet-clock: inherit;
   background: var(--sheet);
   /* The sheet's own room under it: at half height the list went on there. */
-  box-shadow: 0 max(12px, env(safe-area-inset-bottom)) 0 var(--sheet);
+  box-shadow: 0 var(--sheet-foot) 0 var(--sheet);
   translate: 0 calc(-1 * clamp(0px, var(--sheet-dy, 0px), var(--half-down, 0px)));
   transition: translate var(--sheet-clock, var(--sheet-move) var(--sheet-ease));
 }

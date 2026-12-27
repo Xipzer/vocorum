@@ -545,6 +545,24 @@ test('the room for the clock at the top of the screen is asked for by one name',
   expect(asks).toEqual([])
 })
 
+test('the room at the foot of a page is asked for by one name', () => {
+  // --page-foot, --sheet-foot and --foot-room (01-tokens-base.css). What stands at the end of every surface is read in
+  // page-foot.browser.test.ts; written by hand, the next page would have a number of its own again. These keep clear of the home bar in another way.
+  const known = [
+    // The frame round a whole screen, a drawer or a dialog: what is in it ends above the home bar, and has its own foot.
+    '.call-bubble-layer', '.image-editor', '.talk-screen', '.terminal-page', '.workspace-pop.full', '.workspace-pop.wsp-sheet .wsp-body', '.side-panel.dashboard-panel:not(.popout)', '.modal',
+    // A bar at the foot, and the emoji that go by under theirs.
+    '.footer', '.archived-bar', '.output-bar', '.voice-dock-bar', '.sheet-layer.phone .emoji-picker .emoji-rail', '.attach-sheet.content .emoji-drawer .emoji-rail',
+    '.attach-sheet.content .emoji-drawer .emoji-scroll', ".attach-sheet.content[data-height='full'] .emoji-drawer .emoji-scroll",
+    // A word that passes.
+    '.side-panel > .cm-toast',
+  ]
+  const asks = listed.flatMap((file) => [...fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)/g)]
+    .filter(([, , rule]) => rule!.split(';').some((line) => /^\s*(padding|margin)/.test(line) && line.includes('env(safe-area-inset-bottom'))).map(([, name]) => name!.trim().replace(/\s+/g, ' ')))
+  expect(asks.filter((name) => !known.includes(name)), 'a foot written by hand').toEqual([])
+  expect(known.filter((name) => !asks.includes(name)), 'named here, and written by hand no more').toEqual([])
+})
+
 test('a place counted from the end names the elements it counts', () => {
   // Without a tag or a class of its own, `:nth-last-child(2)` is asked of every element of the app, wherever its rule means it,
   // and WebKit then styles all rows of a chat again for each message that comes: a third more work with 480 rows.

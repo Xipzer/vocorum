@@ -156,7 +156,7 @@
 .panel-body {
   flex: 1;
   overflow-y: var(--lane-y);
-  padding: 4px calc(8px - var(--lane)) 16px 8px;
+  padding: 4px calc(8px - var(--lane)) var(--page-foot) 8px;
   overscroll-behavior: contain;
   /* A name, path or command with no space in it breaks at the drawer's edge. It ran past the edge,
      and the body, which scrolls up and down, then scrolled sideways too (Services, Scheduled,
@@ -367,14 +367,10 @@ mark {
   .side-panel.sheet-panel > .panel-head > .panel-close {
     display: inline-grid;
   }
-  /* A page on a phone (Phone rules, 01-tokens-base.css): its search starts a page's inset in,
-     and its last row ends above the home bar, not under it. */
+  /* A page on a phone (Phone rules, 01-tokens-base.css): its search starts a page's inset in. */
   .panel-search {
     padding-left: var(--page-inset);
     padding-right: var(--page-inset);
-  }
-  .side-panel > .panel-body {
-    padding-bottom: calc(16px + env(safe-area-inset-bottom));
   }
   /* Discord's search reads 14pt, but iOS zooms the page into any field under 16px. */
   .search input {
@@ -453,6 +449,8 @@ mark {
     margin: auto;
     width: min(704px, calc(100vw - 80px));
     height: min(calc(100dvh - var(--window-top, 0px) - 96px), 960px);
+    /* It floats above the home bar. */
+    --page-foot: var(--foot-room);
     border: 0;
     border-radius: var(--r-sheet-top);
     box-shadow: var(--shadow-float);
@@ -495,7 +493,7 @@ mark {
 /* A phone: the page, or the member list, in its drawer (Panels.tsx PanelDrawer, Discord's from a
    film): the panel lies in the sheet, which scrolls it whole, its head held at the sheet's top. The
    sheet's top is under the status bar, so the head has no room of its own for it. */
-.sheet-layer.phone .sheet.panel-sheet { padding: 0 0 max(16px, env(safe-area-inset-bottom)); }
+.sheet-layer.phone .sheet.panel-sheet { padding: 0 0 var(--sheet-foot); }
 /* Discord's has no grabber: its head, Back and the actions, is at its top. */
 .sheet-layer.phone .panel-sheet > .grab { display: none; }
 .sheet-layer.phone .panel-sheet > .side-panel { position: static; width: auto; min-height: 100%; padding: 0; background: none; }

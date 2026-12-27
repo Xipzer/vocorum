@@ -295,7 +295,7 @@
   }
   .search-panel.whole-page .search-tab-room > span { font: var(--fw-semibold) var(--fs-small) / 20px var(--font); }
   .search-panel.whole-page .search-tab.on { color: var(--tab-accent, var(--accent)); }
-  .search-panel.whole-page .search-body { padding: 0 8px calc(16px + env(safe-area-inset-bottom)); }
+  .search-panel.whole-page .search-body { padding: 0 8px var(--page-foot); }
   .search-panel.whole-page .search-head {
     padding: 23px 8px 7px;
     font: var(--fw-medium) var(--fs-body) / 20px var(--font);

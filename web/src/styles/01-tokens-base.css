@@ -326,6 +326,13 @@
   /* What the device keeps for itself at the top of the screen (the clock). Every part asks for it by this name, so
      that a strip laid over the whole page can be added to it here alone. */
   --screen-top: env(safe-area-inset-top, 0px);
+  /* The foot of every page: how far its last thing ends above what covers the end of it. A page and a panel end that far above
+     the home bar, or the window's edge where there is none; a sheet, a drawer and a first screen that far above the glass, or
+     above the home bar where that takes more; a list in a card of its own that far above the card's edge. Every foot asks
+     for it by one of these names (tests/stylesheets.test.ts, tests/page-foot.browser.test.ts). */
+  --foot-room: 24px;
+  --page-foot: calc(var(--foot-room) + env(safe-area-inset-bottom, 0px));
+  --sheet-foot: max(var(--foot-room), env(safe-area-inset-bottom, 0px));
   --card-line: var(--frame-line, var(--line-strong));
   --list-head-foot: 16px;
   --list-rule: var(--line-strong);
@@ -764,7 +771,8 @@ html:root[data-accent] {
        Edges. What a page holds starts 16pt from the screen's sides (a message's picture, the
        message box, a sheet's groups, a settings card, the head of the list). A card floating over
        a page stands further in, 24pt, and well clear of the home bar: its foot is the bar's own
-       inset. Nothing floats closer to a side than a page's own 16.
+       inset. Nothing floats closer to a side than a page's own 16. The last thing on a page ends 24
+       above the home bar, a sheet's on it (--page-foot, --sheet-foot).
        Corners, by what a thing is: 8 a control (a field, a button, a selected row: --r-control),
        12 a card among others (a group of rows, a thread card: --r-group), 16 a bar that floats
        (the You bar, the message box: --float-r), 24 a surface that covers the page (a sheet's
