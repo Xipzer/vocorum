@@ -44,5 +44,9 @@ test('a star that stands for any name is no italic, in the chat and on one line'
     expect(drawn(text), text).toBe(text)
     expect(plain(text), text).toBe(text)
   }
-  expect(drawn('*slanted*, as *here*.')).toBe('slanted, as here.')
+  for (const read of [drawn, plain]) {
+    expect(read('*slanted*, as *here*.')).toBe('slanted, as here.')
+    // As Kimaki writes the file of a step, one whose name begins with a full stop too.
+    expect(read('write *.env.example* (4 lines), *.nvmrc*')).toBe('write .env.example (4 lines), .nvmrc')
+  }
 })

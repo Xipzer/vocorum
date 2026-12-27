@@ -81,3 +81,9 @@ test('a sentence that says there is none is read whole, also in bold', () => {
     expect(displayText(same), same).toBe(same)
   for (const text of ['**Password: nonet**', '**Password: hunter2.**', 'password: none2']) expect(displayText(text), text).toContain(DOTS)
 })
+
+test('a list under a sentence that ends in "pass:" is no list of passwords', () => {
+  for (const same of ['It lands when they pass:\n- **Thread names:** the line under a name', 'All tests pass:\n- docking, with a key on each side;\n- the rest', 'They pass:\n- **Spacing:** the room round a list'])
+    expect(displayText(same), same).toBe(same)
+  for (const text of ['The wifi pass:\n- hunter22', 'pass:\n- **hunter-two**', 'pass:\n- hunter_two,']) expect(displayText(text), text).toContain(DOTS)
+})

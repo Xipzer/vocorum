@@ -127,7 +127,10 @@ export function secretLike(value: string, strength: number, literal: boolean) {
   if (strength === COUNTED) return true
   if (value.length >= 20) return true
   if (/\d/.test(value)) return value.length >= 4
-  return value.length >= 8 && (literal || /[^A-Za-z]/.test(value))
+  if (literal) return value.length >= 8
+  // The marks of a bold and what ends a part of a sentence are not the word's: "**Thread", "docking,".
+  const word = value.replace(/^\*+|[.,;:]?\*{0,3}[.,;:]?$/g, '')
+  return word.length >= 8 && /[^A-Za-z]/.test(word)
 }
 // A line of an env file: the name starts the line (after an indent, a diff mark, "export") and
 // "=" follows. Its value may hold spaces without quotes, so it is the rest of the line. Under
