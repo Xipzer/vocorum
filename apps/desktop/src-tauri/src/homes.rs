@@ -364,6 +364,7 @@ impl Home {
     let hub = Arc::new(old.fresh()?);
     // It went to another computer, or was signed out, meanwhile: that stands.
     if self.replace(&old, hub.clone(), || Ok(()))? {
+      old.pass();
       self.events.go_on(self.clone(), hub).await;
     }
     Ok(true)

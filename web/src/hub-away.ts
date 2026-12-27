@@ -242,4 +242,7 @@ export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, w
   }
 }
 // An older hub does not know an attempt again: there it is sent once.
-holdWrites((send, held) => whenHubAnswers(send, { ...held, again: typeof held.again === 'string' ? Boolean(store.data.state?.features?.includes(held.again)) : held.again }))
+holdWrites((send, held) => {
+  const again = typeof held.again === 'string' ? Boolean(store.data.state?.features?.includes(held.again)) : held.again
+  return whenHubAnswers(() => send(again), { ...held, again })
+})

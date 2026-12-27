@@ -1080,7 +1080,7 @@ const bodyOf = (o: Outgoing, attachmentIds = o.attachments?.map((a) => a.id)) =>
 })
 // Before its files are up: `names` is what the hub is to call them.
 const early = (o: Outgoing, names: string[]) => bodyOf({ ...o, descriptions: Object.fromEntries(names.flatMap((name, i) => (o.files![i]?.description ? [[name, o.files![i]!.description!]] : []))) }, names)
-const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(ANSWER_WAIT + o.content.length / 2, (signal) => api.send(o.channelId, bodyOf(o), signal), (asked = { page: performance.now(), device: Date.now() }, asking = new AbortController()))])
+const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(ANSWER_WAIT + o.content.length / 2, (signal) => api.send(o.channelId, bodyOf(o), signal, keepsNonces()), (asked = { page: performance.now(), device: Date.now() }, asking = new AbortController()))])
 
 // Words that may name one of the server's emoji (":party:") are kept and shown as typed until its list has come.
 // They wait only a moment for it: a list that does not come, or is refused, lets them go as they are.

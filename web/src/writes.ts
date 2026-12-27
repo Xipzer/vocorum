@@ -66,9 +66,13 @@ type Asked = {
   begun?: ((attempt: string) => void) | undefined
 }
 export type Held = { again: Again; until: number; off: AbortSignal; gone?: () => string | undefined; waits: (on: boolean) => void; unsure: () => void }
-type Hold = <T>(send: () => Promise<T>, held: Held) => Promise<T>
+/** `send` is told whether it goes again after a lost answer. */
+type Hold = <T>(send: (again: boolean) => Promise<T>, held: Held) => Promise<T>
 // hub-away.ts, which knows when the hub is back.
-let hold: Hold = (send) => send()
+let hold: Hold = (send) => send(false)
+// Said to the app around the page (hub.rs), which ends such a one as soon as there is a new line for it, and any other only
+// once the old line is proven dead.
+export const ASKED_AGAIN = { 'x-vocorum-again': '1' }
 export const holdWrites = (by: Hold) => { hold = by }
 
 class Press {
@@ -114,14 +118,14 @@ function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, 
   // sent: it goes again, and the hub, which knows an attempt and compares what he saw, says what became of it.
   let lost = false, waited = false, unsure = false
   const unwanted = gone && (() => (unsure ? undefined : gone()))
-  const send = async () => {
+  const send = async (again: boolean) => {
     if (press.off.signal.aborted) throw calledOff()
     if (writer() !== owner) throw calledOff('Not sent. Another account is signed in here now.')
     const why = unwanted?.()
     if (why !== undefined) throw calledOff(why)
     press.sending = true
     try {
-      return await within(ANSWER_MS, (signal) => call<T>(path, { ...init, ...(waited && late && { json: { ...(init.json as object), ...late() } }), signal }, status))
+      return await within(ANSWER_MS, (signal) => call<T>(path, { ...init, ...(again && { headers: { ...init.headers, ...ASKED_AGAIN } }), ...(waited && late && { json: { ...(init.json as object), ...late() } }), signal }, status))
     } catch (error) {
       // Gone already, after a try whose answer was lost: that try removed it.
       if (lost && init.method === 'DELETE' && error instanceof ApiError && error.status === 404) return undefined as T

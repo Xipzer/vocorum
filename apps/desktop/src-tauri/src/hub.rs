@@ -146,6 +146,8 @@ pub struct Hub {
   key_refusal: std::sync::Mutex<Option<Refusal>>,
   /// The line these connections went over is known to be dead: nothing on them is answered any more.
   dead: tokio::sync::watch::Sender<bool>,
+  /// When others took the place of these connections.
+  passed: tokio::sync::watch::Sender<Option<std::time::Instant>>,
 }
 
 #[derive(Clone)]
@@ -229,6 +231,9 @@ pub const NO_CONNECTION: &str = "no-connection";
 /// web/src/failure.ts), which knows it by these words.
 pub const UNANSWERED: &str = "The hub did not answer. The change may have been made: check before trying again.";
 pub const APP_SAYS: &str = "x-vocorum-app";
+/// The page's word with a change that it asks again by itself and that then is still one: the hub knows it, or the same again
+/// changes nothing (web/src/writes.ts). It does not wait on an old line until that is proven dead.
+const AGAIN: &str = "x-vocorum-again";
 /// Which key this app holds, said with every request (`nobodys` in src/auth.ts).
 pub const KEY_HEADER: &str = "x-vocorum-key";
 
@@ -328,7 +333,7 @@ impl Hub {
     // One line to the hub, whichever connection brings something.
     behind.heard = line.heard.clone();
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0 })
+    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0, passed: tokio::sync::watch::channel(None).0 })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -379,6 +384,17 @@ impl Hub {
   /// on this one in the same moment, and may be at work on it.
   pub fn over(&self) {
     self.dead.send_replace(true);
+  }
+
+  /// Others take the place of these connections from now on.
+  pub fn pass(&self) {
+    self.passed.send_replace(Some(std::time::Instant::now()));
+  }
+
+  /// Once the hub has said its first word on an event stream over the ones that took the place of these.
+  async fn passed_on(&self) {
+    let at = self.passed.subscribe().wait_for(Option::is_some).await.ok().and_then(|at| *at);
+    self.line.heard.greeted_since(at.expect("the sender is held")).await;
   }
 
   /// One of the hub's sockets for a page (voice, a terminal), signed in once more if the hub wants that. The inner error is
@@ -751,8 +767,9 @@ impl Hub {
   async fn send_over(&self, line: &Line, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: bytes::Bytes) -> Result<Carried, HubError> {
     let mut retried = false;
     let _goes_up = line.heard.goes_up(body.len());
-    let cut = if crate::protocol::writes(&method) { unanswered } else { no_way };
-    let again = !crate::protocol::writes(&method) || crate::protocol::twice(&method, path_and_query);
+    let (writes, known) = (crate::protocol::writes(&method), headers.contains_key(AGAIN));
+    let cut = if writes { unanswered } else { no_way };
+    let again = !writes || known || crate::protocol::twice(&method, path_and_query);
     loop {
       let token = self.token().await?;
       let asked = self.over_line(line, cut, |http| {
@@ -764,6 +781,7 @@ impl Hub {
       let response = tokio::select! {
         response = asked => response?,
         _ = dead.wait_for(|dead| *dead), if again => return Err(cut()),
+        _ = self.passed_on(), if known => return Err(cut()),
       };
       if response.status() == reqwest::StatusCode::UNAUTHORIZED && !retried {
         self.invalidate(&token).await;
@@ -1462,6 +1480,45 @@ mod tests {
 
   // At a start on a line that says nothing his page's ask stood behind the sign-in and waited for the new connections, and
   // those waited for the sign-in: the app reached the hub no more until it was started again.
+  #[tokio::test]
+  async fn what_is_known_again_waits_on_old_connections_only_until_the_hub_speaks_over_new_ones() {
+    let hub = Hub::new(a_hub(), std::path::Path::new("/nonexistent")).unwrap();
+    let soon = || tokio::time::timeout(Duration::from_millis(100), hub.passed_on());
+    hub.line.heard.greets();
+    assert!(soon().await.is_err(), "it is the line in use");
+    hub.pass();
+    assert!(soon().await.is_err(), "nothing was heard over the new one");
+    hub.fresh().unwrap().line.heard.greets();
+    assert!(soon().await.is_ok());
+  }
+
+  #[tokio::test]
+  async fn a_change_that_is_cut_may_have_been_made_also_one_the_hub_knows_again() {
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let said = |method: reqwest::Method, dies: bool| async move {
+      let hub = Hub::new(HubConfig { port, ..a_hub() }, std::path::Path::new("/nonexistent")).unwrap();
+      *hub.token.lock().await = Some(Session::signed_in("held".into(), None, clock_ms()));
+      let known = reqwest::header::HeaderMap::from_iter([(reqwest::header::HeaderName::from_static(AGAIN), reqwest::header::HeaderValue::from_static("1"))]);
+      let ends = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if dies {
+          hub.over();
+        } else {
+          hub.pass();
+          tokio::time::sleep(Duration::from_millis(5)).await;
+          hub.line.heard.greets();
+        }
+      };
+      let (said, ()) = tokio::join!(tokio::time::timeout(Duration::from_secs(3), hub.send(method, "/client/interactions", known, Vec::new())), ends);
+      said.expect("it ends with the old line").err().unwrap().message()
+    };
+    for dies in [true, false] {
+      assert_eq!(said(reqwest::Method::POST, dies).await, UNANSWERED);
+      assert_ne!(said(reqwest::Method::GET, dies).await, UNANSWERED);
+    }
+  }
+
   #[tokio::test]
   async fn new_connections_do_not_wait_for_a_sign_in_on_the_old_ones() {
     let hub = Hub::new(a_hub(), std::path::Path::new("/nonexistent")).unwrap();

@@ -475,7 +475,7 @@ import { heldAnswer, hold, holds } from './held-answers.ts'
 import { currentInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
-import { attempted, PRESS_WAIT_MS, repeated, sentOnce } from './writes.ts'
+import { ASKED_AGAIN, attempted, PRESS_WAIT_MS, repeated, sentOnce } from './writes.ts'
 import { guestOrNothing } from './guests/unclear.ts'
 import { loadFailed, loadWaited, type LoadCause } from './load-record.ts'
 import type { OpenList, OpenLists } from '../../src/open-lists.ts'
@@ -904,8 +904,9 @@ export const api = {
   messagesAfter: (channelId: string, after: string, limit = 100, signal?: AbortSignal) =>
     waits(call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`, { signal })),
   dismissReply: (channelId: string, id: string) => repeated(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
-  send: (channelId: string, body: SendBody, signal?: AbortSignal) =>
-    waits(call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal })),
+  /** `again`: who sends it asks again by himself, and the hub knows its nonce. */
+  send: (channelId: string, body: SendBody, signal?: AbortSignal, again = false) =>
+    waits(call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal, ...(again && { headers: ASKED_AGAIN }) })),
   /** The hub sends it by itself once its files are whole (when-uploaded.ts), and once the one `after` names is out. The
    *  message, where it is sent already. */
   sendWhenUploaded: (channelId: string, body: SendBody & { after?: string }, signal?: AbortSignal) =>

@@ -27,13 +27,15 @@ test('the app says it in the words the page knows', () => {
   expect(fs.readFileSync(new URL('../apps/desktop/src-tauri/src/hub.rs', import.meta.url), 'utf8')).toContain(`pub const UNANSWERED: &str = "${UNSURE}";`)
 })
 
-/** The first `method` to `path` reaches the hub, and its answer is cut. Every one of them is kept. */
-async function cut(p: Page, method: string, path: string) {
-  const asked: string[] = []
+/** The first `method` to `path` reaches the hub, and its answer is cut; `always`: that of each. Every one of them is kept. */
+async function cut(p: Page, method: string, path: string, always = false) {
+  const asked: string[] & { again?: unknown[] } = []
+  asked.again = []
   await p.route(path, async (r) => {
     if (r.request().method() !== method) return r.fallback()
     asked.push(r.request().postData() ?? '')
-    if (asked.length > 1) return r.continue()
+    asked.again!.push(r.request().headers()['x-vocorum-again'])
+    if (asked.length > 1 && !always) return r.continue()
     await r.fetch()
     await r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection' }, json: { error: UNSURE, reason: 'no-connection' } })
   })
@@ -55,6 +57,7 @@ test.skipIf(!behaviour)('who may see a channel: asked for once, not said to have
   await waitFor(async () => read > 0 && await choice.getAttribute('aria-checked') === 'true')
   await p.waitForTimeout(3000)
   expect(asked.length).toBe(1)
+  expect(asked.again).toEqual([undefined])
   expect(await choice.getAttribute('aria-checked')).toBe('true')
   await p.context().close()
 }, 60_000)
@@ -70,8 +73,26 @@ test.skipIf(!behaviour)("an agent's button: asked again as the same press, which
   await p.waitForTimeout(2000)
   const attempts = asked.map((body) => (JSON.parse(body) as { attempt: string }).attempt)
   expect(attempts.length).toBe(2)
+  // The app need not wait for proof that the line is dead.
+  expect(asked.again).toEqual(['1', '1'])
   expect(new Set(attempts).size).toBe(1)
   expect(pressed).toEqual(['ask:cut'])
   expect(await note(p).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)("an agent's button whose answer is cut each time: the agent gets it once, and he is not told that it was not sent", async () => {
+  const thread = await f.demo.bot.channels.fetch(f.demo.thread.id)
+  await (thread as AnyThreadChannel).send({ content: 'And now?', components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('ask:always').setLabel('Once more').setStyle(ButtonStyle.Primary))] })
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  const asked = await cut(p, 'POST', '**/client/interactions', true)
+  await p.getByRole('button', { name: 'Once more' }).click()
+  await note(p).first().waitFor({ timeout: 15_000 })
+  await p.waitForTimeout(2000)
+  expect(new Set(asked.map((body) => (JSON.parse(body) as { attempt: string }).attempt)).size).toBe(1)
+  expect(asked.length).toBe(2)
+  expect(pressed.filter((id) => id === 'ask:always')).toEqual(['ask:always'])
+  expect(await p.getByText('was not sent').count()).toBe(0)
   await p.context().close()
 }, 60_000)

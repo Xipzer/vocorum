@@ -84,7 +84,7 @@ impl Heard {
     self.0.greeted.send_replace(Some(Instant::now()));
   }
   /// The hub's first word after `began`, once it is there.
-  async fn greeted_since(&self, began: Instant) -> Instant {
+  pub async fn greeted_since(&self, began: Instant) -> Instant {
     let mut greeted = self.0.greeted.subscribe();
     let at = greeted.wait_for(|at| at.is_some_and(|at| at > began)).await.ok().and_then(|at| *at);
     at.expect("the sender is held")
