@@ -33,3 +33,23 @@ test('words that go on inside a list item start on their own edge, not two space
   expect(after('  set in')).toEqual(['  set in'])
   expect(after('- one\n\nwords\n  set in')).toEqual(['words\n  set in'])
 })
+
+test('a notice is a box also when its words stand on the lines of its marks, or its end was cut off', () => {
+  for (const text of ['<callout accent="#f59e0b">\nTwo are left.\n</callout>', '<callout>Two are left.</callout>', '<callout>Two are\nleft.</callout>', '<callout accent="#f59e0b">\nTwo are left.', 'Before\n<callout>\nTwo are left.</callout>\nafter']) {
+    const drawn = draw(text)
+    expect(drawn, text).toMatch(/class="container/)
+    expect(drawn, text).not.toContain('&lt;')
+    expect(plain(text), text).not.toContain('<')
+  }
+  // Words about the mark are words.
+  expect(plain('<callout> is the mark of a notice')).toContain('<callout>')
+  expect(draw('<callout> is the mark of a notice')).toContain('&lt;callout&gt; is the mark')
+})
+
+test('a bold or a code whose end was cut off with the message leaves no mark standing', () => {
+  for (const [text, words] of [['Done.\n**Still wa…', 'Still wa…'], ['- **Core own …', 'Core own …'], ['-# 5. **…', '5. …'], ['see `pages/a…', 'see pages/a…']] as const) {
+    expect(draw(text), text).toContain(words)
+    expect(draw(text), text).not.toMatch(/\*|`/)
+  }
+  expect(draw('**Two** are left…')).toContain('<strong>Two</strong> are left…')
+})

@@ -1626,10 +1626,11 @@ export class HubStore {
     await this.db.execute({ sql: 'UPDATE attachments SET tint = ? WHERE id = ? AND tint IS NULL', args: [tint, id] })
   }
 
-  async tints(ids: string[]): Promise<Map<string, string>> {
+  /** What the hub knows of these files beside what their messages say: a picture's colours, and its size. */
+  async looks(ids: string[]): Promise<Map<string, { tint?: string; width?: number; height?: number }>> {
     if (!ids.length) return new Map()
-    const rows = await this.rows('SELECT id, tint FROM attachments WHERE tint IS NOT NULL AND id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])
-    return new Map(rows.map((row) => [String(row['id']), String(row['tint'])]))
+    const rows = await this.rows('SELECT id, tint, width, height FROM attachments WHERE (tint IS NOT NULL OR width IS NOT NULL) AND id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])
+    return new Map(rows.map((row) => [String(row['id']), { ...(row['tint'] != null && { tint: String(row['tint']) }), ...(row['width'] != null && row['height'] != null && { width: Number(row['width']), height: Number(row['height']) }) }]))
   }
 }
 

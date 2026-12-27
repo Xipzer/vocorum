@@ -18,8 +18,8 @@ export function holdLiterals(text: string) {
   return { body, save, restore: (s: string) => s.replace(SLOT, (slot) => literals[slot.codePointAt(0)! - 0xf0000] ?? slot) }
 }
 
-// _ is a mark only at a word's edge: test_laps_v2.json is a name.
-const MARKS = /(\*\*|__|\*|~~|\|\||`)(?=\S)([\s\S]*?\S)\1|(?<!\w)_(?=[^\s_])([\s\S]*?[^\s_])_(?!\w)/g
+// _ is a mark only at a word's edge: test_laps_v2.json is a name. So is *.png and page-*.
+const MARKS = /(\*\*|__|\*(?![-.,;:/)\]]|\*(?!\*))|~~|\|\||`)(?=\S)([\s\S]*?\S)\1|(?<!\w)_(?=[^\s_])([\s\S]*?[^\s_])_(?!\w)/g
 // One whose end was cut away with the rest of the line. In src/**/*.ts it is no mark.
 const LEFT = /(?<![^\s([{"'])(?:\*\*(?![\s/*.]|$)|``?(?=\S))/g
 

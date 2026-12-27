@@ -1,3 +1,4 @@
+import { apostrophes } from './apostrophes.ts'
 import { runWords } from './run-words.ts'
 import { withoutLines } from './source-line.ts'
 import { spoilerSpans } from './spoiler-text.ts'
@@ -17,7 +18,7 @@ const across = (at: number) => ([start, end]: readonly [number, number]) => star
 
 export function previewText(words: string) {
   // Before the cut, which would leave half of the line that says where it comes from.
-  const content = withoutLines(words)
+  const content = apostrophes(withoutLines(words))
   const points = [...content]
   if (points.length <= PREVIEW_MAX) return content
   let at = points.slice(0, PREVIEW_MAX).join('').length

@@ -104,15 +104,17 @@ export const STATE = /^(?:true|false|yes|no|on|off|ok|null|none|nil|undefined|en
 const OUTCOME = /^(?:pass|passed|fail|failed|skipped)$/i
 export const NO_TEXT = /^[^\p{L}\p{N}]+$/u
 const NUMBER = /^[-+]?[$£€]?\d[\d.,_:/TZ+-]*[A-Za-z%]{0,3}$/
-// A number, a state or an outcome, the last two also with the mark that ends their sentence.
+// A state or an outcome also with the mark that ends its sentence, and inside the marks of bold or code: "none.**".
 // (Only short values are looked at for that.)
+const ended = (value: string) => (value.length <= 12 ? value.replace(/^(?:\*{1,3}|_{1,3}|`)|[.!?]*(?:\*{1,3}|_{1,3}|`)?[.!?]*$/g, '') : value)
+// A number, a state or an outcome.
 function count(value: string) {
   if (NUMBER.test(value)) return true
-  const word = value.length <= 12 ? value.replace(/[.!?]+$/, '') : value
+  const word = ended(value)
   return STATE.test(word) || OUTCOME.test(word)
 }
 // Could this value be a secret, under a name of this strength?
-//   STRONG   yes, whatever it is: a number, a date, one character. Not a state, not "***".
+//   STRONG   yes, whatever it is: a number, a date, one character. Not a state, not "***", nor "none." at a sentence's end.
 //   COUNTED  yes, unless it is a number, a state or an outcome.
 //   WEAK     only when it looks like one: twenty characters of anything; four with a digit;
 //            eight with something other than letters; and eight letters when it is `literal`
@@ -120,7 +122,7 @@ function count(value: string) {
 //            of a sentence.
 export function secretLike(value: string, strength: number, literal: boolean) {
   if (!value || NO_TEXT.test(value)) return false
-  if (strength === STRONG) return !STATE.test(value)
+  if (strength === STRONG) return !STATE.test(value) && !/^(?:none|unset)$/i.test(ended(value))
   if (count(value)) return false
   if (strength === COUNTED) return true
   if (value.length >= 20) return true

@@ -171,7 +171,7 @@ test('a picture seen once carries its colours with its message, for the app only
   const photo = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#3355cc' } }).jpeg().toBuffer()
   const files = [await upload('sky.jpg', 'image/jpeg', photo), await upload('SPOILER_end.jpg', 'image/jpeg', photo), await upload('gone.jpg', 'image/jpeg', photo)]
   const sent = await phone.json(`/client/channels/${channel!.id}/messages`, { method: 'POST', json: { content: 'three', attachmentIds: files.map((f) => f.id) } })
-  type Sent = { id: string; attachments: Array<{ id: string; filename: string; tint?: string }> }
+  type Sent = { id: string; attachments: Array<{ id: string; filename: string; tint?: string; width?: number; height?: number }> }
   const read = async () => ((await phone.json(`/client/channels/${channel!.id}/messages`)) as { messages: Sent[] }).messages.find((m) => m.id === sent.id)!.attachments
   expect((await read()).map((a) => a.tint)).toEqual([undefined, undefined, undefined])
   for (const a of await read()) {
@@ -190,6 +190,8 @@ test('a picture seen once carries its colours with its message, for the app only
   const foreign = files.map(({ id }, i) => ({ id, filename: ['sky.jpg', 'SPOILER_end.jpg', 'gone.jpg'][i], size: 1, url: '/x', tint: 'x"), url("https://cdn.discordapp.com/x' }))
   await t.hub.twin.prisma.message.update({ where: { id: sent.id }, data: { attachments: JSON.stringify(foreign) } })
   expect((await read()).map((a) => a.tint)).toEqual([sky!.tint, undefined, undefined])
+  // These came without their size: the hub says the one it knows, so the room is there before the picture.
+  expect((await read()).map((a) => [a.width, a.height])).toEqual([[1600, 1200], [1600, 1200], [1600, 1200]])
   await t.hub.twin.prisma.message.update({ where: { id: sent.id }, data: { attachments: JSON.stringify(foreign.map(({ tint: _, ...a }) => a)) } })
   // What a bot reads is Discord's shape, and what is stored is the message as it was sent.
   const row = await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: sent.id } })

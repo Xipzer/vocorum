@@ -61,7 +61,7 @@ beforeAll(async () => {
     await Promise.all(files.map(({ url }) => fetch(`${url}${url.includes('?') ? '&' : '?'}${url.includes('.webm') ? 'poster=1' : 'width=800'}`)))
     return files.filter(({ url }) => !url.includes('.webm')).map((a) => a.id)
   }, [thread.id, films.id])
-  await vi.waitFor(async () => { if ((await f.hub.store.tints(ids)).size < ids.length) throw new Error('no colours yet') }, { timeout: 60_000, interval: 200 })
+  await vi.waitFor(async () => { if ([...(await f.hub.store.looks(ids)).values()].filter((look) => look.tint).length < ids.length) throw new Error('no colours yet') }, { timeout: 60_000, interval: 200 })
   await first.context().close()
 }, 180_000)
 afterAll(async () => { await f?.stop() })

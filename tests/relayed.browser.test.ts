@@ -357,3 +357,67 @@ check('a channel\'s own posts stand whole, whoever wrote them', async () => {
     expect(await line(p, id).count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// Each kind of block an agent writes, in one message.
+const KINDS = `**Garden pages: two beds are ready.**
+
+**Tools:** the spade, which lies in the shed.
+**Water:** every evening; **not** at noon.
+**Light:** half a day is enough for them.
+
+## What is left
+- **Fern:** one more pot.
+- ivy
+
+| Plant | Pots | Where |
+|---|---|---|
+| Fern | 12 | by the wall |
+| Ivy | 3 | **the gate** |
+
+> as you said
+✅ **Beds**: dug
+⚠️ the gate is open
+
+1. Sow.
+2. Wait.`
+check('opened, all of its words stand in the quiet colour of the line, whatever they are written in', async () => {
+  const room = await f.demo.website.threads.create({ name: 'Beds' })
+  await him(room.id, 'How far are the beds?')
+  const { id } = await bot(room.id, KINDS, { ...over({ sourceThreadId: garden.id }), extra: { writer: { machine: 'studio', thread: garden.id } } })
+  for (const theme of ['vocorum', 'light'] as const) {
+    const p = await f.page('phone', { theme }, { touch: true, ios: true, scale: 2 })
+    try {
+      await f.go(p, `#/c/${room.id}`)
+      await line(p, id).click()
+      await row(p, id).locator('.relayed table').waitFor()
+      await still(p, `relayed-kinds-${theme}`)
+      const others = await row(p, id).locator('.relayed').evaluate((el) => {
+        const own = getComputedStyle(el).color
+        return [...el.querySelectorAll('.markdown *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && !e.closest('code, a, .mention') && getComputedStyle(e).color !== own)
+          .map((e) => `${e.tagName.toLowerCase()}.${e.className}: ${e.textContent}`)
+      })
+      expect(others).toEqual([])
+    } finally { await p.context().close() }
+  }
+}, 60_000)
+
+check('opened, a table wider than the chat scrolls in its own place and the words around it keep to the chat', async () => {
+  const room = await f.demo.website.threads.create({ name: 'Measures' })
+  await him(room.id, 'How large are the beds?')
+  const head = ['Bed', 'Length on the north side', 'Length on the south side', 'Depth of the soil', 'Pots along the edge', 'Watered in the morning', 'Watered in the evening', 'Last turned over']
+  const table = [head, head.map(() => '---'), ...[1, 2].map((n) => head.map((_, i) => (i ? `${n * i * 100} centimetres` : `Bed ${n}`)))].map((r) => `| ${r.join(' | ')} |`).join('\n')
+  const { id } = await bot(room.id, `Both beds were measured this morning, and the longer one is the one beside the wall where the ivy grew until last summer.\n\n${table}`, { ...over({ sourceThreadId: garden.id }), extra: { writer: { machine: 'studio', thread: garden.id } } })
+  for (const size of ['phone', { width: 1440, height: 900 }] as Size[]) {
+    const p = await f.page(size, {}, size === 'phone' ? { touch: true, ios: true } : {})
+    try {
+      await f.go(p, `#/c/${room.id}`)
+      await line(p, id).click()
+      await row(p, id).locator('.relayed table').waitFor()
+      const past = () => row(p, id).evaluate((el) => {
+        const end = el.getBoundingClientRect().right
+        return [...el.querySelectorAll('.relayed .markdown, .relayed .paragraph, .relayed .md-table-wrap')].map((e) => Math.max(0, Math.round(e.getBoundingClientRect().right - end)))
+      })
+      await expect.poll(past).toEqual([0, 0, 0])
+    } finally { await p.context().close() }
+  }
+}, 60_000)

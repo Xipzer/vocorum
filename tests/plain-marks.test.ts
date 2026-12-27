@@ -38,3 +38,11 @@ test('a long run of marks is read at once', () => {
   for (const long of ['*a'.repeat(8000), '_a'.repeat(8000), '*'.repeat(16_000), '_'.repeat(16_000), '`'.repeat(16_000), '\\_'.repeat(8000), '~~a'.repeat(5000)]) { plain(long); plainText(long) }
   expect(performance.now() - at).toBeLessThan(4000)
 })
+
+test('a star that stands for any name is no italic, in the chat and on one line', () => {
+  for (const text of ['look at *.png and page-*', 'three files, side-*.json, all of them (*.md, *.txt)', 'src/**/*.ts and lib/*/x.ts']) {
+    expect(drawn(text), text).toBe(text)
+    expect(plain(text), text).toBe(text)
+  }
+  expect(drawn('*slanted*, as *here*.')).toBe('slanted, as here.')
+})

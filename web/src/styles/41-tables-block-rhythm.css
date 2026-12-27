@@ -517,6 +517,10 @@ button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px s
 .meta-line {
   color: var(--text-muted);
 }
+/* Its headings, labels and tables too: no words of it stand out white. */
+:is(.relay, .relayed) .markdown :is(h1, h2, h3, .kv-title, .kv dt, .kv dd, .md-table :is(th, td, .md-cell)) {
+  color: inherit;
+}
 /* Inside quiet lines, machine tokens keep the line's own font and tone (Discord has none). */
 .subtext :is(.sem-path, .sem-id, .sem-num, .sem-key),
 .relayed :is(.sem-path, .sem-id, .sem-num, .sem-key),

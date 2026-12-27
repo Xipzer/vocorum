@@ -55,6 +55,8 @@ test('retry lines in both forms, and the failure they lead to', () => {
   expect(isRetryOnly(bot('-# retrying in 4s (attempt 2): x', [row(button('run-resume:a7:network'))]))).toBe(false)
   expect(retryReason(now.content)).toBe('ECONNREFUSED: Unable to connect.')
   expect(retryReason(old.content)).toBe('Overloaded')
+  // One plain line: the marks it was sent with do not stand in it.
+  expect(retryReason('-# retrying in 3s (attempt 2): No answer (getaddrinfo EAI\\_AGAIN api.example.com), pass \\`verbose\\`')).toBe('No answer (getaddrinfo EAI_AGAIN api.example.com), pass `verbose`')
   expect(isFailure(bot('-# ✗ ECONNREFUSED'))).toBe(true)
   expect(isFailure(bot('✗ ECONNREFUSED'))).toBe(true)
   expect(isFailure(bot('Done ✗'))).toBe(false)

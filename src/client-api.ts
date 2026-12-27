@@ -1613,20 +1613,23 @@ export class ClientApi {
   }
 
   // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's. Nor by the id
-  // of a file the hub has no copy of for this message: that id is its sender's word (mirror-files.ts).
+  // of a file the hub has no copy of for this message: that id is its sender's word (mirror-files.ts). And its size
+  // where the message came without one: with no room kept for it, it pushes the chat as it loads.
   private async tinted<T extends { attachments: object[]; components?: unknown; message_snapshots?: Array<{ message: { attachments?: object[]; components?: unknown } }> }>(messages: T[]): Promise<T[]> {
-    type Holder = { attachments?: Array<FileMark & { tint?: string }>; components?: unknown }
+    type Drawn = FileMark & { tint?: string; width?: number | null; height?: number | null }
+    type Holder = { attachments?: Drawn[]; components?: unknown }
     const holders = messages.flatMap((m) => [m, ...(m.message_snapshots ?? []).flatMap((s) => (s.message ? [s.message] : []))]) as Holder[]
     const files = holders.flatMap((m) => {
       const listed = listedFiles(m)
-      return (m.attachments ?? []).map((a, i) => ({ a, open: !spoilerFile(listed[i]!) && hasCopy(a as MirrorFile) }))
+      return (m.attachments ?? []).map((a, i) => ({ a, open: !spoilerFile(listed[i]!), copy: hasCopy(a as MirrorFile) }))
     })
-    const tints = await this.hub.store.tints([...new Set(files.filter((f) => f.open).map((f) => f.a.id))])
+    const looks = await this.hub.store.looks([...new Set(files.filter((f) => f.copy && (f.open || !f.a.width)).map((f) => f.a.id))])
     // Only the hub's own: a copied message keeps whatever its sender put beside a file.
-    for (const { a, open } of files) {
-      const tint = open && tints.get(a.id)
-      if (tint) a.tint = tint
+    for (const { a, open, copy } of files) {
+      const look = copy ? looks.get(a.id) : undefined
+      if (open && look?.tint) a.tint = look.tint
       else delete a.tint
+      if (look?.width && !(a.width && a.height)) Object.assign(a, { width: look.width, height: look.height })
     }
     return messages
   }

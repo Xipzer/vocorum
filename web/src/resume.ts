@@ -6,6 +6,7 @@
 import type { Component, Message } from './api.ts'
 import { duration } from '../../src/duration.ts'
 import { perMessage, sentAt } from './per-message.ts'
+import { plain } from './text.ts'
 import { CAUSES, resumeControl, type ResumeCause } from '../../src/run-words.ts'
 export { resumeControl, type ResumeCause, type ResumeControl } from '../../src/run-words.ts'
 
@@ -184,5 +185,5 @@ export const unheard = perMessage((m): Unheard | null => {
 /** "retrying in 4s (attempt 11): ECONNREFUSED: …" says ECONNREFUSED: …; the old form says what is before " - retrying". */
 export function retryReason(line: string) {
   const l = line.replace(/^-#\s+/, '').trim()
-  return (/\(attempt #?\d+\):\s*(.+)$/.exec(l)?.[1] ?? /^⬦\s*(.*?)\s+-\s+retrying in/.exec(l)?.[1] ?? '').trim()
+  return plain((/\(attempt #?\d+\):\s*(.+)$/.exec(l)?.[1] ?? /^⬦\s*(.*?)\s+-\s+retrying in/.exec(l)?.[1] ?? '').trim())
 }

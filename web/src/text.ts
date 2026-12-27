@@ -2,6 +2,7 @@
 // previews, sheet headers. Mentions become names, markdown marks go away.
 
 import type { DmPreview, Message } from './api.ts'
+import { apostrophes } from '../../src/apostrophes.ts'
 import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { CHAT_LINKS } from '../../src/chat-link.ts'
@@ -59,10 +60,11 @@ export const stampWords = (tag: string, seconds: string) => {
 }
 
 export function plain(text: string, userName?: Name, channelName?: Name): string {
-  const { body, restore } = preview(modelWords(text), userName, channelName)
+  const { body, restore } = preview(modelWords(apostrophes(text)), userName, channelName)
   return restore(dropMarks(body
     .replace(/<t:(-?\d+)(?::[tTdDfFR])?>/g, stampWords)
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
+    .replace(/^<callout\b[^>\n]*>(?=\s*$|[\s\S]*<\/callout>\s*$)|<\/callout>\s*$/gm, '')
     .replace(/^\s{0,3}(#{1,3}|-#|>{1,3})\s+/gm, '')
     // List items keep their marker, the number typed or a bullet, and run on with " · ".
     .replace(/^[ \t]*(?:(\d+)\.|[-*])[ \t]+(?=\S)/gm, (_, n?: string) => `\u0002${n ? `${n}.` : '•'} `)

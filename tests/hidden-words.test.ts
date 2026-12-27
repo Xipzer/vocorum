@@ -75,3 +75,9 @@ test('what a terminal coloured keeps its colours: their numbers are no part of a
   expect(coverSecrets(`password: ${at('hunter2-Kx91mQpz')}`).text.startsWith('password: \x1b[33m')).toBe(true)
   expect(coverSecrets(`hidden tokens: [ ${at('true')}, ${at('false')} ]`).values).toEqual([])
 })
+
+test('a sentence that says there is none is read whole, also in bold', () => {
+  for (const same of ['**Keys, tokens, passwords: none.** Addresses: only the public one.', '**Password: none**', '- password: none.', 'Passwords: **none**. Next', '`password: unset`'])
+    expect(displayText(same), same).toBe(same)
+  for (const text of ['**Password: nonet**', '**Password: hunter2.**', 'password: none2']) expect(displayText(text), text).toContain(DOTS)
+})

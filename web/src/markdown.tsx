@@ -10,6 +10,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { FriendThread } from './passes.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
+import { apostrophes } from '../../src/apostrophes.ts'
 import { COVERED, coverFile, coveredNumber, coverSecrets, displayText, DOTS, uncovered } from '../../src/hidden-words.ts'
 import { cutWords, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { agentWords, hourCycle, plain } from './text.ts'
@@ -52,8 +53,9 @@ export type MarkdownContext = {
   selectOptions?: (type: number, channelTypes?: number[], channelId?: string) => Array<{ label: string; value: string; description?: string }>
 }
 
+// A star before a full stop, a slash or a dash stands for any name (*.png and page-*).
 const INLINE_MARKUP =
-  /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+|\/attachments\/\d+\/[\w.!~*'()%-]+\?ex=[a-f0-9]{1,12}&hm=[a-f0-9]{32})>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<t:(-?\d+)(?::([tTdDfFR]))?>|<a?:(\w+):(\d+)>|\*\*([\s\S]+?)\*\*(?!\*)|__([\s\S]+?)__(?!_)|\*((?:\*\*[^*]+\*\*|[^\s*])(?:(?:\*\*[^*]+\*\*|[^*]|\*(?=\s))*?(?:\*\*[^*]+\*\*|[^\s\\*]))?)\*(?!\*)|\b_((?:\\[\s\S]|[^\\\s_])(?:(?:\\[\s\S]|[^\\])*?(?:\\[\s\S]|[^\\\s_]))?)_\b|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\\(_|[^\w\s])|\b(ses_[A-Za-z0-9]{24,28})\b|<\/([\w-]+(?: [\w-]+){0,2}):(\d+)>|<id:(customize|browse|guide|linked-roles)>|(?<![\w@])@(everyone|here)\b/
+  /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+|\/attachments\/\d+\/[\w.!~*'()%-]+\?ex=[a-f0-9]{1,12}&hm=[a-f0-9]{32})>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<t:(-?\d+)(?::([tTdDfFR]))?>|<a?:(\w+):(\d+)>|\*\*([\s\S]+?)\*\*(?!\*)|__([\s\S]+?)__(?!_)|\*(?![-.,;:/)\]])((?:\*\*[^*]+\*\*|[^\s*])(?:(?:\*\*[^*]+\*\*|[^*]|\*(?=\s))*?(?:\*\*[^*]+\*\*|[^\s\\*]))?)\*(?!\*)|\b_((?:\\[\s\S]|[^\\\s_])(?:(?:\\[\s\S]|[^\\])*?(?:\\[\s\S]|[^\\\s_]))?)_\b|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\\(_|[^\w\s])|\b(ses_[A-Za-z0-9]{24,28})\b|<\/([\w-]+(?: [\w-]+){0,2}):(\d+)>|<id:(customize|browse|guide|linked-roles)>|(?<![\w@])@(everyone|here)\b/
 
 // Only explicit address autolinks. Do not make arbitrary schemes, percent
 // escapes, mail headers or text inside a link into a second destination.
@@ -390,8 +392,11 @@ function inlineCode(value: string): ReactNode {
 // Marks inside marks are read this deep, and past it are the characters they are. A run of thousands of
 // stars is a bold in a bold in a bold: read to its end, it overflowed the stack and took the app down.
 const DEEPEST = 12
+// A bold or a code whose end was cut off with the rest of the message.
+const CUT_MARK = /(^|[\s(["'])(?:\*\*|`)([^*`\n]*…)$/
 export function inline(text: string, ctx: InlineContext, key = 'i', depth = 0): ReactNode[] {
   if (depth > DEEPEST) return breakable([hideSpoilers(text)], key)
+  if (!depth && text.endsWith('…')) text = text.replace(CUT_MARK, '$1$2')
   if (text.length > CHUNK) return pieces(text).flatMap((piece, i) => inlinePiece(piece, ctx, `${key}p${i}`, depth))
   return inlinePiece(text, ctx, key, depth)
 }
@@ -613,7 +618,7 @@ function blocks(source: string, document = false): Block[] {
   const out: Block[] = []
   const lines = source.replace(/\r\n/g, '\n').split('\n')
   const fenceEnd = nextOf(lines, /```\s*$/)
-  const calloutEnd = nextOf(lines, /^<\/callout>\s*$/)
+  const calloutEnd = nextOf(lines, /<\/callout>\s*$/)
   // A spoiler is found before the blocks inside it, as Discord does: one that opens in a paragraph
   // hides the code, list, heading or quote it runs over (src/spoiler-text.ts).
   const joined = lines.join('\n')
@@ -724,14 +729,17 @@ function blocks(source: string, document = false): Block[] {
       out.push({ kind: 'table', head, align, rows })
       continue
     }
-    // Raw <callout accent="#hex"> … </callout> that reached the text unconverted.
-    const callout = /^<callout\b([^>]*)>\s*$/.exec(line)
+    // Raw <callout accent="#hex"> … </callout> that reached the text unconverted, its words on the marks' own lines too.
+    // One whose end was cut off with the message goes to its last line.
+    const callout = /^<callout\b([^>]*)>(.*)$/.exec(line)
     if (callout) {
-      const end = calloutEnd(i)
-      if (end > i) {
+      const first = callout[2]!.trim(), closed = /^(.*)<\/callout>$/.exec(first), end = closed ? i : calloutEnd(i)
+      if (closed || end > i || !first) {
         flush()
-        out.push({ kind: 'callout', accent: /#([0-9a-f]{6})\b/i.exec(callout[1]!)?.[1] ?? null, text: lines.slice(i + 1, end).join('\n') })
-        i = end
+        const last = end > i ? end : lines.length
+        const within = closed ? [closed[1]!] : [...(first ? [first] : []), ...lines.slice(i + 1, last), ...(end > i ? [lines[end]!.replace(/<\/callout>\s*$/, '')] : [])]
+        out.push({ kind: 'callout', accent: /#([0-9a-f]{6})\b/i.exec(callout[1]!)?.[1] ?? null, text: within.join('\n').trim() })
+        i = closed ? i : last
         continue
       }
     }
@@ -1100,7 +1108,7 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
   const whole = document && !depth ? documentText(text) : text
   // What stands in a quote, a box or a spoiler was covered with the message around it.
   const covered = useMemo(() => (outer ? { text: whole, values: outer } : coverSecrets(whole, under)), [outer, whole, under])
-  text = covered.text
+  text = document ? covered.text : apostrophes(covered.text)
   if (limit !== undefined && text.length > limit) text = cutWords(text, limit)
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
   const drawn = (
