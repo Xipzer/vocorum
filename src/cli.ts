@@ -157,7 +157,7 @@ Move from Discord
   discord servers          which of your Discord servers the hub does not hold
 
 Talk
-  talk setup               talk to any thread aloud (preview: Linux and Mac, English; runs on this computer)
+  talk setup               talk to any thread aloud (preview: Linux, Windows and Mac, English; runs on this computer)
   talk status|remove       how it is, or take all of it away again
   voice-notes setup        turn voice notes into text on this computer when no AI plan can (0.8 GB)
   voice-notes remove       take that away again

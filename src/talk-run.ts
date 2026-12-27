@@ -12,8 +12,8 @@ import tls from 'node:tls'
 import { pathToFileURL } from 'node:url'
 import type { HubConfig, HubPaths } from './config.ts'
 import { writePid } from './folder-owner.ts'
-import { readEnv } from './platform.ts'
-import { falls, memoryRoom, onBattery } from './memory-room.ts'
+import { readEnv, WINDOWS } from './platform.ts'
+import { BATTERY_MS, falls, memoryRoom, onBattery } from './memory-room.ts'
 import { card, startBest, watchCard } from './talk-best.ts'
 import { startCardVoice } from './talk-card.ts'
 import { settingUp } from './talk-choice.ts'
@@ -54,6 +54,8 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   const killed = talkKilled(at)
   if (killed) log(`talk: ${killed}`)
   writePid(at.runs, process.pid)
+  // Its task there is the launcher's: by this it is found and ended.
+  if (WINDOWS) writePid(at.pid, process.pid)
 
   let ending = false
   let bot: TalkBot | null = null
@@ -87,7 +89,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   const startVoice = async (forCard?: Record<string, string>): Promise<{ voice: Voice; end(): Promise<void> }> => {
     // The bot's key is nothing for the voice.
     const key = crypto.randomBytes(24).toString('hex')
-    const voice = spawn(process.execPath, [speaks, forCard ? files(at).voice : aside(files(at).voice, log), files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
+    const voice = spawn(process.execPath, [speaks, forCard ? files(at).voice : aside(files(at).voice, log), files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true, env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
     let resting = false
     if (!forCard) {
       voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
@@ -141,7 +143,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
       // What a part of its own took is nobody else's need. The card's tool says it half a second late.
       if (used || onCard?.loads()) grewAt = performance.now()
       const anew = performance.now() - grewAt < 2_000
-      if (performance.now() - power.at > 30_000) power = { battery: await onBattery(), at: performance.now() }
+      if (performance.now() - power.at > BATTERY_MS) power = { battery: await onBattery(), at: performance.now() }
       const onItsCard = strengthOf(at) === 'best' && !fs.existsSync(at.standIn)
       const there = [await memoryRoom((free) => fallen(free, anew)), onItsCard ? cardNow.room(anew) : 'plenty', power.battery ? 'some' : 'plenty']
       return (['none', 'some'] as const).find((one) => there.includes(one)) ?? 'plenty'
@@ -168,8 +170,8 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   // An update of Vocorum restarts the hub, and this connects again: with another Talk in it as that one, which its service
   // starts. With the same one it goes on: a start takes ten seconds, and nobody is heard meanwhile.
   // Where the new version wants other models than are here, this one goes on until setup is run again.
-  // systemd and launchd each name what they run.
-  const managed = process.env['INVOCATION_ID'] || process.env['XPC_SERVICE_NAME']?.endsWith('-talk-preview')
+  // systemd, launchd and the launcher of a Windows task each name what they run.
+  const managed = process.env['INVOCATION_ID'] || (process.env['XPC_SERVICE_NAME'] ?? process.env['VOCORUM_TASK'])?.endsWith('-talk-preview')
   bot.client.on('shardReady', () => {
     if (managed && talkVersion(program) !== started && !talkReadiness(paths, path.join(path.dirname(program), '../src/talk-programs'))) void end(1, 'Vocorum was updated')
   })

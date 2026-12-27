@@ -464,7 +464,7 @@ test('the line in an env file: ours is written and mended, another one is kept, 
 })
 
 test('on Windows, where the starter wins over the file, it does not name one', () => {
-  const file = agentLauncher({ command: ['node.exe'], cwd: 'C:\\x', description: 'Kimaki', env: { PATH: 'C:\\bin' }, envFile: 'C:\\x\\desk.env', log: 'C:\\x\\kimaki.log' }).toString('utf16le')
+  const file = agentLauncher({ name: 'kimaki-hub', command: ['node.exe'], cwd: 'C:\\x', description: 'Kimaki', env: { PATH: 'C:\\bin' }, envFile: 'C:\\x\\desk.env', log: 'C:\\x\\kimaki.log' }).toString('utf16le')
   expect(file.indexOf('desk.env')).toBeLessThan(file.indexOf('env("PATH")'))
   expect(file).not.toContain('NODE_EXTRA_CA_CERTS')
 })
@@ -545,7 +545,7 @@ test('what starts an agent is given more at the end of its PATH, and the rest of
   expect(systemd('Environment=OPENCODE_PATH=/a')).toEqual([undefined])
   const said: string[] = []
   expect(withMore('launchd', '<key>PATH</key> <string>/R&amp;D</string><string>x</string>', 'PATH', more(said))).toBe('<key>PATH</key> <string>/R&amp;D:/n</string><string>x</string>')
-  const launcher = agentLauncher({ command: ['node.exe'], cwd: 'C:\\x', description: 'Kimaki', env: { PATH: 'C:\\bin' }, envFile: 'C:\\x\\desk.env', log: 'C:\\x\\kimaki.log' }).toString('utf16le')
+  const launcher = agentLauncher({ name: 'kimaki-hub', command: ['node.exe'], cwd: 'C:\\x', description: 'Kimaki', env: { PATH: 'C:\\bin' }, envFile: 'C:\\x\\desk.env', log: 'C:\\x\\kimaki.log' }).toString('utf16le')
   expect(withMore('task', launcher, 'PATH', (value) => { said.push(value); return ';C:\\n' })).toBe(launcher.replace('env("PATH") = "C:\\bin"', 'env("PATH") = "C:\\bin;C:\\n"'))
   expect(JSON.parse(withMore('background', '{"env":{"PATH":"/a","X":"1"}}', 'PATH', more(said))!)).toEqual({ env: { PATH: '/a:/n', X: '1' } })
   expect(said).toEqual(['/R&D', 'C:\\bin', '/a'])

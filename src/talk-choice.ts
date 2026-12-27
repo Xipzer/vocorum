@@ -13,6 +13,7 @@ import { whyNot } from './fetch-words.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { carried, keptOn, WAITS, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
 import { notWanted } from './not-wanted.ts'
+import { WINDOWS } from './platform.ts'
 import { BEST_COST, bestObstacle, card } from './talk-best.ts'
 import { chooseVoice, COST, hasOwnBot, lacking, roomFor, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
 import { VOICES } from './talk/voices.ts'
@@ -62,7 +63,7 @@ export async function talkSetupJob(config: HubConfig, paths: HubPaths, strength:
     const now = readProgress(paths)
     if (now?.id !== id) {
       console.log('Another choice was made: this one ends.')
-      endGroup(process.pid)
+      if (!WINDOWS) void endGroup(process.pid)
       process.exit(0)
     }
     writeWhole(progressFile(paths), JSON.stringify({ ...carried(now), id, strength, at: new Date().toISOString(), ...thisProcess(), ...next } satisfies Progress))
@@ -90,8 +91,9 @@ export async function talkSetupJob(config: HubConfig, paths: HubPaths, strength:
   }
 }
 
-/** A job is the first of its group (detach). */
-function endGroup(pid: number) {
+/** A job is the first of its group (detach). Windows has no groups, but knows who started whom. */
+async function endGroup(pid: number) {
+  if (WINDOWS) return void (await run('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => {}))
   try { process.kill(-pid) } catch { /* it leads none, or is gone */ }
 }
 
@@ -144,7 +146,7 @@ async function stop(paths: HubPaths) {
     fs.rmSync(progressFile(paths), { force: true })
     if (progress.pid && going(progress)) {
       const job = progress as { pid: number; started: string | null }
-      endGroup(job.pid)
+      await endGroup(job.pid)
       try { process.kill(job.pid) } catch { /* gone */ }
       for (let i = 0; i < 50 && stillRuns(job); i++) await new Promise((resolve) => setTimeout(resolve, 100))
     } else if (!progress.failed) await new Promise((resolve) => setTimeout(resolve, 300)) // It may have written once more.

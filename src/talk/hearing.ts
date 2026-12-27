@@ -31,7 +31,7 @@ export type Hearing = (on: EarsEvents) => EarsLike
 /** `ended`: the hearing broke off, and nothing more is heard. `best`: where the program on the graphics card listens. */
 export async function openHearing(programs: string, files: Files, ended: (error: Error) => void, { best, program = new URL(import.meta.url), stop }: { best?: string; program?: URL; stop?: AbortSignal } = {}): Promise<Hearing & { end(): Promise<void>; pid: number | undefined }> {
   // The bot's key is nothing for it.
-  const child = fork(fileURLToPath(program), [HEARS], { serialization: 'advanced', env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', ...NO_TELEMETRY } })
+  const child = fork(fileURLToPath(program), [HEARS], { serialization: 'advanced', windowsHide: true, env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', ...NO_TELEMETRY } })
   const tell = (order: Begin | Order) => void (child.connected && child.send(order, () => {}))
   let closing = false
   const end = () => ((closing = true), endProgram(child, () => child.connected && child.disconnect()))

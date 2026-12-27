@@ -26,7 +26,8 @@ test('plenty, some or none: by the share that is free, and by whether others wai
 test('it reads what the kernel says; what it cannot read is not taken for room', async () => {
   expect(readMemory('MemTotal:       8000000 kB\nMemFree:  1 kB\nMemAvailable:   4000000 kB\n', 'some avg10=7.25 avg60=0.00 avg300=0.00 total=1\nfull avg10=1.00')).toEqual({ all: 8000000 * 1024, free: 4000000 * 1024, waits: 7.25 })
   expect(readMemory('')).toBeNull()
-  expect(await memoryRoom(undefined, 'win32')).toBe('some')
+  expect(await memoryRoom(undefined, 'freebsd')).toBe('some')
+  expect(['plenty', 'some', 'none']).toContain(await memoryRoom(undefined, 'win32'))
   if (process.platform === 'linux') expect(['plenty', 'some', 'none']).toContain(await memoryRoom())
 })
 

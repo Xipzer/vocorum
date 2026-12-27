@@ -25,13 +25,16 @@ const GOOD = { platform: 'linux', arch: 'x64', trustsCerts: true, glibc: '2.39',
 test('each thing in the way is said in plain words, and nothing on a computer that will do', () => {
   expect(talkObstacles(GOOD)).toEqual([])
   expect(talkObstacles({ ...GOOD, node: '22.18.0', trustsCerts: false })[0]).toMatch(/newer Node\.js: 22\.19 or later.*This one is 22\.18\.0.*rest of Vocorum runs/)
-  for (const [platform, arch] of [['darwin', 'x64'], ['win32', 'x64'], ['linux', 'arm64']]) expect(talkObstacles({ ...GOOD, platform, arch })[0]).toMatch(/preview for Linux.*Apple's own chip.*your phone/)
+  for (const [platform, arch] of [['darwin', 'x64'], ['win32', 'arm64'], ['linux', 'arm64']]) expect(talkObstacles({ ...GOOD, platform, arch })[0]).toMatch(/preview for Linux and Windows.*Apple's own chip.*your phone/)
   const mac = { ...GOOD, platform: 'darwin', arch: 'arm64', glibc: null, cpu: null, release: '23.0.0' }
   expect(talkObstacles(mac)).toEqual([])
   expect(talkObstacles({ ...mac, arch: 'x64', chip: 'Apple M2' })).toEqual([expect.stringMatching(/Node\.js made for Apple's chip.*made for Intel/)])
   expect(talkObstacles({ ...mac, release: '22.6.0' })).toEqual(['Talk needs macOS 14 or later.'])
   expect(talkObstacles({ ...mac, free: 1e9 })[0]).toMatch(/1\.0 GB are free/)
   expect(bestObstacle(null, false, 'darwin')).toMatch(/no Best for Apple's chip yet/)
+  // Windows has no glibc, and does not say what its processor can do: a slow one is found out by the trial.
+  expect(talkObstacles({ ...GOOD, platform: 'win32', glibc: null, cpu: null })).toEqual([])
+  expect(bestObstacle({ name: 'B', totalMb: 12282, freeMb: 9000 }, false, 'win32')).toMatch(/^Not on Windows yet/)
   expect(bestObstacle(null, false, 'linux')).toMatch(/NVIDIA graphics card with 4 GB/)
   expect(talkObstacles({ ...GOOD, glibc: null })[0]).toMatch(/Alpine/)
   expect(talkObstacles({ ...GOOD, glibc: '2.17' })[0]).toMatch(/glibc 2\.17/)

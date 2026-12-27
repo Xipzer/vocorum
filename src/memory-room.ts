@@ -3,6 +3,7 @@
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -36,7 +37,7 @@ export function falls() {
 /** What a program says, or nothing where it does not run: short of memory none can be started, which throws at once. */
 const said = async (program: string, ...args: string[]) => {
   try {
-    return (await run(program, args, { timeout: 5000 })).stdout
+    return (await run(program, args, { timeout: 5000, windowsHide: true })).stdout
   } catch {
     return ''
   }
@@ -49,6 +50,10 @@ export async function memoryRoom(fallen: (free: number) => number = () => 0, pla
     const now = readMemory(text('/proc/meminfo'), text('/proc/pressure/memory'))
     return now ? roomOf({ ...now, fell: fallen(now.free) }) : 'some'
   }
+  if (platform === 'win32') {
+    const free = os.freemem()
+    return roomOf({ free, all: os.totalmem(), fell: fallen(free) })
+  }
   if (platform !== 'darwin') return 'some'
   // 1: normal, 2: warning, 4: critical; and how much is free, in percent.
   const [level, percent] = (await said('/usr/sbin/sysctl', '-n', 'kern.memorystatus_vm_pressure_level', 'kern.memorystatus_level')).trim().split(/\s+/).map(Number)
@@ -56,9 +61,12 @@ export async function memoryRoom(fallen: (free: number) => number = () => 0, pla
   return level > 1 ? 'none' : percent > 25 ? 'plenty' : 'some'
 }
 
+export const BATTERY_MS = process.platform === 'win32' ? 5 * 60_000 : 30_000
 /** It runs on its battery, so nothing is kept only for speed. */
 export async function onBattery(platform: string = process.platform, power = '/sys/class/power_supply'): Promise<boolean> {
   if (platform === 'darwin') return (await said('/usr/bin/pmset', '-g', 'batt')).includes("'Battery Power'")
+  // 1: it gives, and nothing charges it. PowerShell takes a second for it, so it is asked seldom (BATTERY_MS).
+  if (platform === 'win32') return (await said('powershell.exe', '-NoProfile', '-NonInteractive', '-Command', '(Get-CimInstance Win32_Battery).BatteryStatus')).trim() === '1'
   try {
     // A mouse has a battery too: that one is not the system's.
     return fs.readdirSync(power).some((name) => text(`${power}/${name}/type`).trim() === 'Battery' && text(`${power}/${name}/scope`).trim() !== 'Device' && text(`${power}/${name}/status`).trim() === 'Discharging')

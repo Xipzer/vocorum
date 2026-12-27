@@ -15,12 +15,13 @@ import { fetchFile, type Fetched } from './fetch-file.ts'
 import { npmCommand } from './kimaki-setup.ts'
 import { machineTrust } from './machine-trust.ts'
 import { noMoreBeside } from './memory-short.ts'
-import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile, xml } from './platform.ts'
+import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, removeTask, serviceManager, startAgent, stopAgent, systemdFile, taskFile, WINDOWS, xml } from './platform.ts'
 import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, hasBest, lacksOfBest } from './talk-best.ts'
 import { CARD_VOICE_DISK_BYTES } from './talk-card.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { FIRST_VOICE, isKokoro, VOICES, type TalkVoice } from './talk/voices.ts'
-import { writeWhole } from './whole-file.ts'
+import { move, writeWhole } from './whole-file.ts'
+import { putWindowsRuntime } from './windows-runtime.ts'
 
 const run = promisify(execFile)
 const repo = path.resolve(import.meta.dirname, '..')
@@ -183,15 +184,15 @@ function measured(at: TalkPaths): string | null {
 
 /** What is in the way on this computer, in words a person can act on. */
 export function talkObstacles({ platform = process.platform, arch = process.arch, node = process.versions.node, trustsCerts = typeof tls.setDefaultCACertificates === 'function', glibc = glibcVersion(), cpu = cpuFlags(), memory = os.totalmem(), release = os.release(), chip = os.cpus()[0]?.model ?? '', free, lacks = COST.diskGb * 1e9 }: { platform?: string; arch?: string; node?: string; trustsCerts?: boolean; glibc?: string | null; cpu?: string | null; memory?: number; release?: string; chip?: string; free?: number; lacks?: number } = {}): string[] {
-  const mac = platform === 'darwin' && arch === 'arm64'
+  const mac = platform === 'darwin' && arch === 'arm64', linux = platform === 'linux'
   if (platform === 'darwin' && !mac && chip.startsWith('Apple')) return ["Talk needs the Node.js made for Apple's chip. This one is made for Intel, and the Mac only translates it. Install the arm64 one from https://nodejs.org, then run this again."]
-  if (!mac && (platform !== 'linux' || arch !== 'x64')) return ["Talk is a preview for Linux on a 64-bit Intel or AMD computer, and for a Mac with Apple's own chip (M1 or later). This one cannot run it yet; your phone, tablet and other devices can use it with a hub on one of those."]
+  if (!mac && !((linux || platform === 'win32') && arch === 'x64')) return ["Talk is a preview for Linux and Windows on a 64-bit Intel or AMD computer, and for a Mac with Apple's own chip (M1 or later). This one cannot run it yet; your phone, tablet and other devices can use it with a hub on one of those."]
   const out: string[] = []
   // Darwin 23 is macOS 14: ONNX Runtime is built for that.
   if (mac && parseInt(release) < 23) out.push('Talk needs macOS 14 or later.')
   if (!trustsCerts) out.push(`Talk needs a newer Node.js: 22.19 or later, or 24.5 or later. This one is ${node}. The rest of Vocorum runs on it as it is. Install a newer one from https://nodejs.org, then run this again.`)
   const [major = 0, minor = 0] = (glibc ?? '0').split('.').map(Number)
-  if (!mac && (major < 2 || (major === 2 && minor < 28))) out.push(glibc ? `Talk needs a Linux from about 2019 or later (glibc 2.28, as in Debian 10 or Ubuntu 20.04). This one has glibc ${glibc}.` : 'Talk needs a Linux with glibc, such as Ubuntu, Debian or Fedora. This one (Alpine, perhaps) has another C library.')
+  if (linux && (major < 2 || (major === 2 && minor < 28))) out.push(glibc ? `Talk needs a Linux from about 2019 or later (glibc 2.28, as in Debian 10 or Ubuntu 20.04). This one has glibc ${glibc}.` : 'Talk needs a Linux with glibc, such as Ubuntu, Debian or Fedora. This one (Alpine, perhaps) has another C library.')
   if (cpu !== null && !cpu.includes('avx2')) out.push('Talk needs a processor from about 2013 or later (with AVX2) to listen in time. This one is older, or a virtual machine hides it.')
   if (memory < 3.5 * 1024 ** 3) out.push(`Talk needs about ${COST.memoryGb} GB of memory for itself. This computer has ${(memory / 1024 ** 3).toFixed(1)} GB in all.`)
   if (free !== undefined && free < lacks + 1e9) out.push(`Talk needs ${(lacks / 1e9 + 1).toFixed(1)} GB free on the disk of the hub's computer. ${(free / 1e9).toFixed(1)} GB are free.`)
@@ -211,7 +212,8 @@ function cpuFlags(): string | null {
   }
 }
 
-export const talkTerms = (strength: TalkStrength = 'light') => `Talk to a thread aloud (preview: Linux and Mac, English)
+const licences = () => (WINDOWS ? [...LICENCES, ['and is built on', 'the Microsoft Visual C++ runtime', 'Microsoft Visual Studio licence, redistributable files', 'https://learn.microsoft.com/visualstudio/releases/2022/redistribution']] : LICENCES)
+export const talkTerms = (strength: TalkStrength = 'light') => `Talk to a thread aloud (preview: Linux, Windows and Mac, English)
 
 You speak, your words are posted to the thread as your own message, and the agent's answer is read to
 you. Hearing and voice run on this computer: no speech service is used. The agent's AI provider gets your
@@ -228,7 +230,7 @@ ${strength === 'best' ? `  Download   about ${(COST.downloadGb + BEST_BYTES / 1e
   With less than two free cores the answers come late and in pieces; setup tries it and says so.`}
 
 What it fetches, each from its maker. By going on you accept their licences:
-${[...LICENCES, ...(strength === 'best' ? BEST_LICENCES : [])].map(([what, name, licence, link]) => `  ${what}: ${name}\n    ${licence}: ${link}`).join('\n')}
+${[...licences(), ...(strength === 'best' ? BEST_LICENCES : [])].map(([what, name, licence, link]) => `  ${what}: ${name}\n    ${licence}: ${link}`).join('\n')}
 
 It makes a bot called Talk, the only one that may post what you say in a talk, and only while you are in it.
 Take it all away again with: vocorum talk remove
@@ -236,21 +238,32 @@ Take it all away again with: vocorum talk remove
 
 // --- fetching
 
-async function fetchPackages(at: TalkPaths) {
+/** npm says nothing of how far it is, but keeps all it downloads in this folder. */
+const kept = (dir: string) => fs.readdirSync(dir, { recursive: true }).reduce<number>((sum, name) => sum + (fs.statSync(path.join(dir, String(name)), { throwIfNoEntry: false })?.size ?? 0), 0)
+
+/** `ready`: before the new ones take the place of those that are here. */
+async function fetchPackages(at: TalkPaths, got: (bytes: number) => void, ready: () => Promise<unknown>) {
   const dir = `${at.programs}.part`
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(PACKAGES, file), path.join(dir, file))
   const [cmd, args] = npmCommand()
-  await run(cmd, [...args, 'ci', '--ignore-scripts', '--no-fund', '--no-audit', '--cache', path.join(dir, 'download')], { cwd: dir, timeout: 15 * 60_000, maxBuffer: 16 << 20 })
-  fs.rmSync(path.join(dir, 'download'), { recursive: true, force: true })
+  const download = path.join(dir, 'download')
+  fs.mkdirSync(download)
+  const look = setInterval(() => {
+    try { got(Math.min(kept(download), PACKAGES_BYTES)) } catch { /* a file of it went as it was looked at */ }
+  }, 2000)
+  await run(cmd, [...args, 'ci', '--ignore-scripts', '--no-fund', '--no-audit', '--cache', download], { cwd: dir, timeout: 15 * 60_000, windowsHide: true, maxBuffer: 16 << 20 }).finally(() => clearInterval(look))
   // ONNX Runtime comes with its libraries for every kind of computer: 250 MB of them for others.
   const libraries = path.join(dir, 'node_modules/onnxruntime-node/bin')
   for (const api of fs.readdirSync(libraries)) for (const system of fs.readdirSync(path.join(libraries, api))) for (const arch of fs.readdirSync(path.join(libraries, api, system))) {
     if (system !== process.platform || arch !== process.arch) fs.rmSync(path.join(libraries, api, system, arch), { recursive: true })
+    else if (WINDOWS) await putWindowsRuntime([path.join(libraries, api, system, arch)], download)
   }
-  fs.rmSync(at.programs, { recursive: true, force: true })
-  fs.renameSync(dir, at.programs)
+  fs.rmSync(download, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  await ready()
+  fs.rmSync(at.programs, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  await move(dir, at.programs)
 }
 
 // --- the bot
@@ -311,6 +324,12 @@ async function serviceOf(paths: HubPaths) {
   return { name: `${hub}-talk-preview`, description: 'Talk to a thread on Vocorum', after: hub, command: [...command, 'talk', 'run'], envFile: at.env, env: { PATH: process.env['PATH'] ?? '', VOCORUM_DIR: paths.root }, cwd: at.root, log: at.log, pid: at.pid, port: 0 }
 }
 
+/** Ends the Talk that runs. Windows asks no program to end: what it left says nothing about the memory then. */
+async function end(talk: Awaited<ReturnType<typeof serviceOf>>, at: TalkPaths) {
+  await stopAgent(talk)
+  fs.rmSync(at.runs, { force: true })
+}
+
 // --- the commands
 
 /** `got`: how much of the download is here, 0 to 1. */
@@ -326,13 +345,9 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
   if (!(await agree(talkTerms(strength)))) return null
 
   fs.mkdirSync(at.root, { recursive: true, mode: 0o700 })
+  const talk = await serviceOf(paths)
   const all = lacking(at, strength) || 1
   let here = 0
-  if (!hasPackages(at)) {
-    say('Getting the programs it runs on (about 120 MB)')
-    await fetchPackages(at)
-    got((here += PACKAGES_BYTES) / all)
-  }
   for (const m of Object.values(MODELS)) {
     if (hasModel(at, m)) continue
     say(`Getting ${m.name} (${m.bytes < 1e6 ? 'small' : `${Math.round(m.bytes / 1e6)} MB`})`)
@@ -353,6 +368,7 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
       const tenth = Math.floor((bytes / best) * 10)
       if (tenth > told && tenth < 10) say(`  ${(told = tenth) * 10}%`)
     }, hasOwnVoice(at))
+    here += best
   }
   const styles = VOICES.map(styleOf)
   try {
@@ -360,13 +376,17 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
   } catch (error) {
     say(`${(error as Error).message} Talk runs without it.`)
   }
+  if (!hasPackages(at)) {
+    say('Getting the programs it runs on (about 120 MB)')
+    // Last: Windows replaces no program that runs, so Talk ends for it, and a download that breaks off leaves it on.
+    await fetchPackages(at, (bytes) => got((here + bytes) / all), async () => WINDOWS && (await end(talk, at)))
+    got((here += PACKAGES_BYTES) / all)
+  }
+  await makeBot(config, paths, replace)
+  await end(talk, at)
   // Models of an earlier version.
   const wanted = new Set<string>([...Object.values(MODELS), ...styles].map((m) => m.name))
   for (const name of fs.readdirSync(at.models)) if (!wanted.has(name)) fs.rmSync(path.join(at.models, name))
-
-  await makeBot(config, paths, replace)
-  const talk = await serviceOf(paths)
-  await stopAgent(talk)
   fs.rmSync(at.ready, { force: true })
   fs.rmSync(at.speed, { force: true })
   if (strength === 'best') fs.writeFileSync(at.strength, 'best\n')
@@ -385,7 +405,7 @@ export async function talkStop(paths: HubPaths): Promise<string[]> {
   const at = talkPaths(paths)
   const talk = await serviceOf(paths)
   const done: string[] = []
-  await stopAgent(talk)
+  await end(talk, at)
   const unit = systemdFile(talk.name)
   if (fs.existsSync(unit) && fs.readFileSync(unit, 'utf8').includes(`EnvironmentFile=${at.env}\n`)) {
     await run('systemctl', ['--user', 'disable', talk.name]).catch(() => {})
@@ -398,6 +418,12 @@ export async function talkStop(paths: HubPaths): Promise<string[]> {
   if (process.platform === 'darwin' && fs.existsSync(agent) && fs.readFileSync(agent, 'utf8').includes(`<string>${xml(at.log)}</string>`)) {
     fs.rmSync(agent)
     done.push(`The service ${launchdLabel(talk.name)} is stopped and removed`)
+  }
+  const task = taskFile(at.root, talk.name)
+  if (WINDOWS && fs.existsSync(task)) {
+    await removeTask(talk.name)
+    fs.rmSync(task)
+    done.push(`The task ${talk.name} is stopped and removed`)
   }
   return done
 }

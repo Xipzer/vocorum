@@ -76,6 +76,7 @@ const WSL_TOOL = '/usr/lib/wsl/lib/nvidia-smi'
 export type Card = { name: string; totalMb: number; freeMb: number }
 /** The NVIDIA card with the most room, by the tool that comes with its driver. */
 export async function card(): Promise<Card | null> {
+  if (process.platform !== 'linux') return null
   // Under Windows' Linux the tool is not on every service's PATH.
   for (const tool of ['nvidia-smi', WSL_TOOL]) {
     const out = await run(tool, ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'], { timeout: 5000 }).catch(() => null)
@@ -152,6 +153,7 @@ export const roomOnCard = ({ totalMb, freeMb, fell = 0 }: Omit<Card, 'name'> & {
 /** Why Best cannot run here, or null. `running`: it holds its own part of the card already. */
 export function bestObstacle(found: Card | null, running = false, platform: string = process.platform): string | null {
   if (platform === 'darwin') return "Needs an NVIDIA graphics card. There is no Best for Apple's chip yet."
+  if (platform === 'win32') return 'Not on Windows yet. Light runs on the processor.'
   if (!found) return 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
   if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 4 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
   if (!running && found.freeMb < FREE_MB) return `Needs 2.8 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`

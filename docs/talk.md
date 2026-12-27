@@ -3,8 +3,8 @@
 Say it instead of typing it: your words are posted to the thread as your own message, and the
 agent's answer is read to you as it comes.
 
-**This is a preview: Linux and Mac, English.** The computer that runs your hub needs Linux, or is a Mac with Apple's own
-chip. You can talk from any
+**This is a preview: Linux, Windows and Mac, English.** The computer that runs your hub needs Linux or Windows, or is a Mac
+with Apple's own chip. You can talk from any
 device that is signed in to it, a phone too. It has not been tried on a small computer
 itself, only with its processor and memory held down: with the power of two processor cores the answers began after
 about 4 seconds, with that of one core after 8 to 10, and they came in pieces.
@@ -17,7 +17,7 @@ agent gets your message as it gets a typed one, so its AI provider sees the text
 
 | | |
 |---|---|
-| Computer | Linux on a 64-bit Intel or AMD processor with AVX2 (from about 2013), glibc 2.28 or later. Not Alpine, not ARM. Or a Mac with Apple's own chip (M1 or later) and macOS 14 or later |
+| Computer | Linux on a 64-bit Intel or AMD processor with AVX2 (from about 2013), glibc 2.28 or later. Not Alpine, not ARM. Or Windows on such a processor. Or a Mac with Apple's own chip (M1 or later) and macOS 14 or later |
 | Node.js | 22.19 or later, or 24.5 or later. The rest of Vocorum also runs on 22.16 |
 | Download and disk | About 1.1 GB |
 | Memory | About 1.8 GB while you talk, 0.1 GB when it rests |
@@ -46,7 +46,7 @@ Everything else is the same in both, the voice too. Light is always set up besid
 its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. Best is tried
 again after each talk. When the card is
 full, or its driver older than 580, the voice alone goes on from the processor, and tries the card again every ten
-minutes. AMD and Intel cards are not used yet, and there is no Best on a Mac yet.
+minutes. AMD and Intel cards are not used yet, and there is no Best on a Mac or on Windows yet.
 
 ## Turn it on
 
@@ -146,6 +146,7 @@ backup: after a restore Talk is off, and you turn it on again.
 | End of your turn | [Smart Turn 3.2](https://huggingface.co/pipecat-ai/smart-turn-v3) | BSD 2-Clause |
 | Pauses | [Silero VAD](https://github.com/snakers4/silero-vad) | MIT |
 | Runs the models | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT |
+| What that runs on, on Windows | Microsoft's Visual C++ runtime, as [msvc-runtime](https://pypi.org/project/msvc-runtime/) carries it. It goes into Talk's own folder, and nothing is installed in Windows | [Microsoft's licence for redistributable files](https://learn.microsoft.com/visualstudio/releases/2022/redistribution) |
 | Joins the call | [discord.js](https://github.com/discordjs/discord.js) | Apache 2.0 |
 
 None of it is part of Vocorum: `vocorum talk setup` fetches it to your computer. Only the samples of the voices, made with

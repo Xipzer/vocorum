@@ -353,7 +353,7 @@ export async function serviceManager(): Promise<'systemd' | 'launchd' | 'task' |
 
 export type AgentService = { name: string; description: string; command: string[]; envFile: string; env: Record<string, string>; cwd: string; log: string; after?: string; pid: string }
 
-const taskFile = (root: string, service: string) => path.join(root, `${service}.vbs`)
+export const taskFile = (root: string, service: string) => path.join(root, `${service}.vbs`)
 export const systemdFile = (service: string) => path.join(os.homedir(), `.config/systemd/user/${service}.service`)
 
 export function readEnv(file: string): Record<string, string> {
@@ -466,7 +466,7 @@ export async function startAgentsAgain(...roots: string[]): Promise<string[]> {
 }
 
 // Stops it and waits until it has ended; its definition stays, so it starts again with startAgent or
-// with the computer. `port`: one it listens on, by which Windows finds it.
+// with the computer. `port`: one it listens on, by which Windows finds it; 0: it writes its process id there itself.
 export async function stopAgent(service: { name: string; pid: string; port: number }): Promise<void> {
   const manager = await serviceManager()
   const domain = `gui/${process.getuid?.()}`
@@ -474,11 +474,11 @@ export async function stopAgent(service: { name: string; pid: string; port: numb
   else if (manager === 'launchd') await out('launchctl', ['bootout', `${domain}/${launchdLabel(service.name)}`], 60_000)
   else if (manager === 'task') {
     await out('schtasks', ['/End', '/TN', taskName(service.name)])
-    const pid = await pidOnPort(service.port)
+    const pid = service.port ? await pidOnPort(service.port) : null
     if (pid) await out('taskkill', ['/PID', String(pid), '/T', '/F'])
   }
   if (manager === 'launchd') await gone(async () => (await launchdState(service.name)) === null, 20_000)
-  if (manager === 'task') await gone(async () => (await pidOnPort(service.port)) === null, 10_000)
+  if (manager === 'task' && service.port) await gone(async () => (await pidOnPort(service.port)) === null, 10_000)
   fs.rmSync(startFile(service.pid), { force: true })
   await endBackground(service.pid)
 }
@@ -647,7 +647,7 @@ async function installAgentService(service: AgentService, root: string, keep: bo
   throw new Error('No service manager here')
 }
 
-export function agentLauncher(service: Pick<AgentService, 'command' | 'cwd' | 'description' | 'env' | 'envFile' | 'log'>): Buffer {
+export function agentLauncher(service: Pick<AgentService, 'name' | 'command' | 'cwd' | 'description' | 'env' | 'envFile' | 'log'>): Buffer {
   const vbs = (s: string) => s.replace(/"/g, '""')
   const quote = (s: string) => `""${vbs(s)}""`
   const cmd = service.command.map(quote).join(' ')
@@ -669,7 +669,7 @@ For Each text In Split(file.ReadText, vbLf)
   End If
 Next
 file.Close
-${Object.entries(service.env).map(([k, v]) => `env("${vbs(k)}") = "${vbs(v)}"`).join('\n')}
+${Object.entries({ ...service.env, VOCORUM_TASK: service.name }).map(([k, v]) => `env("${vbs(k)}") = "${vbs(v)}"`).join('\n')}
 shell.CurrentDirectory = "${vbs(service.cwd)}"
 Do
   code = shell.Run("cmd /c ""${cmd} >> ${quote(service.log)} 2>&1""", 0, True)
