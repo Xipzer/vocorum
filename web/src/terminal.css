@@ -91,6 +91,7 @@ html[data-shell][data-voice='on'] .side-main { --dock-space: calc(var(--panel-h)
   .tm-record { padding: 12px 16px 32px; }
   .tm-unread { padding: 12px 16px 0; }
   .tm-record > li { flex-wrap: wrap; gap: 0 12px; }
+  .tm-record .num { flex: none; width: auto; white-space: nowrap; }
   .tm-record-what { order: 1; flex: 1 0 100%; }
   .tm-remove::after { content: ''; position: absolute; inset: -12px -8px; }
   .shell-mark.on-page { position: absolute; left: 8px; right: 8px; top: calc(var(--screen-top) + var(--header) + 8px); bottom: auto; height: var(--hit); z-index: 3; }
