@@ -10,6 +10,8 @@ import type { Kit } from './homes.ts'
 
 const SLOW = 2 * 1024 * 1024
 let rate = SLOW
+/** Until when a line that all connections share is taken. */
+let taken: number | null = null
 const open = new Set<net.Socket>()
 /** What has gone up to the hub, of all files and words. */
 let flowed = 0
@@ -28,7 +30,9 @@ export async function slowed(port: number) {
       flowed += bytes.length
       to.write(bytes)
       from.pause()
-      setTimeout(() => from.resume(), (bytes.length / rate) * 1000)
+      const now = Date.now(), ms = (bytes.length / rate) * 1000
+      if (taken !== null) taken = Math.max(now, taken) + ms
+      setTimeout(() => from.resume(), taken === null ? ms : taken - now)
     })
     to.pipe(from)
     const end = () => { open.delete(from); from.destroy(); to.destroy() }
@@ -40,8 +44,8 @@ export async function slowed(port: number) {
 }
 const cutLines = () => { for (const s of open) s.destroy() }
 export const line = {
-  /** Bytes a second. */
-  is(bytes: number) { rate = bytes },
+  /** Bytes a second: each connection's, or all of them together (`shared`), as on a real line. */
+  is(bytes: number, shared = false) { rate = bytes; taken = shared ? 0 : null },
   /** All that went up over it so far. */
   up: () => flowed,
   cut: cutLines,
