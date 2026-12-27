@@ -170,13 +170,17 @@ export function eventApplied(type: string) {
 // and for how long, by whose word that was, and how often its time was lost while it worked.
 export const runLog = { seen: 0, clockLost: 0, away: {} as Record<string, { n: number; ms: number; max: number }> }
 
+// Whether the app's web view draws at the screen's full rate, as the app wrote it on the page: "off" where nothing holds
+// it near 60, else why not. Without it a log of 60 pictures a second does not say whose limit that was.
+const fullRate = () => document.documentElement.dataset['fullRate']
+
 function save() {
   if (!dirty) return
   dirty = false
   const rounded = Object.fromEntries(Object.entries(totals).map(([type, t]) => [type, { n: t.n, ms: Math.round(t.ms), script: Math.round(t.script), max: Math.round(t.max), slow: t.slow }]))
   try {
     const parts = Object.fromEntries(Object.entries(renders).map(([id, r]) => [id, { n: r.n, ms: Math.round(r.ms), max: Math.round(r.max) }]))
-    const log = JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow, motionTotals, motions, longFrames, keys: keyLog(), scenes, runs: runLog })
+    const log = JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow, motionTotals, motions, longFrames, keys: keyLog(), scenes, runs: runLog, fullRate: fullRate() })
     localStorage.setItem('perf', log)
     // And to the hub, so a phone's log can be read where the hub runs (no text, no ids in it).
     void fetch('/client/perf', { method: 'PUT', body: log, headers: { 'content-type': 'application/json' }, credentials: 'same-origin', keepalive: log.length < 60_000 }).catch(() => {})
@@ -239,7 +243,7 @@ if (port && typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 /** For tests and the console (`perfLog()`). */
-export const perfLog = () => ({ since, totals, draws, slow, motionTotals, motions, longFrames, keys: keyLog(), scenes, runs: runLog, feel: [...felt], ...(typeof document !== 'undefined' && { scene: scene() }) })
+export const perfLog = () => ({ since, totals, draws, slow, motionTotals, motions, longFrames, keys: keyLog(), scenes, runs: runLog, feel: [...felt], ...(typeof document !== 'undefined' && { fullRate: fullRate(), scene: scene() }) })
 if (typeof window !== 'undefined') Object.assign(window, { perfLog })
 
 /** For tests: resolves when the event being timed has been measured (its next task ran). */
