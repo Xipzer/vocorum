@@ -285,7 +285,12 @@ mod ios {
     }
   }
 
-  static TURNS: Semaphore = Semaphore::const_new(BEGUN_MOST);
+  /// By the hub's label: one that takes nothing holds up no file for another.
+  fn turns(label: &str) -> Arc<Semaphore> {
+    static TURNS: OnceLock<Mutex<HashMap<String, Arc<Semaphore>>>> = OnceLock::new();
+    let mut all = TURNS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    all.entry(label.into()).or_insert_with(|| Arc::new(Semaphore::new(BEGUN_MOST))).clone()
+  }
   static ROOMS: Rooms = Rooms::new();
 
   /// The file of it, with the room it takes on the phone where it was not prepared. `parts`: without them it needs and keeps
@@ -314,11 +319,11 @@ mod ios {
 
   pub async fn upload(home: &Home, id: String, form: Form, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
     // Two pages may name an upload alike.
-    let (token, place, name) = (own_token(home, &token), crate::away::place(), parts.clone());
+    let (token, place, name, turns) = (own_token(home, &token), crate::away::place(&home.label), parts.clone(), turns(&home.label));
     let run = |stop: Arc<Stop>| async {
       let stop = stop;
       let _turn = tokio::select! {
-        turn = TURNS.acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
+        turn = turns.acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
         _ = stop.ended() => return Err(CANCELLED.into()),
       };
       let _busy = crate::away::busy();

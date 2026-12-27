@@ -122,15 +122,16 @@ impl Up {
       let mine = self.number.as_ref().map_or(self.place.load(Ordering::SeqCst), |place| place.0);
       // How many the page still brings is not known here.
       let known = |nth: String| if self.number.is_some() { nth.split(" of ").next().unwrap_or_default().into() } else { nth };
-      let _ = places().nth(mine).map(|nth| self.nth.set(known(nth)));
+      let _ = places().get(hub(&self.name)).and_then(|places| places.nth(mine)).map(|nth| self.nth.set(known(nth)));
     }
     self.nth.get()
   }
 
-  /// Whether as many as go at once are before it on the line. What iOS sends takes no place there.
+  /// Whether as many as go at once are before it on the line to its hub: one hub that takes nothing holds up no file for
+  /// another. What iOS sends takes no place there.
   fn waits(&self) -> bool {
     let (mine, rest) = (self.place.load(Ordering::SeqCst), |up: &Up| up.have.load(Ordering::SeqCst) < up.size);
-    let before = |up: &Up| up.place.load(Ordering::SeqCst) < mine && rest(up) && !up.handed.load(Ordering::SeqCst) && !earlier_ones().contains(&up.name);
+    let before = |up: &Up| hub(&up.name) == hub(&self.name) && up.place.load(Ordering::SeqCst) < mine && rest(up) && !up.handed.load(Ordering::SeqCst) && !earlier_ones().contains(&up.name);
     rest(self) && ups().values().filter(|up| before(up)).count() >= AT_ONCE
   }
 
@@ -231,7 +232,7 @@ pub fn whole(label: &str, upload: &str) {
 /// time iOS wakes the app. So it waits for as long as iOS has the upload, or until he is back.
 pub async fn may_begin(label: &str, key: &str) {
   let with_ios = || {
-    let named: Vec<_> = keys().iter().filter(|(name, of)| *of == key && name.split_once(' ').is_some_and(|(of, _)| of == label)).map(|(name, _)| name.clone()).collect();
+    let named: Vec<_> = keys().iter().filter(|(name, of)| *of == key && hub(name) == label).map(|(name, _)| name.clone()).collect();
     AWAY.load(Ordering::SeqCst) && named.iter().any(|name| ups().get(name).is_some_and(|up| up.handed.load(Ordering::SeqCst) || (sleeping() && up.given.load(Ordering::SeqCst))) || earlier_ones().contains(name))
   };
   let mut turn = turns().subscribe();
@@ -270,13 +271,19 @@ fn name(home: &Home, upload: &str) -> String {
   format!("{} {upload}", home.label)
 }
 
+/// The label of the hub that a `name` is of.
+fn hub(name: &str) -> &str {
+  name.split(' ').next().unwrap_or_default()
+}
+
 /// It stands in an address and in a file's name.
 fn is_id(upload: &str) -> bool {
   (1..=80).contains(&upload.len()) && upload.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-/// A file's place in his order, from Send until it is over with, also while it is not ready yet.
-pub struct Place(u64);
+/// A file's place in his order, from Send until it is over with, also while it is not ready yet; and the label of the hub it
+/// goes to. No hub hears of how many go to another.
+pub struct Place(u64, String);
 
 #[derive(Default)]
 struct Places {
@@ -301,18 +308,20 @@ impl Places {
   }
 }
 
-fn places() -> std::sync::MutexGuard<'static, Places> {
-  static PLACES: Mutex<Places> = Mutex::new(Places { next: 0, first: 0, open: 0 });
-  PLACES.lock().unwrap_or_else(|e| e.into_inner())
+fn places() -> std::sync::MutexGuard<'static, HashMap<String, Places>> {
+  static PLACES: OnceLock<Mutex<HashMap<String, Places>>> = OnceLock::new();
+  PLACES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn place() -> Place {
-  Place(places().take())
+pub fn place(label: &str) -> Place {
+  Place(places().entry(label.into()).or_default().take(), label.into())
 }
 
 impl Drop for Place {
   fn drop(&mut self) {
-    places().open -= 1;
+    if let Some(places) = places().get_mut(&self.1) {
+      places.open -= 1;
+    }
   }
 }
 
@@ -443,7 +452,7 @@ pub fn keep(home: &Home, upload: &str, from: u64, at: u64, size: u64, bytes: &[u
     let new = || {
       let mut up = Up::new(home, upload, &file, from, size, from);
       if let Some(up) = Arc::get_mut(&mut up) {
-        up.number = Some(place());
+        up.number = Some(place(&home.label));
       }
       up
     };
@@ -697,17 +706,25 @@ async fn bring_behind(home: Home, file: PathBuf, size: u64) -> Option<u16> {
 
 /// Log Out, or a hub that knows this device no more: nothing of his waits for it here, nor with iOS.
 pub fn empty(home: &Home) {
-  let mut names = vec![behind(home)];
-  names.extend(ups().keys().filter(|name| name.strip_prefix(&home.label).is_some_and(|rest| rest.starts_with(' ')) && **name != names[0]).cloned().collect::<Vec<_>>());
+  forget_all(&home.label);
+  let _ = std::fs::remove_dir_all(folder(home));
+}
+
+fn forget_all(label: &str) {
+  let behind = format!("{label} {BEHIND}");
+  let mut names = HashSet::from([behind.clone()]);
+  names.extend(ups().keys().filter(|name| hub(name) == label).cloned());
+  // Also what iOS has from an earlier start of the app.
+  names.extend(keys().extract_if(|name, _| hub(name) == label).map(|(name, _)| name));
+  earlier_ones().retain(|name| hub(name) != label);
   for name in names {
     ups().remove(&name);
     system::stop(&name, || ());
   }
   turned();
   if let Some(versions) = VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-    versions.remove(&behind(home));
+    versions.remove(&behind);
   }
-  let _ = std::fs::remove_dir_all(folder(home));
 }
 
 /// What a page left here that has ended since: it puts its files aside anew. What iOS was given goes away when iOS says
@@ -1212,8 +1229,7 @@ mod system {
   }
 
   pub fn tell(which: &str, line: String) {
-    let label = which.split(' ').next().unwrap_or_default();
-    let Some(home) = APP.get().and_then(|app| crate::homes::shell(app).of(label)) else { return };
+    let Some(home) = APP.get().and_then(|app| crate::homes::shell(app).of(super::hub(which))) else { return };
     tauri::async_runtime::spawn(async move { crate::reports::event(&home, "sent-on", line).await });
   }
 }
@@ -1383,7 +1399,7 @@ mod tests {
       let (way, token, photo) = (self.clone(), format!("{} {token}", self.0.name), self.dir().join("photo"));
       let (hash, key) = (crate::parts::hash(&photo).unwrap(), format!("box:{}", self.0.name));
       tokio::spawn(async move {
-        let place = place();
+        let place = place(&way.0.name);
         crate::parts::tries(&way, &token, Some(&key), |stop| {
           let (way, photo, key, place) = (&way, &photo, &key, &place);
           async move {
@@ -2220,7 +2236,7 @@ mod tests {
   /// Photos of the library, as `film`, in his order.
   fn photos(names: &[&str]) -> (Vec<Arc<Going>>, Vec<Place>) {
     names.iter().map(|name| {
-      let (going, place) = (film(name), place());
+      let (going, place) = (film(name), place(hub(name)));
       going.0.place.store(place.0, Ordering::SeqCst);
       (Arc::new(going), place)
     }).unzip()
@@ -2242,7 +2258,7 @@ mod tests {
     let _one = alone().await;
     let mut going = film("brought");
     ups().remove("brought");
-    Arc::get_mut(&mut going.0).unwrap().number = Some(place());
+    Arc::get_mut(&mut going.0).unwrap().number = Some(place("brought"));
     assert!(going.0.nth().is_some_and(|nth| nth.starts_with("file ") && !nth.contains("of")), "{:?}", going.0.nth());
   }
 
@@ -2274,6 +2290,35 @@ mod tests {
     over("own 4", 0);
     within(2, || made()[2..] == [2, 1]).await;
     runs.iter().for_each(|(run, _)| run.abort());
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_takes_nothing_holds_up_no_file_for_another_and_hears_nothing_of_how_many_there_are() {
+    let _one = alone().await;
+    let (all, _places) = photos(&["hub-b 1", "hub-b 2", "hub-b 3", "own 1"]);
+    let nobody = Arc::new(AtomicBool::new(false));
+    let runs: Vec<_> = all.iter().map(|going| sends(going, &nobody, false)).collect();
+    within(2, || runs.iter().map(|(_, made)| made.load(Ordering::SeqCst)).collect::<Vec<_>>() == [1, 1, 0, 1]).await;
+    assert_eq!(all.iter().map(|going| going.0.nth().unwrap().as_str()).collect::<Vec<_>>(), ["file 1 of 3", "file 2 of 3", "file 3 of 3", "file 1 of 1"]);
+    runs.iter().for_each(|(run, _)| run.abort());
+  }
+
+  #[tokio::test]
+  async fn a_hub_he_leaves_has_nothing_with_ios_any_more_also_from_an_earlier_start_and_the_other_keeps_all() {
+    let _one = alone().await;
+    gone();
+    for name in ["hub-b old", "own old", "hub-bc old"] {
+      earlier(name, "sha256-left");
+    }
+    let _going = [film("hub-b new"), film("own new")];
+    system::SAID.lock().unwrap().clear();
+    forget_all("hub-b");
+    let mut stops: Vec<_> = said().into_iter().filter(|said| said.starts_with("stop")).collect();
+    stops.sort();
+    assert_eq!(stops, ["stop hub-b left behind", "stop hub-b new", "stop hub-b old"]);
+    assert!(!earlier_ones().contains("hub-b old") && earlier_ones().contains("own old") && earlier_ones().contains("hub-bc old"));
+    assert!(!keys().contains_key("hub-b old") && keys().contains_key("own old"));
+    keys().retain(|_, key| key != "sha256-left");
   }
 
   #[tokio::test]

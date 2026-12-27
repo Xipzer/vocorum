@@ -471,7 +471,7 @@ mod tests {
     let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
     let path = std::env::temp_dir().join(format!("vocorum-parts-whole-{}", std::process::id()));
     std::fs::write(&path, &whole).unwrap();
-    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place() };
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place("own") };
     let (hub, told) = (Hub::default(), std::cell::RefCell::new(Vec::new()));
     let sent = |n| told.borrow_mut().push(n);
     let cut = rest(&file, "/up", 0, &sent, |m, to, body| hub.ask(m, to, body, 3, 0)).await;
@@ -528,7 +528,7 @@ mod tests {
     let whole: Vec<u8> = (0..2_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
     let path = std::env::temp_dir().join(format!("vocorum-parts-line-{}", std::process::id()));
     std::fs::write(&path, &whole).unwrap();
-    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place() };
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place("own") };
     let kept = Arc::new(Mutex::new(Vec::new()));
     let (old, new) = (hub_on_a_line(kept.clone(), 1_000_000).await, hub_on_a_line(kept.clone(), usize::MAX).await);
     // The network changed as the line went silent, and the app has a new one.
@@ -567,7 +567,7 @@ mod tests {
   async fn a_hub_that_never_agrees_where_it_is_ends_the_upload() {
     let path = std::env::temp_dir().join(format!("vocorum-parts-never-{}", std::process::id()));
     std::fs::write(&path, b"abc").unwrap();
-    let file = File { path: &path, size: 3, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place() };
+    let file = File { path: &path, size: 3, content_type: "image/jpeg", name: "a.jpg", key: "k", hash: None, begins: None, place: &away::place("own") };
     let never = rest(&file, "/up", 0, &|_| (), |_, _, _| std::future::ready(Err(UploadFailure { status: Some(409), message: "{\"have\":0}".into() }))).await;
     assert_eq!(never.unwrap_err().status, Some(409));
     std::fs::remove_file(path).unwrap();
