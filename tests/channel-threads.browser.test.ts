@@ -213,7 +213,10 @@ test.skipIf(!behaviour)('resting on a text channel with active threads previews 
     const allHover = await popout(p).locator('.threads-popout-all').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).textDecorationLine])
     expect(allHover).toEqual([rowHover, 'none'])
     expect(rowHover).not.toBe('rgba(0, 0, 0, 0)')
+    // Back on its row it stays as well, for as long as the pointer rests there.
     await row(p, ids['kimaki']!).hover()
+    await p.waitForTimeout(400)
+    expect(await popout(p).count(), 'back on the row').toBe(1)
     expect(await places(p)).toEqual(before)
     // Beside the list, level with the row.
     const side = (await p.locator('.sidebar .side-main').boundingBox())!

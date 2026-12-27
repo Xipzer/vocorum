@@ -1616,8 +1616,10 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setAt(wrap.current), at ? 0 : 220)
   }
-  const leave = () => {
+  // The popout is a child of the row's box, so React reports no enter when the pointer goes from it back to the row.
+  const leave = (e: React.MouseEvent) => {
     clearTimeout(timer.current)
+    if (e.relatedTarget instanceof Node && wrap.current?.contains(e.relatedTarget)) return
     timer.current = window.setTimeout(() => setAt(null), 150)
   }
   useEffect(() => () => clearTimeout(timer.current), [])
