@@ -460,7 +460,7 @@ impl Home {
     crate::away::empty(self);
     self.taken_back.empty();
     #[cfg(target_os = "ios")]
-    crate::photos::ready(self, Vec::new());
+    crate::photos::ready(self, Vec::new(), Default::default());
     self.pieces.forget();
     self.kept.empty();
   }
