@@ -5,8 +5,8 @@ import path from 'node:path'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { createClient } from '@libsql/client'
 import { Hub } from '../src/hub.ts'
+import { openSqlite } from '../src/sqlite.ts'
 import { behaviour, engine, startFold, webDir, type Fold } from './fold-kit.ts'
 import { NO_CHAT, pairedDevice, waitFor } from './helpers.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
@@ -239,7 +239,8 @@ test.skipIf(!behaviour)('a computer that does not come back is shown gone, and i
   await line.waitFor()
   // Its bot is let in no more: to the hub that is a computer that never comes back.
   await restart({ holdMs: 4000, meanwhile: async () => {
-    const db = createClient({ url: `file:${hub.options.paths.hubDb}` })
+    // The hub's own SQLite: a second one in the same program lets go of the file only later, and takes the next hub's log with it.
+    const db = openSqlite(hub.options.paths.hubDb)
     await db.execute("UPDATE bots SET secret_hash = 'another'")
     db.close()
   } })
