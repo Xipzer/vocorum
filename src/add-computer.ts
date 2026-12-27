@@ -17,6 +17,7 @@ import { deviceListener } from './config.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { ADMIN_MACHINE, machineName, TALK_MACHINE } from './machine-names.ts'
+import { machineTrust } from './machine-trust.ts'
 import { machineLabel } from './shown-name.ts'
 import { normalizeCode, randomCode, sha256, SHORT_CODE_LENGTH } from './store.ts'
 
@@ -244,18 +245,46 @@ export class AddComputer {
     throw new Refused(403, 'account', 'This computer is in Tailscale under another account')
   }
 
-  async handleJoin(req: http.IncomingMessage, res: http.ServerResponse) {
-    const send = (status: number, body: object) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
-    try {
+  handleJoin(req: http.IncomingMessage, res: http.ServerResponse) {
+    return this.answer(res, async () => {
       await this.gate(req)
-      if (req.method === 'GET') return send(200, { hub: this.hub.privateListener!.shortName })
+      if (req.method === 'GET') return { hub: this.hub.privateListener!.shortName }
       if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
       const body = await readJson<Row>(req)
-      return send(200, await this.inTurn(() => this.join(body)))
+      return this.inTurn(() => this.join(body))
+    })
+  }
+
+  /** With the reason of a no, which the other computer says in its own words. */
+  private async answer(res: http.ServerResponse, work: () => Promise<object>) {
+    const send = (status: number, body: object) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+    try {
+      return send(200, await work())
     } catch (error) {
       if (error instanceof Refused) return send(error.status, { error: error.message, why: error.why })
       throw error
     }
+  }
+
+  /** The open line, where this is its code. */
+  private async opens(codeHash: string): Promise<Row> {
+    // Counted first and in the store, so that many at once do not get more tries, nor a hub that starts again.
+    const [row] = await this.rows('UPDATE computer_lines SET tries = tries + 1 WHERE used_at IS NULL AND ended_at IS NULL AND tries < ? RETURNING *', [TRIES])
+    if (!row) {
+      const [last] = await this.rows('SELECT * FROM computer_lines ORDER BY made_at DESC LIMIT 1')
+      if (last && last['code_hash'] === codeHash && last['used_at'] != null) throw new Refused(410, 'used', 'This code was used already')
+      throw new Refused(410, last && last['ended_at'] == null && Number(last['tries']) >= TRIES ? 'tries' : 'none', 'No code works now')
+    }
+    if (Number(row['expires_at']) <= Date.now()) throw new Refused(410, 'expired', 'This code has expired')
+    if (row['code_hash'] !== codeHash) {
+      if (Number(row['tries']) >= TRIES) {
+        console.log('[computers] five wrong codes: the line is void')
+        await this.tell()
+        throw new Refused(410, 'tries', 'Five wrong codes')
+      }
+      throw new Refused(403, 'wrong', 'That is not the code')
+    }
+    return row
   }
 
   private async join(body: Row) {
@@ -269,23 +298,7 @@ export class AddComputer {
       if (!now || now.connected) throw new Refused(410, 'used', 'This code was used already')
       return this.key(String(mine['id']), now.name, String(mine['client_id']))
     }
-    // Counted first and in the store, so that many at once do not get more tries, nor a hub that starts again.
-    const [row] = await this.rows('UPDATE computer_lines SET tries = tries + 1 WHERE used_at IS NULL AND ended_at IS NULL AND tries < ? RETURNING *', [TRIES])
-    if (!row) {
-      const [last] = await this.rows('SELECT * FROM computer_lines ORDER BY made_at DESC LIMIT 1')
-      if (last && last['code_hash'] === codeHash && last['used_at'] != null) throw new Refused(410, 'used', 'This code was used already')
-      throw new Refused(410, last && last['ended_at'] == null && Number(last['tries']) >= TRIES ? 'tries' : 'none', 'No code works now')
-    }
-    const id = String(row['id'])
-    if (Number(row['expires_at']) <= Date.now()) throw new Refused(410, 'expired', 'This code has expired')
-    if (row['code_hash'] !== codeHash) {
-      if (Number(row['tries']) >= TRIES) {
-        console.log('[computers] five wrong codes: the line is void')
-        await this.tell()
-        throw new Refused(410, 'tries', 'Five wrong codes')
-      }
-      throw new Refused(403, 'wrong', 'That is not the code')
-    }
+    const row = await this.opens(codeHash), id = String(row['id'])
     if (body['check'] === true) {
       await this.rows('UPDATE computer_lines SET tries = 0, asking = ? WHERE id = ?', [host || 'A computer', id])
       await this.tell()
@@ -311,15 +324,62 @@ export class AddComputer {
   }
 
   /** /hub/computer, with its key: is it online, and `vocorum uninstall` there, which takes back this key and no other. */
-  async handleBot(req: http.IncomingMessage, machine: string) {
+  handleBot(req: http.IncomingMessage, res: http.ServerResponse, machine: string) {
+    return this.answer(res, () => this.ofComputer(req, machine))
+  }
+
+  private async ofComputer(req: http.IncomingMessage, machine: string) {
     if (!(await this.list()).added.some((c) => c.name === machine)) throw new HttpError(404, 'Not a computer that was added')
     if (req.method === 'GET') {
       const online = (await this.hub.sessions.machines()).some((m) => m.name === machine && m.online)
       if (online) await this.look()
       return { machine, online, guild: this.hub.options.config.guildId }
     }
+    if (req.method === 'POST') {
+      const body = await readJson<Row>(req)
+      return this.inTurn(() => this.discord(machine, body))
+    }
     if (req.method !== 'DELETE') throw new HttpError(405, 'Method not allowed')
     await this.remove(machine)
     return {}
+  }
+
+  /**
+   * Its own Kimaki on Discord works together with its agent (discord/added.ts), in the servers that came here from Discord
+   * already. Its key alone may not say so: the owner names who is in a server, here with a code. The one it came with counts
+   * for as long as it would have been good.
+   */
+  private async discord(machine: string, body: Row) {
+    const { hub } = this
+    if (machineTrust(hub.options.config, machine) === 'semi') throw new HttpError(403, 'Only the owner names the servers of this machine')
+    const asked = Array.isArray(body['servers']) ? body['servers'].filter((id): id is string => typeof id === 'string' && /^\d{1,20}$/.test(id)).slice(0, 100) : []
+    const here = await hub.twin.prisma.channel.findMany({ where: { guildId: { in: asked } }, select: { id: true, guildId: true } })
+    const came = await hub.store.cameFromDiscord(here.map((c) => c.id))
+    const known = new Set(here.filter((c) => came.has(c.id)).map((c) => c.guildId))
+    const servers = hub.guilds.filter((g) => known.has(g.id)).map(({ id, name }) => ({ id, name }))
+    if (!servers.length) return { servers, copy: hub.discordCopy.current.hub }
+    const now = await hub.guildsOf(machine), bot = (await hub.mirror.machineBots())[machine]
+    // Another bot than the one written down is another name for all it says there.
+    let owner = false, line: string | null = null
+    if (servers.some((g) => !now.includes(g.id)) || (bot && bot.discord_user_id !== body['discord_user_id'])) {
+      const [last] = await this.rows('SELECT used_at FROM computer_lines WHERE machine = ? AND used_at IS NOT NULL ORDER BY used_at DESC LIMIT 1', [machine])
+      if (!(Number(last?.['used_at']) > Date.now() - LINE_MS)) {
+        const code = normalizeCode(plain(body['code'], 40))
+        // Asked without one, nobody guessed.
+        if (!code) throw new Refused(403, 'code', 'This takes a code of the owner')
+        line = String((await this.opens(sha256(code)))['id'])
+      }
+      owner = true
+    }
+    // Before the code is spent: it may be the bot of another computer.
+    await hub.mirror.machineBot(machine, body, owner ? 'owner' : 'machine')
+    if (line) {
+      await this.rows('UPDATE computer_lines SET ended_at = ? WHERE id = ?', [Date.now(), line])
+      await this.tell()
+    }
+    await hub.store.setBotGuilds(machine, [...new Set([...now, ...servers.map((g) => g.id)])])
+    await hub.reload()
+    console.log(`[computers] ${machine} answers on Discord too, in ${servers.length} server(s)`)
+    return { servers, copy: hub.discordCopy.current.hub }
   }
 }

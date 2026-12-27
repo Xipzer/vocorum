@@ -291,4 +291,6 @@ test('the other computer needs Node alone: no package is asked for', { timeout: 
   const run = (...args: string[]) => execFileSync(process.execPath, [path.join(bare, 'bin/vocorum.js'), ...args], { env, encoding: 'utf8' })
   expect(run()).toContain('This computer was added to the hub my hub (192.0.2.1)')
   expect(run('uninstall')).toContain('Nothing changed.')
+  expect(run('discord', 'disconnect')).toContain('Discord is not connected.')
+  expect(() => run('discord', 'connect')).toThrow('There is no Kimaki on this computer that talks to Discord.')
 })

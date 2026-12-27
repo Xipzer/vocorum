@@ -16,7 +16,8 @@ import type { HubConfig, HubPaths } from '../config.ts'
 import { isDiscordCdn, withComponentFiles } from '../mirror-files.ts'
 import { findSecrets, HubAdmin, HubRefused, jobDir, mask, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { alreadyDrawn, type Drawn, LATE, REPLY_WINDOW } from './replies.ts'
-import { DiscordRest, snowflakeAt, snowflakeTime, TEXT_TYPES, THREAD_TYPES } from './rest.ts'
+import { DiscordRest, snowflakeAt, snowflakeTime, TEXT_TYPES } from './rest.ts'
+import { THREAD_TYPES } from '../access.ts'
 import { readSide } from './side.ts'
 
 type User = { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }

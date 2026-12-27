@@ -15,6 +15,9 @@ import type http from 'node:http'
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server'
 import { VIEW_HEADER } from './guest-view.ts'
 import { isShortCode, type DeviceRow, type HubStore } from './store.ts'
+import { HttpError } from './http-error.ts'
+
+export { HttpError }
 
 // __Host-: only ever sent back to this exact host, over HTTPS, for path /.
 export const SESSION_COOKIE = '__Host-hub_session'
@@ -46,15 +49,6 @@ const TYPED_LOCKED = 'Too many wrong codes were typed on this hub. Scan the QR c
 
 // Loaded on first use: it is ~25 MB of resident memory the idle hub does not need.
 const webauthn = () => import('@simplewebauthn/server')
-
-export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message)
-  }
-}
 
 // Tailscale named an account, and it is nobody's here. On its `reason` an app deletes what it kept of the hub, unsent
 // drafts too: never said where the account is not known for certain, of a tagged device, which has none of its own, or to

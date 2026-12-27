@@ -12,33 +12,13 @@ import { HttpError } from '../auth.ts'
 import { REHEARSAL_REFUSES, rehearsal } from '../rehearsal.ts'
 import { outsideWriter } from '../switch-fence.ts'
 import { readSecret, type HubConfig, type HubPaths } from '../config.ts'
-import { readJson, writeWhole } from '../whole-file.ts'
+import { startApart } from '../start-apart.ts'
+import { readJson, writeJson } from '../whole-file.ts'
+import { kimakiLogin, type DiscordLogin } from './login.ts'
 
-export { readJson }
+export { readJson, startApart, writeJson }
 
 export type TokenSource = { tokenFile?: string; kimaki?: boolean | string; stateDir?: string }
-
-/** `api` and `servers`: only for Kimaki's shared bot, which its makers' proxy speaks for, in the servers this person put it into. */
-export type DiscordLogin = { token: string; api?: string; servers?: string[] }
-
-/** How the Kimaki of this folder talks to Discord. Null: it has no login for Discord (one for a hub is none). */
-export async function kimakiLogin(dir = path.join(os.homedir(), '.kimaki')): Promise<DiscordLogin | null> {
-  const file = path.join(dir, 'kimaki.db')
-  if (!fs.existsSync(file)) return null
-  const db = createClient({ url: `file:${file}` })
-  try {
-    const row = (await db.execute("SELECT * FROM bot_tokens ORDER BY (bot_mode = 'self_hosted') DESC, last_used_at DESC LIMIT 1")).rows[0]
-    const text = (name: string) => (typeof row?.[name] === 'string' ? (row[name] as string) : '')
-    if (text('bot_mode') !== 'gateway') return text('token') ? { token: text('token') } : null
-    const proxy = text('proxy_url') || 'https://discord-gateway.kimaki.dev'
-    if (!SHARED.test(proxy)) return null
-    const servers = (await db.execute('SELECT DISTINCT guild_id FROM channel_directories WHERE guild_id IS NOT NULL')).rows.map((r) => String(r['guild_id']))
-    return { token: text('client_id') ? `${text('client_id')}:${text('client_secret')}` : text('token'), api: `${proxy.replace(/^ws/, 'http').replace(/\/$/, '')}/api/v10`, servers }
-  } finally {
-    db.close()
-  }
-}
-const SHARED = /^(https|wss):\/\/(([a-z0-9-]+\.)*kimaki\.dev|kimaki-gateway-production\.fly\.dev)\/?$/
 
 // Order: --token-file, DISCORD_BOT_TOKEN, --kimaki (this machine's Kimaki bot).
 export async function discordLogin(source: TokenSource): Promise<DiscordLogin> {
@@ -166,9 +146,6 @@ export function jobDir(paths: HubPaths, name: 'import' | 'purge') {
   return dir
 }
 
-export function writeJson(file: string, value: unknown) {
-  writeWhole(file, `${JSON.stringify(value, null, 1)}\n`)
-}
 
 import { secretsOf } from '../secret-patterns.ts'
 export { NAMED_SECRET, SECRET_NAME, SECRET_PATTERNS } from '../secret-patterns.ts'
@@ -233,18 +210,6 @@ export async function detach(paths: HubPaths, name: string, argv: string[], { cl
   }
   recordJob(paths, { name, unit: null, pid, log, started: new Date().toISOString() })
   return `Running in the background (pid ${pid}). Follow it with: vocorum discord status (log: ${log})`
-}
-
-// Windows ends the hub with everything it started, and a detached process still counts as its child: an update from the
-// app ended together with the hub it was to start again. One whose parent has gone does not.
-const APART = `const [log, file, ...args] = process.argv.slice(1), out = require('fs').openSync(log, 'a')
-const child = require('child_process').spawn(file, args, { detached: true, windowsHide: true, stdio: ['ignore', out, out] })
-child.on('error', (error) => { console.error(error.message); process.exit(1) })
-child.on('spawn', () => { child.unref(); console.log(child.pid) })`
-export async function startApart(file: string, args: string[], log: string, env: NodeJS.ProcessEnv = process.env, cwd?: string): Promise<number> {
-  const { execFile } = await import('node:child_process')
-  const { promisify } = await import('node:util')
-  return Number((await promisify(execFile)(process.execPath, ['-e', APART, log, file, ...args], { env, cwd, windowsHide: true, timeout: 30_000 })).stdout)
 }
 
 export type Job = { name: string; unit: string | null; pid: number | null; log: string; started: string }

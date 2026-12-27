@@ -323,7 +323,7 @@ export function withPeer(args: string[], dir: string, beside: boolean): string[]
 }
 
 /** Starts the hub's agent again with the Kimaki of another folder beside it, or without it. What else it was started with stays. */
-export async function renewKimaki(config: HubConfig, paths: HubPaths, machine: string, dir: string, beside: boolean): Promise<void> {
+export async function renewKimaki(paths: HubPaths, machine: string, dir: string, beside: boolean): Promise<void> {
   const envFile = path.join(paths.root, `${machine}.env`), command = keptCommand(fs.readFileSync(envFile, 'utf8'))!
   const service = { name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) }
   const now = await agentCommand(service), from = now?.indexOf('--data-dir') ?? -1

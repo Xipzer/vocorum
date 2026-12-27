@@ -18,6 +18,7 @@ import { typed } from './ask.ts'
 import { botEnv, notCounted, trusting, websiteLine, type HubPaths } from './config.ts'
 import { firstStart } from './first-start.ts'
 import { agentEnv, findKimaki, hasPrograms, installPrograms, kimakiArgs, kimakiCommand, kimakiService, ownPrograms, PROGRAMS, PROGRAMS_SIZE, runBy, startKimaki, tooLittleRoom } from './kimaki-setup.ts'
+import { discordPeer } from './discord/side.ts'
 import { NAME } from './machine-names.ts'
 import { logSize, oldOpencode, portTaken, takeOtherPort } from './opencode-free-port.ts'
 import { oldOpencodeWords } from './opencode-old.ts'
@@ -31,7 +32,7 @@ type Joined = Where & { port: number; hub: string; claim: string; machine: strin
 type Answer = { status: number; body: Record<string, unknown> }
 
 const file = (paths: HubPaths) => path.join(paths.root, 'joined.json')
-const caFile = (paths: HubPaths) => path.join(paths.ca, 'ca.crt')
+export const caFile = (paths: HubPaths) => path.join(paths.ca, 'ca.crt')
 const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }
 const ANSWER_MS = 20_000
 const ONLINE_MS = 5 * 60_000
@@ -104,7 +105,7 @@ const refused = ({ status, body }: Answer): string => {
     default: return status === 404 ? 'This hub cannot add a computer yet. Update it first: Settings, Updates.' : `The hub answered ${status}${typeof body['error'] === 'string' ? `: ${body['error']}` : ''}.`
   }
 }
-const askedAgain = (answer: Answer) => ['wrong', 'expired', 'used', 'tries', 'none'].includes(String(answer.body['why']))
+const askedAgain = (answer: Answer) => ['code', 'wrong', 'expired', 'used', 'tries', 'none'].includes(String(answer.body['why']))
 
 export type Options = { log?: (line: string) => void; code?: () => Promise<string>; name: string; platform?: NodeJS.Platform }
 
@@ -185,7 +186,8 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   const { guild } = (await call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']).catch(() => ({ body: {} as Record<string, unknown> }))).body
   if (typeof guild === 'string') await firstStart(paths, { machine, command: await kimaki(paths), guild })
   const logged = logSize(paths)
-  await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths, machine), keep: false })
+  await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths, machine, [], discordPeer(paths) ?? undefined), keep: false })
+  if (discordPeer(paths)) await (await import('./discord/theirs.ts')).startDiscordSide(paths)
   log('Waiting for its first start (this can take a few minutes)...')
   return { machine, online: await comesOnline(paths, () => call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']), log, logged) }
 }
@@ -211,6 +213,8 @@ async function programs(paths: HubPaths, machine: string | null, log: (line: str
 
 async function stopHere(paths: HubPaths, machine: string) {
   const port = Number(readEnv(path.join(paths.root, `${machine}.env`))['KIMAKI_LOCK_PORT']) || 0
+  // Both run on the programs that may be new now.
+  if (discordPeer(paths)) await (await import('./discord/theirs.ts')).stopDiscordSide(paths)
   await stopAgent({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port })
 }
 
@@ -241,6 +245,25 @@ async function comesOnline(paths: HubPaths, look: () => Promise<Answer>, log: (l
     await new Promise((resolve) => setTimeout(resolve, 1_500))
   }
   return false
+}
+
+type Together = { servers: Array<{ id: string; name: string }>; copy: boolean }
+/** What the hub says of this computer; with `body`, its Kimaki on Discord may answer there too. That may take a code. */
+export async function askHub(paths: HubPaths): Promise<{ online?: unknown }>
+export async function askHub(paths: HubPaths, body: object, read: () => Promise<string>, log: (line: string) => void): Promise<Together>
+export async function askHub(paths: HubPaths, body?: object, read?: () => Promise<string>, log?: (line: string) => void): Promise<object> {
+  const state = joined(paths)
+  const key = state?.machine && readEnv(path.join(paths.root, `${state.machine}.env`))['KIMAKI_BOT_TOKEN']
+  if (!key) throw new Error(`This computer was not added to its end. ${AGAIN}, and run the line from there.`)
+  const call = calls(state.address, state.port, fs.readFileSync(caFile(paths), 'utf8'))
+  if (!body) return (await call('GET', '/hub/computer', undefined, key)).body
+  let answer = await call('POST', '/hub/computer', body, key)
+  for (let first = true; askedAgain(answer); first = false) {
+    log!(first ? `${AGAIN}, press Get a code, and type it here.` : refused(answer))
+    answer = await call('POST', '/hub/computer', { ...body, code: await read!() }, key)
+  }
+  if (answer.status !== 200) throw new Error(answer.status === 405 ? 'This hub cannot do that yet. Update it first: Settings, Updates.' : refused(answer))
+  return answer.body
 }
 
 /** Takes back this computer's key on the hub, before everything here goes. False: the hub did not hear it. */

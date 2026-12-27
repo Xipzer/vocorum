@@ -18,7 +18,8 @@ import type { HubConfig, HubPaths } from '../config.ts'
 import { findSecrets, jobDir, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { componentFiles, sentId } from '../mirror-files.ts'
 import { isVoice, type MirrorFile } from '../mirror-voice.ts'
-import { DISCORD_API, DiscordRest, snowflakeTime, THREAD_TYPES } from './rest.ts'
+import { THREAD_TYPES } from '../access.ts'
+import { DISCORD_API, DiscordRest, snowflakeTime } from './rest.ts'
 
 // Closed: voice notes on a real hub had no audio, and a plan took them for lost already. No
 // plan is made or run against Discord itself until every file it would delete is proven to be here. Tests have a

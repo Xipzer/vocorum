@@ -29,7 +29,7 @@ import { ADMIN_MACHINE, adminActive, adminPaths, adminPid, adminService, startAd
 import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
 import { envLine, loadConfig, type HubConfig, type HubPaths } from './config.ts'
-import { startDiscordSide, stopDiscordSide } from './discord/connect.ts'
+import { startDiscordSide, stopDiscordSide } from './discord/theirs.ts'
 import { connecting, runs } from './connect-machine.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'

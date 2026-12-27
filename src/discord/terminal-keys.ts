@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { envLine, envValue } from '../config.ts'
-import { readJson } from './local.ts'
+import { readJson } from '../whole-file.ts'
 
 const run = promisify(execFile)
 export type Keys = Record<string, string>

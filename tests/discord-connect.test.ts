@@ -9,7 +9,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { initHub, loadConfig } from '../src/config.ts'
-import { launchdJobs, connectDiscord, disconnectDiscord, discordRuns, lookAtDiscord, theirChoices, withoutCopy } from '../src/discord/connect.ts'
+import { connectDiscord, withoutCopy } from '../src/discord/connect.ts'
+import { disconnectDiscord, discordRuns, launchdJobs, lookAtDiscord, theirChoices } from '../src/discord/theirs.ts'
 import { inStep, moveNow } from '../src/discord/move.ts'
 import { discordPeer, readSide } from '../src/discord/side.ts'
 import { readEnv, runningPid } from '../src/platform.ts'
@@ -178,11 +179,11 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   expect(Object.keys(readEnv(at('discord-side.settings'))).filter((name) => name === 'GARDEN_TOKEN')).toHaveLength(1)
 
   await vi.waitFor(async () => expect((await inStep(t.paths))[0]!.state).toBe('step'), 40_000)
-  expect(await disconnectDiscord(loadConfig(t.paths), t.paths)).toBe(true)
+  expect(await disconnectDiscord(t.paths)).toBe(true)
   await expect.poll(() => whoAnswers().catch(() => 0), { timeout: 20_000 }).toBeGreaterThan(0)
   expect(argsOf(await whoAnswers())).toContain(own())
   await expect.poll(() => started().findLast((s) => s.side === 'hub')!.args, { timeout: 20_000 }).not.toContain('--peer-data-dir')
   expect(fs.readFileSync(at(`${(await t.hub.store.listBots())[0]!.machine}.env`), 'utf8')).not.toMatch(/GARDEN_TOKEN|only-in-that/)
   for (const file of ['discord-side.json', 'discord-side.settings', 'discord-side.kept']) expect(fs.existsSync(at(file)), file).toBe(false)
-  expect(await disconnectDiscord(loadConfig(t.paths), t.paths)).toBe(false)
+  expect(await disconnectDiscord(t.paths)).toBe(false)
 }, 240_000)

@@ -4,9 +4,11 @@
 import path from 'node:path'
 import type { HubPaths } from '../config.ts'
 import type { Check } from '../doctor.ts'
-import { discordRuns, lookAtDiscord, startDiscordJob, notWhileUpdating, startDiscordSide, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy, type Found } from './connect.ts'
+import { startDiscordJob, notWhileUpdating, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy } from './connect.ts'
+import { discordRuns, lookAtDiscord, startDiscordSide, type Found } from './theirs.ts'
 import { machineName } from '../machine-names.ts'
-import { jobs, kimakiLogin, openHubDb, readJson } from './local.ts'
+import { jobs, openHubDb, readJson } from './local.ts'
+import { kimakiLogin } from './login.ts'
 import { restOf, snowflakeTime, TEXT_TYPES } from './rest.ts'
 import { discordPeer, going, readSide, type ConnectStage } from './side.ts'
 

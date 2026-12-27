@@ -1341,7 +1341,7 @@ export class Hub {
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendUnkept(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/lent' && req.method === 'GET') return sendJson(res, 200, machineTrust(this.options.config, machine) === 'semi' ? { models: [] } : this.passes.lentHere())
-        if (pathname === '/hub/computer') return sendJson(res, 200, await this.addComputer.handleBot(req, machine))
+        if (pathname === '/hub/computer') return await this.addComputer.handleBot(req, res, machine)
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/asks/')) return sendJson(res, 200, await this.asks.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/background/')) return sendJson(res, 200, await this.threadBackground.handleBot(req, pathname, machine))

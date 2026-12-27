@@ -1083,8 +1083,9 @@ async function discordCommand(sub: string | undefined, rest: string[], flags: Re
     return emit({ servers: side.servers, copy: side.copy }, () => console.log(`${side.bot.name} answers on Discord and in Vocorum now: ${side.servers.map((g) => g.name).join(', ')}. The history follows; see how far it is with: vocorum discord status`))
   }
   if (sub === 'disconnect') {
-    const { disconnectDiscord } = await import('./discord/connect.ts')
-    const done = await disconnectDiscord(requireConfig(), paths)
+    const { disconnectDiscord } = await import('./discord/theirs.ts')
+    requireConfig()
+    const done = await disconnectDiscord(paths)
     return emit({ disconnected: done }, () => console.log(done ? 'Your own Kimaki runs on Discord again. What came over stays here.' : 'Discord is not connected.'))
   }
   if (sub === 'scan') {

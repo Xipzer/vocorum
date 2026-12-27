@@ -37,6 +37,15 @@ What you should know before you press:
 The same in a terminal: `vocorum discord connect --copy` or `--no-copy`, and
 `vocorum discord disconnect` to go back.
 
+### Kimaki on more than one computer
+
+Move the one on the hub's computer first. Then add each other computer: **Machines, Add a computer**.
+If it has a Kimaki on Discord, the terminal there asks whether to bring it to Vocorum. Later, type
+`vocorum discord connect` there, and `vocorum discord disconnect` to go back.
+
+It works in the servers Vocorum has already. Is your Kimaki only on another computer than the hub? Bring
+the history in on the hub first, with [the steps below](#2-bring-your-history-over).
+
 The rest of this page is for other bots, and for a hub on another computer than your Kimaki. The
 commands use `vocorum`, which setup adds; from the clone, `node bin/vocorum.js` does the same.
 

@@ -235,7 +235,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   // His own Kimaki starts again once nothing here can take its OpenCode away.
   let startHis: (() => Promise<void>) | undefined
   const moved = discordPeer(paths) !== null
-  if (moved) await step('discord', 'stop answering on Discord', async () => void (await (await import('./discord/connect.ts')).disconnectDiscord(config, paths, { agent: false, later: (start) => { startHis = start } })))
+  if (moved) await step('discord', 'stop answering on Discord', async () => void (await (await import('./discord/theirs.ts')).disconnectDiscord(paths, { agent: false, later: (start) => { startHis = start } })))
   if (fs.existsSync(path.join(paths.root, 'talk'))) {
     const { talkPaths, talkRemove, talkStop } = await import('./talk-setup.ts')
     await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await (stopOnly ? talkStop(paths) : talkRemove(config, paths))))

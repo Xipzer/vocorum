@@ -4,7 +4,7 @@
 // Discord's error code with every failure so a report can group them.
 // The token stays in this object; nothing here prints or stores it.
 
-import type { DiscordLogin } from './local.ts'
+import type { DiscordLogin } from './login.ts'
 
 export const DISCORD_API = process.env['VOCORUM_DISCORD_API'] || 'https://discord.com/api/v10'
 
@@ -17,12 +17,17 @@ export class DiscordRest {
   private globalUntil = 0
   requests = 0
 
-  constructor(
-    private readonly token: string,
-    readonly base = DISCORD_API,
-    // Kimaki's shared bot is in the servers of many people and names none of them: these are the person's.
-    private readonly theirs: string[] | null = null,
-  ) {}
+  // Written out: an added computer reads this with Node.js alone, which knows no parameter properties.
+  private readonly token: string
+  readonly base: string
+  // Kimaki's shared bot is in the servers of many people and names none of them: these are the person's.
+  private readonly theirs: string[] | null
+
+  constructor(token: string, base = DISCORD_API, theirs: string[] | null = null) {
+    this.token = token
+    this.base = base
+    this.theirs = theirs
+  }
 
   /** The servers this login reaches. Null: Discord does not say. */
   async servers(): Promise<Array<{ id: string; name: string; icon?: string | null; owner_id?: string }> | null> {
@@ -96,6 +101,5 @@ export const snowflakeTime = (id: string) => Number(BigInt(id) >> 22n) + 1420070
 // The first id of that moment.
 export const snowflakeAt = (time: number) => String(BigInt(time - 1420070400000) << 22n)
 
-export { THREAD_TYPES } from '../access.ts'
 // Text, announcement, forum and media channels hold messages or threads.
 export const TEXT_TYPES = new Set([0, 5, 15, 16])

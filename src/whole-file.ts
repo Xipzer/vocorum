@@ -120,3 +120,7 @@ export function readJson<T>(file: string, fallback: T): T {
     return fallback
   }
 }
+
+export function writeJson(file: string, value: unknown) {
+  writeWhole(file, `${JSON.stringify(value, null, 1)}\n`)
+}

@@ -18,6 +18,17 @@ async function main() {
     const { machine, online } = await join(paths, args[0] ?? null, repo, { name: os.hostname() })
     if (!online) throw new Error(`This computer is added as ${machine}, but its agent is not online yet. Its log: ${path.join(paths.root, 'kimaki.log')}. Run the line again to go on; it needs no code.`)
     console.log(`\nThis computer is ${machine} in Vocorum now, and its agent is online.`)
+    await (await import('./discord/added.ts')).offerAdded(paths)
+    return
+  }
+  if (command === 'discord' && args[0] === 'connect') {
+    const { connectAdded, said } = await import('./discord/added.ts')
+    said(await connectAdded(paths))
+    return
+  }
+  if (command === 'discord' && args[0] === 'disconnect') {
+    const { disconnectDiscord } = await import('./discord/theirs.ts')
+    console.log((await disconnectDiscord(paths)) ? 'Your own Kimaki runs on Discord again. What came over stays in Vocorum.' : 'Discord is not connected.')
     return
   }
   if (command === 'uninstall') {
