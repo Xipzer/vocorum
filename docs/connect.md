@@ -165,6 +165,7 @@ friend's answer, which the agent that asked reads like a page of the web.
 | `GET jobs/:id/changes/file?name=…` | `before` (his now) and `after`, masked; null where there is none, or it is no text, over 200 KB, or hidden. In `changes`, `added` and `removed` count the lines of texts |
 | `POST jobs/:id/back` | puts back what was taken, while `back` is true. `left` as above |
 | `GET record` | `whole`, `entries` |
+| `GET jobs/:job/record` | the same of one job, also while it works |
 
 | `/hub/friends…` (an agent here, with its computer's bot token) | |
 |---|---|

@@ -176,3 +176,17 @@ test('the agent hears that it ended before a large folder is looked through', { 
   try { expect((await jobs(robin).finish(robin.friend(), j.id)).state).toBe('ended') } finally { go(); rooms.ask = was; LIMITS.wait = wait }
   await waitFor(async () => (await last()).taken !== null)
 })
+
+test('what one job does can be read while it works, and nothing of another', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  const j = await ask()
+  await hand(`jobs/${j.id}/yes`)
+  await waitFor(async () => (await jobs(robin).look(robin.friend(), j.id)).state === 'open')
+  await run(j, 'echo here > /dev/null')
+  const { whole, entries } = await hand(`jobs/${j.id}/record`, 'GET')
+  expect(whole).toBe(true)
+  expect(entries.map((e: { what: string }) => e.what)).toEqual(expect.arrayContaining(['$ echo here > /dev/null', 'Done (0)']))
+  expect(entries.every((e: { job: string }) => e.job === j.id)).toBe(true)
+  expect((await hand('record', 'GET')).entries.length).toBeGreaterThan(entries.length)
+  await hand(`jobs/${j.id}/stop`)
+})

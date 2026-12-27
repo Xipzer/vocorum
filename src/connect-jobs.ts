@@ -180,15 +180,15 @@ export class FriendJobs {
     this.writing = next.catch(() => {})
     return next
   }
-  /** `whole`: no entry was changed or taken out since it was written. */
-  async record(f: Friend) {
+  /** `whole`: no entry was changed or taken out since it was written. `job`: what one of them did, all else is left out. */
+  async record(f: Friend, job?: string) {
     const rows = (await this.db.execute({ sql: 'SELECT n, at, job, what, sum, theirs FROM friend_record WHERE friend = ? ORDER BY n', args: [f.id] })).rows
     let before = '', whole = true
     for (const [i, r] of rows.entries()) {
       whole &&= Number(r['n']) === i + 1 && r['sum'] === crypto.createHash('sha256').update(JSON.stringify([before, Number(r['n']), Number(r['at']), r['job'], r['what'], r['theirs'] ?? null])).digest('hex')
       before = String(r['sum'])
     }
-    return { whole, entries: rows.slice(-1_000).map((r) => ({ at: Number(r['at']), job: String(r['job']), what: String(r['what']) })) }
+    return { whole, entries: rows.filter((r) => job === undefined || r['job'] === job).slice(-1_000).map((r) => ({ at: Number(r['at']), job: String(r['job']), what: String(r['what']) })) }
   }
 
   /** Only the hub writes such a field: what comes in over the road can't have it (connect-box.ts). */
@@ -628,6 +628,7 @@ export class FriendJobs {
       if (method === 'POST' && act === 'no') { if (j.state === 'asked' || j.state === 'draft') await this.over(j, 'You said no', 'refused'); return this.shown(f) }
       if (method === 'POST' && act === 'answer') { const { text } = await body(); await this.send(f, j, typeof text === 'string' ? text : '', 'You sent'); return this.shown(f) }
       if (method === 'POST' && act === 'stop') { await this.end(j, 'You stopped it'); return this.shown(f) }
+      if (method === 'GET' && act === 'record') return this.record(f, j.id)
       if (method === 'GET' && act === 'changes' && more === 'file') {
         if (j.state !== 'ended' || j.taken || !j.place) throw new HttpError(410, 'There is nothing to take any more.')
         const { before, after } = await this.rooms.ask(j.place.machine, 'look', { job: j.id, folder: j.place.folder, file: url.searchParams.get('name') ?? '' }), seen = (t: unknown) => (typeof t === 'string' ? maskSecrets(t) : null)
