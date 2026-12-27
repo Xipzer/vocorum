@@ -1,5 +1,6 @@
 // Services agents run on the hub's machine: systemd user units and timers that
 // live in the user's own unit directory or were started as transient units.
+// On a Mac the machine's agent tells them (host).
 // Polled, with every change kept as a history (started, stopped, failed,
 // restarted, new version) and the threads whose commands name the unit
 // (found through an index of the messages that may name one: message-units.ts).
@@ -17,6 +18,7 @@ import { readReplicaStatus } from './replica-status.ts'
 import { promisify } from 'node:util'
 import type { Hub } from './hub.ts'
 import { kimakiDirs, type Links } from './links.ts'
+import { ADMIN_MACHINE } from './machine-names.ts'
 import { MessageUnits } from './message-units.ts'
 import { ServiceLinks, linkMachine } from './service-links.ts'
 import { SERVICE_LOG_LINES, serviceLog } from './service-log.ts'
@@ -456,10 +458,14 @@ export class Services {
     return { results, programs: await this.programs() }
   }
 
-  /** The machine the services run on, by the name its bot said this computer has, and its memory. */
+  /** The hub's own computer: the name its agent has, all the machines that are this one (Admin has no computer of its own), its
+   *  memory, and who tells its services: the hub, or on a Mac its agent, as every other machine's does (machine-live.ts). */
   host() {
-    const here = os.hostname().toLowerCase()
-    return { machine: this.hub.queues.machineNodes().find((n) => n.hostname.toLowerCase() === here)?.machine ?? null, memory: os.totalmem() }
+    const name = os.hostname().toLowerCase(), nodes = this.hub.queues.machineNodes()
+    // The hub's own folder first: a Mac's name changes with its network, and two computers can bear one.
+    const own = this.hub.computerStates.own
+    const machine = nodes.find((n) => n.machine === own)?.machine ?? nodes.find((n) => n.machine !== ADMIN_MACHINE && n.hostname.toLowerCase() === name)?.machine ?? null
+    return { machine, here: [...(machine ? [machine] : []), ...(nodes.some((n) => n.machine === ADMIN_MACHINE) ? [ADMIN_MACHINE] : [])], memory: os.totalmem(), told: process.platform === 'darwin' ? 'agent' as const : 'hub' as const }
   }
 
   // A timer's job's last finished run: when, whether it passed, and if not, why.

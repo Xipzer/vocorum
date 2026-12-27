@@ -84,7 +84,7 @@ test('the processor time it takes is measured between two looks', async () => {
 })
 
 test('the machine is named when a bot said it is this computer', async () => {
-  expect((await get('/client/services')).body.host).toEqual({ machine: null, memory: os.totalmem() })
+  expect((await get('/client/services')).body.host).toEqual({ machine: null, here: [], memory: os.totalmem(), told: 'hub' })
   const nodes = vi.spyOn(t.hub.queues, 'machineNodes').mockReturnValue([{ machine: 'attic', hostname: 'somewhere-else' }, { machine: 'workshop', hostname: os.hostname().toUpperCase() }] as never)
   expect((await get('/client/services')).body.host.machine).toBe('workshop')
   nodes.mockRestore()

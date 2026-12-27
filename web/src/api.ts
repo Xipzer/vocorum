@@ -351,8 +351,9 @@ export type StartedProgram = { id: string; name: string; age: number; memory: nu
 export type MachineService = Pick<Service, 'unit' | 'description' | 'status' | 'since' | 'restarts'> & { memory: number | null; error: string | null }
 export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
 export type ServiceVerb = 'start' | 'stop' | 'restart' | 'clear'
-/** Where the services run: the machine by name when its bot said it is this computer, and its memory. */
-export type ServicesHost = { machine: string | null; memory: number }
+/** The hub's own computer: the machine by name when its bot said it is this computer, and its memory. A newer hub also says every
+ *  machine that is this computer (`here`), and who tells its services (`told`): the hub, or its agent as other machines' do. */
+export type ServicesHost = { machine: string | null; memory: number; here?: string[]; told?: 'hub' | 'agent' }
 // A server's own emoji, stored on the hub (imported from Discord).
 export type CustomEmojiInfo = { id: string; name: string; animated: boolean }
 export type HubRequest = { id: string; kind: string; summary: string; reason: string; origin: string; route?: string; status: 'pending' | 'approved' | 'denied' | 'failed' | 'expired'; created_at: number; expires_at: number; decided_at?: number | null; result: unknown; undoable?: boolean }

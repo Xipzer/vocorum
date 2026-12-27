@@ -7,13 +7,14 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type R
 import { askAbout, firstOf, StartedRows, useStartedPrograms, useStopStarted, type Started } from './StartedPrograms.tsx'
 import { api, showsServices, type Service, type ServicesHost, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
+import { NoAgents } from './ConnectComputer.tsx'
 import { openSiteInWorkspace } from './board-route.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { liveRows } from './live-rows.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { Logs } from './Logs.tsx'
-import { askAboutOther, OtherServices, useMachinesOff, useOtherServices } from './MachineServices.tsx'
+import { askAboutOther, LOOK_MS, OtherServices, useMachinesOff, useOtherServices } from './MachineServices.tsx'
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs, since } from './Panels.tsx'
@@ -283,7 +284,9 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const threadNames = useStore((d) => d.state?.threads)
   const machineName = useMachineName()
   // An agent's page offers its own only when that agent owns one; a thread always does.
-  const everywhere = useOtherServices(host?.machine), off = useMachinesOff(host?.machine)
+  const { others: everywhere, own } = useOtherServices(host), off = useMachinesOff(host)
+  // Its Admin agent alone tells what runs there: its name is not that of the computer.
+  const nameOf = (machine: string) => (!host?.machine && host?.here?.includes(machine.toLowerCase()) ? 'the hub’s machine' : machineName(machine))
   const ofAgent = (agent: string) => everywhere.filter((o) => o.machine.toLowerCase() === agent.toLowerCase())
   const offered = scope && ('thread' in scope || Boolean(all?.some((s) => inScope(scope, s))) || ofAgent(scope.agent).length > 0) ? scope : undefined
   const narrowed = offered && tab === 'thread' ? offered : undefined
@@ -323,11 +326,14 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
     load()
     return off
   }, [])
+  // An agent that comes is not known here until the services are read again.
+  const none = own?.read === 'none'
+  useEffect(() => (none ? whileSeen(load, LOOK_MS) : undefined), [none])
   const allSites = useLaunchedSites()
   const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
   const { rows: everyStarted, told } = useStartedPrograms()
   const stopping = useStopStarted(told)
-  const started = (everyStarted ?? []).filter((p) => !narrowed || ('thread' in narrowed ? p.thread === narrowed.thread : narrowed.agent.toLowerCase() === host?.machine?.toLowerCase()))
+  const started = (everyStarted ?? []).filter((p) => !narrowed || ('thread' in narrowed ? p.thread === narrowed.thread : (host?.here ?? [host?.machine]).some((m) => m?.toLowerCase() === narrowed.agent.toLowerCase())))
   const asking = useAskAgent()
   // An action from the list opens that service, where what came of it is said. A cleared one-off is gone: the list is where that shows.
   const question = useQuestion(all, (s, d) => {
@@ -381,8 +387,8 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const flat = words || chosen ? list.filter((s) => matches(s) && (!chosen || is[chosen](s))) : null
   const startedFound = started.filter((p) => (!chosen || chosen === 'by agents') && (!words || [p.name, p.from, ...p.ports.map(String)].some((t) => t.toLowerCase().includes(words))))
   const othersFound = !flat ? others : others.map((o) => ({ ...o, services: o.services.filter((s) =>
-    (!words || [short(s.unit), s.description, machineName(o.machine)].some((t) => t.toLowerCase().includes(words))) && (!chosen || (chosen === 'failed' ? serviceBroken(s.status) : chosen === 'stopped' && s.status === 'stopped'))) })).filter((o) => o.services.length > 0)
-  const elsewhere = othersFound.map((o) => <OtherServices key={o.machine} name={machineName(o.machine)} services={o.services} earlier={o.earlier} all={flat !== null} onAsk={(s, from) => asking.ask(askAboutOther(s, machineName(o.machine)), from)} />)
+    (!words || [short(s.unit), s.description, nameOf(o.machine)].some((t) => t.toLowerCase().includes(words))) && (!chosen || (chosen === 'failed' ? serviceBroken(s.status) : chosen === 'stopped' && s.status === 'stopped'))) })).filter((o) => o.services.length > 0)
+  const elsewhere = othersFound.map((o) => <OtherServices key={o.machine} name={nameOf(o.machine)} services={o.services} earlier={o.earlier} all={flat !== null} onAsk={(s, from) => asking.ask(askAboutOther(s, nameOf(o.machine)), from)} />)
   const order = (a: Service, b: Service) => Number(status(a) === 'stopped') - Number(status(b) === 'stopped') || Number(a.kind === 'timer') - Number(b.kind === 'timer')
   const held = (items: Service[]) => items.reduce((sum, s) => sum + ((jobOf(s, services ?? []) ?? s).memory ?? 0), 0)
   const projects = new Map<string, Service[]>()
@@ -411,10 +417,11 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
     </>
   )
   // The field and its counts stand from the start, so the list does not move down when it comes.
-  const unread = !all && !error
   const nothing = !list.length && !sites?.length && !started.length && !away.length
+  const mine = narrowed ? undefined : own, untold = !error && mine?.read === 'failed'
+  const unread = (!all && !error) || (nothing && mine?.read === 'not yet')
   return (
-    <Panel title="Services" icon="service" count={list.filter((s) => s.kind === 'service' && s.status === 'running').length} onClose={onClose}>
+    <Panel title="Services" icon="service" count={[...list.filter((s) => s.kind === 'service'), ...(mine?.services ?? [])].filter((s) => s.status === 'running').length} onClose={onClose}>
       {offered && (
         <div className="panel-meta services-tabs">
           <PanelTabs label="Services" value={tab} onChange={pick} tabs={[{ id: 'thread', label: 'thread' in offered ? 'This thread' : 'This agent' }, { id: 'all', label: 'All' }]} />
@@ -422,6 +429,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
         {error && <NotLoaded line={!nothing} reads={load} meanwhile={nothing ? <ServicesUnread /> : null}>{error}</NotLoaded>}
+        {untold && <NotLoaded line={!nothing} reads={mine.again} meanwhile={nothing ? <ServicesUnread /> : null}>Couldn't load the services.</NotLoaded>}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {(unread || list.length + started.length + away.length > 0) && (
           <div className="service-find">
@@ -443,9 +451,9 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
               </>
             )}
-            {services?.length === 0 && !error && nothing && (
-              <Empty icon="service" title="No services">{threadId ? 'Services this agent runs show here.' : 'What runs in the background on this machine shows here.'}</Empty>
-            )}
+            {services?.length === 0 && !error && nothing && (mine?.read === 'none' ? <NoAgents icon="service" title="No agent here yet" /> : (!mine || mine.read === 'read') && (
+              <Empty icon="service" title="No services">{!threadId ? 'What runs in the background on this machine shows here.' : own ? 'On a Mac they are all under All.' : 'Services this agent runs show here.'}</Empty>
+            ))}
             {rest.length > 0 && (
               <>
                 <h3 className="db-list-head service-head">
@@ -469,7 +477,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
             )}
             {byAgents(started, true)}
             {elsewhere}
-            {!narrowed && off.map((name) => <div key={name} className="service-elsewhere"><h3 className="db-list-head service-head">On {machineName(name)} <span className="db-list-says">Offline</span></h3></div>)}
+            {!narrowed && [...(mine?.read === 'off' ? [host!.machine ?? host!.here![0]!] : []), ...off].map((name) => <div key={name} className="service-elsewhere"><h3 className="db-list-head service-head">On {nameOf(name)} <span className="db-list-says">Offline</span></h3></div>)}
           </>
         )}
         </div>

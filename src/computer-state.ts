@@ -68,6 +68,11 @@ export class ComputerStates {
     return alone ? node.hostname === os.hostname() : this.here === name
   }
 
+  /** This computer's own agent, as the hub's folder knew it at the start. */
+  get own() {
+    return this.here
+  }
+
   private node(name: string) {
     return this.hub.queues.machineNodes().find((n) => n.machine === name)
   }

@@ -1,8 +1,8 @@
-// What runs as a service on the owner's other machines, as each machine's own bot says it: to look at, what is broken
-// first. Nothing is started or stopped from here; an agent can be asked about one.
+// What runs as a service on the owner's other machines, and on the hub's own where that is a Mac, as each machine's own bot
+// says it: to look at, what is broken first. Nothing is started or stopped from here; an agent can be asked about one.
 
-import { useEffect, useMemo, useState } from 'react'
-import { api, type MachineService } from './api.ts'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, type MachineService, type MachineSummary, type ServicesHost } from './api.ts'
 import type { Ask } from './AskAgent.tsx'
 import { useFleet } from './fleet.ts'
 import { HoldRow } from './HoldRow.tsx'
@@ -15,21 +15,37 @@ import { whileSeen } from './while-seen.ts'
 export const MACHINE_SERVICES_FEATURE = 'machine-services'
 /** `earlier`: what this device read before; the machine has not said it yet since the list was opened, or no longer answers. */
 export type ElsewhereServices = { machine: string; services: MachineService[]; earlier: boolean }
+/** The hub's own computer, where its agent tells its services. `none`: no agent is there; `failed`: it did not answer. */
+export type OwnServices = { read: 'read' | 'not yet' | 'failed' | 'off' | 'none'; services: MachineService[]; again: () => void }
 const elsewhereRead = lastRead<Record<string, MachineService[]>>('elsewhere')
-const LOOK_MS = 30_000
+export const LOOK_MS = 30_000
 const STALE_MS = 75_000
 const knows = (d: typeof store.data) => d.state?.hub_owner !== false && d.state?.features?.includes(MACHINE_SERVICES_FEATURE) === true
 // What is broken and a few more; the rest behind one press.
 const FIRST = 5
+const NOBODY: MachineSummary[] = []
 
-/** Each other machine that is on and says what it runs. One that does not say is not named here. `here`: the hub's own. */
-export function useOtherServices(here: string | null | undefined): ElsewhereServices[] {
+/** The machines that are the hub's own computer, and the others. Until the hub has said which it is on, none is another one. */
+function useSides(host: ServicesHost | undefined) {
   const known = useStore(knows)
-  const { machines } = useFleet()
-  // Until the hub has said which machine it is on, none is another one.
-  const names = known && here ? machines.filter((m) => m.online !== false && m.name.toLowerCase() !== here.toLowerCase()).map((m) => m.name) : []
-  const key = names.join('\n')
-  const [found, setFound] = useState<Record<string, MachineService[]>>({})
+  const { machines, read } = useFleet()
+  const names = (host?.here ?? (host?.machine ? [host.machine] : [])).map((name) => name.toLowerCase())
+  return {
+    known, read,
+    here: names.flatMap((name) => machines.find((m) => m.name.toLowerCase() === name) ?? []),
+    others: known && names.length ? machines.filter((m) => !names.includes(m.name.toLowerCase())) : NOBODY,
+  }
+}
+
+/** What each other machine that is on says it runs, and the hub's own computer where its agent tells that. One that does not say is not named here. */
+export function useOtherServices(host: ServicesHost | undefined): { others: ElsewhereServices[]; own?: OwnServices } {
+  const { known, read, here, others } = useSides(host)
+  const byAgent = known && host?.told === 'agent'
+  // Each agent on it says the same.
+  const asked = byAgent ? here.find((m) => m.online !== false) : undefined
+  const key = [...(asked ? [asked] : []), ...others.filter((m) => m.online !== false)].map((m) => m.name).join('\n')
+  const [found, setFound] = useState<Record<string, MachineService[]>>({}), [failed, setFailed] = useState<Record<string, true>>({})
+  const [reads, setReads] = useState(0), again = useCallback(() => { setFailed({}); setReads((n) => n + 1) }, [])
   const before = known ? elsewhereRead.get()?.value : undefined
   useEffect(() => {
     if (!key) return
@@ -45,25 +61,33 @@ export function useOtherServices(here: string | null | undefined): ElsewhereServ
           elsewhereRead.set({ ...Object.fromEntries(kept), [name]: services })
           said.set(name, performance.now())
           setFound((was) => ({ ...was, [name]: services }))
+          setFailed(({ [name]: _, ...was }) => was)
         },
         // No answer this time: what was there stands, and is of earlier once it is no longer fresh.
-        () => { if (live && performance.now() - (said.get(name) ?? 0) > STALE_MS) setFound(({ [name]: _, ...was }) => was) },
+        () => {
+          if (!live || performance.now() - (said.get(name) ?? -Infinity) <= STALE_MS) return
+          setFound(({ [name]: _, ...was }) => was)
+          setFailed((was) => ({ ...was, [name]: true }))
+        },
       )
     }, LOOK_MS)
     return () => { live = false; off() }
-  }, [key])
-  return useMemo(() => key.split('\n').flatMap((machine) => {
-    const services = found[machine] ?? before?.[machine]
-    return services?.length ? [{ machine, services, earlier: !found[machine] }] : []
-  }), [key, found, before])
+  }, [key, reads])
+  const own = asked?.name
+  return {
+    others: useMemo(() => key.split('\n').flatMap((name) => {
+      const services = found[name] ?? before?.[name]
+      return services?.length ? [{ machine: name === own ? host?.machine ?? name : name, services, earlier: !found[name] }] : []
+    }), [key, found, before, own, host?.machine]),
+    ...(byAgent && { own: {
+      again, services: (own && (found[own] ?? before?.[own])) || [],
+      read: !own ? (read === 'not yet' ? 'not yet' : here.length ? 'off' : 'none') : found[own] || before?.[own]?.length ? 'read' : failed[own] ? 'failed' : 'not yet',
+    } satisfies OwnServices }),
+  }
 }
 
 /** The other machines that are off: nothing is known of what they run until they are back. */
-export function useMachinesOff(here: string | null | undefined): string[] {
-  const known = useStore(knows)
-  const { machines } = useFleet()
-  return known && here ? machines.filter((m) => m.online === false && m.name.toLowerCase() !== here.toLowerCase()).map((m) => m.name) : []
-}
+export const useMachinesOff = (host: ServicesHost | undefined): string[] => useSides(host).others.filter((m) => m.online === false).map((m) => m.name)
 
 const whenOf = (s: MachineService) => s.status === 'restarting' ? (s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing') : s.status === 'running' && s.since ? since(s.since) : SERVICE_LABEL[s.status].toLowerCase()
 
