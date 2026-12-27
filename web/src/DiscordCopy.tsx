@@ -1,8 +1,8 @@
 // The Discord copy switch (docs/discord-copy.md), for the hub's owner only: one setting for the
 // hub in Server settings, and in channel and thread settings Same as the hub / channel, On or
 // Off, saying what the inherited value is now. Turning it on asks first, once, since every message
-// there then also goes to a third party. It is a machine's Kimaki that copies: a hub with no agent yet
-// has nothing to copy with, and does not show the switch unless something is on.
+// there then also goes to a third party. It is a machine's Kimaki that copies: a hub with no agent yet,
+// or with nothing of Discord on it, has nothing to copy with, and does not show the switch unless something is on.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type Channel, type HubState } from './api.ts'
@@ -40,10 +40,10 @@ function useCopy(owner: boolean, scope: string) {
   const access = useStore(d => d.viewerVersion)
   const viewer = store.settingsViewer()
   const { copy, saving, unread } = useSyncExternalStore(subscribe, () => current)
-  const agentless = useStore(noAgentYet)
+  const nowhere = useStore(d => noAgentYet(d) || d.state?.discord === false)
   // Once shown it stays: turned off here, it does not go from under the finger.
   const shown = useRef(false)
-  if (!agentless || (copy && (copy.hub || Object.values(copy.channels).some(Boolean)))) shown.current = true
+  if (!nowhere || (copy && (copy.hub || Object.values(copy.channels).some(Boolean)))) shown.current = true
   const idle = !shown.current
   const feedback = useFeedback()
   const [asking, setAsking] = useState<{ copy: Copy; scope: string; value: true | null } | null>(null)

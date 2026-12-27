@@ -7,7 +7,7 @@ is said there, a pasted password included, is then on Discord's servers too.
   its own follows its channel; a channel follows the hub.
 - **New hubs start with the copy off.** A hub that already copies Discord starts with it on, so
   nothing changes until its owner says so.
-- **Only the hub's owner turns it on or off,** in **Server Settings**, once a machine is connected: the copy goes through the owner's
+- **Only the hub's owner turns it on or off,** in **Server Settings**, once a machine is connected and something of Discord is on the hub: the copy goes through the owner's
   own Discord bots.
 - With the copy off, the machines' Kimaki posts nothing of the hub's to Discord. What comes from
   Discord is still taken in.

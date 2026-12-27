@@ -283,6 +283,8 @@ export type HubState = {
   machines: string[]
   // Several people on one hub: who runs it, roles and members per guild, and this person's privacy.
   hub_owner?: boolean
+  /** Told to the owner: whether anything of Discord is on this hub. An older hub does not say. */
+  discord?: boolean
   /** To the hub's owner: fewer than two devices have signed in. Missing on an older hub. */
   first_steps?: boolean
   // His devices that can confirm with a passkey or an app's own key, the last used first; absent from an older hub.

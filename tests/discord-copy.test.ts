@@ -43,10 +43,14 @@ afterAll(async () => {
 test('a new hub starts with the copy off, and a machine that has not learnt the switch still mirrors', async () => {
   expect(await owner.json('/client/discord-copy')).toEqual({ hub: false, channels: {} })
   expect(await (await fetch(`${t.hub.localUrl}/hub/discord-copy`, { headers: { authorization: `Bot ${token}` } })).json()).toEqual({ hub: false, channels: {} })
+  // Nothing of Discord is here yet: the owner's app is told so, and offers no copy. Nobody else is told.
+  expect((await owner.json('/client/state')).discord).toBe(false)
+  expect(await member.json('/client/state')).not.toHaveProperty('discord')
   expect((await mirror(`/guilds/${GUILD}`, { name: 'Side Projects' })).status).toBe(200)
   expect((await mirror(`/channels/${CHANNEL}`, { guild_id: GUILD, type: 0, name: 'project' })).status).toBe(200)
   expect((await mirror(`/channels/${THREAD}`, { guild_id: GUILD, type: 11, name: 'A thread', parent_id: CHANNEL })).status).toBe(200)
   expect((await message('950000000000000101', THREAD)).status).toBe(200)
+  expect((await owner.json('/client/state')).discord).toBe(true)
 })
 
 test('the owner sets it per hub and per channel; a thread follows its channel; machines hear each change', async () => {

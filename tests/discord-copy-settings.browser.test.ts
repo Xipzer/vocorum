@@ -9,7 +9,12 @@ import { behaviour, ready, startFold, still, stills, type Fold } from './fold-ki
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  // Something of Discord is on this hub: one message from there.
+  await f.hub.store.db.execute("INSERT INTO message_origins (message_id, origin) VALUES (1, 'discord')")
+}, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const copy = () => f.hub.discordCopy.current
@@ -43,11 +48,11 @@ async function channelSettings(id: string, size: 'desktop' | 'phone' = 'desktop'
 }
 const radio = (d: ReturnType<Page['locator']>, name: string | RegExp) => d.getByRole('radio', { name })
 
-test.skipIf(!behaviour)('a hub with no agent has nothing to copy with: the switch shows only where something is on', async () => {
+for (const [what, without] of Object.entries({ 'no agent': { machines: [], agent: 'none' }, 'nothing of Discord': { discord: false } } as const)) test.skipIf(!behaviour)(`a hub with ${what} has nothing to copy with: the switch shows only where something is on`, async () => {
   const p = await f.page('desktop')
   let on = false
   try {
-    await rewriteState(p, s => ({ ...s, machines: [], agent: 'none' }))
+    await rewriteState(p, s => ({ ...s, ...without }) as typeof s)
     await p.route('**/client/discord-copy', r => r.fulfill({ json: { hub: on, channels: {} } }))
     const settings = p.getByRole('dialog', { name: 'Server settings' }), sw = p.getByRole('switch', { name: 'Copy conversations to Discord' })
     const open = async () => {
@@ -64,7 +69,7 @@ test.skipIf(!behaviour)('a hub with no agent has nothing to copy with: the switc
     expect(await settings.innerText()).not.toContain('Discord')
     await p.keyboard.press('Escape')
     await settings.waitFor({ state: 'detached' })
-    expect(await p.locator('.welcome-steps').innerText()).not.toContain('pasted passwords')
+    if (what === 'no agent') expect(await p.locator('.welcome-steps').innerText()).not.toContain('pasted passwords')
     on = true
     await open()
     await sw.waitFor()

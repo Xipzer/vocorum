@@ -1291,6 +1291,7 @@ export class ClientApi {
       ...(this.hub.access.isHubOwner(userId) && { telemetry: this.hub.telemetry.enabled, telemetry_gen: this.hub.telemetry.generation }),
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
+      ...(this.hub.access.isHubOwner(userId) && { discord: await this.hub.discordCopy.there() }),
       bot: { id: config.botUserId },
       input_guild_id: config.guildId,
       // The guilds this person is in, primary first. Channels and threads carry guild_id.

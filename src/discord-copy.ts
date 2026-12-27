@@ -22,6 +22,7 @@ export type DiscordCopy = { hub: boolean; channels: Record<string, boolean> }
 
 export class DiscordCopySwitch {
   private settings: DiscordCopy = { hub: false, channels: {} }
+  private found = false
 
   constructor(private readonly hub: Hub) {}
 
@@ -52,6 +53,13 @@ export class DiscordCopySwitch {
 
   get current(): DiscordCopy {
     return { hub: this.settings.hub, channels: { ...this.settings.channels } }
+  }
+
+  // Whether this hub has anything of Discord: a machine's bot there, a message from there or the copy of one there.
+  // Without it there is nowhere to copy to, and the app does not offer it.
+  async there(): Promise<boolean> {
+    this.found ||= (await this.db.execute('SELECT 1 AS yes FROM machine_bots UNION ALL SELECT 1 AS yes FROM message_origins LIMIT 1')).rows.length > 0
+    return this.found
   }
 
   // What a machine's bot is told: a semi-trusted machine only the settings of channels in its own servers.
