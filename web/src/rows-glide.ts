@@ -12,6 +12,10 @@ export const GLIDE = { duration: TAP_GLIDE.ms, easing: 'cubic-bezier(0.42, 0, 0.
 /** How many boxes deep a row may stand in its list. */
 const DEEP = 5
 
+/** Where one stands in its list, and how wide it is. */
+type Place = { x: number; y: number; wide: number }
+type Way = { x: number; y: number }
+
 const gliding = new Set<Element>()
 /** The lists there are. One that stands in another moves its own rows: with two moving the same row, a second press on the
  *  way had it start from where it stood before the first. */
@@ -19,42 +23,46 @@ const lists = new Set<Element>()
 /** Where its top stands in the layout: what is on its way there, or stands in a row that is, is drawn off that place. */
 export function restTop(el: Element): number {
   let top = el.getBoundingClientRect().top
-  if (gliding.size) for (let at: Element | null = el; at; at = at.parentElement) if (gliding.has(at)) top -= drawnOff(at)
+  if (gliding.size) for (let at: Element | null = el; at; at = at.parentElement) if (gliding.has(at)) top -= drawnOff(at).y
   return top
 }
-const drawnOff = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).m42
+const drawnOff = (el: Element): Way => { const { m41: x, m42: y } = new DOMMatrix(getComputedStyle(el).transform); return { x, y } }
 /** So far a rule of its own has it drawn off that place: a heading that makes room, a row that rises as its page comes. */
-const drawnBy = (translate: string) => parseFloat(/ (-?[\d.]+)px/.exec(translate)?.[1] ?? '0')
+const drawnBy = (translate: string): Way => { const [x = 0, y = 0] = translate.split(' ').map((v) => (v.endsWith('px') ? parseFloat(v) : 0)); return { x, y } }
+const both = (a: Way, b: Way | undefined): Way => (b ? { x: a.x + b.x, y: a.y + b.y } : a)
+/** How far aside it went. Where one of its sides or its middle stands it went nowhere: it only got longer or shorter. */
+const aside = (left: number, wider: number) => (Math.min(Math.abs(left), Math.abs(left - wider), Math.abs(left - wider / 2)) < 1 ? 0 : left)
+const NONE: Way = { x: 0, y: 0 }
 /** What is only drawn, a picture and its parts, is one thing: they move as it has them move. */
 const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !el.matches('button, a, svg, [aria-hidden=true]')
 
 export function rowsGlide(list: HTMLElement): () => void {
   lists.add(list)
   // Where each stood in the list, and how far the list was scrolled.
-  let stood = new Map<Element, number>(), scrolled = list.scrollTop
+  let stood = new Map<Element, Place>(), scrolled = list.scrollTop
   // A sheet, a menu or a dialog of a row is drawn beside it in the page and lies over all of it: none of the rows. It comes and
   // stands by its own rules. Taken for a new row it faded in, the only sheets of the app that did.
   let over = new Set<Element>()
   const runs = new Map<Element, Animation>()
   const note = () => {
-    const from = list.getBoundingClientRect().top - list.scrollTop, now = new Map<Element, number>()
+    const edge = list.getBoundingClientRect(), from = edge.top - list.scrollTop, now = new Map<Element, Place>()
     over = new Set()
     // Its place in the layout, also while some are on their way: what folds or grows meanwhile moves the others by itself.
     const off = new Map([...gliding].map((el) => [el, drawnOff(el)]))
-    const each = (box: Element, deep: number, drawn: number) => {
+    const each = (box: Element, deep: number, drawn: Way) => {
       for (const el of box.children) {
         const { position, translate } = getComputedStyle(el)
         if (position === 'fixed') { over.add(el); continue }
-        const by = drawn + (off.get(el) ?? 0) + drawnBy(translate)
+        const by = both(both(drawn, off.get(el)), drawnBy(translate))
         // A box that is only its rows (display: contents) has no place of its own; one without a height has, with all that hangs
         // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
         // which the glide would take from it.
         const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
-        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) now.set(el, el.getBoundingClientRect().top - from - by)
+        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) { const at = el.getBoundingClientRect(); now.set(el, { x: at.left - edge.left - by.x, y: at.top - from - by.y, wide: at.width }) }
         if (goesIn(el, deep)) each(el, deep + 1, by)
       }
     }
-    each(list, 1, 0)
+    each(list, 1, NONE)
     stood = now
     scrolled = list.scrollTop
   }
@@ -76,7 +84,7 @@ export function rowsGlide(list: HTMLElement): () => void {
   }
   const changed = () => {
     // Each on its way is drawn off its place by so much; from there it goes on.
-    const off = new Map<Element, number>()
+    const off = new Map<Element, Way>()
     for (const [el, a] of runs) {
       off.set(el, drawnOff(el))
       a.onfinish = a.oncancel = null
@@ -93,7 +101,7 @@ export function rowsGlide(list: HTMLElement): () => void {
     const high = list.clientHeight
     // What holds an open sheet does not move, its rows go by themselves: it would take the sheet along, as the box it is in.
     const holds = (el: Element) => [...over].some((sheet) => el.contains(sheet))
-    const go = (box: Element, deep: number, led: number, drawn: number) => {
+    const go = (box: Element, deep: number, led: Way, drawn: Way) => {
       for (const el of box.children) {
         if (over.has(el)) continue
         const old = was.get(el), now = stood.get(el)
@@ -102,16 +110,19 @@ export function rowsGlide(list: HTMLElement): () => void {
           continue
         }
         if (old === undefined) {
-          if (now - scrolled < high && now - scrolled > -high && !holds(el)) run(el, [{ opacity: 0 }, {}])
+          if (now.y - scrolled < high && now.y - scrolled > -high && !holds(el)) run(el, [{ opacity: 0 }, {}])
           continue
         }
-        const off_ = drawn + (off.get(el) ?? 0), shift = old - before + off_ - (now - scrolled), own = shift - led, moved = Math.abs(own) >= 1
-        const goes = moved && Math.min(old - before, now - scrolled) < high && !holds(el)
-        if (goes) run(el, [{ transform: `translateY(${own}px)` }, { transform: 'none' }])
-        if (goesIn(el, deep)) go(el, deep + 1, moved && !goes ? led : shift, off_)
+        const mine = off.get(el), off_ = both(drawn, mine), y = old.y - before + off_.y - (now.y - scrolled) - led.y
+        // What finds no room in its line any more, or finds it again, stands somewhere else in the other: it goes there from where
+        // it stood. Within its line it is moved at once, by words beside it or a pointer that rests there, which no change tells.
+        const x = Math.abs(y) >= 1 || Math.abs(mine?.x ?? 0) >= 1 ? aside(old.x + off_.x - now.x - led.x, now.wide - old.wide) : 0
+        const moved = Math.abs(y) >= 1 || Math.abs(x) >= 1, goes = moved && Math.min(old.y - before, now.y - scrolled) < high && !holds(el)
+        if (goes) run(el, [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }])
+        if (goesIn(el, deep)) go(el, deep + 1, moved && !goes ? led : both(led, { x, y }), off_)
       }
     }
-    go(list, 1, 0, 0)
+    go(list, 1, NONE, NONE)
   }
   let away = false
   // Once a box in it that grows (card-grows.ts) has its height of before again: that one takes the rows along by itself.
