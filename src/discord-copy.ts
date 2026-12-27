@@ -5,9 +5,8 @@
 // New hubs start with the copy off. A hub that already copies Discord (it holds mirrored messages)
 // starts with it on, so nothing changes for it until its owner says so. Machines read the settings
 // with their bot token (GET /hub/discord-copy) and hear every change (DISCORD_COPY_UPDATE on their
-// gateway connection); with the copy off their Kimaki posts nothing to Discord there. The hub also
-// refuses mirrored writes into a channel whose copy its owner turned off (a hub that is off only by
-// default still takes them, so a machine that has not learnt the switch yet keeps working).
+// gateway connection); with the copy off their Kimaki posts nothing of the hub's to Discord. What people write on
+// Discord still comes in then, except into a channel or thread that is turned off by itself.
 
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
@@ -23,7 +22,6 @@ export type DiscordCopy = { hub: boolean; channels: Record<string, boolean> }
 
 export class DiscordCopySwitch {
   private settings: DiscordCopy = { hub: false, channels: {} }
-  private hubChosen = false
 
   constructor(private readonly hub: Hub) {}
 
@@ -43,13 +41,10 @@ export class DiscordCopySwitch {
   }
 
   private async load() {
-    const rows = (await this.db.execute('SELECT scope, copy, chosen FROM discord_copy')).rows
+    const rows = (await this.db.execute('SELECT scope, copy FROM discord_copy')).rows
     const settings: DiscordCopy = { hub: false, channels: {} }
     for (const r of rows) {
-      if (r['scope'] === HUB) {
-        settings.hub = Number(r['copy']) === 1
-        this.hubChosen = Number(r['chosen']) === 1
-      }
+      if (r['scope'] === HUB) settings.hub = Number(r['copy']) === 1
       else settings.channels[String(r['scope'])] = Number(r['copy']) === 1
     }
     this.settings = settings
@@ -78,12 +73,13 @@ export class DiscordCopySwitch {
     return (parent ? this.settings.channels[parent] : undefined) ?? this.settings.hub
   }
 
-  // Mirrored writes are refused only where the owner chose the copy off.
+  // Off for the hub stops what goes out: what people write on Discord still comes in. A channel or thread turned off
+  // by itself, or a thread of such a channel, takes nothing from there either.
   async refuses(channelId: string, parentId?: string | null): Promise<boolean> {
-    if (await this.copies(channelId, parentId)) return false
     const own = this.settings.channels[channelId]
+    if (own !== undefined) return !own
     const parent = parentId ?? (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { parentId: true } }))?.parentId
-    return own !== undefined || (parent ? this.settings.channels[parent] !== undefined : false) || this.hubChosen
+    return parent ? this.settings.channels[parent] === false : false
   }
 
   // copy: true or false sets it; null removes a channel's own setting (it follows again).

@@ -64,6 +64,15 @@ test('the owner sets it per hub and per channel; a thread follows its channel; m
   // A thread of its own setting wins over its channel's.
   await set(THREAD, true)
   expect((await message('950000000000000103', THREAD)).status).toBe(200)
+  // Off for the whole hub stops what goes out. What people write on Discord still comes in, but not where a channel is off.
+  await set('hub', false)
+  await set(THREAD, null)
+  expect((await message('950000000000000104', THREAD)).status).toBe(409)
+  await set(CHANNEL, null)
+  expect(await t.hub.discordCopy.copies(THREAD)).toBe(false)
+  expect((await message('950000000000000104', THREAD)).status).toBe(200)
+  expect((await mirror('/channels/930000000000000102', { guild_id: GUILD, type: 11, name: 'New', parent_id: CHANNEL })).status).toBe(200)
+  await set('hub', true)
   // Back to following: null.
   await set(THREAD, null)
   await set(CHANNEL, null)
