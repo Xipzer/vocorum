@@ -1,23 +1,31 @@
 //! A page moves at the screen's full rate. WebKit holds what a page draws itself (a slide, a panel that follows the
-//! mouse) near 60 pictures a second, on a faster screen too. The switch for that is not public: it is found by its name in
-//! WebKit's list of features, and a WebKit without it goes on near 60.
+//! mouse) near 60 pictures a second, on a faster screen too: 60 at 120 Hz, 72 at 144. The switch for that is no documented
+//! one: it is found by its name in WebKit's list of features, and a WebKit without it goes on near 60.
 //!
 //! What came of it stands on the page as `data-full-rate`: "off" where nothing holds it back, else why not. On the iPhone
 //! and the iPad FrameRate.swift does the same.
 
+#[cfg(target_os = "linux")]
+use linux as webkit;
+#[cfg(target_os = "macos")]
+use mac as webkit;
 use tauri::{Builder, Wry};
 
 /// Called once, before the first web view is made.
 pub fn start(builder: Builder<Wry>) -> Builder<Wry> {
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "linux"))]
   let builder = {
-    mac::before_web_views();
     let tell = |page: &tauri::Webview<Wry>, load: &tauri::webview::PageLoadPayload<'_>| {
       if load.event() == tauri::webview::PageLoadEvent::Finished {
-        let _ = page.eval(format!("document.documentElement.dataset.fullRate = '{}'", mac::said()));
+        let _ = page.eval(format!("document.documentElement.dataset.fullRate = '{}'", webkit::said()));
       }
     };
-    builder.plugin(tauri::plugin::Builder::<Wry>::new("full-rate").on_page_load(tell).build())
+    // Plugins are set up once GTK is there and before any web view is.
+    let plugin = tauri::plugin::Builder::<Wry>::new("full-rate").setup(|_, _| {
+      webkit::before_web_views();
+      Ok(())
+    });
+    builder.plugin(plugin.on_page_load(tell).build())
   };
   builder
 }
@@ -90,5 +98,90 @@ mod mac {
   pub fn said() -> String {
     let saves = NSProcessInfo::processInfo().isLowPowerModeEnabled();
     format!("{}{}", OUTCOME.lock().unwrap(), if saves { "; Low Power Mode on" } else { "" })
+  }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+  use gtk::glib::translate::IntoGlib;
+  use gtk::glib::{gobject_ffi, StaticType};
+  use std::ffi::{c_char, c_int, c_void, CStr};
+  use std::sync::{Mutex, OnceLock};
+
+  const NEAR_60: &CStr = c"PreferPageRenderingUpdatesNear60FPS";
+
+  type Constructed = unsafe extern "C" fn(*mut gobject_ffi::GObject);
+
+  static WEBKITS_OWN: OnceLock<Constructed> = OnceLock::new();
+  static OUTCOME: Mutex<&str> = Mutex::new("settings not made");
+
+  /// Here too a page's rate is settled as its web view is made: turned 5 ms later, the switch did nothing any more. A
+  /// further hub's page is made from a command's thread, where `with_webview` can come as late. So WebKit's class for a web
+  /// view's settings hands out each with the switch off.
+  pub fn before_web_views() {
+    unsafe {
+      let class = gobject_ffi::g_type_class_ref(webkit2gtk::Settings::static_type().into_glib()).cast::<gobject_ffi::GObjectClass>();
+      let Some(own) = (*class).constructed else { return };
+      if WEBKITS_OWN.set(own).is_ok() {
+        (*class).constructed = Some(constructed);
+      }
+    }
+  }
+
+  unsafe extern "C" fn constructed(settings: *mut gobject_ffi::GObject) {
+    WEBKITS_OWN.get().unwrap()(settings);
+    *OUTCOME.lock().unwrap() = turn_off(settings.cast());
+  }
+
+  /// "off", or why not. The calls came with WebKitGTK 2.42. They are looked up as the app runs, since an app linked to them
+  /// would not start with an older one.
+  unsafe fn turn_off(settings: *mut c_void) -> &'static str {
+    type Any = *mut c_void;
+    macro_rules! call {
+      ($name:literal, $type:ty) => {{
+        let found = libc::dlsym(libc::RTLD_DEFAULT, $name.as_ptr());
+        if found.is_null() {
+          return "no feature list";
+        }
+        std::mem::transmute::<Any, $type>(found)
+      }};
+    }
+    let all = call!(c"webkit_settings_get_all_features", unsafe extern "C" fn() -> Any);
+    let length = call!(c"webkit_feature_list_get_length", unsafe extern "C" fn(Any) -> usize);
+    let at = call!(c"webkit_feature_list_get", unsafe extern "C" fn(Any, usize) -> Any);
+    let let_go = call!(c"webkit_feature_list_unref", unsafe extern "C" fn(Any));
+    let name = call!(c"webkit_feature_get_identifier", unsafe extern "C" fn(Any) -> *const c_char);
+    let is_on = call!(c"webkit_settings_get_feature_enabled", unsafe extern "C" fn(Any, Any) -> c_int);
+    let set = call!(c"webkit_settings_set_feature_enabled", unsafe extern "C" fn(Any, Any, c_int));
+
+    let features = all();
+    let outcome = match (0..length(features)).map(|i| at(features, i)).find(|&feature| CStr::from_ptr(name(feature)) == NEAR_60) {
+      None => "no such feature",
+      Some(near_60) => {
+        set(settings, near_60, 0);
+        if is_on(settings, near_60) == 0 { "off" } else { "still near 60" }
+      }
+    };
+    let_go(features);
+    outcome
+  }
+
+  pub fn said() -> &'static str {
+    *OUTCOME.lock().unwrap()
+  }
+
+  #[cfg(test)]
+  mod tests {
+    use super::*;
+    use gtk::glib::Object;
+
+    #[test]
+    fn webkit_makes_a_web_views_settings_with_the_switch_off() {
+      let _before = Object::new::<webkit2gtk::Settings>();
+      assert_eq!(said(), "settings not made");
+      before_web_views();
+      let _made = Object::new::<webkit2gtk::Settings>();
+      assert_eq!(said(), "off");
+    }
   }
 }

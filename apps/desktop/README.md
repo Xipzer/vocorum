@@ -214,6 +214,8 @@ are then reported as skipped, because they would replace or speak as your app.
   media stream setting so voice notes work. It also turns off WebKitGTK's GPU
   compositing, which falls back to software GL on many machines and then costs
   whole cores per animation (`VOCORUM_GPU=1` turns it back on), and looping
-  animations step at a few frames a second. Without a Secret Service (for
+  animations step at a few frames a second. What moves once moves at the
+  screen's full rate, as on a Mac (`full_rate.rs`); WebKitGTK knows that rate
+  since 2.44, and an older one draws at 60. Without a Secret Service (for
   example on WSL or a bare window manager) the device key falls back to a 0600
   file in the app's config folder.
