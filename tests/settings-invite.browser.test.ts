@@ -3,6 +3,7 @@ import { P } from '../src/access.ts'
 import { snowflake } from '../src/config.ts'
 import { ready, shots, stage, startFold, type Fold, watchSockets } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -10,8 +11,8 @@ afterAll(async () => { if (f) await f.stop() })
 
 // Only intercepted invitations. Never create an account, add a person or share a link.
 type Prompts = { prompts: Array<(ok: boolean) => void> }
-async function scene(phone: boolean, holdActions = false) {
-  const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' })
+async function scene(phone: boolean, holdActions = false, motion?: true) {
+  const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' }, { motion })
   const guild = snowflake(), primary = f.demo.kimaki.guildId, candidate = snowflake()
   const access = { viewer: f.owner, permissions: P.MANAGE_GUILD as bigint | undefined, admin: false, joined: false, owner: false, pending: false }
   const recipient = snowflake()
@@ -123,6 +124,23 @@ async function scene(phone: boolean, holdActions = false) {
   return { p, guild, primary, candidate, recipient, membership, resync, access, invite, name, display, create, existing, code, writes, refresh, move, release, settle, open, proof, close, answer,
     path: `/client/guilds/${guild}/invites`, result: async (n: number) => (await code.textContent()) === `${marker}-${n}` }
 }
+
+// With nobody left to add, the page opens with that heading alone, which stands closer to what follows than a card under it does.
+for (const phone of [false, true]) test.skipIf(!ready)(`Members ${phone ? 'phone' : 'desktop'}: the form to invite opens and closes, and the members under it go along in one move`, async () => {
+  const x = await scene(phone, false, true)
+  try {
+    x.access.joined = true
+    await x.refresh()
+    await expect.poll(() => x.existing.count()).toBe(0)
+    for (const button of [x.invite, x.p.locator('.settings-create').getByRole('button', { name: 'Cancel', exact: true })]) {
+      await x.p.waitForTimeout(500)
+      await watchLeaps(x.p)
+      await (phone ? button.tap() : button.click())
+      await x.p.waitForTimeout(900)
+      expect((await leaps(x.p)).found).toEqual([])
+    }
+  } finally { await x.close() }
+}, 60_000)
 
 for (const phone of [false, true]) {
   const size = phone ? 'phone' : 'desktop'
