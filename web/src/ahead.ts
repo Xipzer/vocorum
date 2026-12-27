@@ -20,7 +20,14 @@ const keep = (next: Next) => {
 }
 
 /** The next start of this person asks for the state with these words. */
-export const askAhead = (state: string) => keep({ ...kept(), owner: lastOwner(), state })
+export const askAhead = (state: string) => keep({ ...kept(), owner: lastOwner(), state, ...(words !== undefined && { more: words }) })
+let words: string | undefined
+/** What the next start adds to its question for the chat is known by now: this start may have asked before it was. */
+export function askMore(more: string) {
+  words = more
+  const next = kept()
+  if (next && (next.more ?? '') !== more) keep({ ...next, more })
+}
 export const forgetAhead = () => localStorage.removeItem(KEY)
 
 // A page that asks for that chat in other words than the small script has it do so from the next start on.

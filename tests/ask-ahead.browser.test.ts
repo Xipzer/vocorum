@@ -31,10 +31,6 @@ async function kept() {
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.getByText('The reducer skipped turns with').waitFor()
   await expect.poll(() => next(p), { timeout: 15_000 }).not.toBe(null)
-  // The first page here did not know yet what this person has: from its second start on it asks as the ones after it.
-  await start(p)
-  await p.getByText('The reducer skipped turns with').waitFor()
-  await p.waitForTimeout(1500)
   return p
 }
 const start = async (p: Page) => {

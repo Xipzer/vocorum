@@ -5,6 +5,7 @@
 // answers nothing and nothing is asked.
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { askMore } from './ahead.ts'
 import { ApiError, call } from './api.ts'
 import { STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
 import { lastOwner } from './kept-owner.ts'
@@ -235,6 +236,7 @@ function note() {
   const now = state.features?.includes(FEATURE) ? `${state.bot.id}:${state.me.id}` : null
   if (now === noted) return
   noted = now
+  askMore(now ? '&jobs=1' : '')
   try { if (now) localStorage.setItem(HAS, now); else localStorage.removeItem(HAS) } catch { /* storage unavailable: read after the messages */ }
 }
 const had = () => {
