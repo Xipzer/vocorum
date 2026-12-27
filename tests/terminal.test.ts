@@ -8,11 +8,11 @@ import { once } from 'node:events'
 import { Client, GatewayIntentBits } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX } from '../src/auth.ts'
+import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX, HttpError } from '../src/auth.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { AWAY_MS, IDLE_MS, TOTAL_MS } from '../src/terminal.ts'
-import { LOGIN, startTestHub, waitFor, wallClockForward } from './helpers.ts'
+import { LOGIN, memberDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 const MACHINE = 'desk'
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -54,9 +54,9 @@ async function confirm(action: 'switch' | 'open') {
   return { challengeId: opts.challengeId, keyId, signature }
 }
 
-function stream(session: string, streamToken: string) {
+function stream(session: string, streamToken: string, bearer = token) {
   const port = hub.privateListener!.port
-  const ws = new WebSocket(`wss://127.0.0.1:${port}/client/terminal?session=${session}&token=${streamToken}`, { servername: 'hub.home.arpa', rejectUnauthorized: false, headers: { host: `hub.home.arpa:${port}`, authorization: `Bearer ${token}` } } as WebSocket.ClientOptions)
+  const ws = new WebSocket(`wss://127.0.0.1:${port}/client/terminal?session=${session}&token=${streamToken}`, { servername: 'hub.home.arpa', rejectUnauthorized: false, headers: { host: `hub.home.arpa:${port}`, authorization: `Bearer ${bearer}` } } as WebSocket.ClientOptions)
   const got: Array<Buffer | string> = []
   ws.on('message', (raw, binary) => got.push(binary ? Buffer.from(raw as Buffer) : String(raw)))
   return { ws, got, text: () => got.filter((g) => Buffer.isBuffer(g)).map(String).join('') }
@@ -346,6 +346,157 @@ test("the machine's own switch turns with the hub's, after the same confirm; one
   } finally { answers = true; told.mockRestore() }
   expect((await priv(url)).json()).toMatchObject({ machine_on: false })
 }, 30_000)
+
+// One rule at a time with all else in order: take its check out of the hub and its test here fails.
+const url = `/client/machines/${MACHINE}/terminal`
+const openWith = (json: object) => priv(`${url}/open`, { method: 'POST', json: { cols: 80, rows: 24, ...json } })
+async function ready() {
+  await botCall('/hub/hello', 'POST', { features: ['terminal'] })
+  if (!(await priv(url)).json().hub_on) expect((await priv(url, { method: 'PUT', json: { on: true, ...(await confirm('switch')) } })).status).toBe(200)
+  await priv(`${url}/close`, { method: 'POST', json: {} })
+}
+async function shell() {
+  const { session, token: st } = (await openWith(await confirm('open'))).json()
+  const s = stream(session, st)
+  await once(s.ws, 'open')
+  return { ...s, session: session as string, ended: () => waitFor(() => s.got.find((g) => typeof g === 'string' && g.includes('"end"')) as string) }
+}
+const refused = (ws: WebSocket) => new Promise<string>((resolve) => { ws.on('error', (e) => resolve(e.message)); ws.on('open', () => resolve('it opened')) })
+
+test('no shell without a confirm of its own: none, one that was used, an old one, another device\'s, another computer\'s', async () => {
+  await ready()
+  // What the hub asked `bearer` about `machine`, signed with the key of the desktop app.
+  const asked = async (machine: string, bearer = token) => {
+    const o = (await priv(`/client/machines/${machine}/terminal/confirm`, { method: 'POST', json: { action: 'open' }, bearer })).json()
+    return { challengeId: o.challengeId as string, keyId, signature: crypto.sign('sha256', Buffer.from(`${APP_APPROVE_PREFIX}\n${o.challenge}\n${o.purpose}\n${keyId}`), { key: approval, dsaEncoding: 'der' }).toString('base64url') }
+  }
+  expect((await openWith({})).status).toBe(400)
+  const used = await asked(MACHINE)
+  expect((await openWith(used)).status).toBe(200)
+  await priv(`${url}/close`, { method: 'POST', json: {} })
+  expect((await openWith(used)).status).toBe(400)
+  const old = await asked(MACHINE)
+  hub.stepUp['challenges'].get(old.challengeId)!.at -= 5 * 60_000 + 1000
+  expect((await openWith(old)).status).toBe(400)
+  expect((await openWith(await asked(MACHINE, (await app('tablet two')).token))).status).toBe(400)
+  await hub.store.addBot('shelf')
+  await hub.reload()
+  expect((await openWith(await asked('shelf'))).status).toBe(400)
+  expect((await priv(url)).json().session).toBeNull()
+})
+
+test("over this computer's own address nothing opens, turns or streams, also with a good confirm and a good token", async () => {
+  await ready()
+  const reason = async (r: Response) => [r.status, ((await r.json()) as { reason?: string }).reason]
+  expect(await reason(await local(`${url}/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } }))).toEqual([409, 'not_private'])
+  expect(await reason(await local(url, { method: 'PUT', json: { on: false } }))).toEqual([409, 'not_private'])
+  const o = (await openWith(await confirm('open'))).json()
+  expect(await refused(new WebSocket(`ws://127.0.0.1:${hub.port}/client/terminal?session=${o.session}&token=${o.token}`, { headers: { authorization: `Bearer ${token}`, 'tailscale-user-login': LOGIN } }))).toContain('403')
+  // Nor for another device of his, which has the token; that one is still good for the first.
+  expect(await refused(stream(o.session, o.token, (await app('tablet three')).token).ws)).toContain('403')
+  await once(stream(o.session, o.token).ws, 'open')
+})
+
+test('the stream asks what every request is asked: the account behind the network, and the page it comes from', async () => {
+  await ready()
+  const o = (await openWith(await confirm('open'))).json()
+  const account = vi.spyOn(hub, 'checkHuman').mockRejectedValue(new HttpError(403, 'Another account'))
+  try { expect(await refused(stream(o.session, o.token).ws)).toContain('403') } finally { account.mockRestore() }
+  // A browser names the page. With no cookie of a device the hub's own page is told to sign in, any other is refused before that.
+  const { port } = hub.privateListener!
+  const from = (origin: string) => refused(new WebSocket(`wss://127.0.0.1:${port}/client/terminal?session=${o.session}&token=${o.token}`, { servername: 'hub.home.arpa', rejectUnauthorized: false, headers: { host: `hub.home.arpa:${port}`, origin } } as WebSocket.ClientOptions))
+  expect(await from('https://example.com')).toContain('403')
+  expect(await from(`https://hub.home.arpa:${port}`)).toContain('401')
+  // Neither try has used the token up.
+  await once(stream(o.session, o.token).ws, 'open')
+})
+
+test('another member of the hub, and a computer with its own credential, get no part of it', async () => {
+  const { device } = await memberDevice(hub, 'sam')
+  for (const [method, path] of [['GET', ''], ['PUT', ''], ['POST', '/confirm'], ['POST', '/open'], ['POST', '/back'], ['POST', '/close'], ['GET', '/history']] as const) {
+    expect([method, path, (await device.fetch(url + path, { method, ...(method !== 'GET' && { json: { on: false, action: 'open' } }) })).status]).toEqual([method, path, 403])
+    expect([method, path, (await fetch(hub.localUrl + url + path, { method, headers: { authorization: `Bot ${botToken}`, 'tailscale-user-login': LOGIN, 'content-type': 'application/json' }, ...(method !== 'GET' && { body: '{}' }) })).status]).toEqual([method, path, 401])
+  }
+})
+
+test("the relay of another computer does nothing to this one's shell", async () => {
+  const other = await hub.store.addBot('porch')
+  await hub.reload()
+  await ready()
+  const s = await shell(), num = hub.terminal['sessions'].get(s.session)!.num
+  const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/hub/terminal/relay`, { headers: { authorization: `Bot ${other.clientId}:${other.secret}` } })
+  await once(ws, 'open')
+  const frame = Buffer.from('....from the porch')
+  frame.writeUInt32BE(num, 0)
+  ws.send(frame)
+  ws.send(JSON.stringify({ t: 'TERMINAL_COMMAND', d: { session: num, line: 'ran on the porch' } }))
+  ws.send(JSON.stringify({ t: 'TERMINAL_END', d: { session: num } }))
+  // Answered once all of it was read.
+  ws.ping()
+  await once(ws, 'pong')
+  s.ws.send(Buffer.from('still'))
+  await waitFor(() => s.text().includes('echo:still'))
+  expect(s.text()).not.toContain('porch')
+  expect(JSON.stringify((await priv(`${url}/history`)).json())).not.toContain('porch')
+  ws.close()
+})
+
+test('two hours in all, a lower level, a switch that went off, or an app that never came: each ends a shell by itself', async () => {
+  await ready()
+  let s = await shell()
+  hub.terminal['sessions'].get(s.session)!.openedTick -= TOTAL_MS + 1000
+  s.ws.send(Buffer.from('x'))
+  await waitFor(() => s.text().includes('echo:x'))
+  await hub.terminal.sweep()
+  expect(await s.ended()).toContain('2 hours')
+  s = await shell()
+  const good = await confirm('open')
+  hub.options.config.localAccess = 'open'
+  try {
+    await hub.terminal.sweep()
+    expect(await s.ended()).toContain('no longer private')
+    expect((await openWith(good)).json()).toMatchObject({ reason: 'level' })
+  } finally { hub.options.config.localAccess = undefined }
+  s = await shell()
+  await botCall('/hub/hello', 'POST', { features: [] })
+  await hub.terminal.sweep()
+  expect(await s.ended()).toContain('turned off')
+  await ready()
+  s = await shell()
+  await hub.store.db.execute('DELETE FROM terminal_switches')
+  await hub.terminal.sweep()
+  expect(await s.ended()).toContain('turned off')
+  await ready()
+  expect((await openWith(await confirm('open'))).status).toBe(200)
+  await hub.terminal.sweep(performance.now() + 61_000)
+  expect((await priv(url)).json().session).toBeNull()
+})
+
+test('every open is told to his other devices, and not to the one it was opened on', async () => {
+  await ready()
+  await app('tablet four')
+  const told = vi.spyOn(hub.notifications, 'pushAll')
+  try {
+    const { deviceId } = hub.terminal['sessions'].get((await shell()).session)!
+    const others = (await hub.store.listDevices()).filter((d) => !d.revokedAt && d.id !== deviceId && hub.userOf(d) === hub.options.config.ownerUserId).map((d) => d.id)
+    expect(others.length).toBeGreaterThan(0)
+    await waitFor(() => told.mock.calls.length >= others.length)
+    expect(told.mock.calls.map(([, to]) => to?.deviceId).sort()).toEqual(others.sort())
+    expect(told.mock.calls[0]![0]).toMatchObject({ kind: 'security', title: `Terminal opened on ${MACHINE}`, body: 'From desktop app' })
+  } finally { told.mockRestore() }
+})
+
+test('logging out on the device itself ends its shell at once', async () => {
+  await ready()
+  const before = { keyId, token, approval }
+  ;({ keyId, token, approval } = await app('phone'))
+  try {
+    const s = await shell()
+    expect((await priv('/client/auth/logout', { method: 'POST', json: {} })).status).toBe(200)
+    // Without a sweep, and without the app closing its stream.
+    expect(await s.ended()).toContain('Signed out on that device')
+  } finally { ({ keyId, token, approval } = before) }
+})
 
 test('a device signed out from another one leaves nothing open: its shell ends at once, and its code for a new device is no code any more', async () => {
   const url = `/client/machines/${MACHINE}/terminal`, laptop = (await app('laptop')).token

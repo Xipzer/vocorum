@@ -323,6 +323,41 @@ test('what was turned off or removed while no hub ran is asked before a shell is
   }
 }, 60_000)
 
+test('a shell waits while the hub is not private enough or the machine\'s own switch is off, and goes on once both are right', async () => {
+  for (const [off, on] of [
+    [() => { hub.options.config.localAccess = 'open' }, () => { hub.options.config.localAccess = undefined }],
+    [() => desk.hello(['terminal-switch', 'terminal-keep']), () => desk.hello()],
+  ] as const) {
+    await open()
+    desk.ws!.terminate()
+    await waitFor(async () => (await back()).status === 503)
+    await off()
+    try {
+      desk.got = []
+      desk.dial()
+      await waitFor(() => desk.ws!.readyState === 1)
+      await new Promise((r) => setTimeout(r, 400))
+      expect(desk.got).toEqual([])
+      expect((await back()).status).toBe(503)
+    } finally { await on() }
+    await waitFor(() => desk.got.some((m) => m.t === 'TERMINAL_KEPT'))
+  }
+}, 60_000)
+
+test('a device that is somebody else\'s by then does not get the shell back', async () => {
+  const { session } = await open()
+  desk.ws!.terminate()
+  await waitFor(async () => (await back()).status === 503)
+  const whose = hub.userOf
+  hub.userOf = (device) => (device.name === 'laptop' ? '1' : whose.call(hub, device))
+  try {
+    desk.dial()
+    await waitFor(() => desk.shell === null)
+    await waitFor(async () => (await rows()).length === 0)
+  } finally { hub.userOf = whose }
+  expect((await said(session)).find(([kind]) => kind === 'close')).toEqual(['close', "The device is no longer the owner's"])
+})
+
 test('a shell taken back in the middle of a look keeps its new secret in the row', async () => {
   await open()
   const look = hub.store.getDevice, held = Promise.withResolvers<void>()

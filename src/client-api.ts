@@ -1133,8 +1133,7 @@ export class ClientApi {
     }
     if (auth.usesBearer(req)) {
       if (pathname !== '/client/auth/logout') throw new HttpError(400, 'Passkey routes do not take a bearer token')
-      await auth.logout(req)
-      await this.hub.events.endExpired()
+      await this.logOut(req)
       return sendJson(res, 200, { ok: true })
     }
     const origin = auth.checkOrigin(req)
@@ -1166,11 +1165,17 @@ export class ClientApi {
         return sendJson(res, 200, { device: { id: device.id, name: device.name } }, { 'set-cookie': cookie! })
       }
       case '/client/auth/logout':
-        await auth.logout(req)
-        await this.hub.events.endExpired()
+        await this.logOut(req)
         return sendJson(res, 200, { ok: true }, { 'set-cookie': auth.clearCookie() })
     }
     throw new HttpError(404, 'Not found')
+  }
+
+  private async logOut(req: http.IncomingMessage) {
+    const device = await this.hub.auth.device(req)
+    await this.hub.auth.logout(req)
+    await this.hub.events.endExpired()
+    if (device) await this.hub.terminal.disconnectDevice(device.id, 'Signed out on that device')
   }
 
   // --- reads

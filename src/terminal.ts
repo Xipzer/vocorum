@@ -460,8 +460,8 @@ export class Terminal {
   }
 
   /** Signed out: at once, not at the next look. */
-  async disconnectDevice(id: string) {
-    await this.endWhere((s) => s.deviceId === id, 'The device was removed')
+  async disconnectDevice(id: string, reason = 'The device was removed') {
+    await this.endWhere((s) => s.deviceId === id, reason)
   }
 
   // Idle, too long, a device no longer paired, the level dropped, a switch went off.
