@@ -174,6 +174,18 @@ height, so a focused or scrolled-to control stops above it, and a choice, Change
 that would end under the bar is moved clear. A tile's
 figure, label and note wrap inside it. A page that is not a Briefing draws the same in v2 and v3.
 
+### Several things compared (v3)
+
+```html
+<script type="module" src="/kit/v3/compare.js"></script>
+<script type="application/json" data-vk-compare>{"title":"Five flats","facts":[…],"things":[…]}</script>
+<p data-vk-compare-else>The comparison did not load.</p>
+```
+
+The page loads `compare.js` itself, which draws every such script in its place and brings its `compare.css`: `kit.js` knows
+nothing of it, as a device may still hold an older one. The line after it goes when the page is drawn. Kimaki makes such a
+page from a small `.json` of the agent's ([docs/compare.md](../../docs/compare.md)).
+
 ### Pictures (v2 on)
 
 Every picture a page draws opens in the kit's viewer on a tap or click, and zooms INTO its own

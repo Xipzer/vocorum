@@ -36,6 +36,8 @@ export const ITEM_KINDS = ['html', 'doc', 'site', MAIL_KIND] as const
 export type ItemKind = (typeof ITEM_KINDS)[number]
 // A Briefing published as JSON (docs/briefing.md) is kept as the page that draws it.
 const BRIEFING_KIND = 'briefing'
+// Several things compared (docs/compare.md) come as their page, under a name of their own: a hub whose kit cannot draw them has no such kind.
+const COMPARE_KIND = 'compare'
 // A Briefing's JSON, pictures inlined, is read whole into memory to be checked.
 const BRIEFING_LIMIT = 64 * 1024 * 1024
 // What a Briefing's Send carries: the picks, the answers and the words for them.
@@ -422,7 +424,7 @@ export class WorkspaceItems {
     if (channel.archived) throw new HttpError(409, 'This thread is archived')
     // A Briefing is a page made from its JSON: an item of kind html.
     const fromJson = req.headers['x-ws-kind'] === BRIEFING_KIND
-    const kind = fromJson ? 'html' : (ITEM_KINDS.find((k) => k === req.headers['x-ws-kind']) ?? (before ? (String(before['kind']) as ItemKind) : bad(`x-ws-kind must be one of ${[...ITEM_KINDS, BRIEFING_KIND].join(', ')}`)))
+    const kind = fromJson || req.headers['x-ws-kind'] === COMPARE_KIND ? 'html' : (ITEM_KINDS.find((k) => k === req.headers['x-ws-kind']) ?? (before ? (String(before['kind']) as ItemKind) : bad(`x-ws-kind must be one of ${[...ITEM_KINDS, BRIEFING_KIND, COMPARE_KIND].join(', ')}`)))
     if (before && before['kind'] !== kind) bad('An item keeps its kind: publish under another id')
     if (kind === 'site') return this.publishSite(req, thread, id, machine, before)
     if (kind === MAIL_KIND) return this.publishMail(req, thread, id, machine, before)

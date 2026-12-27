@@ -430,6 +430,13 @@ test('a Briefing answered on the other chat: its machine marks it sent, once, an
   }
 }, 60_000)
 
+test('several things compared come under a kind of their own, and are kept as a page like any other', async () => {
+  const thread = await session('compared')
+  const page = '<!doctype html><link rel="stylesheet" href="/kit/v3/kit.css"><script type="application/json" data-vk-compare>{"things":[]}</script>'
+  expect(await (await put(thread.id, 'flats', page, { 'content-type': 'text/html', 'x-ws-kind': 'compare', 'x-ws-title': 'Five flats' })).json()).toMatchObject({ id: 'flats', v: 1 })
+  expect(await items(thread.id)).toMatchObject([{ id: 'flats', kind: 'html', title: 'Five flats' }])
+})
+
 test('a Briefing: published as JSON and kept as its page; one Send per version reaches the agent and is kept', async () => {
   const { answersPrompt, briefingPage, checkBriefing } = await import('../src/briefing.ts')
   const thread = await session('briefing')
