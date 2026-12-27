@@ -95,6 +95,22 @@ test.skipIf(!behaviour)('a bot that goes on typing in the open chat draws nothin
   expect(await drawn(big, ten(() => say.typing(f.demo.thread as never)))).toBeLessThan(10)
 }, 60_000)
 
+test.skipIf(!behaviour)('what waits for him in another chat is counted on the way back to the list, and the app is not drawn for it', async () => {
+  const { p, say } = await openBig(f, `#/c/${f.demo.thread.id}`, 'phone')
+  const badge = p.locator('.chat-header .back-badge'), was = Number(await badge.textContent({ timeout: 1000 }).catch(() => 0))
+  await settled(p)
+  // Not the first: until something waits, the mark itself is not there.
+  await tell(p, [say.session(say.thread(1), { state: 'waiting' })])
+  await expect.poll(() => badge.textContent()).toBe(String(was + 1))
+  await settled(p)
+  const { drawn } = await tell(p, [2, 3, 4].map((i) => say.session(say.thread(i), { state: 'waiting' })))
+  await expect.poll(() => badge.textContent()).toBe(String(was + 4))
+  expect(await p.title()).toMatch(new RegExp(`^\\(\\d+\\) `))
+  // The marks that count him, some fifty parts each time, and not the app with its chat and its lists (two hundred).
+  expect(drawn['SESSION_STATE']).toBeLessThan(200)
+  await p.context().close()
+}, 60_000)
+
 const seen = (p: Big['p'], on: boolean) => p.evaluate((on) => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'visible' : 'hidden') })
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => !on })

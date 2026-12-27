@@ -79,7 +79,10 @@ export function useInboxAlerts() {
     let active = true
     const ids: string[] = JSON.parse(batch)
     void Promise.all(ids.map(async id => [id, digests.get(id) ?? await digest(id)] as const)).then(entries => {
-      if (active) { setDigests(digested = new Map(entries)); setFailed(false) }
+      if (!active) return
+      if (entries.length !== digested.size || entries.some(([id, d]) => digested.get(id) !== d)) digested = new Map(entries)
+      setDigests(digested)
+      setFailed(false)
     }, () => { if (active) setFailed(true) })
     return () => { active = false }
   }, [batch])

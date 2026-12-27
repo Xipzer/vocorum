@@ -2137,6 +2137,18 @@ store.onEvent((type, data) => {
   try { sessionStorage.setItem(deletedKey, JSON.stringify({ viewer: deletedViewer, ids: [...ids] })) } catch { /* tab memory only */ }
 })
 
+// Mentions waiting in other channels, on the back button like Discord's.
+// With the channel list folded (or behind the back button on a phone) the bell is out of sight
+// too, so the count is what the bell counts outside this chat: mentions, sessions waiting on
+// him or failed, requests and due reminders. Counted here, so the chat is not drawn for them.
+function BackBadge({ channelId }: { channelId: string }) {
+  const mentions = useStore((d) => mentionTotal(d.mentions) - (d.mentions[channelId] ?? 0))
+  const alerts = useInboxAlerts()
+  const sessions = alerts.count - alerts.needs.filter(a => a.kind === 'form' || a.session.id === channelId).length
+  const elsewhere = mentions + sessions + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
+  return <CountBadge count={elsewhere} className="back-badge" label={`${elsewhere} waiting for you elsewhere`} />
+}
+
 // A correction belongs to the author even if its row disappears. Offer
 // read-only recovery without ever moving it into the message composer.
 function MissingEdits({ channel, messages, loading }: { channel: Channel; messages: Message[]; loading: boolean }) {
@@ -3008,15 +3020,6 @@ export function Chat({
     }
   }
   const threadSheet = (at: SheetAt) => setSheet(optionsSpec(at))
-  // Mentions waiting in other channels, on the back button like Discord's.
-  // With the channel list folded (or behind the back button on a phone) the bell is out of sight
-  // too, so the count is what the bell counts outside this chat: mentions, sessions waiting on
-  // him or failed, requests and due reminders.
-  const mentionsElsewhere = useStore((d) => mentionTotal(d.mentions) - (d.mentions[channel.id] ?? 0))
-  const alerts = useInboxAlerts()
-  const sessionsElsewhere = alerts.count - alerts.needs.filter(a => a.kind === 'form' || a.session.id === channel.id).length
-  const needsElsewhere = sessionsElsewhere + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
-  const elsewhere = mentionsElsewhere + needsElsewhere
   const output = useStore(() => store.isOutput(channel))
   const [panel, removePins] = usePanel(channel.id, output)
   const selection = useMessageSelection(channel.id, (ids) => { store.removeMessages(channel.id, ids); removePins(ids) })
@@ -4246,7 +4249,7 @@ export function Chat({
     }}>
       {!split?.headless && <header className="chat-header" ref={header}>
         {!split && <ChannelsButton onMenu={onMenu}>
-          <CountBadge count={elsewhere} className="back-badge" label={`${elsewhere} waiting for you elsewhere`} />
+          <BackBadge channelId={channel.id} />
         </ChannelsButton>}
         <div className="chat-titles">
           {renaming !== null ? (

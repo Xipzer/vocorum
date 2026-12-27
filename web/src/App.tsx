@@ -763,6 +763,16 @@ function useIconCounts() {
   return useStore((d) => countKnown(d) || d.keptAt !== undefined || isGuest(d.state), (was) => was)
 }
 
+// What waits for him, on the app's icon, to the hub, and before the tab's title. It moves with every agent that asks or
+// fails, so it is a part of its own: the whole app is not drawn for a number.
+function WaitingCount({ title }: { title: string }) {
+  const waits = useInboxCount(), count = waits.all
+  useAppBadge(useIconCounts() ? count : null)
+  useWaitsTold(waits)
+  useEffect(() => { document.title = count ? `(${count}) ${title}` : title }, [count, title])
+  return null
+}
+
 // The three marks of the user panel say what their counts count, the same three ways: a mouse's
 // hover and a keyboard's focus (Tooltips reads the title), and a hold on a touch screen (explain).
 function PanelMark({ kind, label, icon, onOpen, at, children }: { kind: string; label: string; icon: IconName; onOpen: () => void; at?: RefObject<HTMLButtonElement | null>; children?: ReactNode }) {
@@ -4109,9 +4119,6 @@ function Main() {
   }
   const chatId = channel && ![2, 4, 15].includes(channel.type) ? channel.id : null
 
-  const inboxWaits = useInboxCount(), inboxCount = inboxWaits.all
-  useAppBadge(useIconCounts() ? inboxCount : null)
-  useWaitsTold(inboxWaits)
   useLeftShells()
   useNamedFaces()
 
@@ -4127,16 +4134,13 @@ function Main() {
   const placeMark: PlaceMark | null = placeEntry ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : { image: guildPicture(placeGuild), initials: initials(placeName) }
   const placeKey = JSON.stringify(placeMark)
   const hubName = useHubName()
-  useEffect(() => {
-    setPlace({ text: placeName, mark: placeMark })
-    const title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
-    const named = hubName ? `${title} | ${hubName}` : title
-    document.title = inboxCount ? `(${inboxCount}) ${named}` : named
-  }, [placeName, placeKey, here, activeGuild, inboxCount, hubName])
+  useEffect(() => setPlace({ text: placeName, mark: placeMark }), [placeName, placeKey])
+  const title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
   useEffect(() => () => setPlace(null), [])
 
   return (
     <div className="app" ref={columnSlides}>
+      <WaitingCount title={hubName ? `${title} | ${hubName}` : title} />
       <OfflineNotice chat={chatId && !page ? 'head' : 'foot'} listed={drawer} phone={phone} />
       <Notices />
       <MediaExport />
