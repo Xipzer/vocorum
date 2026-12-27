@@ -20,6 +20,7 @@ import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { Waits } from './WaitRing.tsx'
 import { Fold } from './Fold.tsx'
 import { Unread } from './LoadingRows.tsx'
+import { foldTheirs } from './unfold.ts'
 import { workName } from './work-names.ts'
 import { every } from './seconds.ts'
 export { legacyOutcome } from './job-outcome.ts'
@@ -159,18 +160,18 @@ export function JobOutcome(job: Outcome) {
   const failed = state === 'failed' && !cancelled
   const short = failed && error?.trim().split('\n')[0]
   return (
-    <details className={`job-card job-outcome ${state}`} data-edge={EDGE[state]}>
-      <summary>
+    <div className={`job-card job-outcome fold-frame ${state}`} data-edge={EDGE[state]}><details>
+      <summary onClick={foldTheirs}>
         <Icon name="down" size={14} />
         <ProgressHead job={job} />
         <span className="job-state">{cancelled ? 'Cancelled' : failed ? 'Failed' : 'Done'}</span>
         {short && <span className="job-error" title={short}>{short}</span>}
       </summary>
-      <div className="job-report">
+      <div className="unfolds"><div className="job-report">
         <ProgressBody job={job} stamp={stamp} />
         {failed && error && <div className="job-detail job-error">{error}</div>}
-      </div>
-    </details>
+      </div></div>
+    </details></div>
   )
 }
 

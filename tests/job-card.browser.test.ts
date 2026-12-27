@@ -210,7 +210,8 @@ test.skipIf(!ready)('phone app: historical and compact summaries expand as job c
     await p.reload()
     const entry = p.locator(`#m-${old} .job-outcome`)
     await entry.waitFor()
-    const background = await entry.evaluate(el => getComputedStyle(el).backgroundColor)
+    // Its ground is a layer of its own, which goes along as it opens (.fold-frame).
+    const background = await entry.evaluate(el => getComputedStyle(el, '::after').backgroundColor)
     for (const expanded of [false, true]) {
       if (expanded) await entry.locator('summary').tap()
       if (stage) for (const theme of ['vocorum', 'dark']) {

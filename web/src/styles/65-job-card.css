@@ -169,7 +169,7 @@
 /* How far a job is runs along the foot of its row, every one from the same start to the same end. */
 .job-meter { max-width: 100%; }
 .job-meter .job-track { position: absolute; inset: auto var(--job-inset) 2px; height: 2px; margin: 0; }
-.job-line-title .job-label, .job-meter > span:last-child, .job-line > span, .job-outcome:not([open]) summary :is(.job-label, .job-error) {
+.job-line-title .job-label, .job-meter > span:last-child, .job-line > span, .job-outcome > details:not([open]) summary :is(.job-label, .job-error) {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -195,7 +195,11 @@
   display: block;
   color: var(--text-muted);
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  /* Its ground and outline go along as it opens (.fold-frame). */
+  border-color: transparent;
+  background: none;
 }
+.job-card.job-outcome::after { border-color: var(--card-line, var(--line-raised)); background: var(--card-bg, var(--bg-3)); }
 .job-outcome summary {
   display: flex;
   align-items: center;
@@ -205,18 +209,18 @@
 }
 .job-outcome summary::-webkit-details-marker { display: none; }
 .job-outcome summary > svg { flex: none; rotate: -90deg; }
-.job-outcome[open] summary > svg { rotate: none; }
+.job-outcome > [open] summary > svg { rotate: none; }
 .job-outcome .job-state { flex: none; }
 /* The name keeps its room: why it failed is cut first. */
 .job-outcome summary .job-error { color: inherit; flex: 0 1000 auto; min-width: 20%; }
 .job-outcome .job-bar-head { min-width: 0; font: inherit; }
-.job-outcome:not([open]) .job-bar-head .num,
-.job-outcome[open] summary :is(.job-state, .job-error) { display: none; }
-.job-outcome:not([open]) { padding-block: var(--r-inline); }
-.job-outcome[open] summary { align-items: flex-start; }
-.job-outcome[open] summary > svg { margin-top: 2px; }
-.job-outcome[open] .job-bar-head { flex: 1; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-.job-report { margin-top: 8px; }
+.job-outcome > details:not([open]) .job-bar-head .num,
+.job-outcome > [open] summary :is(.job-state, .job-error) { display: none; }
+.job-outcome:not(:has(> [open])) { padding-block: var(--r-inline); }
+.job-outcome > [open] summary { align-items: flex-start; }
+.job-outcome > [open] summary > svg { margin-top: 2px; }
+.job-outcome > [open] .job-bar-head { flex: 1; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.job-outcome .job-report { padding-top: 8px; }
 .job-outcome.done .job-track > i { background: var(--ok); }
 .job-outcome.failed .job-track > i { background: var(--danger); }
 .job-outcome .job-detail { white-space: pre-wrap; overflow-wrap: anywhere; }

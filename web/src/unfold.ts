@@ -69,7 +69,8 @@ export function unfold(head: HTMLElement, change: () => void) {
   }
   // Where all of it is seen now, also half way through an earlier press.
   const was = foldAfter(head), wasIn = was?.firstElementChild
-  const frame = head.parentElement?.matches('.fold-frame') ? head.parentElement : null, framed = frame?.getBoundingClientRect()
+  const box = head.matches('summary') ? head.parentElement! : head
+  const frame = box.parentElement?.matches('.fold-frame') ? box.parentElement : null, framed = frame?.getBoundingClientRect()
   const from = around(head, pane, 0), before = new Map<Element, DOMRect>(), stood = topOf(head)
   for (const e of [...from.up, ...from.down]) before.set(e, e.getBoundingClientRect())
   const old = was && wasIn && { end: was.getBoundingClientRect().bottom, top: topOf(wasIn), width: was.offsetWidth, copy: was.cloneNode(true) as HTMLElement }
@@ -86,12 +87,18 @@ export function unfold(head: HTMLElement, change: () => void) {
   const b = below ? before.get(below)!.top - topOf(below) : a + (now ? -size.offsetHeight : old ? old.end - old.top : 0)
   const timing = { duration: ms, easing: ease }, { runs, move, go } = moves(before, timing)
   const to = around(head, pane, Math.max(Math.abs(a), Math.abs(b)))
-  go(to.up, a)
+  // A card with more room round its words when it is open: what stands above it goes with its edge, not with the line in it.
+  const edge = frame && framed ? framed.top - topOf(frame) : a
+  go(to.up.filter((e) => !frame?.contains(e)), edge)
+  go(to.up.filter((e) => frame?.contains(e)), a)
   go(to.down, b)
-  // The card they stand in goes along: its outline, drawn by ::after, from where it stood to where it stands.
-  if (frame && framed) {
-    const at = frame.getBoundingClientRect(), out = parseFloat(getComputedStyle(frame, '::after').top) || 0
-    runs.push(frame.animate([{ top: `${framed.top - at.top + out}px`, bottom: `${at.bottom - framed.bottom + out}px` }, { top: `${out}px`, bottom: `${out}px` }], { ...timing, pseudoElement: '::after' }))
+  // The card they stand in goes along: its outline, drawn by ::after, and the bar at its edge, by ::before, from where it
+  // stood to where it stands.
+  if (frame && framed) for (const pseudoElement of ['::after', '::before']) {
+    const drawn = getComputedStyle(frame, pseudoElement)
+    if (drawn.content === 'none') continue
+    const at = frame.getBoundingClientRect(), out = parseFloat(drawn.top) || 0
+    runs.push(frame.animate([{ top: `${framed.top - at.top + out}px`, bottom: `${at.bottom - framed.bottom + out}px` }, { top: `${out}px`, bottom: `${out}px` }], { ...timing, pseudoElement }))
   }
   let ghost: HTMLElement | undefined
   if (now) {
@@ -106,8 +113,7 @@ export function unfold(head: HTMLElement, change: () => void) {
     ghost.setAttribute('aria-hidden', 'true')
     ghost.style.width = `${old.width}px`
     for (const e of ghost.querySelectorAll('[id]')) e.removeAttribute('id')
-    const after = head.matches('summary') ? head.parentElement! : head
-    after.after(ghost)
+    box.after(ghost)
     const inner = ghost.firstElementChild!
     ;[...ghost.querySelectorAll('.step-text')].forEach((e, i) => { e.scrollTop = scrolled[i] ?? 0 })
     // Placed over where it stood: its foot goes with what stands below, its words with their line.
@@ -119,6 +125,13 @@ export function unfold(head: HTMLElement, change: () => void) {
     if (now) delete now.dataset['moving']
     ghost?.remove()
   })
+}
+
+/** A press on the summary of the browser's own fold: it opens and closes with the chat's motion. */
+export const foldTheirs = (e: ReactMouseEvent<HTMLElement>) => {
+  e.preventDefault()
+  const details = e.currentTarget.parentElement as HTMLDetailsElement
+  unfold(e.currentTarget, () => { details.open = !details.open })
 }
 
 /** A click on a line that folds something: under a finger its words open it, as a line of steps does, not only the small

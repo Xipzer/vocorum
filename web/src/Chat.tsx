@@ -154,7 +154,7 @@ import { Found, FOLDED, useFold } from './found.ts'
 import { beforeMove } from './fresh.ts'
 import { isMoment, momentOf, nearestTo } from './moment.ts'
 import { ReadingPlace } from './reading-place.ts'
-import { byWords, foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
+import { byWords, foldsIn, foldTheirs, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
@@ -519,13 +519,6 @@ function ThoughtLine({ thought, children }: { thought: ThoughtStep; children?: R
       {children}
     </div>
   )
-}
-
-// The browser's own fold, opened and closed with the chat's motion.
-const foldTheirs = (e: React.MouseEvent<HTMLElement>) => {
-  e.preventDefault()
-  const details = e.currentTarget.parentElement as HTMLDetailsElement
-  unfold(e.currentTarget, () => { details.open = !details.open })
 }
 
 // A voice note's words, folded under it while they are long.

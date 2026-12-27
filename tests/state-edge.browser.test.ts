@@ -122,7 +122,8 @@ for (const [where, size] of [['a desktop window', 'desktop'], ['the phone app', 
       // Compare the actual message frames. A job used to start several pixels
       // closer to its edge and sit on a darker surface than its neighbour.
       const frame = (box: Locator) => box.evaluate(el => {
-        const s = getComputedStyle(el), outer = el.getBoundingClientRect(), inner = el.firstElementChild!.getBoundingClientRect()
+        // A card that opens draws its ground and outline as a layer of their own (.fold-frame).
+        const s = getComputedStyle(el, el.matches('.fold-frame') ? '::after' : null), outer = el.getBoundingClientRect(), inner = el.firstElementChild!.getBoundingClientRect()
         return { surface: s.backgroundColor, outline: s.borderTopColor, left: inner.left - outer.left, top: inner.top - outer.top }
       })
       const expected = await frame(p.locator(`#m-${standard} .container.accented`))

@@ -70,7 +70,7 @@ const faults = (p: Page, selector: string) => p.evaluate((sel) => {
     }
     // Its last words or bar stand as far from its lower edge in every state, a Cancel's reach or not.
     const under = Math.round(outer.bottom - Math.max(...shown.map((x) => x.r.bottom), ...[...box.querySelectorAll('.job-track')].map((x) => x.getBoundingClientRect().bottom)))
-    if (sel === '.job-card' && !box.matches('.job-outcome:not([open])') && Math.abs(under - parseFloat(getComputedStyle(box).paddingBottom)) > 6) say(`${under}px under what it ends with`)
+    if (sel === '.job-card' && !box.matches('.job-outcome:not(:has(> [open]))') && Math.abs(under - parseFloat(getComputedStyle(box).paddingBottom)) > 6) say(`${under}px under what it ends with`)
     for (const [i, a] of shown.entries()) for (const b of shown.slice(i + 1)) {
       if (a.el === b.el) continue
       if (Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 3) say(`"${a.words.slice(0, 20)}" lies on "${b.words.slice(0, 20)}"`)
