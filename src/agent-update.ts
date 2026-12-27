@@ -222,6 +222,8 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
   if (!goBack) log(`Starting the agent on ${machine} with the new versions...`)
   try {
     if (goBack) throw new Error('It had not come online with the new versions.')
+    // Turned off between the two names, the computer came up with the plain one: that one online would pass for the hub's own.
+    if (inPlace && from) await stop()
     if (!inPlace) {
       drop(old)
       await stop()
@@ -260,6 +262,12 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     await stop()
     // The old versions never run on what the new ones made of their databases: the hub comes here again (`unseen`).
     await giveBackData(keeps).catch((e: Error) => { throw new Error(`Its databases could not be put back yet: ${e.message}`) })
+    // Named before an older copy takes the place again: with that one there nobody would come here a second time.
+    if (from) {
+      const runs = kimakiCommand(from)
+      serviceRuns(paths, runs)
+      writeWhole(envFile, await runBy(paths, fs.readFileSync(envFile, 'utf8'), runs))
+    }
     if (fs.existsSync(old)) {
       drop(own)
       await move(old, own)
@@ -271,6 +279,8 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
   }
   if (process.platform === 'win32') (await import('./leave.ts')).dropCopies(opencodeIn(old), ownOne())
   drop(old)
+  // It works: only then may its way back go, and nobody goes back without what it had.
+  fs.rmSync(file(paths), { force: true })
   drop(before)
 }
 

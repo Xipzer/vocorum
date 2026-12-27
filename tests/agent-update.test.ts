@@ -381,6 +381,16 @@ test.skipIf(!linux)('an agent that the hub set up with a plain Kimaki from npm g
   expect(runs()).toBe(`${process.execPath} ${cli(his)}`)
   expect(whole(DATA[0]!)).toEqual(had)
 
+  // Turned off between the two names: the plain one came up, and does not pass for the hub's own.
+  await plain()
+  programs(own, 'third', { lock: shipped() })
+  fs.mkdirSync(at('kimaki.before'))
+  await keepData(at('kimaki.before'), [at('kimaki-data/kimaki.db')])
+  fs.writeFileSync(at('desk.env'), fs.readFileSync(at('desk.env'), 'utf8').replace(cli(his), cli(own)))
+  fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version: 'cut', at: new Date().toISOString(), step: 'switch', from: cli(his) }))
+  expect(await updateAgent(config(), t.paths, { steadyMs: 200 })).toBe(true)
+  expect(said('ran').at(-1)).toMatch(/^third /)
+
   // And one that runs: his own folder stays as it is.
   await plain()
   programs(at('kimaki.next'), 'second', { lock: shipped() })
