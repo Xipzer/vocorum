@@ -138,12 +138,13 @@ function library(features?: string[]): PhotoLibrary {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
       let stopped = false, still = false, again: boolean | undefined
       // `keep`: it goes again, on from what the hub has of it. Not so when he takes it back.
-      const end = (keep: boolean) => void invoke(COMMANDS.cancel, { token, keep }).catch(() => {})
+      // `rest`: nothing more goes up of it until then; without it iOS goes on with what it has while he is away.
+      const end = (keep: boolean, rest = keep) => void invoke(COMMANDS.cancel, { token, keep, rest }).catch(() => {})
       // No limit until the shell says it is sending: others may go first, and an original kept in iCloud is fetched.
       let over = () => {}, asked = false
       const ended = new Promise<void>((resolve) => { over = resolve })
       const done = within(null, async (signal, wait) => {
-        signal.addEventListener('abort', () => { still = true; end(true) }, { once: true })
+        signal.addEventListener('abort', () => { still = true; end(true, false) }, { once: true })
         const { Channel, invoke } = await core()
         const channel = new Channel<{ sent: number; total: number; upload?: string }>()
         channel.onmessage = ({ sent, total, upload }) => {
