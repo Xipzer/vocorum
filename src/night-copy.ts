@@ -8,15 +8,26 @@
 // The folder's store is locked with a key the hub makes. It is made when the folder is chosen and never at night: a
 // drive that is not plugged in leaves an empty folder behind, and that is not the place.
 
+import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
+import { once } from 'node:events'
 import fs from 'node:fs'
+import type http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { HttpError } from './auth.ts'
 import { addStored, night, NIGHTLY } from './backup.ts'
+import type { Viewer } from './client-api.ts'
 import type { HubPaths } from './config.ts'
-import { diskFull, freeMb, LOW_MB } from './disk-room.ts'
+import { jobs } from './discord/local.ts'
+import { diskFull, freeMb, FULL, LOW_MB } from './disk-room.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
-import { fetchRestic, IN_FOLDER, remote, restic, StoreError, storeIn, type Store, type Why } from './restic.ts'
+import { readJson } from './http.ts'
+import type { Hub } from './hub.ts'
+import { serviceManager } from './platform.ts'
+import { rehearsal } from './rehearsal.ts'
+import { fetchRestic, IN_FOLDER, nightsOf, remote, restic, StoreError, storeIn, type Store, type Why } from './restic.ts'
+import { updating } from './updates.ts'
 import { writeWhole } from './whole-file.ts'
 
 const DAY = 86_400_000
@@ -192,3 +203,197 @@ export const sayThere = (why: Why) => ({
   key: 'That folder has a backup with another key. Choose another folder.',
   damaged: `What is stored there can no longer be read. Delete the folder “${IN_FOLDER}” in it, then choose it again.`,
 } as Partial<Record<Why, string>>)[why] ?? SAID[why]
+
+// --- in the hub
+
+// Of the hub's own clock. As often as it looks, and as long as a start is left alone first.
+const HOUR = 3, MINUTE = 30
+const LOOK_MS = 10 * 60_000
+const RETRY_MS = 3 * 3_600_000
+const WARN_MS = 3 * DAY
+
+/** Whether one is owed at `now`: the night is not made yet, or it failed a while ago. */
+export function due(choice: Choice, state: State, now: Date): boolean {
+  if (choice.off) return false
+  const night = new Date(now)
+  night.setHours(HOUR, MINUTE, 0, 0)
+  if (night > now) night.setDate(night.getDate() - 1)
+  const tried = state.tried ?? 0
+  if (tried < +night || (choice.folder && state.there?.folder !== choice.folder)) return true
+  const failed = [state.here, choice.folder ? state.there : undefined].some((went) => went?.why && went.why !== 'away')
+  return failed && +now - tried >= RETRY_MS
+}
+
+/** Where a folder of his can be: the clouds that keep a folder on this computer, and the drives that are in it. */
+async function foundFolders(): Promise<Array<{ name: string; path: string }>> {
+  const home = os.homedir()
+  const names = async (dir: string) => (await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
+  const mac = (await names(path.join(home, 'Library/CloudStorage'))).map(({ name, path: at }) => (name.startsWith('GoogleDrive') ? { name: 'Google Drive', path: path.join(at, 'My Drive') } : { name: name.replace(/-.*/, ''), path: at }))
+  const drives = process.platform === 'darwin' ? await names('/Volumes')
+    : process.platform === 'win32' ? [...'DEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => ({ name: `Drive ${letter}`, path: `${letter}:\\` }))
+    : (await Promise.all([`/media/${os.userInfo().username}`, `/run/media/${os.userInfo().username}`].map(names))).flat()
+  const all = [
+    { name: 'iCloud Drive', path: path.join(home, 'Library/Mobile Documents/com~apple~CloudDocs') },
+    { name: 'iCloud Drive', path: path.join(home, 'iCloudDrive') },
+    ...['Dropbox', 'OneDrive', 'Google Drive'].map((name) => ({ name, path: path.join(home, name) })),
+    ...mac, ...drives,
+  ]
+  const there = await Promise.all(all.map(({ path: at }) => fs.promises.stat(at).then((s) => s.isDirectory(), () => false)))
+  return all.filter((_, i) => there[i])
+}
+
+export type BackupView = {
+  choice: 'here' | 'folder' | 'off'
+  folder?: string
+  running: boolean
+  /** The last that worked, in each place; why: what kept the newest from it. */
+  here?: { at?: number; bytes?: number; why?: string }
+  there?: { at?: number; bytes?: number; why?: string }
+  found: Array<{ name: string; path: string }>
+}
+
+const SECRET = '/client/secrets/backup-key'
+
+export class NightCopies {
+  private job: ChildProcess | null = null
+  private timer: NodeJS.Timeout | null = null
+  private begun = 0
+
+  /** `command`: the program this hub itself runs. */
+  constructor(private readonly hub: Hub, private readonly command: string[] = [process.execPath, ...process.execArgv, process.argv[1]!]) {}
+
+  private get paths() {
+    return this.hub.options.paths
+  }
+
+  start() {
+    if (rehearsal()) return
+    this.timer = setInterval(() => void this.look().catch((error: Error) => console.error('[backup]', error.message)), LOOK_MS).unref()
+  }
+
+  async stop() {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    const job = this.job
+    if (!job) return
+    // It ends by itself when its line to the hub does, however the hub went.
+    const ended = once(job, 'exit')
+    job.disconnect()
+    await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 5000).unref())])
+  }
+
+  async look(now = new Date()): Promise<void> {
+    if (this.job || +now - this.begun < RETRY_MS || !due(readChoice(this.paths), readState(this.paths), now)) return
+    if (updating(this.paths) || (await jobs(this.paths)).some((job) => job.running)) return
+    await this.run()
+  }
+
+  /** Resolves when it has begun. */
+  async run(): Promise<void> {
+    if (this.job) return
+    this.begun = Date.now()
+    // Not the hub's own surroundings: they may hold secrets.
+    const env: NodeJS.ProcessEnv = { VOCORUM_DIR: this.paths.root }
+    for (const name of ['PATH', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'SSH_AUTH_SOCK', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'TZ', 'LANG']) if (process.env[name]) env[name] = process.env[name]
+    // Last in line for processors and disk, which a low priority alone is not beside other services.
+    const scope = (await serviceManager()) === 'systemd' ? ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'CPUWeight=1', '-p', 'IOWeight=1'] : []
+    const [program, ...args] = [...scope, ...this.command, 'backup', '--job']
+    const log = fs.openSync(path.join(this.paths.root, 'backup.log'), 'w', 0o600)
+    const job = spawn(program!, args, { env, stdio: ['ignore', log, log, 'ipc'], windowsHide: true })
+    fs.closeSync(log)
+    this.job = job
+    const over = () => {
+      if (this.job !== job) return
+      this.job = null
+      void this.warn().catch((error: Error) => console.error('[backup]', error.message))
+    }
+    job.once('error', (error) => { console.error(`[backup] It did not start: ${error.message}`); over() })
+    job.once('exit', over)
+  }
+
+  // Once, when for three days none has worked.
+  private async warn() {
+    const state = readState(this.paths)
+    if (!state.failing || state.said || Date.now() - state.failing < WARN_MS) return
+    const { sent } = await this.hub.notifications.tellOwner({ title: 'No backup for three days', body: sayHere(state.here?.why ?? 'other'), tag: 'backup', url: '/#/settings/backup' }, () => !!readState(this.paths).failing)
+    if (sent) writeState(this.paths, { ...readState(this.paths), said: true })
+  }
+
+  async view(): Promise<BackupView> {
+    const { off, folder } = readChoice(this.paths)
+    const { here, there } = readState(this.paths)
+    const told = (went: Went | undefined, say: (why: Why) => string) => went && { at: went.at, bytes: went.bytes, ...(went.why && { why: say(went.why) }) }
+    return {
+      choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: await foundFolders(),
+      ...(folder && { folder, there: told(there?.folder === folder ? there : undefined, sayThere) }),
+    }
+  }
+
+  /** The key and the folder it is for go the way of the vault's secrets (vault.ts), whose confirms every app can already
+   *  sign. A secret's own name is in capitals, so none is called that. */
+  async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer, origin: string | null): Promise<unknown | undefined> {
+    const method = req.method ?? 'GET'
+    if (pathname !== '/client/backup' && pathname !== SECRET && !pathname.startsWith(`${SECRET}/`)) return undefined
+    if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees to its backups')
+    if (pathname === '/client/backup' && method === 'GET') return this.view()
+    const body = await readJson(req)
+    if (pathname === '/client/backup' && method === 'PUT') {
+      const to = body['choice']
+      if (to !== 'here' && to !== 'off') throw new HttpError(400, 'choice: here or off')
+      choose(this.paths, to)
+      return this.view()
+    }
+    if (pathname === `${SECRET}/confirm` && method === 'POST') return this.hub.stepUp.options(v, `vault-${body['action'] === 'change' ? 'change' : 'reveal'}:backup-key`, origin)
+    if (pathname === `${SECRET}/reveal` && method === 'POST') {
+      await this.hub.stepUp.confirmed(v, 'vault-reveal:backup-key', body, origin)
+      if (!fs.existsSync(keyFile(this.paths))) throw new HttpError(404, 'There is no key yet: no folder was chosen.')
+      return { value: fs.readFileSync(keyFile(this.paths), 'utf8').trim() }
+    }
+    if (pathname === SECRET && method === 'PUT') {
+      await this.hub.stepUp.confirmed(v, 'vault-change:backup-key', body, origin)
+      const folder = typeof body['folder'] === 'string' ? body['folder'].trim() : ''
+      if (remote(folder)) throw new HttpError(400, 'Another computer is chosen in the terminal: vocorum backup --nightly sftp:user@computer:/folder')
+      const value = await chooseFolder(this.paths, folder).catch((error: Error) => { throw new HttpError(409, error.message) })
+      await this.run()
+      return { value, ...(await this.view()) }
+    }
+    throw new HttpError(404, 'Not found')
+  }
+}
+
+// --- the way back
+
+/** Lays a night of a store out as the backup it is, beside the hub's folder; `gone` takes it away again.
+ *  night: a date (YYYY-MM-DD) or an id; the newest without one. ask: for the key, where none here opens it. */
+export async function unpack(paths: Root, from: string, { night: wanted, ask }: { night?: string; ask: () => Promise<string> }): Promise<{ dir: string; at: Date; gone: () => void }> {
+  const beside = path.dirname(path.resolve(paths.root))
+  fs.mkdirSync(beside, { recursive: true })
+  const work = fs.mkdtempSync(path.join(beside, '.vocorum-restore-'))
+  const gone = () => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 })
+  // It holds the hub's keys: whatever ends this program takes it along.
+  process.once('exit', gone)
+  try {
+    const program = await fetchRestic(fs.existsSync(programs(paths)) ? programs(paths) : path.join(work, 'restic'))
+    const at = storeIn(from) ?? from
+    const typed = path.join(work, 'key')
+    const locked = (error: unknown) => { if (!(error instanceof StoreError && error.why === 'key')) throw error; return null }
+    let store: Store = { at, key: null }
+    let nights = await nightsOf(program, store).catch(locked)
+    if (!nights && fs.existsSync(keyFile(paths))) nights = await nightsOf(program, (store = { at, key: keyFile(paths) })).catch(locked)
+    if (!nights) {
+      fs.writeFileSync(typed, `${asKey(await ask())}\n`, { mode: 0o600 })
+      nights = await nightsOf(program, (store = { at, key: typed })).catch(locked)
+      if (!nights) throw new Error('That key does not open this backup.')
+    }
+    const day = (n: Date) => `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
+    const night = wanted ? nights.find((n) => n.id === wanted || day(n.at) === wanted) : nights[0]
+    if (!night) throw new Error(nights.length ? `There is no backup of ${wanted}. There are: ${nights.map((n) => day(n.at)).join(', ')}.` : 'That backup has no night in it yet.')
+    const dir = path.join(work, 'night')
+    await restic(program, store, ['restore', night.id, '--target', dir, '--no-lock', '--quiet'])
+    return { dir, at: night.at, gone }
+  } catch (error) {
+    gone()
+    if (!(error instanceof StoreError)) throw error
+    throw new Error(error.why === 'away' ? `No backup answers at ${from}.` : error.why === 'full' ? FULL : error.why === 'offline' ? SAID.offline.replace(/:.*/, '.') : `${error.why === 'damaged' ? 'That backup cannot be read. ' : ''}${error.message}`, { cause: error })
+  }
+}

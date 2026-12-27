@@ -53,6 +53,7 @@ import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { Presence } from './presence.ts'
 import type { AppleService } from './apple-push.ts'
 import { IconNumbers } from './icon-number.ts'
+import { NightCopies } from './night-copy.ts'
 import { Notifications } from './notifications.ts'
 import { Settings } from './settings.ts'
 import { Access, botMayPermit, decidesAgents, P } from './access.ts'
@@ -266,6 +267,7 @@ export class Hub {
   readonly updates: Updates
   readonly agentUpdate: AgentUpdate
   readonly voiceNotes: VoiceNotes
+  readonly nightCopies: NightCopies
   private portWatch: NodeJS.Timeout | null = null
   private readonly unwatch: Array<() => void> = []
   readonly uiBundles: UiBundles
@@ -513,6 +515,7 @@ export class Hub {
     this.friendApps = new FriendReleases(this.apps, paths.apps, this.updates.publisher)
     this.agentUpdate = new AgentUpdate(this)
     this.voiceNotes = new VoiceNotes(this)
+    this.nightCopies = new NightCopies(this)
     this.liveRuns = new LiveRuns(this)
     this.jobs = new Jobs(this)
     this.carried = new Carried(this, options.holdMs)
@@ -721,6 +724,7 @@ export class Hub {
     this.updates.start()
     this.agentUpdate.start()
     this.voiceNotes.start()
+    this.nightCopies.start()
     this.portWatch = watchPort(this.options.paths)
     this.liveRuns.start()
     // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
@@ -826,6 +830,7 @@ export class Hub {
     this.updates.close()
     this.agentUpdate.close()
     this.voiceNotes.close()
+    await this.nightCopies.stop()
     if (this.portWatch) clearInterval(this.portWatch)
     for (const end of this.unwatch.splice(0)) end()
     this.presence.stop()

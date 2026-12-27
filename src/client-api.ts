@@ -929,6 +929,8 @@ export class ClientApi {
       if (error instanceof AskSettled) return send(409, { error: error.message, reason: 'settled', ask: error.ask })
       throw error
     }
+    const backup = await this.hub.nightCopies.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
+    if (backup !== undefined) return send(200, backup)
     const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     const terminal = await this.hub.terminal.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (terminal !== undefined) return send(200, terminal)

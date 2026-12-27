@@ -497,7 +497,11 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (movedAside) carry(movedAside, root, PROGRAMS)
     // An earlier night of the hub that was here: its nights go on, and the files that night is without are those of today.
     const same = movedAside !== null && loadConfig(hubPaths(movedAside))?.botUserId === loadConfig(paths)?.botUserId
-    if (same) carry(movedAside!, root, NIGHTLY)
+    if (same) {
+      carry(movedAside!, root, NIGHTLY)
+      // As he has it today: a folder that was chosen after that night opens with this key alone.
+      for (const name of ['backup.json', 'backup-key']) if (fs.existsSync(path.join(movedAside!, name))) fs.copyFileSync(path.join(movedAside!, name), path.join(root, name))
+    }
     if (manifest?.stored === false && same) for (const name of storedIn(movedAside!)) files += linkStored(name, movedAside!, root)
     else withoutFiles = manifest?.stored === false
     // What setup switched on here stays its own to take back.
