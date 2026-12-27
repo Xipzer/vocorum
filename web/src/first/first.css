@@ -765,7 +765,8 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
 .code-field > input::selection {
   background: transparent;
 }
-/* Its ground is all the room a finger has: it ends where the button under it does. */
+/* Its ground is as large as buttons here are: it ends where the button under it does. A finger's reach is the ::before of
+   every button (04-chat-header.css), so the ground has the other end. */
 .code-field > .icon-button {
   position: relative;
   z-index: 0;
@@ -774,7 +775,7 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
   &:is(:hover, :active):not(:disabled) {
     background: none;
   }
-  &::before {
+  &::after {
     content: '';
     position: absolute;
     inset: calc((var(--button-h-inline) - var(--hit)) / 2);
@@ -783,12 +784,12 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
     background: var(--button-fill, var(--fill-control-hover));
     transition: background-color var(--t-fast);
   }
-  &:active:not(:disabled)::before {
+  &:active:not(:disabled)::after {
     background: var(--fill-control-press);
   }
 }
 @media (hover: hover) {
-  .code-field > .icon-button:hover:not(:active, :disabled)::before {
+  .code-field > .icon-button:hover:not(:active, :disabled)::after {
     background: var(--fill-control-hover);
   }
 }

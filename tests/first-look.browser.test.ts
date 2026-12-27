@@ -364,8 +364,8 @@ check('all that stands at the right ends on one line: the arrows of the rows wit
     await answer(p, 'NO_HUB: x')
     await p.locator('#pairing-hub').waitFor()
     expect(await ends('.first-field [aria-label=Paste] svg'), where).toEqual([12])
-    // Its ground is the finger's room round it.
-    const room = await p.locator('.code-field > .icon-button').evaluate((el) => parseFloat(getComputedStyle(el, '::before').right))
+    // Its ground may be larger than the button.
+    const room = await p.locator('.code-field > .icon-button').evaluate((el) => parseFloat(getComputedStyle(el, '::after').right))
     expect([await ends('.code-field'), (await ends('.code-field > .icon-button')).map((end) => end + room), await ends('.button.success')], where).toEqual([[0], [0], [0]])
     await press(p, 'Back')
     await press(p, 'Advanced setup')
