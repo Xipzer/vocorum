@@ -6,7 +6,7 @@
 //
 //   hub ─▶ job `kimaki update --download`  gets them into kimaki.next, beside the running ones
 //       ─▶ waits until no agent on this computer works or has a run that waits for an answer: OpenCode ends them
-//       ─▶ job `kimaki update`             stops the agent, swaps the folders, starts it
+//       ─▶ job `kimaki update`             looks once more, stops the agent, swaps the folders, starts it
 //
 // New versions run when Kimaki is online and OpenCode does something when asked (agent-keep.ts), each
 // within two minutes. If not, the agent gets the versions it had, with the databases they had: new ones
@@ -29,7 +29,7 @@ import { ADMIN_MACHINE, adminActive, adminPaths, adminPid, adminService, startAd
 import { atWork } from './agent-cert.ts'
 import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
-import { envLine, loadConfig, type HubConfig, type HubPaths } from './config.ts'
+import { envLine, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { startDiscordSide, stopDiscordSide } from './discord/theirs.ts'
 import { connecting, runs } from './connect-machine.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
@@ -139,8 +139,16 @@ export async function updateFromInside(paths: HubPaths, env = process.env): Prom
   return true
 }
 
-/** `vocorum kimaki update`. False: it has the versions this Vocorum names. */
-export async function updateAgent(config: HubConfig, paths: HubPaths, { download = false, log = () => {}, waitMs = 120_000, steadyMs = 20_000 }: { /** Only gets the new versions. */ download?: boolean; log?: (line: string) => void; waitMs?: number; steadyMs?: number } = {}): Promise<boolean> {
+/** What the hub begins by itself looks once more right before it stops anything: some seconds lie between, and a run may have
+ *  begun in them. A hub that does not answer starts again just now, and its agent works on. */
+async function worksNow(config: HubConfig, paths: HubPaths): Promise<boolean> {
+  const response = await fetch(`http://127.0.0.1:${config.port}/admin/agent-works`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).catch(() => null)
+  return !response?.ok || ((await response.json().catch(() => ({}))) as { works?: boolean }).works !== false
+}
+class Busy extends Error {}
+
+/** `vocorum kimaki update`. False: it has the versions this Vocorum names. 'later': it works, and `whenIdle` was asked for. */
+export async function updateAgent(config: HubConfig, paths: HubPaths, { download = false, whenIdle = false, log = () => {}, waitMs = 120_000, steadyMs = 20_000 }: { /** Only gets the new versions. */ download?: boolean; /** Not while it works. */ whenIdle?: boolean; log?: (line: string) => void; waitMs?: number; steadyMs?: number } = {}): Promise<boolean | 'later'> {
   if (agentUpdating(paths)) throw new Error('The agent is being updated already.')
   if (connecting(paths)) throw new Error('This computer is being connected. Try again in a moment.')
   recover(paths)
@@ -173,8 +181,14 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
   }
   if (!goBack) say('switch')
   try {
-    await swap(config, paths, { log, waitMs, steadyMs, goBack, admin, from, failed: () => failed('switch', true) })
+    await swap(config, paths, { log, waitMs, steadyMs, goBack, admin, from, whenIdle, failed: () => failed('switch', true) })
   } catch (error) {
+    if (error instanceof Busy) {
+      // As before it began: the hub looks again in a minute, and Settings says since when it waits.
+      const { step: _step, by: _by, ...was } = before?.version === version ? before : { version, at: new Date().toISOString() }
+      write(paths, was)
+      return 'later'
+    }
     failed('switch')
     throw error
   }
@@ -182,7 +196,7 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
   return true
 }
 
-async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, admin, from, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; admin: Admin | null; from: string | undefined; failed: () => void }) {
+async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, admin, from, whenIdle, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; admin: Admin | null; from: string | undefined; whenIdle: boolean; failed: () => void }) {
   const { machine, envFile, kimaki } = user(paths)!
   const [own, next, old, before] = [ownPrograms(paths), nextTo(paths, 'next'), nextTo(paths, 'old'), nextTo(paths, 'before')]
   // Beside the programs that made them. A plain Kimaki has no folder here.
@@ -225,6 +239,7 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
   // Asked while they run, and before anything is stopped.
   const kept = inPlace ? [] : await databases(paths.root, ownOne(), admin !== null)
   if (!inPlace) roomToKeep(paths.root, kept)
+  if (whenIdle && !inPlace && (await worksNow(config, paths))) throw new Busy()
   if (!goBack) log(`Starting the agent on ${machine} with the new versions...`)
   try {
     if (goBack) throw new Error('It had not come online with the new versions.')
@@ -348,6 +363,11 @@ export class AgentUpdate {
     this.hub.events.send('HUB_UPDATE', this.hub.updates.summary(), { hubOwner: true })
   }
 
+  /** Yes as well while the hub does not know: a hub that just started has not read the chats yet. */
+  atWork(): boolean {
+    return !this.machine || !this.hub.sessions.warmed || atWork(this.hub, [this.machine, ADMIN_MACHINE])
+  }
+
   async tick(): Promise<void> {
     this.look()
     this.tell()
@@ -358,8 +378,8 @@ export class AgentUpdate {
     const saved = read(this.paths)
     if (saved?.version === versionIn(PROGRAMS) && (saved.failed === 'switch' || (saved.failed === 'download' && Date.now() - Date.parse(saved.at) < RETRY_DOWNLOAD_MS))) return
     if (!downloaded(this.paths)) return this.run(['--download'])
-    if (atWork(this.hub, [this.machine, ADMIN_MACHINE])) return
-    return this.run([])
+    if (this.atWork()) return
+    return this.run(['--when-idle'])
   }
 
   /** The owner does not want to wait: what the agent works on ends. Or he tries again: new versions that are not here are got first, and wait like any. */

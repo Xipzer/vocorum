@@ -311,7 +311,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'apart', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job', 'copy', 'no-copy', 'quick'])
+const BOOLEAN = new Set(['help', 'apart', 'download', 'when-idle', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job', 'copy', 'no-copy', 'quick'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -989,8 +989,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       await emit({ updated: false, started: true }, () => console.log('The agent is being updated in the background. What it works on ends now, and it is back by itself in a few minutes.'))
       return true
     }
-    const done = await updateAgent(requireConfig(), paths, { download: flags['download'] === true, log: (line) => { if (!json) console.log(line) } })
-    await emit({ updated: done }, () => console.log(!done ? 'The hub\'s own Kimaki and OpenCode are the versions this Vocorum names, or it has none of its own.' : flags['download'] === true ? 'Downloaded. The agent gets them when it is not working.' : 'The agent runs with the new versions.'))
+    const done = await updateAgent(requireConfig(), paths, { download: flags['download'] === true, whenIdle: flags['when-idle'] === true, log: (line) => { if (!json) console.log(line) } })
+    await emit({ updated: done === true, ...(done === 'later' && { later: true }) }, () => console.log(done === 'later' ? 'The agent works. It gets the new versions when it does not.' : !done ? 'The hub\'s own Kimaki and OpenCode are the versions this Vocorum names, or it has none of its own.' : flags['download'] === true ? 'Downloaded. The agent gets them when it is not working.' : 'The agent runs with the new versions.'))
     return true
   }
   if (command === 'kimaki' && sub === 'general') {

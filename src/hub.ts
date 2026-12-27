@@ -1573,6 +1573,8 @@ export class Hub {
     knownSender(req)
     // The machines whose bot is connected, for what starts and stops this computer's (connect-machine.ts).
     if (pathname === '/admin/machines' && req.method === 'GET') return sendJson(res, 200, { online: (await this.sessions.machines()).filter((m) => m.online).map((m) => m.name) })
+    // Whether the agent that is to be updated, or the admin one with it, works (agent-update.ts).
+    if (pathname === '/admin/agent-works' && req.method === 'GET') return sendJson(res, 200, { works: this.agentUpdate.atWork() })
     if (pathname === '/admin/reload' && req.method === 'POST') {
       await this.reload()
       return sendJson(res, 200, { ok: true })

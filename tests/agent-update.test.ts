@@ -91,6 +91,7 @@ beforeAll(async () => {
   }
   await kimakiSetup(config(), t.paths, { machine: 'desk', guilds: [], kimaki: path.join(own, 'node_modules/kimaki/dist/cli.js'), service: true, extraArgs: [] })
   await vi.waitFor(async () => expect((await t.hub.sessions.machines()).find((m) => m.name === 'desk')?.online).toBe(true), { timeout: 20_000 })
+  await vi.waitFor(() => expect(t.hub.sessions.warmed).toBe(true), { timeout: 20_000 })
 }, 60_000)
 afterAll(async () => {
   const pid = runningPid(at('kimaki.pid'))
@@ -122,16 +123,20 @@ test.skipIf(!linux)('the hub gets the new versions first, and swaps them when no
       list.mockReturnValue([{ machine: 'Desk', ...session }] as never)
       expect((await look()).begun).toEqual([])
     }
+    // After a crash nobody is known to work until the chats are read.
+    list.mockReturnValue([])
+    t.hub.sessions.warmed = false
+    try { expect((await look()).begun).toEqual([]) } finally { t.hub.sessions.warmed = true }
     // Its agent says that no run of it waits: the question in the chat is still there afterwards.
     const says = vi.spyOn(t.hub.sessions.activity, 'get').mockReturnValue({ running: false, workers: false, waiting: true })
     list.mockReturnValue([{ machine: 'desk', id: '5', state: 'waiting' }] as never)
     expect((await look()).begun).toEqual([])
     says.mockReturnValue({ running: false, workers: false, waiting: false })
-    expect((await look()).begun).toEqual([[]])
+    expect((await look()).begun).toEqual([['--when-idle']])
     says.mockRestore()
     // Work on another computer does not hold it.
     list.mockReturnValue([{ machine: 'laptop', state: 'busy' }, { machine: 'desk', state: 'done', activity: { working: false, workers: false, background: 9 } }] as never)
-    expect((await look()).begun).toEqual([[]])
+    expect((await look()).begun).toEqual([['--when-idle']])
   } finally { list.mockRestore() }
 })
 
@@ -221,10 +226,21 @@ test('what new versions were writing when they ended is not read into the databa
 })
 
 test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped too and found under a new name', async () => {
-  fs.rmSync(at('agent-update.json'))
   fs.rmSync(at('kimaki.next'), { recursive: true, force: true })
   programs(at('kimaki.next'), 'second', { lock: shipped(), opencode: 'cli-linux-x64' })
-  expect(await updateAgent(config(), t.paths, { steadyMs: 200 })).toBe(true)
+  // A message came between the look of the hub and this job: its run is not cut, and the hub looks again.
+  const was = { version: JSON.parse(fs.readFileSync(at('agent-update.json'), 'utf8')).version, at: '2026-01-01T00:00:00.000Z' }
+  fs.writeFileSync(at('agent-update.json'), JSON.stringify(was))
+  const ran = said('ran').length, pid = runningPid(at('kimaki.pid'))
+  const works = vi.spyOn(t.hub.agentUpdate, 'atWork').mockReturnValue(true)
+  expect(await updateAgent(config(), t.paths, { whenIdle: true, steadyMs: 200 })).toBe('later')
+  expect([said('ran').length, runningPid(at('kimaki.pid')), JSON.parse(fs.readFileSync(at('agent-update.json'), 'utf8'))]).toEqual([ran, pid, was])
+  // A hub that does not answer starts again just now, and the agent works on through it.
+  works.mockReturnValue(false)
+  expect(await updateAgent({ ...config(), port: 1 }, t.paths, { whenIdle: true, steadyMs: 200 })).toBe('later')
+  expect(said('ran')).toHaveLength(ran)
+  expect(await updateAgent(config(), t.paths, { whenIdle: true, steadyMs: 200 })).toBe(true)
+  works.mockRestore()
   const opencode = path.join(own, 'node_modules/@opencode/cli-linux-x64/bin/opencode')
   expect(said('ran').at(-1)).toBe(`second ${opencode}`)
   expect(readEnv(at('desk.env'))['OPENCODE_PATH']).toBe(opencode)
@@ -315,7 +331,7 @@ test.skipIf(!linux)('a hub that starts while the new versions are being got stil
     expect(hub.begun).toEqual([])
     // It is done.
     fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version, at: new Date().toISOString() }))
-    await expect.poll(() => hub.begun[0]).toEqual([])
+    await expect.poll(() => hub.begun[0]).toEqual(['--when-idle'])
   } finally { hub.close(); list.mockRestore(); fs.writeFileSync(at('agent-update.json'), kept) }
 }, 60_000)
 
