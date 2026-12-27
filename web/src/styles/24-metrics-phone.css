@@ -32,8 +32,8 @@
   .message-body .markdown .paragraph code {
     line-height: 1;
   }
-  /* What he writes stands under what is written: the box's words on the same 68. */
-  .composer textarea {
+  /* What he writes stands under what is written: the box's words on the same 68, after its +. */
+  .composer > .icon-button ~ textarea {
     padding-left: calc(19px - var(--dock-edge));
   }
 }

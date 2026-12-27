@@ -185,3 +185,37 @@ test.skipIf(!ready)('text cut short is shown whole under a resting mouse; text t
     await expect.poll(() => tip.count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// A command picked from its list by a tap brought a tip with its whole name: the strip that says it cut short comes to
+// stand where the finger was, and an emulated tap leaves a mouse there.
+for (const by of ['a click', 'a key', 'a tap'] as const) test.skipIf(!ready)(`cut text that comes to stand under a pointer at rest says nothing until that moves: by ${by}`, async () => {
+  const touch = by === 'a tap', p = touch ? await f.page({ width: 440, height: 956 }, { theme: 'dark' }, { touch: true, ios: true }) : await f.page('desktop', { theme: 'dark' })
+  const whole = 'A name long enough that a narrow column has to cut it short'
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.evaluate(([whole, by]) => {
+      const row = document.createElement('button'), place = 'position:fixed;left:100px;top:300px;z-index:9999;width:160px;padding:8px 0;background:#000;color:#fff;'
+      row.id = 'row'; row.textContent = 'Pick'; row.style.cssText = place
+      const cut = document.createElement('div')
+      cut.id = 'cut'; cut.textContent = whole; cut.style.cssText = `${place}overflow:hidden;text-overflow:ellipsis;white-space:nowrap`
+      const pick = () => row.replaceWith(cut)
+      if (by === 'a key') addEventListener('keydown', pick, { once: true })
+      else row.addEventListener('click', pick)
+      document.body.append(row)
+    }, [whole, by] as const)
+    const tip = p.locator('.tip:not(.out)')
+    if (touch) await p.locator('#row').tap({ position: { x: 40, y: 16 } })
+    else {
+      await p.mouse.move(130, 310)
+      await p.mouse.move(140, 316)
+      await (by === 'a key' ? p.keyboard.press('Shift') : p.mouse.click(140, 316))
+    }
+    await p.locator('#cut').waitFor()
+    await p.waitForTimeout(900)
+    expect(await tip.count()).toBe(0)
+    if (touch) return
+    await p.mouse.move(150, 318)
+    await tip.waitFor()
+    expect((await tip.innerText()).trim()).toBe(whole)
+  } finally { await p.context().close() }
+}, 60_000)

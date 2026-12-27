@@ -160,14 +160,22 @@ if (typeof document !== 'undefined') {
     const box = field(e.target), own = box && steps.get(box)
     if (!box || !own) return
     const now = sum(box.value), type = (e as InputEvent).inputType
+    const was = box.value, onlySpaces = box instanceof HTMLTextAreaElement && Boolean(was) && !was.trim()
+    // When the event is over: Safari's engine puts a step with the others only then.
+    const next = (edit: () => unknown) => void setTimeout(() => { if (box.value === was) edit() })
     if (type === 'historyUndo' || type === 'historyRedo') {
-      const to = type === 'historyUndo' ? own.held.lastIndexOf(now, own.at - 1) : own.held.indexOf(now, own.at + 1)
-      if (to >= 0) own.at = to
-      else steps.set(box, { held: [now], at: 0, beyond: 0 })
+      const undo = type === 'historyUndo', to = undo ? own.held.lastIndexOf(now, own.at - 1) : own.held.indexOf(now, own.at + 1)
+      if (to < 0) return void steps.set(box, { held: [now], at: 0, beyond: 0 })
+      own.at = to
+      // Not a step to stop at: see below.
+      if (onlySpaces && (undo ? to > 0 : to < own.held.length - 1)) next(() => document.execCommand(undo ? 'undo' : 'redo'))
       return
     }
     own.held.length = own.at + 1
     own.beyond = 0
     own.at = own.held.push(now) - 1
+    // Only spaces and line ends are left of what he cut or deleted: they go with it, so that a box that looks empty is empty.
+    // Not while he drags them: they come back at the drop.
+    if (onlySpaces && type?.startsWith('delete') && type !== 'deleteByDrag') next(() => editBox(box, 0, was.length, ''))
   }, true)
 }

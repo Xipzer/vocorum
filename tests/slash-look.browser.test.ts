@@ -7,8 +7,16 @@ import { plainText } from '../web/src/command-text.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 
+const options = (...names: string[]) => names.map((name) => ({ type: 3, name, description: `The ${name}` }))
+const PLANS = { name: 'garden-plans-for-the-year-skill', description: 'Plans for the beds', options: options('arguments') }
+const BED = { name: 'lay-out-a-bed', description: 'A new bed', options: options('prompt', 'files', 'agent', 'model', 'variant') }
+
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  for (const command of [PLANS, BED]) await f.demo.bot.application!.commands.create(command, f.hub.options.config.guildId)
+}, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const LONG = 'water the roses beside the pond, then the tulips, and write down how much each bed had. '.repeat(4).trim()
@@ -133,5 +141,65 @@ test.skipIf(!behaviour)('a computer: under the row of a new thread’s model the
     await p.getByRole('menuitem', { name: 'Reply' }).click()
     await p.locator('.reply-bar').waitFor()
     await expect.poll(() => strip('.reply-bar')).toEqual(stands)
+  } finally { await p.context().close() }
+}, 60_000)
+
+const DEVICES = [
+  ['a phone', { width: 440, height: 956 }, { touch: true, ios: true }],
+  ['a small phone', { width: 360, height: 780 }, { touch: true, ios: true }],
+  ['an iPad', { width: 1024, height: 768 }, { touch: true, ios: true }],
+  ['a narrow window', { width: 800, height: 700 }, {}],
+] as const
+for (const [device, size, how] of DEVICES) test.skipIf(!behaviour)(`${device}: no option is cut through a letter: a long name gives way to it, and a row with more fades out`, async () => {
+  const p = await f.page(size, { theme: 'dark' }, how)
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const box = p.locator('.composer textarea').first(), row = p.locator('.slash-pills')
+    const take = async (name: string) => {
+      await box.fill(`/${name}`)
+      await p.locator('.slash-item.command').first().click()
+      await p.locator('.slash-head-name', { hasText: name }).waitFor()
+    }
+    const look = () => row.evaluate((el) => {
+      const r = el.getBoundingClientRect(), style = getComputedStyle(el), on = el.querySelector('.on')?.getBoundingClientRect()
+      return {
+        more: el.dataset['more'], fades: (style.maskImage || style.webkitMaskImage) !== 'none',
+        out: [...el.children].filter((c) => c.getBoundingClientRect().left < r.left - 0.5 || c.getBoundingClientRect().right > r.right + 0.5).length,
+        clear: on && [on.left - r.left, r.right - on.right].map((n) => Math.round(n)),
+      }
+    })
+    await take(PLANS.name)
+    await p.keyboard.type('the pond')
+    await expect.poll(look).toMatchObject({ more: '', fades: false, out: 0 })
+    // What he writes begins where the strip does, unless the box's + stands there.
+    const [text, strip] = await p.evaluate(() => {
+      const el = document.querySelector('.composer textarea')!
+      return [el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft), document.querySelector('.slash-head-row')!.getBoundingClientRect().left]
+    })
+    if ('touch' in how) expect(text).toBeCloseTo(strip!, 0)
+    await box.fill('')
+
+    await take(BED.name)
+    if (size.width > 1000) return expect(await look()).toMatchObject({ more: '', fades: false, out: 0 })
+    await expect.poll(look).toMatchObject({ more: 'end', fades: true })
+    await p.keyboard.type('tulips model: ')
+    // The one he is in is clear of the soft ends, to a pixel: a row stands at whole ones.
+    await expect.poll(async () => Math.min(...(await look()).clear!)).toBeGreaterThanOrEqual(31)
+    expect(await look()).toMatchObject({ more: 'start end', fades: true })
+    await row.evaluate((el) => { el.scrollLeft = 10_000 })
+    await expect.poll(look).toMatchObject({ more: 'start', fades: true })
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a computer: the mouse wheel travels along the options', async () => {
+  const p = await f.page({ width: 800, height: 700 }, { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.composer textarea').first().fill(`/${BED.name}`)
+    await p.locator('.slash-item.command').first().click()
+    const row = p.locator('.slash-pills')
+    await row.hover()
+    await p.mouse.wheel(0, 60)
+    await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
   } finally { await p.context().close() }
 }, 60_000)

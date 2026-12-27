@@ -21,7 +21,8 @@ import { confirmedSend, setTargetSending, targetSending, useTargetSending, type 
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { keepCommand, keptCommand } from './command-draft.ts'
-import { plainText } from './command-text.ts'
+import { fromSlash, hasName, plainText } from './command-text.ts'
+import { fadeEnds, wheelAlong } from './row-ends.ts'
 import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion, plain } from './text.ts'
@@ -129,21 +130,6 @@ function ReviewImage({ url, name, alt }: { url: string; name: string; alt?: stri
     </button>
     {open && <Lightbox items={[{ url, name, alt }]} start={0} onClose={() => setOpen(false)} />}
   </>
-}
-
-// A mouse wheel over either draft strip travels along it. Leave horizontal
-// gestures, zoom and both ends to the browser. React's wheel listener is passive.
-function attachmentWheel(row: HTMLUListElement | null) {
-  if (!row) return
-  return listen(row, 'wheel', e => {
-    if (!e.cancelable || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.deltaX || e.deltaZ || !e.deltaY) return
-    if (row.scrollWidth <= row.clientWidth) return
-    const unit = e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? row.clientWidth
-      : e.deltaMode === WheelEvent.DOM_DELTA_LINE ? parseFloat(getComputedStyle(row).lineHeight) || 16 : 1
-    const before = row.scrollLeft
-    row.scrollLeft += e.deltaY * unit
-    if (row.scrollLeft !== before) e.preventDefault()
-  }, { passive: false })
 }
 
 // While he speaks over his files (R249) each carries its number, and a tap on it marks that moment of the recording.
@@ -848,6 +834,8 @@ export function Composer({
       // Select-all retires a generated prefix (even /inv) on the first '/'.
       // A populated form keeps its selection, picked values and uploads.
       const wholeForm = range?.start === 0 && range.end === range.value.length
+      // Only spaces are no draft to keep under it.
+      if (!draft.trim()) setText('')
       if (command && (!part || (wholeForm && !slash.populated))) { setCommand(null); setText('') }
       else if (part) replaced.current = range
       // Backspacing an ordinary query down to '/' (or '/i', '/in', ...)
@@ -855,7 +843,7 @@ export function Composer({
       else if (!local && inviteInput === null && text.length > next.length && text.startsWith(next)) commit('')
       else if (local && !command && inviteInput === null) {
         const earlier = beforeInvite(next)
-        if (earlier) setText(earlier)
+        if (earlier.trim()) setText(earlier)
       }
       setInviteInput(next)
     } else {
@@ -1213,7 +1201,7 @@ export function Composer({
         return
       }
       beforeEdit.current = start !== end ? { value, start, end, direction } : null
-      if (e.inputType !== 'insertText' || !e.data || !e.cancelable || composition.current || softwareReturn()) return
+      if (e.inputType !== 'insertText' || !e.data || !e.cancelable || composition.current || softwareReturn() || insertedInput(el)) return
       const next = value.slice(0, start) + e.data + value.slice(end), at = start + e.data.length
       if ((e.data === ':' && start === end && closing.current(next, at, true)) || placing.current(value, next, at)) e.preventDefault()
     }
@@ -1275,23 +1263,15 @@ export function Composer({
     if (reasonsEnd.current) watch.observe(reasonsEnd.current)
     return () => { watch.disconnect(); footer.style.removeProperty('--stack-h') }
   }, [thumbs.length > 0, anyFailed])
-  // The row fades out at an end only while more of it lies past that end (composer.css).
   const markEnds = useRef(() => {})
   useLayoutEffect(() => {
     const row = rowEnd.current
     if (!row) return
-    const mark = (markEnds.current = () => {
-      const more = [row.scrollLeft > 1 && 'start', row.scrollLeft + row.clientWidth < row.scrollWidth - 1 && 'end'].filter(Boolean).join(' ')
-      if (row.dataset['more'] !== more) row.dataset['more'] = more
-    })
-    mark()
-    const watch = new ResizeObserver(mark)
-    watch.observe(row)
-    const offMark = listen(row, 'scroll', mark, { passive: true })
-    const offWheel = attachmentWheel(row)
+    const { mark, stop } = fadeEnds(row), offWheel = wheelAlong(row)
+    markEnds.current = mark
     // A thumbnail going away shrinks for a moment: the ends are looked at again when it is gone.
     row.addEventListener('animationend', mark)
-    return () => { watch.disconnect(); offMark(); offWheel?.(); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
+    return () => { stop(); offWheel?.(); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
   }, [thumbs.length > 0])
   useLayoutEffect(() => markEnds.current(), [thumbs])
   // A thumbnail removed shrinks away where it was, out of the row's flow, and the ones after it
@@ -1559,7 +1539,7 @@ export function Composer({
     if (replies) textarea.current?.focus()
   }, [replies])
 
-  const slashQuery = !inviting && (!command || editingInvite) && !recording && /^\/(\S*)$/.exec(text)?.[1]
+  const slashQuery = !inviting && (!command || editingInvite) && !recording && /^\/(\S*)$/.exec(fromSlash(text) ?? '')?.[1]
   const schedulesOn = useStore((d) => d.reminders !== null)
   const servicesOn = useStore((d) => Boolean(d.services?.length))
   const checkingAccess = useStore(d => !d.online || !!d.pendingAccess)
@@ -1568,7 +1548,7 @@ export function Composer({
   const writer = !target && !recording && !editingInvite && !card && !command ? hub?.me.id : undefined
   const typed = (box: HTMLTextAreaElement, value: string) => {
     if (!writer || !sameViewer() || box !== textarea.current || box !== document.activeElement || insertedInput(box)) return
-    if (value.trim() && !value.trimStart().startsWith('/')) reportWriting(channelId, writer)
+    if (value.trim() && !fromSlash(value)) reportWriting(channelId, writer)
   }
   useLayoutEffect(() => {
     if (!writer) return
@@ -1577,7 +1557,7 @@ export function Composer({
     return () => { window.removeEventListener('blur', stop); stop() }
   }, [writer, channelId, draftKey])
   useLayoutEffect(() => {
-    if (writer && (!text.trim() || text.trimStart().startsWith('/'))) stopWriting(channelId)
+    if (writer && (!text.trim() || fromSlash(text))) stopWriting(channelId)
   }, [writer, text, channelId])
   const own = useMemo(() => [...vocorumCommandsFor(channelId, !target), ...(target?.commands ?? [])], [channelId, hub, checkingAccess, schedulesOn, servicesOn, target])
   // The app a command is listed under: Vocorum, an edition's own, or the bot.
@@ -1593,11 +1573,17 @@ export function Composer({
 
   // Reserve the name even on an empty or partial query. A hidden local
   // command must not expose a same-named bot command instead.
+  const allCommands = () => [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))]
   const matches = pickerRows(typeof slashQuery === 'string' && slashClosed !== text
-    ? matchCommands(typedInvite ? own.filter(c => c === inviteCommand)
-      : [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))], slashQuery, appOf)
+    ? matchCommands(typedInvite ? own.filter(c => c === inviteCommand) : allCommands(), slashQuery, appOf)
     : [], slashQuery)
-  const exactCommand = (name: string) => [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))].find((c) => c.name === name && (!typedInvite || c === inviteCommand))
+  const exactCommand = (name: string) => allCommands().find((c) => c.name === name && (!typedInvite || c === inviteCommand))
+  // The bot's command that the words begin with, its name whole and a space after it.
+  const commandIn = (words: string) => {
+    const line = fromSlash(words)?.toLowerCase()
+    const c = line && allCommands().find((c) => line.length > c.name.length + 1 && hasName(line, `/${c.name}`))
+    return c && !isVocorum(c) ? c : undefined
+  }
   const named = heldName && !command && text === heldName.text ? heldName : null
   useEffect(() => {
     if (heldName && !named) setHeldName(null)
@@ -1677,6 +1663,12 @@ export function Composer({
   // Words typed or pasted behind a picked command go into its options (SlashCommand.tsx `place`): `was`, what the field holds,
   // becomes `next` with each of them in its place. As a finished emoji: before the key is in, one step for Undo.
   const fillOptions = (was: string, next: string, at: number) => {
+    // A space after its whole name takes a command as the list does, as in Discord; the words behind it are for its options.
+    const spelled = command || localInput || uploads.length ? undefined : commandIn(next)
+    if (spelled && spelled.name !== commandIn(text)?.name) {
+      chooseCommand(spelled, { listed: true, typed: { text: next, at } })
+      return true
+    }
     const placed = command && !pausedForm ? slash.place(next, at) : null
     if (!placed) return false
     // Only what is new, whole characters, so that Undo leaves the caret where it was.
@@ -1827,12 +1819,12 @@ export function Composer({
     return () => { sizes.disconnect(); window.removeEventListener('resize', again) }
   }, [barred])
 
-  // `listed`: picked from the list, not sent as a name.
-  const chooseCommand = (c: Command, { args = '', listed = false } = {}) => {
+  // `listed`: picked from the list, not sent as a name. `typed`: the box with its name typed whole, and the caret.
+  const chooseCommand = (c: Command, { args = '', listed = false, typed }: { args?: string; listed?: boolean; typed?: { text: string; at: number } } = {}) => {
     setInviteInput(null)
-    if (c !== inviteCommand || inviteInput === null) setText('')
     setPick(0)
-    if (!isVocorum(c)) return slash.pick(c, listed)
+    if (!isVocorum(c)) return slash.pick(c, listed, typed)
+    if (c !== inviteCommand || inviteInput === null) setText('')
     if (c !== inviteCommand || !pausedForm) setCommand(null)
     noteUsed(c)
     setCardArgs(args)
@@ -1887,7 +1879,7 @@ export function Composer({
       entry.key === draftKey && entry.text === text && !composition.current && savedScheduleDraft(draftKey, text),
   })
   // What goes as a message: each name as who it is, and a command's text with the spaces he typed.
-  const wordsOut = (words: string) => quiet(sentWords(words.startsWith('/') ? plainText(words) : words, guildId))
+  const wordsOut = (words: string) => quiet(sentWords(fromSlash(words) ? plainText(words) : words, guildId))
   // Every file of a message at the hub, as Send does it. Null when one was taken away or did not arrive.
   const filesUp = async (files: DraftFile[]) => {
     if (sending.current) return null
@@ -2309,6 +2301,10 @@ export function Composer({
       setHeldName(null)
     }
     if (localInput) return
+    // Nor does a line with words after a command's name, there again by Undo or from before the commands came: it is in the
+    // box as that command, for him to run.
+    const line = !uploads.length && commandIn(text)
+    if (line) return chooseCommand(line, { listed: true, typed: { text, at: text.length } })
     const files = uploads
     const { body, flags } = wordsOut(text)
     if (!body.trim() && files.length === 0) return
@@ -2629,7 +2625,7 @@ export function Composer({
           />
         )}
         {desktop && uploads.length > 0 && (
-          <ul ref={attachmentWheel} className="upload-tiles" aria-label="Attachments" {...liveRows}>
+          <ul ref={wheelAlong} className="upload-tiles" aria-label="Attachments" {...liveRows}>
             {uploads.map((u) => (
               <UploadTile
                 key={u.key}

@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from './text.ts'
 import { listen } from './perf.ts'
-import { raises, ringed } from './last-input.ts'
+import { raises, rests, ringed } from './last-input.ts'
 import { placeTip } from './place.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
@@ -166,6 +166,7 @@ export function Tooltips() {
       clearTimeout(gone)
       gone = window.setTimeout(() => setTip((t) => (t?.out ? null : t)), motion() === 'auto' ? 0 : 70)
     }
+    let offMove: (() => void) | undefined
     const over = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return
       const el = (e.target as HTMLElement).closest<HTMLElement>(SCOPE)
@@ -175,6 +176,8 @@ export function Tooltips() {
       // Text cut short says the whole of itself once the pointer rests on it. Nothing is measured before.
       clearTimeout(timer)
       if (el || !raises(e.target as Element)) return
+      // Where the text came to a pointer at rest (what he pressed there went away), not before that moves.
+      if (e.type === 'pointerover' && rests(e)) return void (offMove = listen(window, 'pointermove', over, { once: true, passive: true }))
       timer = window.setTimeout(() => {
         const cut = e.target instanceof Element && !current && cutText(e.target)
         const text = cut ? cut.innerText.trim() : ''
@@ -210,6 +213,7 @@ export function Tooltips() {
       window.removeEventListener(EXPLAIN, told)
       clearTimeout(said)
       window.removeEventListener('pointerover', over)
+      offMove?.()
       window.removeEventListener('pointerdown', hide, true)
       window.removeEventListener('focusin', focus)
       window.removeEventListener('focusout', hide)

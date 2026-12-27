@@ -315,11 +315,11 @@ inBoth('phone: a picked command stays in the box: chips typed inline, pills with
   expect(await line(p)).toBe(SET_MODEL.description)
   expect(await words(p)).toBe('/set-model ')
   expect(await p.locator('.slash-pill.on').count()).toBe(0)
-  // The header is a card of its own, 8 over the box; a pill is 36 high, a finger reaches 44.
+  // The header is a card of its own, 8 over the box; a pill is 24 high, a finger reaches 44.
   const s0 = await shape(p)
   expect.soft(Math.round(s0.composer.top - s0.head!.bottom), 'the header stands 8 over the box').toBe(8)
   const variant = await button(pill(p, 'variant'))
-  expect.soft([Math.round(variant.height), variant.touch >= 44 || variant.height >= 44], 'a pill is 36 high, 44 to the finger').toEqual([36, true])
+  expect.soft([Math.round(variant.height), variant.touch >= 44 || variant.height >= 44], 'a pill is 24 high, 44 to the finger').toEqual([24, true])
 
   // A pill puts its chip in the box with the caret in it: filled with the accent, its description under it, its choices over the header.
   await pill(p, 'variant').click()
@@ -461,7 +461,7 @@ inBoth('phone: many options are one row of pills that scrolls sideways inside th
   })
   const start = await row()
   expect(start, 'one row, wider than the header, scrolling inside it').toMatchObject({ scrolls: true, oneRow: true, onInView: true, page: 0, inside: true })
-  expect(await p.locator('.slash-head-row').evaluate((el) => Math.round(el.getBoundingClientRect().height)), 'the header keeps one row of pills').toBe(36)
+  expect(await p.locator('.slash-head-row').evaluate((el) => Math.round(el.getBoundingClientRect().height)), 'the header keeps one row of pills').toBe(24)
   // The caret moves into a later option's chip: its pill comes into view.
   await p.keyboard.type('Weekly days: 7')
   await expect.poll(() => p.locator('.slash-pill.on').textContent()).toBe('days')
@@ -472,6 +472,7 @@ inBoth('phone: many options are one row of pills that scrolls sideways inside th
   await p.keyboard.type(' attachment: ')
   await expect.poll(() => p.locator('.slash-pill.on').textContent()).toBe('attachment')
   await expect.poll(async () => (await row()).onInView).toBe(true)
+  expect((await button(pill(p, 'attachment'))).touch, 'a finger reaches 44 of it, scrolled too').toBeGreaterThanOrEqual(44)
   // Back into the first chip: the row comes back to it.
   await box(p).evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(19, 19) })
   await box(p).press('ArrowRight')

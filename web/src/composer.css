@@ -246,18 +246,18 @@
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
-/* Past an end with more beyond it, the thumbnails fade into the background over 32pt; an end with
-   nothing past it (or bounced past) keeps them whole. */
-.upload-row:is([data-more~='start'], [data-more~='end']) {
+/* Past an end with more beyond it (row-ends.ts), the thumbnails and a command's options fade into the background over
+   32pt; an end with nothing past it (or bounced past) keeps them whole. */
+:is(.upload-row, .slash-pills):is([data-more~='start'], [data-more~='end']) {
   --fade-start: 0px;
   --fade-end: 0px;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
   mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
 }
-.upload-row[data-more~='start'] {
+:is(.upload-row, .slash-pills)[data-more~='start'] {
   --fade-start: 32px;
 }
-.upload-row[data-more~='end'] {
+:is(.upload-row, .slash-pills)[data-more~='end'] {
   --fade-end: 32px;
 }
 .upload-thumb {
@@ -545,12 +545,16 @@
   }
   /* Discord's insets: the + and the last icon centred 29pt from the box's edges (7pt in, as from
      the box's top and bottom), the text on
-     the message column, its last line centred 29pt above the bottom and its first 24pt below the top. */
+     the message column, its last line centred 29pt above the bottom and its first 24pt below the top.
+     With no + before it (a command in the box, a message being edited, the dock) it begins where the strip's does. */
   .composer {
     padding: 0 7px;
   }
   .composer textarea {
-    padding: 6px 4px 11px 0;
+    padding: 6px 4px 11px 9px;
+  }
+  .composer > .icon-button ~ textarea {
+    padding-left: 0;
   }
   /* To a finger the buttons reach the box's edges; what is left of its rim is the text's (Composer.tsx). */
   .composer > .icon-button {
@@ -1197,9 +1201,6 @@ html[data-kb-overlay] .sidebar.open > .side-main:has(> .bulk-bar) > .channel-lis
 .composer-box[data-editing] > :not([data-edit]),
 .footer:has(> .composer-box[data-editing]) > .upload-row {
   display: none;
-}
-.composer-box > .composer[data-edit] {
-  padding-left: 16px;
 }
 .composer-box > .composer[data-edit] textarea {
   max-height: 33dvh;

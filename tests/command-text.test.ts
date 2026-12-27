@@ -1,7 +1,7 @@
 // The text of a picked command in the box (web/src/command-text.ts): its options, the room round their chips, and where
 // words typed on go. "|" is the caret, "_" the room round a chip and before its value, "." the room between two.
 import { expect, test } from 'vitest'
-import { AFTER, hasName, intoOptions, isRoom, looseWords, plainText, segmentsOf, spaced, withChip, withTyped, withoutChip, withValue } from '../web/src/command-text.ts'
+import { AFTER, fromSlash, hasName, intoOptions, isRoom, looseWords, plainText, segmentsOf, spaced, withChip, withTyped, withoutChip, withValue } from '../web/src/command-text.ts'
 import type { CommandOption } from '../web/src/api.ts'
 
 const option = (name: string, type = 3, more: Partial<CommandOption> = {}): CommandOption => ({ name, type, description: '', ...more })
@@ -41,6 +41,13 @@ test('the name has to be there whole', () => {
   expect(show(withTyped('/check ', { text: '/checkout water', at: 15 }, HEAD, ONE, false)), 'also while it runs').toBe('/checkout water|')
   expect(segmentsOf('/checkout arguments: water', HEAD, ONE)).toEqual([])
   expect([hasName('/check', HEAD), hasName('/check x', HEAD), hasName('/checks', HEAD), hasName('/che', HEAD)]).toEqual([true, true, false, false])
+})
+
+test('spaces and line ends before the "/" mean nothing', () => {
+  expect(['/check', ' /check x', '\n \n/check', 'a /check', '  ', ''].map(fromSlash)).toEqual(['/check', '/check x', '/check', undefined, undefined, undefined])
+  const typed = (text: string, at: number) => show(withTyped('/check ', { text, at }, HEAD, ONE))
+  expect(typed('\n /check water', 14)).toBe('/check_arguments:_water|')
+  expect(typed(' /check ', 1), 'nor does one typed before a picked command').toBe('|/check ')
 })
 
 test('the required option is first, then the command’s order, never a file', () => {

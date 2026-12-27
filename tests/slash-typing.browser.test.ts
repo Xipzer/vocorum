@@ -197,6 +197,177 @@ for (const device of DEVICES) test.skipIf(!behaviour)(`${device[0]}: words with 
   } finally { done(); await p.context().close() }
 }, 90_000)
 
+for (const device of DEVICES) test.skipIf(!behaviour)(`${device[0]}: typed whole, without the list, it is the command from the space on, never a message`, async () => {
+  const p = await chat(device)
+  try {
+    const posted: string[] = []
+    p.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/messages')) posted.push(r.postData() ?? '') })
+    await box(p).click()
+    await p.keyboard.type('/garden-notes')
+    expect(await head(p).count()).toBe(0)
+    await p.keyboard.type(' ')
+    await head(p).waitFor()
+    expect([await words(p), await caret(p)]).toEqual(['/garden-notes ', [0, 0]])
+    await p.keyboard.type('water the roses')
+    await expect.poll(() => chips(p)).toEqual(['arguments: water the roses'])
+    await send(device, p)
+    await expect.poll(() => ran).toEqual([{ name: 'garden-notes', options: { arguments: 'water the roses' } }])
+    await head(p).waitFor({ state: 'detached' })
+    // What it wants first is asked for, as after a pick.
+    await p.keyboard.type('/book-plot ')
+    await expect.poll(() => chips(p)).toEqual(['plot: '])
+    await p.keyboard.type('by the pond')
+    await send(device, p)
+    await expect.poll(() => ran.at(-1)).toEqual({ name: 'book-plot', options: { plot: 'by the pond' } })
+    await head(p).waitFor({ state: 'detached' })
+    // Its name written before words that are there, and a line that comes in as a whole.
+    await p.keyboard.type('sweep it')
+    await box(p).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0))
+    await p.keyboard.type('/garden-notes ')
+    await expect.poll(() => chips(p)).toEqual(['arguments: sweep it'])
+    await p.keyboard.type('Please ')
+    await expect.poll(() => chips(p)).toEqual(['arguments: Please sweep it'])
+    await box(p).fill('')
+    await head(p).waitFor({ state: 'detached' })
+    await p.keyboard.insertText('/pick-level level: High scope: Everywhere')
+    await expect.poll(() => chips(p)).toEqual(['level: High', 'scope: Everywhere'])
+    await send(device, p)
+    await expect.poll(() => ran.at(-1)).toEqual({ name: 'pick-level', options: { level: 'high', scope: 'all' } })
+    await head(p).waitFor({ state: 'detached' })
+    // A name no command has, and one behind other words, are words.
+    for (const line of ['/garden-note water', 'see /garden-notes water']) {
+      await p.keyboard.type(line)
+      expect([await words(p), await head(p).count()]).toEqual([line, 0])
+      await box(p).fill('')
+    }
+    if (device[0] === 'computer') {
+      // Undo after a run gives its line back as words, and Enter puts the command there again.
+      await p.keyboard.type('/garden-notes one more')
+      await p.keyboard.press('Enter')
+      await head(p).waitFor({ state: 'detached' })
+      await p.keyboard.press('Control+z')
+      await expect.poll(() => words(p)).toMatch(/^\/garden-notes arguments: one more ?$/)
+      const before = ran.length
+      await p.keyboard.press('Enter')
+      await expect.poll(() => chips(p)).toEqual(['arguments: one more'])
+      expect(ran.length).toBe(before)
+      await p.keyboard.press('Enter')
+      await expect.poll(() => ran.length).toBe(before + 1)
+      expect(ran.at(-1)).toEqual({ name: 'garden-notes', options: { arguments: 'one more' } })
+    }
+    expect(posted).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const device of DEVICES) test.skipIf(!behaviour)(`${device[0]}: what is typed while a command runs is the next draft, never a longer value`, async () => {
+  const p = await chat(device)
+  let done = () => {}
+  try {
+    for (const [at, back, how] of [['the end of its value', 0, 'keys'], ['the middle of it', 4, 'keys'], ['its end', 0, 'an input method']] as const) {
+      await pick(p, 'garden-notes')
+      await p.keyboard.type('water the roses')
+      await expect.poll(() => chips(p)).toEqual(['arguments: water the roses'])
+      for (let i = 0; i < back; i++) await p.keyboard.press('ArrowLeft')
+      const strip = await head(p).innerText()
+      answer = new Promise((resolve) => { done = resolve })
+      await send(device, p)
+      await expect.poll(() => ran).toEqual([{ name: 'garden-notes', options: { arguments: 'water the roses' } }])
+      if (how === 'keys') await p.keyboard.type('and the beds')
+      else await p.keyboard.insertText('and the beds')
+      expect([await chips(p), await head(p).innerText()], `sent with the caret at ${at}`).toEqual([['arguments: water the roses'], strip])
+      done()
+      await head(p).waitFor({ state: 'detached' })
+      expect([await box(p).inputValue(), await caret(p)], `typed after ${at}, by ${how}`).toEqual(['and the beds', [0, 0]])
+      expect(ran.length, 'it ran once').toBe(1)
+      await box(p).fill('')
+      ran = []
+    }
+  } finally { done(); await p.context().close() }
+}, 60_000)
+
+for (const device of DEVICES) test.skipIf(!behaviour)(`${device[0]}: with no answer yet it is the same run for as long as the bot gets the same, whatever is typed after it`, async () => {
+  const p = await chat(device)
+  try {
+    const sent: Array<{ attempt: string; options: unknown[] }> = []
+    await p.route('**/client/commands', async (r) => {
+      if (r.request().method() !== 'POST') return r.fallback()
+      sent.push(r.request().postDataJSON())
+      await r.fulfill({ json: { acknowledged: false } })
+    })
+    const again = async (times: number) => {
+      await send(device, p)
+      await expect.poll(() => sent.length).toBe(times)
+      await p.getByText('No answer yet from /book-plot.').waitFor()
+    }
+    await pick(p, 'book-plot')
+    await p.keyboard.type('by the pond')
+    await again(1)
+    expect(sent[0]!.options).toEqual([{ name: 'plot', type: 3, value: 'by the pond' }])
+    // The next words are for no option of it, though three are empty.
+    await p.keyboard.type('and the shed')
+    expect(await chips(p)).toEqual(['plot: by the pond'])
+    await again(2)
+    // Nor does an empty one change what the bot gets.
+    await p.locator('.slash-pill', { hasText: 'note' }).click()
+    await expect.poll(() => chips(p)).toEqual(['plot: by the pond', 'note: '])
+    await again(3)
+    expect(sent.slice(1)).toEqual([sent[0], sent[0]])
+    expect(await words(p)).toContain('and the shed')
+    // What he writes in it does.
+    await p.locator('.slash-pill', { hasText: 'note' }).click()
+    await p.keyboard.type('quiet')
+    await expect.poll(() => chips(p)).toEqual(['plot: by the pond', 'note: quiet'])
+    await again(4)
+    expect(sent[3]!.options).toEqual([{ name: 'plot', type: 3, value: 'by the pond' }, { name: 'note', type: 3, value: 'quiet' }])
+    expect(sent[3]!.attempt).not.toBe(sent[0]!.attempt)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const device of DEVICES) test.skipIf(!behaviour)(`${device[0]}: an answer takes the word about an older run with it, and nothing of that shows for a moment`, async () => {
+  const p = await chat(device)
+  let done = () => {}
+  try {
+    const note = p.locator('.composer-box .send-waiting')
+    // Every state the box is in once the command has left it.
+    const watch = () => p.evaluate(() => {
+      const box = document.querySelector('.composer-box')!, seen: string[] = []
+      new MutationObserver(() => {
+        const note = box.querySelector<HTMLElement>('.send-waiting')
+        if (note && !box.querySelector('.slash-head')) seen.push(note.innerText)
+      }).observe(box, { childList: true, subtree: true })
+      ;(window as unknown as { seen: string[] }).seen = seen
+    })
+    const seen = () => p.evaluate(() => (window as unknown as { seen: string[] }).seen)
+    const unanswered = async (what: string) => {
+      answer = new Promise((resolve) => { done = resolve })
+      await pick(p, 'garden-notes')
+      await p.keyboard.type(what)
+      await send(device, p)
+      await p.getByText('No answer yet from /garden-notes.').waitFor({ timeout: 15_000 })
+    }
+    // The bot answers after all, with the command still in the box.
+    await unanswered('water')
+    await watch()
+    done()
+    await head(p).waitFor({ state: 'detached' })
+    await expect.poll(() => note.count()).toBe(0)
+    expect(await seen(), 'a late answer').toEqual([])
+    // It is run again with other words, which it answers.
+    await unanswered('weed')
+    await box(p).fill('')
+    await note.waitFor()
+    answer = Promise.resolve()
+    await pick(p, 'garden-notes')
+    await p.keyboard.type('sweep')
+    await watch()
+    await send(device, p)
+    await head(p).waitFor({ state: 'detached' })
+    await expect.poll(() => note.count()).toBe(0)
+    expect(await seen(), 'a later run').toEqual([])
+    expect(ran.map((r) => r.options['arguments'])).toEqual(['water', 'weed', 'sweep'])
+  } finally { done(); await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour)('computer: Undo gives back what stood before a word went into its option, and Backspace takes a chip, then the command', async () => {
   const p = await chat(DEVICES[0])
   try {
@@ -400,9 +571,11 @@ for (const device of DEVICES) test.skipIf(!behaviour)(`${device[0]}: nothing is 
   const p = await chat(device)
   try {
     const coloured = () => p.locator('.slash-backdrop [class^="tk-"]').allTextContents()
-    await box(p).fill('/garden-notes water')
-    await p.locator('.slash-backdrop').waitFor()
-    expect(await p.locator('.slash-backdrop').evaluate((el) => [...el.querySelectorAll('span')].map((s) => getComputedStyle(s).color === getComputedStyle(el).color)), 'not picked, it is plain text').toEqual([true])
+    for (const line of ['/garden-notes', '/garden-shed water']) {
+      await box(p).fill(line)
+      await p.locator('.slash-backdrop').waitFor()
+      expect(await p.locator('.slash-backdrop').evaluate((el) => [...el.querySelectorAll('span')].map((s) => getComputedStyle(s).color === getComputedStyle(el).color)), 'no command yet, it is plain text').toEqual([true])
+    }
     await pick(p, 'garden-notes')
     await p.keyboard.type('water it, don\'t wait for Sam\'s "old roses" --twice, 3 beds')
     await expect.poll(coloured).toEqual(['"old roses"', '--twice', '3'])

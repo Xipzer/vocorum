@@ -25,6 +25,15 @@ export const isRoom = (text: string) => Boolean(text) && (BEFORE.startsWith(text
 export type Segment = { option: CommandOption; start: number; after: number; valueStart: number; valueEnd: number; value: string; end: number }
 type Text = { text: string; at: number }
 
+/** The text from the "/" it begins with, undefined where it begins with anything else: how to ask whether words are a command.
+ *  Spaces and line ends before it mean nothing. */
+export const fromSlash = (text: string) => /^\s*(\/[\s\S]*)$/.exec(text)?.[1]
+/** The same without them, the caret at its letter. */
+export const atSlash = ({ text, at }: Text): Text => {
+  const line = fromSlash(text) ?? text
+  return { text: line, at: Math.max(0, at - (text.length - line.length)) }
+}
+
 /** Whether the command's name is there whole: "/invite" is not "/inv" and more. */
 export const hasName = (text: string, head: string) => text.startsWith(head) && !/\S/.test(text.charAt(head.length))
 
@@ -124,7 +133,8 @@ const whole = (o: CommandOption, word: string) => !o.choices?.length && !o.autoc
 
 /** What was typed or pasted into `was`, the text before it: each word in its option, if they are to `fill` them, and each
  *  chip with its room. */
-export function withTyped(was: string, { text, at }: Text, head: string, options: CommandOption[], fill = true): Text {
+export function withTyped(was: string, now: Text, head: string, options: CommandOption[], fill = true): Text {
+  let { text, at } = atSlash(now)
   // Behind the command's name it is a word of its own. At a chip's name it goes into its value, right before the name
   // before the chip, and in the room after a chip behind that: neither is his to edit.
   const from = at - (text.length - was.length), typed = text.slice(Math.max(0, from), at)

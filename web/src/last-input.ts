@@ -34,6 +34,10 @@ export const ringed = (el: Element) => el.matches(':focus') && (Boolean(root?.ha
 /** Whether the last thing pressed was a key that works a control, not a pointer: where the focus goes as a menu opens. */
 export const byKey = () => key
 let key = false
+/** Whether the pointer that comes over something stands where it last was: that came to it, he does not point at it. */
+export const rests = (e: PointerEvent) => last?.x === e.clientX && last.y === e.clientY
+type Point = { x: number; y: number }
+let last: Point | null = null
 
 // On a Mac and an iPad Tab alone stops at fields, and Option with it at every control: that is Tab there.
 // Moves the focus from anywhere, or from anywhere but a field, where it moves the caret.
@@ -49,17 +53,17 @@ if (root) {
   const heard = { capture: true, passive: true }
   // Where the pointer was as the keyboard took over: a page that scrolls under a mouse at rest, or a nudged
   // desk, is no move of his.
-  type Point = { x: number; y: number }
   let at: Point | null = null, from: Point | null = null
   addEventListener('pointerdown', (e) => {
     key = false
+    last = { x: e.clientX, y: e.clientY }
     hover(e.pointerType === 'mouse')
     keys(false)
   }, heard)
   listen(window, 'pointermove', (e) => {
     if (e.pointerType !== 'mouse') return
     hover(true)
-    at = { x: e.clientX, y: e.clientY }
+    last = at = { x: e.clientX, y: e.clientY }
     from ??= at
     if (Math.hypot(at.x - from.x, at.y - from.y) > 6) keys(false)
   }, heard)

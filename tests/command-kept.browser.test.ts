@@ -133,12 +133,13 @@ test.skipIf(!behaviour)('one that was changed after a run without an answer stil
     await box(p).press('Enter')
     await expect.poll(() => ran.length).toBe(before + 1)
     await p.locator('.slash-command .slash-error').first().waitFor()
-    await box(p).press('Control+End')
+    // In its value: that chip has ended, and what is typed behind it is his next draft.
+    await box(p).evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), words.length)
     await box(p).pressSequentially('!')
     await p.waitForTimeout(200)
     await go(p, other)
     await go(p, room.id)
-    await expect.poll(() => box(p).inputValue()).toBe(`${words}!`)
+    await expect.poll(async () => (await box(p).inputValue()).trimEnd()).toBe(`${words}!`)
     await expect.poll(() => p.getByText(/may have run/).count()).toBe(1)
   } finally { await p.context().close() }
 }, 60_000)

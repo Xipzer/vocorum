@@ -24,6 +24,12 @@ afterAll(async () => { if (f) await f.stop() })
 const box = (p: Page) => p.locator('.composer textarea').first()
 // What is in the box, with ordinary spaces for the room round its chips.
 const words = async (p: Page) => plainText(await box(p).inputValue())
+// The value of the command in the box: its chip has ended once it was sent, and what is typed behind it is in none.
+const inValue = (p: Page, from = 'draft'.length) => box(p).evaluate((el: HTMLTextAreaElement, from) => {
+  const at = el.value.indexOf('draft')
+  el.focus()
+  el.setSelectionRange(at + from, at + 'draft'.length)
+}, from)
 // A command goes as Discord's does: Escape (or Backspace at its name; the header has no x, 1f2d3c66).
 // The box is then empty.
 const cancelCommand = async (p: Page) => {
@@ -107,8 +113,8 @@ for (const outcome of ['acknowledged', 'dismissed', 'replaced'] as const) test.s
     await b.getByRole('button', { name: 'Review /text-only' }).click()
     await box(b).press('End')
     await box(b).pressSequentially(' revised')
-    const words = await box(b).inputValue()
-    expect(words).toContain('draft revised')
+    const written = await words(b)
+    expect(written).toContain('draft revised')
     if (outcome === 'acknowledged') {
       release()
       await a.locator('.slash-head').waitFor({ state: 'detached' })
@@ -127,7 +133,7 @@ for (const outcome of ['acknowledged', 'dismissed', 'replaced'] as const) test.s
     await box(b).press('Enter')
     await expect.poll(async () => sends > before || (await b.locator('.slash-error').allTextContents()).some(s => s.includes('another window'))).toBe(true)
     expect(sends).toBe(before)
-    expect(await box(b).inputValue()).toBe(words)
+    expect((await words(b)).trimEnd()).toBe(written)
   } finally { release(); await a.context().close() }
 }, 45_000)
 
@@ -290,8 +296,7 @@ for (const theme of ['vocorum', 'dark']) {
       const run = p.getByRole('button', { name: 'Run command' })
       await run.tap()
       await expect.poll(() => submitted).toEqual(['draft'])
-      await box(p).focus()
-      await box(p).press('End')
+      await inValue(p)
       await p.keyboard.insertText(' revised')
       const revised = await box(p).inputValue()
       expect(revised).toContain('draft revised')
@@ -322,10 +327,8 @@ for (const theme of ['vocorum', 'dark']) {
       await field.press('Enter')
       await expect.poll(() => submitted).toEqual(['draft'])
       const before = await field.inputValue()
-      await field.evaluate((el: HTMLTextAreaElement) => {
-        el.setSelectionRange(el.value.length - 5, el.value.length)
-        el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-      })
+      await inValue(p, 0)
+      await field.evaluate((el) => el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })))
       await p.keyboard.press('Control+k')
       const search = p.locator('.switcher input')
       await search.fill('Different field')
