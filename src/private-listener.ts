@@ -185,14 +185,14 @@ export function mobileconfig({ caDer, address, port, zones, dns = true }: { caDe
 // shows once the hub's name resolves and its certificate is trusted.
 const OK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20"><circle cx="10" cy="10" r="10" fill="#23a55a"/><path d="M5.5 10.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
-type Platform = 'ios' | 'mac' | 'other'
+type Platform = 'ios' | 'android' | 'mac' | 'windows' | 'linux'
 // The device the page is opened on goes first; the others fold away below it.
 function platformOf(userAgent: string): Platform {
   if (/iPhone|iPad|iPod/.test(userAgent)) return 'ios'
   // iPadOS asks for desktop pages as a Mac; only a real Mac lacks touch, which a page
   // without scripts cannot see, so both get the Mac steps, which also work on an iPad.
   if (/Macintosh/.test(userAgent)) return 'mac'
-  return 'other'
+  return /Android/.test(userAgent) ? 'android' : /Windows/.test(userAgent) ? 'windows' : 'linux'
 }
 
 // What this page has beside the picture (first-page.ts): the ways on as rows of cards, each step with its number, as in the app.
@@ -257,8 +257,10 @@ function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
   if (/Linux|X11|CrOS/.test(userAgent)) return 'linux'
   return null
 }
+// Where the steps for a browser that takes no certificate of ours have one more.
+const FIREFOX = '<!--firefox-->'
 // Its app may be on a hub of its own, and holds one hub: such a guest is told to stay in the browser.
-const OWN_HUB = 'Is your app on a Vocorum of your own already? Then use a browser: follow the steps below.'
+const OWN_HUB = 'Is your app on a Vocorum of your own already? Then use a browser: follow the steps'
 function appFirst(code: string, installers: Download[], userAgent: string, appLink: string | null, guest: boolean) {
   const system = systemOf(userAgent)
   const mine = filesFor(installers, system, userAgent)
@@ -270,7 +272,7 @@ function appFirst(code: string, installers: Download[], userAgent: string, appLi
     : system === 'windows' ? '<li>Open it. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li>' : '<li>Open it.</li>'
   const open = appLink ? `<li><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><span class="sub">The app adds this device in one step.</span></li>` : ''
   const byHand = appLink && mine.some(isAppImage) ? `<li>With the AppImage, paste this link under <b>Enter code</b> in the app:<code class="cmd">${xml(appLink)}</code></li>` : ''
-  return `<div class="lead"><h2>Get the Vocorum app</h2><ol>${buttons}${which}${unsigned}${open}${byHand}</ol><p class="sub">${guest ? OWN_HUB : 'Or use a browser instead: follow the steps below.'}</p></div>`
+  return `<div class="lead"><h2>Get the Vocorum app</h2><ol>${buttons}${which}${unsigned}${open}${byHand}</ol><p class="sub">${guest ? `${OWN_HUB} below.` : 'Or use a browser instead: follow the steps below.'}</p></div>`
 }
 
 // A Tailscale name resolves on every device of the tailnet by itself: no hosts file, no DNS profile.
@@ -289,6 +291,8 @@ export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent 
   const tick = `<img class="ok" src="${xml(appUrl)}/setup/ok.svg" alt="" width="20" height="20">`
   const check = `<p class="check"><span class="dot">${tick}</span>A green tick here means this device now trusts the hub.</p>`
   const openApp = code ? `${appUrl}/#pair=${code}` : appUrl
+  const terminal = named ? '' : `<li>In Terminal, map the hub's name:<code class="cmd">echo '${xml(hostsLine)}' | sudo tee -a /etc/hosts</code></li>\n`
+  const get = '<li><a class="button" href="/vocorum-ca.crt">Download the certificate</a></li>'
   const steps: Record<Platform, { title: string; body: string }> = {
     ios: {
       title: 'iPhone and iPad',
@@ -303,28 +307,50 @@ ${named ? '' : '<li>Settings, General, VPN, DNS and Device Management, <b>DNS</b
       body: `<ol>
 <li><a class="button" href="/vocorum-mac.mobileconfig">Download the profile</a></li>
 <li>Open System Settings, General, <b>Device Management</b>, and install it. If Safari still warns, open Keychain Access, find <b>Vocorum CA</b> and set it to <b>Always Trust</b>.</li>
-${named ? '' : `<li>In Terminal, map the hub's name:<code class="cmd">echo '${xml(hostsLine)}' | sudo tee -a /etc/hosts</code></li>\n`}</ol>${check}`,
+${terminal}</ol>${check}`,
     },
-    other: {
-      title: 'Windows, Linux and Android',
+    // Every maker has the installer somewhere else in Settings, and all of them find it by this name.
+    android: {
+      title: 'Android',
       body: `<ol>
-<li>Install <a href="/vocorum-ca.crt">vocorum-ca.crt</a> as a trusted root certificate.</li>
-${named ? '' : `<li>Add this line to the hosts file:<code class="cmd">${xml(hostsLine)}</code></li>\n`}</ol>${check}`,
+${named ? '' : '<li>Android reaches this hub by its name only over Tailscale. Ask its owner for that first.</li>\n'}${FIREFOX}${get}
+<li>Open Settings, search for <b>CA certificate</b> and tap it. Then tap <b>Install anyway</b>.</li>
+<li>Choose <b>vocorum-ca.crt</b> among your downloads.</li>
+</ol>${check}`,
+    },
+    windows: {
+      title: 'Windows',
+      body: `<ol>
+${get}
+<li>Open it and press <b>Install Certificate</b>, then <b>Next</b>.</li>
+<li>Choose <b>Place all certificates in the following store</b>, press <b>Browse</b> and pick <b>Trusted Root Certification Authorities</b>.</li>
+<li>Then <b>Next</b>, <b>Finish</b>, and <b>Yes</b> to the warning.</li>
+${named ? '' : `<li>Open Notepad as administrator, and in it <b>C:\\Windows\\System32\\drivers\\etc\\hosts</b>. Add this line and save:<code class="cmd">${xml(hostsLine)}</code></li>\n`}</ol>${check}`,
+    },
+    linux: {
+      title: 'Linux',
+      body: `<ol>
+${get}
+<li>In your browser's settings, search for <b>certificates</b> and import it as an authority that may identify websites.</li>
+${terminal}</ol>${check}`,
     },
   }
   const side = (agent: string) => {
     const mine = platformOf(agent)
     const first = code ? appFirst(code, downloads ?? installers, agent, appLink, guest) : ''
+    // An iPhone's app is one somebody built himself, and Android has none: a button that does nothing is not where a phone begins.
+    const phone = mine === 'ios' || mine === 'android'
+    const opens = (say: string) => (appLink ? `<a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">${say}</p>` : '')
     const others = (Object.keys(steps) as Platform[]).filter((p) => p !== mine)
-    const section = (p: Platform) => `<h2>${steps[p].title}</h2>${steps[p].body}`
+    const section = (p: Platform) => `<h2>${steps[p].title}</h2>${steps[p].body.replace(FIREFOX, p === mine && /Firefox/.test(agent) ? '<li>Open this page in Chrome: Firefox does not take the hub\'s certificate on Android.</li>\n' : '')}`
     let buttons = 0
     return `<h1>Set up this device</h1>
-${first || (appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">With the app on this device, that is all: it adds this device in one step. ${guest ? OWN_HUB : 'To use a browser instead, follow the steps below.'}</p></div>` : '')}<p class="sub">Once per device. Then you sign in with a passkey.</p>
-<p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>The certificate can only vouch for this hub's own names, never for any other site.</p>
+${first || (appLink && !phone ? `<div class="lead">${opens(`With the app on this device, that is all: it adds this device in one step. ${guest ? `${OWN_HUB} below.` : 'To use a browser instead, follow the steps below.'}`)}</div>` : '')}<p class="sub">Once per device. Then you sign in with a passkey.</p>
+<p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>${mine === 'android' ? '' : "The certificate can only vouch for this hub's own names, never for any other site."}</p>
 ${section(mine)}
 <h2>Then</h2>
 ${code ? `<a class="button" href="${xml(openApp)}">Open Vocorum</a><p class="code">${code}</p><p class="sub">Your pairing code is filled in. Create the passkey when asked.</p>` : `<a class="button" href="${xml(appUrl)}">Open Vocorum</a><p class="sub">Choose <b>Pair this device</b>, enter the code from the hub, and create the passkey.</p>`}
-${code ? installersSection(code, installers, agent) : ''}
+${mine === 'ios' && appLink ? `<h2>With the Vocorum app on this device</h2>${opens(`It adds this device in one step.${guest ? ` ${OWN_HUB} above.` : ''}`)}` : ''}${code ? installersSection(code, installers, agent) : ''}
 <details><summary>Setting up a different kind of device</summary>${others.map(section).join('')}</details>`
     // One green button, the first to press; what comes after it is grey.
     .replace(/class="button"/g, (it) => (buttons++ ? 'class="button second"' : it))

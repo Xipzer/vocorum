@@ -77,7 +77,9 @@ check('an iPad, which calls itself a Mac, gets the steps of an iPad; each page h
     return { words, first }
   }
   const pad = await shown({ viewport: { width: 834, height: 1194 }, hasTouch: true, ...(engine === 'chromium' && { isMobile: true }) }, { userAgent: MAC })
-  expect(pad.first).toBe('Open in the Vocorum app')
+  // An app is there only for who built it: its button comes after the steps.
+  expect(pad.first).toBe('Download the profile')
+  expect(pad.words).toContain('Open in the Vocorum app')
   expect(pad.words).toContain('Certificate Trust Settings')
   expect(pad.words).not.toMatch(/Download for Mac|Keychain Access/)
   const mac = await shown({ viewport: { width: 1280, height: 820 } }, { userAgent: MAC })

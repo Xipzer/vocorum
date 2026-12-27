@@ -268,7 +268,7 @@ test('the setup page offers the app for the visitor\'s own system first, the bro
   const windows = page('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
   before(windows, 'Get the Vocorum app', 'Open in the Vocorum app')
   before(windows, '/app/ABC123/Vocorum_0.3.0_x64-setup.exe', 'Open in the Vocorum app')
-  before(windows, 'Open in the Vocorum app', 'trusted root certificate')
+  before(windows, 'Open in the Vocorum app', 'Trusted Root Certification Authorities')
   expect(lead(windows)).not.toContain('.dmg')
   expect(lead(windows)).toContain('Run anyway')
   // A Mac cannot say which chip it has: both, Apple's own chip first, and the Open Anyway step.
@@ -454,6 +454,32 @@ test.skipIf(!('setDefaultCACertificates' in (await import('node:tls')).default))
     await bot.destroy()
     tls.setDefaultCACertificates(before)
   }
+})
+
+test('the setup page tells each system how its browser takes the certificate, and a phone does not begin with an app it cannot have', () => {
+  const page = (userAgent: string, more: object = {}) => {
+    const html = enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '192.0.2.4 box.tail1234.ts.net', code: 'ABC123', userAgent, appLink: 'vocorum://pair?c=x', ...more })
+    return html.slice(html.indexOf('<h1>'), html.indexOf('<details>'))
+  }
+  const opens = 'Open in the Vocorum app', CHROME = 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36'
+  const android = page(CHROME)
+  for (const words of ['<h2>Android</h2>', 'href="/vocorum-ca.crt"', 'search for <b>CA certificate</b>', '<b>Install anyway</b>']) expect(android).toContain(words)
+  // Whether Android holds the certificate to the hub's names is not known: no promise there.
+  for (const words of [opens, 'Firefox', 'Tailscale', 'never for any other site']) expect(android).not.toContain(words)
+  expect(page('Mozilla/5.0 (Android 16; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0')).toContain('Open this page in Chrome')
+  // It has no hosts file to write a name in.
+  const unnamed = page(CHROME, { hostsLine: '192.0.2.4 vocorum.internal' })
+  expect(unnamed).toContain('only over Tailscale')
+  expect(unnamed).not.toContain('vocorum.internal')
+  // An iPhone can have one, which its owner built: after the steps.
+  const iphone = page('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
+  expect(iphone.indexOf(opens)).toBeGreaterThan(iphone.indexOf('Open Vocorum</a>'))
+  const windows = page('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', { hostsLine: '192.0.2.4 vocorum.internal' })
+  for (const words of ['<b>Install Certificate</b>', '<b>Trusted Root Certification Authorities</b>', '<b>Yes</b> to the warning', 'Notepad as administrator', 'never for any other site', '192.0.2.4 vocorum.internal', '\\etc\\hosts']) expect(windows).toContain(words)
+  expect(windows.indexOf(opens)).toBeLessThan(windows.indexOf('<h2>Windows</h2>'))
+  const linux = page('Mozilla/5.0 (X11; Linux x86_64)', { hostsLine: '192.0.2.4 vocorum.internal' })
+  for (const words of ['search for <b>certificates</b>', "echo '192.0.2.4 vocorum.internal' | sudo tee -a /etc/hosts"]) expect(linux).toContain(words)
+  for (const all of [android, iphone, windows]) expect(all).not.toContain('<!--')
 })
 
 test('the enrolment page wears the app’s Dark and Light, as the device is: their grounds, surfaces, text and accent', () => {
