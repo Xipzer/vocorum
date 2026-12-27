@@ -49,3 +49,17 @@ test.skipIf(!ready).each([440, 320])('lists of choices under one another are as 
     expect(await gaps('lists')).toEqual([8, 8])
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready).each([440, 320])('the card of a text file has its outline all round, at %i', async (width) => {
+  const p = await f.page({ width, height: 800 }, {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const file = p.locator(`#m-${ids['file']} .text-file`)
+    await file.locator('.text-file-foot').waitFor()
+    const lines = await file.evaluate((e) => {
+      const r = e.getBoundingClientRect(), s = getComputedStyle(e), body = e.querySelector('.text-file-body')!.getBoundingClientRect()
+      return { line: [s.borderTopWidth, s.borderLeftWidth, s.borderRightWidth], inside: [body.top - r.top, body.left - r.left, r.right - body.right].map(Math.round) }
+    })
+    expect(lines).toEqual({ line: ['1px', '1px', '1px'], inside: [1, 1, 1] })
+  } finally { await p.context().close() }
+}, 60_000)
