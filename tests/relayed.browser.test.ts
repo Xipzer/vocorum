@@ -361,6 +361,7 @@ check('a channel\'s own posts stand whole, whoever wrote them', async () => {
 // Each kind of block an agent writes, in one message.
 const KINDS = `**Garden pages: two beds are ready.**
 
+## Care
 **Tools:** the spade, which lies in the shed.
 **Water:** every evening; **not** at noon.
 **Light:** half a day is enough for them.
@@ -391,6 +392,7 @@ check('opened, all of its words stand in the quiet colour of the line, whatever 
       await line(p, id).click()
       await row(p, id).locator('.relayed table').waitFor()
       await still(p, `relayed-kinds-${theme}`)
+      expect(await row(p, id).locator('.relayed .kv dt').count()).toBe(3)
       const others = await row(p, id).locator('.relayed').evaluate((el) => {
         const own = getComputedStyle(el).color
         return [...el.querySelectorAll('.markdown *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && !e.closest('code, a, .mention') && getComputedStyle(e).color !== own)
