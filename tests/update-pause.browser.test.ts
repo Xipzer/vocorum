@@ -215,10 +215,12 @@ const shell = () => {
     if (hub) tell({ t: 'CLOSED' })
     hub?.close()
     const ws = (hub = new WebSocket(`ws://${location.host}/client/events`))
+    // What it was told as the hand came. The page may have said something else of its window since, at any time.
+    const kept = last && JSON.stringify({ op: 'focus', d: { ...JSON.parse(last).d, hand: 0 } })
     ws.onmessage = (m) => {
       if (ws !== hub) return
       const frame = JSON.parse(m.data)
-      if (frame.t === 'HELLO' && last) ws.send(last)
+      if (frame.t === 'HELLO' && kept) ws.send(kept)
       tell(frame)
     }
   }
@@ -249,11 +251,11 @@ test.skipIf(!ready)('the app sends the last message again after a reconnect: an 
     // Something else of its window may be told meanwhile, on a busy computer: never a new hand.
     expect((await hands(p)).filter((ago) => ago === 0)).toEqual([])
     for (const ago of [182, 242]) {
+      await hands(p)
       await p.evaluate(() => (window as any).connect())
-      const said: unknown[] = []
-      await expect.poll(async () => { await p.clock.runFor(100); said.push(...(await hands(p))); return said.length }).toBeGreaterThanOrEqual(2)
-      expect(said[0], 'the app, by itself').toBeLessThan(ago)
-      expect(said.at(-1)).toBeGreaterThanOrEqual(ago)
+      const said: number[] = [], after = () => said.slice(said.indexOf(0) + 1)
+      await expect.poll(async () => { await p.clock.runFor(100); said.push(...(await hands(p)).map(Number)); return said.includes(0) && after().some((x) => x >= ago) }, { message: 'the old hand by the app, and after it how old it is by the page' }).toBe(true)
+      expect(after()).not.toContain(0)
       await expect.poll(untouched).toBeGreaterThanOrEqual(ago)
       await p.clock.runFor(60_000)
     }
