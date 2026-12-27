@@ -45,11 +45,29 @@ pub fn open_now(_app: &tauri::AppHandle, target: &str) -> Result<(), String> {
   Err("No program on this computer opens it".into())
 }
 
+/// Where the AppImage this app runs from is unpacked: <root>/usr/bin/<app>, with its starter in <root>.
+#[cfg(target_os = "linux")]
+fn unpacked() -> Option<std::path::PathBuf> {
+  std::env::current_exe().ok().and_then(|exe| exe.ancestors().nth(3).filter(|r| r.join("AppRun").exists()).map(|r| r.to_path_buf()))
+}
+
+/// The AppImage's own file. The variable alone does not say so: an app started from another one's terminal inherits that.
+#[cfg(target_os = "linux")]
+pub fn appimage() -> Option<std::path::PathBuf> {
+  unpacked().and(std::env::var_os("APPIMAGE")).map(std::path::PathBuf::from).filter(|file| file.is_file())
+}
+
+/// A variable as the computer has it.
+#[cfg(target_os = "linux")]
+pub fn computers_var(name: &str) -> Option<String> {
+  let value = std::env::var(name).ok()?;
+  unpacked().map_or(Some(value.clone()), |root| own(&root.to_string_lossy(), name, &value)).filter(|value| !value.is_empty())
+}
+
 /// Takes out of a command's environment what the AppImage put there.
 #[cfg(target_os = "linux")]
 pub fn computers_own(command: &mut std::process::Command) {
-  // <root>/usr/bin/<app>, with the AppImage's starter in <root>.
-  let Some(root) = std::env::current_exe().ok().and_then(|exe| exe.ancestors().nth(3).filter(|r| r.join("AppRun").exists()).map(|r| r.to_path_buf())) else { return };
+  let Some(root) = unpacked() else { return };
   // One that is not text is left as it is; `vars` would end the call there.
   for (name, value) in std::env::vars_os().filter_map(|(n, v)| Some((n.into_string().ok()?, v.into_string().ok()?))) {
     match own(&root.to_string_lossy(), &name, &value) {

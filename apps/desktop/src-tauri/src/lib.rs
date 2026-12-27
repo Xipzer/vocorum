@@ -34,6 +34,8 @@ mod gives_way;
 mod ground;
 mod handed;
 mod line;
+#[cfg(target_os = "linux")]
+mod link_opener;
 mod lock;
 mod homes;
 mod hubs;
@@ -1720,6 +1722,11 @@ pub fn run() {
         app.deep_link().on_open_url(move |event| take_link(&link_handle, event.urls()));
         if let Ok(Some(urls)) = app.deep_link().get_current() {
           take_link(&handle, urls);
+        }
+        // Neither a test's own profile nor a preview speaks for the person's app.
+        #[cfg(target_os = "linux")]
+        if data_dir().is_none() && !PREVIEW {
+          link_opener::settle(&handle);
         }
       }
       // `--pair <link>` from a terminal pairs without the card (scripted setups). Links
