@@ -25,7 +25,7 @@ export type TalkOptions = LoopParts & {
   /** Before each room: the hub makes a new voice certificate each time it starts. */
   beforeJoin?: () => void
   presenceMs?: number
-  /** Someone opens a talk: before all else, so that the hearing is there soon. */
+  /** Someone presses to talk, or opens a talk: before all else, so that the hearing is there soon. */
   opens?: () => void
 }
 
@@ -137,6 +137,8 @@ export class TalkBot {
     this.client.on('messageUpdate', (_, m) => this.onMessage(m))
     this.client.on('raw', (p: { t?: string; d?: unknown }) => {
       if (p.t === 'VOICE_LISTENER_SPEED' && p.d) this.onSpeed(p.d as Record<string, unknown>)
+      // Somebody's finger is on the button: his device still opens the microphone.
+      if (p.t === 'TALK_SOON') this.options.opens?.()
       if (p.t === 'TALK_HOLD' && p.d) {
         const { channel_id, user_id, on, fresh } = p.d as { channel_id: string; user_id: string; on: boolean; fresh?: boolean }
         // A talk begins: what one before it left open here is in his message box, or gone.

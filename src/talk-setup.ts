@@ -45,7 +45,7 @@ const MODELS = {
 } satisfies Record<string, Fetched>
 
 /** Measured on Linux x64. */
-export const COST = { downloadGb: 1.1, diskGb: 1.1, memoryGb: 2.5 }
+export const COST = { downloadGb: 1.1, diskGb: 1.1, memoryGb: 1.8 }
 const PACKAGES = path.join(repo, 'src/talk-programs')
 
 const LICENCES = [
@@ -220,10 +220,10 @@ words, as it gets typed ones.
 What it costs
 ${strength === 'best' ? `  Download   about ${(COST.downloadGb + BEST_BYTES / 1e9).toFixed(1)} GB
   Disk       about ${(COST.diskGb + BEST_DISK_GB).toFixed(1)} GB
-  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and ${BEST_COST.memoryGb} GB of the computer's while you talk. After a while without a talk it is given back
+  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and ${BEST_COST.memoryGb} GB of the computer's while you talk. It stays ready while there is plenty, and goes when another program needs it
   When the card cannot do it, the processor takes over, as in Light: about one core while you talk.` : `  Download   about ${COST.downloadGb} GB
   Disk       about ${COST.diskGb} GB
-  Memory     about ${COST.memoryGb} GB while you talk. After a while without a talk it is given back
+  Memory     about ${COST.memoryGb} GB while you talk. It stays ready while there is plenty, and goes when another program needs it
   Processor  about one core while you talk, next to nothing otherwise. No graphics card needed.
   With less than two free cores the answers come late and in pieces; setup tries it and says so.`}
 

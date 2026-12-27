@@ -5,6 +5,7 @@
 // three and a half times as much in all: more than many computers have.)
 
 import fs from 'node:fs'
+import { openAside } from './aside.ts'
 import type { Words } from './ears.ts'
 import { onnx, openModel, type Model } from './libs.ts'
 import { mel, spectrum } from './mel.ts'
@@ -29,7 +30,7 @@ type Data = { data: Float32Array | BigInt64Array | Int32Array; dims: number[] }
 export type RecognizerModels = { encoder: Model; decoder: Model; joiner: Model; pieces: string[] }
 
 export async function recognizerModels(files: { encoder: string; decoder: string; joiner: string; tokens: string }): Promise<RecognizerModels> {
-  const [encoder, decoder, joiner] = await Promise.all([openModel(files.encoder, 1), openModel(files.decoder, 1), openModel(files.joiner, 1)])
+  const [encoder, decoder, joiner] = await Promise.all([openAside(files.encoder, (file) => openModel(file, 1)), openModel(files.decoder, 1), openModel(files.joiner, 1)])
   const pieces: string[] = []
   for (const line of fs.readFileSync(files.tokens, 'utf8').split('\n')) {
     const cut = line.lastIndexOf(' ')

@@ -63,7 +63,11 @@ for (const [mode, how] of MODES) test.skipIf(!ready)(`${mode}: ${how.ios ? 'the 
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
     const talk = p.locator('.talk-button')
+    // Talk gets ready from the finger on, not from the microphone; the press that ends it sends nothing.
+    let soon = 0
+    await p.route('**/client/threads/*/talk-soon', (r) => { soon++; return r.fulfill({ json: {} }) })
     await talk.click()
+    await expect.poll(() => soon).toBe(1)
     await expect.poll(() => p.evaluate(() => window.came)).toContain('microphone')
     await expect.poll(() => p.evaluate(() => window.came)).toContain('drawn')
     expect(await p.evaluate(() => window.came)).toEqual(how.ios ? ['tap', 'tap over', 'drawn', 'sound', 'microphone'] : ['tap', 'sound', 'microphone', 'tap over', 'drawn'])
@@ -71,6 +75,7 @@ for (const [mode, how] of MODES) test.skipIf(!ready)(`${mode}: ${how.ios ? 'the 
     if (!how.ios) return
     await talk.click()
     await expect.poll(() => p.locator('.call-bubble').count()).toBe(0)
+    expect(soon).toBe(1)
     // On and off again before a frame: the call is over, and nothing of it is opened after.
     await p.evaluate(async () => {
       window.came.length = 0

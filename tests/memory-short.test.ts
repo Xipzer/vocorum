@@ -37,6 +37,14 @@ test.skipIf(process.platform !== 'linux')('one program ended for its memory leav
   await start()
   expect(told).toEqual(['daemon-reload'])
 
+  // Of an earlier version's Talk: its models are never swapped out, those of the others may be.
+  fs.writeFileSync(units('vocorum-talk-preview.service'), `[Service]\nEnvironmentFile=${paths.root}/talk/talk.env\nExecStart=/bin/node hub.mjs talk run\n`)
+  await start()
+  expect(files().filter((file) => fs.readFileSync(units(file), 'utf8').includes('\nMemorySwapMax=0\n'))).toEqual(['vocorum-talk-preview.service.d/40-vocorum.conf'])
+  noMoreBeside('vocorum-talk-preview')
+  fs.rmSync(units('vocorum-talk-preview.service'))
+  told.pop()
+
   // An agent set up while the hub runs, or on a computer without a hub.
   const bin = path.join(home, 'bin'), had = process.env['PATH']
   fs.mkdirSync(bin)

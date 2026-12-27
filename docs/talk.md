@@ -20,7 +20,7 @@ agent gets your message as it gets a typed one, so its AI provider sees the text
 | Computer | Linux on a 64-bit Intel or AMD processor with AVX2 (from about 2013), glibc 2.28 or later. Not Alpine, not ARM. Or a Mac with Apple's own chip (M1 or later) and macOS 14 or later |
 | Node.js | 22.19 or later, or 24.5 or later. The rest of Vocorum also runs on 22.16 |
 | Download and disk | About 1.1 GB |
-| Memory | About 2.5 GB while you talk, 0.1 GB when it rests |
+| Memory | About 1.8 GB while you talk, 0.1 GB when it rests |
 | Processor | About one core while you talk. No graphics card |
 
 ## Two strengths
@@ -34,11 +34,13 @@ graphics card:
 | Download | 2.6 GB more than Light (3.7 GB in all). Disk: 3.6 GB more, and a little room to unpack |
 | Memory | About 3 GB while you talk, 0.1 GB when it rests: the voice also stands ready on the processor, for when the card has no room |
 
-**It rests when nobody talks.** After 15 minutes without a talk, or an hour on a computer that needs 4 seconds or more to
-get ready again, Talk gives its memory and the graphics card back. It gets ready as you open the next talk. Begin to speak
-at once: what you say meanwhile is kept, up to a minute of it. The call shows "Getting ready" if that takes longer than a
-second. To keep Talk ready all the time, add the line `VOCORUM_TALK_READY=always` to `~/.vocorum/talk/talk.env` and run
-`vocorum talk setup` again.
+**It gives its memory back when it is needed.** While nobody talks it stays ready as long as the computer, and in Best
+the graphics card, has plenty of memory left. When another program takes that, a game for example, Talk gives its own back
+within a second or two. With less to spare, or on battery, it rests after 15 minutes without a talk, or after an hour on a
+computer that needs 4 seconds or more to get ready again. It gets ready as you press the button. Begin to speak at once:
+what you say meanwhile is kept, up to a minute of it. The call shows "Getting ready" if that takes longer than a second. To
+keep Talk ready all the time, add the line `VOCORUM_TALK_READY=always` to `~/.vocorum/talk/talk.env` and run `vocorum talk
+setup` again.
 
 Everything else is the same in both, the voice too. Light is always set up beside Best. If the card or
 its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. Best is tried

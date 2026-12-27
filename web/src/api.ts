@@ -968,6 +968,8 @@ export const api = {
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
   threadBackground: (threadId: string, open: string | null) => call<ThreadBackground>(`/client/threads/${threadId}/background${open ? `?${new URLSearchParams({ open })}` : ''}`),
+  /** He presses to talk there: Talk gets ready while the microphone still opens. */
+  talkSoon: (threadId: string) => call<object>(`/client/threads/${threadId}/talk-soon`, { method: 'POST' }),
   stopBackground: (threadId: string, id: string) => call<{ stopped: boolean }>(`/client/threads/${threadId}/background/${id}/stop`, { method: 'POST' }),
   threadSteps: (threadId: string, range: { after: string; before: string; next?: string }) => call<ThreadSteps>(`/client/threads/${threadId}/steps?${new URLSearchParams(range)}`),
   /** Each open thread's newest message that is not a bot's line about its own state. */

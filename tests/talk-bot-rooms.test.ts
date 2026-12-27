@@ -83,6 +83,14 @@ const enter = async () => {
   return { leave }
 }
 
+test('his finger on the button is the first sign: what the talk needs is sent for before he comes in', async () => {
+  order.length = 0
+  const soon = (id: string) => owner.fetch(`/client/threads/${id}/talk-soon`, { method: 'POST' }).then((r) => r.status)
+  expect([await soon(thread), await soon('123456789012345678')]).toEqual([200, 404])
+  await waitFor(() => order.length > 0)
+  expect([order, bot.inUse]).toEqual([['opens'], false])
+})
+
 test('he leaves while the room opens and comes back: it opens', async () => {
   const guild = bot.client.guilds.cache.first()!
   const real = guild.voiceAdapterCreator

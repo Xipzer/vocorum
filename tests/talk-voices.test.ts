@@ -73,21 +73,23 @@ test.skipIf(!executablePath)('each sample is as high as its label says', async (
   }
 }, 60_000)
 
-test('the voice program: the voice each sentence asks for, at its own pace, and no file by another name', async () => {
+test('the voice program, also where the twin of its model does not open: the voice each sentence asks for, at its own pace, and no file by another name', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talk-voice-'))
   const put = (name: string, text: string | Uint8Array) => (fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }), fs.writeFileSync(path.join(dir, name), text))
   fs.copyFileSync(path.resolve('src/talk-programs/voice.mjs'), path.join(dir, 'voice.mjs'))
   // The model answers with what it was given: the voice's own number, and the pace.
   put('node_modules/onnxruntime-node/index.js', `exports.Tensor = class { constructor(type, data) { this.data = data } }
-exports.InferenceSession = { create: async () => ({ run: async ({ style, speed }) => ({ waveform: { data: Float32Array.of(style.data[0], speed.data[0]) } }) }) }`)
+exports.InferenceSession = { create: async (file) => { if (file.endsWith('.aside')) throw new Error('no graph in it'); return { run: async ({ style, speed }) => ({ waveform: { data: Float32Array.of(style.data[0], speed.data[0]) } }) } } }`)
+  put('model.aside', '')
   put('node_modules/phonemizer/index.js', 'exports.phonemize = async (text) => [text]')
   put('sounds.json', JSON.stringify({ model: { vocab: { a: 1, '.': 2 } } }))
   const styles = (n: number) => new Uint8Array(new Float32Array(130_560).fill(n).buffer)
   VOICES.forEach(({ id }, n) => put(`voices/kokoro-${id.replace('_', '-')}.bin`, styles(n + 1)))
   put('kokoro-af-other.bin', styles(9))
-  const program = spawn(process.execPath, [path.join(dir, 'voice.mjs'), 'model', path.join(dir, 'sounds.json'), path.join(dir, 'voices')], { stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env['PATH'] ?? '', TALK_KEY: 'x' } })
+  const program = spawn(process.execPath, [path.join(dir, 'voice.mjs'), path.join(dir, 'model.aside'), path.join(dir, 'sounds.json'), path.join(dir, 'voices')], { stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env['PATH'] ?? '', TALK_KEY: 'x' } })
   try {
     const { port } = await new Promise<{ port: number }>((resolve) => program.stdout.once('data', (text) => resolve(JSON.parse(String(text)))))
+    expect(fs.existsSync(path.join(dir, 'model.aside'))).toBe(false)
     let voice = FIRST_VOICE
     const say = lightVoice({ url: `http://127.0.0.1:${port}`, key: 'x' }, () => voice)
     for (const [n, { id }] of VOICES.entries()) {

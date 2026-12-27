@@ -381,6 +381,12 @@ export class ClientApi {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, this.hub.liveRuns.read(params['id']!))
     }
+    // His finger is on the button to talk there (voice.ts talkSoon).
+    if (method === 'POST' && (params = match('/client/threads/:id/talk-soon', pathname))) {
+      await this.channel(v, params['id']!)
+      this.hub.voice.talkSoon()
+      return send(200, {})
+    }
     // What it did in a stretch of the chat (thread-steps.ts), asked of its machine.
     if (method === 'GET' && (params = match('/client/threads/:id/steps', pathname))) {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)

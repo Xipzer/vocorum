@@ -12,7 +12,7 @@ const LATE_MS = 3_000
 
 export function cardFirst(open: () => Promise<{ voice: Voice; end(): unknown }>, processor: Voice, { againMs = AGAIN_MS, lateMs = LATE_MS, say = log as (line: string) => void } = {}) {
   let card: Awaited<ReturnType<typeof open>> | null = null
-  let told = false
+  let told = false, loading = false
   let again: NodeJS.Timeout | undefined
   /** One after the other: started, given back. */
   let turns: Promise<unknown> = Promise.resolve()
@@ -26,12 +26,15 @@ export function cardFirst(open: () => Promise<{ voice: Voice; end(): unknown }>,
   }
   const start = () => (turns = turns.then(async () => {
     if (card) return
+    loading = true
     try {
       card = await open()
       say('talk: the voice runs on the graphics card')
       told = false
     } catch (error) {
       without((error as Error).message)
+    } finally {
+      loading = false
     }
   }))
   const rest = () => (turns = turns.then(() => {
@@ -60,5 +63,5 @@ export function cardFirst(open: () => Promise<{ voice: Voice; end(): unknown }>,
     return turn
   }
   const voice: Voice = async (text, signal) => (card && (await byCard(text, signal))) || processor(text, signal)
-  return { start, rest, voice }
+  return { start, rest, voice, loads: () => loading }
 }

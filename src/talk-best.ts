@@ -3,7 +3,7 @@
 // which `vocorum talk run` holds. Light is always set up beside it: it takes over where this one does not start or
 // breaks off.
 
-import { execFile, spawn } from 'node:child_process'
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { runningPid, writePid } from './folder-owner.ts'
+import { falls, type Room } from './memory-room.ts'
 import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice } from './talk-card.ts'
 import { endProgram } from './talk/libs.ts'
 
@@ -71,11 +72,12 @@ async function fetchHearing(dir: string, fetchFile: Fetch, got: (bytes: number) 
   fs.writeFileSync(whole(dir), '')
 }
 
+const WSL_TOOL = '/usr/lib/wsl/lib/nvidia-smi'
 export type Card = { name: string; totalMb: number; freeMb: number }
 /** The NVIDIA card with the most room, by the tool that comes with its driver. */
 export async function card(): Promise<Card | null> {
   // Under Windows' Linux the tool is not on every service's PATH.
-  for (const tool of ['nvidia-smi', '/usr/lib/wsl/lib/nvidia-smi']) {
+  for (const tool of ['nvidia-smi', WSL_TOOL]) {
     const out = await run(tool, ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'], { timeout: 5000 }).catch(() => null)
     if (out) return readCards(out.stdout)
   }
@@ -88,6 +90,64 @@ export function readCards(text: string): Card | null {
   })
   return cards.sort((a, b) => b.freeMb - a.freeMb)[0] ?? null
 }
+
+const cardTool = () => spawn(fs.existsSync(WSL_TOOL) ? WSL_TOOL : 'nvidia-smi', ['--query-gpu=index,name,memory.total,memory.free', '--format=csv,noheader,nounits', '-lms', '500'], { stdio: ['ignore', 'pipe', 'ignore'] })
+const ASKED_MS = 5_000
+/** Where the tool ended by itself. */
+const TOOL_AGAIN_MS = 30_000
+
+/** The room on the card, by the same tool, which goes on saying it while somebody asks: a start of it for each look would
+ *  take ten times as much. */
+export function watchCard(start: () => ChildProcess = cardTool) {
+  let tool: ChildProcess | null = null, now: (Card & { at: number }) | null = null, notBefore = -Infinity
+  let unasked: NodeJS.Timeout | undefined
+  const fallen = falls()
+  const stop = () => {
+    clearTimeout(unasked)
+    tool?.kill()
+    tool = now = null
+  }
+  const begin = () => {
+    const over = () => {
+      if (tool !== mine) return
+      tool = now = null
+      notBefore = performance.now() + TOOL_AGAIN_MS
+    }
+    let mine: ChildProcess, line = ''
+    try {
+      mine = tool = start()
+    } catch {
+      // Short of memory it throws at once.
+      notBefore = performance.now() + TOOL_AGAIN_MS
+      return
+    }
+    mine.once('error', over)
+    mine.once('exit', over)
+    mine.stdout?.on('data', (chunk) => {
+      const lines = (line + String(chunk)).split('\n')
+      line = lines.pop()!.slice(-500)
+      for (const one of lines) {
+        const card = readCards(one)
+        // Of several the largest, and always the same one: each has its number in its name here.
+        if (card && tool === mine && (!now || card.name === now.name || card.totalMb > now.totalMb)) now = { ...card, at: performance.now() }
+      }
+    })
+  }
+  process.once('exit', stop)
+  return {
+    /** `anew` as in falls. Not known: 'some', by which it goes after a while, as before. */
+    room(anew = false): Room {
+      if (!tool && performance.now() >= notBefore) begin()
+      clearTimeout(unasked)
+      unasked = setTimeout(stop, ASKED_MS).unref()
+      return now && performance.now() - now.at < 5000 ? roomOnCard({ ...now, fell: fallen(now.freeMb, anew) }) : 'some'
+    },
+    stop,
+  }
+}
+/** What is left beside Talk's own part. Little of it is somebody else's need only where it was more (`fell`, as in roomOf):
+ *  Best may fill a small card by itself. */
+export const roomOnCard = ({ totalMb, freeMb, fell = 0 }: Omit<Card, 'name'> & { fell?: number }): Room => (fell > 250 && freeMb < Math.max(1000, totalMb / 10) ? 'none' : freeMb < Math.max(1500, totalMb * 0.15) ? 'some' : 'plenty')
 
 /** Why Best cannot run here, or null. `running`: it holds its own part of the card already. */
 export function bestObstacle(found: Card | null, running = false, platform: string = process.platform): string | null {

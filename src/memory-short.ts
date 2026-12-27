@@ -1,6 +1,6 @@
 // Linux ends one program when the memory runs out. systemd then stops the whole service or scope that program was in: one heavy
 // command of one agent ended OpenCode and every agent beside it, one film the hub. And where systemd-oomd watches (Ubuntu's
-// desktop), the hub and its agent are ended last. Said beside the units, so one the person wrote stays as it is.
+// desktop), the hub and its agent are ended last. Talk is never swapped out. Said beside the units, so one the person wrote stays as it is.
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -18,9 +18,13 @@ const besideUnit = (name: string) => path.join(`${systemdFile(name)}.d`, NAME)
 const SCOPE = () => path.join(path.dirname(systemdFile('any')), 'kimaki-opencode-.scope.d', NAME)
 const others = (kind: string, last = '') => `# Written by Vocorum: one program ended for its memory does not take the others with it.\n[${kind}]\nOOMPolicy=continue\n${last}`
 
+/** Talk holds its models only while there is memory to spare (talk/rest.ts). Swapped out meanwhile, a first word after an hour
+ *  came after 24 s, where they load anew in 7. */
+const stays = (unit: string) => (/^ExecStart=.* talk run$/m.test(fs.readFileSync(systemdFile(unit), 'utf8')) ? 'MemorySwapMax=0\n' : '')
+
 /** Beside this unit, and beside OpenCode's scope. systemd takes it at its next daemon-reload, for what runs already too. Whether anything was written. */
 export function goesOnBeside(unit: string): boolean {
-  const missing = [{ file: besideUnit(unit), text: others('Service', 'ManagedOOMPreference=avoid\n') }, { file: SCOPE(), text: others('Scope') }].filter(({ file, text }) => !fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text)
+  const missing = [{ file: besideUnit(unit), text: others('Service', `ManagedOOMPreference=avoid\n${stays(unit)}`) }, { file: SCOPE(), text: others('Scope') }].filter(({ file, text }) => !fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text)
   for (const { file, text } of missing) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, text)

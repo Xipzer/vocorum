@@ -8,7 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Channel, HubState, Message } from './api.ts'
+import { api, type Channel, type HubState, type Message } from './api.ts'
 import { avatarSrc, machinePicture } from './Avatar.tsx'
 import { CallBubble, useHoldPress } from './CallBubble.tsx'
 import type { CallBubbleAction, CallBubbleSpec } from './extensions.tsx'
@@ -54,6 +54,7 @@ export function TalkButton({ channel }: { channel: Channel }) {
       aria-label={`Talk to ${name}`}
       disabled={Boolean(refused) && !on}
       title={on ? 'Stop talking' : refused ?? 'Talk: say it, hear the reply'}
+      onPointerDown={(e) => { if (!on && e.button === 0) void api.talkSoon(channel.id).catch(() => {}) }}
       onClick={() => {
         if (on) return leave()
         const me = store.data.state?.me.id

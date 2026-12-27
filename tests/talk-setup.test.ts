@@ -48,7 +48,7 @@ test('one that was killed is said, with why that is most often; one that runs, e
   writePid(runs, process.pid)
   expect(talkKilled({ runs })).toBeNull()
   fs.writeFileSync(runs, '4194304\n')
-  expect(talkKilled({ runs })).toMatch(/memory runs out.*2\.5 GB/)
+  expect(talkKilled({ runs })).toMatch(/memory runs out.*1\.8 GB/)
   expect(talkKilled({ runs }, Date.now() + 1000)).toBeNull()
   fs.rmSync(path.dirname(runs), { recursive: true })
 })

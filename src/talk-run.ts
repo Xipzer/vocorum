@@ -2,7 +2,7 @@
 // a program of its own, on a local port, with a key made for this run. It ends with this one, also when it is killed: it
 // watches the input this holds open. The hearing is one too (talk/hearing.ts); in Best it asks the program on the
 // graphics card (talk-best.ts), and Light's starts when that one does not, or ends. A second voice program then runs on
-// the card (talk-card.ts), and is asked first. All but the bot goes when nobody has talked for a while (talk/rest.ts).
+// the card (talk-card.ts), and is asked first. While nobody talks, all but the bot goes when its memory is needed (talk/rest.ts).
 
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -13,10 +13,12 @@ import { pathToFileURL } from 'node:url'
 import type { HubConfig, HubPaths } from './config.ts'
 import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
-import { card, startBest } from './talk-best.ts'
+import { falls, memoryRoom, onBattery } from './memory-room.ts'
+import { card, startBest, watchCard } from './talk-best.ts'
 import { startCardVoice } from './talk-card.ts'
 import { settingUp } from './talk-choice.ts'
 import { chosenVoice, files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
+import { aside } from './talk/aside.ts'
 import { resample, VOICE_RATE } from './talk/audio.ts'
 import { TalkBot } from './talk/bot.ts'
 import { cardFirst } from './talk/card-first.ts'
@@ -85,7 +87,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   const startVoice = async (forCard?: Record<string, string>): Promise<{ voice: Voice; end(): Promise<void> }> => {
     // The bot's key is nothing for the voice.
     const key = crypto.randomBytes(24).toString('hex')
-    const voice = spawn(process.execPath, [speaks, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
+    const voice = spawn(process.execPath, [speaks, forCard ? files(at).voice : aside(files(at).voice, log), files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
     let resting = false
     if (!forCard) {
       voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
@@ -132,12 +134,23 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   const onCard = strengthOf(at) === 'best' && !own ? cardFirst(() => startCardVoice(at.best, at.programs, card, startVoice), onProcessor.voice) : null
   void onCard?.start()
   // Best's hearing first: what it leaves of the card decides whether the voice has room there.
+  const cardNow = watchCard(), fallen = falls()
+  let power = { battery: false, at: -Infinity }, grewAt = -Infinity
   const rule = rests({
+    room: async (used) => {
+      // What a part of its own took is nobody else's need. The card's tool says it half a second late.
+      if (used || onCard?.loads()) grewAt = performance.now()
+      const anew = performance.now() - grewAt < 2_000
+      if (performance.now() - power.at > 30_000) power = { battery: await onBattery(), at: performance.now() }
+      const onItsCard = strengthOf(at) === 'best' && !fs.existsSync(at.standIn)
+      const there = [await memoryRoom((free) => fallen(free, anew)), onItsCard ? cardNow.room(anew) : 'plenty', power.battery ? 'some' : 'plenty']
+      return (['none', 'some'] as const).find((one) => there.includes(one)) ?? 'plenty'
+    },
     always: readEnv(at.env)['VOCORUM_TALK_READY'] === 'always',
     inUse: () => ending || !!bot?.inUse || parts.loads() || settingUp(paths),
     tookMs: parts.tookMs,
     wake: () => Promise.all([onProcessor.wake(), parts.wake().then(() => void onCard?.start())]),
-    rest: () => Promise.all([onProcessor.rest(), parts.rest(), onCard?.rest()]),
+    rest: () => (cardNow.stop(), Promise.all([onProcessor.rest(), parts.rest(), onCard?.rest()])),
   })
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({

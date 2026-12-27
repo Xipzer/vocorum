@@ -2,6 +2,7 @@
 // they come again as the next talk opens, and what he says until then is heard all the same.
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { Room } from '../src/memory-room.ts'
 import { cardFirst } from '../src/talk/card-first.ts'
 import type { EarsEvents, Hears } from '../src/talk/ears.ts'
 import { restingVoice, type Voice } from '../src/talk/mouth.ts'
@@ -12,13 +13,73 @@ const MIN = 60_000
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
-function rule({ tookMs = 3000, always = false } = {}) {
-  const log: string[] = [], now = { inUse: false, tookMs }
-  const it = rests({ always, inUse: () => now.inUse, tookMs: () => now.tookMs, wake: async () => void log.push('wake'), rest: async () => void log.push('rest') }, () => {})
+function rule({ tookMs = 3000, always = false, room = 'some' as Room } = {}) {
+  const log: string[] = [], now = { inUse: false, tookMs, room, asked: 0 }
+  const it = rests({ always, inUse: () => now.inUse, tookMs: () => now.tookMs, wake: async () => void log.push('wake'), rest: async () => void log.push('rest'), room: async () => (now.asked++, now.room) }, () => {})
   return { log, now, wake: it.wake }
 }
 
-test('a quick computer rests after 15 minutes, one that needs 4 s or more to hear again after an hour', async () => {
+test('with plenty of memory it stays ready for days, and gives it back within two seconds once another program needs it', async () => {
+  const { log, now, wake } = rule({ room: 'plenty' })
+  await vi.advanceTimersByTimeAsync(48 * 60 * MIN)
+  expect(log).toEqual([])
+  now.room = 'none'
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(log).toEqual(['rest'])
+  // At rest it looks at nothing, and it does not come by itself.
+  const { asked } = now
+  now.room = 'plenty'
+  await vi.advanceTimersByTimeAsync(60 * MIN)
+  expect([log, now.asked]).toEqual([['rest'], asked])
+  wake()
+  await vi.advanceTimersByTimeAsync(60 * MIN)
+  expect(log).toEqual(['rest', 'wake'])
+})
+
+test('it is not taken away from a talk, nor from one whose line breaks for some seconds, nor from somebody who just pressed the button', async () => {
+  const { log, now, wake } = rule({ room: 'none' })
+  now.inUse = true
+  await vi.advanceTimersByTimeAsync(5 * MIN)
+  expect([log, now.asked]).toEqual([[], 0])
+  now.inUse = false
+  await vi.advanceTimersByTimeAsync(18_000)
+  expect(log).toEqual([])
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(log).toEqual(['rest'])
+  wake()
+  await vi.advanceTimersByTimeAsync(MIN - 2000)
+  expect(log).toEqual(['rest', 'wake'])
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(log).toEqual(['rest', 'wake', 'rest'])
+})
+
+test('what it took itself is told from what others took: the first look after it was in use says so', async () => {
+  const said: boolean[] = [], now = { inUse: false }
+  const { wake } = rests({ inUse: () => now.inUse, tookMs: () => 1000, wake: async () => {}, rest: async () => {}, room: async (used) => (said.push(used), 'plenty') }, () => {})
+  await vi.advanceTimersByTimeAsync(22_000)
+  expect(said.slice(0, 2)).toEqual([true, false])
+  for (const use of [() => { now.inUse = true }, wake]) {
+    said.length = 0
+    use()
+    await vi.advanceTimersByTimeAsync(2000)
+    now.inUse = false
+    await vi.advanceTimersByTimeAsync(MIN + 1000)
+    expect([said[0], said.slice(1).includes(true)]).toEqual([true, false])
+  }
+})
+
+test('a talk that opens while it still asks for the room keeps it', async () => {
+  let says = (_: Room) => {}
+  const log: string[] = [], now = { inUse: false }
+  rests({ inUse: () => now.inUse, tookMs: () => 1000, wake: async () => {}, rest: async () => void log.push('rest'), room: () => new Promise((resolve) => (says = resolve)) }, () => {})
+  await vi.advanceTimersByTimeAsync(2 * MIN)
+  now.inUse = true
+  says('none')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(log).toEqual([])
+})
+
+test('with less than plenty a quick computer rests after 15 minutes, one that needs 4 s or more to hear again after an hour', async () => {
   const quick = rule({ tookMs: 3900 }), slow = rule({ tookMs: 4000 })
   await vi.advanceTimersByTimeAsync(14 * MIN)
   expect(quick.log).toEqual([])
@@ -48,7 +109,7 @@ test('no rest while a talk is open, and the time counts from its end; the next t
 })
 
 test('told to be ready always, it never rests', async () => {
-  const { log } = rule({ always: true })
+  const { log } = rule({ always: true, room: 'none' })
   await vi.advanceTimersByTimeAsync(48 * 60 * MIN)
   expect(log).toEqual([])
 })

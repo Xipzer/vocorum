@@ -384,6 +384,11 @@ export class VoiceRooms {
     void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId, ...(channelId && { selfMute: c.selfMute, selfDeaf: c.selfDeaf }) }).catch((error) => console.error('[voice]', error))
   }
 
+  /** He presses to talk in this thread: the Talk bot gets ready while his device still opens the microphone. */
+  talkSoon() {
+    for (const token of this.talkTokens()) this.hub.twin.sendToGatewayToken(token, 'TALK_SOON', {})
+  }
+
   // To the bot that hears him: the Talk bot, or those with their own user in his voice channel. `fresh`: what he left
   // open before is in his message box, or gone. None is ever in a direct message.
   private tellHold(c: Connection, on: boolean, fresh = false) {

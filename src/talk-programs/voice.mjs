@@ -40,11 +40,17 @@ function stylesOf(voice) {
 }
 // A quarter of a large processor: a sentence of 5 s took 0.62 s with 8 threads and 0.72 s with 4.
 const threads = Math.min(8, Math.max(4, os.availableParallelism() >> 2))
-const session = await ort.InferenceSession.create(model, {
+const open = (file) => ort.InferenceSession.create(file, {
   ...(card && { executionProviders: ['cuda', 'cpu'], enableMemPattern: false, logSeverityLevel: 4 }),
   intraOpNumThreads: threads,
   interOpNumThreads: 1,
   extra: { session: { intra_op: { allow_spinning: '0' }, ...(card && { use_device_allocator_for_initializers: '1' }) } },
+})
+// By the twin of the model (src/talk/aside.ts); one that does not open goes, and the model itself is opened.
+const session = await open(model).catch((error) => {
+  if (!model.endsWith('.aside')) throw error
+  fs.rmSync(model, { force: true })
+  return open(model.slice(0, -'.aside'.length))
 }).catch(failed)
 
 // eSpeak drops the punctuation, which the model speaks by: it goes back between the pieces.
