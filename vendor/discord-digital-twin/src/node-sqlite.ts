@@ -83,6 +83,14 @@ export function mayKeep(url: string): boolean {
   return true
 }
 
+// Every row of a table as it stands in the file, or null while a transaction is open here or the database is not. Thousands of
+// them came through Prisma's plan and mapping in eighty milliseconds, in which nobody was answered; this takes ten.
+export function wholeTable(url: string, table: string, columns: string[]): Array<Record<string, unknown>> | null {
+  const entry = open.get(named(url).key)
+  if (!entry || entry.db.isTransaction) return null
+  return entry.db.prepare(`SELECT ${columns.map((name) => `"${name}"`).join(', ')} FROM "${table}"`).all()
+}
+
 function connection(url: string) {
   const { file, key } = named(url)
   let entry = open.get(key)

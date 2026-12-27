@@ -51,7 +51,8 @@ export class ThreadCounts {
   async recount() {
     const prisma = this.hub.twin.prisma
     const types = [...THREAD_TYPES].join(',')
-    const wrong = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+    // It reads the length of every thread: beside, while the hub starts. What it finds is looked at again below.
+    const wrong = await this.hub.twin.readBeside<{ id: string }>(
       `SELECT c."id" FROM "Channel" c WHERE c."type" IN (${types}) AND c."messageCount" != (SELECT count(*) FROM "Message" m WHERE m."channelId" = c."id")`)
     const fixed: string[] = []
     for (let i = 0; i < wrong.length; i += RECOUNT_BATCH) {

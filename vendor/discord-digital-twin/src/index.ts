@@ -33,10 +33,11 @@ import type {
   PresenceUpdateReceiveStatus,
 } from 'discord-api-types/v10'
 import { createPrismaClient, MEMORY_URL, type PrismaClient } from './db.js'
-import type { Channel, User } from './generated/client.js'
+import { Prisma, type Channel, type User } from './generated/client.js'
 import { readByIdFromKept } from './kept-reads.js'
+import { NoThread, readAside } from './aside.js'
 import { KeptRows } from './kept-rows.js'
-import { flushTogether, watchRows } from './node-sqlite.js'
+import { flushTogether, watchRows, wholeTable } from './node-sqlite.js'
 import { generateSnowflake, idsAfter } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
 import type { Give } from './message-news.js'
@@ -319,7 +320,7 @@ export class DigitalDiscord {
   constructor(options: DigitalDiscordOptions = {}) {
     this.options = options
     const prisma = createPrismaClient(options.dbUrl)
-    this.channels = this.keep('Channel', (ids) => prisma.channel.findMany({ where: ids ? { id: { in: ids } } : {} }))
+    this.channels = this.keep('Channel', async (ids) => (!ids && this.everyChannel()) || prisma.channel.findMany({ where: ids ? { id: { in: ids } } : {} }))
     this.users = this.keep('User', (ids) => prisma.user.findMany({ where: ids ? { id: { in: ids } } : {} }))
     this.prisma = readByIdFromKept(prisma, this.channels, this.users)
     this.once = new SendOnce(this.prisma, options.obligations ?? null)
@@ -335,6 +336,24 @@ export class DigitalDiscord {
       this.guildId = options.guild?.id ?? generateSnowflake()
       this.guildIds = [this.guildId]
     }
+  }
+
+  private everyChannel() {
+    return wholeTable(this.options.dbUrl ?? MEMORY_URL, 'Channel', Object.keys(Prisma.ChannelScalarFieldEnum))?.map((row): Channel => {
+      const { archived, locked, archiveTimestamp: at, createdAt } = row as { archived: number; locked: number; archiveTimestamp: string | null; createdAt: string }
+      return { ...(row as Channel), archived: Boolean(archived), locked: Boolean(locked), archiveTimestamp: at === null ? null : new Date(at), createdAt: new Date(createdAt) }
+    })
+  }
+
+  // A read through much of the database, on the second thread, where nobody waits for it (aside.ts).
+  async readBeside<T>(sql: string, args: Array<string | number> = []): Promise<T[]> {
+    const url = this.options.dbUrl ?? MEMORY_URL
+    try {
+      if (!url.includes(':memory:')) return (await readAside(url.replace(/^file:/, ''), sql, args)) as T[]
+    } catch (error) {
+      if (!(error instanceof NoThread)) throw error
+    }
+    return this.prisma.$queryRawUnsafe<T[]>(sql, ...args)
   }
 
   // Rows made from one table, kept until a write changes them (kept-rows.ts).

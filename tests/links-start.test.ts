@@ -1,7 +1,7 @@
 // After a start the links between threads are read from every message there is, which takes seconds on
 // a hub that is used. The app's first page does not wait for that: it comes without them, and
 // they follow by themselves. What happens meanwhile is not lost, and does not stop the reading.
-import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { Links } from '../src/links.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -17,6 +17,7 @@ beforeAll(async () => {
   for (const id of [A, B, C]) await t.hub.twin.mirrorChannel({ id, guildId: t.config.guildId, type: 11, name: id, parentId: channel })
   await say(A, `see <#${B}>`)
 })
+afterEach(() => { vi.restoreAllMocks() })
 afterAll(async () => { await t?.cleanup() })
 
 // The links as they are right after a start, with the reading held until release(): before it reads, or with what it read in hand.
@@ -27,17 +28,16 @@ function started(when: 'before' | 'read' = 'before') {
   sessions.links = links
   let release = () => {}
   const held = new Promise<void>((resolve) => { release = resolve })
-  const inner = links as unknown as { naming: (after: string) => Promise<unknown> }
-  const naming = inner.naming.bind(links)
   let got = () => {}
-  const read = new Promise<void>((resolve) => { got = resolve })
-  inner.naming = async (after) => {
+  const read = new Promise<void>((resolve) => { got = resolve }), twin = t.hub.twin, beside = twin.readBeside.bind(twin)
+  vi.spyOn(twin, 'readBeside').mockImplementation(async (sql, args) => {
+    if (!/SELECT id, channelId, content, embeds/.test(sql)) return beside(sql, args)
     if (when === 'before') await held
-    const page = await naming(after)
+    const page = await beside(sql, args)
     got()
     await held
-    return page
-  }
+    return page as never
+  })
   void links.start()
   return { links, release, read }
 }

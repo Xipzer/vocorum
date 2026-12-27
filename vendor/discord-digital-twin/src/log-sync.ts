@@ -21,7 +21,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { openAside, readAside } from './aside.js'
+import { writeRefused } from './may-write.js'
 
+// The name of a file made just now is on the disk. Windows writes names through, and a file system that has no such thing for
+// a folder keeps them by itself: SQLite asks no more of it either.
+const named = (error: NodeJS.ErrnoException) => { if (!['EINVAL', 'ENOTSUP', 'EPERM'].includes(error.code ?? '')) throw error }
+const folder = (file: string) => (process.platform === 'win32' ? null : path.dirname(path.resolve(file)))
+async function nameKept(file: string) {
+  const at = folder(file), dir = at && await fs.promises.open(at, 'r')
+  if (dir) await dir.sync().catch(named).finally(() => dir.close())
+}
+function nameKeptNow(file: string) {
+  const at = folder(file), dir = at && fs.openSync(at, 'r')
+  if (dir) try { fs.fsyncSync(dir) } catch (error) { named(error as Error) } finally { fs.closeSync(dir) }
+}
 const datasync = (fd: number) => new Promise<void>((resolve, reject) => fs.fdatasync(fd, (error) => (error ? reject(error) : resolve())))
 // A commit nobody waits for is on the disk this soon all the same.
 const UNASKED_MS = 50
@@ -85,15 +98,34 @@ function refuse(db: DatabaseSync, refused: Refused) {
   for (const tell of listeners) tell(refused)
 }
 
-// False while another program reads the file, or a transaction is open here: nothing is waited for.
-function beginLogAgain(db: DatabaseSync): boolean {
-  if (db.isTransaction) return false
+// Another program that has the file is not waited for.
+function atOnce<T>(db: DatabaseSync, does: () => T): T {
   const { timeout } = db.prepare('PRAGMA busy_timeout').get() as { timeout: number }
   db.exec('PRAGMA busy_timeout = 0')
   try {
-    return !(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy
+    return does()
   } finally {
     db.exec(`PRAGMA busy_timeout = ${timeout}`)
+  }
+}
+
+// False while another program reads the file, or a transaction is open here.
+const beginLogAgain = (db: DatabaseSync): boolean =>
+  !db.isTransaction && atOnce(db, () => !(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy)
+
+// SQLite waits for the disk with the first commit of a log: of an earlier one something may stand behind the new head, and
+// after a power cut that would count again. In an empty file nothing does. So its first commit is made here, without that
+// wait, and changes nothing; what comes after it is flushed as ever.
+function beginEmpty(db: DatabaseSync) {
+  if (writeRefused()) return
+  const { user_version: same } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+  db.exec('PRAGMA synchronous = OFF')
+  try {
+    atOnce(db, () => db.exec(`PRAGMA user_version = ${same}`))
+  } catch {
+    // Another program writes, or the disk is full: the first commit waits, as SQLite has it.
+  } finally {
+    db.exec('PRAGMA synchronous = NORMAL')
   }
 }
 
@@ -126,12 +158,17 @@ export class LogSync {
   private cleaned = 0
   private cleaning = false
   private refused: Refused | null = null
+  // Its name, on its way to the disk since the log was made: the first flush waits for that too.
+  private name: Promise<void> | null
 
   private constructor(
     private readonly db: DatabaseSync,
     private readonly file: string,
     private readonly fd: number,
-  ) {}
+  ) {
+    this.name = nameKept(file)
+    this.name.catch(() => {}) // Told by the flush.
+  }
 
   // For a database file in WAL mode. Null when it is not one, or when its log cannot be flushed from
   // here: SQLite then goes on waiting for the disk in every commit, as it does by itself.
@@ -145,6 +182,7 @@ export class LogSync {
       // What an earlier run left in the log, read and checked by SQLite just now, goes into the
       // database and onto the disk; the log begins again. Nothing at all after an ordinary stop.
       let begun = false
+      const left = (fs.statSync(`${file}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0
       try {
         begun = beginLogAgain(db)
       } catch (error) {
@@ -165,16 +203,8 @@ export class LogSync {
       // The first read makes the log. It stays the same file for as long as this connection is open.
       db.prepare('SELECT count(*) FROM sqlite_schema').get()
       fd = fs.openSync(`${file}-wal`, 'r+')
-      fs.fdatasyncSync(fd)
-      // Its name too, which SQLite forces only with its own first flush. Windows writes names through.
-      if (process.platform !== 'win32') {
-        const dir = fs.openSync(path.dirname(path.resolve(file)), 'r')
-        try {
-          fs.fsyncSync(dir)
-        } finally {
-          fs.closeSync(dir)
-        }
-      }
+      // That it is cut off is on the disk before anything new stands in it. One that was empty has nothing to wait for.
+      if (left) fs.fdatasyncSync(fd)
     } catch (error) {
       if (fd !== null) fs.closeSync(fd)
       // Whatever this run adds would stand behind bytes that may be gone: nothing begins on it.
@@ -187,6 +217,7 @@ export class LogSync {
     }
     db.exec('PRAGMA synchronous = NORMAL')
     db.exec(`PRAGMA wal_autocheckpoint = ${CLEAN_ITSELF_PAGES}`)
+    beginEmpty(db)
     openAside(file)
     const log = new LogSync(db, file, fd)
     logs.add(log)
@@ -214,6 +245,8 @@ export class LogSync {
     const upTo = this.made, began = performance.now()
     try {
       await datasync(this.fd)
+      await this.name
+      this.name = null
       // close() may have covered more meanwhile: an older count would start one more flush, on a file that is closed.
       this.kept = Math.max(this.kept, upTo)
       const took = performance.now() - began
@@ -248,6 +281,7 @@ export class LogSync {
     if (!this.refused && this.kept < this.made) {
       try {
         fs.fdatasyncSync(this.fd)
+        if (this.name) nameKeptNow(this.file)
         this.kept = this.made
       } catch (error) {
         this.refuse(error as Error)

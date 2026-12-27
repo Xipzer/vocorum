@@ -8,7 +8,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { readable, THREAD_TYPES, type View } from './access.ts'
 import type { Hub } from './hub.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
@@ -216,7 +215,7 @@ export class Links {
 
   private async scan() {
     for (let after = ''; ; ) {
-      const rows = await this.naming(after)
+      const rows = await this.hub.twin.readBeside<{ id: string; channelId: string; content: string; embeds: string; timestamp: string }>(NAMING, [after])
       for (const r of rows) {
         if (this.passed.has(r.id)) continue
         const candidate = { channelId: r.channelId, text: extractRefs(r.content, '[]'), embeds: extractRefs('', r.embeds), at: when(r.timestamp) }
@@ -227,17 +226,6 @@ export class Links {
     }
     this.scanned = true
     this.passed.clear()
-  }
-
-  // It reads all there is, so it does so on the second thread, where nobody waits for it.
-  private async naming(after: string) {
-    type Named = { id: string; channelId: string; content: string; embeds: string; timestamp: string }
-    try {
-      return (await readAside(this.hub.options.paths.twinDb, NAMING, [after])) as Named[]
-    } catch (error) {
-      if (!(error instanceof NoThread)) throw error
-      return this.prisma.$queryRawUnsafe<Named[]>(NAMING, after)
-    }
   }
 
   private index(messageId: string, m: Candidate) {

@@ -196,7 +196,8 @@ test('once a disk has refused, a flush that succeeds proves nothing: no write is
   const log2 = LogSync.start(next, again, () => {})!
   // What is whole is in the database now, on the disk, and the log begins again.
   expect(next.prepare('SELECT n FROM a').all()).toEqual([{ n: 1 }])
-  expect(fs.statSync(`${again}-wal`).size).toBe(0)
+  // (Its head and one page, the first commit, which changes nothing.)
+  expect(fs.statSync(`${again}-wal`).size).toBe(32 + 24 + 4096)
   next.exec('INSERT INTO a VALUES (3)')
   log2.ran('INSERT INTO a VALUES (3)')
   await log2.settled()
@@ -291,6 +292,43 @@ test('a database that closes while one flush runs and a write waits for the next
   expect([refused, said.mock.calls]).toEqual([[], []])
   off()
   db.close()
+})
+
+test('a start after an ordinary stop waits for no disk itself, and says nothing is kept before the log\'s name is', async () => {
+  const one = apart('ordinary.db')
+  one.write('CREATE TABLE a (n)')
+  await one.log.settled()
+  expect(one.log.close()).toBe(true)
+  one.db.close()
+  expect(fs.existsSync(`${one.file}-wal`)).toBe(false)
+
+  const waits = (['fsyncSync', 'fdatasyncSync'] as const).map((name) => vi.spyOn(fs, name))
+  let named = () => {}
+  const name = new Promise<void>((resolve) => { named = resolve }), open = fs.promises.open
+  vi.spyOn(fs.promises, 'open').mockImplementation(async (at, ...rest) => {
+    const dir = await open(at, ...rest), sync = dir.sync.bind(dir)
+    if (at === t.paths.root) dir.sync = async () => (await name, sync())
+    return dir
+  })
+  const next = new DatabaseSync(one.file)
+  next.exec('PRAGMA user_version = 7')
+  const other = new DatabaseSync(one.file)
+  next.close()
+  other.exec('PRAGMA journal_mode = WAL')
+  const log = LogSync.start(other, one.file, () => {})!
+  expect(other.prepare('PRAGMA user_version').get()).toEqual({ user_version: 7 })
+  expect(other.prepare('PRAGMA synchronous').get()).toEqual({ synchronous: 1 })
+  other.exec('INSERT INTO a VALUES (1)')
+  log.ran('INSERT INTO a VALUES (1)')
+  let kept = false
+  const settling = log.settled().then(() => { kept = true })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(kept).toBe(false)
+  named()
+  await settling
+  for (const wait of waits) expect(wait).not.toHaveBeenCalled()
+  expect(log.close()).toBe(true)
+  other.close()
 })
 
 test('a database that is not in WAL mode, or in memory, waits for the disk in each write as before', () => {

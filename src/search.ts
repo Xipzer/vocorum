@@ -1,7 +1,6 @@
 // Code by ~Xipzer
 import { MessageType } from 'discord-api-types/v10'
 import { getMessageVisibleText } from 'discord-digital-twin/src'
-import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
@@ -378,11 +377,8 @@ export class SearchIndex {
   private async withoutThreadNames() {
     if ((await this.db.execute("SELECT 1 FROM search_meta WHERE key = 'thread-lines'")).rows.length) return
 
-    const lines = await readAside(this.hub.options.paths.twinDb, 'SELECT id FROM Message WHERE type = ?', [MessageType.ThreadCreated]).catch((error: unknown) => {
-      if (!(error instanceof NoThread)) throw error
-      return this.hub.twin.prisma.message.findMany({ where: { type: MessageType.ThreadCreated }, select: { id: true } })
-    })
-    for (const { id } of lines as Array<{ id: string }>) this.pending.add(id)
+    const lines = await this.hub.twin.readBeside<{ id: string }>('SELECT id FROM Message WHERE type = ?', [MessageType.ThreadCreated])
+    for (const { id } of lines) this.pending.add(id)
     await this.settle()
     await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('thread-lines', '1') ON CONFLICT(key) DO NOTHING")
   }

@@ -188,3 +188,20 @@ test('what a row belongs to is still read with it, and a transaction reads what 
   expect(inside?.name).toBe('batch')
   expect((await db().channel.findUnique({ where: { id } }))?.name).toBe('batch')
 })
+
+test('all channels read at once are what the database client gives, each of its fields', async () => {
+  const parent = await make(), at = new Date('2026-01-02T03:04:05.678Z')
+  await db().channel.create({ data: { id: '910000000000000001', guildId: t.config.guildId, type: 11, name: 'kept whole', topic: 'why', parentId: parent, position: 3, ownerId: t.config.ownerUserId, archived: true, locked: true,
+    autoArchiveDuration: 60, archiveTimestamp: at, lastMessageId: '910000000000000002', messageCount: 4, memberCount: 2, totalMessageSent: 5, rateLimitPerUser: 7, starterMessageId: '910000000000000003', availableTags: '[]', appliedTags: '["1"]' } })
+  outside.exec('PRAGMA user_version = 0') // Another program wrote: nothing kept counts any more.
+  let direct = 0
+  const all = StatementSync.prototype.all
+  vi.spyOn(StatementSync.prototype, 'all').mockImplementation(function (this: StatementSync, ...args) {
+    if (/^SELECT "id".* FROM "Channel"$/.test(this.sourceSQL)) direct++
+    return all.apply(this, args)
+  })
+  const rows = await t.hub.twin.channels.all()
+  expect(direct).toBe(1)
+  expect(rows).toStrictEqual(await db().channel.findMany())
+  expect(rows.find((c) => c.id === '910000000000000001')).toMatchObject({ archived: true, locked: true, archiveTimestamp: at })
+})

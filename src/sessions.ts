@@ -27,7 +27,6 @@ import { askState } from './secret-asks.ts'
 import { dropMarks, holdLiterals } from './plain-marks.ts'
 import { displayText } from './hidden-words.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
-import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
@@ -802,7 +801,7 @@ export class Sessions {
     const known = this.asked.get(channelId), since = idAt(Date.now() - ASK_TTL)
     let ids = known?.ids.filter((id) => id > since) ?? [], upTo = oldest
     if (known?.upTo !== oldest) {
-      const rows = await this.aside<{ id: string; authorId: string; type: number; components: string; extra: string | null }>(`SELECT id, authorId, type, components, extra FROM Message
+      const rows = await this.hub.twin.readBeside<{ id: string; authorId: string; type: number; components: string; extra: string | null }>(`SELECT id, authorId, type, components, extra FROM Message
         WHERE channelId = ? AND id >= ? AND id < ? AND (authorId = ? OR components LIKE '%"custom_id"%' OR extra LIKE '%"secret_ask":{%') ORDER BY id DESC`, [channelId, known?.upTo ?? since, oldest, ownerUserId])
       const his = rows.findIndex((r) => startsTurn({ ...r, ...deliveryOf(r.extra) }, ownerUserId))
       const turn = rows.slice(0, his < 0 ? undefined : his)
@@ -926,7 +925,7 @@ export class Sessions {
     this.older.set(channelId, null)
     const authors = this.agentAuthors()
     const since = new Date(Date.now() - OLDER_DAYS * 86_400_000).toISOString().replace('Z', '+00:00')
-    const newest = (lines: string, take: number) => this.aside<{ id: string; content: string }>(`SELECT id, content FROM Message
+    const newest = (lines: string, take: number) => this.hub.twin.readBeside<{ id: string; content: string }>(`SELECT id, content FROM Message
       WHERE channelId = ? AND authorId IN (${authors.map(() => '?').join()}) AND timestamp >= ? AND (${lines}) ORDER BY id DESC LIMIT ${take}`, [channelId, ...authors, since])
     const [footer, named] = await Promise.all([
       newest(`content LIKE '-# *%' AND content LIKE '% ⋅ %'`, 1),
@@ -939,16 +938,6 @@ export class Sessions {
     const { next: _, ...older } = line
     this.older.set(channelId, older)
     await this.recompute(channelId)
-  }
-
-  // A read through much of a chat, on the second thread: nobody waits for it there.
-  private async aside<T>(sql: string, args: string[]): Promise<T[]> {
-    try {
-      return (await readAside(this.hub.options.paths.twinDb, sql, args)) as T[]
-    } catch (error) {
-      if (!(error instanceof NoThread)) throw error
-      return this.prisma.$queryRawUnsafe<T[]>(sql, ...args)
-    }
   }
 
   async machines(sessions: Iterable<SessionSummary> = this.published.values()): Promise<MachineSummary[]> {
