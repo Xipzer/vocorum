@@ -81,11 +81,11 @@ const Tile = () => <div className="search-media-tile shape-to-come" />
 const Session = ({ i }: { i: number }) => (
   <div className="ov-item"><span className="ov-main"><Dot /><span className="ov-title">{name(i)}{' '}<span className="ov-where"><Unread of="harbour · Studio" /></span></span><span className="ov-age num"><Unread of="4m" /></span></span><div className="ov-line">{cut(i)}</div></div>
 )
-const Done = ({ i }: { i: number }) => <div className="today-row"><span className="today-main"><Dot /><span className="today-title">{name(i)}</span><span className="today-text">{said(i + 1)}</span><span className="today-time num"><Unread of="12:41" /></span></span></div>
+const Done = ({ i }: { i: number }) => <div className="today-row"><span className="today-main"><Dot /><span className="today-head"><span className="today-title">{name(i)}</span><span className="today-time num"><Unread of="12:41" /></span></span><span className="today-text">{said(i + 1)}</span></span></div>
 const Earlier = ({ i }: { i: number }) => <div className="today-main"><span className="today-text">{said(i + 1)}</span><span className="today-time num"><Unread of="12:41" /></span></div>
 const Ask = ({ i }: { i: number }) => (
   <section><h3 className="db-list-head"><Unread of="Waits for you 3" /></h3><div className="db-card"><div className="today-row asked-row">
-    <span className="today-main"><Dot /><span className="asked-words">{said(i + 1)}</span><span className="today-time num"><Unread of="4m" /></span><span className="asked-note">{said(i + 1)}</span><span className="asked-from">{name(i)}</span></span>
+    <span className="today-main"><Dot /><span className="today-head"><span className="asked-words">{said(i + 1)}</span><span className="today-time num"><Unread of="4m" /></span></span><span className="asked-note">{said(i + 1)}</span><span className="asked-from">{name(i)}</span></span>
   </div></div></section>
 )
 const Setting = ({ i }: { i: number }) => <div className="settings-item"><div className="settings-item-text"><div className="settings-label">{name(i)}</div><div className="settings-item-note">{said(i)}</div></div></div>

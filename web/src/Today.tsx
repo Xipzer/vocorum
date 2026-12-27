@@ -107,9 +107,8 @@ const Row = memo(function Row({ dot, title, text, time, tag, unread, opens, onOp
     <div className="today-row" data-row-action="" data-unread={unread ? '' : undefined}>
       <button className="today-main" data-opens={opens} onClick={onOpen}>
         <i className={`st ${dot}`} aria-hidden="true" />
-        <span className="today-title">{title}</span>
+        <span className="today-head"><span className="today-title">{title}</span><span className="today-time num">{time}</span></span>
         <span className="today-text">{tag && <span className={`today-tag ${tag}`}>{tag}</span>}{text}</span>
-        <span className="today-time num">{time}</span>
       </button>
       {more && <button className="icon-button today-more" aria-label={`Earlier today in ${title}`} title="Earlier today" aria-expanded={more.open} onClick={more.toggle}><Icon name="down" /></button>}
     </div>

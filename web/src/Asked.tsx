@@ -78,8 +78,7 @@ const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a:
     <div className="today-row asked-row" data-row-action="">
       <button className="today-main" onClick={() => go.jump(a)}>
         <i className={`st ${dot}`} aria-hidden="true" />
-        <span className="asked-words">{words}</span>
-        <span className="today-time num">{time}</span>
+        <span className="today-head"><span className="asked-words">{words}</span><span className="today-time num">{time}</span></span>
         {note && <span className="asked-note">{go.names(note)}</span>}
         {(said || from) && <span className="asked-from">{said && 'Your own word. '}{from}</span>}
       </button>

@@ -1,13 +1,13 @@
 // On touch a row's time stands straight after its header's words, on the same line, never at the row's
 // far edge or beside its buttons (as the Inbox's age stands after its title,
 // inbox-ages). Every row of ours with a header and a time, on a phone and an iPad: an Agents row (Running,
-// Waiting, Failed, Today's from before today) in the Agents panel and on the Dashboard page, and a queued message. A title
-// shorter than its place (project, machine) keeps its time beside it all the same.
+// Waiting, Failed, Today, Asked) in the Agents panel and on the Dashboard page, and a queued message. A title
+// shorter than its place (project, machine) keeps its time beside it all the same; one of two lines has it on the first.
 
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { pairedDevice, waitFor } from './helpers.ts'
+import { pairedDevice, rewriteState, waitFor } from './helpers.ts'
 
 let f: Fold
 let thread = ''
@@ -46,6 +46,9 @@ const overview = () => {
   ] }
 }
 
+const LONG = 'Every picture on the page should load before the text jumps, on a phone too, and please look at the ones with a frame'
+const asks = () => ['Send the prices to Sam', LONG].map((words, i) => ({ id: `s1:${i}`, machine: 'studio', thread, title: 'Shop hours', message_id: '103', words, state: 'open', at: Date.now() - 3_600_000, changed: Date.now() - 3_600_000 }))
+
 // Each row's time against the words it follows (`follows`: the header, or what ends the header's line):
 // how far after the last of those words it starts, whether it is on their line, and its words.
 const times = (rows: Locator, follows: string, time: string) => rows.evaluateAll((all, [follows, time]) => all.map((row) => {
@@ -65,7 +68,11 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
     // `agents`: the Agents lists are given to the page as the hub's answer (the hub's own keeps the thread's queue).
     const open = async (hash: string, agents = true) => {
       const p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
-      if (agents) await p.route('**/client/overview*', (r) => r.fulfill({ json: overview() }))
+      if (agents) {
+        await p.route('**/client/overview*', (r) => r.fulfill({ json: overview() }))
+        await p.route('**/client/asks**', (r) => r.fulfill({ json: { asks: asks(), missing: [] } }))
+        await rewriteState(p, (s) => ({ ...s, features: [...(s.features ?? []), 'asks'] }))
+      }
       await f.go(p, hash)
       return p
     }
@@ -83,6 +90,15 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Move site to static hosting')])
       await tab(/^Today/)
       expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Tidy the changelog')])
+      expect(await times(panel.locator('.today-row'), '.today-title', '.today-time')).toEqual(['Fix', 'Fix the flaky gateway test', 'Move site to static hosting', 'Release notes for 2.4'].map(beside))
+      await panel.getByRole('tab', { name: /^Asked/ }).tap()
+      await rest(p, panel.locator('.asked-row'))
+      const asked = await times(panel.locator('.asked-row'), '.asked-words', '.today-time')
+      expect(asked.filter((row) => !LONG.startsWith(row.header))).toEqual([beside('Send the prices to Sam')])
+      expect(await panel.locator('.asked-row', { hasText: LONG }).evaluate((row) => {
+        const [words, time] = ['.asked-words', '.today-time'].map((of) => row.querySelector(of)!.getBoundingClientRect())
+        return [words!.height > 30, time!.bottom < words!.top + 22, time!.left >= words!.right]
+      }), 'two lines: the time is on the first, after them').toEqual([true, true, true])
       await tab(/^Running/)
       expect(await times(panel.locator('.run-row'), '.ov-title', '.ov-age')).toEqual([beside('Fix the flaky gateway test')])
     } finally { await p.context().close() }
