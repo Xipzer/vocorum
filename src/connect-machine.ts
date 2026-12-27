@@ -37,18 +37,14 @@ const cancelFile = (paths: HubPaths) => path.join(paths.root, 'connect.cancel')
 const JOB = 'connect'
 const busy = (stage: ConnectStage) => stage !== 'ready' && stage !== 'failed'
 
-// Is someone at it now? A try whose process is gone (the computer was turned off) has stopped. No
-// stage lasts 20 minutes, so a process id used again by something else does not hold it for ever.
+// Is someone at it now? A try whose process is gone (the computer was turned off) has stopped. Its age says nothing: a
+// computer that slept wakes with it. Only where it is not known when the process started may another have its number by
+// now, and no stage lasts 20 minutes.
 function going(progress: Progress | null): boolean {
   if (!progress || !busy(progress.stage)) return false
   const age = Date.now() - Date.parse(progress.at)
   if (!progress.pid) return age < 30_000
-  try {
-    process.kill(progress.pid, 0)
-    return age < 20 * 60_000
-  } catch {
-    return false
-  }
+  return stillRuns({ pid: progress.pid, started: progress.started ?? null }) && (progress.started != null || age < 20 * 60_000)
 }
 
 const readProgress = (paths: HubPaths): Progress | null => {
@@ -61,9 +57,7 @@ export const connecting = (paths: HubPaths): boolean => going(readProgress(paths
 /** For goes-on.ts: its download stands still. What comes after that has its button. */
 export function connectStands(paths: HubPaths): Waits | 'cut' | false {
   const progress = readProgress(paths)
-  // A computer that slept wakes with its job: old by its last word, and there.
-  const runs = progress?.pid && busy(progress.stage) && stillRuns({ pid: progress.pid, started: progress.started ?? null })
-  if (!progress?.app || runs || going(progress) || !worthIt(progress) || fs.existsSync(cancelFile(paths))) return false
+  if (!progress?.app || going(progress) || !worthIt(progress) || fs.existsSync(cancelFile(paths))) return false
   return progress.stage === 'install' ? 'cut' : (progress.stage === 'failed' && progress.waits) || false
 }
 
@@ -274,7 +268,7 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     byHand,
     general,
     stage: byHand ? null : stopped ? 'failed' : (progress?.stage ?? null),
-    ...(!byHand && progress?.waits && { waits: progress.waits }),
+    ...(!byHand && progress?.waits && worthIt(progress) && { waits: progress.waits }),
     old: (!byHand && progress?.stage === 'failed' && progress.old) || null,
     failed: byHand ? null : stopped ? (progress.stage as Exclude<ConnectStage, 'ready' | 'failed'>) : (progress?.failed ?? null),
   }

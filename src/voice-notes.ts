@@ -8,7 +8,8 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { HttpError } from './auth.ts'
-import { keptOn, worthIt, type Kept, type Waits } from './goes-on.ts'
+import { cancelFfmpeg } from './ffmpeg.ts'
+import { keptOn, waited, worthIt, type Kept, type Waits } from './goes-on.ts'
 import type { Hub } from './hub.ts'
 import { readBody, sendJson } from './http.ts'
 import { serviceManager } from './platform.ts'
@@ -160,7 +161,7 @@ export class VoiceNotes {
     const lacking = hasRecogniser(this.paths) ? 0 : lackingBytes(this.paths)
     const { bavail, bsize } = fs.statfsSync(this.paths.root)
     const about = { off: voiceNoteObstacle(lacking ? { free: bavail * bsize } : {}), download_gb: Math.round(lacking / 1e8) / 10, ...(note && { asked: !!state?.notes?.some((n) => n.message === note.message) }) }
-    if (state?.failed) return { state: 'failed', why: state.failed, ...(state.waits && { waits: state.waits, percent: state.percent ?? 0 }), ...about }
+    if (state?.failed) return { state: 'failed', why: state.failed, ...waited(state), ...(state.waits && { percent: state.percent ?? 0 }), ...about }
     if (hasRecogniser(this.paths)) return { state: 'on', ...about }
     if (!state) return { state: 'none', ...about }
     if (!atWork(state)) return { state: 'failed', why: 'It was broken off. Try again: it goes on where it stopped.', ...about }
@@ -182,6 +183,7 @@ export class VoiceNotes {
     const now = this.state(note)
     if (!on) {
       this.writer?.kill()
+      cancelFfmpeg(this.paths)
       removeRecogniser(this.paths)
       return this.state(note)
     }

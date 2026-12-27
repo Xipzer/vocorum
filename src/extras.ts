@@ -48,7 +48,7 @@ export function voiceExtra(here: VoiceNotesHere, plans: PlanAccount[], env: Reco
   const missing = sound.there ? 0 : (sound.bytes ?? 0) / 1e9
   const on = (line: string): Extra => {
     if (sound.there || sound.bytes === null) return { id: 'voice-notes', state: 'on', line }
-    if (sound.now?.waits) return { id: 'voice-notes', state: 'failed', line: sound.now.waits === 'net' ? 'The internet was gone.' : 'The disk is full.', gb: missing, sound: true }
+    if (sound.now?.waits) return { id: 'voice-notes', state: 'waiting', line: WAITS[sound.now.waits], percent: sound.now.percent, sound: true }
     if (sound.now?.failed) return { id: 'voice-notes', state: 'failed', line: sound.now.failed, gb: missing, sound: true }
     if (sound.now) return { id: 'voice-notes', state: 'loading', line: getting(sound.now.percent), percent: sound.now.percent, sound: true }
     return { id: 'voice-notes', state: 'off', line: 'Some from phones do not play here yet', gb: missing, sound: true }

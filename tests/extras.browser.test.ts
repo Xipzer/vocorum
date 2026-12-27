@@ -45,6 +45,15 @@ async function page(size: Size, first: Extra[], alerts = false) {
   await f.go(p, `#/c/${home}`)
   return { p, given, card: p.locator('.welcome-extras'), row: (id: string) => p.locator(`.extra-row[data-extra="${id}"]`).last() }
 }
+test.skipIf(!ready)('what only reads recordings is taken back alone', async () => {
+  const { p, row } = await page('desktop', [talk, { ...notes, state: 'loading', line: 'Getting it ready, 12%', gb: undefined, percent: 12, sound: true }, usage], true)
+  const asked: unknown[] = []
+  await p.route('**/client/voice-notes/setup', (r) => { if (r.request().method() === 'PUT') asked.push(r.request().postDataJSON()); return r.fulfill({ json: { state: 'on', off: null, download_gb: 0 } }) })
+  await row('voice-notes').getByRole('button', { name: 'Voice notes: Cancel' }).click()
+  await expect.poll(() => asked).toEqual([{ on: false, sound: true }])
+  await p.context().close()
+})
+
 async function health(p: Page, size: Size) {
   if (size === 'phone') {
     await p.getByRole('button', { name: 'Channels' }).first().tap()

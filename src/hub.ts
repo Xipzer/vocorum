@@ -68,7 +68,7 @@ import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
 import { CatchUp } from './discord/move.ts'
-import { findsFfmpeg } from './ffmpeg.ts'
+import { ffmpegGoesOn, ffmpegStands, findsFfmpeg } from './ffmpeg.ts'
 import { GoesOn } from './goes-on.ts'
 import { talkGoesOn, talkStands } from './talk-choice.ts'
 import { DiscordServers } from './discord-servers.ts'
@@ -537,6 +537,7 @@ export class Hub {
       { name: 'talk', look: () => talkStands(this.options.paths), go: () => talkGoesOn(this.options.paths, this.store) },
       // Only where it is not part of the one below.
       { name: 'voice notes', look: () => this.voiceNotes.stands(), go: () => this.voiceNotes.goesOn() },
+      { name: 'ffmpeg', look: () => ffmpegStands(this.options.paths), go: () => ffmpegGoesOn(this.options.paths) },
     ])
     this.modelCatalogues = new ModelCatalogues(this)
     this.mirror = new Mirror(this)

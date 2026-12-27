@@ -83,6 +83,7 @@ import { cure } from './gets.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 import { extras, EXTRAS_FEATURE, turnOn } from './extras.ts'
+import { cancelFfmpeg } from './ffmpeg.ts'
 import { wants } from './not-wanted.ts'
 import { begin, DISCORD_MOVE_FEATURE, mend, moveNow } from './discord/move.ts'
 import { cancelConnect, localMachine, localMachineAtOnce, hears, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
@@ -853,8 +854,13 @@ export class ClientApi {
       const noteOf = (channel: unknown, message: unknown) => (typeof channel === 'string' && typeof message === 'string' ? { channel, message } : undefined)
       const asked = new URL(req.url ?? '/', 'http://x').searchParams
       if (method === 'GET') return send(200, await this.hub.voiceNotes.state(noteOf(asked.get('channel'), asked.get('message'))))
-      const body = await readJson<{ on?: unknown; channel?: unknown; message?: unknown }>(req)
+      const body = await readJson<{ on?: unknown; sound?: unknown; channel?: unknown; message?: unknown }>(req)
       if (typeof body.on !== 'boolean') throw new HttpError(400, 'on: true or false')
+      // Only what reads the recordings was being fetched: what writes them out stays.
+      if (!body.on && body.sound === true) {
+        cancelFfmpeg(this.hub.options.paths)
+        return send(200, this.hub.voiceNotes.state())
+      }
       const was = !body.on && this.hub.voiceNotes.state().state === 'on'
       const made = await this.hub.voiceNotes.choose(body.on, noteOf(body.channel, body.message))
       if (body.on || was) wants(this.hub.options.paths, 'voice-notes', !was)

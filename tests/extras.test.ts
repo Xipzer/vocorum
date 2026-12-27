@@ -5,16 +5,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
-import { cancelConnect, connectStands, startConnect } from '../src/connect-machine.ts'
+import { cancelConnect, connecting, connectStands, startConnect } from '../src/connect-machine.ts'
 import { extras, talkExtra, turnOn, updatesExtra, usageExtra, voiceExtra, type Extra } from '../src/extras.ts'
-import type { Sound } from '../src/ffmpeg.ts'
+import { ffmpegStands, soundNow, type Sound } from '../src/ffmpeg.ts'
 import { GoesOn, keptOn, whyWaits, worthIt, type Waits } from '../src/goes-on.ts'
 import { thisProcess } from '../src/folder-owner.ts'
 import type { PlanAccount } from '../src/plan-usage.ts'
 import { talkRemove } from '../src/talk-setup.ts'
 import { chooseTalk, talkChoice, talkGoesOn, talkStands, type TalkSetupState } from '../src/talk-choice.ts'
 import { choose as chooseBackup } from '../src/night-copy.ts'
-import { wants } from '../src/not-wanted.ts'
+import { notWanted, wants } from '../src/not-wanted.ts'
 import { voiceNotePaths, writeState } from '../src/voice-note-setup.ts'
 import type { VoiceNotesHere } from '../src/voice-notes.ts'
 import { memberDevice, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
@@ -56,7 +56,7 @@ test('what somebody has already does its part, and is no download', () => {
   expect(voiceExtra(none, [plan('ChatGPT')], {}, without)).toMatchObject({ state: 'off', gb: 0.059, sound: true })
   expect(voiceExtra(none, [], null, without)).toMatchObject({ state: 'off', sound: true })
   expect(voiceExtra(none, [plan('ChatGPT')], {}, { ...without, now: { percent: 30 } })).toMatchObject({ state: 'loading', percent: 30 })
-  expect(voiceExtra(none, [plan('ChatGPT')], {}, { ...without, now: { percent: 30, failed: 'fetch failed', waits: 'net' } })).toMatchObject({ state: 'failed', line: 'The internet was gone.' })
+  expect(voiceExtra(none, [plan('ChatGPT')], {}, { ...without, now: { percent: 30, failed: 'fetch failed', waits: 'net' } })).toMatchObject({ state: 'waiting' })
   // There is none for this system: nothing to press.
   expect(voiceExtra(none, [plan('ChatGPT')], {}, { ...without, bytes: null })).toMatchObject({ state: 'on' })
   expect(usageExtra([plan('Claude'), plan('ChatGPT'), plan('ChatGPT')])).toMatchObject({ state: 'on', line: 'What is left of Claude and ChatGPT' })
@@ -164,14 +164,38 @@ test('turned off in the moment it goes on, it stays off', async () => {
   expect((await talkChoice(t.paths, t.hub.store)).state).toBe('none')
 })
 
-test('a computer that slept: the job is old by its last word, and still there', () => {
+test('a computer that slept: the job is old by its last word, and still there', async () => {
   const slept = { at: new Date(Date.now() - 60 * 60_000).toISOString(), ...thisProcess() }
   const talk = path.join(t.paths.root, 'talk-setup.json'), connect = path.join(t.paths.root, 'connect.json')
   fs.writeFileSync(talk, JSON.stringify({ id: 'x', strength: 'light', percent: 40, ...slept }))
   fs.writeFileSync(connect, JSON.stringify({ app: true, machine: 'desk', stage: 'install', ...slept }))
   const said = [talkStands(t.paths), connectStands(t.paths)]
-  for (const file of [talk, connect]) fs.rmSync(file)
   expect(said).toEqual([false, false])
+  // Nor does the page offer to begin it a second time beside it.
+  expect(await talkChoice(t.paths, t.hub.store)).toMatchObject({ state: 'loading', percent: 40 })
+  expect(connecting(t.paths)).toBe(true)
+  // ffmpeg alone, which waits: its Cancel leaves what writes the notes out, that of voice notes takes both away.
+  const { model, works, root } = voiceNotePaths(t.paths)
+  for (const file of [model, works]) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '') }
+  const cancel = (more: object) => owner.json('/client/voice-notes/setup', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false, ...more }) })
+  const alone = path.join(t.paths.root, 'ffmpeg.json')
+  const wait = (more: object = {}) => fs.writeFileSync(alone, JSON.stringify({ at: slept.at, percent: 10, failed: 'fetch failed', waits: 'net', pid: 2 ** 22 + 1, started: null, ...more }))
+  wait()
+  expect(ffmpegStands(t.paths)).toBe('net')
+  expect(await cancel({ sound: true })).toMatchObject({ state: 'on' })
+  expect([fs.existsSync(alone), fs.existsSync(model), notWanted(t.paths).has('voice-notes')]).toEqual([false, true, false])
+  wait()
+  await cancel({})
+  expect([fs.existsSync(alone), fs.existsSync(root)]).toEqual([false, false])
+  wants(t.paths, 'voice-notes', true)
+  // After a week it does not go on: nothing says that it does.
+  const long = { first: new Date(Date.now() - 8 * 86_400_000).toISOString() }
+  wait(long)
+  expect((await soundNow(t.paths)).now).toEqual({ percent: 10, failed: 'The internet was gone.' })
+  fs.rmSync(alone)
+  fs.writeFileSync(talk, JSON.stringify({ id: 'x', strength: 'light', at: slept.at, failed: 'fetch failed', waits: 'net', ...long }))
+  expect(talkExtra(await talkChoice(t.paths, t.hub.store))).toMatchObject({ state: 'failed', line: 'The internet was gone.' })
+  for (const file of [talk, connect]) fs.rmSync(file)
 })
 
 test('taken back while it waits, and one that was not begun in the app, stay away', async () => {
@@ -198,7 +222,8 @@ test('taken back while it waits, and one that was not begun in the app, stay awa
 
 test('it ends: after a week in all, and after five cuts that brought nothing more', async () => {
   const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
-  let last = { at: day(8), ...keptOn({ at: day(8), failed: 'x' }, 10) }
+  const at = day(8)
+  let last = { at, ...keptOn({ at, failed: 'x' }, 10) }
   expect(last).toMatchObject({ first: last.at, cuts: 0, had: 10 })
   last = { ...last, at: day(0) }
   expect(worthIt(last)).toBe(false)

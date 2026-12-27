@@ -73,7 +73,7 @@ function useExtras() {
   return {
     all, missing, gb,
     cancel: (row: Extra) => feedback.run(async () => {
-      await (row.id === 'talk' ? api.talkSetup('none') : api.setVoiceNotes(false))
+      await (row.id === 'talk' ? api.talkSetup('none') : api.setVoiceNotes(false, row.sound && { sound: true }))
       await read()
     }),
     press: (row: Extra) => (row.id === 'usage' ? signIn?.() : row.id === 'talk' && talk ? setAsking('talk') : turnOn([row])),
@@ -103,7 +103,7 @@ function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unkno
         {(row.state === 'loading' || row.percent !== undefined) && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${row.percent ?? 0}%` }} /></span>}
       </span>
       {row.state === 'on' ? <><Icon name="tick" size={20} className="extra-on" /><span className="visually-hidden">On</span></>
-        : row.percent !== undefined && !row.sound ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await onCancel() }}>Cancel</PressButton>
+        : row.percent !== undefined ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await onCancel() }}>Cancel</PressButton>
         : row.state === 'waiting' ? <Icon name="clock" size={20} />
         : row.state !== 'loading' && <PressButton className="button" aria-label={`${title}: ${press}`} onPress={async () => { await onPress() }}>{row.state === 'failed' ? 'Try again' : press}</PressButton>}
     </div>

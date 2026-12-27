@@ -9,8 +9,10 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import type { HubPaths } from './config.ts'
-import { whyWaits, type Waits } from './goes-on.ts'
+import { stillRuns, thisProcess } from './folder-owner.ts'
+import { keptOn, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
 import { fetchFile } from './talk-setup.ts'
+import { readJson, writeJson } from './whole-file.ts'
 
 const run = promisify(execFile)
 const WINDOWS = process.platform === 'win32'
@@ -25,7 +27,9 @@ const BUILDS: Record<string, Pair> = {
   'darwin-x64': { ffmpeg: [25_296_431, '929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106'], ffprobe: [25_239_438, 'd4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186'] },
   'win32-x64': { ffmpeg: [29_581_307, '8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77'], ffprobe: [29_521_644, 'f309e6223ad89d2fe54bccd420a7709b66fd27540674e92309578ed491a43c8d'] },
 }
-const build = () => BUILDS[`${process.platform}-${process.arch}`]
+// Windows on ARM runs what is built for the other processor, and there is none for its own.
+const ARCH = WINDOWS ? 'x64' : process.arch
+const build = () => BUILDS[`${process.platform}-${ARCH}`]
 /** There is one for this system. */
 export const FETCHED = build() !== undefined
 const TOOLS = ['ffmpeg', 'ffprobe'] as const
@@ -52,16 +56,34 @@ export function ffmpegBytes(paths: Pick<HubPaths, 'root'>): number | null {
   return of ? TOOLS.reduce((sum, name) => sum + (fs.existsSync(file(paths, name)) ? 0 : of[name][0]), 0) : null
 }
 
-export async function fetchFfmpeg(paths: Pick<HubPaths, 'root'>, got: (bytes: number) => void = () => {}): Promise<void> {
+// Two may fetch it at once: the hub, and the job that sets voice notes up. Each writes files of its own name, and goes on
+// with what one left that has ended.
+function ownPart(paths: Pick<HubPaths, 'root'>, name: string): string {
+  const mine = path.join(folder(paths), `${name}.${process.pid}.gz`)
+  fs.mkdirSync(folder(paths), { recursive: true })
+  for (const left of fs.readdirSync(folder(paths))) {
+    const pid = new RegExp(`^${name}\\.(\\d+)\\.(gz|gz\\.part|new)$`).exec(left)
+    if (!pid || Number(pid[1]) === process.pid || stillRuns({ pid: Number(pid[1]), started: null })) continue
+    try {
+      if (pid[2] === 'gz.part' && !fs.existsSync(`${mine}.part`)) fs.renameSync(path.join(folder(paths), left), `${mine}.part`)
+      else fs.rmSync(path.join(folder(paths), left), { force: true })
+    } catch {} // The other one was quicker.
+  }
+  return mine
+}
+
+export async function fetchFfmpeg(paths: Pick<HubPaths, 'root'>, got: (bytes: number) => void = () => {}, taken?: AbortSignal): Promise<void> {
   const of = build()
   if (!of || (await hasFfmpeg())) return
   let before = 0
   for (const name of TOOLS) {
-    const to = file(paths, name), packed = path.join(folder(paths), `${name}.gz`), [bytes, sha256] = of[name]
+    const to = file(paths, name), [bytes, sha256] = of[name]
     if (!fs.existsSync(to)) {
-      await fetchFile({ name: `${name}.gz`, url: `${FROM}/${name}-${process.platform}-${process.arch}.gz`, bytes, sha256 }, packed, (now) => got(before + now))
-      await pipeline(fs.createReadStream(packed), zlib.createGunzip(), fs.createWriteStream(`${to}.new`, { mode: 0o755 }))
-      fs.renameSync(`${to}.new`, to)
+      const packed = ownPart(paths, name), fresh = path.join(folder(paths), `${name}.${process.pid}.new`)
+      await fetchFile({ name: `${name}.gz`, url: `${FROM}/${name}-${process.platform}-${ARCH}.gz`, bytes, sha256 }, packed, (now) => got(before + now), undefined, taken)
+      await pipeline(fs.createReadStream(packed), zlib.createGunzip(), fs.createWriteStream(fresh, { mode: 0o755 }))
+      // Windows gives no new file the name of one that runs: the other one was quicker, and it is the same.
+      try { fs.renameSync(fresh, to) } catch (error) { if (!fs.existsSync(to)) throw error; fs.rmSync(fresh, { force: true }) }
       fs.rmSync(packed)
     }
     before += bytes
@@ -70,20 +92,55 @@ export async function fetchFfmpeg(paths: Pick<HubPaths, 'root'>, got: (bytes: nu
 }
 
 // Where a plan or a speech server of the person's own writes voice notes out, only this is missing, and the hub gets it itself.
-let job: Promise<void> | null = null
+// Its file says that somebody asked for it: a part alone does not, voice notes that were taken back leave one too.
 type Getting = { percent: number; failed?: string; waits?: Waits }
+type Asked = Getting & Kept & { at: string; pid: number; started: string | null }
+let job: AbortController | null = null
 let last: Getting | null = null
+const askedFile = (paths: Pick<HubPaths, 'root'>) => path.join(paths.root, 'ffmpeg.json')
+const asked = (paths: Pick<HubPaths, 'root'>) => readJson<Asked | null>(askedFile(paths), null)
+const doneAsking = (paths: Pick<HubPaths, 'root'>) => fs.rmSync(askedFile(paths), { force: true })
 
 /** Begun once, however often it is asked for. */
-export function getFfmpeg(paths: Pick<HubPaths, 'root'>): void {
+export function getFfmpeg(paths: Pick<HubPaths, 'root'>, before: Kept = {}): void {
   if (job) return
-  const all = ffmpegBytes(paths) || 1
-  last = { percent: last?.percent ?? 0 }
-  job = fetchFfmpeg(paths, (bytes) => { last = { percent: Math.min(99, Math.floor((bytes / all) * 100)) } }).then(() => { last = null }, (error: Error) => {
+  const all = ffmpegBytes(paths) || 1, mine = (job = new AbortController())
+  const say = (next: Getting) => { last = next; writeJson(askedFile(paths), { ...before, at: new Date().toISOString(), ...thisProcess(), ...next } satisfies Asked) }
+  say({ percent: 0 })
+  void fetchFfmpeg(paths, (bytes) => {
+    const percent = Math.min(99, Math.floor((bytes / all) * 100))
+    if (job === mine && percent !== last?.percent) say({ percent })
+  }, mine.signal).then(() => { if (job === mine) last = null, doneAsking(paths) }, (error: Error) => {
+    if (job !== mine) return
     const waits = whyWaits(error)
-    last = { percent: last?.percent ?? 0, failed: error.message, ...(waits && { waits }) }
-  }).finally(() => { job = null })
+    say({ percent: last?.percent ?? 0, failed: error.message, ...(waits && { waits }) })
+    if (!waits) doneAsking(paths)
+  }).finally(() => { if (job === mine) job = null })
+}
+
+/** Taken back: nothing of it goes on, now or later. */
+export function cancelFfmpeg(paths: Pick<HubPaths, 'root'>): void {
+  const mine = job
+  job = last = null
+  mine?.abort(new Error('It was taken back'))
+  doneAsking(paths)
 }
 
 export type Sound = { there: boolean; bytes: number | null; now: Getting | null }
-export const soundNow = async (paths: Pick<HubPaths, 'root'>): Promise<Sound> => ({ there: await hasFfmpeg(), bytes: ffmpegBytes(paths), now: last })
+export async function soundNow(paths: Pick<HubPaths, 'root'>): Promise<Sound> {
+  const left = job ? null : asked(paths), stood = left && waited(left)
+  return { there: await hasFfmpeg(), bytes: ffmpegBytes(paths), now: stood ? { percent: left!.percent, failed: 'why' in stood ? stood.why : left!.failed!, ...('waits' in stood && stood) } : last }
+}
+
+/** For goes-on.ts: it was asked for here, and nobody is at it. */
+export function ffmpegStands(paths: Pick<HubPaths, 'root'>): Waits | 'cut' | false {
+  const now = job ? null : asked(paths)
+  if (!now || !worthIt(now) || (!now.failed && now.pid !== process.pid && stillRuns(now))) return false
+  return now.waits ?? 'cut'
+}
+export async function ffmpegGoesOn(paths: Pick<HubPaths, 'root'>): Promise<void> {
+  const now = asked(paths)
+  if (!now || !ffmpegStands(paths)) return
+  if (await hasFfmpeg()) return doneAsking(paths)
+  getFfmpeg(paths, keptOn(now, now.percent))
+}

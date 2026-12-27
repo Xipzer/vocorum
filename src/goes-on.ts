@@ -32,6 +32,12 @@ export const keptOn = (last: Last, got: number): Kept => ({
 })
 export const carried = ({ first, cuts, had }: Kept): Kept => ({ ...(first && { first }), ...(cuts && { cuts }), ...(had !== undefined && { had }) })
 
+/** What is said of one that waited. Given up, it no longer says that it goes on, but what was in its way. */
+export function waited(last: Last & { waits?: Waits }): { waits: Waits } | { why: string } | null {
+  if (!last.waits) return null
+  return worthIt(last) ? { waits: last.waits } : { why: last.waits === 'net' ? 'The internet was gone.' : 'The disk is full.' }
+}
+
 /** `look`: whether it stands still now, and why. False: it goes on, is done, or was never asked for. */
 export type Unfinished = { name: string; look: () => Promise<Waits | 'cut' | false> | Waits | 'cut' | false; go: () => Promise<unknown> }
 

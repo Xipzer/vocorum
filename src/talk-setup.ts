@@ -236,7 +236,7 @@ async function sha256Of(file: string): Promise<crypto.Hash> {
 
 /** Fetches a file and gives it its name only once it is whole and is the one named here. Broken off, it
  *  goes on where it stopped. */
-export async function fetchFile(file: Fetched, to: string, got: (bytes: number) => void = () => {}, tries = 4): Promise<void> {
+export async function fetchFile(file: Fetched, to: string, got: (bytes: number) => void = () => {}, tries = 4, taken?: AbortSignal): Promise<void> {
   const part = `${to}.part`
   fs.mkdirSync(path.dirname(to), { recursive: true })
   for (let left = tries; ; left--) {
@@ -248,7 +248,7 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
         const stop = new AbortController()
         let late = setTimeout(() => stop.abort(new Error('no answer for a minute')), 60_000)
         try {
-          const response = await fetch(file.url, { headers: have ? { range: `bytes=${have}-` } : {}, signal: stop.signal })
+          const response = await fetch(file.url, { headers: have ? { range: `bytes=${have}-` } : {}, signal: taken ? AbortSignal.any([stop.signal, taken]) : stop.signal })
           if (!response.ok || !response.body) throw new Error(`${new URL(file.url).host} answered ${response.status}`)
           if (have && response.status !== 206) {
             have = 0
@@ -278,6 +278,7 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
       }
       return fs.renameSync(part, to)
     } catch (error) {
+      if (taken?.aborted) throw taken.reason
       if (left <= 1) throw new Error(`${file.name} could not be downloaded: ${(error as Error).message}. Run this again: it goes on where it stopped.`, { cause: error })
       await new Promise((resolve) => setTimeout(resolve, 1500))
     }

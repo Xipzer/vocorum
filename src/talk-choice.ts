@@ -10,7 +10,7 @@ import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { type HubConfig, hubPaths, type HubPaths } from './config.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
-import { carried, keptOn, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
+import { carried, keptOn, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
 import { notWanted } from './not-wanted.ts'
 import { BEST_COST, bestObstacle, card } from './talk-best.ts'
 import { chooseVoice, COST, hasOwnBot, lacking, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
@@ -44,11 +44,11 @@ const readProgress = (paths: HubPaths): Progress | null => {
   try { return JSON.parse(fs.readFileSync(progressFile(paths), 'utf8')) as Progress } catch { return null }
 }
 const LONGEST_SILENCE_MS = 15 * 60_000
-/** Someone is at it now: it says so three times a minute, except while the packages come. */
+/** Someone is at it now. How long it said nothing counts only where it is not known when its process started. */
 function going(progress: Progress | null): boolean {
   if (!progress || progress.failed) return false
   const age = Date.now() - Date.parse(progress.at)
-  return progress.pid ? age < LONGEST_SILENCE_MS && stillRuns(progress as { pid: number; started: string | null }) : age < 30_000
+  return progress.pid ? stillRuns({ pid: progress.pid, started: progress.started ?? null }) && (progress.started != null || age < LONGEST_SILENCE_MS) : age < 30_000
 }
 
 /** A setup from the app is at work. */
@@ -120,7 +120,7 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   if (loading) return { state: 'loading', strength: progress!.strength, percent: progress!.percent ?? 0, ...known }
   if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, ...known }
   const strength = status.set_up ? (standsIn(at) ? 'light' : status.strength) : null
-  if (progress?.waits) return { state: 'failed', strength: progress.strength, percent: progress.percent ?? 0, why: progress.failed, waits: progress.waits, ...known }
+  if (progress?.waits) return { state: 'failed', strength: progress.strength, percent: progress.percent ?? 0, why: progress.failed, ...waited(progress), ...known }
   if (progress) return { state: 'failed', strength, why: progress.failed ?? 'It was broken off. Choose it again: it goes on where it stopped.', ...known }
   // Its key is here: an update wants other parts than were fetched.
   if (!status.set_up && status.has_key) return { state: 'failed', strength: status.strength, why: 'An update needs new parts for Talk. Choose it again to get them.', ...known }
@@ -145,9 +145,7 @@ async function stop(paths: HubPaths) {
 /** For goes-on.ts. */
 export function talkStands(paths: HubPaths): Waits | 'cut' | false {
   const progress = readProgress(paths)
-  // A computer that slept wakes with its job: old by its last word, and there.
-  const runs = progress?.pid && !progress.failed && stillRuns(progress as { pid: number; started: string | null })
-  return progress !== null && !runs && !going(progress) && worthIt(progress) && (progress.waits ?? (progress.failed ? false : 'cut'))
+  return progress !== null && !going(progress) && worthIt(progress) && (progress.waits ?? (progress.failed ? false : 'cut'))
 }
 
 // One after the other: two of his devices may choose at once.
