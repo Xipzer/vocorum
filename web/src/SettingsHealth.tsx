@@ -14,6 +14,7 @@ import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { Outlines } from './Outlines.tsx'
+import { useWhenCut } from './hub-away.ts'
 import { known, useKnown, useWhenBack } from './known.ts'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
@@ -143,6 +144,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     }, () => setFailed({ text: "Couldn't check the hub.", retry: () => check(true), unread: true })).finally(() => setChecking(false))
   }, [servers])
   useWhenBack(!!failed?.unread && !health, () => check(false))
+  useWhenCut(() => check(false))
   const [running, setRunning] = useState<string | null>(null)
   const [root, setRoot] = useState<{ machine: string; path: string } | null>(null)
   const [projects, setProjects] = useState<{ machine: string; existing: boolean } | null>(null)

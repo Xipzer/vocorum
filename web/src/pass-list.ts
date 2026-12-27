@@ -2,6 +2,7 @@
 // read once it is needed and again whenever something about one changed.
 import { useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
+import { onCut } from './hub-away.ts'
 import { store, useStore } from './store.ts'
 
 export type PassQuestion = { id: string; text: string; state: 'waits' | 'thinking' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; by_itself?: true; answer: string | null; reason?: string; asked_at: number; ended_at: number | null }
@@ -35,6 +36,7 @@ export function loadPasses() {
 store.onEvent((type) => {
   if ((type === 'PASSES_CHANGED' || type === 'RESYNC') && passesHere() && (wanted || type === 'PASSES_CHANGED')) void loadPasses()
 })
+onCut(() => { if (wanted && passesHere()) void loadPasses() })
 store.onViewerChange(() => { turn++; list = null; failed = false; tell() })
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }

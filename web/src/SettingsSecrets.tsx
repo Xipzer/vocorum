@@ -7,6 +7,7 @@ import { api, type SecretInfo } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmSecret } from './secret-confirm.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
+import { useWhenCut } from './hub-away.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { knownSecrets, useKnown } from './known.ts'
@@ -158,6 +159,7 @@ export function SecretsPage() {
   const { here } = useConfirmers()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [])
+  useWhenCut(load)
   return (
     <Page title="Secrets">
       <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">

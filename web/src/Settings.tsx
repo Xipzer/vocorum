@@ -73,7 +73,7 @@ import { asSeen, motionAt, reduceMotionChosen, setReduceMotion } from './motion.
 import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
-import { useHubGone, useWhenBack } from './hub-away.ts'
+import { useHubGone, useWhenBack, useWhenCut } from './hub-away.ts'
 import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
@@ -877,9 +877,9 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   // A new list invalidates confirmations, including an unchanged count with
   // different devices. A late list must not reinstate a removed session.
   const [unread, setUnread] = useState<string | null>(null)
-  const reload = useCallback(() => {
+  const reload = useCallback((typing?: unknown) => {
     const request = ++revision.current
-    dismiss()
+    if (typing === true) { setRevoking(null); setRevokingOthers(false) } else dismiss()
     setUnread(null)
     api.devices().then((result) => {
       if (current() && request === revision.current) setDevices(result.devices.map(d => ({ ...d, name: names.current.get(d.id) ?? d.name })))
@@ -899,6 +899,8 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     reload()
     return () => { mounted.current = false; renamed.delete(update) }
   }, [reload])
+  // A name he is writing stays in its field.
+  useWhenCut(() => reload(true))
   const [busy, setBusy] = useState(false)
   const revoke = (targets: DeviceInfo[], done: string) => {
     if (busy || !current()) return

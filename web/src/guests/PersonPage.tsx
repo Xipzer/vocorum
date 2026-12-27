@@ -9,7 +9,7 @@ import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { count, Ended, useUndoTime } from '../friends/Ended.tsx'
-import { onBack } from '../hub-away.ts'
+import { onBack, onCut } from '../hub-away.ts'
 import { Icon } from '../icons.tsx'
 import { focusHome } from '../live-rows.ts'
 import { LoadingMark } from '../LoadingRows.tsx'
@@ -51,8 +51,8 @@ function usePerson(id: string) {
     void read()
     const off = store.onEvent((type, d) => { if (type === 'PERSON_SHARES' && d.user_id === id) void read() })
     // What was told while the line was gone, and the first answer where none came.
-    const back = onBack(() => void read())
-    return () => { asks.current = -1; off(); back() }
+    const back = onBack(() => void read()), cut = onCut(() => void read())
+    return () => { asks.current = -1; off(); back(); cut() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
   return [person, () => { setPerson(null); void read() }, read] as const

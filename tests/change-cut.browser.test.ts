@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { UNSURE } from '../web/src/failure.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { pairedDevice, rewriteState, waitFor } from './helpers.ts'
 
 let f: Fold
 const pressed: string[] = []
@@ -94,5 +94,68 @@ test.skipIf(!behaviour)("an agent's button whose answer is cut each time: the ag
   expect(asked.length).toBe(2)
   expect(pressed.filter((id) => id === 'ask:always')).toEqual(['ask:always'])
   expect(await p.getByText('was not sent').count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+const settings = async (p: Page, name: string) => {
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.getByRole('button', { name: 'Open settings' }).first().click()
+  await p.locator('.settings-nav-item').filter({ hasText: new RegExp(`^${name}$`) }).click()
+}
+// Lists a page has of its own are in no state of the hub's: they are read anew as well.
+test.skipIf(!behaviour)('Settings, Secrets: one removed is gone from the list, though its answer was cut', async () => {
+  const p = await f.page('desktop')
+  const mine = await pairedDevice(f.hub, 'loft')
+  for (const name of ['TIDE_KEY', 'HARBOUR_KEY']) await mine.json('/client/secrets', { method: 'POST', json: { name, value: 'made-up', machines: [] } })
+  await settings(p, 'Secrets')
+  const row = (name: string) => p.locator('.settings-list-row', { hasText: name })
+  await row('HARBOUR_KEY').waitFor()
+  const asked = await cut(p, 'DELETE', '**/client/secrets/TIDE_KEY')
+  await row('TIDE_KEY').getByRole('button', { name: 'Remove' }).click()
+  await row('TIDE_KEY').getByRole('button', { name: 'Remove' }).click()
+  await row('TIDE_KEY').waitFor({ state: 'detached', timeout: 5000 })
+  expect(await row('HARBOUR_KEY').count()).toBe(1)
+  expect(asked.length).toBe(1)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('Settings, Devices: one signed out is gone from the list, and a name he is writing stays in its field', async () => {
+  const p = await f.page('desktop')
+  for (const name of ['Old tablet', 'Attic']) await pairedDevice(f.hub, name)
+  await settings(p, 'Devices')
+  const row = (name: string) => p.locator('.settings-list-row', { hasText: name })
+  await row('Attic').waitFor()
+  await cut(p, 'DELETE', '**/client/devices/*')
+  await row('Old tablet').getByRole('button', { name: 'Sign out' }).click()
+  await row('Old tablet').getByRole('button', { name: 'Sign out' }).click()
+  await p.waitForTimeout(300)
+  await row('Attic').getByRole('button', { name: 'Rename' }).click()
+  const field = p.getByRole('textbox', { name: 'Device name' })
+  await field.fill('Attic desk')
+  await row('Old tablet').waitFor({ state: 'detached', timeout: 5000 })
+  expect(await field.inputValue()).toBe('Attic desk')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('Settings, Passes: one ended says so, and the list is read once for it', async () => {
+  const p = await f.page('desktop')
+  const at = Date.now(), pass = (id: string, name: string) => ({ id, thread: f.demo.thread.id, name, calls: null, from: null, made_at: at, unused_until: at + 6 * 3_600_000, ends_at: at + 86_400_000, used_at: null, ended_at: null as number | null, why: null as string | null, log: [], questions: [] })
+  const passes = [pass('one', 'Harbour plan'), pass('two', 'Tide table')]
+  let reads = 0
+  await rewriteState(p, (s) => ({ ...s, features: [...(s.features ?? []).filter((x) => !x.startsWith('passes-')), 'passes-v1'] }))
+  await p.route('**/client/passes', (r) => { reads++; return r.fulfill({ json: { on: true, switched: false, able: true, why: null, passes, friends: [] } }) })
+  await p.route('**/client/passes/*', (r) => {
+    Object.assign(passes.find((x) => r.request().url().endsWith(x.id))!, { ended_at: Date.now(), why: 'you' })
+    return r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection' }, json: { error: UNSURE, reason: 'no-connection' } })
+  })
+  await settings(p, 'Passes')
+  const row = (name: string) => p.locator('.settings-item', { hasText: name })
+  await row('Tide table').waitFor()
+  await row('Harbour plan').getByRole('button', { name: 'End' }).click()
+  await row('Harbour plan').getByText(/^Ended/).waitFor({ timeout: 5000 })
+  expect(await row('Tide table').getByRole('button', { name: 'End' }).count()).toBe(1)
+  const before = reads
+  await p.waitForTimeout(2500)
+  expect(reads).toBe(before)
   await p.context().close()
 }, 60_000)

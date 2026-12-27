@@ -9,6 +9,7 @@ import { FormError } from './ErrorNote.tsx'
 import { couldNotRead } from './failure.ts'
 import { knownBackup, useKnown } from './known.ts'
 import { Outlines } from './Outlines.tsx'
+import { useWhenCut } from './hub-away.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
@@ -45,6 +46,7 @@ export function BackupPage() {
   }, [running, looking])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => load(true), [])
+  useWhenCut(load)
   // As a secret's value: the app put away takes it off the screen, and off the system's picture of it.
   useEffect(() => {
     if (key === null) return

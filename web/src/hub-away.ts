@@ -6,7 +6,7 @@
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ApiError, awayBy, call, onAnswered, RESTART_MS, within } from './api.ts'
+import { ApiError, awayBy, call, onAnswered, onUnsure, RESTART_MS, within } from './api.ts'
 import { alarmSaid, lineAnswers, lineHoped, onLineHoped } from './line-back.ts'
 import { store, useStore } from './store.ts'
 import { hubIsBack, hubRestarts } from './voice.ts'
@@ -154,6 +154,32 @@ export function useWhenBack(failed: boolean, again: () => void) {
   const latest = useRef(again)
   latest.current = again
   useLayoutEffect(() => (failed ? onBack(() => latest.current()) : undefined), [failed])
+}
+
+// A change whose answer was cut off may have been made (api.ts). What a page keeps of its own, beside the state that is read
+// anew then (store.ts), is read anew too: once for all that end together, and without the hub as soon as it is back.
+const lists = new Set<() => void>()
+let owed = false, soon: ReturnType<typeof setTimeout> | undefined
+const readOwed = () => {
+  if (!owed || !store.data.online) return
+  owed = false
+  for (const read of [...lists]) read()
+}
+onUnsure(() => {
+  owed = true
+  soon ??= setTimeout(() => { soon = undefined; readOwed() }, 1000)
+})
+onReconnect(readOwed)
+
+/** Runs `read` once a change that got no answer may have been made. Returns the way to stop. */
+export const onCut = (read: () => void) => {
+  lists.add(read)
+  return () => void lists.delete(read)
+}
+export function useWhenCut(read: () => void) {
+  const latest = useRef(read)
+  latest.current = read
+  useLayoutEffect(() => onCut(() => latest.current()), [])
 }
 
 /** A failed flag that clears when the hub is back, so what failed is shown, and asked for, again. */
