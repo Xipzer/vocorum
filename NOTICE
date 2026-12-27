@@ -38,6 +38,10 @@ This product includes third-party software:
   2000-2018 Kevin Atkinson, http://wordlist.aspell.net, joined, shortened and
   added to. See THIRD_PARTY_LICENSES.txt.
 
+- restic 0.20.0 (https://restic.net), Copyright (c) 2014 Alexander Neumann,
+  BSD 2-Clause. Makes the nightly backup. Not included: the hub fetches it,
+  unchanged, from its makers. See THIRD_PARTY_LICENSES.txt.
+
 The Linux app's AppImage carries, as libraries of their own and unchanged,
 WebKitGTK, GStreamer and its plugins, and FFmpeg built without its GPL parts
 (all GNU LGPL), and the VisualOn AAC encoder (Apache-2.0). Where their sources

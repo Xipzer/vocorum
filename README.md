@@ -159,7 +159,7 @@ Then, when you want them:
 - [Security levels](docs/security-levels.md): start open and add protection when you need it.
 - [Move from Discord](docs/migrate-from-discord.md): bring your bots and history over.
 - [Daily use](docs/daily-use.md): agents at work, voice notes, notifications, friends and more computers.
-- [Back up and recover](docs/recovery.md): keep a copy and bring the hub back.
+- [Back up and recover](docs/recovery.md): the backup of every night, and how to bring the hub back.
 - [Leaving Vocorum](docs/leaving.md): export your messages and uninstall.
 - Setting up a hub with bots and Discord through an agent: [AGENTS.md](AGENTS.md).
 

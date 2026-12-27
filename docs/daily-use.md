@@ -111,5 +111,5 @@ words, for example "is everything ok?", "invite sam" or "undo that".
 When a new version is out, a button at the bottom left opens **Settings, Updates**: what changed, and
 **Update now**. A switch there lets it update by itself ([more](install.md#update)).
 
-`vocorum backup` makes a full copy while the hub runs. [Back up and recover](recovery.md) says how to
-keep it safe and bring the hub back, [Leaving Vocorum](leaving.md) how to take your messages with you.
+The hub backs itself up every night. **Settings, Backup** puts it on a drive or in a cloud folder too, and
+[Back up and recover](recovery.md) says how to bring it back. [Leaving Vocorum](leaving.md) says how to take your messages with you.

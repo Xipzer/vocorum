@@ -22,7 +22,7 @@ You get one folder, which must be outside the hub's own folder. It says how many
 
 When a name is used again in the same folder, the later ones have their id in the name.
 
-If you may come back, or move to another computer, also take a backup. A backup can be restored, an export cannot:
+If you may come back, or move to another computer, also take a backup. A backup can be restored, an export cannot. The nightly one on the hub's computer goes with the hub's folder:
 
 ```
 vocorum backup ~/my-vocorum-backup

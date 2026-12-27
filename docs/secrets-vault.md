@@ -5,7 +5,7 @@ and the value never appears in a chat, a transcript, a log or Discord.
 
 - **Stored encrypted** on the hub (AES-256-GCM). The key is the file `vault-key` in the hub's folder
   (0600), not in the database, so a copy of the database alone shows nothing. Backups hold the key
-  too, so a restored hub keeps its secrets; keep backups as safe as the hub. Whoever controls the hub
+  too, so a restored hub keeps its secrets. The nightly one in a folder of yours is locked; keep any other as safe as the hub. Whoever controls the hub
   machine itself can read the vault.
 - **Seeing or changing a value** needs a fresh passkey, or Face ID, Touch ID or Windows Hello in the
   app. Adding, listing names and removing do not.
