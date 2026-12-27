@@ -213,13 +213,15 @@ test.skipIf(!behaviour)('words at an edge, a row beside its line and a rule that
   const { f } = hub ?? await surfaces(), own = metRules(), p = await f.browser.newPage({ viewport: { width: 400, height: 600 } })
   const sheet = `body { margin: 40px; background: #111; color: #eee; font: 14px/18px sans-serif } p { margin: 0 0 8px }
     .card { width: 300px; margin-bottom: 40px; padding: 12px; border: 1px solid #555; border-radius: 8px; background: #222 } .card > .row { color: #fff }
-    .card.bare { padding: 0 } .card.bare > .line { padding: 12px } .late { margin-left: 3px }`
+    .card.bare { padding: 0 } .card.bare > .line { padding: 12px } .late { margin-left: 3px } .middle { text-align: center }`
   const page = `<!doctype html><link rel="stylesheet" href="/faults.css"><div class="card"><p class="row">One</p><p class="row">Two</p></div>
-    <div class="card bare"><div><p class="line">A part came in between</p></div></div><div class="card"><p class="row">First</p><p class="row late">Second</p><p class="row">Third</p></div>`
+    <div class="card bare"><div><p class="line">A part came in between</p></div></div><div class="card"><p class="row">First</p><p class="row late">Second</p><p class="row">Third</p><p class="row middle"><span>In the middle</span></p></div>`
   try {
     await own.watch(p)
     await p.route('http://faults.test/**', (r) => r.fulfill(r.request().url().endsWith('.css') ? { contentType: 'text/css', body: sheet } : { contentType: 'text/html', body: page }))
     await p.goto('http://faults.test/')
+    // Four px of room at each side: its first letter stands that far from where the rows begin.
+    await p.locator('.middle').evaluate((el) => { el.style.width = `${el.firstElementChild!.getBoundingClientRect().width + 8}px` })
     await own.look(p, 'a page with faults')
     const { near, beside } = await edges(p)
     expect(near.map((one) => `${one.side} ${one.words} in ${one.card}`)).toEqual(['left A part came in between in div.card.bare'])

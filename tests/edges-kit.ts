@@ -294,16 +294,24 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
       if (row) row.push(o); else rows.push([o])
     }
     const box = rect(card), starts: Row[] = [], words: Array<Row & { icon: Row }> = [], ends: Row[] = []
+    // Centred words begin and end where their length leaves them: that is no line of the card.
+    const centred = (o: Row) => {
+      if (o.t.kind !== 'words') return false
+      let block = o.t.el
+      while (css(block).display === 'inline' && block.parentElement) block = block.parentElement
+      const s = css(block)
+      return s.textAlign === 'center' && o.t.r.left - rect(block).left - px(s.borderLeftWidth) - px(s.paddingLeft) > 0.9
+    }
     // A tab or a row that begins at the card's own edge has no line with what stands inside.
     const flush = (o: Row, side: 'left' | 'right') => { const own = o.t.el.closest('button, a, [role=tab], [role=button]'); return own && card.contains(own) && Math.abs(rect(own)[side] - box[side]) < 3 }
     for (const row of rows) {
       row.sort((a, b) => a.t.r.left - b.t.r.left)
       const first = row[0]!, last = row.reduce((m, o) => (o.t.r.right > m.t.r.right ? o : m))
-      if (first.t.r.left - box.left < 80 && !flush(first, 'left')) starts.push(first)
+      if (first.t.r.left - box.left < 80 && !flush(first, 'left') && !centred(first)) starts.push(first)
       const next = first.t.kind === 'words' ? undefined : row.find((o) => o.t.kind === 'words' && o.t.r.left >= first.t.r.right - 1)
       if (next && next.t.r.left - first.t.r.right < 40) words.push({ ...next, icon: first })
       const before = row.filter((o) => o !== last && o.t.r.right <= last.t.r.left + 1).reduce((m, o) => Math.max(m, o.t.r.right), -Infinity)
-      if (box.right - last.t.r.right < 72 && last.t.r.left - before >= 12 && Number.isFinite(before) && !flush(last, 'right')) ends.push(last)
+      if (box.right - last.t.r.right < 72 && last.t.r.left - before >= 12 && Number.isFinite(before) && !flush(last, 'right') && !centred(last)) ends.push(last)
     }
     for (const [line, list] of [['start', starts], ['words', words], ['end', ends]] as const) {
       const side = line === 'end' ? 'right' : 'left'
