@@ -24,9 +24,10 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
 - **Private network only**, on a hub at security level 3 or more (every browser pairs). Checked at every
   open; a session ends if the level drops. On a hub below that the page has the press that gets there, **Ask every
   browser to pair** ([Security levels](security-levels.md)).
-- **Short-lived.** A session ends after 15 minutes without input, 2 hours in all, two minutes after the app went,
-  when the device is removed, when a switch goes off, or when its machine's Kimaki restarts. One session per machine:
-  a new confirm takes it over. Ending it kills the shell's whole process group.
+- **Short-lived.** A session ends after 15 minutes without a key or a paste, 2 hours in all, two minutes after the app
+  went, when the device is removed or logs out, when a switch goes off, or when its machine's Kimaki restarts. What the
+  screen answers a program by itself, the focus and the mouse are no keys (`src/terminal-typed.ts`, and the same rule in
+  Kimaki). One session per machine: a new confirm takes it over. Ending it kills the shell's whole process group.
 - **Two minutes to come back.** Only the device that opened a session finds it again, over the private network, with
   its own sign-in and no new confirm: everything that ends a session is asked first. It gets a new stream token, good
   once, and the older stream is cut.
@@ -61,7 +62,7 @@ features it has.
 - bot -> hub `TERMINAL_COMMAND {session, line}`: each command line as the shell runs it (preexec hook),
   nothing else. Never keystrokes, never what a no-echo prompt reads. The hub masks and keeps it.
 - Either side `TERMINAL_END {session, code?, error?}`. On the hub's END the bot kills the whole group.
-- The bot also ends a session by itself after 15 min with no input or 2 h in all (the hub does too).
+- The bot also ends a session by itself after 15 min with no key or paste or 2 h in all (the hub does too).
 
 A bot that said `terminal-keep` gets a `keep` with each open, and holds that shell when its line goes: closed with 1012
 (the hub restarts) or without a word, or nothing heard for 45 s. Closed with 4000, or opened without a `keep`: it ends.

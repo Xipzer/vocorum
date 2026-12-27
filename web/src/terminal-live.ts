@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { duration } from '../../src/duration.ts'
+import { typed } from '../../src/terminal-typed.ts'
 import { ApiError, call } from './api.ts'
 import { hold } from './busy.ts'
 import { hubSocket } from './native.ts'
@@ -83,16 +84,17 @@ function drop(machine: string) {
 const out = new TextEncoder()
 // A long paste goes in pieces: the hub takes no frame over 4 MB (src/terminal.ts).
 const PIECE = 1024 * 1024
-function typed(machine: string, data: string) {
+function input(machine: string, data: string) {
   const it = inner.get(machine), shell = shells.find((s) => s.machine === machine)
   if (!it || !shell || shell.ended || it.again) return
   let send = data
-  if (shell.ctrl && (data.length === 1 || data.startsWith('\x1b[1;5'))) {
+  const his = typed(data)
+  if (shell.ctrl && his && (data.length === 1 || data.startsWith('\x1b[1;5'))) {
     const code = data.length === 1 ? data.toUpperCase().charCodeAt(0) : 0
     if (code === 32 || (code >= 64 && code < 96)) send = String.fromCharCode(code & 31)
     change(machine, { ctrl: false })
   }
-  it.typedAt = performance.now()
+  if (his) it.typedAt = performance.now()
   const bytes = out.encode(send)
   for (let from = 0; from < bytes.length && it.ws.readyState === 1; from += PIECE) it.ws.send(bytes.subarray(from, from + PIECE))
 }
@@ -286,7 +288,7 @@ export function showShell(machine: string, el: HTMLElement, focus: boolean): () 
     void import('./terminal-widget.ts').then(({ mount }) => {
       if (inner.get(machine) !== it) return
       it.screen = mount(it.host, {
-        onInput: (data) => typed(machine, data),
+        onInput: (data) => input(machine, data),
         onResize: (cols, rows) => { if (it.ws.readyState === 1) it.ws.send(JSON.stringify({ t: 'resize', cols, rows })) },
       })
       tellSize(it)
@@ -306,13 +308,13 @@ export function pressKey(machine: string, key: ShellKey) {
   if (!it?.screen || !shell || shell.ended) return
   if (key === 'ctrl') return change(machine, { ctrl: !shell.ctrl })
   if (key === 'paste') return void navigator.clipboard.readText().then((text) => it.screen?.paste(text), () => store.fail('Could not paste.'))
-  if (key === 'esc' || key === 'tab') return typed(machine, key === 'esc' ? '\x1b' : '\t')
+  if (key === 'esc' || key === 'tab') return input(machine, key === 'esc' ? '\x1b' : '\t')
   if (key in ARROW) {
     const letter = ARROW[key as keyof typeof ARROW]
     // With Ctrl an arrow goes by words; a full-screen program may ask for its own form of the plain ones.
-    return typed(machine, shell.ctrl ? `\x1b[1;5${letter}` : `\x1b${it.screen.appCursor() ? 'O' : '['}${letter}`)
+    return input(machine, shell.ctrl ? `\x1b[1;5${letter}` : `\x1b${it.screen.appCursor() ? 'O' : '['}${letter}`)
   }
-  typed(machine, key)
+  input(machine, key)
 }
 
 /** What he selected on its screen, or its last lines. */

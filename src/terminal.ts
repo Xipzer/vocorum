@@ -2,7 +2,7 @@
 // switches are on: the hub's, per machine (turning it on needs a fresh confirm), and the machine's
 // own (its bot says "terminal" in its hello). Each session needs a confirm of its own, runs only
 // for a paired device of the hub's owner on the private listener of a hub at security level 3 or
-// more, and ends after 15 minutes without input or 2 hours in all. When the app goes (closed, reloaded,
+// more, and ends after 15 minutes without a key or a paste or 2 hours in all. When the app goes (closed, reloaded,
 // a phone put away), the shell waits two minutes for the same device to come back, which needs no new
 // confirm. When the line between hub and machine goes (every update restarts the hub), a bot that says "terminal-keep"
 // holds the shell for a minute and takes no input for it; the hub knows it again by a secret of which it keeps the
@@ -34,6 +34,7 @@ import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { maskSecrets } from './mask-secrets.ts'
 import { botTokenKey } from './store.ts'
+import { typed } from './terminal-typed.ts'
 
 export const TERMINAL_FEATURE = 'terminal'
 // A machine whose own switch the owner turns from the app (TERMINAL_SWITCH {request, at, on}); an older one is turned there.
@@ -674,8 +675,8 @@ export class Terminal {
         ws.on('message', (raw, binary) => {
           if (s.ended || s.client !== ws) return
           if (binary) {
-            s.lastInput = performance.now()
             const bytes = raw as Buffer
+            if (typed(bytes.toString('latin1'))) s.lastInput = performance.now()
             const frame = Buffer.allocUnsafe(4 + bytes.length)
             frame.writeUInt32BE(s.num, 0)
             bytes.copy(frame, 4)

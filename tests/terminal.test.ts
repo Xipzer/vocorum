@@ -13,6 +13,7 @@ import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX, HttpError } from '../src/auth.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { AWAY_MS, IDLE_MS, TOTAL_MS } from '../src/terminal.ts'
+import { typed as isTyped } from '../src/terminal-typed.ts'
 import { LOGIN, memberDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 const MACHINE = 'desk'
@@ -410,6 +411,24 @@ test('the stream asks what every request is asked: the account behind the networ
   expect(await from(`https://hub.home.arpa:${port}`)).toContain('401')
   // Neither try has used the token up.
   await once(stream(o.session, o.token).ws, 'open')
+})
+
+test('only a key or a paste begins the 15 minutes anew, not what the screen answers a program, the focus or the mouse', async () => {
+  const answers = ['\x1b[12;40R', '\x1b[?1;2c', '\x1b[>0;276;0c', '\x1b[0n', '\x1b[?2026;2$y', '\x1b[8;24;80t', '\x1b]11;rgb:1a1a/1b1b/1c1c\x1b\\', '\x1b]10;rgb:ffff/ffff/ffff\x07', '\x1bP1$r0m\x1b\\', '\x1b[?0u', '\x1b[I', '\x1b[O', '\x1b[<35;10;5M', '\x1b[<0;10;5m', '\x1b[M #%', '\x1b[32;10;5M']
+  expect([...answers, answers.join(''), ''].filter(isTyped)).toEqual([])
+  const keys = ['a', '\r', '\x1b', '\x03', '\x1b[A', '\x1bOP', '\x1b[1;5C', '\x1b[3~', '\x1b[Z', '\x1bb', 'é', '\x1b[200~ls\x1b[201~', '\x1b[200~\x1b[I\x1b[201~', '\x1b[Ia', 'R']
+  expect(keys.filter((k) => !isTyped(k))).toEqual([])
+  await ready()
+  const s = await shell(), held = hub.terminal['sessions'].get(s.session)!
+  held.lastInput -= IDLE_MS - 5000
+  const was = held.lastInput
+  s.ws.send(Buffer.from(answers.join('')))
+  // It is passed on all the same.
+  await waitFor(() => s.text().includes('echo:\x1b[12;40R'))
+  expect(held.lastInput).toBe(was)
+  s.ws.send(Buffer.from('x'))
+  await waitFor(() => s.text().includes('echo:x'))
+  expect(held.lastInput).toBeGreaterThan(was)
 })
 
 test('a frame over 4 MB closes the stream it came on, not the shell; a paste of 3 MB goes through whole', async () => {

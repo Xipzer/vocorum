@@ -402,8 +402,11 @@ test.skipIf(!ready)('what the shell showed is drawn again, and what a program as
   }
   await page.keyboard.type('vi')
   await expect.poll(said).toBe('vi')
+  const [held] = [...(hub.terminal as unknown as { sessions: Map<string, { lastInput: number }> }).sessions.values()], typedAt = held!.lastInput
   show('\x1b[c')
   await expect.poll(said).toMatch(/^vi\x1b\[\?[\d;]+c$/)
+  // Nor is that answer a key of his: the 15 minutes run on.
+  expect(held!.lastInput).toBe(typedAt)
   const once = said()
   await page.reload()
   await screen.filter({ hasText: 'vi' }).waitFor()
