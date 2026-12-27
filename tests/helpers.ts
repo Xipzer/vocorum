@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { hubPaths, initHub } from '../src/config.ts'
 import { Hub, type HubOptions } from '../src/hub.ts'
+import { choose } from '../src/night-copy.ts'
 import { SoftAuthenticator } from './authenticator.ts'
 import type { Browser, BrowserContext, BrowserType, Locator, Page, Route } from 'playwright-core'
 
@@ -20,6 +21,8 @@ export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions, g
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-test-'))
   const paths = hubPaths(root)
   const config = initHub(paths, { tailscaleLogin })
+  // For its backup a hub runs its own program once more, ten minutes after its start. Here that is the test.
+  choose(paths, 'off')
   const webDir = path.join(root, 'web')
   fs.mkdirSync(webDir)
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>hub</title>')

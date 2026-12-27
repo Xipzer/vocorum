@@ -8,7 +8,7 @@
 
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { cleanIos, launchIos } from './ios.ts'
+import { appOnMac, cleanIos, launchIos } from './ios.ts'
 import { throwawayHub } from './hub.ts'
 import { WATCHES } from './why.ts'
 
@@ -17,7 +17,7 @@ const NOBODY = '100.64.0.1'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const mac = process.env['VOCORUM_E2E_MAC'] ?? 'mac'
-const app = process.argv[2]!, hub = await throwawayHub(), { port, httpPort } = hub.hub.privateListener!
+const app = appOnMac(process.argv[2]), hub = await throwawayHub(), { port, httpPort } = hub.hub.privateListener!
 const ssh = (...args: string[]) => spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ...args], { stdio: ['pipe', 'pipe', 'inherit'] })
 // The hub as the Mac sees it; without this nothing listens there.
 const forward = () => ssh('-o', 'ExitOnForwardFailure=yes', '-N', '-R', `127.0.0.1:${port}:127.0.0.1:${port}`, '-R', `127.0.0.1:${httpPort}:127.0.0.1:${httpPort}`, mac)

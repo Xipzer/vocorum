@@ -14,6 +14,12 @@ const DATA = `data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data)`
 export const IOS_SAID = (since: string) => `xcrun simctl spawn "$udid" log show ${since} --style compact --predicate 'subsystem == "${BUNDLE}" AND eventMessage CONTAINS "[stderr]"' 2>/dev/null`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** The app a test was given, before it cleans or starts anything: one that is on the Mac. */
+export function appOnMac(app: string | undefined) {
+  if (!app?.endsWith('.app') || bash(`[ -d ${app} ] && echo there || true`) !== 'there') throw new Error(`Not an app on the Mac: ${app}`)
+  return app
+}
+
 let forward: ChildProcess | null = null
 
 /// `link` empty: started again as it is there.

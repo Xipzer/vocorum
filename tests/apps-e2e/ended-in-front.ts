@@ -2,11 +2,11 @@
 //
 //   node --import tsx tests/apps-e2e/ended-in-front.ts '<the Simulator app on the Mac>'
 
-import { cleanIos, launchIos } from './ios.ts'
+import { appOnMac, cleanIos, launchIos } from './ios.ts'
 import { throwawayHub } from './hub.ts'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const app = process.argv[2]!, hub = await throwawayHub(), { port, httpPort } = hub.hub.privateListener!
+const app = appOnMac(process.argv[2]), hub = await throwawayHub(), { port, httpPort } = hub.hub.privateListener!
 const told = () => hub.hub.uiBundles.kept().filter((r) => r.status === 'crash').map((r) => r.reason)
 const KILL = 'kill -ABRT $(xcrun simctl spawn "$udid" launchctl list | awk "/UIKitApplication:dev.xipz.vocorum/ {print \\$1}")'
 let failed = 0

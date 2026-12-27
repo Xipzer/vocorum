@@ -14,6 +14,7 @@ import { Charge } from '../../src/charge.ts'
 import { hubPaths, initHub, loadConfig } from '../../src/config.ts'
 import { OWNER_FILE } from '../../src/folder-owner.ts'
 import { Hub } from '../../src/hub.ts'
+import { choose } from '../../src/night-copy.ts'
 import { appPairLink } from '../../src/private-listener.ts'
 import { launchLinux } from './linux.ts'
 
@@ -96,6 +97,7 @@ export async function twoHubs(app: string): Promise<string> {
   try {
     const paths = hubPaths(one)
     const config = initHub(paths, { privateListener: { address: FIRST, port, httpPort, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } })
+    choose(paths, 'off') // as in startTestHub
     fs.mkdirSync(path.join(one, 'web'))
     const made = new Hub({ paths, config, port: 0, webDir: path.join(one, 'web') })
     await made.start()

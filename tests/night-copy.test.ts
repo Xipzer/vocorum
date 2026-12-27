@@ -26,6 +26,8 @@ import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice
+/** A test's hub makes no backup unless it is asked to. */
+const withBackup = async () => { const made = await startTestHub(); choose(made.paths, 'here'); return made }
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-night-'))
 const at = (...parts: string[]) => path.join(work, ...parts)
 const program = RESTIC
@@ -52,7 +54,7 @@ const PICTURE = 'a picture of a cat'
 
 beforeAll(async () => {
   if (!ready) return
-  t = await startTestHub()
+  t = await withBackup()
   initHub(t.paths, { port: t.hub.port })
   owner = await pairedDevice(t.hub, 'phone')
   await owner.json('/client/secrets', { method: 'POST', json: { name: 'EXAMPLE_KEY', value: 'made-up value', machines: [] } })
@@ -405,7 +407,7 @@ test.skipIf(!ready || process.platform === 'win32')('what a restore that was kil
 }, 60_000)
 
 test.skipIf(!ready || process.platform === 'win32')('ended with the hub at one moment and another, restic with it: the store stays good, the hub keeps its log, and the next night is whole', async () => {
-  const own = await startTestHub()
+  const own = await withBackup()
   try {
     initHub(own.paths, { port: own.hub.port })
     const store: Store = { at: path.join(computer(own.paths.root), 'backups/nightly'), key: null }
@@ -522,7 +524,7 @@ test.skipIf(process.platform === 'win32')('a stop of the hub ends the job and wh
 }, 60_000)
 
 test('a chosen place without a backup for 14 days is told once, to the owner alone: again only after one there worked and they stopped', async () => {
-  const own = await startTestHub(), DAY = 86_400_000
+  const own = await withBackup(), DAY = 86_400_000
   try {
     const told = vi.spyOn(own.hub.notifications, 'tellOwner').mockResolvedValue({ sent: 1, failed: 0 })
     const choice = (more: object) => fs.writeFileSync(path.join(own.paths.root, 'backup.json'), JSON.stringify(more))
@@ -570,7 +572,7 @@ test('a chosen place without a backup for 14 days is told once, to the owner alo
 }, 60_000)
 
 test('one notice that fails keeps no other back, and is said the next night', async () => {
-  const own = await startTestHub(), DAY = 86_400_000, folder = 'sftp:sam@attic:/backups'
+  const own = await withBackup(), DAY = 86_400_000, folder = 'sftp:sam@attic:/backups'
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
   try {
     const told = vi.spyOn(own.hub.notifications, 'tellOwner').mockResolvedValue({ sent: 1, failed: 0 })
