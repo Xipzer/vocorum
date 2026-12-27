@@ -112,6 +112,10 @@ struct AppState {
   // adopt it, in which case the windows are created before the first scene connects
   scene_less_windows: Vec<id>,
   did_first_scene_connect: bool,
+  // Scenes connected before the app is set up, each until it comes to the front: see `connect_scene`
+  waiting_scenes: Vec<(Retained<UIScene>, Retained<UISceneConnectionOptions>)>,
+  // the system started the app for a background URL session, which the app itself has to go on with
+  is_woken_for_session: bool,
   // set once the queued windows were flushed and `StartCause::Init` was emitted,
   // either from the application delegate or from the first scene connection
   is_app_ready: bool,
@@ -169,6 +173,8 @@ impl AppState {
           windows_for_next_scenes: Vec::new(),
           scene_less_windows: Vec::new(),
           did_first_scene_connect: false,
+          waiting_scenes: Vec::new(),
+          is_woken_for_session: false,
           is_app_ready: false,
         });
       }
@@ -488,7 +494,7 @@ pub unsafe fn unitialized_scene() -> Option<Retained<UIWindowScene>> {
   let application = UIApplication::sharedApplication(mtm);
   for scene in application.connectedScenes().iter() {
     if let Some(window_scene) = scene.downcast_ref::<UIWindowScene>() {
-      if scene::is_app_scene(&scene) && window_scene.windows().count() == 0 {
+      if scene::is_app_scene(&scene) && !is_waiting(&scene) && window_scene.windows().count() == 0 {
         return Some(window_scene.retain());
       }
     }
@@ -504,7 +510,7 @@ pub unsafe fn first_window_scene() -> Option<Retained<UIWindowScene>> {
   application
     .connectedScenes()
     .iter()
-    .filter(|scene| scene::is_app_scene(scene))
+    .filter(|scene| scene::is_app_scene(scene) && !is_waiting(scene))
     .find_map(|scene| scene.downcast_ref::<UIWindowScene>().map(|s| s.retain()))
 }
 
@@ -520,7 +526,56 @@ pub unsafe fn scene_by_id(id: &str) -> Option<Retained<UIScene>> {
   None
 }
 
+// The system connects a scene also as it starts the app behind another one, for instance for a push that
+// shows nothing. An app that is set up then makes its windows and pages for nobody. So a scene waits
+// until it enters the foreground, which on an ordinary start follows at once. Nothing tells the two
+// starts apart here: the application is still "in the background" as the first scene connects.
 pub unsafe fn connect_scene(scene: &UIScene, options: &UISceneConnectionOptions) {
+  {
+    let mut this = AppState::get_mut();
+    if !this.did_first_scene_connect && !this.is_woken_for_session {
+      this.waiting_scenes.push((scene.retain(), options.retain()));
+      return;
+    }
+  }
+  set_up_scene(scene, options);
+}
+
+// requires main thread
+pub unsafe fn connect_waiting_scene(scene: &UIScene) {
+  let waiting = take_waiting_scene(scene);
+  if let Some((scene, options)) = waiting {
+    set_up_scene(&scene, &options);
+  }
+}
+
+// None when this one does not wait
+unsafe fn take_waiting_scene(scene: &UIScene) -> Option<(Retained<UIScene>, Retained<UISceneConnectionOptions>)> {
+  let mut this = AppState::get_mut();
+  let at = this.waiting_scenes.iter().position(|(waiting, _)| ptr::eq(&**waiting, scene))?;
+  Some(this.waiting_scenes.remove(at))
+}
+
+unsafe fn is_waiting(scene: &UIScene) -> bool {
+  AppState::get_mut().waiting_scenes.iter().any(|(waiting, _)| ptr::eq(&**waiting, scene))
+}
+
+// requires main thread
+pub unsafe fn forget_waiting_scene(scene: &UIScene) {
+  drop(take_waiting_scene(scene));
+}
+
+// requires main thread
+pub unsafe fn woken_for_session() {
+  AppState::get_mut().is_woken_for_session = true;
+  loop {
+    let next = AppState::get_mut().waiting_scenes.first().map(|(scene, _)| scene.clone());
+    let Some(scene) = next else { break };
+    connect_waiting_scene(&scene);
+  }
+}
+
+unsafe fn set_up_scene(scene: &UIScene, options: &UISceneConnectionOptions) {
   let did_first_scene_connect = AppState::get_mut().did_first_scene_connect;
   let is_first_scene = !did_first_scene_connect;
   // on scene mode, we run on_app_ready() when the main scene is connected
@@ -958,6 +1013,10 @@ pub unsafe fn is_terminated() -> bool {
 // requires main thread
 pub unsafe fn terminated() {
   let mut this = AppState::get_mut();
+  // ended behind, before its first scene came to the front: there is no event loop to tell
+  if !this.is_app_ready {
+    return;
+  }
   let mut event_handler = this.terminated_transition();
   let mut control_flow = this.control_flow;
   drop(this);

@@ -1,13 +1,17 @@
 # Changes to tao since 0.37.3
 
 This copy of tao (Tauri Programme and the winit contributors, Apache-2.0) is the crates.io release 0.37.3 without its
-examples, with one change taken from tao 0.38.0 and ten of our own.
+examples, with one change taken from tao 0.38.0 and eleven of our own.
 
 - `src/platform_impl/ios/app_state.rs` and `scene.rs`: a link that starts an app which declares a scene reaches it
   (upstream `03cdd986`, pull request 1376). In 0.37.3 that link was lost.
 - The same two files: only a scene with the role of an app window starts the app or gets its window. With a monitor or
   AirPlay connected at the start, that screen's scene may come first and would have taken the window. Ours: 0.38.0
   does not have it, so offer it upstream or carry it over before this folder goes.
+- The same two files and `view.rs`: the app is set up as its scene comes to the front, not as it connects. iOS connects one
+  also where it starts the app behind another, for a push that shows nothing, and the app made its page and its line to the
+  hub for nobody. Where iOS starts the app for a background URL session it is set up at once, as before: the app has to go
+  on with its files. Ours; 0.38.0 has the same fault, so offer it upstream or carry it over before this folder goes.
 - `src/platform_impl/ios/window.rs`: a window that ends says so (`WindowEvent::Destroyed`), as on every other system.
   Without it Tauri keeps the window's name and its page for ever, and none of that name can be made again. Ours too.
 - `src/platform_impl/ios/view.rs`: the app delegate answers `application:handleEventsForBackgroundURLSession:` with a

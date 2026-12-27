@@ -147,6 +147,7 @@ define_class!(
           return;
         }
 
+        app_state::forget_waiting_scene(scene);
         handle_scene_window_events(scene, || WindowEvent::Destroyed);
       }
     }
@@ -169,6 +170,9 @@ define_class!(
     #[unsafe(method(sceneWillEnterForeground:))]
     fn sceneWillEnterForeground(&self, scene: &UIScene) {
       unsafe {
+        if is_app_scene(scene) {
+          app_state::connect_waiting_scene(scene);
+        }
         handle_scene_window_events(scene, || WindowEvent::Resumed);
       }
     }

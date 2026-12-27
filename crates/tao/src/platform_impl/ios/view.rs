@@ -747,6 +747,7 @@ pub fn create_delegate_class() {
   // this notification and calls `done` (a block) once its events are handled
   extern "C-unwind" fn background_session(_: &Object, _: Sel, _: id, session: id, done: id) {
     unsafe {
+      app_state::woken_for_session();
       let string = |bytes: &'static [u8]| -> id {
         msg_send![class!(NSString), stringWithUTF8String: bytes.as_ptr() as *const c_char]
       };
