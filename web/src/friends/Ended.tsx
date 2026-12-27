@@ -6,6 +6,7 @@ import { api, ApiError, type EndedAccess } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
 import { NewCode } from '../SettingsPeople.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { longDay } from '../time-format.ts'
 import { Waits } from '../WaitRing.tsx'
 import { openOutside } from '../outside.ts'
 
@@ -94,7 +95,7 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
           <FormError>{failed}</FormError>
           <p>{[
             added.length === 0 && 'Nothing that the hub knows of.',
-            ended.since !== null && `Since ${new Date(ended.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. Earlier is not known.`,
+            ended.since !== null && `Since ${longDay(ended.since)}. Earlier is not known.`,
             ended.missing.includes('routine') && 'Routines could not be checked.',
           ].filter(Boolean).join(' ')} Not listed: programs or keys put on this computer. Ask your agent to look.</p>
         </>}

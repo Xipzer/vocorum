@@ -12,6 +12,7 @@ import { initials } from './ServerRail.tsx'
 import { Radios } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { machineName, store, useStore } from './store.ts'
+import { numberText } from './time-format.ts'
 
 const WORKING = new Set(['look', 'switch', 'history', 'back'])
 const STAGE = {
@@ -20,7 +21,7 @@ const STAGE = {
   history: 'Starting Discord and Vocorum together.',
   back: 'Starting your own Kimaki on Discord again.',
 }
-const count = (n: number, one: string) => `${n.toLocaleString('en-GB')} ${one}${n === 1 ? '' : 's'}`
+const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`
 
 const some = (all: string[]) => (all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', '))
 

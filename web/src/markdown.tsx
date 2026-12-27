@@ -24,6 +24,7 @@ import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, mayBreak, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
 import { useFold } from './found.ts'
+import { ENGLISH } from './time-format.ts'
 import { byWords, refold } from './unfold.ts'
 import { shareOrigin } from './native.ts'
 import { chatLink } from '../../src/chat-link.ts'
@@ -133,7 +134,7 @@ function formatTimestamp(date: Date, style = 'f'): string {
     f: { dateStyle: 'long', timeStyle: 'short', ...hourCycle() },
     F: { dateStyle: 'full', timeStyle: 'short', ...hourCycle() },
   }
-  return date.toLocaleString(undefined, options[style] ?? options['f'])
+  return date.toLocaleString(ENGLISH, options[style] ?? options['f'])
 }
 
 // The hub strips its origin from attachment URLs in message text. INLINE

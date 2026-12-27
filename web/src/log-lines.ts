@@ -1,3 +1,5 @@
+import { numberText } from './time-format.ts'
+
 // The lines of one or more logs as one list (Logs.tsx): joined over time, in the order they were written, and with
 // what repeats folded to one row that says how often, since when and between what numbers.
 export type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
@@ -43,7 +45,7 @@ function rangeOf(lines: readonly LogLine[]): string {
   let at = -1
   for (const m of [...text.matchAll(NUMBER)].slice(moved[0]!, moved[0]! + 1)) at = m.index + m[0].length
   const unit = /^ ?(?:ms|s|min|h|KB|MB|GB|%)(?![\w])/.exec(text.slice(at))?.[0] ?? ''
-  return `${Math.min(...values).toLocaleString('en-GB')} to ${Math.max(...values).toLocaleString('en-GB')}${unit}`
+  return `${numberText(Math.min(...values))} to ${numberText(Math.max(...values))}${unit}`
 }
 
 // A problem said this often or less in the lines held is news: what repeated before it stays apart from what repeats after it, so what led to it can still be read above it.

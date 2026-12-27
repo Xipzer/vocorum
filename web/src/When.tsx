@@ -7,6 +7,7 @@ import { failureText } from './failure.ts'
 import { cronFor, remindTime, whenPicker, type Repeat, type WhenSpec } from './remind.ts'
 import { store } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
+import { formatted, timeZone } from './time-format.ts'
 import { Waits } from './WaitRing.tsx'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -35,8 +36,8 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
   const [error, setError] = useState<string | null>(null)
   const at = new Date(`${date}T${time}`)
   const valid = !Number.isNaN(at.getTime()) && (repeat !== 'once' || at.getTime() > Date.now())
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const weekday = Number.isNaN(at.getTime()) ? '' : at.toLocaleDateString(undefined, { weekday: 'long' })
+  const zone = timeZone()
+  const weekday = Number.isNaN(at.getTime()) ? '' : formatted(at, 'longWeekday')
   // Closed while it was being saved: a refusal is said where he is.
   const open = useRef(true)
   useEffect(() => { open.current = true; return () => { open.current = false } }, [])

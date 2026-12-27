@@ -11,6 +11,7 @@ import { lastRead } from '../last-read.ts'
 import { Outlines } from '../Outlines.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { store } from '../store.ts'
+import { numberText } from '../time-format.ts'
 import { whileSeen } from '../while-seen.ts'
 
 export const hasSpeed = () => store.data.state?.hub_owner === true && store.data.state.features?.includes('telemetry-speed') === true
@@ -59,7 +60,7 @@ function Row({ row }: { row: SpeedRow }) {
       <b className="sp-word" data-tone={tone ?? undefined}>{tone ? SAID[tone] : 'Too few to say'}</b>
       <span className="sp-time num">
         {tone && <>usually {time(mid!)}, one in ten over {time(tenth!)}{was !== undefined && changed(mid!, was) && <>, {time(was)} before that</>} · </>}
-        {tone ? `the last ${n.toLocaleString()} times` : n === 1 ? 'once' : `${n.toLocaleString()} times`}
+        {tone ? `the last ${numberText(n)} times` : n === 1 ? 'once' : `${numberText(n)} times`}
       </span>
     </li>
   )
@@ -70,7 +71,7 @@ const FIRST = [['open-', 'Opening a chat'], ['start-', 'Starting the app']] as c
 
 function Device({ device }: { device: SpeedDevice }) {
   const { name, rows, counts, wrong } = device, has = (kind: string) => rows.some((r) => r.id.startsWith(kind))
-  const also = [wrong && `felt wrong ${wrong === 1 ? 'once' : `${wrong} times`}`, ...COUNTED.map(([id, one, more]) => { const n = counts[id]; return n && `${n.toLocaleString()} ${n === 1 ? one : more}` })].filter(Boolean).join(', ')
+  const also = [wrong && `felt wrong ${wrong === 1 ? 'once' : `${wrong} times`}`, ...COUNTED.map(([id, one, more]) => { const n = counts[id]; return n && `${numberText(n)} ${n === 1 ? one : more}` })].filter(Boolean).join(', ')
   return (
     <section className="ov-section" aria-label={name}>
       <h3>{name}</h3>

@@ -25,7 +25,7 @@ import { fromSlash, hasName, plainText } from './command-text.ts'
 import { fadeEnds, wheelAlong } from './row-ends.ts'
 import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
-import { motion, plain } from './text.ts'
+import { motion, plain, timeZone } from './text.ts'
 import { score } from './Switcher.tsx'
 import { earlierTitles } from './thread-names.ts'
 import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
@@ -1930,7 +1930,7 @@ export function Composer({
       const going: Going = schedulesStart ? startNow() : {}
       const request: ScheduleRequest = {
         channel_id: channelId, content: expanded, ...(flags && { flags }),
-        ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
+        ...('cron' in when ? { cron: when.cron, zone: timeZone() } : { at: when.at }),
         ...deliveryFields({ ...when, ...going }), ...answers, ...(attached.length > 0 && scheduledFiles(attached)),
       }
       const uncertain = () => { store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channelId) } }) }

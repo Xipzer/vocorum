@@ -15,11 +15,12 @@ import { LoadingMark } from '../LoadingRows.tsx'
 import { isPrivate } from '../perms.ts'
 import { store } from '../store.ts'
 import { Switch } from '../Switch.tsx'
+import { numberText } from '../time-format.ts'
 import { Waits } from '../WaitRing.tsx'
 import { GuestCode } from './GuestCode.tsx'
 import { mayShare, shareApi, shareHost, type Found, type NewGuest, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
 
-const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
+const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`
 const both = (parts: Array<string | false>, last = 'and') => {
   const said = parts.filter(Boolean)
   return said.length < 2 ? said.join('') : `${said.slice(0, -1).join(', ')} ${last} ${said.at(-1)}`

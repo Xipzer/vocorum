@@ -16,7 +16,7 @@ import { LoadingMark } from '../LoadingRows.tsx'
 import { sessionActions } from '../session-actions.ts'
 import { Confirm } from '../SettingsKit.tsx'
 import { store } from '../store.ts'
-import { headTime } from '../text.ts'
+import { dayMonth, headTime, nearDay } from '../text.ts'
 import { Waits } from '../WaitRing.tsx'
 import { mayShare, readsHere } from './guests.ts'
 import { looksAway } from '../native.ts'
@@ -204,8 +204,7 @@ function Shares({ shares, read, children: none }: { shares: PersonShare[]; read:
 const KIND = { category: 'folder', channel: 'hash', thread: 'thread' } as const
 const since = (from: number | null) => {
   if (from === null) return 'everything so far'
-  const day = new Date(from)
-  return `from ${day.toDateString() === new Date().toDateString() ? 'today' : day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} on`
+  return `from ${nearDay(from) === 'Today' ? 'today' : dayMonth(from)} on`
 }
 
 function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: PersonShare; kept?: Kept<PersonShare>; busy: boolean; failed: boolean; read: () => Promise<void>; onStop: () => void; onOver: () => void }) {

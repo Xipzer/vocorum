@@ -9,7 +9,7 @@ import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { jobEnds } from '../../src/ends.ts'
 import { amount, hasCancelStatus, measured, part, reached, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
-import { clock } from './text.ts'
+import { clock, numberText } from './text.ts'
 import { historicalJobText, legacyOutcome, readMeter, type Outcome } from './job-outcome.ts'
 import type { BackgroundItem, Message } from './api.ts'
 import { mayStopBackground, stopBackground, useThreadBackground } from './background.ts'
@@ -188,7 +188,7 @@ function JobMeter({ job, open }: { job: Job; open: boolean }) {
   return <span className="job-meter num">
     <span className="job-track" aria-hidden="true"><i style={{ width: `${part(job)}%` }} /></span>
     {/* Opened, its report says how far: here it stays for the row's spoken name. */}
-    <span className={open ? 'visually-hidden' : undefined}>{jobEnds(job) ? reached(job) : `${value.toLocaleString()} done · ${left.toLocaleString()} left`}</span>
+    <span className={open ? 'visually-hidden' : undefined}>{jobEnds(job) ? reached(job) : `${numberText(value)} done · ${numberText(left)} left`}</span>
   </span>
 }
 

@@ -11,6 +11,7 @@ import { STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
 import { lastOwner } from './kept-owner.ts'
 import { lastRead } from './last-read.ts'
 import { grantGuard, store, useGrant, type PageCards } from './store.ts'
+import { numberText } from './time-format.ts'
 
 export type JobState = 'running' | 'stalled' | 'done' | 'failed'
 export type Job = {
@@ -445,15 +446,14 @@ export const waits = (j: Pick<Job, 'state' | 'waiting'>) => j.state === 'running
 
 /** How far, in words. Zero is a meaningful position for a job with a max, and the last one of a failed job. */
 export function amount(j: Progress) {
-  const said = (n: number) => n.toLocaleString()
-  if (j.state === 'done' && (j.max === null || j.value === null)) return j.value ? `${said(j.value)}${j.unit ? ` ${j.unit}` : ''} · 100%` : '100%'
+  if (j.state === 'done' && (j.max === null || j.value === null)) return j.value ? `${numberText(j.value)}${j.unit ? ` ${j.unit}` : ''} · 100%` : '100%'
   if (j.value === null || (j.value === 0 && !measured(j) && j.state !== 'failed')) return ''
-  if (j.max === null) return `${said(j.value)}${j.unit ? ` ${j.unit}` : ''}`
+  if (j.max === null) return `${numberText(j.value)}${j.unit ? ` ${j.unit}` : ''}`
   const pct = percent(j), far = reached(j)
   return far !== `${pct}%` && (pct || j.state === 'failed') ? `${far} · ${pct}%` : far
 }
 /** The same without its percent, of a job with a number to reach: "512 of 1,204 pictures". */
-export const reached = (j: Progress) => (j.unit === '%' && j.max === 100 ? `${percent(j)}%` : `${j.value!.toLocaleString()} of ${j.max!.toLocaleString()}${j.unit ? ` ${j.unit}` : ''}`)
+export const reached = (j: Progress) => (j.unit === '%' && j.max === 100 ? `${percent(j)}%` : `${numberText(j.value!)} of ${numberText(j.max!)}${j.unit ? ` ${j.unit}` : ''}`)
 export const percent = (j: Progress) => (j.value === null || j.max === null ? null : Math.floor(part(j)!))
 /** How far of 100, not rounded: where the bar stands (the words round down to a whole percent). */
 export const part = (j: Progress) => (j.value === null || j.max === null ? null : Math.max(0, Math.min(100, (j.value / j.max) * 100)))

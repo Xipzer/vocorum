@@ -7,6 +7,7 @@ import { useCopyMark } from './clipboard.tsx'
 import type { Component } from './api.ts'
 import { useUnanswered, type Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { numberText } from './time-format.ts'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { ALWAYS, CUT, OUTSIDE, permissionButtons, permissionTitle, type PermissionAsk } from '../../src/permission-ask.ts'
 import { useGuest } from './guests/frames.ts'
@@ -63,7 +64,7 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       )}
       {ask.above && !ask.above.missing && !ask.above.lost && <p className="approval-note">All of it is shown above.</p>}
       {ask.above?.lost && <p className="approval-note"><b>Part of the text above could not be sent.</b> If in doubt, deny it.</p>}
-      {Boolean(ask.above?.missing) && <p className="approval-note"><b>The last {ask.above!.missing.toLocaleString('en')} of {ask.above!.of.toLocaleString('en')} characters are not shown.</b> The rest is above. If in doubt, deny it.</p>}
+      {Boolean(ask.above?.missing) && <p className="approval-note"><b>The last {numberText(ask.above!.missing)} of {numberText(ask.above!.of)} characters are not shown.</b> The rest is above. If in doubt, deny it.</p>}
       {open && ask.cut && <p className="approval-note">{CUT}</p>}
       {open ? (
         <div className="approval-actions">

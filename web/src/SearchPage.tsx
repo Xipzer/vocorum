@@ -27,7 +27,7 @@ import { byId, DM_GUILD, dmName, firstPageIn, grantGuard, grantOf, isDm, nameOfU
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
-import { fromTime, messageWords, plain } from './text.ts'
+import { fromTime, messageWords, numberText, plain } from './text.ts'
 import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -694,7 +694,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       </button>
     )
   }
-  const count = total !== null ? `${total.toLocaleString()}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : null
+  const count = total !== null ? `${numberText(total)}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : null
   const result = (r: SearchResult) => {
     const { message: m } = r
     // Search may have started before a rename. The current directory owns

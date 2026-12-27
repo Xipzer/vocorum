@@ -11,7 +11,7 @@ import { E } from './emoji.tsx'
 import { haptic } from './haptics.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { machineLabel, plain, wallHue } from './text.ts'
+import { longDay, machineLabel, plain, wallHue } from './text.ts'
 import { awaySince, useComputer } from './computer-away.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { goTo } from './layers.ts'
@@ -226,7 +226,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machineLabel(machine)} · {STATUS_TEXT[status]}</div></>}
           {since && <div className="profile-since">
             <div className="profile-heading">Member since</div>
-            <time dateTime={since}>{new Date(since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>
+            <time dateTime={since}>{longDay(since)}</time>
           </div>}
           {held}
         </>} />}

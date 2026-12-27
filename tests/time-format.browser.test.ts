@@ -100,3 +100,17 @@ for (const [name, mode] of MODES)
       await p.context().close()
     }
   }, 120_000)
+
+// The app's words are English, so its days and months are too, whatever the browser speaks: in the order of that
+// language's own dates, and on its own clock.
+for (const [locale, shape, day] of [
+  ['de-DE', TWENTY_FOUR, /^\w+day,? \d{1,2} \w+ \d{4} at \d{2}:\d{2}$/],
+  ['ar-EG', '\\d{1,2}:\\d{2}\\s[ap]m', /^\w+day,? \d{1,2} \w+ \d{4} at \d{1,2}:\d{2}\s[ap]m$/],
+  ['ja-JP', TWENTY_FOUR, /^\w+day, \w+ \d{1,2}, \d{4} at \d{2}:\d{2}$/],
+] as const) test.skipIf(!behaviour)(`a computer whose browser speaks ${locale}: its clock, and days and months in English`, async () => {
+  const p = await open('desktop', 'auto', locale)
+  await expectTimes(p, shape)
+  expect(await p.locator('.chat-history .message-time').first().getAttribute('title')).toMatch(day)
+  // Nor a month, a figure or a word of that language anywhere else on the page.
+  expect((await p.locator('body').innerText()).match(/[\u0600-\u06ff\u3040-\u30ff\u4e00-\u9fff]+|\b(?:Dezember|Dez|Sonntag|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Uhr)\b/g)).toBeNull()
+})

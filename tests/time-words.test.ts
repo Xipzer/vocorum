@@ -1,8 +1,8 @@
-// Times and days as the app writes them (web/src/time-format.ts): one moment has one form wherever it is shown.
+// Times and days as the app writes them (web/src/time-format.ts): one moment has one form wherever it is shown, in English.
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ageIn, agoIn, ahead, clock, dateTime, dayLine, dayMonth, dayYear, fromTime, listAgo, longDay, nearDay, relative, seenTime, shortAgo } from '../web/src/time-format.ts'
+import { ageIn, agoIn, ahead, clock, dateTime, dayLine, dayMonth, dayYear, englishFor, fromTime, listAgo, longDay, nearDay, relative, seenTime, shortAgo } from '../web/src/time-format.ts'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(15, 0, 20)) })
@@ -50,10 +50,23 @@ test('a month back it is the day itself, but for the list of messages, which cou
   expect([shortAgo(month), listAgo(month), listAgo(year)]).toEqual([dayMonth(month), '1mo', '1y'])
 })
 
+test('an English browser keeps its own order of day and month, and any other has the order of its own dates', () => {
+  const own = ['en-GB', 'en-US', 'en-AU', 'en-CA', 'en']
+  expect(own.map(englishFor)).toEqual(own)
+  expect(['de-DE', 'ar-EG', 'fr', 'pt-BR', 'ru-RU'].map(englishFor)).toEqual(Array(5).fill('en-GB'))
+  expect(['ja-JP', 'zh-CN', 'ko-KR', 'hu-HU'].map(englishFor)).toEqual(Array(4).fill('en-US'))
+})
+
 // Every file of the app, line by line, but for the one place that may.
 const web = path.resolve(import.meta.dirname, '../web/src')
 const lines = (fs.readdirSync(web, { recursive: true }) as string[]).filter((file) => /\.tsx?$/.test(file) && file !== 'time-format.ts')
   .flatMap((file) => fs.readFileSync(path.join(web, file), 'utf8').split('\n').map((line, i) => ({ file, at: `${file}:${i + 1}`, line })))
+
+test('no date and no number follows the language of the browser: every one asks time-format.ts, or names its English', () => {
+  const loose = /(?:\.toLocale(?:Date|Time)?String|\bIntl\.(?:DateTimeFormat|NumberFormat|RelativeTimeFormat|PluralRules|ListFormat|DurationFormat))\(\s*(?:\)|undefined|\[|navigator)/
+  expect(loose.test('n.toLocaleString()') && loose.test("new Intl.DateTimeFormat(undefined, { hour: 'numeric' })") && !loose.test("n.toLocaleString('en-US')")).toBe(true)
+  expect(lines.filter((l) => loose.test(l.line)).map((l) => l.at), 'write it with a function of time-format.ts').toEqual([])
+})
 
 test('no file works out for itself which day was yesterday', () => {
   const byHand = /86_?400_?000\)?\)\.toDateString\(\)|\.setDate\([^)]*\(\) - 1\)/

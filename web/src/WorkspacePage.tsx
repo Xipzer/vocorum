@@ -22,6 +22,7 @@ import { Icon } from './icons.tsx'
 import { FileWords } from './markdown.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
+import { timeZone } from './time-format.ts'
 import { isPhone } from './viewport.ts'
 import { Coming } from './LoadingRows.tsx'
 import { PageOutline } from './Outlines.tsx'
@@ -62,7 +63,7 @@ const hostContext = (frame: HTMLIFrameElement, display: Display, shown: { v: num
   availableDisplayModes: ['inline', 'fullscreen'],
   containerDimensions: { width: Math.round(frame.clientWidth), height: Math.round(frame.clientHeight) },
   locale: navigator.language,
-  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  timeZone: timeZone(),
   platform: isPhone() ? 'mobile' : native ? 'desktop' : 'web',
 })
 

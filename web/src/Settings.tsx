@@ -52,7 +52,7 @@ import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
 import { machineName, byChannelOrder, byId, grantGuard, store, THREAD_TYPES, useGrant, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
-import { clock, leave, machineLabel, motion, plain, relative, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
+import { clock, clockSeconds, dayMonth, leave, machineLabel, motion, plain, relative, saveTimeFormat, shortDate, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
 import { IMAGE_LIMIT, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
@@ -2461,7 +2461,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
               {earlier.map((t) => (
                 <li key={t.at + t.name}>
                   <span>{plain(t.name)}</span>
-                  <time className="num" dateTime={t.at} title={new Date(t.at).toLocaleString()}>{new Date(t.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</time>
+                  <time className="num" dateTime={t.at} title={`${shortDate(new Date(t.at))}, ${clockSeconds(t.at)}`}>{dayMonth(t.at)}</time>
                 </li>
               ))}
             </ol>

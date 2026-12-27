@@ -1,7 +1,23 @@
-// Times and dates as text, in the time format chosen in Appearance. No DOM here: the schedule
+// Times, dates and numbers as text, in the time format chosen in Appearance. No DOM here: the schedule
 // words read by the hub's own tests use it too. text.ts gives these to the app.
 
 import { useSyncExternalStore } from 'react'
+
+// The app speaks English, so its months, weekdays and figures do too, whatever the browser speaks. Every date and number asks
+// this one place which English that is (tests/time-words.test.ts holds it): an English browser keeps its own, and any other has
+// the day and the month in the order its own dates have them.
+const own = new Intl.DateTimeFormat().resolvedOptions().locale
+export function englishFor(language: string) {
+  if (/^en\b/i.test(language)) return language
+  const parts = new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short' }).formatToParts(0).map((p) => p.type)
+  return parts.indexOf('month') < parts.indexOf('day') ? 'en-US' : 'en-GB'
+}
+export const ENGLISH = englishFor(own)
+const numbers = new Intl.NumberFormat(ENGLISH)
+/** A number: "1,234". */
+export const numberText = (n: number) => numbers.format(n)
+/** The time zone of this device: "Europe/London". */
+export const timeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone
 
 // Discord's Appearance setting "Time format": Auto (the device's language decides), 12-hour or
 // 24-hour. Saved on this device; every time the app writes goes through the formatters below.
@@ -25,7 +41,7 @@ export function saveTimeFormat(next: TimeFormat) {
 }
 /** The time format, for a component whose text holds times: it draws again when the choice changes. */
 export const useTimeFormat = () => useSyncExternalStore((l) => (timeListeners.add(l), () => void timeListeners.delete(l)), savedTimeFormat)
-const twelveHour = () => (timeFormat === 'auto' ? /^h1[12]$/.test(new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle ?? '') : timeFormat === '12')
+const twelveHour = () => (timeFormat === 'auto' ? /^h1[12]$/.test(new Intl.DateTimeFormat(own, { hour: 'numeric' }).resolvedOptions().hourCycle ?? '') : timeFormat === '12')
 /** The hour fields of any time the app writes: "5:05 PM" in 12-hour, "17:05" in 24-hour. */
 export const hourOptions = (): Intl.DateTimeFormatOptions => (twelveHour() ? { hour: 'numeric', minute: '2-digit', hour12: true } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 /** The hour cycle alone, for a date and time styled by the language (timeStyle). */
@@ -38,15 +54,19 @@ export const hourCycle = (): Intl.DateTimeFormatOptions => (twelveHour() ? { hou
 const KINDS = {
   time: () => hourOptions(), // 15:45 or 3:45 PM
   seconds: () => ({ ...hourOptions(), second: '2-digit' }), // 15:45:09
-  date: () => ({}), // 24/11/2026, as the computer writes it
+  hour: () => ({ hour: 'numeric', hour12: true }), // 3 PM
+  date: () => ({}), // 24/11/2026
   stamp: () => ({ dateStyle: 'medium', timeStyle: 'short', ...hourCycle() }), // 24 Nov 2026, 15:45
   day: () => ({ weekday: 'short', day: 'numeric', month: 'short', ...hourOptions() }), // Fri 4 Dec 12:05
   when: () => ({ day: 'numeric', month: 'short', ...hourOptions() }), // 4 Dec, 12:05
   weekday: () => ({ weekday: 'short' }), // Fri
+  longWeekday: () => ({ weekday: 'long' }), // Friday
   weekTime: () => ({ weekday: 'short', ...hourOptions() }), // Fri 12:05
   dayMonth: () => ({ day: 'numeric', month: 'short' }), // day and short month
   dayYear: () => ({ day: 'numeric', month: 'short', year: 'numeric' }), // the same with its year
   longDay: () => ({ day: 'numeric', month: 'long', year: 'numeric' }), // with the whole month
+  longDayMonth: () => ({ day: 'numeric', month: 'long' }), // the whole month, no year
+  namedDay: () => ({ weekday: 'long', day: 'numeric', month: 'long' }), // the same with its weekday
   full: () => ({ dateStyle: 'full', timeStyle: 'short', ...hourCycle() }), // Saturday 12 December 2026 at 09:41
 } satisfies Record<string, () => Intl.DateTimeFormatOptions>
 let offset = NaN
@@ -58,7 +78,7 @@ export function formatted(date: Date, kind: keyof typeof KINDS): string {
     offset = now
     formats = {}
   }
-  return (formats[kind] ??= new Intl.DateTimeFormat(undefined, KINDS[kind]())).format(date)
+  return (formats[kind] ??= new Intl.DateTimeFormat(ENGLISH, KINDS[kind]())).format(date)
 }
 type When = string | number | Date
 const at = (t: When) => (t instanceof Date ? t : new Date(t))

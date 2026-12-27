@@ -1,6 +1,7 @@
 // The hub's new versions as a change log: one entry per day, newest first, each with the
 // lines people read: its news. Where nobody wrote any (an older hub, a fork): its "- " notes, else its title.
 import type { News, Release } from '../../src/release-types.ts'
+import { longDay } from './time-format.ts'
 
 type Line = News & { id: string }
 export type ChangeDay = { key: string; label: string; lines: Line[] }
@@ -14,7 +15,7 @@ export function changeDays(releases: Release[]): ChangeDay[] {
     const date = new Date(r.date)
     const key = dayKey(date)
     let day = days.at(-1)
-    if (day?.key !== key) days.push((day = { key, label: date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }), lines: [] }))
+    if (day?.key !== key) days.push((day = { key, label: longDay(date), lines: [] }))
     const news: News[] = r.news ?? (r.notes.length ? r.notes : [r.title]).map((text) => ({ text }))
     news.forEach((line, i) => day.lines.push({ ...line, id: `${r.commit}:${i}` }))
   }

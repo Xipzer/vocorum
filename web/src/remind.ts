@@ -6,6 +6,7 @@ import { api, toReminder, type Reminder } from './api.ts'
 import type { SheetAt, SheetSpec } from './Sheet.tsx'
 import { store } from './store.ts'
 import { clock } from './text.ts'
+import { dayMonth, formatted } from './time-format.ts'
 
 const at9 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0, 0, 0)
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes())
@@ -19,8 +20,8 @@ export function remindTime(ms: number, now = Date.now()): string {
   if (days === 0) return time
   if (days === 1) return `Tomorrow ${time}`
   if (days === -1) return `Yesterday ${time}`
-  if (days > 1 && days < 7) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
-  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
+  if (days > 1 && days < 7) return `${formatted(d, 'weekday')} ${time}`
+  return `${dayMonth(d)} ${time}`
 }
 
 /** The same inside a sentence of the app: "Reminder set for tomorrow 09:00." */

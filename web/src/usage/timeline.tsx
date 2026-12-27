@@ -14,7 +14,7 @@ import { NotLoaded } from '../NotLoaded.tsx'
 import { sessionActions } from '../session-actions.ts'
 import { store, useStore } from '../store.ts'
 import { motion } from '../text.ts'
-import { clock, clockSeconds, hourCycle, useTimeFormat } from '../time-format.ts'
+import { clock, clockSeconds, dayMonth, formatted, hourCycle, useTimeFormat } from '../time-format.ts'
 import { whileSeen } from '../while-seen.ts'
 import { fits } from '../window-fits.ts'
 
@@ -34,9 +34,9 @@ const dayOf = (since: number) => {
   const last = lastDay.get()?.value
   return read.get(String(since)) ?? (last?.since === since ? last : null)
 }
-const dayName = (since: number, short = false) => new Date(since).toLocaleDateString(undefined, short ? { day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' })
+const dayName = (since: number, short = false) => (short ? dayMonth(since) : formatted(new Date(since), 'namedDay'))
 const long = (minutes: number) => (minutes < 1 ? 'under a minute' : [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(' '))
-const hourText = (t: number) => (hourCycle().hour12 ? new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', hour12: true }) : clock(t))
+const hourText = (t: number) => (hourCycle().hour12 ? formatted(new Date(t), 'hour') : clock(t))
 const at = (left: number, width?: number): CSSProperties => ({ left: `${left * 100}%`, ...(width !== undefined && { width: `${width * 100}%` }) })
 
 /** The arrows go from one to the next in it; Tab goes on. */
