@@ -262,7 +262,7 @@ function Ended({ friend, job }: { friend: Friend; job: FriendJob }) {
   const refuse = (e: unknown) => { setError(why(e)); return false }
   const read = () => workApi.changes(id, job.id).then((c) => { setChanges(c); return true }, refuse)
   useEffect(() => { if (open) void read() }, [open, job.id])
-  const plain = changes?.filter((c) => !c.care && !c.yours) ?? [], rest = (changes?.length ?? 0) - plain.length
+  const some = changes?.filter((c) => !c.hidden) ?? [], plain = some.filter((c) => !c.care && !c.yours), rest = (changes?.length ?? 0) - plain.length
   const done = async (act: Promise<{ work: Work; left?: Left[] }>, what: string) => {
     setError(null)
     try {
@@ -273,7 +273,7 @@ function Ended({ friend, job }: { friend: Friend; job: FriendJob }) {
       return !not
     } catch (e) { return refuse(e) }
   }
-  const take = (which: Change[]) => done(workApi.take(id, job.id, which.map((c) => c.file), which.length === changes?.length, which.some((c) => c.yours)), 'Not taken')
+  const take = (which: Change[]) => done(workApi.take(id, job.id, which.map((c) => c.file), which.length === some.length, which.filter((c) => c.yours).map((c) => c.file)), 'Not taken')
   const stand = !open ? (job.back ? 'What you took is in your folder.' : 'The room is closed and empty.') : job.back ? 'Part of it is in your folder.' : 'The room is closed. Your folder is as it was.'
   return (
     <div className="approval">
@@ -300,7 +300,7 @@ function Look({ friendId, jobId, changes, onTake, onLeave, onClose }: { friendId
   const [on, setOn] = useState(() => new Set(changes.filter((c) => !c.care && !c.yours).map((c) => c.file)))
   const picked = changes.filter((c) => on.has(c.file))
   const row = (c: Change) => <ChangedFile key={c.file} friendId={friendId} jobId={jobId} change={c} on={on.has(c.file)} onTick={() => setOn((was) => { const next = new Set(was); if (!next.delete(c.file)) next.add(c.file); return next })} />
-  const yours = changes.filter((c) => c.yours), care = changes.filter((c) => c.care && !c.yours)
+  const yours = changes.filter((c) => c.yours && !c.hidden), hidden = changes.filter((c) => c.hidden), care = changes.filter((c) => c.care && !c.yours && !c.hidden)
   const and = (act: () => Promise<boolean>, close: () => void) => () => act().then((ok) => { if (ok) close(); return ok })
   return (
     <Dialog title="What was changed" className="friend-agents friend-look" onClose={onClose} footer={(close) => <>
@@ -310,6 +310,7 @@ function Look({ friendId, jobId, changes, onTake, onLeave, onClose }: { friendId
       {changes.filter((c) => !c.care && !c.yours).map(row)}
       {care.length > 0 && <><h3>Look at these first</h3><p>They start something by themselves, or tell an agent what to do.</p>{care.map(row)}</>}
       {yours.length > 0 && <><h3>You changed it too</h3><p>If you take one, theirs stands in place of yours.</p>{yours.map(row)}</>}
+      {hidden.length > 0 && <><h3>Hidden from them</h3><p>Yours hold a key, so theirs began empty. Yours stay as they are.</p>{hidden.map((c) => <div key={c.file} className="friend-change"><span>{c.file}</span></div>)}</>}
     </Dialog>
   )
 }

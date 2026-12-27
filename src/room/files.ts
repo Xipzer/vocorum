@@ -17,8 +17,9 @@ export class RoomError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status }
 }
 
-/** `yours`: the owner changed it as well since. `care`: it starts something by itself, or tells an agent what to do. */
-export type Change = { file: string; how: 'new' | 'changed' | 'gone'; size: number; program: boolean; care: boolean; yours: boolean
+/** `yours`: the owner changed it as well since. `care`: it starts something by itself, or tells an agent what to do.
+ *  `hidden`: his holds a key, so the room had it empty. What was written there has nothing of his in it, and never replaces it. */
+export type Change = { file: string; how: 'new' | 'changed' | 'gone'; size: number; program: boolean; care: boolean; hidden: boolean; yours: boolean
   /** Lines, of texts that are not too large. */
   added?: number; removed?: number }
 export type Left = { file: string; why: string }
@@ -178,6 +179,7 @@ export class RoomFiles {
       out.set(file, {
         file, how, size: s ? s.size : 0, program,
         care: (!!s && !s.isFile()) || (!s && w?.[3] !== 'f') || w?.[4] === 1 || secretName(file) || CARE.some((c) => c.test(file)) || (program && !((w?.[2] ?? 0) & 0o111)),
+        hidden: !!now && (w?.[4] === 1 || secretName(file) || GIT_CONFIG.test(file)),
         // A hidden one is not compared: the room's is another by itself.
         yours: w?.[4] === 1 ? false : w && w[3] !== 'd' ? !now || !same(w, now) : !!now && !now.isDirectory(),
       })
@@ -202,8 +204,7 @@ export class RoomFiles {
 
   /** What stands in his folder now, and what would come: null where there is none, or it is no text or too large, or is hidden. */
   private texts(c: Change): { before: string | null; after: string | null } {
-    const hidden = this.read()?.get(c.file)?.[4] === 1 || ((secretName(c.file) || GIT_CONFIG.test(c.file)) && fs.existsSync(path.join(this.share, c.file)))
-    return hidden ? { before: null, after: null } : { before: textOf(this.share, c.file), after: c.how === 'gone' ? null : textOf(this.made, c.file) }
+    return c.hidden ? { before: null, after: null } : { before: textOf(this.share, c.file), after: c.how === 'gone' ? null : textOf(this.made, c.file) }
   }
   look(file: string) {
     const c = this.differ().find((x) => x.file === file)
@@ -212,20 +213,20 @@ export class RoomFiles {
   }
 
   /** Puts these into the owner's folder: ordinary files only, and never along a link. Gives back what was not taken, and why.
-   *  `yours`: he chose theirs over his own change. */
-  take(files: readonly string[], { yours = false } = {}): Left[] {
-    const all = new Map(this.differ().map((c) => [c.file, c])), left: Left[] = []
+   *  `yours`: those where he chose theirs over his own change. */
+  take(files: readonly string[], { yours = [] as readonly string[] } = {}): Left[] {
+    const all = new Map(this.differ().map((c) => [c.file, c])), chosen = new Set(yours), left: Left[] = []
     let sum = 0
     fs.mkdirSync(this.back, { recursive: true, mode: 0o700 })
     for (const file of new Set(files)) {
       const c = all.get(file), no = (why: string) => { left.push({ file, why }) }
       if (!c) { no('not changed'); continue }
-      if (c.yours && !yours) { no('you changed it too'); continue }
+      if (c.yours && !chosen.has(file)) { no('you changed it too'); continue }
       const to = path.join(this.share, file), from = path.join(this.made, file)
       if (!straight(this.share, file)) { no('its folder leads elsewhere'); continue }
       const there = fs.lstatSync(to, { throwIfNoEntry: false })
       if (there && !there.isFile()) { no('something else stands there'); continue }
-      if (there && (secretName(file) || GIT_CONFIG.test(file))) { no('yours has a key in it'); continue }
+      if (c.hidden) { no('yours has a key in it'); continue }
       if (c.how === 'gone') { if (there) { this.note(file, to, null, null); fs.rmSync(to, { force: true }) } continue }
       if (!straight(this.made, file) || !fs.lstatSync(from).isFile()) { no('not an ordinary file'); continue }
       if (c.size > MOST.one || (sum += c.size) > MOST.take) { no('too large'); continue }

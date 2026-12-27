@@ -12,8 +12,8 @@ export type Folder = { id: string; name: string; folder: string; machine: string
 export type SharedChat = { id: string; name: string; chat: string }
 /** `answers`: an agent of his can look for an answer itself. */
 export type Work = { level: Level; answers?: boolean; folders: Array<Folder | SharedChat>; jobs: FriendJob[] }
-/** `care`: starts something by itself, or tells an agent what to do. `yours`: he changed it too while the job ran. */
-export type Change = { file: string; how: 'new' | 'changed' | 'gone'; size: number; program: boolean; care: boolean; yours: boolean; added?: number; removed?: number }
+/** `care`: starts something by itself, or tells an agent what to do. `yours`: he changed it too while the job ran. `hidden`: his holds a key, so they never saw it, and it stays. */
+export type Change = { file: string; how: 'new' | 'changed' | 'gone'; size: number; program: boolean; care: boolean; hidden: boolean; yours: boolean; added?: number; removed?: number }
 export type RecordLine = { at: number; job: string; what: string }
 
 type Now = { work: Work }
@@ -32,6 +32,6 @@ export const workApi = {
   /** Null: there is none, or it is no text, too long, or hidden. */
   file: (friend: string, job: string, name: string) => call<{ before: string | null; after: string | null }>(at(friend, `jobs/${job}/changes/file?name=${encodeURIComponent(name)}`)),
   /** `all`: nothing else of it is wanted. `left`: what was not taken, and why. */
-  take: (friend: string, job: string, files: string[], all: boolean, yours: boolean) => post<Now & { left: Left[] }>(friend, `jobs/${job}/take`, { files, all, yours }),
+  take: (friend: string, job: string, files: string[], all: boolean, yours: string[]) => post<Now & { left: Left[] }>(friend, `jobs/${job}/take`, { files, all, yours }),
   record: (friend: string) => call<{ whole: boolean; entries: RecordLine[] }>(at(friend, 'record')),
 }

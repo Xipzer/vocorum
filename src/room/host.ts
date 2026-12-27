@@ -85,7 +85,7 @@ export class RoomHost {
     if (op === 'changes') return { changes: room ? room.files.changes() : [], back: room?.files.canPutBack ?? false }
     if (!room) throw new RoomError(410, 'There is nothing left of this job any more.')
     if (op === 'look') return room.files.look(String(q['file'] ?? ''))
-    if (op === 'take') return { left: room.files.take(list(q['files']), { yours: q['yours'] === true }), back: room.files.canPutBack }
+    if (op === 'take') return { left: room.files.take(list(q['files']), { yours: list(q['yours']) }), back: room.files.canPutBack }
     if (op === 'back') return { left: room.files.putBack() }
     throw new RoomError(404, 'Not found')
   }

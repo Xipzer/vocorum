@@ -146,7 +146,7 @@ friend's answer, which the agent that asked reads like a page of the web.
 | `POST jobs/:id/yes`, `no`, `stop`, `leave` | `leave` throws the changes away |
 | of a question | in `jobs` `question: true`, `answer`, and the state `draft`: `answer` lies before the owner, or is null and `why` says so. `yes` lets the agent look (409 where none can: `work.answers`), `POST jobs/:id/answer` `{ text }` sends |
 | `POST folders` `{ chat, name }` | shares the thread with this id; asked again nothing changes. 404 for one that can't be |
-| `GET jobs/:id/changes`, `POST jobs/:id/take` `{ files, all, yours }` | each with `file`, `how`, `size`, `program`, `care`, `yours` (he changed it too; taken only with `yours: true`). `left`: what was not taken, and why |
+| `GET jobs/:id/changes`, `POST jobs/:id/take` `{ files, all, yours }` | each with `file`, `how`, `size`, `program`, `care`, `hidden` (his holds a key, so the room had it empty; never taken), `yours` (he changed it too; taken only when its name is in the list `yours`). `left`: what was not taken, and why |
 | `GET jobs/:id/changes/file?name=…` | `before` (his now) and `after`, masked; null where there is none, or it is no text, over 200 KB, or hidden. In `changes`, `added` and `removed` count the lines of texts |
 | `POST jobs/:id/back` | puts back what was taken, while `back` is true. `left` as above |
 | `GET record` | `whole`, `entries` |

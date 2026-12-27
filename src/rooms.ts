@@ -26,7 +26,7 @@ export class Rooms {
   private here: Local | null = null
   private there: MachineAsk<Reply>
   private known: string | null = null
-  /** How long the program here may be silent about one question; a room is opened with a copy of the folder. */
+  /** How long a room's program may be silent about one question, here and there; a room is opened with a copy of the folder. */
   patience = (op: unknown) => (op === 'open' ? 5 * WAIT : 2 * WAIT)
   constructor(private readonly hub: Hub) {
     this.there = new MachineAsk(hub, { event: 'ROOM', feature: ROOMS_FEATURE, waitMs: WAIT, away: { status: 503, message: 'That computer is off, or its Kimaki does not know rooms yet.' } })
@@ -37,7 +37,7 @@ export class Rooms {
 
   async ask(machine: string, op: string, q: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     if (!this.can(machine)) throw new HttpError(503, `${machine} is off, or its Kimaki does not know rooms yet.`)
-    const { status, body } = machine === '' ? await this.local({ op, ...q }) : await this.there.ask(machine, { op, ...q, sum: await this.sum() })
+    const { status, body } = machine === '' ? await this.local({ op, ...q }) : await this.there.ask(machine, { op, ...q, sum: await this.sum() }, this.patience(op))
     if (status !== 200) throw new HttpError(status >= 400 && status < 600 ? status : 502, typeof body?.['error'] === 'string' ? body['error'].slice(0, 300) : 'That computer could not do it.')
     return body
   }

@@ -15,7 +15,7 @@ export class MachineAsk<T> {
   // `away`: what is said when the machine is offline or its Kimaki does not know this question yet.
   constructor(private readonly hub: Hub, private readonly on: { event: string; feature: string; waitMs: number; away: { status: number; message: string } }) {}
 
-  async ask(machine: string, d: Record<string, unknown>): Promise<T> {
+  async ask(machine: string, d: Record<string, unknown>, waitMs = this.on.waitMs): Promise<T> {
     if (this.waiting.size >= MOST) throw new HttpError(429, 'Too many questions to machines at once')
     const request = crypto.randomBytes(9).toString('base64url')
     let timer: NodeJS.Timeout | undefined
@@ -24,7 +24,7 @@ export class MachineAsk<T> {
       await this.hub.queues.back(machine)
       if (this.hub.queues.dispatch(machine, this.on.event, { request, now: Date.now(), ...d }, this.on.feature) === 0) throw new HttpError(this.on.away.status, this.on.away.message)
       return await Promise.race([answer, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new HttpError(504, 'The machine did not answer in time')), this.on.waitMs)
+        timer = setTimeout(() => reject(new HttpError(504, 'The machine did not answer in time')), waitMs)
       })])
     } finally {
       clearTimeout(timer)

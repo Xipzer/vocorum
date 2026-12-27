@@ -87,8 +87,11 @@ describe.each(kinds)('the room: %s', (kind) => {
     const names = ['a.txt', 'src/one.ts', 'src/three.ts', 'src/two.ts']
     expect(room.files.take(names)).toEqual(names.map((file) => ({ file, why: 'you changed it too' })))
     expect(fs.readFileSync(path.join(share, 'a.txt'), 'utf8')).toBe('second, by the owner')
+    // One he chose is no yes to the others.
+    expect(room.files.take(names, { yours: ['src/one.ts'] }).map((l) => l.file)).toEqual(['a.txt', 'src/three.ts', 'src/two.ts'])
+    expect(room.files.putBack()).toEqual([])
     // Chosen by his own hand, and put back.
-    expect(room.files.take(names, { yours: true })).toEqual([])
+    expect(room.files.take(names, { yours: names })).toEqual([])
     expect(fs.readFileSync(path.join(share, 'a.txt'), 'utf8')).toBe('theirs\n')
     expect(room.files.putBack()).toEqual([])
     expect(Object.fromEntries(['a.txt', 'src/one.ts', 'src/three.ts', 'new-of-his.txt'].map((f) => [f, fs.readFileSync(path.join(share, f), 'utf8')]))).toEqual({ 'a.txt': 'second, by the owner', 'src/one.ts': 'his', 'src/three.ts': 'his own three', 'new-of-his.txt': 'made while the job ran' })
@@ -139,9 +142,11 @@ describe.each(kinds)('the room: %s', (kind) => {
     await room.close()
     const all = room.files.changes()
     expect(all.map((c) => [c.file, c.care])).toEqual([['.env', true], ['.git/config', true], ['src/config.ts', true]])
+    expect(all.every((c) => c.hidden)).toBe(true)
     // Neither is his key said where he looks at what changed.
     for (const c of all) expect(room.files.look(c.file)).toEqual({ before: null, after: null })
-    expect(room.files.take(['.env', '.git/config'], { yours: true })).toEqual([{ file: '.env', why: 'yours has a key in it' }, { file: '.git/config', why: 'yours has a key in it' }])
+    expect(room.files.take(all.map((c) => c.file), { yours: all.map((c) => c.file) })).toEqual(all.map((c) => ({ file: c.file, why: 'yours has a key in it' })))
+    expect(fs.readFileSync(path.join(share, 'src/config.ts'), 'utf8')).toContain(key)
     expect(fs.readFileSync(path.join(share, '.env'), 'utf8')).toBe('MADE_UP=1')
     await room.clear()
   })

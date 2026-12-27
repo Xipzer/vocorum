@@ -46,7 +46,9 @@ export type Job = { id: string; friend: string; side: 'gives' | 'asks'; share: s
   /** A question is answered and not worked on: `what` is the question. `answer`: before it is sent, a draft for the owner alone. */
   question: boolean; answer: string | null
   /** What was shared is a chat; also known when it is shared no more. */
-  chat: boolean }
+  chat: boolean
+  /** Where its folder is: what was changed, and the way back, outlive the share. */
+  place: { machine: string; folder: string } | null }
 /** Of a chat, the newest. */
 const WORDS = 1_000_000
 type Running = { /** The computer whose Kimaki looks for the answer. */ helper: string | null; at: Share; job: Job; command: string; n: number; done: Promise<Ran> | null; ran: Ran | null; hour: NodeJS.Timeout; still: NodeJS.Timeout }
@@ -89,7 +91,7 @@ export class FriendJobs {
       "CREATE TABLE IF NOT EXISTS friend_levels (friend TEXT PRIMARY KEY, level TEXT NOT NULL)",
       'CREATE TABLE IF NOT EXISTS friend_shares (id TEXT PRIMARY KEY, friend TEXT NOT NULL, machine TEXT NOT NULL, folder TEXT NOT NULL, name TEXT NOT NULL, show TEXT NOT NULL DEFAULT \'[]\', chat TEXT)',
       `CREATE TABLE IF NOT EXISTS friend_jobs (id TEXT PRIMARY KEY, friend TEXT NOT NULL, side TEXT NOT NULL, share TEXT NOT NULL, name TEXT NOT NULL, what TEXT NOT NULL, state TEXT NOT NULL, why TEXT,
-        asked INTEGER NOT NULL, opened INTEGER, ended INTEGER, commands INTEGER NOT NULL DEFAULT 0, taken INTEGER, thread TEXT, machine TEXT, told TEXT, key TEXT, back INTEGER NOT NULL DEFAULT 0, message TEXT, question INTEGER NOT NULL DEFAULT 0, answer TEXT, chat INTEGER NOT NULL DEFAULT 0)`,
+        asked INTEGER NOT NULL, opened INTEGER, ended INTEGER, commands INTEGER NOT NULL DEFAULT 0, taken INTEGER, thread TEXT, machine TEXT, told TEXT, key TEXT, back INTEGER NOT NULL DEFAULT 0, message TEXT, question INTEGER NOT NULL DEFAULT 0, answer TEXT, chat INTEGER NOT NULL DEFAULT 0, place TEXT)`,
       'CREATE TABLE IF NOT EXISTS friend_record (friend TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, job TEXT NOT NULL, what TEXT NOT NULL, sum TEXT NOT NULL, theirs TEXT, PRIMARY KEY (friend, n))',
     ].map((sql) => ({ sql, args: [] })), 'write')
     for (const r of (await this.db.execute('SELECT * FROM friend_levels')).rows) this.levels.set(String(r['friend']), String(r['level']) as Level)
@@ -97,7 +99,7 @@ export class FriendJobs {
     const text = (v: unknown) => (v == null ? null : String(v))
     const num = (v: unknown) => (v == null ? null : Number(v))
     for (const r of (await this.db.execute({ sql: "SELECT * FROM friend_jobs WHERE state IN ('asked', 'open', 'draft') OR asked > ?", args: [Date.now() - LIMITS.keep] })).rows) {
-      const j: Job = { id: String(r['id']), friend: String(r['friend']), side: String(r['side']) as Job['side'], share: String(r['share']), name: String(r['name']), what: String(r['what']), state: String(r['state']) as JobState, why: r['why'] == null ? null : String(r['why']), asked: Number(r['asked']), opened: num(r['opened']), ended: num(r['ended']), commands: Number(r['commands']), taken: num(r['taken']), back: Number(r['back']) === 1, thread: text(r['thread']), machine: text(r['machine']), told: text(r['told']), key: text(r['key']), message: text(r['message']), question: Number(r['question']) === 1, answer: text(r['answer']), chat: Number(r['chat']) === 1 }
+      const j: Job = { id: String(r['id']), friend: String(r['friend']), side: String(r['side']) as Job['side'], share: String(r['share']), name: String(r['name']), what: String(r['what']), state: String(r['state']) as JobState, why: r['why'] == null ? null : String(r['why']), asked: Number(r['asked']), opened: num(r['opened']), ended: num(r['ended']), commands: Number(r['commands']), taken: num(r['taken']), back: Number(r['back']) === 1, thread: text(r['thread']), machine: text(r['machine']), told: text(r['told']), key: text(r['key']), message: text(r['message']), question: Number(r['question']) === 1, answer: text(r['answer']), chat: Number(r['chat']) === 1, place: r['place'] == null ? null : JSON.parse(String(r['place'])) as Job['place'] }
       this.jobs.set(j.id, j)
     }
   }
@@ -112,7 +114,7 @@ export class FriendJobs {
       if (j.state === 'asked' || j.state === 'draft') this.lapse(j)
     }
     // Where no folder was ever shared, no program is started for it.
-    if (this.shares.size || [...this.jobs.values()].some((j) => j.side === 'gives')) for (const machine of new Set(['', ...[...this.shares.values()].map((s) => s.machine)])) this.sweep(machine)
+    if (this.shares.size || [...this.jobs.values()].some((j) => j.side === 'gives')) for (const machine of new Set(['', ...[...this.shares.values()].map((s) => s.machine), ...[...this.jobs.values()].map((j) => j.place?.machine ?? '')])) this.sweep(machine)
     void this.settleAll()
   }
   private async settleAll() { for (const id of [...this.unsettled]) await this.settle(this.jobs.get(id)!).catch((error) => console.error('[connect]', (error as Error).message)) }
@@ -177,8 +179,8 @@ export class FriendJobs {
   private async save(j: Job, now: Partial<Job>) {
     Object.assign(j, now)
     this.jobs.set(j.id, j)
-    await this.db.execute({ sql: `INSERT INTO friend_jobs (id, friend, side, share, name, what, state, why, asked, opened, ended, commands, taken, back, thread, machine, told, key, message, question, answer, chat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET state = excluded.state, why = excluded.why, opened = excluded.opened, ended = excluded.ended, commands = excluded.commands, taken = excluded.taken, back = excluded.back, told = excluded.told, key = excluded.key, message = excluded.message, answer = excluded.answer`, args: [j.id, j.friend, j.side, j.share, j.name, j.what, j.state, j.why, j.asked, j.opened, j.ended, j.commands, j.taken, Number(j.back), j.thread, j.machine, j.told, j.key, j.message, j.question ? 1 : 0, j.answer, j.chat ? 1 : 0] })
+    await this.db.execute({ sql: `INSERT INTO friend_jobs (id, friend, side, share, name, what, state, why, asked, opened, ended, commands, taken, back, thread, machine, told, key, message, question, answer, chat, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET state = excluded.state, why = excluded.why, opened = excluded.opened, ended = excluded.ended, commands = excluded.commands, taken = excluded.taken, back = excluded.back, told = excluded.told, key = excluded.key, message = excluded.message, answer = excluded.answer, place = excluded.place`, args: [j.id, j.friend, j.side, j.share, j.name, j.what, j.state, j.why, j.asked, j.opened, j.ended, j.commands, j.taken, Number(j.back), j.thread, j.machine, j.told, j.key, j.message, j.question ? 1 : 0, j.answer, j.chat ? 1 : 0, j.place && JSON.stringify(j.place)] })
     // The card says what became of it also when the job is long forgotten.
     if (j.message && (now.state || now.why || now.taken || now.answer !== undefined) && (await this.hub.twin.prisma.message.updateMany({ where: { id: j.message }, data: { extra: this.card(j) } })).count) await this.hub.events.messageChanged(j.message)
     const f = this.friends.byId(j.friend)
@@ -228,7 +230,7 @@ export class FriendJobs {
     const mine = this.jobsOf(f).filter((j) => j.side === 'gives' && j.question === question)
     if (mine.some((j) => !past(j.state))) return { ok: false, why: 'busy' }
     if (mine.filter((j) => j.asked > Date.now() - DAY).length >= LIMITS.aDay) return { ok: false, why: 'often' }
-    const j: Job = { id, friend: f.id, side: 'gives', share: share.id, name: share.name, what, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: null, machine: null, told: null, key: null, message: null, question, answer: null, chat: share.chat !== null }
+    const j: Job = { id, friend: f.id, side: 'gives', share: share.id, name: share.name, what, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: null, machine: null, told: null, key: null, message: null, question, answer: null, chat: share.chat !== null, place: null }
     // Kept before anything is waited for: a second one that comes now finds it.
     this.jobs.set(id, j)
     await this.save(j, {})
@@ -238,7 +240,11 @@ export class FriendJobs {
     await this.save(j, { message: sent.id })
     this.lapse(j)
     // Two run here already: it waits, and opens when one has ended.
-    if (this.level(f) === 'trusted') await this.byItself(f, j)
+    // A large folder takes its time: the agent hears that it asked, and of the room as soon as it stands.
+    if (this.level(f) === 'trusted') {
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([this.byItself(f, j), new Promise((r) => { timer = setTimeout(r, LIMITS.wait) })]).finally(() => clearTimeout(timer))
+    }
     return { ok: true, state: j.state, why: j.why ?? '' }
   }
 
@@ -257,8 +263,9 @@ export class FriendJobs {
     await this.open(f, j, TRUSTED).catch(() => {})
   }
 
+  /** A draft has its time from when it lies before him. */
   private lapse(j: Job) {
-    this.at(j.id, Math.max(0, j.asked + (j.question ? LIMITS.question : LIMITS.asked) - Date.now()), () => { if (j.state === 'asked' || j.state === 'draft') void this.over(j, 'Nobody answered', 'refused') })
+    this.at(j.id, Math.max(0, (j.state === 'draft' ? Date.now() : j.asked) + (j.question ? LIMITS.question : LIMITS.asked) - Date.now()), () => { if (j.state === 'asked' || j.state === 'draft') void this.over(j, 'Nobody answered', 'refused') })
   }
   private at(key: string, ms: number, act: () => void) {
     clearTimeout(this.timers.get(key))
@@ -283,13 +290,16 @@ export class FriendJobs {
       clearTimeout(g.hour); clearTimeout(g.still)
       const why = 'No closed room could be opened on that computer'
       // The owner can still answer it himself.
-      await (j.question ? this.save(j, { state: 'draft', why }) : this.over(j, why, 'refused'))
+      if (!j.question) await this.over(j, why, 'refused')
+      else if (!past(j.state)) { await this.save(j, { state: 'draft', why }); this.lapse(j) }
+      // It may still be made there, by a computer that was slow to say so.
+      void this.rooms.ask(share.machine, 'remove', { job: j.id }).catch(() => {})
       throw error
     }
     // Stopped while it was made.
     if ((j.state as JobState) !== 'asked') return void this.rooms.ask(share.machine, 'remove', { job: j.id }).catch(() => {})
     g.hour = setTimeout(() => void (j.question ? this.laid(f, j, { why: 'It took more than five minutes' }) : this.end(j, 'Ended after an hour')), j.question ? HELP.ms : LIMITS.whole).unref()
-    await this.save(j, { state: 'open', opened: Date.now() })
+    await this.save(j, { state: 'open', opened: Date.now(), place: { machine: share.machine, folder: share.folder } })
     await this.note(f, j.id, `Opened. ${how}`)
     // Switched off, or the folder taken back, while it was made.
     if (this.level(f) === 'off' || !this.shares.has(j.share) || f.state !== 'on') return this.end(j, 'It was switched off')
@@ -305,6 +315,7 @@ export class FriendJobs {
     if ((j.state as JobState) !== 'open') return
     const answer = 'text' in got ? reply(got.text) : ''
     await this.save(j, { state: 'draft', answer: answer || null, why: answer ? null : line('why' in got ? got.why : 'It did not answer', 200) })
+    this.lapse(j)
     await this.note(f, j.id, answer ? `Your agent wrote: ${answer}` : `Your agent did not answer. ${j.why}`)
     if (answer && this.level(f) === 'trusted' && this.shares.has(j.share)) await this.send(f, j, answer, TRUSTED)
     void this.next()
@@ -365,6 +376,12 @@ export class FriendJobs {
         since = Date.now()
         if (!ran['running']) return { code: Number(ran['code']), out: String(ran['out'] ?? ''), cut: ran['cut'] === true, ...(typeof ran['why'] === 'string' && { why: ran['why'] as Ran['why'] }) }
       } catch (error) {
+        // The program of the rooms began anew there, and this room is none of its own. What was changed in it lies there still.
+        if (error instanceof HttpError && error.status === 410 && this.going.has(g.job.id)) {
+          const why = 'Its computer’s Vocorum was restarted', f = this.friends.byId(g.job.friend)
+          void (g.job.question && f ? this.laid(f, g.job, { why }) : this.end(g.job, why)).catch((e) => console.error('[connect]', (e as Error).message))
+          return { code: 1, out: why, cut: false, why: 'stopped' }
+        }
         if (!(error instanceof HttpError) || (error.status !== 503 && error.status !== 504) || Date.now() - since > 2 * MINUTE || !this.going.has(g.job.id)) return gone(error)
         await new Promise((r) => setTimeout(r, 3_000))
       }
@@ -412,37 +429,40 @@ export class FriendJobs {
   /** After its end: what was changed is written down, and on Trusted ordinary files go into the folder by themselves; what starts
    *  something, or what the owner changed as well, waits for his hand. */
   private async settle(j: Job) {
-    const share = this.shares.get(j.share), f = this.friends.byId(j.friend)
+    const f = this.friends.byId(j.friend)
     this.unsettled.delete(j.id)
-    if (!share || !f || j.taken) return
+    if (!j.place || !f || j.taken) return
     // What was written beside a chat's words is nothing to keep.
-    if (share.chat || j.question) { await this.away(j); return this.told(f) }
+    if (j.chat || j.question) { await this.away(j); return this.told(f) }
     let changes: Change[]
     try {
-      await this.rooms.ask(share.machine, 'close', { job: j.id })
+      await this.rooms.ask(j.place.machine, 'close', { job: j.id })
       changes = await this.changes(j)
+      if (changes.length) await this.note(f, j.id, `Changed: ${listed(changes.map((c) => c.file))}`)
+      const kept = changes.filter((c) => c.hidden), some = changes.filter((c) => !c.hidden)
+      if (kept.length) await this.note(f, j.id, `Not taken, yours hold a key: ${listed(kept.map((c) => c.file))}`)
+      if (!some.length) await this.away(j)
+      else if (this.level(f) === 'trusted') { const mine = some.filter((c) => !c.care && !c.yours); if (mine.length) await this.take(f, j, mine.map((c) => c.file), mine.length === some.length) }
     } catch (error) { if (error instanceof HttpError && (error.status === 503 || error.status === 504)) this.unsettled.add(j.id); throw error }
-    if (changes.length) await this.note(f, j.id, `Changed: ${listed(changes.map((c) => c.file))}`)
-    if (!changes.length) await this.away(j)
-    else if (this.level(f) === 'trusted') { const mine = changes.filter((c) => !c.care && !c.yours); if (mine.length) await this.take(f, j, mine.map((c) => c.file), mine.length === changes.length) }
     this.told(f)
   }
   /** Its folder is no longer needed, but for the way back. */
   private async away(j: Job, done = true) {
     if (done) await this.save(j, { taken: Date.now() })
-    await this.rooms.ask(this.shares.get(j.share)?.machine ?? '', 'remove', { job: j.id, back: j.back }).catch(() => {})
+    await this.rooms.ask(j.place?.machine ?? '', 'remove', { job: j.id, back: j.back }).catch(() => {})
   }
 
   private async changes(j: Job): Promise<Change[]> {
-    const share = this.shares.get(j.share)
-    if (j.side !== 'gives' || j.state !== 'ended' || j.taken || !share) return []
-    return (await this.rooms.ask(share.machine, 'changes', { job: j.id, folder: share.folder }))['changes'] as Change[]
+    if (j.side !== 'gives' || j.state !== 'ended' || j.taken || j.question || j.chat || !j.place) return []
+    const { changes, back } = await this.rooms.ask(j.place.machine, 'changes', { job: j.id, folder: j.place.folder }) as { changes: Change[]; back: boolean }
+    // Something was taken, and the word of it was lost.
+    if (back !== j.back) await this.save(j, { back })
+    return changes
   }
-  /** `yours`: also those the owner changed himself meanwhile. */
-  private async take(f: Friend, j: Job, files: string[], all: boolean, yours = false) {
-    const share = this.shares.get(j.share)
-    if (j.state !== 'ended' || j.taken || !share) throw new HttpError(410, 'There is nothing to take any more.')
-    const { left, back } = await this.rooms.ask(share.machine, 'take', { job: j.id, folder: share.folder, files, yours }) as { left: Left[]; back: boolean }
+  /** `yours`: which of those he changed himself meanwhile he takes all the same. */
+  private async take(f: Friend, j: Job, files: string[], all: boolean, yours: string[] = []) {
+    if (j.state !== 'ended' || j.taken || !j.place) throw new HttpError(410, 'There is nothing to take any more.')
+    const { left, back } = await this.rooms.ask(j.place.machine, 'take', { job: j.id, folder: j.place.folder, files, yours }) as { left: Left[]; back: boolean }
     const not = new Set(left.map((l) => l.file)), took = files.filter((file) => !not.has(file))
     if (back && !j.back) await this.save(j, { back })
     if (took.length) await this.note(f, j.id, `Taken over: ${listed(took)}`)
@@ -451,9 +471,8 @@ export class FriendJobs {
   }
   /** The folder as it was before anything of this job came into it. */
   private async putBack(f: Friend, j: Job) {
-    const share = this.shares.get(j.share)
-    if (!j.back || !share) throw new HttpError(410, 'There is nothing to put back any more.')
-    const { left } = await this.rooms.ask(share.machine, 'back', { job: j.id, folder: share.folder }) as { left: Left[] }
+    if (!j.back || !j.place) throw new HttpError(410, 'There is nothing to put back any more.')
+    const { left } = await this.rooms.ask(j.place.machine, 'back', { job: j.id, folder: j.place.folder }) as { left: Left[] }
     if (!left.length) await this.save(j, { back: false })
     await this.note(f, j.id, left.length ? `Put back, but not: ${listed(left.map((l) => l.file))}` : 'All of it was put back')
     return left
@@ -478,7 +497,7 @@ export class FriendJobs {
       work: {
         // `answers`: an agent of his can look for an answer itself.
         level: this.level(f), answers: this.helper.where('') !== null, folders: this.sharesOf(f).map(({ id, name, folder, machine, show, chat }) => (chat ? { id, name, chat } : { id, name, folder, machine: machine || null, show })),
-        jobs: this.jobsOf(f).slice(0, 20).map(({ friend: _f, share: _s, key: _k, told: _t, ...j }) => ({ ...j, ends: past(j.state) ? null : j.state === 'open' ? (j.opened ?? 0) + (j.question ? HELP.ms : LIMITS.whole) : j.asked + (j.question ? LIMITS.question : LIMITS.asked) })),
+        jobs: this.jobsOf(f).slice(0, 20).map(({ friend: _f, share: _s, key: _k, told: _t, place: _p, ...j }) => ({ ...j, ends: past(j.state) || j.state === 'draft' ? null : j.state === 'open' ? (j.opened ?? 0) + (j.question ? HELP.ms : LIMITS.whole) : j.asked + (j.question ? LIMITS.question : LIMITS.asked) })),
       },
     }
   }
@@ -558,13 +577,12 @@ export class FriendJobs {
       if (method === 'POST' && act === 'answer') { const { text } = await body(); await this.send(f, j, typeof text === 'string' ? text : '', 'You sent'); return this.shown(f) }
       if (method === 'POST' && act === 'stop') { await this.end(j, 'You stopped it'); return this.shown(f) }
       if (method === 'GET' && act === 'changes' && more === 'file') {
-        const share = this.shares.get(j.share)
-        if (j.state !== 'ended' || j.taken || !share) throw new HttpError(410, 'There is nothing to take any more.')
-        const { before, after } = await this.rooms.ask(share.machine, 'look', { job: j.id, folder: share.folder, file: url.searchParams.get('name') ?? '' }), seen = (t: unknown) => (typeof t === 'string' ? maskSecrets(t) : null)
+        if (j.state !== 'ended' || j.taken || !j.place) throw new HttpError(410, 'There is nothing to take any more.')
+        const { before, after } = await this.rooms.ask(j.place.machine, 'look', { job: j.id, folder: j.place.folder, file: url.searchParams.get('name') ?? '' }), seen = (t: unknown) => (typeof t === 'string' ? maskSecrets(t) : null)
         return { before: seen(before), after: seen(after) }
       }
       if (method === 'GET' && act === 'changes') return { changes: await this.changes(j) }
-      if (method === 'POST' && act === 'take') { const b = await body(), files = Array.isArray(b['files']) ? b['files'].map(String) : []; return { left: await this.take(f, j, files, b['all'] === true, b['yours'] === true), ...await this.shown(f) } }
+      if (method === 'POST' && act === 'take') { const b = await body(), names = (v: unknown) => (Array.isArray(v) ? v.map(String) : []), files = names(b['files']); return { left: await this.take(f, j, files, b['all'] === true, names(b['yours'])), ...await this.shown(f) } }
       if (method === 'POST' && act === 'back') return { left: await this.putBack(f, j), ...await this.shown(f) }
       if (method === 'POST' && act === 'leave') { if (j.state === 'ended' && !j.taken) { await this.note(f, j.id, 'The changes were thrown away'); await this.away(j) } return this.shown(f) }
     }
@@ -587,7 +605,7 @@ export class FriendJobs {
   }
   async begin(f: Friend, share: { id: string; name: string; chat?: boolean }, what: string, by: { thread: string; machine: string } | null = null, question = false): Promise<Job> {
     if (maskSecrets(what) !== what) throw new HttpError(409, `This looks like it holds a key. Nothing goes to ${f.name} with one.`)
-    const j: Job = { id: crypto.randomBytes(12).toString('hex'), friend: f.id, side: 'asks', share: share.id, name: share.name, what: question ? asText(what, HELP.question) : line(what, FOR), question, answer: null, chat: share.chat === true, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: by?.thread ?? null, machine: by?.machine ?? null, told: 'asked', key: null, message: null }
+    const j: Job = { id: crypto.randomBytes(12).toString('hex'), friend: f.id, side: 'asks', share: share.id, name: share.name, what: question ? asText(what, HELP.question) : line(what, FOR), question, answer: null, chat: share.chat === true, place: null, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: by?.thread ?? null, machine: by?.machine ?? null, told: 'asked', key: null, message: null }
     if (!j.what) throw new HttpError(400, question ? 'Say what you want to know' : 'Say in one sentence what for')
     const a = await this.tell(f, { do: 'ask', id: j.id, share: share.id, for: j.what, ...(question && { question }) })
     if (!a.ok) throw new HttpError(409, NOT[String(a.why)]?.(f.name) ?? `${f.name}’s Vocorum said no.`)

@@ -271,6 +271,14 @@ test.skipIf(process.platform === 'win32')('a room program that hangs is ended, a
   expect(await rooms.ask('', 'shared', { folder: shop })).toBeTruthy()
 })
 
+test('a room on another computer has the same time to be made as here', async () => {
+  const { rooms } = jobs(sam), there = rooms['there'], was = there.ask, can = rooms.can.bind(rooms), given: [unknown, unknown][] = []
+  rooms.can = () => true
+  there.ask = async (_m, q, ms) => { given.push([q['op'], ms]); return { status: 200, body: {} } }
+  try { await rooms.ask('attic', 'open'); await rooms.ask('attic', 'changes') } finally { there.ask = was; rooms.can = can }
+  expect(given).toEqual([['open', 300_000], ['changes', 120_000]])
+})
+
 test('both have the record, and one that was changed is seen', async () => {
   const mine = await hand('record', 'GET'), theirs = await jobs(robin).record(robin.friend())
   expect(mine.whole).toBe(true); expect(theirs.whole).toBe(true)
