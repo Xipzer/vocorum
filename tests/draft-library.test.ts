@@ -5,10 +5,11 @@
 import { expect, test } from 'vitest'
 import { awaitsSend, createDraftFiles, uploading, type DraftFile, type Fetched, type KeptFile } from '../web/src/draft.ts'
 import type { Attachment } from '../web/src/api.ts'
+import { UnreadableFile } from '../web/src/unreadable-file.ts'
 
 const photo = (id: string, name = `${id}.jpg`) => ({ id, kind: 'image' as const, width: 3024, height: 4032, name })
 
-function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null; offline?: boolean; ahead?: { may: boolean; rests?: boolean }; mobile?: { on: boolean; app?: true } } = {}) {
+function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null; offline?: boolean; ahead?: { may: boolean; rests?: boolean }; mobile?: { on: boolean; app?: true; unreadable?: true } } = {}) {
   const disk = opts.disk ?? new Map<string, KeptFile[]>()
   const hub = opts.hub ?? new Set<string>()
   const there = opts.library === undefined ? new Set(['a', 'b', 'c']) : opts.library
@@ -19,6 +20,7 @@ function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; librar
   const files = createDraftFiles({
     upload: async (file, filename, _progress, _stop, key, begun) => {
       if (!opts.mobile) throw new Error('no file is uploaded from the page here')
+      if (opts.mobile.unreadable) throw new UnreadableFile('gone')
       await Promise.resolve()
       begun(`page-${key}`)
       const at = await new Promise<string>((finish) => pages.push({ size: file.size, filename, key, finish: () => finish(String(++n)) }))
@@ -650,7 +652,7 @@ test('a HEIC from Files, made smaller, goes on under the same name after a resta
     small: { wants: () => true, make }, fetchBack: async () => null,
     keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) },
     library: async () => null,
-  } as never)
+  } as Parameters<typeof createDraftFiles>[0])
   const settle = () => new Promise((r) => setTimeout(r, 5))
   const one = page()
   one.add('draft:a', [new File([new Uint8Array(99)], 'x.heic', { type: 'image/heic', lastModified: 3 })])
@@ -658,4 +660,22 @@ test('a HEIC from Files, made smaller, goes on under the same name after a resta
   const two = page()
   await two.restore('draft:a'); await settle()
   expect(up).toEqual([`x.jpg ${one.list('draft:a')[0]!.key}:7`, up[0]])
+})
+
+test('a smaller one that cannot be read any more: the photo goes whole, and is not made smaller again after a restart', async () => {
+  const mobile = { on: true, unreadable: true as const }, s = setup({ mobile, ahead: { may: false } })
+  s.files.addLibrary('draft:a', photo('a'), 't')
+  await s.settle()
+  s.makes[0]!.done(900)
+  await s.settle()
+  s.files.begin('draft:a')
+  await s.settle()
+  await s.settle()
+  expect(s.going.map((g) => [g.id, g.less])).toEqual([['a', false]])
+  await s.files.flushed()
+  const after = setup({ disk: s.disk, mobile, ahead: { may: false } })
+  await after.files.restore('draft:a')
+  after.files.begin('draft:a')
+  await after.settle()
+  expect([after.makes.length, after.going.map((g) => g.id)]).toEqual([0, ['a']])
 })

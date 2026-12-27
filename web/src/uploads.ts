@@ -187,7 +187,7 @@ const sizeOf = (u: DraftFile) => {
 }
 const sent = (u: DraftFile): outbox.SentFile => ({
   key: u.key, filename: uploadName(u), size: sends(u)?.size ?? u.there?.at.size ?? 0,
-  ...((u.file?.type || u.there?.file.type || u.library) && { content_type: u.file?.type || u.there?.file.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
+  ...((sends(u)?.type || u.there?.file.type || u.library) && { content_type: sends(u)?.type || u.there?.file.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
   ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }),
   ...sizeOf(u), ...(u.note && { duration_secs: u.note.durationSecs, waveform: u.note.waveform }),
 })
