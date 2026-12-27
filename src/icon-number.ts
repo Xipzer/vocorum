@@ -164,11 +164,11 @@ export class IconNumbers {
   async page(c: DeviceConnection, waits: unknown) {
     const device = this.devices.get(c.deviceId)
     if (!device || device.userId !== c.userId) return
-    // The page shows its own number now and takes away what is over, whatever Apple brought before.
+    // The page shows its own number now and takes away what is over, whatever Apple brought before. The alert of a chat he
+    // has not read stays there, also once the app sleeps again: it is over when that chat is read.
     if (c.visible) {
       this.stands(c.deviceId, device, null)
-      if (device.alerted.size || device.read.size) {
-        device.alerted.clear()
+      if (device.read.size) {
         device.read.clear()
         this.keepAlerts(c.deviceId, device)
       }

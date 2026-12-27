@@ -473,6 +473,11 @@ test('a page that is back before its number was looked up counts itself again; a
   const id = await say(`${you()} look`)
   // It may be told first what it was still owed.
   await waitFor(() => app.alerts.some((a) => a.message_id === id) && kept().alerted.has(chat))
+  // The open page says its focus again, which it does each time something else waits: he has not read that chat by it.
+  app.focus(null, true)
+  await waitFor(() => kept().pushed === null)
+  app.focus(null, false)
+  await waitFor(() => kept().pushed !== null)
   await store.markRead(me, [[chat, id]])
   t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: false }, { userId: me })
   expect(kept().read.get(chat)).toBe(id)
