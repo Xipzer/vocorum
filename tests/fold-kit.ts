@@ -31,7 +31,7 @@ export const engine: 'chromium' | 'webkit' = process.env['FOLD_ENGINE'] === 'web
 // Without GStreamer's plugins WebKit's page crashes at the first sound, film or microphone.
 const gst = path.join(os.homedir(), '.local/share/vocorum-toolchain/sysroot/usr/lib/x86_64-linux-gnu')
 const gstHere = !process.env['GST_PLUGIN_PATH'] && fs.existsSync(path.join(gst, 'gstreamer-1.0'))
-const webkitEnv = { ...process.env, ...(gstHere && { LD_LIBRARY_PATH: gst, GST_PLUGIN_PATH: path.join(gst, 'gstreamer-1.0'), GST_REGISTRY: path.join(os.tmpdir(), 'webkit-gst-registry.bin') }) } as Record<string, string>
+export const webkitEnv = { ...process.env, ...(gstHere && { LD_LIBRARY_PATH: gst, GST_PLUGIN_PATH: path.join(gst, 'gstreamer-1.0'), GST_REGISTRY: path.join(os.tmpdir(), 'webkit-gst-registry.bin') }) } as Record<string, string>
 /** The engine of this run can open a call and play a film. A test of one is skipped where WebKit has no GStreamer plugins. */
 export const calls = engine === 'chromium' || Boolean(webkitEnv['GST_PLUGIN_PATH'])
 export const ready = Boolean(fs.existsSync(path.join(webDir, 'index.html')) && executablePath)

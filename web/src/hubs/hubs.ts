@@ -3,6 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { busy, onBusyChange } from '../busy.ts'
+import { writtenIn } from '../fresh.ts'
 import { appCan, appReady, invoke } from '../native.ts'
 
 export type HubPlace = { id: string; name: string; /** His own hub, which updates the app. */ own: boolean; /** This page's. */ here: boolean; /** The one he sees. */ front: boolean; /** The last number its page gave, and one for each alert since: about right, never exact. */ unread: number; call: boolean }
@@ -44,9 +45,7 @@ function tellTruth() {
 // be put out of sight, but not let go, for text stands in a field. The app knows of a call itself.
 let staying: 'runs' | 'kept' | null = null
 function stays() {
-  const text = () => [...document.querySelectorAll<HTMLElement>('textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), [contenteditable="true"]')]
-    .some((el) => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.textContent ?? '').trim())
-  const as = (['recording', 'upload', 'shell'] as const).some((kind) => busy.has(kind)) ? 'runs' : !front && text() ? 'kept' : null
+  const as = (['recording', 'upload', 'shell'] as const).some((kind) => busy.has(kind)) ? 'runs' : !front && writtenIn().length ? 'kept' : null
   if (as !== staying) void invoke('hub_stays', { as: (staying = as) }).catch(() => {})
 }
 // A window closed while a file goes up stays out of sight until it is there; of a call the app knows itself.

@@ -3,6 +3,7 @@
 // the other keys a layer asks for, to the top layer only.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { lostByReload } from './busy.ts'
 import { softKeyboardUp } from './keyboard.ts'
 import { dropKeyboard } from './viewport.ts'
 import type { Clock } from './motion.ts'
@@ -13,6 +14,7 @@ import { fits } from './window-fits.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** Opened by a pointer that rests, not by him (a hover card). */ hover?: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
+lostByReload(() => stack.some((l) => !l.hover))
 // A layer that is drawn as one thing on a phone and another beside a wider window (the channel's
 // page: a card, then a column) goes and comes back as he turns the phone. It comes back where it
 // was: under the layers that were over it as it went, while any of them is still open.

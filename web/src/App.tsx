@@ -157,6 +157,7 @@ import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accen
 import { SelfCard } from './SelfCard.tsx'
 import { W } from './menu-words.ts'
 import { failureText } from './failure.ts'
+import { beforeMove } from './fresh.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { Tally } from './Tally.tsx'
 import { haptic } from './haptics.ts'
@@ -739,6 +740,12 @@ const useCountKnown = () => useStore((d) => {
   const read = (list: 'requests' | 'reminders') => !!d.inboxReads?.[list] && d.inboxReads[list] !== 'loading'
   return d.online && !d.pendingAccess && d.sessionsRead && read('reminders') && (d.state?.hub_owner === false || read('requests'))
 })
+// From when the icon has the page's number. While a page that opens still reads, its number begins at nothing: a move to a new
+// build while he is away (fresh.ts) took it off the icon for a moment. With no hub it is what this device kept, and a guest has mentions alone.
+function useIconCounts() {
+  const known = useCountKnown(), all = useStore((d) => d.keptAt !== undefined || isGuest(d.state)), counted = useRef(false)
+  return counted.current ||= known || all
+}
 
 // The three marks of the user panel say what their counts count, the same three ways: a mouse's
 // hover and a keyboard's focus (Tooltips reads the title), and a hold on a touch screen (explain).
@@ -1867,6 +1874,17 @@ function sameSidebar(a: SidebarProps, b: SidebarProps) {
 // The column's layout containment (18-columns.css) holds fixed layers to its box: what it opens is
 // a sheet of the screen (Sheet.tsx HoldsLayers).
 const SidebarMemo = memo((props: SidebarProps) => <HoldsLayers.Provider value><SidebarView {...props} /></HoldsLayers.Provider>, sameSidebar)
+// Where the list stood as the page before this one ended for a newer build (fresh.ts): its first list stands there again.
+const LIST = 'list-place'
+type StoodAt = { key: string; top: number; rows: Array<[string, number]> }
+function stoodAt(): StoodAt | null {
+  try {
+    const kept = sessionStorage.getItem(LIST)
+    sessionStorage.removeItem(LIST)
+    return JSON.parse(kept ?? 'null') as StoodAt | null
+  } catch { return null }
+}
+let stood = stoodAt()
 // A filter replaces the list, unlike an incoming row. Start each result set at
 // its first match and return to the original place when the search is cleared.
 function useListSearch(scope: string) {
@@ -1876,10 +1894,12 @@ function useListSearch(scope: string) {
   const q = query.trim().toLowerCase()
   // The list node is reused across servers. Remember the search results and
   // the unfiltered list separately, only for this mounted sidebar.
-  const places = useRef(new Map<string, number>())
+  const [before] = useState(stood)
+  useEffect(() => { stood = null }, [])
+  const places = useRef(new Map<string, number>(before ? [[before.key, before.top]] : []))
   // A reconnect can remove or insert rows above the reader while the full
   // list is hidden. Remember visible destinations, not just a pixel offset.
-  const anchors = useRef(new Map<string, Map<string, number>>())
+  const anchors = useRef(new Map<string, Map<string, number>>(before ? [[before.key, new Map(before.rows)]] : []))
   const key = q ? `results:${scope}` : `list:${scope}`
   const rememberPlace = () => {
     const list = listRef.current
@@ -1897,6 +1917,11 @@ function useListSearch(scope: string) {
     }
     anchors.current.set(key, rows)
   }
+  useEffect(() => beforeMove(() => {
+    rememberPlace()
+    const top = places.current.get(key)
+    if (!q && top !== undefined) sessionStorage.setItem(LIST, JSON.stringify({ key, top, rows: [...anchors.current.get(key) ?? []] } satisfies StoodAt))
+  }), [key, q])
   const setQuery = (value: string) => {
     const next = value.trim().toLowerCase()
     if (next !== q) {
@@ -1937,14 +1962,15 @@ function useListSearch(scope: string) {
     onCompositionEnd: () => setComposing(false),
     onBlur: () => setComposing(false),
   }
-  return { listRef, query, setQuery, q, composing, composition, rememberPlace }
+  return { listRef, query, setQuery, q, composing, composition, rememberPlace, stood: before?.key === key }
 }
 
 // A chat opened from somewhere else (a search, a link, a notice, another chat) has its row in the part of the list that is
 // really in sight: its scroll padding is what the user panel covers (03-user-panel.css). The list moves the least it
 // can, so a row he pressed here does not move it, and a server he comes back to stands where he left it.
-function useOpenRowInSight(listRef: RefObject<HTMLDivElement | null>, scope: string, current: string | null, searching: boolean) {
-  const told = useRef(new Map<string, string>())
+// `stood`: the list stands where he left it, so the chat that was open then moves it no more.
+function useOpenRowInSight(listRef: RefObject<HTMLDivElement | null>, scope: string, current: string | null, searching: boolean, stood: boolean) {
+  const told = useRef(new Map<string, string>(stood && current ? [[scope, current]] : []))
   useLayoutEffect(() => {
     const list = listRef.current
     if (!current || told.current.get(scope) === current || !list?.clientHeight) return
@@ -2000,7 +2026,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   // Threads rise and arrive by themselves: what he is looking at stays where it is.
   useScrollAnchor(listRef, `${scope}:${q}`)
   useRowsGlide(listRef, `${scope}:${q}`)
-  useOpenRowInSight(listRef, scope, current, Boolean(q))
+  useOpenRowInSight(listRef, scope, current, Boolean(q), searchState.stood)
   drawn('sidebar')
   const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
@@ -3995,7 +4021,7 @@ function Main() {
   const chatId = channel && ![2, 4, 15].includes(channel.type) ? channel.id : null
 
   const inboxWaits = useInboxCount(), inboxCount = inboxWaits.all
-  useAppBadge(inboxCount)
+  useAppBadge(useIconCounts() ? inboxCount : null)
   useWaitsTold(inboxWaits)
   useLeftShells()
   useNamedFaces()

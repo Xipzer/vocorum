@@ -2,6 +2,7 @@
 // be shown in two places. Only the deadline may start a delete.
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Channel, type Message } from './api.ts'
+import { lostByReload } from './busy.ts'
 import { currentInput } from './input-owner.ts'
 import { can, P } from './perms.ts'
 import { store } from './store.ts'
@@ -22,6 +23,7 @@ type Entry = {
   failure?: string
 }
 const entries = new Map<string, Entry>()
+lostByReload(() => entries.size > 0)
 const watchers = new Set<() => void>()
 let snapshot: Entry[] = []
 function changed() {

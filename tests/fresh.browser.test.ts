@@ -1,13 +1,16 @@
 // An open page moves to the hub's new build by itself: after the hub is updated and the page's
 // connection comes back, a page in use stays as it is, and reloads into the new build once it
-// is hidden. Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
+// is hidden. An app on a computer does so while its window is hidden, and on a phone at the return.
+// Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides). Both engines (FOLD_ENGINE=webkit).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { chromium, type Browser } from 'playwright-core'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { webkit } from 'playwright-webkit'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
+import { engine, signedContext, webkitEnv, webkitRun } from './fold-kit.ts'
 import { Hub } from '../src/hub.ts'
 
 const built = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -33,7 +36,7 @@ beforeAll(async () => {
   hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
   await hub.start()
   demo = await startDemoBot(hub)
-  browser = await chromium.launch({ executablePath })
+  browser = engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun, env: webkitEnv }) as unknown as Browser : await chromium.launch({ executablePath })
 }, 90_000)
 
 afterAll(async () => {
@@ -47,8 +50,7 @@ afterAll(async () => {
 test.skipIf(!ready)('after the hub is updated, a page in use keeps its build until it is hidden, then loads the new one', async () => {
   const owner = await pairedDevice(hub, 'fresh-1')
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
-  const cookie = owner.cookie!, split = cookie.indexOf('=')
-  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await signedContext(ctx, owner.cookie!, owner.origin)
   const page = await ctx.newPage()
   let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, connects = 0
   await page.routeWebSocket('**/client/events', async client => {
@@ -107,21 +109,41 @@ test.skipIf(!ready)('after the hub is updated, a page in use keeps its build unt
 }, 60_000)
 
 // The app's side, played in the page: its commands, its event channel (HELLO and CLOSED, so a
-// test can drop and restore the connection) and /app/info with the features it names.
-async function inApp(name: string, features: string[], refuseFirst = false) {
+// test can drop and restore the connection) and /app/info with the features it names. Its window can be hidden, also while
+// the page loads anew: a page nobody sees gets no frame and hears of no size until it is shown again.
+async function inApp(name: string, features: string[], { refuseFirst = false, computer = false, height = 844, seq = 7 }: { refuseFirst?: boolean; computer?: boolean; height?: number; /** The build that waits in the app; 0: none yet. */ seq?: number } = {}) {
   const owner = await pairedDevice(hub, name)
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
-  const cookie = owner.cookie!, split = cookie.indexOf('=')
-  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const ctx = await browser.newContext({ viewport: computer ? { width: 1280, height } : { width: 390, height }, hasTouch: !computer, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  await signedContext(ctx, owner.cookie!, owner.origin)
   await ctx.addInitScript(`(() => {
     const callbacks = new Map(); let next = 1, channel = null, index = 0
+    const kept = (key) => { try { return sessionStorage.getItem(key) } catch { return null } }
+    let unseen = kept('test:hidden') === 'yes', later = []
+    const frame = window.requestAnimationFrame.bind(window), drop = window.cancelAnimationFrame.bind(window)
+    let held = -1
+    window.requestAnimationFrame = (cb) => unseen ? (later.push([held, () => frame(cb)]), held--) : frame(cb)
+    window.cancelAnimationFrame = (id) => { later = later.filter(([one]) => one !== id); drop(id) }
+    for (const name of ['ResizeObserver', 'IntersectionObserver']) {
+      const Real = window[name]
+      window[name] = class extends Real { constructor(cb, options) { super((all, me) => unseen ? later.push([0, () => cb(all, me)]) : cb(all, me), options) } }
+    }
+    Object.defineProperties(document, { visibilityState: { configurable: true, get: () => (unseen ? 'hidden' : 'visible') }, hidden: { configurable: true, get: () => unseen }, hasFocus: { configurable: true, value: () => !unseen } })
+    window.badges = []
+    const badge = (n) => { window.badges.push(n ?? 0); return Promise.resolve() }
+    Object.defineProperties(navigator, { setAppBadge: { value: badge }, clearAppBadge: { value: badge } })
+    window.hideApp = (on) => {
+      unseen = on
+      sessionStorage.setItem('test:hidden', on ? 'yes' : 'no')
+      document.dispatchEvent(new Event('visibilitychange'))
+      if (!on) for (const [, run] of later.splice(0)) run()
+    }
     window.emitApp = (t) => channel && callbacks.get(channel)?.({ index: index++, message: { t, d: null } })
     window.__TAURI_INTERNALS__ = {
       transformCallback: (cb) => { callbacks.set(next, cb); return next++ },
       unregisterCallback: (id) => callbacks.delete(id),
       invoke: async (cmd, args) => {
         if (cmd === 'events_subscribe') { channel = args.channel.id; setTimeout(() => window.emitApp('HELLO'), 0) }
-        if (cmd === 'ui_pending') return 7
+        if (cmd === 'ui_pending') return Number(kept('test:seq') ?? ${seq}) || null
         if (cmd === 'ui_apply') {
           const attempt = Number(sessionStorage.getItem('applied') ?? 0) + 1
           sessionStorage.setItem('applied', String(attempt))
@@ -131,7 +153,7 @@ async function inApp(name: string, features: string[], refuseFirst = false) {
       },
     }
   })()`)
-  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.50', platform: 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'Phone', pendingLink: null, features } }))
+  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.50', platform: computer ? 'macos' : 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'Test', pendingLink: null, features } }))
   const page = await ctx.newPage()
   let loads = 0
   page.on('load', () => loads++)
@@ -145,17 +167,16 @@ async function inApp(name: string, features: string[], refuseFirst = false) {
     await page.waitForTimeout(500)
   }
   const hidden = async (on: boolean) => {
-    await page.evaluate((on) => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'hidden' : 'visible') })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, on)
+    await page.evaluate((on) => (window as unknown as { hideApp: (on: boolean) => void }).hideApp(on), on)
     await page.waitForTimeout(300)
   }
   const resumed = async (hiddenMs = 60_000) => {
     await page.evaluate((hiddenMs) => window.dispatchEvent(new CustomEvent('vocorum:resumed', { detail: { hiddenMs } })), hiddenMs)
     await page.waitForTimeout(500)
   }
-  return { ctx, page, owner, loads: () => loads, applied, reconnect, hidden, resumed }
+  // The app has fetched another build.
+  const fetched = (seq: number) => page.evaluate((seq) => sessionStorage.setItem('test:seq', String(seq)), seq)
+  return { ctx, page, owner, loads: () => loads, applied, reconnect, hidden, resumed, fetched }
 }
 
 test.skipIf(!ready)('a safe interface switch preserves a draft and two undelivered rows in order', async () => {
@@ -163,7 +184,7 @@ test.skipIf(!ready)('a safe interface switch preserves a draft and two undeliver
   const { page, owner } = app
   const pattern = '**/client/channels/*/messages'
   const box = page.locator('.composer textarea')
-  const queued = () => page.locator('.messages .message.sending .markdown').allInnerTexts()
+  const queued = async () => (await page.locator('.messages .message.sending .markdown').allInnerTexts()).map((text) => text.trim())
   const onHub = async () => (await owner.json<{ messages: Array<{ content: string }> }>(`/client/channels/${demo.thread.id}/messages?limit=50`))
     .messages.map((m) => m.content).filter((t) => t.startsWith('switch-test '))
   const rows = ['switch-test first', 'switch-test second']
@@ -275,7 +296,7 @@ test.skipIf(!ready)('on an iPhone a new interface comes as the page is shown aga
 }, 60_000)
 
 test.skipIf(!ready)('a refused interface switch can be retried on the next safe return without a reload loop', async () => {
-  const app = await inApp('fresh-refused', ['resumed'], true)
+  const app = await inApp('fresh-refused', ['resumed'], { refuseFirst: true })
   try {
     await app.resumed()
     expect([await app.applied(), app.loads()]).toEqual([1, 0])
@@ -298,6 +319,171 @@ test.skipIf(!ready)('an app that does not say when it comes to the front keeps t
     expect([await app.applied(), app.loads()]).toEqual([0, 0])
     await app.hidden(true)
     await expect.poll(() => app.loads(), { timeout: 10_000 }).toBe(1)
+    expect(await app.applied()).toBe(1)
+  } finally { await app.ctx.close() }
+}, 60_000)
+
+// The first message whose top is in view, and how far below the view's top it stands.
+const readsAt = (page: Page) => page.locator('.messages').first().evaluate((list) => {
+  const top = list.getBoundingClientRect().top
+  const row = [...list.querySelectorAll('[id^="m-"]')].find((m) => m.getBoundingClientRect().top >= top)!
+  return { id: row.id, y: Math.round(row.getBoundingClientRect().top - top), end: list.scrollHeight - list.clientHeight - list.scrollTop < 2 }
+})
+const longChat = async () => {
+  for (let i = 0; i < 40; i++) await hub.twin.simulateUserMessage({ channelId: demo.website.id, userId: hub.options.config.ownerUserId, content: `Line ${i} of a long chat` })
+}
+
+test.skipIf(!ready)('on a computer the new page is there before he is back, and stands where he left it: his place in the chat and in the list, and his draft', async () => {
+  await longChat()
+  await demo.kimaki.send(`<@${hub.options.config.ownerUserId}> look at this`)
+  for (let i = 0; i < 40; i++) await demo.kimaki.threads.create({ name: `Thread ${i}`, autoArchiveDuration: 1440 })
+  const app = await inApp('fresh-away', ['resumed'], { computer: true, height: 600 })
+  const { page } = app
+  try {
+    const box = page.locator('.composer textarea'), side = page.locator('.sidebar .channel-list').first()
+    await page.goto(`${app.owner.origin}/#/c/${demo.website.id}`)
+    await page.getByText('Line 39 of a long chat').first().waitFor()
+    await box.fill('half a thought')
+    await box.blur()
+    await page.locator('.messages').first().hover()
+    await page.mouse.wheel(0, -700)
+    // Off the row of the chat he has open, which a start brings into sight.
+    const opened = await side.evaluate((el) => el.scrollTop)
+    await side.hover()
+    await page.mouse.wheel(0, -200)
+    await page.waitForTimeout(500)
+    const was = await readsAt(page), listed = await side.evaluate((el) => el.scrollTop)
+    const badges = () => page.evaluate(() => (window as unknown as { badges: number[] }).badges)
+    const waiting = (await badges()).at(-1)
+    expect(waiting).toBeGreaterThan(0)
+    expect(was.end).toBe(false)
+    expect(opened - listed).toBe(200)
+    expect(listed).toBeGreaterThan(100)
+    // On his way through another window: not yet.
+    await app.hidden(true)
+    await page.waitForTimeout(1_000)
+    expect([await app.applied(), app.loads()]).toEqual([0, 0])
+    await expect.poll(() => app.loads(), { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => readsAt(page).catch(() => null)).toEqual(was)
+    // The icon kept its number: the new page counts nothing before it has read all.
+    await expect.poll(badges).toEqual([waiting])
+    // Back: it is the page he has, and nothing in it moves or loads.
+    await page.evaluate(() => { (window as unknown as { same: boolean }).same = true })
+    await app.hidden(false)
+    await app.resumed(5_000)
+    expect([await app.applied(), app.loads(), await page.evaluate(() => (window as unknown as { same?: boolean }).same)]).toEqual([1, 1, true])
+    expect(await readsAt(page)).toEqual(was)
+    expect(await side.evaluate((el) => el.scrollTop)).toBe(listed)
+    expect(await box.inputValue()).toBe('half a thought')
+    // At the end he is at the end, and what comes later while he is away is there too, each build once.
+    await page.locator('.messages').first().hover()
+    await page.mouse.wheel(0, 5_000)
+    await expect.poll(async () => (await readsAt(page)).end).toBe(true)
+    await app.hidden(true)
+    await page.waitForTimeout(2_200)
+    expect(app.loads()).toBe(1)
+    await app.fetched(8)
+    await app.reconnect()
+    await expect.poll(() => app.loads()).toBe(2)
+    await page.getByText('Line 39 of a long chat').first().waitFor()
+    await page.waitForTimeout(2_200)
+    await app.fetched(9)
+    await app.reconnect()
+    await expect.poll(() => app.loads()).toBe(3)
+    await page.getByText('Line 39 of a long chat').first().waitFor()
+    await app.hidden(false)
+    await app.resumed(60_000)
+    expect([await app.applied(), app.loads(), (await readsAt(page)).end]).toEqual([3, 3, true])
+  } finally { await app.ctx.close() }
+}, 90_000)
+
+test.skipIf(!ready)('on a computer nothing moves in his hand: back after a second the new page comes as it always did', async () => {
+  const app = await inApp('fresh-passing', ['resumed'], { computer: true })
+  try {
+    await app.hidden(true)
+    await app.page.waitForTimeout(700)
+    await app.hidden(false)
+    await app.page.waitForTimeout(2_500)
+    expect([await app.applied(), app.loads()]).toEqual([0, 0])
+    await app.resumed(1_000)
+    await expect.poll(() => app.loads()).toBe(1)
+  } finally { await app.ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('on a computer the new page waits while he is away for all a reload would take from him', async () => {
+  const app = await inApp('fresh-waits', ['resumed'], { computer: true })
+  const { page } = app
+  const box = page.locator('.composer textarea')
+  const away = async () => {
+    await app.hidden(true)
+    await page.waitForTimeout(2_200)
+    const did = [await app.applied(), app.loads()]
+    await app.hidden(false)
+    return did
+  }
+  try {
+    // A box he writes in.
+    await box.fill('half a thought')
+    expect(await away()).toEqual([0, 0])
+    await box.fill('')
+    // A panel, and it is still there.
+    await page.getByRole('button', { name: 'Members', exact: true }).click()
+    await page.locator('.side-panel').waitFor()
+    expect(await away()).toEqual([0, 0])
+    expect(await page.locator('.side-panel').count()).toBe(1)
+    await page.keyboard.press('Escape')
+    await page.locator('.side-panel').waitFor({ state: 'detached' })
+    // Words in another box than the message box.
+    await page.evaluate(() => document.body.append(Object.assign(document.createElement('textarea'), { id: 'other', value: 'a new name' })))
+    expect(await away()).toEqual([0, 0])
+    await page.evaluate(() => document.getElementById('other')!.remove())
+    // A sound he stopped halfway.
+    await page.evaluate(() => {
+      const sound = Object.assign(document.createElement('audio'), { id: 'sound' })
+      Object.defineProperty(sound, 'played', { value: { length: 1 } })
+      document.body.append(sound)
+    })
+    expect(await away()).toEqual([0, 0])
+    await page.evaluate(() => document.getElementById('sound')!.remove())
+    // A file on its way up.
+    let letGo = () => {}
+    const gate = new Promise<void>((done) => { letGo = done })
+    await page.route('**/client/uploads**', async (route) => { await gate; await route.fallback().catch(() => {}) })
+    await page.locator('.composer input[type="file"]').first().setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
+    await page.waitForTimeout(500)
+    expect(await away()).toEqual([0, 0])
+    letGo()
+    await page.waitForTimeout(1_000)
+    // None of it left: the next time he is away.
+    expect(await away()).toEqual([1, 1])
+  } finally { await app.ctx.close() }
+}, 90_000)
+
+test.skipIf(!ready)('on a computer a build the app does not take while he is away is not tried again until he is back', async () => {
+  const app = await inApp('fresh-refused-away', ['resumed'], { computer: true, refuseFirst: true })
+  try {
+    await app.hidden(true)
+    await app.page.waitForTimeout(2_200)
+    expect([await app.applied(), app.loads()]).toEqual([1, 0])
+    await app.reconnect()
+    await app.reconnect()
+    expect([await app.applied(), app.loads()]).toEqual([1, 0])
+    await app.hidden(false)
+    await app.resumed(10_000)
+    await expect.poll(() => app.loads()).toBe(1)
+    expect(await app.applied()).toBe(2)
+  } finally { await app.ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('on a phone the new page comes at the return, never while the app is put away', async () => {
+  const app = await inApp('fresh-phone-away', ['resumed'])
+  try {
+    await app.hidden(true)
+    await app.page.waitForTimeout(2_500)
+    await app.reconnect()
+    expect([await app.applied(), app.loads()]).toEqual([0, 0])
+    await app.hidden(false)
+    await expect.poll(() => app.loads()).toBe(1)
     expect(await app.applied()).toBe(1)
   } finally { await app.ctx.close() }
 }, 60_000)

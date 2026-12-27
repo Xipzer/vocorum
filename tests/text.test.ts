@@ -198,6 +198,14 @@ test('a page moves to a newer build only when that costs the person nothing', as
   // A moment away (a system menu or dialog had focus) is not a return; a switch to another app is.
   expect(mayReloadOnResume({ busy: false, typing: false, hiddenMs: 400 })).toBe(false)
   expect(mayReloadOnResume({ busy: false, typing: false, hiddenMs: 2_000 })).toBe(true)
+  // An app on a computer whose window has been hidden for a while: yes, unless he would find something cut off or gone.
+  const { mayReloadAway } = await import('../web/src/fresh.ts')
+  const away = { gone: true, busy: false, typing: false, loses: false }
+  expect(mayReloadAway(away)).toBe(true)
+  expect(mayReloadAway({ ...away, gone: false })).toBe(false)
+  expect(mayReloadAway({ ...away, busy: true })).toBe(false)
+  expect(mayReloadAway({ ...away, typing: true })).toBe(false)
+  expect(mayReloadAway({ ...away, loses: true })).toBe(false)
 })
 
 test("a linked session's line names this session, the threads he can see, and calls the rest another session", async () => {

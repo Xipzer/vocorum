@@ -9,6 +9,13 @@ export function onBusyChange(listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 
+// What a reload does not bring back, though it cuts off nothing listed above: an open menu or panel, a press the hub has not
+// answered yet. A move to a new build while he is away waits for these too (fresh.ts).
+const lost = new Set<() => boolean>()
+/** `has`: whether there is any of it now. */
+export const lostByReload = (has: () => boolean) => void lost.add(has)
+export const reloadLoses = () => [...lost].some((has) => has())
+
 const counts = new Map<Kind, number>()
 
 /** One more thing of this kind is under way (two chats side by side can each be recording or

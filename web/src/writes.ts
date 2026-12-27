@@ -12,6 +12,7 @@
 // (deferred-delete.ts), and settings that read the hub again before they trust an answer.
 
 import { ApiError, call, within } from './api.ts'
+import { lostByReload } from './busy.ts'
 import { because, UNSURE } from './failure.ts'
 import { writer } from './input-owner.ts'
 
@@ -105,6 +106,7 @@ export function callOff(thing?: string) {
 }
 
 const lines = new Map<string, Array<Press & { done?: Promise<void> }>>()
+lostByReload(() => lines.size > 0)
 function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, wait = WAIT_MS, gone, late, status }: Asked): Promise<T> {
   const owner = writer(), until = Date.now() + wait
   const press: Press & { done?: Promise<void> } = new Press(thing, sets, owner)

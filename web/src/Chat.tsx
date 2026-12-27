@@ -65,7 +65,7 @@ import { TalkButton } from './Talk.tsx'
 import { CallButton, CallStage } from './friends/DmCall.tsx'
 import { lasted, missed } from './friends/call-words.ts'
 import { editDraft, editIds, reactionDrafts, sameEdit, waitsBehind, type EditProposal } from './outbox.ts'
-import { currentInput } from './input-owner.ts'
+import { currentInput, writer } from './input-owner.ts'
 import { speaksTo } from '../../src/own-words.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
@@ -149,6 +149,7 @@ import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
 import { Found, FOLDED, useFold } from './found.ts'
+import { beforeMove } from './fresh.ts'
 import { isMoment, momentOf, nearestTo } from './moment.ts'
 import { ReadingPlace } from './reading-place.ts'
 import { byWords, foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
@@ -444,8 +445,22 @@ type ReadingRow = { id: string; y: number }
 // read last, unless Back brings him to the chat as he left it.
 // from: the message he left it by, with a press on a link in it or the like: Back brings him to that one, also with something
 // new under it. open: the lines of other agents' messages he had open.
-const places = new Map<string, { rows: ReadingRow[]; readAll: boolean; last: string | undefined; from?: ReadingRow; open: string[] }>()
+type LeftPlace = { rows: ReadingRow[]; readAll: boolean; last: string | undefined; from?: ReadingRow; open: string[] }
+const places = new Map<string, LeftPlace>()
+// They outlive the page where it ends for a newer build (fresh.ts): read once, by the first chat of the next one.
+const PLACES = 'chat-places'
+const keepPlaces = () => sessionStorage.setItem(PLACES, JSON.stringify({ of: writer(), at: [...places] }))
+let looked = false
+function keptPlaces() {
+  looked = true
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(PLACES) ?? 'null') as { of: string; at: Array<[string, LeftPlace]> } | null
+    sessionStorage.removeItem(PLACES)
+    if (kept && kept.of === writer()) for (const [id, at] of kept.at) places.set(id, at)
+  } catch { /* the chats open at their newest */ }
+}
 const placeIn = (id: string) => {
+  if (!looked) keptPlaces()
   const left = places.get(id)
   return left && (!left.readAll || (chatStack.returned() === id && (left.from || left.last === store.last(id)))) ? left : undefined
 }
@@ -3453,12 +3468,13 @@ export function Chat({
   useLayoutEffect(() => () => chatGone(channel.id, scroller), [channel.id])
   // The message he pressed something in last, which can be what he leaves the chat by.
   const pressedIn = useRef<{ row?: string; until: number }>({ until: 0 })
-  useLayoutEffect(() => () => {
+  // `moves`: the page ends, not his stay here. He finds the chat where it is, also with all of it read.
+  const leaves = (moves = false) => {
     const el = scroller.current
     places.delete(channel.id)
     store.left(channel.id)
     if (!el) return
-    const { row, until } = pressedIn.current, by = row && performance.now() < until ? el.querySelector(`#${CSS.escape(row)}`) : null
+    const { row, until } = pressedIn.current, by = !moves && row && performance.now() < until ? el.querySelector(`#${CSS.escape(row)}`) : null
     const end = follow.toEnd || isEnd(el)
     if (end && !by) return
     const view = el.getBoundingClientRect(), saved: ReadingRow[] = []
@@ -3471,8 +3487,15 @@ export function Chat({
     // It can be the last one, and begin above the view.
     if (from && !saved.length) saved.push(from)
     const open = [...el.querySelectorAll('.message-body > .steps.open')].map((line) => line.closest('[id^="m-"]')!.id.slice(2))
-    if (saved.length) places.set(channel.id, { rows: saved, readAll: end || readAll.current(el), last: store.last(channel.id), from, open })
+    if (saved.length) places.set(channel.id, { rows: saved, readAll: !moves && (end || readAll.current(el)), last: store.last(channel.id), from, open })
     store.left(channel.id, saved[0]?.id)
+  }
+  useLayoutEffect(() => {
+    const stays = beforeMove(() => {
+      leaves(true)
+      keepPlaces()
+    })
+    return () => { stays(); leaves() }
   }, [])
 
   // The newest page is on its way: the first load, or the one after a sleep.

@@ -6,6 +6,7 @@ import { keepSame } from './keep-same.ts'
 import { chatsFirst, opens } from './chat-first.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
+import { lostByReload } from './busy.ts'
 import { ApiError, call, lineBack, lineLost, onOutlived, onUnsure, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { eventApplied, eventsTold, eventsWait } from './perf.ts'
@@ -4872,6 +4873,7 @@ function mergeById(base: Message[], incoming: Message[]) {
 }
 
 export const store = new Store()
+lostByReload(() => store.data.notice !== null && store.data.notice.action !== RELOAD)
 
 /** A person an id in a message's words names, or null. A Discord id the mirror maps to a hub user
  *  (state.user_aliases) is that user. Read live: a view that draws the name follows the state. */
