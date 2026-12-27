@@ -75,7 +75,7 @@ const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a:
   const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => ageIn(Date.now() - t))
   // Being worked on says little once nothing has changed for days.
   const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? lasted(silent) : ''
-  const about = `${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}`, from = here ? '' : go.names(a.title)
+  const about = `${said ? 'Your own word. ' : ''}${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}`, from = here ? '' : go.names(a.title)
   const words = go.names(a.words) || 'A picture or a file', what = closed ? 'Still open' : 'Done'
   return (
     <div className="today-row asked-row" data-row-action="">
