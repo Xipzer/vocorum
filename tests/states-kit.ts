@@ -191,6 +191,9 @@ export const STATES: Surface[] = [
     await p.getByRole('menuitem', { name: /^Connect with someone/i }).waitFor(); await pick(at, /^Connect with someone/i)
     const links = dialog(at, 'Connect with someone')
     await links.waitFor(); await look('Dialog, connect with someone')
+    // Who has no name yet gives it first. The hub keeps none, for what is walked after this.
+    await p.route('**/client/me', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ json: {} }) : r.fallback()))
+    await links.getByLabel('Your name, as they see it').fill('Alex')
     await press(links.getByRole('button', { name: 'Make a link' })); await links.getByRole('img', { name: 'QR code of the link' }).waitFor(); await look('Dialog, connect with someone, a link of his')
     await links.getByLabel('Got a link?').fill(link); await dialog(at, /^Connect with (?!someone)/).waitFor(); await look('Dialog, connect with someone, whose link it is')
   } },
