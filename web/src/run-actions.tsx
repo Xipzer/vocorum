@@ -6,6 +6,7 @@ import { orNotDone, STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
 import { openBulkModel } from './ModelMenus.tsx'
 import type { SheetAction } from './Sheet.tsx'
 import { store } from './store.ts'
+import { worksNow } from './working.ts'
 
 export type RunAction = 'Model' | 'Reasoning' | 'Stop'
 export type Apply = (run: SessionSummary) => Promise<void>
@@ -51,6 +52,10 @@ export const stopOrSay = (s: SessionSummary): void => void stopRun(s).catch((err
   const runs = store.data.sessions[s.id]?.state === 'busy'
   store.fail(error, { chat: s.id, ...(runs && { action: { label: 'Try again', run: () => stopOrSay(s) } }) })
 })
+
+/** Stop, as every menu of a thread has it: in a group of its own, away from what leaves or deletes the thread. */
+export const stopAction = (s: SessionSummary | undefined): SheetAction[] =>
+  s && worksNow(s.id) && supportsStop(s) ? [{ label: 'Stop the Run', icon: 'stop', red: true, still: () => worksNow(s.id), run: () => stopOrSay(s) }] : []
 
 // Each session retains its own reasoning level when the target supports it. Changing only
 // reasoning must likewise leave each thread on its own model, even across machines.

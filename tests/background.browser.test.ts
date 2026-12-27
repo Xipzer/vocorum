@@ -415,7 +415,6 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   items = fresh().slice(0, 2)
   await report()
   const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch })
-  const press = (l: Locator) => (touch ? l.tap() : l.click())
   /** `parts`: what stands as it did, whatever is told of the time. */
   const says = async (where: string, place: Locator, parts: string[]) => {
     const stands = () => place.evaluate((el, parts) => [el, ...parts.map((s) => el.querySelector(s)!)].map((one) => { const r = one.getBoundingClientRect(); return [one === el ? 0 : r.x, r.y, r.height].map(Math.round) }), parts)
@@ -438,10 +437,10 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   }
   try {
     await f.go(p, `#/c/${at}`)
-    await press(mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true }) : p.locator('.chat-header .chat-title'))
-    await p.locator('.agent-now').waitFor()
-    await says('card', p.locator('.agent-now'), ['b', '.tally'])
     if (touch) {
+      await p.locator('.chat-header .chat-title').tap()
+      await p.locator('.agent-now').waitFor()
+      await says('card', p.locator('.agent-now'), ['b', '.tally'])
       await f.go(p, '#/channels')
       await p.reload()
       await p.locator('.agents-button').waitFor()
@@ -792,18 +791,17 @@ test.skipIf(!ready)('a line too narrow for all it says stays one line: its words
   } finally { await narrow.context().close() }
 })
 
-for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: on the agent's card the wake stands under what goes on, all of it is seen whole, and nothing leaps as it or the time comes, grows and goes`, async () => {
+for (const mode of ['phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: on the agent's card the wake stands under what goes on, all of it is seen whole, and nothing leaps as it or the time comes, grows and goes`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Sleep on the copy ${mode}` })
   await thread.send('I look again when it is through.')
   at = thread.id
   items = fresh().slice(0, 2)
   await report()
   await sleeps(false, false)
-  const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch, motion: true })
+  const p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch: true, ios: true, motion: true })
   try {
     await f.go(p, `#/c/${at}`)
-    const opens = mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true }) : p.locator('.chat-header .chat-title')
-    await (touch ? opens.tap() : opens.click())
+    await p.locator('.chat-header .chat-title').tap()
     const card = p.locator('.agent-now'), time = async () => (await timeIn(card)).slice(1).map(([, text]) => text)
     await card.locator('.tally').waitFor()
     await p.waitForTimeout(700)
@@ -822,9 +820,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
       await report(entry)
       await expect.poll(time).toEqual(seen ? [seen] : [])
       await p.waitForTimeout(500)
-      // Beside its button a computer's card has no room for the longest in the count's line: it goes under the count.
-      const under = mode === 'desktop' && seen === '35 mins / ~2 hrs' ? 18 : 0
-      expect(await stands(), String(seen)).toEqual({ lines: 1, cut: false, at: [title, count, ...(seen ? [under ? [count[0], count[1]! + under] : [count[0]! + 34, count[1]]] : []), [wake[0], wake[1]! + under]] })
+      expect(await stands(), String(seen)).toEqual({ lines: 1, cut: false, at: [title, count, ...(seen ? [[count[0]! + 34, count[1]]] : []), wake] })
       await still(p, `${mode}-card-${seen?.replace(/\W+/g, '-')}`)
     }
     await sleeps(false, false)

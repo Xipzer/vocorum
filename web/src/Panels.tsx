@@ -475,7 +475,7 @@ function DrawerPanel({ title, icon, count, children, extra, kind, close }: Param
   )
 }
 
-function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed, whole }: { /** A page opened inside the panel (the Inbox's Bookmarks), over it and left to it again. */ pushed?: boolean; /** A whole page on an iPad, as Discord's iPad app shows it (panelForm). */ whole?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'agent' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
+function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed, whole }: { /** A page opened inside the panel (the Inbox's Bookmarks), over it and left to it again. */ pushed?: boolean; /** A whole page on an iPad, as Discord's iPad app shows it (panelForm). */ whole?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const over = useContext(OverPage)
   const tablet = useTablet()
@@ -3069,18 +3069,18 @@ export function useThreadRoster(id: string | undefined, left: boolean) {
   return { ids: now?.ids ?? (!left && id ? rosters.get(id) : undefined) ?? null, retry: now?.retry }
 }
 
-/** A thread's agent (AgentCards.tsx), beside the chat or as the first tab of the thread's page. */
-export function AgentPanel({ channelId, onClose, onOpen }: { channelId: string; onClose: () => void; /** A thread its agent works with. */ onOpen: (id: string) => void }) {
+/** A thread's agent (AgentCards.tsx), the first tab of the thread's page. */
+export function AgentTab({ channelId, onOpen }: { channelId: string; /** A thread its agent works with. */ onOpen: (id: string) => void }) {
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const viewer = store.settingsViewer()
   useEffect(() => setSheet(null), [viewer])
   return (
-    <Panel title="Agent" icon="robot" kind="agent" onClose={onClose}>
+    <>
       <div className="panel-body">
         <AgentCards key={channelId} id={channelId} onOpen={onOpen} onSheet={setSheet} />
       </div>
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
-    </Panel>
+    </>
   )
 }
 

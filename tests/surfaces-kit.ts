@@ -510,10 +510,16 @@ export const SURFACES: Surface[] = [
   { name: 'page of a thread', walk: async (at) => {
     const { p, press, look, s, screen, f } = at
     await chat(at, s.pier.id)
-    if (screen === 'computer') { await press(p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true })) } else await press(p.locator('.chat-header .chat-title'))
-    await p.locator('.agent-card').first().waitFor(); await look('Page of a thread, its agent')
-    await press(screen === 'computer' ? p.locator('.chat-header').getByRole('button', { name: 'Members', exact: true }) : p.locator('.channel-panel').getByRole('tab', { name: 'Members' }))
-    await p.locator('.agent-card').first().waitFor({ state: 'detached' }); await look('Page of a thread, its members')
+    if (screen === 'computer') {
+      await press(p.locator('.chat-header').getByRole('button', { name: 'More', exact: true })); await look('Menu of a thread, its agent')
+      await press(p.getByRole('menuitem', { name: /^Context/ })); await p.locator('.sheet-fly .sheet-title').waitFor(); await look('Menu of a thread, asked before its context is compacted')
+      await p.keyboard.press('Escape'); await shut(at, p.locator('.sheet'))
+      await press(p.locator('.chat-header').getByRole('button', { name: 'Members', exact: true })); await p.locator('.members-panel .member').first().waitFor()
+    } else {
+      await press(p.locator('.chat-header .chat-title')); await p.locator('.agent-card').first().waitFor(); await look('Page of a thread, its agent')
+      await press(p.locator('.channel-panel').getByRole('tab', { name: 'Members' })); await p.locator('.agent-card').first().waitFor({ state: 'detached' })
+    }
+    await look('Page of a thread, its members')
     await chat(at, f.demo.website.id)
     if (screen === 'computer') {
       for (const name of ['Threads', 'Pinned Messages', 'Members']) { await press(p.locator('.chat-header').getByRole('button', { name, exact: true })); await p.waitForTimeout(300); await look(name) }

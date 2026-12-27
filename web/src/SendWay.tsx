@@ -37,7 +37,7 @@ import { noMessageBox } from './takes-message.ts'
 import { failureText } from './failure.ts'
 import { ageIn, clock, lineOf, plain } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
-import { useAgentBusy } from './working.ts'
+import { useAgentBusy, worksNow } from './working.ts'
 import { isWorking } from './activity.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { WaitSection, WaitUnread } from './WaitSection.tsx'
@@ -126,6 +126,8 @@ export function useSleep(channelId: string, busy: boolean) {
   useSecond(Boolean(sleep))
   return sleep
 }
+/** The same now, for what is made at a press (a menu). */
+export const sleepNow = (channelId: string) => stripOf(store.data.state, store.data.sessions[channelId], Date.now(), worksNow(channelId))?.sleep ?? null
 export function AsleepPart({ channelId, sleep }: { channelId: string; sleep: Sleep }) {
   const name = useAgentName(channelId) ?? 'The agent'
   // The reason takes the room the line has and is cut only at its end; where it is cut, or not

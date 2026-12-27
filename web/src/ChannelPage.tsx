@@ -14,7 +14,7 @@ import { Icon } from './icons.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { W } from './menu-words.ts'
 import { bellSheet } from './notify.ts'
-import { AgentPanel, EmbeddedPanels, InDrawer, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
+import { AgentTab, EmbeddedPanels, InDrawer, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
 import { can, channelIcon, P } from './perms.ts'
 import { below, PageMenus, sessionActions, Sheet, type SheetSpec } from './Sheet.tsx'
@@ -87,7 +87,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
         <PanelTabs tabs={tabs} value={tab} onChange={setTab} label="About this channel" />
       </div>
       <EmbeddedPanels value>
-        {tab === 'agent' && <AgentPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'agent' }; onOpenThread(id) }} />}
+        {tab === 'agent' && <AgentTab channelId={channelId} onOpen={(id) => { leftTab = { channelId, tab: 'agent' }; onOpenThread(id) }} />}
         {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} />}
         {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={jumpFrom('pins')} />}
         {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'threads' }; onOpenThread(id) }} onCreate={onCreate} />}

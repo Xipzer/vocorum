@@ -20,7 +20,7 @@ import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
 import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
 import { orNotDone, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped, useSaidThere } from './hub-away.ts'
-import { stopOrSay, supportsStop } from './run-actions.tsx'
+import { stopAction } from './run-actions.tsx'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useNamedFaces, useTypes } from './Avatar.tsx'
@@ -56,7 +56,7 @@ import { currentGuild, invitesHere, showsGuild } from './SettingsKit.tsx'
 import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
-import { AgentPanel, ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, drawerGoes, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
+import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, drawerGoes, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
@@ -69,7 +69,6 @@ import { missed } from './friends/call-words.ts'
 import { NewComputerLine } from './AddComputer.tsx'
 import { FullAccessLine } from './friends/FullAccess.tsx'
 import { framesOf, isGuest, useGuest } from './guests/frames.ts'
-import { hasAgent } from './AgentCards.tsx'
 import { useArranged } from './arrange.ts'
 import { giveAction } from './give-to-agent.tsx'
 import { passAction } from './passes.tsx'
@@ -1025,7 +1024,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void store.setThreadClosed(thread.id, !thread.thread_metadata?.archived).catch(store.failed) }] : []
     // Asks first, on the thread's own Delete page: it cannot be undone.
     const remove: SheetAction[] = can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, leads: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : []
-    const stop: SheetAction[] = state === 'busy' && session && supportsStop(session) ? [{ label: 'Stop the Run', icon: 'stop', red: true, run: () => stopOrSay(session) }] : []
+    const stop = stopAction(session)
     onSheet({
       of: thread.id,
       at,
@@ -3101,7 +3100,7 @@ const Navigation = memo(function Navigation() {
 
 // Lists a message is opened from that come back on Back (Main, leftList).
 const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links', 'asked'])
-type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'asked' | 'threads' | 'members' | 'agent' | 'split' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'workspace'; channelId: string; /** Its address is left (Back, its X): it goes on its way out, and tells when it has. */ leaves?: true; /** Opened anew while the one before was still on that way. */ anew?: number } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
+type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'asked' | 'threads' | 'members' | 'split' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'workspace'; channelId: string; /** Its address is left (Back, its X): it goes on its way out, and tells when it has. */ leaves?: true; /** Opened anew while the one before was still on that way. */ anew?: number } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
 // What a chat's page opens over itself. On an iPad Search alone: there the others are a card or a popover over the whole app.
 const OVER_PAGE = new Set(['search', 'threads', 'links', 'asked', 'agents', 'machines'])
 const staysUnder = (kind: string) => kind === 'search' || (isPhone() && OVER_PAGE.has(kind))
@@ -3624,11 +3623,7 @@ function Main() {
     const box = current === start.to ? messageBox() : null
     if (box) focusBox(box)
   })
-  // The agent's column stands open in a chat that has none too, and shows its members there: what he pressed is in it again
-  // where there is an agent.
-  const agentHere = useStore((d) => panel?.kind === 'agent' && hasAgent(d, panel.channelId))
-  const shows = (p: NonNullable<PanelState>) => (p.kind === 'agent' && !hasAgent(store.data, p.channelId) ? 'members' : p.kind)
-  const togglePanel = (next: { kind: 'pins' | 'links' | 'threads' | 'members' | 'agent' | 'workspace'; channelId: string }) => setPanel((p) => (p && shows(p) === next.kind && 'channelId' in p && p.channelId === next.channelId ? null : next))
+  const togglePanel = (next: { kind: 'pins' | 'links' | 'threads' | 'members' | 'workspace'; channelId: string }) => setPanel((p) => (p?.kind === next.kind && 'channelId' in p && p.channelId === next.channelId ? null : next))
   sessionActions.links = (channelId) => setPanel({ kind: 'links', channelId })
   sessionActions.asked = (channelId) => setPanel({ kind: 'asked', channelId })
   sessionActions.threads = (channelId) => setPanel({ kind: 'threads', channelId })
@@ -3819,7 +3814,7 @@ function Main() {
         if (!id) return
         e.preventDefault()
         const kind = keyOf(e) === 'p' ? 'pins' : 'members'
-        setPanel((p) => (p && shows(p) === kind && 'channelId' in p && p.channelId === id ? null : { kind, channelId: id }))
+        setPanel((p) => (p?.kind === kind && p.channelId === id ? null : { kind, channelId: id }))
       } else if (!mod && !e.altKey && writes(e) && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message')) {
         // Typing anywhere goes to the message box, as in Discord (a paste too: message-box.ts).
         const box = messageBox()
@@ -4205,12 +4200,11 @@ function Main() {
           jumpTo={jumpNow?.channelId === channel.id ? jumpNow : null}
           onJumpStarted={(request) => setJumpTo((pending) => pending === request ? null : pending)}
           onSearch={() => setPanel({ kind: 'search', ...((!isDesktop() || isDm(channel)) && { channelId: channel.id }) })}
-          open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? (panel.kind === 'agent' && !agentHere ? 'members' : panel.kind) : null}
+          open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? panel.kind : null}
           onPins={() => togglePanel({ kind: 'pins', channelId: channel.id })}
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
           onThreads={() => togglePanel({ kind: 'threads', channelId: channel.parent_id && state.threads.some((t) => t.id === channel.id) ? channel.parent_id : channel.id })}
           onMembers={() => members(channel.id)}
-          onAgent={() => (isPhone() ? setPanel({ kind: 'channel', channelId: channel.id }) : togglePanel({ kind: 'agent', channelId: channel.id }))}
           onWorkspace={() => { const open = workspaceOpen === channel.id; setBoardLocation(state.me.id, channel.id, !open) }}
         />
       ) : (
@@ -4301,7 +4295,6 @@ function Main() {
               onLinks={() => setPanel({ kind: 'links', channelId: thread.id })}
               onThreads={() => setPanel({ kind: 'threads', channelId: channel.id })}
               onMembers={() => setPanel({ kind: 'members', channelId: thread.id })}
-              onAgent={() => setPanel({ kind: 'agent', channelId: thread.id })}
             />
           </aside>
         )
@@ -4318,9 +4311,6 @@ function Main() {
       {panel?.kind === 'search' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={closeOver} onJump={jump} onOpen={(id) => (closeFor(id), open(id))} /></OverPage.Provider>}
       {panel?.kind === 'members' && (panel.modal && isPhone()
         ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
-        : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}
-      {panel?.kind === 'agent' && (agentHere
-        ? <AgentPanel key={`a${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={openLinked} />
         : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}

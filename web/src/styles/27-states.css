@@ -169,16 +169,16 @@ html[data-desktop] .sheet-layer:not(.phone) .sheet[role='menu']:has(> .sheet-gro
   border-radius: var(--menu-row-radius, var(--r-inline));
 }
 @media (hover: hover) {
-  .sheet-item:hover,
+  .sheet-item:hover:where(:not(:disabled, [aria-disabled])),
   .menu-item:hover {
     background: var(--fill-menu-hover);
     color: var(--text-strong);
   }
-  .sheet-item:hover > svg,
+  .sheet-item:hover:where(:not(:disabled, [aria-disabled])) > svg,
   .menu-item:hover > svg {
     color: currentColor;
   }
-  .sheet-item.red:hover,
+  .sheet-item.red:hover:where(:not([aria-disabled])),
   .menu-item.red:hover {
     color: #fff;
   }
@@ -196,7 +196,7 @@ html[data-desktop] .sheet-layer:not(.phone) .sheet[role='menu']:has(> .sheet-gro
    scrolled, a drawer drawn: html[data-moving], gesture.ts) or a drawer's drag ([data-dragging]: Sheet.tsx,
    AttachSheet.tsx, a mouse's too) nothing under the finger shows as pressed, as Discord's. The same
    :where() goes on every row's :active (lists, sheets, the rail, the emoji and + drawers). */
-.sheet-item:not(:where([data-dragging] *, html[data-moving] *)):active,
+.sheet-item:not(:where(:disabled, [aria-disabled], [data-dragging] *, html[data-moving] *)):active,
 .menu-item:not(:where([data-dragging] *, html[data-moving] *)):active {
   background: var(--fill-press);
 }
@@ -364,6 +364,6 @@ html[data-desktop] .sheet-layer:not(.phone) .sheet[role='menu']:has(> .sheet-gro
   outline-offset: -2px;
 }
 /* Phone sheets: a real tap response. */
-.sheet-layer.phone .sheet-item:not(:where([data-dragging] *, html[data-moving] *)):active {
+.sheet-layer.phone .sheet-item:not(:where(:disabled, [aria-disabled], [data-dragging] *, html[data-moving] *)):active {
   background: var(--fill-press);
 }

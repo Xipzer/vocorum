@@ -1,4 +1,4 @@
-// How full something is: the one bar of Usage (a login's limit, a key's spend), made to stand elsewhere too.
+// How full something is: the one bar of Usage (a login's limit, a key's spend), made to stand elsewhere too, and as a sign the ring.
 
 import { stateAt, type PlanState } from './plans.ts'
 
@@ -14,5 +14,16 @@ export function UsageBar({ value, max = 100, tone, marks, label, className }: { 
       <i style={{ width: `${share}%` }} />
       {marks?.map((at) => <b key={at} style={{ left: `${at}%` }} />)}
     </span>
+  )
+}
+
+/** The same in an icon's place, beside words that say how much: a ring, never grey, which turns where the bar does. */
+export function UsageRing({ value }: { value: number }) {
+  const share = Math.max(0, Math.min(100, value))
+  return (
+    <svg className={`usage-ring ${stateAt(share)}`} width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="7.75" />
+      <circle cx="12" cy="12" r="7.75" pathLength="100" strokeDasharray={`${share} 100`} transform="rotate(-90 12 12)" />
+    </svg>
   )
 }

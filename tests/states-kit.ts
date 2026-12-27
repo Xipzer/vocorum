@@ -231,7 +231,8 @@ export const STATES: Surface[] = [
     const { p, press, look, s, screen } = at
     await resting(at)
     await chat(at, s.pier.id)
-    await press(screen === 'computer' ? p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true }) : p.locator('.chat-header .chat-title'))
+    if (screen === 'computer') { await press(p.locator('.chat-header').getByRole('button', { name: 'More', exact: true })); await p.getByRole('menuitem', { name: 'Wake' }).waitFor(); return void await look('Menu of a thread, its agent asleep') }
+    await press(p.locator('.chat-header .chat-title'))
     await p.locator('.agent-now .agent-moon').waitFor(); await look('Page of a thread, its agent asleep')
   } },
   { name: 'files on their way', walk: async (at) => {

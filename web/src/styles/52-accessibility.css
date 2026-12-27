@@ -32,7 +32,7 @@
   .button.danger:hover:not(:disabled) {
     background: color-mix(in srgb, var(--danger-fill), #000 12%);
   }
-  .sheet-item.red:hover,
+  .sheet-item.red:hover:where(:not([aria-disabled])),
   .menu-item.red:hover {
     background: var(--danger-fill);
   }

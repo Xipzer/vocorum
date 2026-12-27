@@ -1,10 +1,11 @@
-// A thread's agent, in an area of its own (Panels.tsx AgentPanel): what it does now, its model, how full its context is, the
-// threads it works with and the pages it made.
+// A thread's agent, the first tab of the thread's page on a phone and an iPad (Panels.tsx AgentTab): what it does now, its model,
+// how full its context is, the threads it works with and the pages it made. A computer has these where they belong: the message
+// box, the thread's menu (agent-actions.tsx), Linked Sessions and the Workspace.
 // Every part is known already or read once as this opens; what is not known is not shown.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { api, botAnswered, type Message, type SessionSummary } from './api.ts'
-import { footerRun } from '../../src/thread-model.ts'
+import type { SessionSummary } from './api.ts'
+import { canWake, contextAction, lastFooter, wake } from './agent-actions.tsx'
 import { shownState } from './background.ts'
 import { openItemInWorkspace, openWorkspace } from './board-route.ts'
 import { sleepOf } from './busy-contract.ts'
@@ -14,16 +15,13 @@ import { isGuest } from './guests/frames.ts'
 import { Icon } from './icons.tsx'
 import { modelActions } from './ModelMenus.tsx'
 import { selectedModel } from './models.ts'
-import { orNotDone } from './writes.ts'
-import { send, unreached } from './outbox.ts'
-import { canSend } from './perms.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { STATE_WORDS, stateWord } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
 import { duration } from '../../src/duration.ts'
 import { below, sessionActions, type SheetSpec } from './Sheet.tsx'
-import { agentIn, byId, store, useLinkedSessions, useStore } from './store.ts'
+import { agentIn, byId, sameValues, store, useLinkedSessions, useStore } from './store.ts'
 import { askWords, fromTime, linkless, plain, shortAgo, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems } from './workspace-items.ts'
@@ -34,7 +32,6 @@ import { waitsToRetry } from './retrying.ts'
 import { every } from './seconds.ts'
 
 const LINKED = 4, PAGES = 3
-const WAKE = 'Wake up and go on.'
 
 /** Whether a thread has an agent. Until the sessions are read its place in the list says so, and nothing comes in late. */
 export function hasAgent(d: typeof store.data, id: string) {
@@ -43,22 +40,13 @@ export function hasAgent(d: typeof store.data, id: string) {
 }
 export const useHasAgent = (id: string) => useStore((d) => hasAgent(d, id))
 
-/** What the newest run footer in sight says: the share of the context in use, and how long the run took. */
-function lastFooter(list: Message[] | undefined) {
-  for (let i = (list?.length ?? 0) - 1; i >= 0; i--) {
-    const m = list![i]!, run = m.author.bot ? footerRun(m.content) : null
-    if (run) return `${run.used ?? ''}|${run.took}|${Date.parse(m.timestamp)}`
-  }
-  return ''
-}
-
 const words = (text: string | null | undefined) => (text ? linkless(text, (id) => store.channel(id)?.name ?? null) || null : null)
 
 /** What the agent does now, in a line, what is known of it under that, and what can be done about it. */
-function Now({ id, session, took, ended }: { id: string; session: SessionSummary; took: string | null; ended: number | null }) {
+function Now({ id, session, took, ended }: { id: string; session: SessionSummary; took?: string; ended?: number }) {
   const working = useAgentBusy(id) || session.state === 'busy'
   const sleep = useSleep(id, working)
-  const speaks = useStore((d) => { const channel = d.state?.threads.find((t) => t.id === id); return Boolean(channel && canSend(channel) && !isGuest(d.state)) })
+  const speaks = useStore(() => canWake(id))
   const card = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => (card.current ? cardGrows(card.current) : undefined), [])
   useRowsGlide(card)
@@ -77,11 +65,6 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
         : state === 'background' ? [STATE_WORDS.background, <><Beside session={session} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
           : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
             : ['Idle', rest]
-  const wake = () => {
-    const sent = send({ channelId: id, content: WAKE })
-    if (!sent.saved) return void store.fail(sent.error)
-    sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(e) })
-  }
   return (
     <div ref={card} className="agent-card agent-now">
       <span className="agent-words">
@@ -90,7 +73,7 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
         {under && <span className="agent-under" dir="auto">{under}</span>}
       </span>
       {working ? supportsStop(session) && <button className="button" onClick={() => stopOrSay(session)}>Stop</button>
-        : sleep && speaks && <button className="button" onClick={wake}>Wake</button>}
+        : sleep && speaks && <button className="button" onClick={() => wake(id)}>Wake</button>}
     </div>
   )
 }
@@ -112,7 +95,7 @@ const place = (state: string) => (FIRST.indexOf(state) + 1 || FIRST.length + 1)
 
 export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (thread: string) => void; onSheet: (spec: SheetSpec) => void }) {
   const session = useStore((d) => d.sessions[id])
-  const [used, took, ended] = useStore((d) => lastFooter(d.messages[id]?.list)).split('|')
+  const { used, took, ended } = useStore((d) => lastFooter(d.messages[id]?.list), sameValues)
   const links = useStore((d) => d.linked[id])
   const linked = useLinkedSessions(id)
   const threads = useStore((d) => d.state?.threads)
@@ -128,12 +111,8 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
   }, [id, said])
   if (!session) return null
   const model = checked && checked.of === said ? checked.model : said
-  const compacts = store.commandsFor(id).some((c) => c.name === 'compact')
-  const compact = (e: React.MouseEvent<HTMLElement>) => onSheet({
-    at: below(e.currentTarget), title: 'Compact the context?', confirm: true,
-    subtitle: 'The agent goes on with a summary of this thread in place of all of it.',
-    groups: [[{ label: 'Compact', icon: 'shrink', costly: true, run: () => void orNotDone(botAnswered(api.command(id, 'compact', [])), 'The context was not compacted.').catch((error) => store.fail(error)) }]],
-  })
+  // Its sheet drops from what he pressed.
+  const from = (e: React.MouseEvent<HTMLElement>) => { const at = below(e.currentTarget); return (spec: SheetSpec) => onSheet({ ...spec, at }) }
   const with_ = (links ?? []).flatMap((link) => {
     const thread = threads?.find((t) => t.id === link.id)
     if (!thread) return []
@@ -143,22 +122,19 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
   const pages = [...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   return (
     <>
-      <Now id={id} session={session} took={took || null} ended={ended ? Number(ended) : null} />
+      <Now id={id} session={session} took={took} ended={ended} />
       <div className="agent-card">
         {modelActions(id, model, () => {}).map((action, i) => (
-          <Row key={action.label} name={action.label} value={action.sub} onClick={(e) => {
-            const at = below(e.currentTarget)
-            modelActions(id, model, (spec) => onSheet({ ...spec, at }))[i]?.run()
-          }} />
+          <Row key={action.label} name={action.label} value={action.sub} onClick={(e) => modelActions(id, model, from(e))[i]?.run()} />
         ))}
-        {used && (
-          <div className="agent-row agent-context">
-            <span className="agent-name">Context</span>
-            <span className="agent-value num">{used}% used</span>
-            {compacts && <button className="button" onClick={compact}>Compact</button>}
-            <UsageBar value={Number(used)} label="Context in use" />
+        {used !== undefined && contextAction(id, () => {}).map(({ label, value, disabled }) => (
+          <div key={label} className="agent-row agent-context">
+            <span className="agent-name" dir="auto">{label}</span>
+            <span className="agent-value num">{value}</span>
+            {!disabled && <button className="button" onClick={(e) => contextAction(id, from(e))[0]?.run()}>Compact</button>}
+            <UsageBar value={used} label="Context in use" />
           </div>
-        )}
+        ))}
       </div>
       {with_.length > 0 && <>
         <div className="panel-section">Works with</div>

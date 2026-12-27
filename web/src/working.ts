@@ -140,6 +140,11 @@ function rowWork(id: string) {
   const busy = isWorking(s, isClocked(s) || step > 0 || typed > 0 || (!s?.activity && Boolean(liveRun(id))))
   return { busy, left: Math.max(step, typed, 0) }
 }
+/** Whether the thread's agent works now, for what is made at a press (a menu): the same as its row says (useRowState). */
+export function worksNow(id: string) {
+  const s = store.data.sessions[id]
+  return activityState(s?.state, s?.activity?.source === 'agent' ? s.activity.working : rowWork(id).busy) === 'busy'
+}
 function useRowBusy(id: string, watched: boolean) {
   const subscribe = useCallback((listener: () => void) => {
     if (!id) return () => {}

@@ -27,7 +27,6 @@ function regionTarget(from: Element, backwards: boolean) {
   add('.app > .chat', '.messages.chat-history')
   add('.app > .split-panel', '.messages.chat-history')
   add('.app > .members-panel', 'button.member')
-  add('.app > .agent-panel', 'button')
   add('.app > .search-panel', 'button.result')
   if (stops.length < 2) return
   const at = stops.findIndex(s => s.region.contains(from))

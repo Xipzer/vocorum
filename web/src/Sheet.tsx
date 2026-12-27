@@ -4,7 +4,7 @@
 import { Outlines } from './Outlines.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
-import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
@@ -26,13 +26,14 @@ import { byTheClock, motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { grantGuard, store, useGrant } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
 import { fits } from './window-fits.ts'
+import { every } from './seconds.ts'
 export { sessionActions } from './session-actions.ts'
 
 /** `toggle`: an on/off row, a switch on phones and a checkbox elsewhere. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); on a phone the menu takes
  *  this one's place in the same sheet, where it is one of rows too (else `run`). */
-export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** What a press with Shift held does instead: the same, without asking first. */ shift?: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; /** It opens a dialog or a sheet of its own: on a phone that comes as this one goes. Closed first, the chat flashed bright between the two. */ leads?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the outline of its rows, its label only heard. */ loading?: boolean; /** Its rows could not be read: `label` says so, with Retry where the sheet can be read `again`. */ failed?: boolean }
+export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** What a press with Shift held does instead: the same, without asking first. */ shift?: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; /** It opens a dialog or a sheet of its own: on a phone that comes as this one goes. Closed first, the chat flashed bright between the two. */ leads?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; /** What it is set to (a thread's model): at its end in a computer's menu, under its label on a phone. */ value?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** Whether what it is for goes on (the run it stops), asked for as long as the menu stands: no longer, it keeps its place, faint. */ still?: () => boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the outline of its rows, its label only heard. */ loading?: boolean; /** Its rows could not be read: `label` says so, with Retry where the sheet can be read `again`. */ failed?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null; /** What it does not cover while there is room over the control. */ floor?: () => number | undefined } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
@@ -61,6 +62,22 @@ const FILLED = 360, WIDE = 420
 export const useBackCloses = (open: boolean, onBack: () => void) => void useBackEntry(open, onBack)
 
 const TOUCH = '(hover: none) and (pointer: coarse)'
+
+/** Where the keyboard comes into a menu: its first row, or the menu itself where a row is costly, with nothing to press under it. */
+const firstStop = (menu: HTMLElement | null | undefined) => (menu?.querySelector('[data-costly]') ? menu : menu?.querySelector<HTMLElement>('.sheet-item:not(:disabled)'))
+const costs = (spec: SheetSpec) => spec.groups.some((g) => g.some((a) => a.costly))
+
+/** The rows of an open menu whose cause is gone. By the clock too: a sleep ends with nothing coming in. */
+function useOver(spec: SheetSpec) {
+  const asks = spec.groups.some((g) => g.some((a) => a.still))
+  const subscribe = useCallback((look: () => void) => {
+    if (!asks) return () => {}
+    const off = store.subscribe(look), stop = every(1000, look)
+    return () => { off(); stop() }
+  }, [asks])
+  const over = useSyncExternalStore(subscribe, () => spec.groups.flat().filter((a) => a.still?.() === false).map((a) => a.label).join('\n'))
+  return over.split('\n')
+}
 
 /** Whether `from`, or anything holding it up to `top`, has been scrolled down from its top. */
 const scrolled = (from: Element, top: Element) => {
@@ -267,7 +284,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     if (path[depth]?.item === item && path[depth]?.label === action.label) {
       if (keyed) {
         path[depth]!.keyed = true
-        panels.current[depth]?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+        firstStop(panels.current[depth])?.focus({ preventScroll: true })
       }
       return true
     }
@@ -596,7 +613,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     const branch = path.at(-1)
     const refill = refocus.current === path.length - 1
     refocus.current = -1
-    if (branch?.keyed && (document.activeElement === branch.item || refill)) panels.current[path.length - 1]?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+    if (branch?.keyed && (document.activeElement === branch.item || refill)) firstStop(panels.current[path.length - 1])?.focus({ preventScroll: true })
   }, [path])
 
   // Once: the Back it takes lands, or a sheet opened over it took the top of history.
@@ -652,23 +669,25 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     close()
   }
 
-  // One column of words: where a group has icons, a row without one keeps its place free.
+  // One column of words: where a group has icons, a row without one keeps its place free. And one of values before the chevrons.
   const items = (group: SheetAction[], depth: number) => {
-    const lined = group.some((a) => a.art || a.icon)
-    return group.map((a) => item(a, depth, lined))
+    const lined = group.some((a) => a.art || a.icon), ends = !isPhone && group.some((a) => a.more || a.chevron)
+    return group.map((a) => item(a, depth, lined, ends))
   }
-  const item = (action: SheetAction, depth: number, lined: boolean) => {
+  const over = useOver(spec)
+  const item = (action: SheetAction, depth: number, lined: boolean, ends: boolean) => {
     // Rows on their way, or that could not be read: neither is a choice.
     if (action.loading) return <Outlines key={action.label} of="choice" rows={3} label={action.label} />
     if (action.failed) return <NotLoaded line key={action.label} reads={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))} meanwhile={<Outlines of="choice" rows={3} label="Loading" />}>{action.label}</NotLoaded>
     const toggle = Boolean(action.toggle || action.check)
     const box = action.check || (action.toggle && !isPhone)
     const more = Boolean(action.more && !isPhone && !picker)
-    const fly = path[depth]
+    const under = action.sub ?? (isPhone ? action.value : undefined), value = isPhone ? undefined : action.value
+    const fly = path[depth], gone = depth === 0 && over.includes(action.label)
     return (
       <button
         key={action.itemKey ?? action.label}
-        className={`sheet-item${action.red ? ' red' : ''}${action.sub ? ' two-line' : ''}${more && fly?.label === action.label ? ' open' : ''}`}
+        className={`sheet-item${action.red ? ' red' : ''}${under ? ' two-line' : ''}${more && fly?.label === action.label ? ' open' : ''}`}
         role={action.radio ? 'menuitemradio' : toggle ? 'menuitemcheckbox' : 'menuitem'}
         aria-checked={action.radio || toggle ? action.checked || false : undefined}
         aria-haspopup={more ? 'menu' : undefined}
@@ -676,6 +695,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         data-more={more ? action.label : undefined}
         data-costly={action.costly ? '' : undefined}
         disabled={action.disabled}
+        aria-disabled={gone || undefined}
         onPointerEnter={isPhone ? undefined : (e) => {
           if (e.pointerType !== 'mouse') return
           window.clearTimeout(flyTimer.current)
@@ -685,7 +705,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         onClick={(e) => {
           // An item answers only a key press that began on it (own-press.ts): the key that opened the
           // sheet, still down, never presses what the sheet holds. A held key repeats on no control.
-          if (strayPress(e)) return
+          if (strayPress(e) || gone) return
           if (more && openFly(action, e.currentTarget, byKey(), depth)) return
           if (isPhone && action.radio && !action.checked) haptic('selection')
           else if (isPhone && toggle) haptic('light')
@@ -698,17 +718,24 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         {action.art ?? (action.icon ? <Icon name={action.icon} size={isPhone ? 22 : 18} full={isPhone || pop} /> : lined && <svg aria-hidden="true" />)}
         <span className="sheet-item-text" dir="auto">
           {action.label}
-          {action.sub && <span className="sheet-sub-label" dir="auto">{action.sub}</span>}
+          {under && <span className="sheet-sub-label" dir="auto">{under}</span>}
         </span>
+        {value && <span className="sheet-value num" dir="auto">{value}</span>}
         {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}
         {box && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked === 'mixed' ? <span className="sheet-check-some" /> : action.checked && <Tick />}</i>}
         {toggle && !box && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
-        {(more || action.chevron) && <Icon name="chevron" size={18} className="sheet-more" />}
+        {more || action.chevron ? <Icon name="chevron" size={18} className="sheet-more" /> : value && ends && <svg className="sheet-more" aria-hidden="true" />}
         {action.end && !more && !action.chevron && <Icon name={action.end} size={18} className="sheet-more" />}
       </button>
     )
   }
 
+  const titles = (spec: SheetSpec) => (
+    <div className="sheet-titles">
+      <div className="sheet-title" dir="auto">{spec.title}</div>
+      {spec.subtitle && <div className="sheet-sub" dir="auto">{spec.subtitle}</div>}
+    </div>
+  )
   const grab = isPhone && !whole && !formCard && <div className="grab" />
   const card = spec.card && <HoldsLayers.Provider value={isPhone}>{spec.card(finish)}</HoldsLayers.Provider>
 
@@ -765,7 +792,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           if (from instanceof Element && from.scrollTop > 0 && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
         } : undefined)}
         className={`sheet${atHalf ? ` half${resting?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
-        role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={spec.title || undefined} tabIndex={picker || spec.card || spec.groups.some((g) => g.some((a) => a.costly)) ? -1 : undefined}
+        role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={spec.title || undefined} tabIndex={picker || spec.card || costs(spec) ? -1 : undefined}
         onPointerDownCapture={press}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
@@ -828,10 +855,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         {!spec.card && <div className="sheet-head" hidden={(spec.plain && !isPhone) || (spec.headless && isPhone && !whole)}>
           {whole && <SheetDismiss mode="pushed" className="panel-back" onClick={close} label={`Close ${spec.title}`} />}
           {spec.badge && <div className="sheet-badge">{spec.badge}</div>}
-          <div className="sheet-titles">
-            <div className="sheet-title" dir="auto">{spec.title}</div>
-            {spec.subtitle && <div className="sheet-sub" dir="auto">{spec.subtitle}</div>}
-          </div>
+          {titles(spec)}
           {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}>Close</button>}
         </div>}
         {!picker && spec.lead && <div className="sheet-lead">{spec.lead(finish, isPhone)}</div>}
@@ -852,7 +876,8 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           </button>
         )}
         {path.map((fly, i) => (
-          <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
+          <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} tabIndex={costs(fly.spec) ? -1 : undefined} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
+            {fly.spec.confirm && <div className="sheet-head">{titles(fly.spec)}</div>}
             {fly.spec.groups.filter((group) => group.length).map((group, g) => (
               <div key={g} className="sheet-group">{items(group, i + 1)}</div>
             ))}

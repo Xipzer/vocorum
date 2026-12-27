@@ -86,7 +86,7 @@
   color: var(--text-muted);
 }
 @media (hover: hover) {
-  .sheet-item:hover {
+  .sheet-item:hover:where(:not(:disabled, [aria-disabled])) {
     background: var(--active);
     color: var(--text-strong);
   }
@@ -95,8 +95,9 @@
 .sheet-item.red svg {
   color: var(--danger-text);
 }
-/* A row that cannot be pressed now: an option not offered, a second menu's list still loading. */
-.sheet-item:disabled {
+/* A row that cannot be pressed now: an option not offered, a second menu's list still loading. One that says what
+   something stands at is there to be read. One whose cause has gone while the menu stood keeps its place, and the focus. */
+.sheet-item:is(:disabled:not(:has(> .sheet-value)), [aria-disabled]) {
   opacity: var(--disabled-opacity);
 }
 .sheet-layer.phone .sheet {
@@ -656,6 +657,26 @@ button.sheet-way-out:focus-visible {
   flex: none;
   margin-left: auto;
   margin-right: -4px;
+}
+/* What a row is set to, at its end on the label's own line: the values of a group end at one place, and a long one is
+   cut there, as wide as an ordinary model's name needs. */
+.sheet-item > .sheet-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 148px;
+  margin-left: auto;
+  padding-left: 8px;
+  font-weight: var(--fw-regular);
+  color: var(--text-muted);
+  overflow: clip visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-item:has(> .sheet-value) > .sheet-item-text {
+  flex: none;
+}
+.sheet-item > .sheet-value + .sheet-more {
+  margin-left: -4px;
 }
 .sheet-item.open {
   background: var(--fill-menu-hover);

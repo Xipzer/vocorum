@@ -1,4 +1,4 @@
-/* A thread's agent, at the top of the thread's page and of its member list (AgentCards.tsx). */
+/* A thread's agent, the first tab of the thread's page (AgentCards.tsx). */
 .agent-card {
   margin: 0 8px 8px;
   border-radius: var(--r-group);
@@ -17,7 +17,6 @@
   color: var(--text);
   text-align: left;
 }
-/* With this gap "In the background" stands in one line beside Wake on a computer. */
 .agent-now { width: auto; min-height: 56px; margin-top: 8px; gap: 8px; }
 .agent-words { flex: 1; min-width: 0; display: grid; }
 /* The mark of how it is stands on the line that says so, and what is under that begins where its words do. */
@@ -69,7 +68,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* In one line also in a computer's column, which is as wide as the words and the button need. */
 .agent-context { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding-bottom: 12px; }
 .agent-context:has(.button) { grid-template-columns: 1fr auto auto; }
 .agent-context .usage-bar { grid-column: 1 / -1; }
