@@ -109,8 +109,6 @@ export const UNSEEN: Unseen[] = [
   ['past', 'a key that is past the month’s limit'],
   ['queue-merge-note', 'two messages that wait, made one by their agent (queue-panel-phone)'],
   ['request-outcome', 'an invitation he said yes to, taken already'],
-  [/\.ov-hold \.ov-where > span:first-child/, 'a run that says how far it is (background)'],
-  [/\.ov-main \.tally \+ \.tally/, 'a run that says how far two things are (background)'],
   [/\.run-touch \.hold-row-content/, 'a run on a phone that says why it waits'],
   [/\.request-card.*(\.settings-code|:not\(\.request-actions\))/, 'an invitation he said yes to, its code (panels)'],
   [/\.usage-limit-row > \.db-face/, 'a limit for one machine alone (own-limit)'],
@@ -167,6 +165,5 @@ export const UNSEEN: Unseen[] = [
   [/\.run-end/, 'a run that ends (line-states)'],
   [/\.secret-ask\.saved/, 'keys that were just saved (secret-ask)'],
   [/\.pushes/, 'settings that slide in over a channel’s page (phone-views)'],
-  [/\.tally-why/, 'a run that ends (line-states)'],
   [/\.waits-ring/, 'a button that waits for the hub (wait-ring)'],
 ]

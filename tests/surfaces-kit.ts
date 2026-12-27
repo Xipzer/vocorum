@@ -638,6 +638,10 @@ export const SURFACES: Surface[] = [
         await press(body.getByRole('button', { name: /^Add a device$/ }).first()); await p.waitForTimeout(400); await look('Settings, Devices, a new one')
       },
       Secrets: async (body) => { await body.locator('input').first().waitFor().catch(() => {}); await look('Settings, Secrets') },
+      Appearance: async (body) => {
+        await body.getByLabel('Wallpaper picture').setInputFiles(PICTURE); await body.locator('.wallpaper-preview').waitFor(); await look('Settings, Appearance, a wallpaper')
+        await press(body.getByRole('button', { name: 'Remove', exact: true })); await body.locator('.wallpaper-preview').waitFor({ state: 'detached' })
+      },
     })
   } },
   { name: 'server settings', walk: async (at) => {
@@ -732,11 +736,13 @@ export const SURFACES: Surface[] = [
   } },
   { name: 'add a computer', walk: async (at) => {
     const { p, press, look, touch } = at
+    // An iPhone and an iPad can hand the line to another app.
+    if (touch) await p.addInitScript(() => Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {} }))
     await people(at)
     await channels(at)
     await openDashboardTab(p, 'Stats', touch); await look('Machines, a new computer')
     await press(p.locator('.machines-panel').getByRole('button', { name: 'Add a computer' })); await dialog(at, 'Add a computer').waitFor(); await look('Dialog, add a computer')
-    await press(dialog(at, 'Add a computer').getByRole('button', { name: 'Get a code' })); await p.waitForTimeout(400); await look('Dialog, add a computer, its code')
+    await press(dialog(at, 'Add a computer').getByRole('button', { name: 'Get a code' })); await dialog(at, 'Add a computer').getByLabel('Code', { exact: true }).waitFor(); await p.waitForTimeout(400); await look('Dialog, add a computer, its code')
   } },
   { name: 'docked chats', walk: async (at) => {
     const { p, press, look, f } = at

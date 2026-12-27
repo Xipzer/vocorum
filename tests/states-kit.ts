@@ -60,6 +60,18 @@ const withPlans = async (at: Walk) => {
   await at.p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts, read_at: read } }))
 }
 
+/** As their machine has it: one agent sleeps, another left two things running and knows when they end. */
+const resting = async ({ p, s }: Walk) => {
+  const now = Date.now(), how: Record<string, object> = {
+    [s.pier.id]: { sleep: { until: now + HOUR, reason: 'The paint has to dry' } },
+    [s.mill.id]: { activity: { source: 'agent', working: false, workers: false, background: 2, endsFrom: now - 12 * MIN, endsAt: now + 28 * MIN } },
+  }
+  await p.route('**/client/overview*', async (r) => {
+    const response = await r.fetch(), body = await response.json() as { sessions: Array<{ id: string }> }
+    await r.fulfill({ response, json: { ...body, sessions: body.sessions.map((one) => how[one.id] ? { ...one, state: 'idle', sendChoice: true, ...how[one.id] } : one) } })
+  })
+}
+
 /** The hub lets this page in no more, and tells it nothing: said here, since in WebKit the session goes with every request. */
 const signedOut = async ({ p }: Walk) => {
   await p.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
@@ -192,6 +204,18 @@ export const STATES: Surface[] = [
       const rows = p.locator('.wait-panel .job-line')
       if (await rows.count()) { await press(rows.last()); await p.waitForTimeout(500); await look('At work, what a command says') }
     } finally { f.demo.bot.off('raw' as never, hears as never); await tell(at, 'PUT', 'activity', { epoch: activityEpoch, seq: 2, threads: [{ id: one.id, running: false, workers: false, waiting: false }] }) }
+  } },
+  { name: 'agents at rest', walk: async (at) => {
+    await resting(at)
+    await channels(at, at.s.mill.id); await openDashboardTab(at.p, 'Running', at.touch)
+    await at.p.locator('.agents-panel .ov-item .tally').nth(1).waitFor(); await at.look('Agents, one at rest and how far its work is')
+  } },
+  { name: 'an agent that sleeps', walk: async (at) => {
+    const { p, press, look, s, screen } = at
+    await resting(at)
+    await chat(at, s.pier.id)
+    await press(screen === 'computer' ? p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true }) : p.locator('.chat-header .chat-title'))
+    await p.locator('.agent-now .agent-moon').waitFor(); await look('Page of a thread, its agent asleep')
   } },
   { name: 'files on their way', walk: async (at) => {
     const { p, look, f } = at, file = (name: string, size: number, mimeType: string) => ({ name, mimeType, buffer: Buffer.alloc(size, 7) })
@@ -480,6 +504,7 @@ export const STATES: Surface[] = [
     await post(owner, { type: 8 }); await post(owner, { type: 7 })
     await post(bot, { content: 'Model set to **claude-opus-5-6** for this session.', passthrough: { interaction_metadata: { id: '1', type: 2, name: 'model', user: { id: owner, username: 'owner', global_name: 'Owner' } } } })
     await one.send({ files: [{ attachment: Buffer.alloc(2048, 7), name: 'SPOILER_gift-list.zip' }] })
+    await one.send({ flags: 32768, components: [{ type: 17, spoiler: true, components: [text('The third lamp is a gift.')] }] } as never)
     await post(bot, { content: '-# clicked "Keep it"' })
     await chat(at, one.id); await p.locator('.clicked-marker').first().waitFor(); await p.waitForTimeout(400); await look('Chat, more cards of a bot')
     await p.locator('.app > .chat .message').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(400); await look('Chat, more cards of a bot, the first ones')
