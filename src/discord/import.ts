@@ -375,7 +375,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       await hub.call('POST', '/admin/mirror/finish', { threads: threads.map((t) => t.id), guild_id: guildId })
       await copyAvatars(hub, twin, guildId)
       stats.finished = new Date().toISOString()
-      if (!options.quick && !options.channels) stats.whole = true
+      if (!options.quick && !options.channels?.length) stats.whole = true
       log(`${guild.name}: ${stats.complete} of ${containers.length} complete, ${stats.messages_created} new messages, ${stats.files_copied} files copied, ${stats.files_missing} already gone on Discord`)
       if (stats.live_threads) log(`${guild.name}: ${stats.live_threads} threads an agent of the hub's works in: what else Discord has in them came across, its replies are already there`)
       if (stats.waiting) log(`${guild.name}: ${stats.waiting} posts of the last minutes wait for the next run: the hub may be about to show them itself`)

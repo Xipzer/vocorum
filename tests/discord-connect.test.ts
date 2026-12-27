@@ -9,7 +9,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { initHub, loadConfig } from '../src/config.ts'
-import { connectDiscord, withoutCopy } from '../src/discord/connect.ts'
+import { connectDiscord, readsOf, withoutCopy } from '../src/discord/connect.ts'
 import { disconnectDiscord, discordRuns, launchdJobs, lookAtDiscord, theirChoices } from '../src/discord/theirs.ts'
 import { inStep, moveNow } from '../src/discord/move.ts'
 import { discordPeer, readSide } from '../src/discord/side.ts'
@@ -180,6 +180,8 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   expect(await t.hub.twin.prisma.user.findUnique({ where: { id: t.config.ownerUserId } })).toMatchObject({ globalName: 'Sam' })
   await expect.poll(() => t.hub.twin.prisma.message.findMany({ where: { channelId: THREAD }, orderBy: { id: 'asc' }, select: { content: true, authorId: true } }), { timeout: 40_000 }).toEqual([{ content: 'When do I cut them?', authorId: t.config.ownerUserId }, { content: 'In late winter.', authorId: BOT }])
   await expect.poll(() => inStep(t.paths), { timeout: 40_000, interval: 500 }).toEqual([{ id: G, name: 'Garden Club', state: 'step' }])
+  // All was read once: from here on a run fetches only what is new.
+  await expect.poll(() => readsOf(t.paths)[G]?.whole, { timeout: 40_000 }).toBe(true)
 
   // Pressed twice: the same again, nothing double.
   await move()
