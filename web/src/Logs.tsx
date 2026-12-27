@@ -12,6 +12,7 @@ import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { foldLines, mergeLogs, type LogRow, type SourcedLine } from './log-lines.ts'
 import { selectLogs, type MachineLog } from './machine-log.ts'
+import { awayState } from './computer-away.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { clockSeconds } from './text.ts'
 import { handling } from './perf.ts'
@@ -65,7 +66,7 @@ function Sources({ logs, colourOf }: { logs: MachineLog[]; colourOf: (machine: s
     <div className="log-sources" role="group" aria-label="Machines">
       {machines.map((m) => (
         <button key={m.name} type="button" className="log-source-chip" aria-pressed={on.includes(m.name)} onClick={() => press(m.name)}>
-          <i style={{ background: colourOf(m.name) }} />{machineName(m.name)}{m.online === false && <small>offline</small>}
+          <i style={{ background: colourOf(m.name) }} />{machineName(m.name)}{m.online === false && <small>{awayState(m).toLowerCase()}</small>}
         </button>
       ))}
     </div>

@@ -49,6 +49,7 @@ import { AgentWords, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, use
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
+import { awayAround, awayLine, useComputer } from './computer-away.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
 import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal, useOwnNames } from './store.ts'
@@ -1120,7 +1121,8 @@ function EditedMark({ at }: { at: string }) {
 }
 
 function AnswersAway({ machine }: { machine: string }) {
-  return <div className="answers-away" role="status">{useMachineName()(machine)} is offline</div>
+  const [before, after] = awayAround(useComputer(machine))
+  return <div className="answers-away" role="status">{before}{useMachineName()(machine)}{after}</div>
 }
 
 const MessageItem = memo(function MessageItem({
@@ -2699,6 +2701,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   const typed = useHasDraft(channelId), nobody = useStore((d) => (typed || awaitsAnswer(d, channelId)) && nobodyHere(d, channelId))
   // Only the hub's owner can, and Setup and health is where.
   const connects = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('setup-health') === true)
+  const lostWords = awayAround(useComputer(lost))
   const machineName = useMachineName()
   const slot = useRef<HTMLDivElement>(null)
   const { says, thing } = useLineState({
@@ -2711,7 +2714,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
     <SendStrip channelId={channelId} busy={work.busy} jobs={jobs} onJump={onJump} onEdit={id => editors.get(id)?.()}>
       {thing && <LinePart key={thing} part={part} says={says}>
         {says === 'typing' ? <><span className="busy-dot" /><span className="num">{whoTypes(work.typing)}</span></>
-          : says === 'lost' ? <span className="num"><strong>{lost && machineName(lost)}</strong> is offline</span>
+          : says === 'lost' ? <span className="num">{lostWords[0]}<strong>{lost && machineName(lost)}</strong>{lostWords[1]}</span>
           : says === 'nobody' ? <span>No agent answers here yet{connects && <> · <button className="link-button connect-one" onClick={() => sessionActions.settings?.('health')}>Connect one</button></>}</span>
           : says === 'sleep' ? sleep && <AsleepPart channelId={channelId} sleep={sleep} />
           : says === 'scheduled' ? (
@@ -3868,7 +3871,7 @@ export function Chat({
   const [opensReply, setOpensReply] = useState<ReadonlySet<string>>(NO_IDS)
   const unreached = useAwayMachine(channel.id)
   const runCommand = async (name: string) => {
-    if (unreached) return fail(`/${name} was not run. ${machineName(unreached)} is offline.`)
+    if (unreached) return fail(`/${name} was not run. ${awayLine(unreached)}.`)
     try {
       const result = await api.command(channel.id, name, [])
       if (!result.acknowledged) return fail(`/${name} may have run. Check the thread.`)

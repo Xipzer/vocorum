@@ -130,6 +130,10 @@ export class Inbox {
     return known.get(machine)!
   }
 
+  projectsIn(channel: string): string[] {
+    return [...(this.projects.get(channel) ?? [])]
+  }
+
   private addProject(channel: string, machine: string) {
     const there = this.projects.get(channel)
     if (there) there.add(machine)

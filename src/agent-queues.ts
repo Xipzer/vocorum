@@ -123,9 +123,10 @@ export class AgentQueues {
   private rows = new Map<string, Map<string, Row>>()
   // machine (lower case) -> what its bot said on its current gateway connection.
   private hellos = new Map<string, Hello>()
-  // The computer each machine's bot runs on, as its hello says (machineNodes). Kept in memory: every
-  // connected machine says hello again after a restart.
+  // The computer each machine's bot runs on, as its hello says (machineNodes), and when each machine was heard last. Kept
+  // on disk too: of one that is away nothing says it again after a restart.
   private nodes = new Map<string, Omit<MachineNode, 'machine' | 'last_seen'> & { at: string }>()
+  private last = new Map<string, number>()
   // Machine (lower case) -> what its bot had said to the hub before this one, and the threads whose list it vouched for
   // (carried.ts). Drawn as it was until it says it again; no feature is used and no action taken by it.
   private drawn = new Map<string, { features: Set<string>; threads: Set<string> }>()
@@ -149,6 +150,12 @@ export class AgentQueues {
       items TEXT NOT NULL, total INTEGER NOT NULL, sleep TEXT, reported_at INTEGER NOT NULL, PRIMARY KEY(thread, machine))`)
     // merge_auto: whether the thread's queued messages are merged into one by themselves (the machine says).
     if (!(await this.db.execute('PRAGMA table_info(agent_queues)')).rows.some((r) => r['name'] === 'merge_auto')) await this.db.execute('ALTER TABLE agent_queues ADD COLUMN merge_auto INTEGER')
+    await this.db.execute('CREATE TABLE IF NOT EXISTS machines_heard(machine TEXT PRIMARY KEY, node TEXT, at INTEGER NOT NULL)')
+    for (const r of (await this.db.execute('SELECT machine, node, at FROM machines_heard')).rows) {
+      const [machine, at] = [String(r['machine']), Number(r['at'])], node = r['node'] == null ? null : nodeOf(JSON.parse(String(r['node'])))
+      this.last.set(machine, at)
+      if (node) this.nodes.set(machine, { ...node, at: new Date(at).toISOString() })
+    }
     for (const r of (await this.db.execute('SELECT * FROM agent_queues')).rows) {
       this.put(String(r['thread']), String(r['machine']), { seq: Number(r['seq']), items: JSON.parse(String(r['items'])) as QueueItem[], total: Number(r['total']), ...(r['merge_auto'] != null && { mergeAuto: Number(r['merge_auto']) === 1 }), sleep: r['sleep'] == null ? null : (JSON.parse(String(r['sleep'])) as Sleep), reportedAt: Number(r['reported_at']) })
     }
@@ -163,6 +170,7 @@ export class AgentQueues {
     this.unobserve = this.hub.twin.observeGatewayConnections(() => {
       const connected = this.hub.twin.connectedGatewayTokens()
       for (const [machine, hello] of this.hellos) if (!connected.has(hello.key)) this.forget(machine)
+      this.hub.computerStates.changed()
     })
   }
 
@@ -179,7 +187,7 @@ export class AgentQueues {
     return { nodes, machines: [...this.hellos].map(([machine, hello]) => ({ machine, features: [...hello.features], threads: [...this.rows].flatMap(([thread, rows]) => { const row = rows.get(machine); return row && this.vouched(machine, row) ? [thread] : [] }) })) }
   }
   hold({ nodes, machines }: ReturnType<AgentQueues['leave']>) {
-    this.nodes = new Map(nodes)
+    for (const [machine, node] of nodes) this.nodes.set(machine, node)
     for (const { machine, features, threads } of machines) this.drawn.set(machine, { features: new Set(features), threads: new Set(threads) })
   }
   /** Who has not spoken by now is as he is. */
@@ -224,7 +232,21 @@ export class AgentQueues {
     this.hub.liveRuns.machineGone(machine)
     this.hub.sessions.activity.cut(machine)
     if (!this.hellos.delete(machine)) return
+    void this.heardNow(machine).catch((error) => console.error('[machines]', error))
     this.changed(this.threadsOf(machine))
+  }
+
+  private async heardNow(machine: string, node = this.nodes.get(machine)) {
+    const at = Date.now()
+    this.last.set(machine, at)
+    if (node) this.nodes.set(machine, { ...node, at: new Date(at).toISOString() })
+    const said = node && { hostname: node.hostname, tailnet: { host_name: node.tailnet_host, dns_name: node.tailnet_dns } }
+    await this.db.execute({ sql: 'INSERT INTO machines_heard(machine, node, at) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET node = excluded.node, at = excluded.at', args: [machine, said ? JSON.stringify(said) : null, at] })
+  }
+
+  /** When this machine's agent was heard last, in milliseconds; null: never. */
+  lastHeard(machine: string): number | null {
+    return this.last.get(machine.toLowerCase()) ?? null
   }
 
   private threadsOf(machine: string) {
@@ -445,8 +467,8 @@ export class AgentQueues {
   }
 
   // Which computer each machine's bot runs on (its own hostname and Tailscale node), for matching
-  // the computers on his tailnet to machines. last_seen: now while its bot is connected, else its
-  // last hello. Only machines whose Kimaki reports it are listed.
+  // the computers on his tailnet to machines. last_seen: now while its bot is connected, else as it
+  // went. Only machines whose Kimaki reports it are listed.
   // Whether the machine's Kimaki said hello since the hub started.
   helloed(machine: string): boolean {
     const name = machine.toLowerCase()
@@ -483,8 +505,7 @@ export class AgentQueues {
     this.hellos.set(machine, { features: new Set(features), connection, key, queueEpoch, lane })
     this.heard()
     const node = nodeOf(body['node'])
-    const known = this.nodes.get(machine)
-    if (node || known) this.nodes.set(machine, { ...(node ?? known!), at: new Date().toISOString() })
+    await this.heardNow(machine, node ? { ...node, at: '' } : undefined)
     // Only the lists that read otherwise now: it was all its threads, thousands, at every hello.
     this.changed(threads, (id) => JSON.stringify(this.read(id)) !== was.get(id))
     this.hub.machineLive.helloed(machine)
@@ -494,6 +515,7 @@ export class AgentQueues {
     await this.hub.questions.hello(machine, features)
     await this.hub.channelAgents.hello(key, features)
     await this.hub.agentChats.hello(machine, body['chats'])
+    await this.hub.sessions.learnCategories()
     this.hub.planUsage.tellOwnLimits(machine, true)
     // limits.message: the longest message text the hub takes from a bot (null: no limit), so a
     // reply goes whole instead of in Discord-sized pieces.

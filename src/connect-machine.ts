@@ -24,9 +24,9 @@ const WORKED: NodeJS.Platform[] = ['linux', 'win32', 'darwin']
 export const setsUpHere = (platform = process.platform) => WORKED.includes(platform)
 export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
-type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; old?: OldOpencode | null; at: string; /** When this try was started. */ began?: string; pid?: number }
+type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; old?: OldOpencode | null; at: string; /** When this try was started. */ began?: string; pid?: number; /** It ran before this try: a press starts it anew. */ ran?: true }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; /** Its disk has not the room for that. */ short: { freeMb: number; needMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; /** It failed because of this OpenCode, which runs here already. */ old: OldOpencode | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; /** Its disk has not the room for that. */ short: { freeMb: number; needMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; /** It failed because of this OpenCode, which runs here already. */ old: OldOpencode | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -118,6 +118,9 @@ async function known(paths: HubPaths): Promise<{ here: string | null; byHand: bo
   }
 }
 
+/** The machine whose agent runs on this computer, as far as the hub's folder knows it. */
+export const ownAgent = async (paths: HubPaths) => (await known(paths)).here
+
 const refuseByHand = (machine: string) => new HttpError(409, `This computer is already connected as ${machine}, with a Kimaki that was set up by hand. Start it the way it was set up.`)
 
 // Its agent answers the hub now: starting it again would make two with one login.
@@ -143,10 +146,10 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   // Pressed again for one that is set up: with what it ran, which somebody may have chosen.
   const kept = before.here ? keptKimaki(paths, before.here) : null
   let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install', logged = 0
-  const say = (next: Partial<Progress> & { stage: ConnectStage }) => {
-    writeJson(progressFile(paths), { machine, at: new Date().toISOString(), began, pid: process.pid, ...next } satisfies Progress)
-  }
   const other = readJson<Progress | null>(progressFile(paths), null)
+  const say = (next: Partial<Progress> & { stage: ConnectStage }) => {
+    writeJson(progressFile(paths), { machine, at: new Date().toISOString(), began, pid: process.pid, ...(other?.ran && { ran: true }), ...next } satisfies Progress)
+  }
   const began = (going(other) && other?.began) || new Date().toISOString()
   if (other?.pid && other.pid !== process.pid && going(other)) throw new Error('This computer is being connected already.')
   // One from an earlier try; the hub's own job may have been cancelled before it got here.
@@ -166,6 +169,12 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     const already = before.here !== null && await runs(config, paths, machine)
     // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
     const general = before.first && (config.generalAgent ? config.generalAgent.machine === machine && !already : true)
+    // Its process can still be there and hear nothing: what is only started where it is not would leave it so.
+    if (!already && before.here && other?.ran) {
+      const { kimakiService } = await import('./kimaki-setup.ts')
+      const { readEnv, stopAgent } = await import('./platform.ts')
+      await stopAgent({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(path.join(paths.root, `${machine}.env`))['KIMAKI_LOCK_PORT']) })
+    }
     if (already) log(`${machine} runs already.`)
     else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], ...(kept && { kimaki: kept }), service: true, general, extraArgs: [] })).unit}. Log: ${logFile}`)
     stage = 'start'
@@ -215,6 +224,8 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
   const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
   // Not looked for at each look at a job that is going on.
   const needs = going(progress) || (await hasPrograms(paths, already && keptKimaki(paths, already))) ? null : PROGRAMS_SIZE
+  // It was set up and started here before: that it runs again needs nobody at the computer, only its owner.
+  const starts = Boolean(already && !byHand && !needs && !going(progress) && (progress && progress.stage !== 'ready' ? progress.ran === true : states[already] === 'away') && !(await cameBack(paths)))
   return {
     computer: machineName(),
     needs,
@@ -224,6 +235,8 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     saved: stopped ? null : (progress?.saved ?? null),
     ofMb: PROGRAMS_SIZE.downloadMb,
     here,
+    starts,
+    ...(progress?.ran && { ran: true }),
     machine,
     state: machine ? (states[machine] ?? 'away') : 'none',
     byHand,
@@ -285,9 +298,11 @@ export async function startConnect(paths: HubPaths, repo: string): Promise<void>
   if (byHand) throw refuseByHand(here!)
   const machine = here ?? free
   // Looked at and taken in one step, so two presses at once start one job; the page shows it at once.
-  if (going(readJson<Progress | null>(progressFile(paths), null))) return
+  const last = readJson<Progress | null>(progressFile(paths), null)
+  if (going(last)) return
+  const ran = here !== null && (last ? last.stage === 'ready' || last.ran === true : !unfinished(paths, loadConfig(paths)?.generalAgent))
   fs.rmSync(cancelFile(paths), { force: true })
-  writeJson(progressFile(paths), { machine, stage: 'install', at: new Date().toISOString(), began: new Date().toISOString() } satisfies Progress)
+  writeJson(progressFile(paths), { machine, stage: 'install', at: new Date().toISOString(), began: new Date().toISOString(), ...(ran && { ran }) } satisfies Progress)
   // Without a service manager the job starts Kimaki itself, so it must not be a unit that ends with it.
   const { serviceManager } = await import('./platform.ts')
   await detach(paths, JOB, ['kimaki', JOB], { cli: path.join(repo, 'bin', 'vocorum.js'), unit: (await serviceManager()) !== null })

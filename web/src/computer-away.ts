@@ -1,0 +1,26 @@
+// How a computer that is away is named, wherever it is named: asleep or off, or on with an agent that has stopped, where
+// the hub can tell (its computer-state.ts), and offline where it cannot.
+
+import type { MachineSummary } from './api.ts'
+import { machineName, store, useStore } from './store.ts'
+import { fromTime } from './time-format.ts'
+
+type Of = Pick<MachineSummary, 'online' | 'away'> | undefined
+
+const found = (machines: readonly MachineSummary[], machine: string) => machines.find((m) => m.name.toLowerCase() === machine.toLowerCase())
+
+/** By itself, beside the computer's name. */
+export const awayState = (m: Of) => (m?.away?.why === 'asleep' ? 'Asleep or off' : m?.away?.why === 'stopped' ? 'Agent stopped' : 'Offline')
+/** With when it was there last. */
+export const awaySince = (m: Of) => `${awayState(m)}${m?.away?.since ? `, last seen ${fromTime(m.away.since)}` : ''}`
+/** What stands before the name and after it, in a sentence. */
+export const awayAround = (m: Of): [before: string, after: string] =>
+  m?.away?.why === 'asleep' ? ['', ' is asleep or off'] : m?.away?.why === 'stopped' ? ['The agent on ', ' has stopped'] : ['', ' is offline']
+
+const line = (m: Of, name: string) => awayAround(m).join(name)
+/** "Desk is asleep or off", with no full stop. */
+export const awayLine = (machine: string) => line(found(store.data.machines, machine), machineName(machine))
+
+const same = (a: Of, b: Of) => a?.online === b?.online && a?.away?.why === b?.away?.why && a?.away?.since === b?.away?.since
+/** The computer as the hub lists it, for the words above. */
+export const useComputer = (machine: string | null | undefined): Of => useStore((d) => (machine ? found(d.machines, machine) : undefined), same)

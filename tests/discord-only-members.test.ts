@@ -39,3 +39,26 @@ test('a person only on Discord is pending and on Discord; one invited here is pe
   expect(of(t.config.ownerUserId).pending).toBeUndefined()
   expect(of(t.config.ownerUserId).discord).toBeUndefined()
 })
+
+// It has no connection here, so it stood under Offline while its computer worked. Known to be a computer's, it is that.
+test('a bot brought from Discord is on Discord until the hub knows whose it is, also in a server an import made', async () => {
+  const bots = { [GUILD]: '900000000000000078', '910000000000000079': '900000000000000079' }
+  for (const [guild, bot] of Object.entries(bots)) {
+    const channel = guild === GUILD ? CHANNEL : '920000000000000079', message = { id: guild === GUILD ? '930000000000000078' : '930000000000000079', channel_id: channel, author: { id: bot, username: `robot${bot.slice(-2)}`, bot: true }, content: 'done', timestamp: new Date().toISOString() }
+    if (guild !== GUILD) {
+      expect((await put(`/guilds/${guild}`, { name: 'Brought once' })).status).toBe(200)
+      expect((await put(`/channels/${channel}`, { guild_id: guild, type: 0, name: 'general' })).status).toBe(200)
+    }
+    expect((await put(`/messages/${message.id}`, message)).status).toBe(200)
+  }
+  // The import asked for it: no machine is in it.
+  await t.hub.store.setBotGuilds('desktop', [GUILD])
+  await t.hub.reload()
+  const state = async () => (await owner.json('/client/state')) as { users: Array<{ id: string; discord?: boolean; pending?: boolean }>; bot: { id: string } }
+  const of = async (id: string) => (await state()).users.find((u) => u.id === id)!
+  for (const bot of Object.values(bots)) expect(await of(bot)).toMatchObject({ discord: true })
+  expect((await of(bots[GUILD]!)).pending).toBeUndefined()
+  expect((await of(t.config.botUserId)).discord).toBeUndefined()
+  await t.hub.mirror.machineBot('desktop', { discord_user_id: bots[GUILD], name: 'Robot' }, 'owner')
+  expect((await of(bots[GUILD]!)).discord).toBeUndefined()
+})

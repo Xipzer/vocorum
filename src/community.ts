@@ -370,14 +370,36 @@ export class Community {
   // "on Discord", never "offline" (X057).
   async onDiscord(pending: Set<string>): Promise<Set<string>> {
     if (!pending.size) return new Set()
-    // The home counts as the hub's own only when the hub made it; a home chosen from the servers
-    // it holds may be one copied from Discord (home-server.ts).
+    const copied = await this.copiedGuilds()
+    if (!copied.length) return new Set()
+    const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: copied }, userId: { in: [...pending] } }, select: { userId: true } })
+    return new Set(members.map((m) => m.userId))
+  }
+
+  /** The bots brought from Discord that no computer of the hub is known to be. Whether one runs is not known here: it is on
+   *  Discord, as a person is, and never "offline", which would say that somebody's computer is off while it works. */
+  async botsOnDiscord(): Promise<Set<string>> {
+    const copied = await this.copiedGuilds()
+    if (!copied.length) return new Set()
+    const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: copied }, user: { bot: true } }, select: { userId: true } })
+    const ours = new Set([this.hub.options.config.botUserId, ...[...(await this.hub.store.botUsers()).values()].map((u) => u.userId), ...Object.values(await this.hub.mirror.machineBots()).map((b) => b.discord_user_id)])
+    return new Set(members.map((m) => m.userId).filter((id) => !ours.has(id)))
+  }
+
+  // The servers copied from Discord: those a machine mirrors, and those an import brought, which no machine need be in.
+  // The home counts as the hub's own only when the hub made it; a home chosen from the servers
+  // it holds may be one copied from Discord (home-server.ts).
+  private async copiedGuilds(): Promise<string[]> {
     const { guildId, adminGuildId, homeChosen } = this.hub.options.config
     const own = new Set([homeChosen ? null : guildId, adminGuildId].filter(Boolean))
-    const mirrored = [...new Set([...(await this.hub.store.botGuilds()).values()].flat())].filter((id) => !own.has(id))
-    if (!mirrored.length) return new Set()
-    const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: mirrored }, userId: { in: [...pending] } }, select: { userId: true } })
-    return new Set(members.map((m) => m.userId))
+    const mirrored = new Set([...(await this.hub.store.botGuilds()).values()].flat())
+    const rest = this.hub.guilds.map((g) => g.id).filter((id) => !own.has(id) && !mirrored.has(id))
+    if (rest.length) {
+      const channels = await this.prisma.channel.findMany({ where: { guildId: { in: rest }, parentId: null }, select: { id: true, guildId: true } })
+      const came = await this.hub.store.cameFromDiscord(channels.map((c) => c.id))
+      for (const c of channels) if (c.guildId && came.has(c.id)) mirrored.add(c.guildId)
+    }
+    return [...mirrored].filter((id) => !own.has(id))
   }
 
   async inAServer(userId: string) {

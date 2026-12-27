@@ -777,7 +777,9 @@ export class ClientApi {
     if (pathname === '/client/setup/machine' && (method === 'GET' || method === 'POST' || method === 'DELETE')) {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner connects its computer')
       const here = this.hub.atThisComputer(req)
-      if (method !== 'GET' && !here) throw new HttpError(403, 'Open Vocorum on the hub computer to connect it')
+      // An agent that was set up there and has stopped is started again from any of his devices.
+      const starts = method === 'POST' && !here && (await localMachine(this.hub.options.paths, here, await this.hub.sessions.computers())).starts
+      if (method !== 'GET' && !here && !starts) throw new HttpError(403, 'Open Vocorum on the hub computer to connect it')
       if (method === 'POST' && !setsUpHere()) throw new HttpError(404, 'Not on this computer yet')
       if (method === 'POST') await startConnect(this.hub.options.paths, path.resolve(import.meta.dirname, '..'))
       if (method === 'DELETE') await cancelConnect(this.hub.options.paths)
@@ -1168,7 +1170,7 @@ export class ClientApi {
     const roles = await this.prisma.role.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } }, orderBy: [{ position: 'desc' }, { id: 'asc' }] })
     const profiles = await this.hub.store.profiles()
     const pending = await this.hub.community.pending()
-    const onDiscord = await this.hub.community.onDiscord(pending)
+    const onDiscord = new Set([...await this.hub.community.onDiscord(pending), ...await this.hub.community.botsOnDiscord()])
     const guildCommands = Object.fromEntries(await Promise.all(guilds.map(async (g) => [g.id, await this.hub.twin.getRegisteredCommands({ guildId: g.id })] as const)))
     const primary = guilds.find((g) => g.id === config.guildId) ?? guilds[0]
     const visible = new Set(view.listed.keys())
@@ -1288,6 +1290,7 @@ export class ClientApi {
       tips: await this.hub.store.tips(userId),
       open_lists: await this.hub.store.openLists(userId),
       machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(userId) || categoryMachines.has(name.toLowerCase())),
+      category_machines: this.hub.sessions.categoriesFor(visible, seesMachines),
       privacy: await this.hub.settings.privacy(userId),
       // The status this person chose and their custom status (Discord's user settings).
       user_status: this.hub.presence.settingsOf(userId),

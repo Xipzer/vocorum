@@ -4046,6 +4046,9 @@ class Store {
         if (state) this.set({ state: { ...state, machine_bots: { ...state.machine_bots, [machine]: bot } } })
         break
       }
+      case 'CATEGORY_MACHINES':
+        if (this.data.state) this.set({ state: { ...this.data.state, category_machines: d as Record<string, string> } })
+        break
       case 'USER_UPDATE': {
         const user = d as User
         forgetPicture(user.id)
@@ -5326,7 +5329,7 @@ export function agentIn(state: HubState | null | undefined, channel: Channel | n
   const thread = THREAD_TYPES.has(channel.type)
   const project = thread ? ((channel.parent_id ? byId(state.channels, channel.parent_id) : undefined) ?? channel) : channel
   const category = project.parent_id ? byId(state.channels, project.parent_id) : undefined
-  return (category ? machineNamed(state, category.name ?? '') : null) ?? (thread ? store.data.sessions[channel.id]?.machine : null) ?? newestAgents(state.threads, store.data.sessions).get(project.id) ?? null
+  return (category ? machineNamed(state, category.name ?? '') ?? state.category_machines?.[category.id] : null) ?? (thread ? store.data.sessions[channel.id]?.machine : null) ?? newestAgents(state.threads, store.data.sessions).get(project.id) ?? null
 }
 
 // By channel, the machine of the newest thread there that has one. Asked by every row that names an agent: worked out once for each list.

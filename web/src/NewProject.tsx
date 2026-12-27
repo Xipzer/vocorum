@@ -11,6 +11,7 @@ import { goTo } from './layers.ts'
 import { CreateChannelDialog } from './CreateChannel.tsx'
 import { plansAgents } from './home-machine.ts'
 import { failureText } from './failure.ts'
+import { awayLine } from './computer-away.ts'
 import { machineName, machineNamed, store, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
@@ -365,7 +366,7 @@ export function ProjectsRootDialog({ machine, path, onClose }: { machine: string
     setError(null)
     api.setProjectsRoot(machine, folder.trim()).then(close, (e) => {
       const reason = e instanceof ApiError ? e.reason : undefined
-      setError(reason === 'offline' ? `${name} is offline.` : reason === 'no-answer' ? `${name} did not answer.` : e instanceof ApiError && (e.status === 400 || e.status === 409) ? `${name} can’t use that folder.` : failureText(e, 'The folder was not changed.'))
+      setError(reason === 'offline' ? `${awayLine(machine)}.` : reason === 'no-answer' ? `${name} did not answer.` : e instanceof ApiError && (e.status === 400 || e.status === 409) ? `${name} can’t use that folder.` : failureText(e, 'The folder was not changed.'))
       setBusy(false)
     })
   }

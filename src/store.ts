@@ -642,6 +642,12 @@ export class HubStore {
     )
   }
 
+  /** Which of these channels were brought from Discord. */
+  async cameFromDiscord(channels: string[]): Promise<Set<string>> {
+    if (!channels.length) return new Set()
+    return new Set((await this.db.execute({ sql: 'SELECT channel_id FROM mirrored_channels WHERE channel_id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(channels)] })).rows.map((r) => String(r['channel_id'])))
+  }
+
   async isFromDiscord(channel: string): Promise<boolean> {
     return (await this.rows('SELECT 1 FROM mirrored_channels WHERE channel_id = ?', [channel])).length > 0
   }

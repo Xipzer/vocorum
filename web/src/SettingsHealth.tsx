@@ -6,6 +6,7 @@
 // machine, or a server he does not want, can be ignored; ignored rows are counted at the end. A
 // machine's projects row opens New project or Add existing folders there (NewProject.tsx).
 
+import { awayAround } from './computer-away.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CommandLine } from './CommandLine.tsx'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
@@ -56,7 +57,7 @@ function useMachineCheck(): SetupHealthRow {
   if (!home && !known && !machines.length) {
     return row('No machine is connected yet. Set up Kimaki on the hub computer, then choose Check now.')
   }
-  if (assigned?.online === false) return row(`${named(assigned.name)} is offline. Start Kimaki on that computer, then choose Check now.`)
+  if (assigned?.online === false) return row(`${awayAround(assigned).join(named(assigned.name))}. ${assigned.away?.why === 'asleep' ? 'Wake or start it' : 'Start Kimaki on that computer'}, then choose Check now.`)
   if ((home && assigned?.online == null) || machines.every(m => m.online === null)) {
     return row('Waiting for machine status. If Kimaki is starting, let it finish, then choose Check now.')
   }

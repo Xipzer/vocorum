@@ -18,6 +18,7 @@ import { closeAside } from 'discord-digital-twin/src/aside'
 import { notBefore } from 'discord-digital-twin/src/snowflake'
 import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
+import { ComputerStates, type LooksOver } from './computer-state.ts'
 import { Inbox } from './inbox.ts'
 import { envelopeSource, Writers } from './writers.ts'
 import { Merged } from './merged.ts'
@@ -195,6 +196,9 @@ export type HubOptions = {
   holdMs?: number
   /** How long a silent computer is believed (thread-activity.ts; tests). */
   silence?: { quiet: number; gone: number }
+  /** Whether other computers are on (computer-state.ts), and how soon it is asked (tests). */
+  looksOver?: LooksOver
+  looksOverMs?: number
   // Defaults to config.port. Tests pass 0.
   port?: number
   host?: string
@@ -224,6 +228,7 @@ export class Hub {
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
   readonly queues: AgentQueues
+  readonly computerStates: ComputerStates
   readonly inbox: Inbox
   readonly writers: Writers
   readonly merged: Merged
@@ -351,6 +356,7 @@ export class Hub {
     this.store = new HubStore(`file:${paths.hubDb}`, () => this.trustConfig)
     this.boards = new WorkspaceBoards(this)
     this.queues = new AgentQueues(this)
+    this.computerStates = new ComputerStates(this)
     this.inbox = new Inbox(this)
     this.writers = new Writers(this)
     this.merged = new Merged(this)
@@ -711,6 +717,7 @@ export class Hub {
     void this.store.receiptsTaken().catch((error) => console.error('[hub] receipts are compared again at the next start:', error))
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
+    void this.computerStates.start()
     await this.threadReading.start()
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
@@ -847,6 +854,7 @@ export class Hub {
     this.presence.stop()
     this.fullAccess.stop()
     this.addComputer.stop()
+    this.computerStates.stop()
     this.sessions.stop()
     this.queues.stop()
     this.voice.stop()

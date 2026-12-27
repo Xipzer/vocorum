@@ -223,6 +223,8 @@ export type HubState = {
   guild_machines?: Record<string, string>
   /** The servers no computer of this hub is in (nobody-here.ts). */
   unattended_guilds?: string[]
+  /** Whose the categories are that do not say it by their name. */
+  category_machines?: Record<string, string>
   /** Whether this hub has an agent (the hub's computers.ts); a hub from before this does not say. */
   agent?: AgentState
   inbox_alerts?: InboxAlerts
@@ -401,7 +403,7 @@ export type ThreadLive =
   | { thread_id: string; run: null }
 export type ChannelConversation = { machine: string; state: 'here'; on: boolean } | { machine: string; state: 'away' | 'old'; on: null } | { machine: null }
 // features: what its machine side can do ('projects': New project and Add existing folders).
-export type MachineSummary = { name: string; registration_id?: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; /** Where it can be a new channel's agent, also while it is away: to the hub's owner alone. */ agent_guilds?: string[] }
+export type MachineSummary = { name: string; registration_id?: string; online: boolean | null; /** Why it is away, null: not known; and when it was heard last. */ away?: { why: 'asleep' | 'stopped' | null; since: number | null }; waiting: number; running: number; failed: number; features?: string[]; /** Where it can be a new channel's agent, also while it is away: to the hub's owner alone. */ agent_guilds?: string[] }
 // A new channel's agent (channel-agent.ts): the folder it works in, and what the hub saw of it.
 export type AgentFolder = { new: string } | { path: string }
 type Opens = { channel_id: string; guild_id: string | null; how?: 'around' | 'in' }
@@ -856,7 +858,7 @@ export type AppDownload = { platform: string; file: string; url?: string; versio
 // The hub's own computer as a machine (src/connect-machine.ts).
 /** Whether his other devices can connect to this hub (src/reach.ts). */
 export type Reach = { state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; old?: OldOpencode | null; failed: 'install' | 'setup' | 'start' | null }
+export type LocalMachine = { computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts?: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; old?: OldOpencode | null; failed: 'install' | 'setup' | 'start' | null }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
 /** An answer to a message, for what waits (writes.ts). */

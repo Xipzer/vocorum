@@ -25,7 +25,7 @@ import { StillRows } from './StillRows.tsx'
 import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { api, ApiError, call, type Bookmark, type Channel, type CodeWays, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
+import { type MachineSummary, api, ApiError, call, type Bookmark, type Channel, type CodeWays, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
 import { AuthorAvatar, Avatar, GuildPicture, StatusDot } from './Avatar.tsx'
 import { PanelNotice } from './notices.tsx'
 import { useOffer } from './offer.ts'
@@ -42,6 +42,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
+import { awayState } from './computer-away.ts'
 import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
@@ -2203,7 +2204,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const routines = useStore((d) => d.routines)
     .map((m) => ({ ...m, routines: m.routines.filter((r) => !channelId || r.channel_id === channelId || r.thread_id === channelId) }))
     .filter((m) => m.routines.length)
-  const off = useStore((d) => d.machines.filter((m) => m.online === false).map((m) => m.name.toLowerCase()).join('\n')).split('\n')
+  const fleet = useStore((d) => d.machines), off = fleet.filter((m) => m.online === false).map((m) => m.name.toLowerCase())
   const routineCount = routines.reduce((n, m) => n + m.routines.length, 0)
   const cached = list.length + reminders.length > 0
   const status = checkingAccess ? 'loading' : read
@@ -2289,7 +2290,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         {!first && routines.map((m) => (
           <Fragment key={m.machine}>
             <div className="panel-section">
-              Routines on {machineName(m.machine)}{off.includes(m.machine.toLowerCase()) && ' (offline)'} <span className="num">{m.routines.length}</span>
+              Routines on {machineName(m.machine)}<AwayAside machine={m.machine} fleet={fleet} /> <span className="num">{m.routines.length}</span>
             </div>
             {m.routines.map((r) => {
               const target = r.thread_id ?? r.channel_id
@@ -2959,6 +2960,11 @@ export function withMachines(state: HubState, people: HubState['users'], presenc
   return [...new Map(expanded.map((r) => [r.key, r])).values()]
 }
 
+function AwayAside({ machine, fleet }: { machine: string; fleet: readonly MachineSummary[] }) {
+  const m = fleet.find((f) => f.name.toLowerCase() === machine.toLowerCase())
+  return m?.online === false ? ` (${awayState(m).toLowerCase()})` : null
+}
+
 /** Where a thread's members would be listed, while they are read or cannot be. */
 export function RosterNote({ read, retry }: { read: boolean; retry?: () => void }) {
   const wait = <Outlines of="member" label="Loading members" />
@@ -3006,6 +3012,7 @@ export function useThreadRoster(id: string | undefined, left: boolean) {
 
 export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string; onClose: () => void; /** A thread its agent works with. */ onOpen: (id: string) => void }) {
   const state = useSearchState()
+  const fleet = useStore((d) => d.machines)
   const thread = state?.threads.find(t => t.id === channelId)
   const here = thread ?? state?.channels.find(c => c.id === channelId)
   const left = !!state?.left_threads?.includes(channelId)
@@ -3160,7 +3167,9 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
     const own = ownId ? state.users.find((x) => x.id === ownId) : undefined
     const st = memberStatus(state, r, presence)
     const working = isTyping(u.id) || (own !== undefined && isTyping(own.id))
-    const notes = working ? ['working here'] : compact ? [] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]
+    const off = r.machine.online ? undefined : fleet.find((m) => m.name.toLowerCase() === r.machine!.machine.toLowerCase())
+    // Under "Offline" it says what that is, where the hub knows.
+    const notes = working ? ['working here'] : off?.away?.why ? [awayState(off)] : compact ? [] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]
     return (
       <button key={r.key} data-key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} {...press(r.key, { user: u, machine: r.machine.machine })}>
         <span className="member-avatar">

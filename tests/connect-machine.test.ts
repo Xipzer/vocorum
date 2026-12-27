@@ -92,6 +92,44 @@ test('a try that failed is over once that agent is connected after all', async (
   } finally { fs.rmSync(file) }
 })
 
+test('one that was set up here and stopped starts from any of the owner\'s devices, and one that hangs is ended first', async () => {
+  const name = machineName(), file = (of: string) => path.join(t.paths.root, of)
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-job-'))
+  const phone = await pairedDevice(t.hub, 'phone'), { device: friend } = await memberDevice(t.hub, 'sam')
+  const press = (device: typeof phone) => device.fetch('/client/setup/machine', { method: 'POST', json: {} }).then((r) => r.status)
+  const minted = await t.hub.store.addBot(name)
+  const env = `KIMAKI_BOT_TOKEN=${minted.clientId}:${minted.secret}\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:${config().port}\n`
+  try {
+    await t.hub.reload()
+    fs.mkdirSync(path.join(repo, 'bin'))
+    fs.writeFileSync(path.join(repo, 'bin/vocorum.js'), '')
+    // Set up by hand: nothing here knows how to start it.
+    fs.writeFileSync(file(`${name}.env`), env, { mode: 0o600 })
+    expect(await phone.json('/client/setup/machine')).toMatchObject({ here: false, starts: false })
+    expect(await press(phone)).toBe(403)
+    // Set up by the hub, and ran.
+    fs.writeFileSync(file(`${name}.env`), `# kimaki: ${process.execPath}\n${env}`, { mode: 0o600 })
+    const said = await phone.json('/client/setup/machine')
+    expect(said).toMatchObject({ here: false, machine: name, state: 'away' })
+    expect(said.starts).toBe(said.needs === null)
+    expect(await press(friend)).toBe(403)
+    // Its first try never ended well: that is carried on at the computer.
+    fs.writeFileSync(file('connect.json'), JSON.stringify({ machine: name, at: new Date().toISOString(), stage: 'failed', failed: 'start' }))
+    expect((await phone.json('/client/setup/machine')).starts).toBe(false)
+    fs.writeFileSync(file('connect.json'), JSON.stringify({ machine: name, at: new Date().toISOString(), stage: 'ready' }))
+    await startConnect(t.paths, repo)
+    expect(JSON.parse(fs.readFileSync(file('connect.json'), 'utf8'))).toMatchObject({ stage: 'install', ran: true })
+    // That try failed: the next one is his from there too, and knows that it ran.
+    fs.writeFileSync(file('connect.json'), JSON.stringify({ machine: name, at: new Date().toISOString(), stage: 'failed', failed: 'start', ran: true }))
+    expect((await phone.json('/client/setup/machine')).starts).toBe(said.starts)
+  } finally {
+    await t.hub.store.revokeBot(name)
+    await t.hub.reload()
+    for (const of of [`${name}.env`, 'connect.json', 'connect.log', 'jobs.json']) fs.rmSync(file(of), { force: true })
+    fs.rmSync(repo, { recursive: true, force: true })
+  }
+})
+
 // As on a hub whose first agent was added with `vocorum bots add` and is started his own way.
 test('a Kimaki set up by hand is connected already: no second one is started with its login', async () => {
   for (const name of [machineName(), 'studio']) {
@@ -342,7 +380,8 @@ test('the app offers it only on a system where a real first start has worked', a
   } finally { system.mockRestore() }
 })
 
-test('only the hub\'s owner, at the hub\'s computer, can start it', async () => {
+test('only the hub\'s owner, at the hub\'s computer, can set it up', async () => {
+  fs.writeFileSync(path.join(t.paths.root, 'connect.json'), JSON.stringify({ machine: 'desk', at: new Date().toISOString(), stage: 'failed', failed: 'start' }))
   const owner = await pairedDevice(t.hub, 'phone')
   // A paired device that is not at that computer sees how far it is, and may not start it.
   expect(await owner.json('/client/setup/machine')).toMatchObject({ here: false })

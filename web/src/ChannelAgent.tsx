@@ -2,6 +2,7 @@
 // A press opens it to choose others, or none. What he types only looks for a folder; the line, and so Create,
 // keeps the one it shows until he presses a row.
 
+import { awayState } from './computer-away.ts'
 import { useEffect, useRef, useState } from 'react'
 import { projectSlug } from '../../src/project-slug.ts'
 import { Avatar } from './Avatar.tsx'
@@ -62,7 +63,7 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
     setFind(null)
   }
   const isTaken = taken(folder, look)
-  const under = refused === 'offline' ? 'Offline' : refused === 'silent' ? 'Did not answer' : isTaken ? null : shares(folder, look, guildId, agent.hidden)
+  const under = refused === 'offline' ? awayState(machines.find((m) => m.name === machine?.name)) : refused === 'silent' ? 'Did not answer' : isTaken ? null : shares(folder, look, guildId, agent.hidden)
   const root = directory && folderName(directory.replace(/[\\/][^\\/]*$/, ''))
   return (
     <div className="field" ref={box}>

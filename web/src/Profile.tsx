@@ -12,6 +12,7 @@ import { haptic } from './haptics.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { machineLabel, plain, wallHue } from './text.ts'
+import { awaySince, useComputer } from './computer-away.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { goTo } from './layers.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
@@ -96,6 +97,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const pending = useStore(d => !d.quiet && (!d.online || d.presencePending))
   const latest = usePresence(of.user.id)
   const p = pending ? undefined : latest
+  const computer = useComputer(of.machine)
   const removed = current && !current()
   useEffect(() => haptic('light'), [])
   useLayoutEffect(() => {
@@ -123,12 +125,12 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const chips: Array<{ id?: string; dot: string; text: string }> = user.bot
     ? [
         ...(machine ? [{ dot: status, text: machineLabel(machine) }] : []),
-        { dot: working || running?.activity || p?.activity ? 'busy' : 'none', text: working ? 'Working here' : (running?.activity ?? (machine ? null : p?.activity) ?? (status === 'offline' ? 'Offline' : 'Idle')) },
+        { dot: working || running?.activity || p?.activity ? 'busy' : 'none', text: working ? 'Working here' : (running?.activity ?? (machine ? null : p?.activity) ?? (user.discord ? 'On Discord' : status === 'offline' ? awaySince(computer) : 'Idle')) },
       ]
     : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: [`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)].filter(Boolean).join(' · ') }))
   const statusText = pending ? 'Status unavailable' : STATUS_TEXT[status]
   const onDiscord = user.discord ? p?.discord_status : undefined
-  const presence = user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord, not yet on Vocorum` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
+  const presence = user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord${user.bot ? '' : ', not yet on Vocorum'}` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
   const guildId = channelId ? store.guildOf(channelId) : state.guild.id
   const joined = !machine && !user.pending && guildId ? state.members?.[guildId]?.find(m => m.user_id === user.id)?.joined_at : undefined
   const member = () => guildId ? store.data.state?.members?.[guildId]?.find(m => m.user_id === user.id) : undefined

@@ -28,7 +28,7 @@ const FAILED: Record<string, string> = {
 }
 
 /** `mends`: this computer's own agent needs it (a try goes on or stopped, or it does not run). `under`: the line under a message of Home #general the first agent will get; null while none is promised. */
-export type Connecting = { line: string; /** The line for a place that says itself that there is no agent. */ way: string; mends: boolean; under: string | null; general: string | null; /** The longest line under a message before anything is started. */ longest: string; bar: ReactNode; button: ReactNode; question: ReactNode }
+export type Connecting = { /** The hub's own computer, once it has an agent. */ machine: string | null; /** Its agent does not run, and no try to start it has said more. */ rests: boolean; line: string; /** The line for a place that says itself that there is no agent. */ way: string; mends: boolean; under: string | null; general: string | null; /** The longest line under a message before anything is started. */ longest: string; bar: ReactNode; button: ReactNode; question: ReactNode }
 
 // The hub says it (its computers.ts): nobody here takes "none is online" for it.
 export const agentless = (d: typeof store.data) => d.state?.agent === undefined ? d.state?.hub_owner === true && d.state.machines.length === 0 : d.state.agent === 'none' || d.state.agent === 'setup'
@@ -94,7 +94,7 @@ export function useConnectComputer(): Connecting | null {
   }, [working, online, read])
   if (!offered) return null
   // An older hub, or one that could not say it.
-  if (!local) return { line: 'Checking the hub computer.', way: '', mends: false, under: null, general: null, longest: `${ANSWERED} Open Vocorum on your-computer to connect it.`, bar: null, button: null, question: null }
+  if (!local) return { machine: null, rests: false, line: 'Checking the hub computer.', way: '', mends: false, under: null, general: null, longest: `${ANSWERED} Open Vocorum on your-computer to connect it.`, bar: null, button: null, question: null }
   const again = local.stage === 'failed'
   // It was connected before and is not running: the same press starts it.
   const stopped = !working && !again && local.state === 'away'
@@ -105,16 +105,20 @@ export function useConnectComputer(): Connecting | null {
     setFailed(false)
     return request().then((next) => hear(next, viewer), () => { if (viewer()) setFailed(true); return false })
   }
+  const mayPress = local.here || local.starts === true
   const named = machineName(local.machine ?? local.computer)
-  const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${named} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
+  const there = theirs ? ' Start Kimaki the way you set it up there.' : mayPress ? '' : ` Open Vocorum on ${named} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
   const line = failed && !working ? 'The hub could not start this. Try again.'
       : working && local.saved != null ? `Kimaki is downloaded. Saving it on this computer: ${Math.floor(100 * local.saved)}%.`
+      : working && local.ran && local.stage !== 'install' ? 'Your agent is starting again.'
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
       : local.short && !stopped && (!again || local.failed === 'install') ? `There is not enough space on ${named}: your agent needs ${local.short.needMb} MB, and ${local.short.freeMb} MB are free.`
       : again && local.old ? oldOpencodeWords(local.old, named)
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
       : `${stopped ? `The agent on ${named} is not running.` : 'No agent is connected yet.'}${there}`
   return {
+    machine: local.machine,
+    rests: stopped && !failed && !there,
     mends: working || again || stopped,
     line,
     way: working || again || stopped || failed ? line : there.trim(),
@@ -127,7 +131,7 @@ export function useConnectComputer(): Connecting | null {
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
     button: working && local.here && local.stage === 'install' ? (
       <PressButton className="button" onPress={() => tell(api.cancelConnect)}>Cancel</PressButton>
-    ) : working || !local.here || theirs ? null : (
+    ) : working || !mayPress || theirs ? null : (
       <button type="button" className="button success" onClick={() => setAsking(true)}>
         {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}
       </button>
@@ -139,6 +143,18 @@ export function useConnectComputer(): Connecting | null {
       </Confirm>
     ),
   }
+}
+
+/** On the card of the hub's own computer while its agent does not run, which the card says above: the press that starts it, and how that goes. `children`: what stands there otherwise. */
+export function StartsHere({ machine, children }: { machine: string; children: ReactNode }) {
+  const connect = useConnectComputer()
+  if (!connect?.mends || connect.machine?.toLowerCase() !== machine.toLowerCase()) return children
+  return (
+    <>
+      <div className="db-starts"><span>{connect.rests ? 'Nothing is answered until it runs.' : connect.line}</span>{connect.button}</div>
+      {connect.question}
+    </>
+  )
 }
 
 /** In place of what only an agent fills (Agents, Machines), on a hub that never had one: the way to get one. */

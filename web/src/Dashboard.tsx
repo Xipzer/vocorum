@@ -6,7 +6,7 @@ import { AddComputer, useAddsComputers } from './AddComputer.tsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { Service, SessionSummary } from './api.ts'
-import { agentless, NoAgents } from './ConnectComputer.tsx'
+import { agentless, NoAgents, StartsHere } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { EmbeddedPanels, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
@@ -21,6 +21,7 @@ import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './termin
 import { FailedBackup, HubCopies, useCopyTrouble } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
+import { awaySince } from './computer-away.ts'
 import { useMachineName, useStore } from './store.ts'
 import { Accounts, AccountsUnread, NoPlan, UsageLink } from './Accounts.tsx'
 import { readFleetAgain, useFleet, useFleetFailed } from './fleet.ts'
@@ -135,7 +136,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                     {name}
                   </b>
                   <span className="db-machine-state">
-                    {fleet === 'unread' ? <Unread of="000" /> : fleet === 'failed' ? null : off ? 'Offline' : m.running || waiting ? <>
+                    {fleet === 'unread' ? <Unread of="000" /> : fleet === 'failed' ? null : off ? awaySince(m) : m.running || waiting ? <>
                       {m.running > 0 && <Tally of="running" n={m.running} />}
                       {waiting > 0 && <Tally of="waiting" n={waiting} />}
                     </> : 'Idle'}
@@ -158,7 +159,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                   <Meter label="Disk" value={pct(s.disk.used, s.disk.total)} detail={`${gb(s.disk.total - s.disk.used)} free`} />
                 </div>
               ) : off && liveOn ? (
-                <p className="db-quiet">No numbers while it is offline.</p>
+                <StartsHere machine={m.name}><p className="db-quiet">No numbers while it is offline.</p></StartsHere>
               ) : noAnswer ? null : asking ? (
                 <div className="db-meters">
                   <Meter label="CPU" value={null} detail="16 cores"><i className="db-spark to-come" /></Meter>

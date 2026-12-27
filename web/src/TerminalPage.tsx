@@ -14,6 +14,7 @@ import { useFleet } from './fleet.ts'
 import { sessionActions } from './Sheet.tsx'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
+import { awaySince, useComputer } from './computer-away.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { goTo } from './layers.ts'
 import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, useUnheard, type Shell, type ShellKey } from './terminal-live.ts'
@@ -90,6 +91,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
     setProblem(null)
     try { await run() } catch (e) { const words = said(undone, e); setProblem(words ? { words } : null) } finally { setDoing(null); void read() }
   }
+  const computer = useComputer(machine)
   const url = terminalUrl(machine)
   const turn = (on: boolean) => act(on ? 'Not turned on.' : 'Not turned off.', () => on
     ? confirmed(`${url}/confirm`, { action: 'switch' }, { route: url, method: 'PUT', body: { on } })
@@ -97,7 +99,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const off = !status?.hub_on || (status.switches && !status.machine_on)
   const waits = status?.hub_on && online && !status.machine_on && !status.switches
   const ready = status?.hub_on && online && status.machine_on
-  const words = unheard ? 'The shell ends once the hub hears of it' : !status ? '' : !online ? 'Offline' : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
+  const words = unheard ? 'The shell ends once the hub hears of it' : !status ? '' : !online ? awaySince(computer) : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
     : status.session?.left ? 'Reconnecting' : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
   const { here } = useConfirmers()
   const held = busy || !here || !canConfirm() || status?.level_ok === false

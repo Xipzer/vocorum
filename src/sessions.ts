@@ -5,7 +5,8 @@
 
 import { setTimeout as pause } from 'node:timers/promises'
 import { askWords } from './ask-words.ts'
-import { categoryMachine } from './category-machine.ts'
+import { categoryMachine, plainName } from './category-machine.ts'
+import type { AwayAs } from './computer-state.ts'
 import { PROJECTS_FEATURE, projectRegistrationId } from './machine-projects.ts'
 import { aliasKey, machineTrust } from './machine-trust.ts'
 import { lastEnds } from './ends.ts'
@@ -72,7 +73,7 @@ export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sl
   return { ...state, ...(activity && { activity: { ...activity, endsAt: undefined, endsFrom: undefined } }), ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
 // features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE).
-export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
+export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Why it is away, and since when. */ away?: AwayAs; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
 
 export type LiteMessage = {
   id: string
@@ -367,6 +368,8 @@ export class Sessions {
   private dirty = new Set<string>()
   private botMachines: string[] = []
   private aliases: Record<string, string> = {}
+  // Server and category in small letters -> whose it is, of those no name tells (learnCategories).
+  private learned = new Map<string, { id: string; machine: string }>()
   private byDiscordBot = new Map<string, string>()
   private byGuild = new Map<string, string>()
   /** The one machine that posts as the hub bot in a guild: Talk and every other with a user of its own does not. */
@@ -439,6 +442,7 @@ export class Sessions {
     }))
     this.byGuild = alone(() => true)
     this.asHubBot = alone((machine) => !ownUsers.has(machine) && ![TALK_MACHINE, ADMIN_MACHINE].includes(machine.toLowerCase()))
+    await this.learnCategories()
   }
 
   // A machine name as registered (its case), when it is still a registered machine.
@@ -451,9 +455,33 @@ export class Sessions {
   // Laptop" category is the machine whose Discord bot is "Laptop"). Other
   // "Kimaki ..." categories are project groups, not machines.
   machineOf(category: string, guildId?: string | null): string | null {
-    const name = machineName(category, this.botMachines, this.aliases)
-    const machine = this.registered(name)
+    const machine = this.registered(machineName(category, this.botMachines, this.aliases)) ?? this.registered(this.learned.get(`${guildId ?? ''} ${category.trim().toLowerCase()}`)?.machine)
     return machine && this.routesTo(machine, guildId) ? machine : null
+  }
+
+  // Kimaki names its category after the computer, or after its bot on Discord, and the hub can know that computer by
+  // another word than both: set up under a name of its own, moved here from Discord. Such a category is of the one
+  // computer that says it has projects in it, or whose own name it bears.
+  async learnCategories() {
+    const channels = await this.hub.twin.channels.all()
+    const categories = channels.filter((c) => c.type === 4 && /^\s*kimaki\s/i.test(c.name ?? '') && !this.registered(machineName(c.name!, this.botMachines, this.aliases)))
+    const nodes = this.hub.queues.machineNodes(), next: typeof this.learned = new Map()
+    for (const c of categories) {
+      const own = plainName((c.name ?? '').trim().replace(/^kimaki\s+/i, ''))
+      const named = nodes.filter((n) => own && plainName(n.hostname) === own).map((n) => n.machine)
+      const working = [...new Set(channels.filter((i) => i.parentId === c.id).flatMap((i) => this.hub.inbox.projectsIn(i.id)))]
+      const of = working.length ? working : named, machine = of.length === 1 ? this.registered(of[0]) : null
+      if (machine) next.set(`${c.guildId ?? ''} ${(c.name ?? '').trim().toLowerCase()}`, { id: c.id, machine })
+    }
+    const said = JSON.stringify([...next])
+    if (said === JSON.stringify([...this.learned])) return
+    this.learned = next
+    this.hub.events.send('CATEGORY_MACHINES', {}, { shape: async (userId) => this.categoriesFor(await this.hub.access.listedChannels(userId), await this.hub.visibleMachines(userId)) })
+  }
+
+  /** The categories the page cannot tell by their names, for one person. */
+  categoriesFor(listed: { has(id: string): boolean }, machines: ReadonlySet<string>): Record<string, string> {
+    return Object.fromEntries([...this.learned.values()].flatMap(({ id, machine }) => (listed.has(id) && machines.has(machine.toLowerCase()) ? [[id, machine]] : [])))
   }
 
   // A dedicated server cannot route work elsewhere via a category name or a mirrored author.
@@ -510,7 +538,7 @@ export class Sessions {
       if (event === 'MESSAGE_CREATE' && data?.author?.bot) this.typing.delete(channelId)
       if (/^(MESSAGE_(CREATE|UPDATE|DELETE)|TYPING_START|THREAD_(CREATE|UPDATE|DELETE))$/.test(event)) void this.recompute(channelId)
     })
-    this.health = setInterval(() => { this.checkMachines(); this.lapse() }, 10_000)
+    this.health = setInterval(() => { void this.learnCategories().catch((error) => console.error('[sessions]', error)); this.checkMachines(); this.lapse() }, 10_000)
     this.health.unref()
   }
 
@@ -966,10 +994,12 @@ export class Sessions {
       const reads = here ? this.hub.threadReading.offered(name, key) : then?.features?.includes(READS_THREADS_FEATURE)
       const goesOn = here ? this.hub.queues.hasFeature(name, GOES_ON_FEATURE, key) : then?.features?.includes(GOES_ON_FEATURE)
       const marks = here ? this.hub.queues.hasFeature(name, VOICE_MARKS_FEATURE, key) : then?.features?.includes(VOICE_MARKS_FEATURE)
+      const online = key ? connected.has(key) || this.hub.carried.holds(name) : null
       const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : []), ...(goesOn ? [GOES_ON_FEATURE] : []), ...(marks ? [VOICE_MARKS_FEATURE] : [])]
       return {
         name,
-        online: key ? connected.has(key) || this.hub.carried.holds(name) : null,
+        online,
+        ...(online === false && { away: this.hub.computerStates.away(name) }),
         ...(bot && { registration_id: projectRegistrationId(bot.clientId) }),
         ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
         ...(then?.features && { features: then.features }),
