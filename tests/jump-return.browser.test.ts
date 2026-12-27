@@ -157,10 +157,11 @@ test.each(['jump', 'bottom trim'])('%s: a long stored tail can be three content 
   expect(visible(x.entry().list)).toBe(3)
   expect(x.cursors()).toEqual([])
   await vi.advanceTimersByTimeAsync(1600)
-  expect(disk.get(`${owner}:${chat}`).messages).toHaveLength(KEEP_MESSAGES)
+  // Twice as many are kept of a chat whose newest fold to less than a screen.
+  expect(disk.get(`${owner}:${chat}`).messages).toHaveLength(2 * KEEP_MESSAGES)
   await openMessages('away')
   await openMessages(owner)
-  expect(keptPage(chat)).toHaveLength(50)
+  expect(keptPage(chat)).toHaveLength(100)
   expect(visible(keptPage(chat)!)).toBe(3)
   x.close()
   delete x.s.data.messages[chat]
@@ -177,12 +178,12 @@ test.each(['jump', 'bottom trim'])('%s: a long stored tail can be three content 
   expect(visible(x.entry().list)).toBe(3)
   expect(x.entry().hasMore).toBe(true)
   expect(x.cursors()).toEqual(['latest'])
-  for (let top = 401; top >= 251; top -= 50) {
+  for (let top = 351; top >= 251; top -= 50) {
     x.get.mockResolvedValueOnce(page(all.slice(top - 51, top - 1)))
     await x.s.loadMessages(chat, { older: true })
     x.snap('refill before ' + top)
   }
-  expect(x.cursors()).toEqual(['latest', '401', '351', '301', '251'])
+  expect(x.cursors()).toEqual(['latest', '351', '301', '251'])
   expect(visible(x.entry().list)).toBe(53)
 })
 

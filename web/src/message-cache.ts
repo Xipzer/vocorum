@@ -5,11 +5,12 @@
 // phone is a few hundred milliseconds for each chat opened.
 //
 // Kept in IndexedDB, one entry a chat, for this hub and this person only. Bounded: the newest
-// KEEP_MESSAGES of a chat, the KEEP_CHATS chats opened last, none older than KEEP_DAYS, and no
-// more than MAX_BYTES in all. Only what the chat shows: never a message still on its way
-// (local), nor one meant for this viewer alone (private replies are not kept), nor a Workspace
-// Board's carrier. Signing out, or being signed out by the hub, deletes it all (forgetMessages).
+// KEEP_MESSAGES of a chat (twice that where they fold to less than a screen), the KEEP_CHATS chats
+// opened last, none older than KEEP_DAYS, and no more than MAX_BYTES in all. Only what the chat
+// shows: never a message still on its way (local), nor one meant for this viewer alone (private
+// replies are not kept), nor a Workspace Board's carrier. Signing out, or being signed out by the hub, deletes it all (forgetMessages).
 
+import { fillsScreen } from '../../src/tool-line.ts'
 import type { Message } from './api.ts'
 import { keptDb } from './device-db.ts'
 import { forgetAhead } from './ahead.ts'
@@ -139,7 +140,8 @@ export function keepPage(channelId: string, list: Message[], whole = false) {
   if (!owner || !available()) return
   const shown = list.filter(keepable)
   if (!shown.length) return
-  savePage(channelId, shown.slice(-KEEP_MESSAGES), whole ? shown[0]!.id : undefined)
+  const newest = shown.slice(-KEEP_MESSAGES)
+  savePage(channelId, fillsScreen(newest) ? newest : shown.slice(-2 * KEEP_MESSAGES), whole ? shown[0]!.id : undefined)
 }
 
 // A complete history read can finish after the chat closed, or with no

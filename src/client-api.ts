@@ -71,6 +71,7 @@ import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-
 import { FORMS_FEATURE } from './workspace-forms.ts'
 import { MAIL_FEATURE } from './workspace-mail.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
+import { fillsScreen } from './tool-line.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DISCORD_SERVERS_FEATURE, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
@@ -1695,9 +1696,10 @@ export class ClientApi {
 
   private async around(v: Viewer, channelId: string, query: URLSearchParams) {
     const told = query.get('read')
-    if (!told || query.get('before') || query.get('after')) return this.page(v, channelId, query)
+    if (query.get('before') || query.get('after')) return this.page(v, channelId, query)
+    if (!told) return this.filled(v, channelId, query)
     if (!/^\d{1,20}$/.test(told)) throw new HttpError(400, 'read must be a message id')
-    const history = this.hub.events.history((id) => id === channelId, v.userId), page = await this.page(v, channelId, query)
+    const history = this.hub.events.history((id) => id === channelId, v.userId), page = await this.filled(v, channelId, query)
     const kept = (await this.hub.store.readIn(v.userId, channelId)) ?? '0', read = compareSnowflakes(kept, told) > 0 ? kept : told
     if (BigInt(read) === 0n || !page.hasMore || compareSnowflakes(page.messages[0]?.id ?? read, read) <= 0) return page
     const side = async (query: Record<string, string>) => {
@@ -1706,6 +1708,15 @@ export class ClientApi {
     }
     const [newer, older] = await Promise.all([side({ after: String(BigInt(read) - 1n), limit: '100' }), side({ before: read })])
     return { ...page, read: { id: read, newer, older, history } }
+  }
+
+  // An agent's steps fold: fifty messages can be less than the screen holds, and the chat then opened with outlines over
+  // them and asked again. The page above comes with such a page.
+  private async filled(v: Viewer, channelId: string, query: URLSearchParams) {
+    const page = await this.page(v, channelId, query)
+    if (!page.hasMore || page.messages.length !== 50 || fillsScreen(page.messages)) return page
+    const above = await this.page(v, channelId, new URLSearchParams({ before: page.messages[0]!.id }))
+    return { ...page, messages: [...above.messages, ...page.messages], hasMore: above.hasMore }
   }
 
   // Oldest first. A thread's first page starts with its starter message, like Discord.

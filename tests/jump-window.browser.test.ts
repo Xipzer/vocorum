@@ -77,7 +77,10 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
       await (key === 'latest' ? first : key === 'after' ? gap : older).promise
       if (mode === 'retry' && cursor === 'before:100' && requests.filter(r => r === cursor).length === 1)
         return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
-      await route.continue({ url: url.href })
+      if (key !== 'latest') return route.continue({ url: url.href })
+      // Fifty, though they fold to a few rows (filled-page): what fills the list after a jump is what is looked at here.
+      const response = await route.fetch({ url: url.href }), page = await response.json() as { messages: unknown[]; hasMore: boolean }
+      await route.fulfill({ response, json: { ...page, messages: page.messages.slice(-50), hasMore: true } })
     })
     await f.go(p, `#/c/${other.id}`)
     await go(room.id)

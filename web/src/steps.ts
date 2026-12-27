@@ -4,24 +4,19 @@
 // A thought is a step too: "-# thinking · 12s · <headline>" while the model reasons, edited
 // once to "-# thought · 34s · <headline>" (or "-# thought · 34s") when it ends.
 
+import { isToolLine, onlyTools } from '../../src/tool-line.ts'
 import type { Message, ThreadStep } from './api.ts'
 import { perMessage } from './per-message.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { plain } from './text.ts'
 
 const MARK = /^(┣|◼︎|◼|■|⨯)\s*/
-const TOOL_LINE = /^(-# (.*(┣|◼︎|◼|■)|\s*⨯\s|\s*\*?_?(thinking\b|thought\s*·\s*\d))|(┣|◼︎|◼|■|⨯)\s)/
 const THOUGHT = /^-#\s*[*_]{0,2}(thinking\b|thought(?=\s*·\s*\d))(.*)$/
 
-// One line of Kimaki's: a tool line or a thought.
-export const isToolLine = (line: string) => TOOL_LINE.test(line)
+export { isToolLine }
 
 // A bot message made only of tool lines.
-export const isToolOnly = perMessage((m) => {
-  if (!m.author.bot || m.attachments.length || m.components?.length || m.embeds.length || !m.content) return false
-  const lines = m.content.split('\n').filter((l) => l.trim())
-  return lines.length > 0 && lines.every((l) => TOOL_LINE.test(l))
-})
+export const isToolOnly = perMessage((m) => onlyTools(m))
 
 // `text`: a thought's words, where its machine told them.
 export type StepEntry = { line: string; id: string; text?: string }
