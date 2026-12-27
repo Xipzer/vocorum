@@ -308,6 +308,8 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
     await back(way); await sleep(1000)
     await until('Cancel', () => box.cancel(text))
+    // They are his again to send or not, and go up while they lie in the box: out of it, nothing is left to send.
+    assert.equal(await box.empty(), 3)
     await sleep(3000)
     const up = line.up()
     // He leaves again: what iOS was to begin half a minute after the first time would show now.
@@ -318,8 +320,6 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.equal(await inChat(text), false)
     assert.ok(more < 100_000, `${more} bytes went up after he took it back`)
     assert.equal(sh('find config/away -name "*.rest" 2>/dev/null | wc -l').trim(), '0')
-    // They are his again to send or not.
-    assert.equal(await box.empty(), 3)
     return `${more} bytes went up in the 45 s after`
   })
 
@@ -340,6 +340,165 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.equal(await inChat(text), false)
     await on('own', `(location.hash = '#/c/${work}', 1)`)
     await box.empty()
+  })
+
+  // Picked, a photo goes up while it lies in the box (web/src/draft.ts `ahead`). An app before `photos-keep` has this page too.
+  const SIX = 6_051_148
+  const hubHas = async () => {
+    const parts = A.hub.attachments.parts as unknown as { dir: string; unfinished(): Promise<Map<string, string>>; loose(): Promise<Map<string, string>> }
+    const rows = (await A.hub.store.db.execute('SELECT COUNT(*) AS n FROM attachments')).rows[0] as unknown as { n: number }
+    return { open: (await parts.unfinished()).size, lying: (await parts.loose()).size, files: fs.existsSync(parts.dir) ? fs.readdirSync(parts.dir).sort().join() : '', known: Number(rows.n) }
+  }
+  /** Nothing of the case before lies in it. */
+  const inBox = (what: string, does: () => Promise<unknown>, name = 'in the box') => test(`${name}: ${what}`, async () => {
+    front(); await until('the page', () => on('own', `(window.fetch = window.__fetch ?? window.fetch, location.hash = '#/c/${work}', 1)`), 30)
+    await box.empty()
+    return does()
+  })
+  /** Until so much of what is picked now has gone up. */
+  const upBy = async (from: number, bytes: number) => {
+    await until(`${bytes} bytes gone up`, () => line.up() - from > bytes, 60)
+    assert.equal(await on('own', `document.querySelectorAll('.upload-row > .upload-thumb.busy, .upload-row > .upload-thumb.failed, .upload-row > .upload-thumb.waiting').length`), 0, 'the box says something of it')
+  }
+
+  await inBox('a photo of 6 MB, sent as soon as it is picked, and sent when it has lain there', async () => {
+    line.is(500_000)
+    const took: number[] = [], after: number[] = []
+    for (const lies of [false, true]) {
+      const text = lies ? 'LAY THERE' : 'SENT AT ONCE', had = await hubHas()
+      await box.write(text); await box.library('Photo', 1, 2)
+      if (lies) await until('it is whole at the hub', async () => (await hubHas()).lying === had.lying + 1, 60)
+      assert.equal(await inChat(text), false)
+      at = Date.now(); ups = []; before = line.up()
+      await box.send()
+      took.push(await within(text, 60, () => inChat(text))); after.push(line.up() - before)
+      await once(text)
+      assert.ok(large.includes((await files(text))[0]!)); assert.equal((await files(text)).length, 1)
+      assert.deepEqual([(await hubHas()).open, (await hubHas()).lying], [had.open, had.lying])
+    }
+    assert.ok(took[1]! < 3 && after[1]! < 300_000, `${took[1]} s, ${after[1]} bytes after Send`)
+    return `in the chat ${took[0]} s after Send when sent at once, ${took[1]} s when it had lain there; ${after[0]} and ${after[1]} bytes went up after Send`
+  })
+
+  await inBox('a photo taken out again, half way and when it is whole: the hub has nothing of it', async () => {
+    const said: string[] = []
+    for (const whole of [false, true]) {
+      line.is(whole ? GOOD : 250_000)
+      const had = await hubHas(), from = line.up()
+      await box.write(''); await box.library('Photo', 1, 2)
+      if (whole) await until('it is whole at the hub', async () => (await hubHas()).lying === had.lying + 1, 60)
+      else { await upBy(from, 2_000_000); assert.equal((await hubHas()).open, had.open + 1) }
+      assert.equal(await box.empty(), 1)
+      const out = Date.now()
+      await until('the hub has nothing of it', async () => JSON.stringify(await hubHas()) === JSON.stringify(had), 40).catch(async (e: unknown) => { throw new Error(`${JSON.stringify(had)} became ${JSON.stringify(await hubHas())}. ${(e as Error).message}`) })
+      const gone = (Date.now() - out) / 1000
+      await sleep(3000)
+      const up = line.up()
+      await sleep(12_000)
+      assert.deepEqual(await hubHas(), had)
+      assert.ok(line.up() - up < 60_000, `${line.up() - up} bytes went up after it was out`)
+      said.push(`${whole ? 'whole' : 'half way'}: gone at the hub after ${gone.toFixed(1)} s, ${line.up() - up} bytes in the 12 s after`)
+    }
+    return said.join('; ')
+  })
+
+  if ((await on<string[]>('own', `fetch('/app/info').then((r) => r.json()).then((i) => i.features)`))!.includes('photos-keep')) await inBox('on a slow line a photo makes room for words in another chat, and goes on from there', async () => {
+    const other = (await A.hub.twin.simulateChannelCreate({ guildId: A.hub.options.config.guildId, name: 'other', type: 0 })).id
+    const there = async (text: string) => (await A.hub.twin.prisma.message.count({ where: { channelId: other, content: text } })) > 0
+    line.is(WEAK)
+    const had = await hubHas(), from = line.up(), text = 'MADE ROOM'
+    await box.write(text); await box.library('Photo', 1, 2)
+    await upBy(from, 1_000_000)
+    // His words take twelve seconds: long enough to see the line stand still.
+    await on('own', `(window.__fetch ??= window.fetch, window.fetch = async (to, how) => { if (/channels\\/${other}\\/messages/.test(String(to.url ?? to)) && how?.method === 'POST') await new Promise((r) => setTimeout(r, 12000)); return window.__fetch(to, how) }, 1)`)
+    await box.write('WORDS MEANWHILE', other); await box.send()
+    const flow: number[] = []
+    for (let i = 0; i < 12; i++) { const up = line.up(); await sleep(2000); flow.push(Math.round((line.up() - up) / 1000)) }
+    await on('own', '(window.fetch = window.__fetch, 1)')
+    await until('the words', () => there('WORDS MEANWHILE'))
+    await until('it is whole at the hub', async () => (await hubHas()).lying === had.lying + 1, 90)
+    const all = line.up() - from
+    await on('own', `(location.hash = '#/c/${work}', 1)`)
+    await until('Send', () => on('own', box.press))
+    at = Date.now(); ups = []; before = line.up()
+    const took = await within(text, 30, () => inChat(text)); await once(text)
+    assert.ok(large.includes((await files(text))[0]!))
+    const kB = `kB up in each two seconds from his Send on: ${flow.join(' ')}`
+    assert.ok(Math.min(...flow.slice(1, 5)) < 25, `it did not stop: ${kB}`)
+    assert.ok(all < 1.3 * SIX, `${all} bytes for one photo: ${kB}`)
+    return `${kB}; ${Math.round(all / 1000)} kB in all, in the chat ${took} s after Send`
+  })
+
+  for (const away of [8, 60]) await inBox(`a photo half up, the app left for ${away} s before Send, back, and Send`, async () => {
+    line.is(250_000)
+    const had = await hubHas(), from = line.up(), text = `LEFT FIRST ${away}`
+    await box.write(text); await box.library('Photo', 1, 2)
+    await upBy(from, 1_000_000)
+    sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
+    const flow: number[] = []
+    for (let i = 0; i < away / 4; i++) { const up = line.up(); await sleep(4000); flow.push(Math.round((line.up() - up) / 1000)) }
+    assert.equal(await inChat(text), false)
+    front(); await until('the page', () => on('own', '1'), 30)
+    await sleep(1000)
+    at = Date.now(); ups = []; before = line.up()
+    await box.send()
+    const took = await within(text, 120, () => inChat(text)), all = line.up() - from; await once(text)
+    assert.ok(large.includes((await files(text))[0]!)); assert.equal((await files(text)).length, 1)
+    assert.deepEqual([(await hubHas()).open, (await hubHas()).lying], [had.open, had.lying])
+    const said = `kB up in each four seconds away: ${flow.join(' ')}; in the chat ${took} s after Send; ${Math.round(all / 1000)} kB in all`
+    assert.ok(all < 1.5 * SIX, said)
+    return said
+  })
+
+  // What he has not sent rests while he is away, with the app and with iOS, which would begin half a minute after he left. An
+  // app that cannot pause a photo (before `photos-keep`) brings the one on its way to its end, and none after it.
+  const pauses = (await on<string[]>('own', `fetch('/app/info').then((r) => r.json()).then((i) => i.features)`))!.includes('photos-keep')
+  for (const [kind, count, away] of [['Photo', 1, 8], ['Photo', 1, 90], ['Photo', 3, 90], ['Video', 1, 60]] as const) await inBox(`${count} ${kind === 'Photo' ? 'of 6 MB' : 'film of 26 MB'} half up, the app left without Send for ${away} s, back, and Send`, async () => {
+    const film = kind === 'Video', size = film ? 26_000_000 : SIX
+    line.is(film ? 1_000_000 : count > 1 ? WEAK : 250_000)
+    const had = await hubHas(), from = line.up(), text = `NOT YET ${kind} ${count} ${away}`
+    await box.write(text); await box.library(kind, count, film ? SMALL.at : 2)
+    await upBy(from, film ? 5_000_000 : 1_500_000)
+    sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
+    const flow: number[] = []
+    for (let i = 0; i < away / 2; i++) { const up = line.up(); await sleep(2000); flow.push(Math.round((line.up() - up) / 1000)) }
+    const then = line.up(), told = said(), has = await hubHas(), whole = has.lying - had.lying
+    assert.equal(await inChat(text), false)
+    if (count > 1) line.is(GOOD)
+    front(); await until('the page', () => on('own', '1'), 30)
+    // A photo goes on by itself, before Send; a film with Send.
+    if (!film && whole < count) await until('it goes on', () => line.up() - then > 500_000, 20)
+    else await sleep(4000)
+    const alone = line.up() - then
+    at = Date.now(); ups = []; before = line.up()
+    await box.send()
+    const took = await within(text, 120, () => inChat(text)), all = line.up() - from; await once(text)
+    const got = await files(text)
+    assert.equal(got.length, count); assert.equal(new Set(got).size, count)
+    assert.ok(got.every((hash) => (film ? [SMALL.hash] : large).includes(hash)))
+    assert.deepEqual([(await hubHas()).open, (await hubHas()).lying], [had.open, had.lying])
+    const what = `kB up in each two seconds away: ${flow.join(' ')}; whole by then: ${whole}; ${Math.round(alone / 1000)} kB back in the app before Send, in the chat ${took} s after it; ${Math.round(all / 1000)} kB in all for ${Math.round(count * size / 1000)}; ${told.join(' | ') || 'nothing given to iOS'}`
+    if (pauses || film) assert.ok(flow.slice(2).reduce((a, b) => a + b, 0) < 100, `it went on while he was away: ${what}`)
+    else assert.ok(whole + has.open - had.open <= 1, `more than the one on its way: ${what}`)
+    // iOS begins where the hub was as he left, and the app goes on beside it for some seconds.
+    assert.ok(all < (film ? 1.5 : 1.3) * count * size, what)
+    return what
+  }, 'not sent')
+
+  for (const count of [1, 3]) await inBox(`${count} of 6 MB, the first half up, Send and away at once`, async () => {
+    line.is(250_000)
+    const way = 'another app in front', had = await hubHas(), from = line.up(), text = `HALF UP ${count}`
+    await box.write(text); await box.library('Photo', count, 2)
+    await upBy(from, 2_500_000)
+    await sendAndLeave(way, box.press)
+    const took = await within(text, 400, () => inChat(text)).finally(() => back(way)), all = line.up() - from
+    const gone = await leftAfter(); await once(text)
+    const got = await files(text)
+    assert.equal(got.length, count); assert.ok(got.every((hash) => large.includes(hash)) && new Set(got).size === count)
+    assert.deepEqual([(await hubHas()).open, (await hubHas()).lying], [had.open, had.lying])
+    const said = `${gone}, in the chat after ${took} s; ${Math.round(all / 1000)} kB in all for ${Math.round(count * SIX / 1000)}`
+    assert.ok(all < 1.5 * count * SIX, said)
+    return said
   })
 
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
@@ -389,7 +548,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   console.log(`      iOS asked ${all.filter((l) => l.includes('asked') && !l.includes('unasked')).length} times, went unasked ${all.filter((l) => l.includes('unasked')).length} times`)
 
   await test('nothing of them is left in the app', async () => {
-    assert.equal(sh('find config/away -type f 2>/dev/null | wc -l').trim(), '0')
+    assert.equal(sh('(find config/away -type f 2>/dev/null || true) | wc -l').trim(), '0')
   })
   sh(`rm -rf ${HAND}`)
 }

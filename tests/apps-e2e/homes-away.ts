@@ -81,8 +81,8 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
   /** What he does himself in the page's own message box: words, a file or a photo of the library, Send, Cancel. */
   const press = (what: string) => `(() => { const all = [...document.querySelectorAll(${JSON.stringify(what)})].filter((el) => el.getClientRects().length && !el.disabled); if (!all.length) return 0; all.at(-1).click(); return 1 })()`
   const box = {
-    async write(text: string) {
-      await on('own', `(location.hash = '#/c/${work}', 1)`)
+    async write(text: string, chat = work) {
+      await on('own', `(location.hash = '#/c/${chat}', 1)`)
       await until('the message box', () => on('own', `(() => {
         const area = document.querySelector('.composer textarea')
         if (!area) return 0
