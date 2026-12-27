@@ -4262,12 +4262,13 @@ class Store {
     const all = (guild ? state?.guildCommands?.[guild] : undefined) ?? state?.commands ?? NO_COMMANDS
     const may = (c: Command) => c.default_member_permissions == null || can(BigInt(c.default_member_permissions) || P.ADMINISTRATOR, channel)
     if (all.every(may)) return all
-    const mine = all.filter(may), kept = this.myCommands.get(all)
-    if (kept?.length === mine.length && kept.every((c, i) => c === mine[i])) return kept
-    this.myCommands.set(all, mine)
-    return mine
+    const mine = all.filter(may), kept = this.myCommands.get(all) ?? []
+    const same = kept.find((list) => list.length === mine.length && list.every((c, i) => c === mine[i]))
+    if (!same) this.myCommands.set(all, [...kept, mine])
+    return same ?? mine
   }
-  private myCommands = new WeakMap<Command[], Command[]>()
+  // Each choice once: two chats that stand side by side may allow him different ones.
+  private myCommands = new WeakMap<Command[], Command[][]>()
 
   // Output-only view: the viewer's own choice, or else what the thread's bot says it is. A locked thread is not a feed by itself: it stays a chat, with the
   // box for who may manage threads and the locked banner alone for everyone else (perms.ts canSend).

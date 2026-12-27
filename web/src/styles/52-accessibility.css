@@ -387,6 +387,20 @@ html[data-still],
   .writer-thread.mention::before {
     inset: -4px 0;
   }
+  /* The command over an answer: down to the writer's name, and up into the gap as far as the room of a button under the message
+     before. Its line is cut where it ends, so it has this room too. */
+  .used-command[role='button'] {
+    position: relative;
+  }
+  .used-command[role='button']::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * min(8px, 3px + var(--group-gap) / 3)) -8px -2px;
+  }
+  .reply-preview.interaction .reply-text {
+    margin: -8px -8px -2px 0;
+    padding: 8px 8px 2px 0;
+  }
   .relay-toggle::before {
     inset: -2px -4px -2px -24px;
   }

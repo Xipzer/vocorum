@@ -45,7 +45,7 @@ import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
 import { isWords, SpokenWords, standsIn, withWords } from './spoken-words.tsx'
-import { AgentWords, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, useLinkPress, type MarkdownContext } from './markdown.tsx'
+import { AgentWords, ChatCommands, CommandName, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, useLinkPress, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
@@ -111,6 +111,7 @@ import { passAction, PassRows } from './passes.tsx'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
+import { typedCommands } from './SlashCommand.tsx'
 import { awaitsAnswer, nobodyHere } from './nobody-here.ts'
 import { useHasDraft } from './draft.ts'
 import { swipeToReply } from './swipe-reply.ts'
@@ -1900,7 +1901,7 @@ const MessageItem = memo(function MessageItem({
             {named(actor.id, actor.global_name ?? actor.username)}
           </>}
           <span className="reply-text">
-            {actor && 'used '}{usedName ? <span className="mention used-command" title={contextCommand ? usedName : `/${usedName}`}><Icon name="apps" size={10} />{usedName}</span> : contextCommand ? (actor ? 'a context menu command' : 'Context menu command') : 'a command'}
+            {actor && 'used '}{usedName ? <CommandName name={contextCommand ? null : usedName} title={contextCommand ? usedName : `/${usedName}`} className="used-command"><Icon name="apps" size={10} />{usedName}</CommandName> : contextCommand ? (actor ? 'a context menu command' : 'Context menu command') : 'a command'}
           </span>
         </div>
       )}
@@ -4139,8 +4140,11 @@ export function Chat({
   }
   const latest = useRef({ jump, onPins, onResult, start: startsAt, runCommand })
   latest.current = { jump, onPins, onResult, start: startsAt, runCommand }
-  const commandNames = useStore(() => store.commandsFor(channel.id).map((c) => c.name).join(' ')).split(' ')
-  const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant'), hasLogin = commandNames.includes('login') && can(P.ADMINISTRATOR, channel)
+  const commands = useStore(() => store.commandsFor(channel.id))
+  // Where there is no message box no command can be put into it.
+  const boxTakes = useMemo(() => new Set(composing ? typedCommands(commands).map((c) => c.name) : []), [commands, composing])
+  const has = (name: string) => commands.some((c) => c.name === name)
+  const hasModel = has('model'), hasVariant = has('model-variant'), hasLogin = has('login') && can(P.ADMINISTRATOR, channel)
   // Kimaki takes a login from the server's owner or an administrator alone.
   const login = useMemo(() => hasLogin ? () => void latest.current.runCommand('login') : undefined, [hasLogin])
   useAskedLogin(channel.id, login)
@@ -4187,6 +4191,7 @@ export function Chat({
   return (
     <ModelChangeContext.Provider value={modelChange}>
     <LoginContext.Provider value={login}>
+    <ChatCommands.Provider value={boxTakes}>
     <ReplyPickerContext.Provider value={replyPicker}>
     <Picking.Provider value={selection.picked && { selection, allowed: selectable }}>
     <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
@@ -4586,7 +4591,7 @@ export function Chat({
               <Composer
                 channelId={channel.id}
                 placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? (isPhone() ? threadQuote(title) : `"${title}"`) : `#${channel.name ?? ''}`}`}
-                commands={store.commandsFor(channel.id)}
+                commands={commands}
                 channels={state.channels.filter((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === (channel.guild_id ?? state.guild.id) && can(P.VIEW_CHANNEL, c)).map((c) => ({ id: c.id, name: c.name ?? '' }))}
                 replyTo={replyTo}
                 replyPing={replyPing}
@@ -4607,6 +4612,7 @@ export function Chat({
     </section>
     </Picking.Provider>
     </ReplyPickerContext.Provider>
+    </ChatCommands.Provider>
     </LoginContext.Provider>
     </ModelChangeContext.Provider>
   )

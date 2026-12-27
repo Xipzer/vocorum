@@ -28,6 +28,7 @@ import { byWords, refold } from './unfold.ts'
 import { shareOrigin } from './native.ts'
 import { chatLink } from '../../src/chat-link.ts'
 import { every } from './seconds.ts'
+import { commandIntoBox } from './message-box.ts'
 
 export type MarkdownContext = {
   userName: (id: string) => string | null
@@ -45,6 +46,8 @@ export type MarkdownContext = {
   placeIcon?: (id: string) => IconName
   // A role mention's name and colour.
   role?: (id: string) => { name: string; color: number } | null
+  /** What opens a page of the server's own, null for one there is not. */
+  serverPage?: (page: string) => (() => void) | null
   // Long press or right click on a link: the link sheet.
   linkMenu?: (link: { url: string; channelId?: string; label?: string }, at: { x: number; y: number }) => void
   // Set by Markdown for emoji-only messages: emoji render large.
@@ -68,6 +71,25 @@ function emailAddress(address: string) {
 }
 
 const GUILD_NAV: Record<string, string> = { customize: 'Channels & Roles', browse: 'Browse Channels', guide: 'Server Guide', 'linked-roles': 'Linked Roles' }
+
+// A name as a button: a click, Enter or Space.
+const button = (run: (at: HTMLElement) => void) => {
+  const press = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
+    if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return
+    e.preventDefault()
+    e.stopPropagation()
+    run(e.currentTarget)
+  }
+  return { role: 'button', tabIndex: 0, onClick: press, onKeyDown: press }
+}
+
+/** The names of the commands the chat takes from him (Chat.tsx). */
+export const ChatCommands = createContext<ReadonlySet<string>>(new Set())
+/** A command by its name (`null`: not one that is typed). Where the chat takes it, a press puts it into the message box, for him to run. */
+export function CommandName({ name, title, className, children }: { name: string | null; title: string; className: string; children: ReactNode }) {
+  const here = useContext(ChatCommands).has(name ?? '')
+  return <span {...(here && button(() => commandIntoBox(name!)))} className={`mention ${className}${here ? '' : ' muted-mention'}`} title={title}>{children}</span>
+}
 
 // A person's mention opens their profile card, by click, Enter or Space; one the hub cannot name is plain text.
 function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
@@ -437,21 +459,18 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     else if (user) out.push(<UserMention key={k} id={user} ctx={ctx} />)
     else if (role) {
       const rgb = roleInfo?.color ? `${(roleInfo.color >> 16) & 255} ${(roleInfo.color >> 8) & 255} ${roleInfo.color & 255}` : null
-      const open = roleInfo && ctx.openRole ? (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
-        if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return
-        e.preventDefault()
-        e.stopPropagation()
-        ctx.openRole!(role, e.currentTarget)
-      } : undefined
-      out.push(<span key={k} {...(open && { role: 'button', tabIndex: 0, onClick: open, onKeyDown: open })} className={`mention${rgb ? ' role-mention' : roleInfo ? '' : ' muted-mention'}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
+      out.push(<span key={k} {...(roleInfo && ctx.openRole && button((at) => ctx.openRole!(role, at)))} className={`mention${rgb ? ' role-mention' : roleInfo ? '' : ' muted-mention'}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
     } else if (channel) out.push(ctx.channelName(channel) ? <ChannelChip key={k} id={channel} name={ctx.channelName(channel)!} url={`${location.origin}/#/c/${channel}`} ctx={ctx} /> : <FriendThread key={k} id={channel} />)
     else if (ts) {
       const date = timestampDate(ts)
       out.push(date ? <TimeMention key={k} date={date} style={tsStyle} /> : m[0])
     }
     else if (emojiName) out.push(<CustomEmoji key={k} name={emojiName} id={emojiId!} jumbo={ctx.jumbo} />)
-    else if (command) out.push(<span key={k} className="mention command-mention" title={`/${command}`}>/{command}</span>)
-    else if (guildNav) out.push(<span key={k} className="mention">{GUILD_NAV[guildNav]}</span>)
+    else if (command) out.push(ctx.inLink ? `/${command}` : <CommandName key={k} name={command} title={`/${command}`} className="command-mention">/{command}</CommandName>)
+    else if (guildNav) {
+      const open = !ctx.inLink && ctx.serverPage?.(guildNav)
+      out.push(<span key={k} {...(open && button(open))} className={`mention${open ? '' : ' muted-mention'}`}>{GUILD_NAV[guildNav]}</span>)
+    }
     else if (everyone) out.push(<span key={k} className="mention">@{everyone}</span>)
     else if (bold !== undefined) out.push(<strong key={k}>{inline(bold, within(), k, depth + 1)}</strong>)
     else if (underline !== undefined) out.push(<u key={k}>{inline(underline, within(), k, depth + 1)}</u>)

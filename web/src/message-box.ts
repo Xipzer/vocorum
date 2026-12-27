@@ -110,6 +110,17 @@ export function typeIntoBox(words: string, box = messageBox()): boolean {
   return true
 }
 
+// What each box does with a command that is pressed by its name in the chat over it (Composer.tsx).
+const takers = new WeakMap<HTMLTextAreaElement, (name: string) => void>()
+export const takesCommands = (box: HTMLTextAreaElement | null, take: (name: string) => void) => { if (box) takers.set(box, take) }
+/** Put a command into the open chat's message box, for him to run. */
+export function commandIntoBox(name: string) {
+  const box = messageBox()
+  if (!box || box.disabled || box.readOnly) return
+  focusBox(box)
+  takers.get(box)?.(name)
+}
+
 /** A field takes its own typing and pastes. */
 export const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 

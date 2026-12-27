@@ -52,7 +52,7 @@ import { ShellMark, useLeftShells } from './TerminalPage.tsx'
 import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
-import { invitesHere, showsGuild } from './SettingsKit.tsx'
+import { currentGuild, invitesHere, showsGuild } from './SettingsKit.tsx'
 import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
@@ -3903,6 +3903,12 @@ function Main() {
         openRole: (id, at) => {
           const channelId = currentRef.current
           if (channelId) setRoleSheet({ id, channelId, at: beside(at, 'right') })
+        },
+        // Of a server's own pages there are its channels and its roles, for who may change them.
+        serverPage: (page) => {
+          const s = live(), id = s && currentGuild(s).id
+          const section = page !== 'customize' || !id ? null : can(P.MANAGE_CHANNELS, null, id) ? 'channels' : can(P.MANAGE_ROLES, null, id) ? 'roles' : null
+          return section && (() => sessionActions.settings?.(section))
         },
         placeIcon: (id) => { const s = live(), channel = s && byId(s.channels, id); return s && byId(s.threads, id) ? 'threadCrumb' : channel ? kindIcon(channel) : 'hash' },
         role: (id) => {

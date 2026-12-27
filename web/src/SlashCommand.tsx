@@ -61,6 +61,9 @@ export function withSubcommands(commands: Command[]): Listed[] {
   })
 }
 
+/** The commands of the chat's agent that can be typed there. "invite" is the app's own. */
+export const typedCommands = (commands: Command[]) => withSubcommands(commands.filter((c) => !reservedInvite(c.name)))
+
 // How often each command was used on this device: the picker's Frequently Used.
 const USED = 'slash-used'
 const usedKey = (c: Command) => `${isVocorum(c) ? `vocorum:${c.app ?? ''}` : 'bot'}:${c.name}`

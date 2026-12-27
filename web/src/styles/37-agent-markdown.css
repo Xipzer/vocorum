@@ -178,12 +178,13 @@
 @media (hover: hover) {
   .markdown .mention:where(:not(.muted-mention)):hover,
   .writer-thread:hover,
-  .used-command:hover {
+  .used-command:where(:not(.muted-mention)):hover {
     background: var(--mention-hover-bg);
     color: var(--mention-hover-text);
   }
 }
 .markdown .mention:where(:not(.muted-mention, [data-dragging] *, html[data-moving] *)):is(:active, [data-down]),
+.used-command:where(:not(.muted-mention, [data-dragging] *, html[data-moving] *)):is(:active, [data-down]),
 .writer-thread:where(:not([data-dragging] *, html[data-moving] *)):is(:active, [data-down]) {
   background: var(--mention-hover-bg);
   color: var(--mention-hover-text);
@@ -205,7 +206,6 @@
 .used-command {
   padding-block: 1.5px;
   color: var(--command-text);
-  cursor: default;
 }
 .message .reply-preview.interaction .reply-text {
   color: var(--text);
@@ -233,7 +233,8 @@
 }
 /* A name that leads nowhere is not in the colour of what can be pressed. */
 .markdown .muted-mention,
-.muted-mention.writer-name {
+.muted-mention.writer-name,
+.muted-mention.used-command {
   color: var(--text-muted);
   background: rgb(var(--tint-rgb) / 0.06);
   cursor: inherit;

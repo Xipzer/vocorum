@@ -4,7 +4,7 @@
 // dropped files and a character count near the limit.
 
 import { currentInput, draftOf, inputGeneration, inputHub } from './input-owner.ts'
-import { beforeInvite, hasInvite, inviteOption, invitePrefix, inviteReplacement, reservedInvite, type DraftRange } from './invite-input.ts'
+import { beforeInvite, hasInvite, inviteOption, invitePrefix, inviteReplacement, type DraftRange } from './invite-input.ts'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { hold } from './busy.ts'
@@ -62,10 +62,10 @@ import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, likelyKeyboard, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { boxWords, sentWords, tidyNames } from './box-names.ts'
-import { editBox, focusBox, insertedInput, keepSelection } from './message-box.ts'
+import { editBox, focusBox, insertedInput, keepSelection, takesCommands } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
-import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
+import { CommandPicker, noteUsed, pickerRows, revealChoice, typedCommands, useSlashCommand, type Listed } from './SlashCommand.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { secretSpans } from '../../src/secret-patterns.ts'
 import { textHeight } from './text-height.ts'
@@ -1573,7 +1573,7 @@ export function Composer({
 
   // Reserve the name even on an empty or partial query. A hidden local
   // command must not expose a same-named bot command instead.
-  const allCommands = () => [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))]
+  const allCommands = () => [...own, ...typedCommands(commands)]
   const matches = pickerRows(typeof slashQuery === 'string' && slashClosed !== text
     ? matchCommands(typedInvite ? own.filter(c => c === inviteCommand) : allCommands(), slashQuery, appOf)
     : [], slashQuery)
@@ -1831,6 +1831,14 @@ export function Composer({
     if (c.Card) setCard(c)
     else c.run?.({ channelId, close: () => setCard(null), args })
   }
+
+  // One pressed by its name in the chat comes as from the list, for him to run. What he has begun is never written over for it.
+  useEffect(() => takesCommands(textarea.current, (name) => {
+    const c = typedCommands(commands).find((c) => c.name === name)
+    if (!c || command?.name === name) return
+    if (command ? slash.populated : text.trim() || uploads.length || localInput || recording) return onError('Keep or clear your draft first.')
+    chooseCommand(c, { listed: true })
+  }))
 
   // Drops anywhere in the chat, pastes and the file picker share this intake.
   // A picked command owns the whole selection, even when it can't use it.
