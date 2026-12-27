@@ -413,6 +413,30 @@ test('the stream asks what every request is asked: the account behind the networ
   await once(stream(o.session, o.token).ws, 'open')
 })
 
+test('a Windows computer is known as one: the hub\'s own, and one that was added; what says it has a terminal is believed', async () => {
+  const missing = async (machine: string) => (await priv(`/client/machines/${machine}/terminal`)).json().missing
+  const { clientId } = await hub.store.addBot('den')
+  await hub.reload()
+  expect(await missing('den')).toBeUndefined()
+  const line = (system: string) => hub.store.db.execute({ sql: "INSERT OR REPLACE INTO computer_lines (id, code_hash, made_at, made_on, expires_at, used_at, machine, client_id, system) VALUES ('den', 'x', 1, 'x', 1, 1, 'den', ?, ?)", args: [clientId, system] })
+  await line('Linux')
+  expect(await missing('den')).toBeUndefined()
+  await line('Windows')
+  expect(await missing('den')).toBe('windows')
+  const here = vi.spyOn(hub.computerStates, 'isHere').mockImplementation((m) => m === MACHINE), platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  try {
+    await botCall('/hub/hello', 'POST', { features: [] })
+    expect(await missing(MACHINE)).toBeUndefined()
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    expect(await missing(MACHINE)).toBe('windows')
+    await botCall('/hub/hello', 'POST', { features: ['terminal-switch'] })
+    expect(await missing(MACHINE)).toBeUndefined()
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    here.mockRestore()
+  }
+})
+
 test('only a key or a paste begins the 15 minutes anew, not what the screen answers a program, the focus or the mouse', async () => {
   const answers = ['\x1b[12;40R', '\x1b[?1;2c', '\x1b[>0;276;0c', '\x1b[0n', '\x1b[?2026;2$y', '\x1b[8;24;80t', '\x1b]11;rgb:1a1a/1b1b/1c1c\x1b\\', '\x1b]10;rgb:ffff/ffff/ffff\x07', '\x1bP1$r0m\x1b\\', '\x1b[?0u', '\x1b[I', '\x1b[O', '\x1b[<35;10;5M', '\x1b[<0;10;5m', '\x1b[M #%', '\x1b[32;10;5M']
   expect([...answers, answers.join(''), ''].filter(isTyped)).toEqual([])

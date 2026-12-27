@@ -563,6 +563,13 @@ export class Terminal {
     throw new HttpError(404, 'Not found')
   }
 
+  /** A Windows computer, for which Kimaki has no terminal yet. One that says it has the switch or the terminal is asked no further. */
+  private async windows(machine: string) {
+    if (this.machineOn(machine) || this.hub.queues.hasFeature(machine, SWITCH_FEATURE)) return false
+    if (this.hub.computerStates.isHere(machine)) return process.platform === 'win32'
+    return (await this.hub.addComputer.list()).added.some((c) => c.name.toLowerCase() === machine && c.system === 'Windows')
+  }
+
   private async state(machine: string, v?: Viewer) {
     const s = [...this.sessions.values()].find((x) => x.machine === machine)
     const w = s ? undefined : [...this.waits.values()].find((x) => x.machine === machine && this.holds(x))
@@ -574,6 +581,7 @@ export class Terminal {
       // It is turned on from here too, not only on the machine itself.
       switches: this.hub.queues.hasFeature(machine, SWITCH_FEATURE),
       online: [...this.hub.botTokens.values()].some((m) => m.toLowerCase() === machine) && this.hub.queues.tokensOf(machine, this.hub.botTokens).size > 0,
+      ...(await this.windows(machine) && { missing: 'windows' }),
       level_ok: this.levelOk(),
       ...(!this.levelOk() && { level_commands: this.hub.options.config.privateListener ? ['vocorum config set localAccess off', 'vocorum restart'] : ['vocorum setup'] }),
       // `left`: this device's own, waiting for it to come back.

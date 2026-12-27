@@ -256,6 +256,24 @@ test.skipIf(!ready)('what the hub itself lacks is said once, not on every machin
   await p.close()
 }, 30_000)
 
+test.skipIf(!ready)('a Windows computer is offered nothing: no Turn on, no passkey, no command, one line', async () => {
+  const p = await page.context().newPage()
+  const asked: string[] = []
+  await p.route('**/client/machines/*/terminal**', (r) => {
+    asked.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`)
+    // On a hub that lacks the level too.
+    return r.fulfill({ json: { hub_on: false, machine_on: false, missing: 'windows', online: true, level_ok: false, level_commands: ['vocorum setup'], session: null } })
+  })
+  await p.goto(`${origin}/#/x/terminal`)
+  await expect.poll(() => words(card(p, /desk/i))).toMatch(/Desk No terminal on Windows yet$/i)
+  expect(await card(p, /desk/i).getByRole('button').count()).toBe(0)
+  // Nor is he led to have every browser pair for it.
+  expect(await at(p).getByText(/First, every browser/).count()).toBe(0)
+  expect(asked.filter((a) => !a.startsWith('GET'))).toEqual([])
+  await shot(p, 'windows-desktop')
+  await p.close()
+}, 30_000)
+
 test.skipIf(!ready)('End ends it at once, and What ran keeps the commands', async () => {
   await at(page).getByRole('button', { name: /^End the shell/ }).click()
   await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).waitFor()

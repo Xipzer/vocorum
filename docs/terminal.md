@@ -7,6 +7,8 @@ per machine in Machines. All of it is for the hub's owner only.
 
 Terminal is a page of its own (`#/x/terminal`), opened from a machine's card. Until a machine is ready its card
 says the one next step: Turn on (a passkey), then Open; for an older Kimaki the command for the machine's own switch comes between.
+A Windows computer is offered nothing: Kimaki has no terminal there yet, and its card says so. The hub knows the system of its own
+computer and of those that came with Add a computer.
 A running shell has a red bar with the time left and End. It goes on while the owner looks at something
 else in the app, with a red mark and End in the channel list, and on a phone under the page's header. It waits two
 minutes for an app that closed, reloaded or lost its network, and the app picks it up again by itself. A restart of the
@@ -103,7 +105,7 @@ A bot that said `terminal-keep` gets a `keep` with each open, and holds that she
 | `GET /client/machines/live` | `{machines: [{name, cpu: number[], mem: {used,total}, disk: {used,total}, at}]}`; polling it keeps sampling on |
 | `GET /client/machines/:m/log` | `{lines: [{at, level, text}]}`, masked; 504 when the bot does not answer in 5 s, 409 when it is offline |
 | `GET /client/machines/:m/services` | `{services: [...]}` as above; 504 and 409 as for the log |
-| `GET /client/machines/:m/terminal` | `{hub_on, machine_on, switches, online, level_ok, session: {opened_at, device} \| null}` |
+| `GET /client/machines/:m/terminal` | `{hub_on, machine_on, switches, missing?, online, level_ok, session: {opened_at, device} \| null}`; `missing: "windows"`: there is no terminal for its system yet |
 | `POST /client/machines/:m/terminal/confirm {action: "switch"\|"open"}` | step-up options (passkey, or app key with `challenge`) |
 | `PUT /client/machines/:m/terminal {on, ...confirm}` | turning on needs the confirm (`terminal-switch:<m>`); off needs none. A machine that said `terminal-switch` (`switches`) has its own switch turned with it, by `TERMINAL_SWITCH {request, at, on}`, which the machine takes once and for 60 s; it says so with a hello, for which the hub waits up to 10 s (504 when it was to go on) |
 | `POST /client/machines/:m/terminal/open {...confirm, cols, rows}` | `{session, token}`; purpose `terminal:<m>`; ends a session already open there |
