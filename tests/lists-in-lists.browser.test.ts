@@ -159,8 +159,8 @@ for (const [how, first, more] of [
   // Busy in the middle of its way, and until long after its end: how far off its place it sets out anew, and how far it was by the clock.
   for (const busy of [90, 500]) {
     const { way, sets, seen } = await p.evaluate(async ({ how, more, busy }) => {
-      const list = document.getElementById('list')!, goes = document.getElementById('goes')!, kit = window as unknown as { rowsGlide: (el: HTMLElement) => () => void; lineGlide: (el: HTMLElement, piece: string) => () => void; placesGlide: (el: HTMLElement, things: string, grounds: string) => () => void }
-      const before = list.innerHTML, off = how === 'rows' ? kit.rowsGlide(list) : how === 'places' ? kit.placesGlide(list, '.thing', '.none') : kit.lineGlide(list, 'b')
+      const list = document.getElementById('list')!, goes = document.getElementById('goes')!, kit = window as unknown as { rowsGlide: (el: HTMLElement) => () => void; lineGlide: (el: HTMLElement, piece: string) => { stop: () => void }; placesGlide: (el: HTMLElement, things: string, grounds: string) => () => void }
+      const before = list.innerHTML, off = how === 'rows' ? kit.rowsGlide(list) : how === 'places' ? kit.placesGlide(list, '.thing', '.none') : kit.lineGlide(list, 'b').stop
       const frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame) }
       const from = (run: Animation) => { const k = (run.effect as KeyframeEffect).getKeyframes()[0]!; return Math.max(...String(k['transform'] ?? k['translate']).match(/-?[\d.]+(?=px)/g)!.map((n) => Math.abs(Number(n)))) }
       await frames(3)

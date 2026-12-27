@@ -595,7 +595,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // to the left as he types, so the caret and his last words always show. The input is as wide as
   // what it holds (its placeholder when empty), so the line scrolls rather than the input in it.
   const line = useRef<HTMLSpanElement>(null)
-  useLineGlide(line, '.search-chip, input')
+  const glides = useLineGlide(line, '.search-chip, input')
   useRowsGlide(body, `${tab}:${query}`)
   const measure = useRef<CanvasRenderingContext2D | null>(null)
   const placeholder = dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${inSentence(guildName)}` : 'Search messages'
@@ -627,7 +627,13 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     else if (caret - 2 < row.scrollLeft) row.scrollLeft = Math.max(0, caret - 2)
     row.toggleAttribute('data-scrolled', row.scrollLeft > 0)
   }
-  useLayoutEffect(() => fit(), [q, placeholder, chip])
+  // Words he typed stand there at once, as in any field. Words he chose come with the whole line, and it glides there.
+  const typed = useRef(true)
+  useLayoutEffect(() => {
+    fit()
+    if (!typed.current) glides.current?.glide()
+    typed.current = false
+  }, [q, placeholder, chip])
   useEffect(() => {
     const row = line.current
     void document.fonts?.ready.then(() => fit())
@@ -653,7 +659,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         <Icon name="search" size={18} />
         {busy && <span role="status" aria-label="Searching"><WaitLine /></span>}
       </span>
-      <span className="search-line" ref={line}>
+      <span className="search-line" ref={line}><span className="search-words">
         {chip && (
           <span className="search-chip">
             <span>in:</span>
@@ -668,7 +674,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           onBlur={claimField}
           onCompositionStart={claimField}
           onInput={claimField}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => { typed.current = true; setQ(e.target.value) }}
           onSelect={() => fit(false)}
           onKeyDown={(e) => {
             claimField()
@@ -679,7 +685,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           aria-label="Search messages"
           enterKeyHint="search"
         />
-      </span>
+      </span></span>
       {clear && (
         <button className="icon-button search-clear" onClick={clear.run} aria-label={clear.label} title={clear.label}>
           <Icon name="clear" />

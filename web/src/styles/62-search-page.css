@@ -34,14 +34,21 @@
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: var(--r-inline);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 .search-line::-webkit-scrollbar {
   display: none;
+}
+/* What glides in it makes it no longer: WebKit brings the caret into view by itself, and scrolled past the end for as long as
+   the words were drawn there. */
+.search-words {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--r-inline);
+  overflow-x: clip;
 }
 .search-line[data-scrolled] {
   mask-image: linear-gradient(to right, transparent, #000 var(--control-pad));
@@ -68,6 +75,10 @@
   flex: none;
 }
 /* Nothing typed: the placeholder shows whole, and the chip gives up its end for it. */
+.search-page-field.blank .search-words {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .search-page-field.blank .search-chip {
   flex: 0 1 auto;
   min-width: 0;

@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { AttachmentBuilder, ChannelType, type TextChannel } from 'discord.js'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { appKeyboard, behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
@@ -39,8 +40,8 @@ const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<voi
 
 // From a channel's header; the server is that search with its channel taken off.
 const IPAD = { width: 1376, height: 1032 }
-async function open(from: 'server' | 'channel', { app = {}, theme = 'vocorum', recent = [], size = 'phone', id = f.demo.kimaki.id }: { app?: AppMode; theme?: 'vocorum' | 'dark'; recent?: string[]; size?: Size; id?: string } = {}) {
-  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app })
+async function open(from: 'server' | 'channel', { app = {}, theme = 'vocorum', recent = [], size = 'phone', id = f.demo.kimaki.id, motion = false }: { motion?: boolean; app?: AppMode; theme?: 'vocorum' | 'dark'; recent?: string[]; size?: Size; id?: string } = {}) {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app, ...(motion && { motion }) })
   await f.go(p, `#/c/${id}`)
   if (recent.length) await p.evaluate(({ key, list }) => localStorage.setItem(key, JSON.stringify(list)), { key: await historyKey(p), list: recent })
   await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
@@ -618,3 +619,20 @@ for (const theme of ['vocorum', 'dark'] as const)
       await d.context().close()
     }
   }, 120_000)
+
+inBoth('words he chose bring the field\'s line on in one glide, with the channel it starts with', async (app) => {
+  const p = await open('channel', { app, id: await longChannel(), motion: true })
+  try {
+    await p.locator('.search-chip', { hasText: LONG }).waitFor()
+    await p.getByRole('tab', { name: /Members/ }).first().tap()
+    const owner = p.locator('.member-card button.member', { hasText: 'owner' })
+    await owner.waitFor()
+    await p.waitForTimeout(600)
+    await watchLeaps(p, '.search-line')
+    await owner.tap()
+    await expect.poll(() => p.locator('.search-line').evaluate((el) => el.scrollLeft)).toBeGreaterThan(20)
+    await p.waitForTimeout(600)
+    expect((await leaps(p)).found).toEqual([])
+    await expect.poll(() => seen(p)).toMatchObject({ caret: true, lastChars: true })
+  } finally { await p.context().close() }
+}, 60_000)
