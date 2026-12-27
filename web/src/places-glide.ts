@@ -3,7 +3,7 @@
 // new message glides in, and what is new comes up in its place. In one frame all of it leapt. What is in a thing (its name, its
 // face) goes along with it, and only the rest of its own way by itself. A box that is dragged or resized has it all at once.
 import { useLayoutEffect, type RefObject } from 'react'
-import { reducedMotion } from './motion.ts'
+import { byTheClock, reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
 import { TAP_GLIDE } from './text.ts'
 
@@ -47,10 +47,12 @@ export function placesGlide(box: HTMLElement, things: string, grounds: string): 
   watch()
   const changes = new MutationObserver(() => {
     const was = stood, at = new Map<HTMLElement, readonly [number, number]>(), grown = new Map<HTMLElement, [number, number]>()
-    for (const el of was.keys()) if (el.isConnected) {
-      at.set(el, drawn(el))
-      if (runs.has(el) && el.matches(grounds)) { const g = getComputedStyle(el, '::before'); grown.set(el, [parseFloat(g.left) || 0, parseFloat(g.top) || 0]) }
-    }
+    byTheClock([...runs.values()].flat(), () => {
+      for (const el of was.keys()) if (el.isConnected) {
+        at.set(el, drawn(el))
+        if (runs.has(el) && el.matches(grounds)) { const g = getComputedStyle(el, '::before'); grown.set(el, [parseFloat(g.left) || 0, parseFloat(g.top) || 0]) }
+      }
+    })
     for (const mine of runs.values()) for (const a of mine) { a.onfinish = a.oncancel = null; a.cancel() }
     runs.clear()
     note()

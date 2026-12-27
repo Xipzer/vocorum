@@ -4,7 +4,7 @@
 // comes up in its place. In one frame all of it leaped.
 import { useLayoutEffect, type RefObject } from 'react'
 import { listen } from './perf.ts'
-import { reducedMotion } from './motion.ts'
+import { byTheClock, reducedMotion } from './motion.ts'
 import { TAP_GLIDE } from './text.ts'
 
 const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
@@ -25,8 +25,8 @@ export function lineGlide(line: HTMLElement, piece: string): () => void {
     a.onfinish = a.oncancel = () => { if (runs.get(el) === a) runs.delete(el); note() }
   }
   const changes = new MutationObserver(() => {
-    // One on its way goes on from where it is drawn.
-    const was = runs.size ? places() : stood
+    // One on its way goes on from where he sees it.
+    const was = runs.size ? byTheClock([...runs.values()], places) : stood
     for (const a of runs.values()) { a.onfinish = a.oncancel = null; a.cancel() }
     runs.clear()
     stood = places()

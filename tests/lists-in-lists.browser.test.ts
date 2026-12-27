@@ -1,22 +1,19 @@
 // What moves in a list glides there (rows-glide.ts). A list may stand in another (a group in a page of settings): a row is moved by
 // the inner one alone, and pressed again on the way it goes on from where it is drawn.
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { build } from 'esbuild'
 import { chromium, type Browser } from 'playwright-core'
+import { webkit } from 'playwright-webkit'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { engine, executablePath, webkitEnv, webkitRun } from './fold-kit.ts'
 
-const cache = path.join(os.homedir(), '.cache/ms-playwright')
-const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) && fs.readdirSync(cache).sort().reverse()
-  .map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)))
 const check = test.runIf(!!executablePath)
 let browser: Browser, script: string
 beforeAll(async () => {
   if (!executablePath) return
   const resolveDir = path.resolve(import.meta.dirname, '../web/src')
-  script = (await build({ bundle: true, write: false, format: 'iife', stdin: { resolveDir, loader: 'ts', contents: `import { rowsGlide } from './rows-glide.ts'; Object.assign(window, { rowsGlide })` } })).outputFiles[0]!.text
-  browser = await chromium.launch({ executablePath })
+  script = (await build({ bundle: true, write: false, format: 'iife', stdin: { resolveDir, loader: 'ts', contents: `import { lineGlide } from './line-glide.ts'; import { placesGlide } from './places-glide.ts'; import { rowsGlide } from './rows-glide.ts'; Object.assign(window, { lineGlide, placesGlide, rowsGlide })` } })).outputFiles[0]!.text
+  browser = (engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun, env: webkitEnv }) : await chromium.launch({ executablePath })) as Browser
 }, 60_000)
 afterAll(async () => { await browser?.close() })
 
@@ -81,4 +78,44 @@ check('what finds no room in its line any more goes to the next one from where i
   // Its end stands at the edge, and its words begin further left from the first frame.
   expect(longer.begins.says).toEqual([longer.ends.says[0], longer.stood.says[1], longer.stood.says[2]])
   expect(longer.ends.says[0]).toBeLessThan(longer.stood.says[0]! - 20)
+})
+
+// The screen goes on with a glide without the page, and what a busy page says of its place is that of the last frame it drew.
+for (const [how, first, more] of [
+  ['rows', '<div id="list"><div id="room"></div><p id="goes">It goes</p><p id="says">Read</p></div>', 'const room = document.getElementById("room"); room.style.height = "300px"; room.append("More")'],
+  ['places', '<div id="list" style="display: flex"><div id="room" class="thing" style="width: 20px; height: 20px"></div><p id="goes" class="thing" style="width: 40px">It</p></div>', 'const more = document.createElement("div"); more.style.cssText = "width: 300px; height: 20px"; more.className = "thing"; document.getElementById("room").after(more)'],
+  ['a line', '<div id="list" style="display: flex"><b id="room">A</b><b id="goes">It goes</b><b id="says">Read</b></div>', 'const more = document.createElement("b"); more.style.width = "300px"; document.getElementById("room").after(more)'],
+] as const) check(`${how}: changed again while the page is busy, what is on its way goes on from where he sees it`, async () => {
+  const p = await browser.newPage()
+  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: first }))
+  await p.goto('http://127.0.0.1:9877/')
+  await p.addScriptTag({ content: script })
+  // Busy in the middle of its way, and until long after its end: how far off its place it sets out anew, and how far it was by the clock.
+  for (const busy of [90, 500]) {
+    const { way, sets, seen } = await p.evaluate(async ({ how, more, busy }) => {
+      const list = document.getElementById('list')!, goes = document.getElementById('goes')!, kit = window as unknown as { rowsGlide: (el: HTMLElement) => () => void; lineGlide: (el: HTMLElement, piece: string) => () => void; placesGlide: (el: HTMLElement, things: string, grounds: string) => () => void }
+      const before = list.innerHTML, off = how === 'rows' ? kit.rowsGlide(list) : how === 'places' ? kit.placesGlide(list, '.thing', '.none') : kit.lineGlide(list, 'b')
+      const frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame) }
+      const from = (run: Animation) => { const k = (run.effect as KeyframeEffect).getKeyframes()[0]!; return Math.max(...String(k['transform'] ?? k['translate']).match(/-?[\d.]+(?=px)/g)!.map((n) => Math.abs(Number(n)))) }
+      await frames(3)
+      ;(0, eval)(more)
+      await frames(5)
+      const run = goes.getAnimations()[0]!, way = from(run), began = Number(run.startTime)
+      for (const until = performance.now() + busy; performance.now() < until;);
+      list.append(document.createElement(how === 'a line' ? 'b' : 'p'))
+      const at = Math.min(1, (performance.now() - began) / 300)
+      await Promise.resolve()
+      await new Promise((done) => queueMicrotask(() => queueMicrotask(() => done(null))))
+      const next = goes.getAnimations().find((a) => a !== run), sets = next ? from(next) : 0
+      // The same curve, by the browser.
+      const clock = new Animation(new KeyframeEffect(null, null, { duration: 1, easing: 'cubic-bezier(0.42, 0, 0.58, 1)', fill: 'both' }))
+      clock.currentTime = at
+      const seen = way * (1 - clock.effect!.getComputedTiming().progress!)
+      off()
+      list.innerHTML = before
+      return { way, sets, seen }
+    }, { how, more, busy })
+    expect(way, 'it did not go far').toBeGreaterThan(200)
+    expect(Math.abs(sets - seen), `busy for ${busy} ms: it set out ${Math.round(sets)} px off its place, and was seen ${Math.round(seen)} px off`).toBeLessThan(20)
+  }
 })

@@ -3,7 +3,7 @@
 // where it stands, by transform, in the time a new message glides in, and what is new comes up in its place. In one frame
 // all of it leaped, and nothing said which row was which. A box that changes as a whole: card-grows.ts. A chat: follow.ts.
 import { useLayoutEffect, type RefObject } from 'react'
-import { reducedMotion } from './motion.ts'
+import { byTheClock, reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
 import { TAP_GLIDE } from './text.ts'
 
@@ -47,13 +47,13 @@ export function rowsGlide(list: HTMLElement): () => void {
   const note = () => {
     const edge = list.getBoundingClientRect(), from = edge.top - list.scrollTop, now = new Map<Element, Place>()
     over = new Set()
-    // Its place in the layout, also while some are on their way: what folds or grows meanwhile moves the others by itself.
-    const off = new Map([...gliding].map((el) => [el, drawnOff(el)]))
     const each = (box: Element, deep: number, drawn: Way) => {
       for (const el of box.children) {
         const { position, translate } = getComputedStyle(el)
         if (position === 'fixed') { over.add(el); continue }
-        const by = both(both(drawn, off.get(el)), drawnBy(translate))
+        // Its place in the layout, also while some are on their way: what folds or grows meanwhile moves the others by itself.
+        // Asked right beside its box: WebKit goes on with a glide between the two.
+        const by = both(both(drawn, gliding.has(el) ? drawnOff(el) : undefined), drawnBy(translate))
         // A box that is only its rows (display: contents) has no place of its own; one without a height has, with all that hangs
         // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
         // which the glide would take from it.
@@ -83,10 +83,9 @@ export function rowsGlide(list: HTMLElement): () => void {
     a.onfinish = a.oncancel = () => { if (runs.get(el) === a) { runs.delete(el); gliding.delete(el) } }
   }
   const changed = () => {
-    // Each on its way is drawn off its place by so much; from there it goes on.
-    const off = new Map<Element, Way>()
+    // Each on its way is seen off its place by so much; from there it goes on.
+    const off = byTheClock([...runs.values()], () => new Map([...runs.keys()].map((el) => [el, drawnOff(el)])))
     for (const [el, a] of runs) {
-      off.set(el, drawnOff(el))
       a.onfinish = a.oncancel = null
       a.cancel()
       gliding.delete(el)
