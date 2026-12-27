@@ -80,7 +80,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
         if (mode === 'runs') {
           await p.getByRole('menuitemradio', { name: /Twin/ }).first().waitFor()
           await shot('options')
-          const browse = p.getByText('Browse models', { exact: true })
+          const browse = p.getByText('Browse Models', { exact: true })
           expect(await browse.count()).toBe(1)
           await browse.click()
           await p.getByRole('searchbox', { name: 'Search models' }).fill('archive')
@@ -113,7 +113,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
           await row.click({ button: 'right' })
           await p.getByRole('menuitem', { name: /^Model/ }).hover()
         }
-        await p.getByText('Browse models', { exact: true }).waitFor()
+        await p.getByText('Browse Models', { exact: true }).waitFor()
       }
       await open()
       if (mode === 'refresh') {
@@ -133,8 +133,8 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
         return
       }
       await shot('groups')
-      for (const name of ['Recently used', 'Frequently used', 'Studio (alpha)', 'Studio (beta)']) expect(await p.getByText(name, { exact: true }).count()).toBeGreaterThan(0)
-      const category = p.getByRole('menuitem', { name: 'Recently used' })
+      for (const name of ['Recently Used', 'Frequently Used', 'Studio (alpha)', 'Studio (beta)']) expect(await p.getByText(name, { exact: true }).count()).toBeGreaterThan(0)
+      const category = p.getByRole('menuitem', { name: 'Recently Used' })
       if (phone) await category.tap(); else await category.hover()
       const rows = p.getByRole('menuitemradio', { name: /Twin/ })
       await rows.first().waitFor()
@@ -144,7 +144,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
       expect.soft(recent).toHaveLength(2)
       expect.soft(new Set(recent).size).toBe(2)
       if (phone) { await p.keyboard.press('Escape'); await open() }
-      await p.getByText('Browse models', { exact: true }).click()
+      await p.getByText('Browse Models', { exact: true }).click()
       const search = p.getByRole('searchbox', { name: 'Search models' })
       await p.locator('.bulk-model-row').first().waitFor()
       await shot('browse')
@@ -152,7 +152,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
       expect.soft(new Set(twins).size).toBe(2)
       expect.soft(await p.locator('.bulk-model-row').filter({ hasText: 'Local' }).innerText()).not.toContain('Access unknown')
       const filter = p.getByRole('combobox', { name: 'Model category' })
-      await filter.selectOption({ label: 'Frequently used' })
+      await filter.selectOption({ label: 'Frequently Used' })
       expect(await p.locator('.bulk-model-row').count()).toBe(1)
       await filter.selectOption({ label: 'Studio (alpha)' })
       expect(await p.locator('.bulk-model-row').count()).toBe(3)

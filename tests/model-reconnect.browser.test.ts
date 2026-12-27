@@ -81,7 +81,7 @@ for (const [n, what] of [[4, 'a model picked before its run is known again is se
     const hub = await hubGap(f, p)
     await f.go(p, `#/c/${id}`)
     await chip(p).click()
-    await sheet(p).getByRole('menuitem', { name: n === 4 ? 'Anthropic' : 'Browse models', exact: true }).click()
+    await sheet(p).getByRole('menuitem', { name: n === 4 ? 'Anthropic' : 'Browse Models', exact: true }).click()
     const model = n === 4 ? p.getByRole('menuitemradio', { name: 'Claude Fable 5.2' }) : p.locator('.bulk-model-row', { hasText: 'Claude Fable 5.2' })
     await model.waitFor()
     hold = n === 4

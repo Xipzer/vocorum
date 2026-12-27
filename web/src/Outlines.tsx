@@ -90,7 +90,7 @@ const Ask = ({ i }: { i: number }) => (
   </div></div></section>
 )
 const Setting = ({ i }: { i: number }) => <div className="settings-item"><div className="settings-item-text"><div className="settings-label">{name(i)}</div><div className="settings-item-note">{said(i)}</div></div></div>
-const Device = ({ i }: { i: number }) => <div className="settings-list-row"><i className="settings-online" /><div className="settings-item-text"><div className="settings-label">{one(['Workstation', 'Phone'], i)}</div><div className="settings-item-note"><Unread of="Online now · Notifications on" /></div></div><div className="settings-actions"><Room of="Rename" /><Room of="Sign out" /></div></div>
+const Device = ({ i }: { i: number }) => <div className="settings-list-row"><i className="settings-online" /><div className="settings-item-text"><div className="settings-label">{one(['Workstation', 'Phone'], i)}</div><div className="settings-item-note"><Unread of="Online now · Notifications on" /></div></div><div className="settings-actions"><Room of="Rename" /><Room of="Log Out" /></div></div>
 const Secret = () => <div className="settings-list-row settings-secret"><div className="settings-item-text"><div className="settings-label"><Unread of="HARBOUR_TOKEN" /></div><div className="settings-item-note">{said(1)}</div></div></div>
 const Health = ({ i }: { i: number }) => (
   <section className="settings-group"><h3 className="settings-heading"><Unread of={['Discord', 'Machines', 'Security'][i % 3]!} /></h3><div className="settings-list">
@@ -141,7 +141,7 @@ const LISTS = {
   earlier: { row: Earlier, rows: 2 },
   ask: { row: Ask, rows: 4, long: true },
   setting: { row: Setting, rows: 1 },
-  device: { row: Device, rows: 1, box: (rows) => <><h4 className="settings-subhead"><Unread of="Current device" /></h4><div className="settings-list">{rows}</div></> },
+  device: { row: Device, rows: 1, box: (rows) => <><h4 className="settings-subhead"><Unread of="Current Device" /></h4><div className="settings-list">{rows}</div></> },
   secret: { row: Secret, rows: 1, box: (rows) => <div className="settings-list">{rows}</div> },
   health: { row: Health, rows: 4 },
   updated: { row: Updated, rows: 2, box: (rows) => <div className="update-devices">{rows}</div> },

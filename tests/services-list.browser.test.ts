@@ -318,7 +318,7 @@ test.skipIf(!ready || engine === 'webkit')('phone: what is broken has its action
     const sheet = p.locator('.sheet-layer .sheet-item')
     await sheet.first().waitFor()
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    expect((await sheet.allInnerTexts()).map((t) => t.trim())).toEqual(['Restart', 'Ask agent', 'Stop'])
+    expect((await sheet.allInnerTexts()).map((t) => t.trim())).toEqual(['Restart', 'Ask Agent', 'Stop'])
     await sheet.filter({ hasText: 'Stop' }).tap()
     await p.locator('.sheet-layer .sheet-head', { hasText: 'Stop shop-web?' }).waitFor()
     expect(asked).toEqual([])
@@ -546,7 +546,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     if (stills) { await rows.last().scrollIntoViewIfNeeded(); await still(p, `services-elsewhere-${size}`) }
     // Asking is all there is.
     if (size === 'desktop') { await rows.first().hover(); expect(await rows.first().getByRole('button').count()).toBe(1); await rows.first().getByRole('button', { name: 'Ask agent about render-farm' }).click() }
-    else { await rows.first().dispatchEvent('contextmenu'); const items = p.locator('.sheet-layer .sheet-item'); await items.first().waitFor(); expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Ask agent']); await items.first().tap() }
+    else { await rows.first().dispatchEvent('contextmenu'); const items = p.locator('.sheet-layer .sheet-item'); await items.first().waitFor(); expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Ask Agent']); await items.first().tap() }
     const ask = p.getByRole('dialog', { name: 'Ask an agent' })
     // No thread looks after it here, so he picks who is asked.
     await ask.getByRole('option').first().click()

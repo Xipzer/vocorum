@@ -107,7 +107,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await bar(page).getByRole('button', { name: 'Schedule' }).tap()
       const when = page.locator('.sheet-layer.phone .sheet')
       await when.getByText('Schedule message').waitFor()
-      expect(await when.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Send now', 'In 1 hour', 'Tomorrow', 'Next week', 'Pick a time'])
+      expect(await when.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Send Now', 'In 1 Hour', 'Tomorrow', 'Next Week', 'Pick a Time'])
       expect(await sheet(page).count()).toBe(0)
       await page.keyboard.press('Escape')
       await when.waitFor({ state: 'detached' })
@@ -615,7 +615,7 @@ test.skipIf(!ready)('the iPhone app: a photo held in the grid opens its sheet, a
     expect(await held.locator('.sheet-title').isVisible()).toBe(false)
     // Opening a preview is not a selection. An action on it may add the file.
     expect(await photos.first().getAttribute('aria-pressed')).toBe('false')
-    expect(await held.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.trim()))).toEqual(['Image Description', 'Edit Image', 'Add file'])
+    expect(await held.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.trim()))).toEqual(['Image Description', 'Edit Image', 'Add File'])
     await held.getByRole('menuitemcheckbox', { name: 'Mark as spoiler' }).waitFor()
     expect(await held.locator('.sheet-wide').evaluate((el) => el.classList.contains('success'))).toBe(true)
     await still(page, 'sheet-390x844-held')
@@ -630,7 +630,7 @@ test.skipIf(!ready)('the iPhone app: a photo held in the grid opens its sheet, a
     // Held again, now in the message: Remove file, red.
     await hold()
     await held.waitFor()
-    expect(await held.locator('.sheet-wide').innerText()).toBe('Remove file')
+    expect(await held.locator('.sheet-wide').innerText()).toBe('Remove File')
     expect(await held.getByRole('menuitemcheckbox').getAttribute('aria-checked')).toBe('true')
     // Edit Image: the editor opens on it as the sheet showed it, and it lies still once the app has made the one to edit.
     const { promise: made, resolve: give } = Promise.withResolvers<void>()
@@ -776,8 +776,8 @@ test.skipIf(!ready)('app: grid and attached video both play muted with scrubbing
     expect(await video.getAttribute('src')).toBe('/app/photos/video/P004-L0-001')
     expect(await video.getAttribute('poster')).toBe('/app/photos/thumb/P004-L0-001?w=512')
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    for (const action of ['Add file', 'Remove file']) {
-      if (action === 'Remove file') {
+    for (const action of ['Add File', 'Remove File']) {
+      if (action === 'Remove File') {
         // iOS cancels an unfinished preparation on backgrounding. The same
         // preview must recover on return without another tap or upload.
         interrupt = true
@@ -815,7 +815,7 @@ test.skipIf(!ready)('app: an unavailable local video leaves the poster and actio
     await preview.getByText('Video preview unavailable').waitFor({ timeout: 4000 })
     await preview.locator('img').evaluate((el: HTMLImageElement) => el.decode())
     expect(await preview.locator('video').count()).toBe(0)
-    await page.getByRole('menuitem', { name: 'Remove file', exact: true }).tap()
+    await page.getByRole('menuitem', { name: 'Remove File', exact: true }).tap()
     await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)
     expect(requests).toBe(1)
     expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
@@ -881,7 +881,7 @@ test.skipIf(!ready)('desktop: + is still the menu', async () => {
   const page = await open(context, id, 'Desk')
   try {
     await plus(page).click()
-    expect(await page.getByRole('menu').getByRole('menuitem').allInnerTexts()).toEqual(['Upload a file', 'Schedule message', 'Record voice message'])
+    expect(await page.getByRole('menu').getByRole('menuitem').allInnerTexts()).toEqual(['Upload a File', 'Schedule Message', 'Record Voice Message'])
     expect(await page.locator('.attach-sheet').count()).toBe(0)
     expect(await plus(page).evaluate((el) => [el.classList.contains('on'), getComputedStyle(el.querySelector('svg')!).transform])).toEqual([false, 'none'])
   } finally { await context.close() }

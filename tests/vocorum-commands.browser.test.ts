@@ -204,7 +204,7 @@ test.skipIf(!behaviour)('/remind sets a reminder; /threads lists threads and ope
   const card = p.locator('.vcard')
   await box(p).fill('/remind')
   await box(p).press('Enter')
-  await card.getByRole('radio', { name: /^In 1 hour/ }).click()
+  await card.getByRole('radio', { name: /^In 1 Hour/ }).click()
   await p.getByText(/^Reminder set for /).waitFor()
   // Threads: the kimaki channel has the demo's thread.
   await f.go(p, `#/c/${f.demo.kimaki.id}`)

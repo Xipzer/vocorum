@@ -81,7 +81,7 @@ test.skipIf(!ready)('phone: a login in use on one machine and saved on another o
     await hold(p, on(p, 'Alpha').locator('.db-account-name'))
     await p.locator('.sheet-layer .sheet-item').first().waitFor()
     const all = await p.locator('.sheet-layer .sheet-item').allInnerTexts()
-    expect(all.map((t) => t.trim().split('\n')[0]!.trim())).toEqual(['blake@example.test', 'Make active on Beta', 'Sign out'])
+    expect(all.map((t) => t.trim().split('\n')[0]!.trim())).toEqual(['blake@example.test', 'Make Active on Beta', 'Sign Out'])
     expect(await p.locator('.sheet-layer .sheet-item .sheet-sub-label').first().innerText()).toMatch(/^Claude Ultra login · Weekly limit 0%, resets in 6d 1h · Also saved on Beta$/)
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Beta' }).tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])

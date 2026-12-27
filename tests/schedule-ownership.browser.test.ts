@@ -76,7 +76,7 @@ for (const mode of modes) test.skipIf(!behaviour)(`schedule ownership: ${mode}`,
     }, { key, mode, B })
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
     await expect.poll(() => posts).toBe(1)
     await p.evaluate(({ key, mode, A }) => {
       const probe = window.scheduleOwnerProbe

@@ -44,8 +44,8 @@ const said = async (p: Page) => {
 }
 // What is opened first, the row that leads on, and what comes.
 const WAYS: Array<[row: string, open: (p: Page) => Promise<void>, next: (p: Page) => Locator]> = [
-  ['Pick a time', async (p) => { await p.locator('.composer textarea').first().fill('Trim the wick'); await send(p).click({ button: 'right' }) }, (p) => p.getByRole('dialog', { name: 'Schedule message' })],
-  ['Browse models', (p) => p.getByRole('button', { name: /^Change model/ }).filter({ visible: true }).last().tap(), (p) => p.locator('.overlay [role=dialog]')],
+  ['Pick a Time', async (p) => { await p.locator('.composer textarea').first().fill('Trim the wick'); await send(p).click({ button: 'right' }) }, (p) => p.getByRole('dialog', { name: 'Schedule message' })],
+  ['Browse Models', (p) => p.getByRole('button', { name: /^Change model/ }).filter({ visible: true }).last().tap(), (p) => p.locator('.overlay [role=dialog]')],
   ['Forward', said, (p) => p.getByRole('dialog', { name: /^Forward/ })],
   ['Delete Message', said, (p) => p.locator('.sheet.confirm')],
 ]

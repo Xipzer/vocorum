@@ -90,7 +90,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
       expect(await s.sheet.count()).toBe(0)
       await options.tap(); await s.sheet.waitFor()
       await s.shot(`${kind}-options`, { name: source.name })
-      expect(await s.sheet.getByText('Remove file', { exact: true }).count()).toBe(1)
+      expect(await s.sheet.getByText('Remove File', { exact: true }).count()).toBe(1)
       await s.p.keyboard.press('Escape'); await s.sheet.waitFor({ state: 'detached' })
       await s.thumbs.locator('.upload-thumb-remove').tap()
       await s.thumbs.waitFor({ state: 'detached' }); await s.check()

@@ -168,7 +168,7 @@ test.skipIf(!on)('from set-up to undocked, all of it on the page', async () => {
   await expect.poll(() => a.page.getByText('Not delivered yet').count(), { timeout: 20_000 }).toBe(0)
   await shot(a.page, 'chat')
   // Locked, not a word is left; unlocked, all of it is there again.
-  await a.menu('Lock now')
+  await a.menu('Lock Now')
   await a.says('Docked chats are locked')
   expect(await a.page.locator('body').innerText()).not.toMatch(/keys arrive|Sam/)
   await a.press('Unlock')
@@ -176,7 +176,7 @@ test.skipIf(!on)('from set-up to undocked, all of it on the page', async () => {
 
   // A second device of his.
   const c = await appWindow(hubs[0]!, 'Home desktop')
-  await a.menu('Your devices')
+  await a.menu('Your Devices')
   await a.says('set up docked chats on it first')
   expect(await a.page.getByRole('button', { name: 'Approve' }).count()).toBe(0)
   await c.press('Set up')
@@ -184,7 +184,7 @@ test.skipIf(!on)('from set-up to undocked, all of it on the page', async () => {
   // Left half-way, on the one that had already said yes: both are free again.
   await a.press('Approve')
   await a.says('Does your other device show the same?')
-  await c.menu('Your devices')
+  await c.menu('Your Devices')
   await c.press('They match')
   await c.says('Now press “They match” there, too')
   await c.press('Cancel')

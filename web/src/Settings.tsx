@@ -83,7 +83,7 @@ import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
-  { id: 'all', label: 'All messages', note: 'Every new message notifies you.' },
+  { id: 'all', label: LEVEL_TEXT.all, note: 'Every new message notifies you.' },
   { id: 'mentions', label: 'Only @mentions', note: 'Only messages that mention you.' },
   { id: 'nothing', label: 'Nothing', note: 'No notifications.' },
 ]
@@ -787,14 +787,14 @@ function AccountPage({ state }: { state: HubState }) {
         </span>
       </div>
       <Group title="Profile">
-        <TextSetting label="Display name" saveMode="recover" latestOnly note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
+        <TextSetting label="Display Name" saveMode="recover" latestOnly note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
         {state.features?.includes(BIO_FEATURE) && <TextSetting label="Bio" saveMode="recover" latestOnly counted allowEmpty note="On your profile, for everyone who can open it. Links can be pressed." value={me?.bio ?? ''} max={BIO_MAX} onSave={(v) => saveProfile(state.me.id, 'bio', bioText(v) || null, () => api.patchMe({ bio: bioText(v) || null }))} />}
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
               <PressButton className="button soft-danger" onPress={() => setAvatar(null)}>Remove</PressButton>
             )}
-            <ImagePicker label={me?.avatar ? 'Change avatar' : 'Upload avatar'} onPick={upload} />
+            <ImagePicker label="Change Avatar" onPick={upload} />
           </div>
         </Item>
         <Feedback text={avatar.text} />
@@ -939,13 +939,13 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   }
   // Every other device he paired (an open-access computer signs straight back in, so it stays).
   const others = devices?.filter((d) => !d.current && !d.open) ?? []
-  const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.${invited(others)}`)
+  const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} logged out.${invited(others)}`)
   // Nothing of his is left then to make a code with.
   const only = devices?.length === 1, owner = store.data.state?.hub_owner !== false
   const from = (d: DeviceInfo) => { const by = devices?.find((x) => x.id === d.added_on); return by ? ` on ${by.name}` : '' }
   // Whoever held a lost device could have let another one in.
   const named = (names: string[]) => `${new Intl.ListFormat('en').format(names)} ${names.length === 1 ? 'was' : 'were'}`
-  const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${named(names)} added on it: sign ${names.length === 1 ? 'that' : 'those'} out too if ${d.name} is lost.` : '' }
+  const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${named(names)} added on it: log ${names.length === 1 ? 'that' : 'those'} out too if ${d.name} is lost.` : '' }
   const invited = (from: DeviceInfo[]) => {
     const names = [...new Set(from.flatMap((d) => d.invited ?? []))], passes = from.reduce((n, d) => n + (d.passes ?? 0), 0), on = from.length === 1 ? 'it' : 'them'
     return (names.length ? ` ${named(names)} invited on ${on}: if that wasn’t you, remove them.` : '') +
@@ -971,7 +971,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           </button>
         </div>
       ) : revoking === d.id ? (
-        <Confirm text={d.current ? only ? `Sign out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.${letIn(d)}${invited([d])}`)} >
+        <Confirm text={d.current ? only ? `Log out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Log out this device? You will need a new pairing code.' : `Log out ${d.name}? It will need a new pairing code.`} action="Log Out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is logged out.${letIn(d)}${invited([d])}`)} >
           {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
         </Confirm>
       ) : (
@@ -990,7 +990,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
                 Rename
               </button>
               <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
-                Sign out
+                Log Out
               </button>
             </div>
           )}
@@ -1000,11 +1000,11 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   )
   return (
     <Page title="Devices">
-      <Group note="A device you sign out needs a new pairing code to come back.">
+      <Group note="A device you log out needs a new pairing code to come back.">
         {unread && <NotLoaded line reads={reload} meanwhile={devices ? null : <Outlines of="device" label="Loading your devices" />}>{unread}</NotLoaded>}
         {!devices && !unread && <Outlines of="device" label="Loading your devices" />}
         {/* As Discord: the one in his hand first, then the rest. */}
-        {([['Current device', true], ['Other devices', false]] as const).map(([title, current]) => {
+        {([['Current Device', true], ['Other Devices', false]] as const).map(([title, current]) => {
           const list = devices?.filter((d) => d.current === current)
           return list?.length ? (
             <Fragment key={title}>
@@ -1015,11 +1015,11 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
         })}
         {others.length > 0 &&
           (revokingOthers ? (
-            <Confirm text={`Sign out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Sign out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
+            <Confirm text={`Log out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Log Out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
           ) : (
             <div className="settings-actions">
               <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
-                Sign out of all other devices
+                Log Out All Other Devices
               </button>
             </div>
           ))}
@@ -1295,13 +1295,13 @@ function AppearancePage() {
     <Page title="Appearance">
       <Group title="Themes">
         {offered.some((t) => t.light) && (
-          <Item label="Same as device theme" note="Light in its light mode, otherwise the theme picked below.">
-            <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
+          <Item label="Same as Device Theme" note="Light in its light mode, otherwise the theme picked below.">
+            <Switch label="Same as Device Theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
           </Item>
         )}
-        <Swatches title="Default themes" label="Theme" name="theme" items={offered.map((t) => ({ id: t.id, label: t.label, fill: t.chat, ours: t.id === 'vocorum' }))} value={theme} onChange={pickTheme} />
+        <Swatches title="Default Themes" label="Theme" name="theme" items={offered.map((t) => ({ id: t.id, label: t.label, fill: t.chat, ours: t.id === 'vocorum' }))} value={theme} onChange={pickTheme} />
         {colourThemes.length > 0 && (
-          <Swatches title="Colour themes" label="Colour theme" name="theme-gradient" value={gradient ?? ''} onChange={(id) => pickGradient(id || null)}
+          <Swatches title="Colour Themes" label="Colour theme" name="theme-gradient" value={gradient ?? ''} onChange={(id) => pickGradient(id || null)}
             items={[{ id: '', label: 'None', fill: 'var(--bg-2)' }, ...colourThemes.map((g) => ({ id: g.id, label: g.label, fill: g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }))]} />
         )}
       </Group>
@@ -1447,7 +1447,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
     <Page title="Accessibility">
       <div className="settings-preview-label">Preview</div>
       <Preview state={state} />
-      <Group title="Text readability">
+      <Group title="Text Readability">
         <Item stack label="Text size in chat">
           <Slider label="Text size in chat" value={display.chatFont} stops={CHAT_FONTS} onChange={(chatFont) => set({ chatFont })} />
         </Item>
@@ -1458,11 +1458,11 @@ function AccessibilityPage({ state }: { state: HubState }) {
       <ReduceMotion />
       <Haptics />
       {state.tips && <TipsSwitch state={state} />}
-      <Group title="Visual density">
-        <Item stack label="Chat message display" note="Compact hides avatars and puts the name on the line of the text.">
+      <Group title="Visual Density">
+        <Item stack label="Chat Message Display" note="Compact hides avatars and puts the name on the line of the text.">
           <Radios
             name="message-display"
-            label="Chat message display"
+            label="Chat Message Display"
             value={display.messages}
             onChange={(messages) => set({ messages })}
             options={[
@@ -1471,8 +1471,8 @@ function AccessibilityPage({ state }: { state: HubState }) {
             ]}
           />
         </Item>
-        <Item stack label="Space between message groups">
-          <Slider label="Space between message groups" value={display.groupSpace} stops={GROUP_SPACES} onChange={(groupSpace) => set({ groupSpace })} />
+        <Item stack label="Space Between Message Groups">
+          <Slider label="Space Between Message Groups" value={display.groupSpace} stops={GROUP_SPACES} onChange={(groupSpace) => set({ groupSpace })} />
         </Item>
       </Group>
     </Page>
@@ -1664,11 +1664,11 @@ function ServerPage({ state }: { state: HubState }) {
   }
   return (
     <Page title="Overview">
-      <Group note={allowed ? undefined : 'You need Manage server to change these.'}>
+      <Group note={allowed ? undefined : 'You need Manage Server to change these.'}>
         <div className="settings-server">
           <span className="settings-server-icon"><GuildPicture guild={guild}><span>{guild.name.slice(0, 1).toUpperCase()}</span></GuildPicture></span>
           <div className="settings-item-text">
-            <div className="settings-label">Server icon</div>
+            <div className="settings-label">Server Icon</div>
             <div className="settings-item-note">PNG, JPEG, GIF or WebP, up to 4 MB. Square works best.</div>
           </div>
           <div className="settings-actions">
@@ -1679,7 +1679,7 @@ function ServerPage({ state }: { state: HubState }) {
           </div>
         </div>
         <Feedback text={icon.text} />
-        <TextSetting target={guild.id} grantGuild={guild.id} saveMode="recover" label="Server name" value={guild.name} max={100} disabled={!allowed} onSave={rename} />
+        <TextSetting target={guild.id} grantGuild={guild.id} saveMode="recover" label="Server Name" value={guild.name} max={100} disabled={!allowed} onSave={rename} />
       </Group>
       <HubDiscordCopy state={state} />
     </Page>
@@ -1785,8 +1785,8 @@ function ServerNotificationsPage({ state }: { state: HubState }) {
   return (
     <Page title={W.notificationSettings}>
       <ServerDefault state={state} guildId={guild.id} guildName={guild.name} />
-      <Group title="Mute server" note="Whatever its channels say.">
-        <MuteControl scopeId={guild.id} muted={muted} label="Mute server" />
+      <Group title={W.mute('Server')} note="Whatever its channels say.">
+        <MuteControl scopeId={guild.id} muted={muted} label={W.mute('Server')} />
       </Group>
       <Overrides state={state} guildId={guild.id} />
     </Page>
@@ -1877,14 +1877,14 @@ function VoiceSettingsPage() {
           <Switch label="Deafen" checked={voice.deaf} onChange={setDeaf} />
         </Item>
       </Group>
-      <Group title="Noise suppression">
-        <Radios name="noise" label="Noise suppression" value={voice.noise} options={[{ id: 'standard', label: 'Standard' }, { id: 'none', label: 'None' }]} onChange={value => void feedback.run(() => setNoise(value))} />
+      <Group title="Noise Suppression">
+        <Radios name="noise" label="Noise Suppression" value={voice.noise} options={[{ id: 'standard', label: 'Standard' }, { id: 'none', label: 'None' }]} onChange={value => void feedback.run(() => setNoise(value))} />
       </Group>
       <Group title="Microphone" note={microphones.length > 1 ? 'For calls and voice messages.' : 'Calls and voice messages use the system microphone.'}>
         {microphones.length > 1 && <Radios name="input" label="Microphone" value={microphones.some(d => d.id === voice.input) ? voice.input : 'default'} options={microphones} onChange={id => void feedback.run(() => setInput(id))} />}
       </Group>
-      <Group title="Audio output" note={devices.length > 1 ? undefined : 'Calls use the system audio output.'}>
-        {devices.length > 1 && <Radios name="output" label="Audio output" value={devices.some(d => d.id === voice.output) ? voice.output : 'default'} options={devices} onChange={id => void feedback.run(() => setOutput(id))} />}
+      <Group title="Audio Output" note={devices.length > 1 ? undefined : 'Calls use the system audio output.'}>
+        {devices.length > 1 && <Radios name="output" label="Audio Output" value={devices.some(d => d.id === voice.output) ? voice.output : 'default'} options={devices} onChange={id => void feedback.run(() => setOutput(id))} />}
       </Group>
       <Group title="Video">
         <Item label="Play videos when opened">
@@ -1950,7 +1950,7 @@ function AdvancedPage() {
 // tests/settings-search.browser.test.ts opens every page and fails on a name its search does not find.
 const USER_SECTIONS: NavItem[] = [
   { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name bio about me username avatar picture name colour color this device name machines' },
-  { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'add a device current device other devices sessions sign out rename pair pairing code qr new device' },
+  { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'add a device current device other devices sessions log out sign out rename pair pairing code qr new device' },
   { id: 'privacy', label: 'Privacy', icon: 'privacy', keywords: 'show my status online offline show where i am activity presence' },
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },
   { id: 'passes', label: 'Passes', icon: 'linked', keywords: 'copy pass friend agent link share thread end stop' },
@@ -2056,7 +2056,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'permissions' ? <ServerPermissionsPage key={guild.id} state={state} />
     : null
   return (
-    <Shell label={serverList || (!phone && serverSection) ? 'Server settings' : phone ? 'Settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title={serverList ? 'Server Settings' : 'Settings'} onClose={onClose} dialog={!serverSection && desktop} footer={(phone ? !serverList : !serverSection) && <AppVersion />}>
+    <Shell label={serverList || (!phone && serverSection) ? W.serverSettings : phone ? 'Settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title={serverList ? 'Server Settings' : 'Settings'} onClose={onClose} dialog={!serverSection && desktop} footer={(phone ? !serverList : !serverSection) && <AppVersion />}>
       {page}
     </Shell>
   )
@@ -2448,8 +2448,8 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   const earlier = thread ? (channel.title_history ?? []).slice(0, -1) : []
   return (
     <Page title="Overview">
-      <Group note={editable ? undefined : `You need ${thread ? 'Manage threads' : 'Manage channels'} to change these.`}>
-        <TextSetting target={target} grantGuild={guild} saveMode="recover" label={thread ? 'Thread name' : category ? 'Category name' : 'Channel name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
+      <Group note={editable ? undefined : `You need ${thread ? 'Manage Threads' : 'Manage Channels'} to change these.`}>
+        <TextSetting target={target} grantGuild={guild} saveMode="recover" label={thread ? 'Thread Name' : category ? 'Category Name' : 'Channel Name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
         {/* The first title under the name, unless the list of earlier names below already says it. */}
         {thread && was && earlier.length <= 1 && <div className="settings-was">was: {was}</div>}
         {thread && named && (
@@ -2496,7 +2496,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         <Feedback text={error ? { ok: false, text: error } : null} />
       </Group>
       {FORUM_TYPES.has(channel.type) && (
-        <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS}. A Moderators only tag needs Manage threads.` : 'You need Manage channels to change the tags.'}>
+        <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS}. A Moderators only tag needs Manage Threads.` : 'You need Manage Channels to change the tags.'}>
           <ForumTagsEditor forum={channel} disabled={!can(P.MANAGE_CHANNELS, channel)} run={(save) => tagsFeedback.run(save)} />
           <Feedback text={tagsFeedback.text} />
         </Group>
@@ -2526,7 +2526,7 @@ function ChannelNotifications({ state, channel }: { state: HubState; channel: Ch
   const feedback = useFeedback({ latestOnly: true })
   const parentLevel = effective({ ...state, notifications: n ? { ...n, settings: { ...n.settings, [channel.id]: { level: null, muted_until: null } } } : n }, channel).level
   type Choice = NotifyLevel | 'inherit'
-  const options: Array<{ id: Choice; label: string; note?: string }> = [{ id: 'inherit', label: 'Use the default', note: `${LEVEL_TEXT[parentLevel]}, from the ${channel.parent_id ? 'parent' : 'server'}.` }, ...LEVELS]
+  const options: Array<{ id: Choice; label: string; note?: string }> = [{ id: 'inherit', label: 'Use the Default', note: `${LEVEL_TEXT[parentLevel]}, from the ${channel.parent_id ? 'parent' : 'server'}.` }, ...LEVELS]
   return (
     <Page title="Notifications">
       <Group title="Notify me about">
@@ -2676,7 +2676,7 @@ export function ChannelSettings({ channelId, initial, from, onClose }: { channel
     : section === 'delete' ? <DeletePage state={state} channel={channel} />
     : null
   return (
-    <Shell label={phone ? (thread ? 'Thread Settings' : category ? 'Category Settings' : 'Channel Settings') : 'Channel settings'} groups={groups} section={section} onSection={setPicked} title={name} onClose={onClose} sheet from={from}>
+    <Shell label={phone ? (thread ? 'Thread Settings' : category ? 'Category Settings' : 'Channel Settings') : 'Channel Settings'} groups={groups} section={section} onSection={setPicked} title={name} onClose={onClose} sheet from={from}>
       {page}
     </Shell>
   )

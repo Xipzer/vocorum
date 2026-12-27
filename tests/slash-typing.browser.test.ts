@@ -429,7 +429,7 @@ test.skipIf(!behaviour)('computer: the room round a chip stays in the box: copie
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
     const asked = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/client/schedules'))
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
     expect((await asked).postDataJSON()).toMatchObject({ content: '/garden-notes arguments: water the roses' })
   } finally { await p.context().close() }
 }, 60_000)

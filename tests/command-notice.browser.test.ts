@@ -144,7 +144,7 @@ check('Retry on the note asks again for the same run: the bot is not run twice, 
     await p.locator('.command-working', { hasText: '/connect is still working' }).waitFor({ timeout: 6000 })
     const note = p.locator('.error-note', { hasText: '/connect may have run. Check the thread.' })
     await note.waitFor({ timeout: 20_000 })
-    expect(await note.getByRole('button').allInnerTexts()).toEqual(['Retry', 'Review /connect', 'Copy Run ID', ''])
+    expect(await note.getByRole('button').allInnerTexts()).toEqual(['Retry', 'Review /connect', 'Copy run ID', ''])
     expect(await rawIds(p)).toEqual([])
     const before = runs
     // The bot answered after the hub stopped waiting; Retry finds that answer instead of running it again.

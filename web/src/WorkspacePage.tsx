@@ -20,6 +20,7 @@ import { Dialog } from './Dialog.tsx'
 import { LitIcon } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { FileWords } from './markdown.tsx'
+import { W } from './menu-words.ts'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { timeZone } from './time-format.ts'
@@ -449,7 +450,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
                 Cancel
               </button>
               <button type="submit" className="button success">
-                Open link
+                {W.openLink}
               </button>
             </>
           }

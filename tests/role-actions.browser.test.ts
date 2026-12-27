@@ -108,7 +108,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       x.state.unknown = true
       await x.refresh()
-      const create = x.button('Create role')
+      const create = x.button('Create Role')
       if (await create.isVisible() && await create.isEnabled()) await create.click()
       await x.capture('unknown')
       expect(x.writes).toEqual([])
@@ -234,7 +234,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       const result = { ...x.b, id: snowflake(), name: 'new role', position: 3 }
       x.state.result = result
-      await x.button('Create role').click()
+      await x.button('Create Role').click()
       await x.sent()
       if (mode === 'echo') await x.send('CREATE', result)
       if (mode === 'viewer') { x.state.viewer = snowflake(); await x.refresh() }
@@ -262,7 +262,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       const copy = { ...x.a, id: snowflake(), name: action === 'Create' ? 'new role' : x.a.name, position: 3 }
       x.state.result = copy
-      if (action === 'Create') await x.button('Create role').click()
+      if (action === 'Create') await x.button('Create Role').click()
       else await x.menu(action)
       await x.sent()
       await x.send('CREATE', copy)
@@ -322,7 +322,7 @@ for (const theme of ['vocorum', 'dark']) {
         if (await select.isVisible() && await select.isEnabled()) await select.selectOption(x.a.id)
       } else {
         expect.soft(await x.layer.getByRole('alertdialog').count()).toBe(0)
-        if (await x.button('Create role').isEnabled()) await x.button('Create role').click()
+        if (await x.button('Create Role').isEnabled()) await x.button('Create Role').click()
       }
       await x.capture(`guard-${page}`)
       expect(x.writes).toEqual([])
@@ -333,7 +333,7 @@ for (const theme of ['vocorum', 'dark']) {
     const x = await scene(theme, page)
     try {
       await x.move()
-      if (page === 'Roles') await x.button('Create role').click()
+      if (page === 'Roles') await x.button('Create Role').click()
       else await x.layer.getByLabel('Add a role to Sample').selectOption(x.a.id)
       await x.capture(`server-${page}`)
       expect(x.writes).toEqual([])

@@ -202,14 +202,14 @@ export function activate(a: PlanAccount, machines: string[], at: SheetAt | undef
     title: `Use ${a.name} on ${where}?`,
     subtitle: `${[PAID_KEY, hint(a)].filter(Boolean).join(' · ')}. Agents on ${where} will run on this key, and its provider bills what they use`,
     confirm: true,
-    groups: [[{ label: `Use this API key on ${where}`, icon: 'key', costly: true, run: () => run(a, 'activate', machines, true) }]],
+    groups: [[{ label: `Use This API Key on ${where}`, icon: 'key', costly: true, run: () => run(a, 'activate', machines, true) }]],
   })
 }
 
 // Signing out or removing asks first, and names where: every machine, or one of them. It is undone only
 // at each machine (kimaki login), so its answers are costly (Sheet.tsx): never under the keyboard as it opens.
 export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Controls): SheetSpec {
-  const verb = a.kind === 'key' || a.status === 'login' ? 'Remove' : 'Sign out'
+  const verb = a.kind === 'key' || a.status === 'login' ? 'Remove' : 'Sign Out'
   const working = a.threads.filter((t) => t.working).length
   const notes = [
     hint(a),
@@ -221,7 +221,7 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
   const away = signedOutOn(a)
   const where: SheetAction[] = a.machines.length > 1
     ? [
-        { label: `${verb} on all ${a.machines.length} machines`, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) },
+        { label: `${verb} on All ${a.machines.length} Machines`, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) },
         ...a.machines.filter((m) => !away.includes(m)).map((m): SheetAction => ({ label: `Only on ${machineName(m)}`, icon: 'server', red: true, costly: true, run: () => run(a, 'remove', [m]) })),
       ]
     : [{ label: verb, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) }]
@@ -235,7 +235,7 @@ const loginOn = (a: PlanAccount, m: string): PlanAccount => ({ ...onMachine(a, m
 export function signIns(machines: string[], otherwise = 'Sign in again'): SheetAction[] {
   const here = machines.flatMap((m) => { const run = signInAt(m); return run ? [{ m, run }] : [] }), rest = machines.filter((m) => !here.some((h) => h.m === m))
   return [
-    ...here.map(({ m, run }): SheetAction => ({ label: `Sign in again on ${machineName(m)}`, icon: 'key', run })),
+    ...here.map(({ m, run }): SheetAction => ({ label: `Sign In Again on ${machineName(m)}`, icon: 'key', run })),
     ...(rest.length ? [{ label: otherwise, icon: 'key' as const, sub: `Run kimaki login on ${listed(rest, ' or ')}`, disabled: true, run: () => {} }] : []),
   ]
 }
@@ -255,18 +255,18 @@ export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: ()
   }
   return ([
     [
-      ...(there.length > 1 ? [{ label: 'Make active on all', icon: 'check' as const, sub: [a.kind === 'key' ? PAID_KEY : '', gone.length ? `Not on ${listed(gone)}` : ''].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, there, at, controls)) }] : []),
-      ...off.map((m): SheetAction => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: [a.kind === 'key' ? PAID_KEY : '', awayNow(m) ?? (onMachine(a, m).status === 'unreachable' ? 'Not reachable' : '')].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, [m], at, controls)) })),
+      ...(there.length > 1 ? [{ label: 'Make Active on All', icon: 'check' as const, sub: [a.kind === 'key' ? PAID_KEY : '', gone.length ? `Not on ${listed(gone)}` : ''].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, there, at, controls)) }] : []),
+      ...off.map((m): SheetAction => ({ label: a.machines.length === 1 ? 'Make Active' : `Make Active on ${machineName(m)}`, icon: 'check', sub: [a.kind === 'key' ? PAID_KEY : '', awayNow(m) ?? (onMachine(a, m).status === 'unreachable' ? 'Not reachable' : '')].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, [m], at, controls)) })),
     ],
     a.status === 'login' ? signIns(a.machines) : [],
     away.length ? [
       ...signIns(away, `Signed out on ${listed(away)}`),
-      ...away.map((m) => ({ label: `Remove login on ${machineName(m)}`, icon: 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(loginOn(a, m), at, controls))) })),
+      ...away.map((m) => ({ label: `Remove Login on ${machineName(m)}`, icon: 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(loginOn(a, m), at, controls))) })),
     ] : [],
     limit ? [limit] : [],
     [
-      { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(a, at, controls))) },
-      ...(page ? [{ label: 'Revoke on provider\u2019s page', icon: 'external' as const, run: () => void openOutside(page) }] : []),
+      { label: a.kind === 'key' ? 'Remove Key' : a.status === 'login' ? 'Remove Login' : 'Sign Out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(a, at, controls))) },
+      ...(page ? [{ label: 'Revoke on Provider\u2019s Page', icon: 'external' as const, run: () => void openOutside(page) }] : []),
     ],
   ] as SheetAction[][]).filter((g) => g.length)
 }

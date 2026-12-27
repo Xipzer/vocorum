@@ -84,7 +84,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('forum t
     const dialog = p.getByRole('dialog', { name: 'Channel settings' })
     await dialog.getByRole('textbox', { name: 'New tag name' }).fill('question')
     await dialog.getByRole('button', { name: 'Add tag' }).click()
-    await dialog.locator('.forum-tag-row input[aria-label="Tag name"]').nth(4).waitFor()
+    await dialog.locator('.forum-tag-row input[aria-label="Tag Name"]').nth(4).waitFor()
     if (shots) await dialog.screenshot({ path: path.join(shots, 'forum-tags-settings.png') })
     await p.keyboard.press('Escape')
     await filter.getByRole('button', { name: 'question' }).waitFor()

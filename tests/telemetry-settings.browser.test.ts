@@ -89,11 +89,11 @@ for (const size of ['desktop','phone'] as const) for (const theme of ['vocorum',
       await sending
       change('all')
       await f.hub.events.flush()
-      await expect.poll(() => radios.getByRole('radio', { name: /All messages/ }).isChecked()).toBe(true)
+      await expect.poll(() => radios.getByRole('radio', { name: /All Messages/ }).isChecked()).toBe(true)
       fail.resolve()
       await layer.getByText('Notification not saved').waitFor()
       if (stage) await p.screenshot({ path: `${shots}/${stage}-notifications-${size}-${theme}.png`, animations: 'disabled' })
-      expect(await radios.getByRole('radio', { name: /All messages/ }).isChecked()).toBe(true)
+      expect(await radios.getByRole('radio', { name: /All Messages/ }).isChecked()).toBe(true)
     } finally { gate.resolve(); fail.resolve(); await p.context().close() }
   })
 }

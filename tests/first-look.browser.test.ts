@@ -317,7 +317,7 @@ check('two hubs that answer are rows like those of the start, under the open pic
 
 check('it is being added once the camera has read a code, not while he looks for one', async () => {
   const p = await open('phone')
-  await press(p, 'Scan QR code')
+  await press(p, 'Scan QR Code')
   await p.waitForFunction(() => (window as unknown as App).asked.length)
   expect(await stateOf(p)).toBe('open')
   expect(await p.getByRole('button', { name: 'Enter code' }).isDisabled()).toBe(true)

@@ -25,7 +25,7 @@ export function pinItem(place: Pick<Channel, 'type'>, on: boolean): Pick<SheetAc
 export function outputActions(chat: Channel, run: (act: () => void) => () => void = (act) => act): SheetAction[] {
   const output = store.isOutput(chat)
   if (!output && (agentless(store.data) || isGuest(store.data.state))) return []
-  return [{ label: output ? 'Show as conversation' : 'Show as output feed', icon: output ? 'chat' : 'feed', run: run(() => void store.setOutput(chat, !output)) }]
+  return [{ label: output ? 'Show as Conversation' : 'Show as Output Feed', icon: output ? 'chat' : 'feed', run: run(() => void store.setOutput(chat, !output)) }]
 }
 
 export function favouriteActions(place: Channel, pin?: Pin): SheetAction[] {
@@ -101,8 +101,8 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
         const target = peers[at + dir]
         if (target && current()) move(store.data.favourites, peers, id, target, dir > 0)
       }
-      if (at) moves.push({ label: 'Move pin up', icon: 'arrowUp', run: () => step(-1) })
-      if (at < peers.length - 1) moves.push({ label: 'Move pin down', icon: 'arrowDown', run: () => step(1) })
+      if (at) moves.push({ label: 'Move Pin Up', icon: 'arrowUp', run: () => step(-1) })
+      if (at < peers.length - 1) moves.push({ label: 'Move Pin Down', icon: 'arrowDown', run: () => step(1) })
       props['aria-keyshortcuts'] = 'Control+Shift+ArrowUp Control+Shift+ArrowDown'
       props.onKeyDown = e => {
         if (!e.ctrlKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return

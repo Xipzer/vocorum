@@ -160,7 +160,7 @@ check('a thing that is done is said at the head, clear of the newest message and
       await newest.waitFor()
       await newest.click({ button: 'right' })
       const row = p.getByRole('menuitem', { name: 'Create Reminder' })
-      const hour = p.getByRole('menuitem', { name: /In 1 hour/ })
+      const hour = p.getByRole('menuitem', { name: /In 1 Hour/ })
       await row.scrollIntoViewIfNeeded()
       // A phone's sheet at half its height, scrolled by the test and not by a finger, first rises to its full one.
       await expect.poll(async () => {

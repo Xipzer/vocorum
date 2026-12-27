@@ -45,7 +45,7 @@ test.skipIf(!ready)("a forum's settings: a tag removed by the keyboard gives the
     await p.locator(`[data-nav="${forum.id}"]`).hover()
     await p.locator(`[data-nav="${forum.id}"] .row-gear`).click()
     const dialog = p.getByRole('dialog', { name: 'Channel settings' })
-    const rows = dialog.locator('.forum-tag-row', { has: p.getByRole('textbox', { name: 'Tag name', exact: true }) })
+    const rows = dialog.locator('.forum-tag-row', { has: p.getByRole('textbox', { name: 'Tag Name', exact: true }) })
     await expect.poll(() => rows.count()).toBe(2)
     expect(await goneBy(p, dialog.getByRole('button', { name: 'Remove alpha' }), rows, 1)).toBe('list forum-tag-editor')
     expect(await goneBy(p, dialog.getByRole('button', { name: 'Remove beta' }), rows, 0)).toBe('list forum-tag-editor')

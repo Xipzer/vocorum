@@ -88,7 +88,7 @@ export function DropNotice({ to }: { to: string | null }) {
     <div className="drop-notice" role="status">
       <div className="drop-card">
         <Icon name="attach" size={32} />
-        <b>{to ? `Upload to ${to}` : 'Upload a file'}</b>
+        <b>{to ? `Upload to ${to}` : 'Upload a File'}</b>
         <span>You can add comments before uploading.</span>
       </div>
     </div>,

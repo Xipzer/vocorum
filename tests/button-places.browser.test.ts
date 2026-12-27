@@ -96,7 +96,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   {
     name: 'avatar-row',
     open: (p, size) => settings(p, size, 'My Account'),
-    buttons: (p) => p.getByRole('button', { name: /Upload avatar|Change avatar/ }),
+    buttons: (p) => p.getByRole('button', { name: 'Change Avatar' }),
     text: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }).locator('.settings-label'),
     crop: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }),
   },
@@ -111,7 +111,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
     name: 'sign-out-confirm',
     open: async (p, size) => {
       await settings(p, size, 'Devices')
-      const out = device(p).getByRole('button', { name: 'Sign out' })
+      const out = device(p).getByRole('button', { name: 'Log Out' })
       await out.waitFor()
       await (size === 'phone' ? out.tap() : out.click())
     },

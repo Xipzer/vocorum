@@ -82,7 +82,7 @@ async function ofThread(p: Page, touch: boolean) {
     await title.tap()
     await p.getByRole('button', { name: 'More options' }).tap()
   } else await title.click({ button: 'right' })
-  const item = p.locator('.sheet-item', { hasText: /^What you asked$/ })
+  const item = p.locator('.sheet-item', { hasText: /^What You Asked$/ })
   await (touch ? item.tap() : item.click())
   await p.locator('.asked-row').first().waitFor()
 }

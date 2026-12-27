@@ -41,7 +41,7 @@ const check = async (p: Page, open: () => Promise<void>) => {
   await open()
   const items = p.locator('.sheet-layer .sheet .sheet-item')
   await items.first().waitFor()
-  expect((await items.allInnerTexts()).slice(0, 2).map((t) => t.split('\n')[0]!.trim())).toEqual(['Give to my agent…', 'Jump To Top'])
+  expect((await items.allInnerTexts()).slice(0, 2).map((t) => t.split('\n')[0]!.trim())).toEqual(['Give to My Agent…', 'Jump To Top'])
   await items.filter({ hasText: 'Jump To Top' }).click()
   await p.locator('.sheet-layer').waitFor({ state: 'detached' })
   await expect.poll(() => atTop(p, long.first), { timeout: 10_000 }).toMatchObject({ scrollTop: 0 })

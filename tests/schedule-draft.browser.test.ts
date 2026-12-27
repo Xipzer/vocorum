@@ -53,7 +53,7 @@ for (const pick of [false, true]) for (const mode of pick ? [...modes, 'before p
       expect(await saved()).toBe(original)
       await p.getByRole('button', { name: 'Add to message' }).click()
       await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-      await p.getByRole('menuitem', { name: pick ? 'Pick a time' : /In 1 hour/ }).click()
+      await p.getByRole('menuitem', { name: pick ? 'Pick a time' : /In 1 Hour/ }).click()
       const change = async (value: string) => {
         // The dialog covers the composer. Simulate a field update while it is open.
         await box.evaluate((el, value) => {

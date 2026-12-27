@@ -145,7 +145,7 @@ for (const name of paths) test.skipIf(!behaviour)(`draft lifetime: ${name}`, asy
     if (scheduledHere) {
       await p.getByRole('button', { name: 'Add to message' }).click()
       await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-      await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+      await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
       await expect.poll(() => accepted).toBe(true)
     }
     const peerSave = async () => {

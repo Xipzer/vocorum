@@ -109,7 +109,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
           if (c.id === current && !q) continue
           const unread = snowflakeGt(lasts[c.id], seen[c.id])
           const count = mentions[c.id] ?? 0
-          add({ id: c.id, kind: 'channel', label: dmName(c, state.me.id), icon: 'at', handle: person?.username, sub: 'Direct message', unread, mentions: count, open: () => onOpen(c.id) }, recency(c.id) + (unread ? 5 : 0) + (count ? 10 : 0))
+          add({ id: c.id, kind: 'channel', label: dmName(c, state.me.id), icon: 'at', handle: person?.username, sub: 'Direct Message', unread, mentions: count, open: () => onOpen(c.id) }, recency(c.id) + (unread ? 5 : 0) + (count ? 10 : 0))
           continue
         }
         if (c.type === 4 || c.id === current) continue
@@ -239,13 +239,13 @@ const SHORTCUTS: Array<[string, string]> = [
   ['F6 / Shift F6', 'Move focus to the next or previous part of the page'],
   ['↑ / ↓ in the sidebar', 'Move focus without opening a conversation. Enter opens it.'],
   [`${mod} Alt ↑ / ↓`, 'Previous or next server'],
-  [`${mod} 1-9`, 'Jump by rail position, starting with Direct messages when available'],
+  [`${mod} 1-9`, 'Jump by rail position, starting with Direct Messages when available'],
   [`${mod} [ / ]`, 'Back or forward'],
   [`${mod} I`, 'Inbox'],
   [`${mod} Shift E`, 'Mark the top Inbox entry read'],
-  [`${mod} P`, 'Pinned messages'],
-  [`${mod} U`, 'Member list'],
-  [`${mod} Shift U`, 'Upload a file'],
+  [`${mod} P`, 'Pinned Messages'],
+  [`${mod} U`, 'Member List'],
+  [`${mod} Shift U`, 'Upload a File'],
   [`${mod} Shift M`, 'Mute or unmute'],
   [`${mod} Shift D`, 'Deafen or undeafen'],
   [`${mod} E`, 'Emoji'],

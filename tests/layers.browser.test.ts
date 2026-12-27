@@ -166,7 +166,7 @@ test.skipIf(!ready)('every dialog has a role and a name, keeps Tab inside, close
   const cases: Array<{ name: string | RegExp; open: () => Promise<void>; back?: () => Locator; after?: () => Promise<void> }> = [
     { name: 'Your answer', open: () => page.getByRole('button', { name: 'Other…' }).first().click(), back: () => page.getByRole('button', { name: 'Other…' }).first() },
     {
-      name: 'Set a custom status',
+      name: 'Set Custom Status',
       open: async () => {
         await page.locator('.user-panel-me').click()
         await page.getByRole('button', { name: /^Status:/ }).click()
@@ -270,7 +270,7 @@ test.skipIf(!ready)('the + menu keeps Tab, returns focus to its button, and take
   await plus.focus()
   await page.keyboard.press('Enter')
   await sheet.waitFor()
-  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Upload a file')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Upload a File')
   for (let i = 0; i < 5; i++) {
     await page.keyboard.press('Tab')
     expect(await focusIn(sheet)).toBe(true)

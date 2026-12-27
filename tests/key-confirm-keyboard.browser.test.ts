@@ -68,7 +68,7 @@ test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card
     expect(await focus(p)).toEqual({ card: true, item: null })
     // Moved onto the action and pressed there, it is the answer.
     await p.keyboard.press('ArrowDown')
-    expect(await focus(p)).toEqual({ card: false, item: 'Use this API key on Beta' })
+    expect(await focus(p)).toEqual({ card: false, item: 'Use This API Key on Beta' })
     await p.keyboard.press('Enter')
     await expect.poll(() => asked).toEqual(['POST /client/usage/plans/anthropic:key:rqaa/activate beta'])
   } finally { await p.context().close() }

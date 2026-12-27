@@ -6,7 +6,7 @@ let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
 afterAll(async () => { await f?.stop() })
 
-for (const label of ['Display name', 'Device name']) for (const result of ['accepted', 'refused', 'edit after refusal']) {
+for (const label of ['Display Name', 'Device name']) for (const result of ['accepted', 'refused', 'edit after refusal']) {
   test.skipIf(!behaviour)(`${label}: ${result} feedback belongs to the submitted edit`, async () => {
     const p = await f.page()
     const device = label === 'Device name'

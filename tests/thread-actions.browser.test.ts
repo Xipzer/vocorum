@@ -60,7 +60,7 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
 
   await menu()
   await p.getByRole('menuitem', { name: 'Mute Thread' }).click()
-  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['For 15 minutes', 'For 1 hour', 'For 3 hours', 'For 8 hours', 'For 24 hours', 'Until I turn it back on'])
+  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['For 15 Minutes', 'For 1 Hour', 'For 3 Hours', 'For 8 Hours', 'For 24 Hours', 'Until I turn it back on'])
   const before = Date.now()
   await p.getByRole('menuitem', { name: 'For 15 minutes' }).click()
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.muted_until ?? 0).toBeGreaterThan(0)
@@ -75,7 +75,7 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
 
   await menu()
   await p.getByRole('menuitem', { name: /^Notification Settings/ }).click()
-  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['All messages', 'Only @mentions', 'Nothing'])
+  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['All Messages', 'Only @mentions', 'Nothing'])
   await p.getByRole('menuitemradio', { name: 'All messages' }).click()
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.level).toBe('all')
 
@@ -125,7 +125,7 @@ test.skipIf(!ready)('a channel and a category mute and set their level from thei
   expect(await p.getByRole('menuitem', { name: /Notification Settings/ }).innerText()).toContain('Only @mentions')
   await p.getByRole('menuitem', { name: /Notification Settings/ }).click()
   // A channel in a category follows the category until it has its own level.
-  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual([expect.stringMatching(/^Use category default/), 'All messages', 'Only @mentions', 'Nothing'])
+  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual([expect.stringMatching(/^Use Category Default/), 'All Messages', 'Only @mentions', 'Nothing'])
   await p.getByRole('menuitemradio', { name: 'Nothing' }).click()
   await expect.poll(async () => (await settings())[demo.website.id]?.level).toBe('nothing')
 
@@ -176,14 +176,14 @@ test.skipIf(!ready)('on desktop a second menu opens beside its item with a chevr
   await channel.click({ button: 'right' })
   await mute.focus()
   await p.keyboard.press('ArrowRight')
-  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 15 minutes')
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 15 Minutes')
   await p.keyboard.press('ArrowDown')
-  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 1 hour')
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 1 Hour')
   await p.keyboard.press('ArrowLeft')
   await fly.waitFor({ state: 'detached' })
   await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('Mute Channel')
   await p.keyboard.press('Enter')
-  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 15 minutes')
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 15 Minutes')
   await p.keyboard.press('Escape')
   await fly.waitFor({ state: 'detached' })
   expect(await mute.isVisible()).toBe(true)
@@ -249,8 +249,8 @@ test.skipIf(!ready)('the hover toolbar has Forward as on Discord: Reply on anoth
     await bar.waitFor()
     return (await bar.getByRole('button').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')))).filter((l) => !l?.startsWith('React '))
   }
-  expect(await labels(theirs.id)).toEqual(['Add reaction', 'Reply', 'Forward', 'More'])
-  expect(await labels(mine.id)).toEqual(['Add reaction', 'Edit', 'Forward', 'More'])
+  expect(await labels(theirs.id)).toEqual(['Add Reaction', 'Reply', 'Forward', 'More'])
+  expect(await labels(mine.id)).toEqual(['Add Reaction', 'Edit', 'Forward', 'More'])
   await p.locator(`#m-${mine.id} .message-actions`).getByRole('button', { name: 'Forward' }).click()
   await p.getByRole('dialog', { name: /Forward/ }).waitFor()
   await p.context().close()
@@ -438,7 +438,7 @@ test.skipIf(!ready)("MENU-011: a channel row's menu has Discord's items in Disco
     return (await p.locator('.sheet-item').allInnerTexts()).map((x) => x.split('\n')[0]!.trim())
   }
   // Discord's order (DR/11-channel-context-menu.png); Vocorum's own three sit before Delete Channel.
-  expect(await menu()).toEqual(['Mark As Read', 'Invite to Server', 'Pin Channel to Top', 'Copy Link', 'Mute Channel', 'Notification Settings', 'Move to', 'Edit Channel', 'Duplicate Channel', 'Create Text Channel', 'Show as output feed', 'Open on Another Device', 'Threads', 'Delete Channel', 'Copy Channel ID'])
+  expect(await menu()).toEqual(['Mark As Read', 'Invite to Server', 'Pin Channel to Top', 'Copy Link', 'Mute Channel', 'Notification Settings', 'Move to', 'Edit Channel', 'Duplicate Channel', 'Create Text Channel', 'Show as Output Feed', 'Open on Another Device', 'Threads', 'Delete Channel', 'Copy Channel ID'])
   expect(await p.getByRole('menuitem', { name: 'Delete Channel' }).evaluate((el) => el.className)).toMatch(/\bred\b/)
 
   // Move to: the server's other categories; the channel goes in the one picked.

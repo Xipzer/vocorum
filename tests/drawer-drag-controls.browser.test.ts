@@ -54,8 +54,8 @@ const tapRow = async (p: Page, words: string) => {
 }
 async function muteTimes(p: Page) {
   await bell(p)
-  if (!(await item(p, 'For 15 minutes').count())) await tapRow(p, 'Mute Channel')
-  await item(p, 'For 15 minutes').waitFor()
+  if (!(await item(p, 'For 15 Minutes').count())) await tapRow(p, 'Mute Channel')
+  await item(p, 'For 15 Minutes').waitFor()
 }
 async function levels(p: Page) {
   await bell(p)
@@ -119,10 +119,10 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: held on a m
   try {
     const asked = muting(p)
     await muteTimes(p)
-    const resting = await item(p, 'For 15 minutes').evaluate((el) => getComputedStyle(el).backgroundColor)
-    const r = (await item(p, 'For 15 minutes').boundingBox())!
+    const resting = await item(p, 'For 15 Minutes').evaluate((el) => getComputedStyle(el).backgroundColor)
+    const r = (await item(p, 'For 15 Minutes').boundingBox())!
     // Held, then flicked 90 px: short of the distance that takes it away, fast enough to throw it.
-    const drag = await holdAndFlick(p, r.x + r.width / 2, r.y + r.height / 2, 90, { row: 'For 15 minutes' })
+    const drag = await holdAndFlick(p, r.x + r.width / 2, r.y + r.height / 2, 90, { row: 'For 15 Minutes' })
     console.log('flick from a mute time', JSON.stringify({ ...drag, resting }))
     // It followed the finger down while the finger was on it.
     expect(drag.moved, 'the drawer under the finger, below its place').toBeGreaterThan(45)
@@ -141,7 +141,7 @@ test.skipIf(!behaviour)('phone, as the app: a tap on a mute time still mutes, an
   try {
     const asked = muting(p)
     await muteTimes(p)
-    await item(p, 'For 15 minutes').tap()
+    await item(p, 'For 15 Minutes').tap()
     await expect.poll(() => asked.length).toBe(1)
     expect(JSON.parse(asked[0]!).muted_until).toBeGreaterThan(Date.now())
     await expect.poll(() => p.locator(LAYER).count(), { timeout: 3000 }).toBe(0)
@@ -207,8 +207,8 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: on a sheet 
     expect(Math.round(await sheet(p).evaluate((el) => el.getBoundingClientRect().top)), 'back at its place').toBe(Math.round(rest))
     expect(await p.locator(LAYER).count()).toBe(1)
     // Past the line, let go slowly: it goes.
-    const r2 = (await item(p, 'All messages').boundingBox())!
-    const long = await holdAndFlick(p, r2.x + r2.width / 2, r2.y + r2.height / 2, 180, { row: 'All messages', slow: true, hold: 150, steps: 9, shot: film ? (i) => p.screenshot({ path: path.join(film, `pull-${i}.png`) }) : undefined })
+    const r2 = (await item(p, 'All Messages').boundingBox())!
+    const long = await holdAndFlick(p, r2.x + r2.width / 2, r2.y + r2.height / 2, 180, { row: 'All Messages', slow: true, hold: 150, steps: 9, shot: film ? (i) => p.screenshot({ path: path.join(film, `pull-${i}.png`) }) : undefined })
     expect(long.moved, 'followed the finger').toBeGreaterThan(110)
     expect(long.look, 'the row while the sheet is pulled').toBe(resting)
     await expect.poll(() => p.locator(LAYER).count(), { timeout: 3000 }).toBe(0)

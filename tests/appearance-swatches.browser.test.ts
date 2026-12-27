@@ -60,7 +60,7 @@ for (const size of ['phone', 'windows'] as const)
         expect(new Set([...looks, ...colours].map((s) => s.radius)).size, 'one shape').toBe(1)
         // One section: Colour themes is its part, with no row of its own in the nav.
         expect(await p.getByRole('radiogroup', { name: 'Colour theme' }).evaluate((g) => g.closest('section') === document.querySelector('[role=radiogroup][aria-label="Theme"]')!.closest('section'))).toBe(true)
-        expect(await p.locator('.settings-heading', { hasText: /^Colour themes$/ }).count()).toBe(0)
+        expect(await p.locator('.settings-heading', { hasText: /^Colour Themes$/ }).count()).toBe(0)
         // The rows' steps: 8 between squares on a computer; on a phone the columns reach both edges
         // of the content, the same columns for both lists.
         const steps = (row: typeof looks) => row.slice(1).flatMap((s, i) => Math.round(s.y) === Math.round(row[i]!.y) ? [Math.round((s.x - row[i]!.x - row[i]!.w) * 10) / 10] : [])
@@ -100,7 +100,7 @@ for (const size of ['phone', 'windows'] as const)
       for (const name of THEMES) {
         await square(name).click()
         await expect.poll(() => row.getByRole('radio', { name, exact: true }).isChecked()).toBe(true)
-        await expect.poll(() => p.locator('.settings-subhead').allInnerTexts()).toEqual([`Default themes${name}`, 'Colour themesNone'].map((t) => expect.stringMatching(new RegExp(t.replace('themes', 'themes\\s*')))))
+        await expect.poll(() => p.locator('.settings-subhead').allInnerTexts()).toEqual([`Default Themes${name}`, 'Colour ThemesNone'].map((t) => expect.stringMatching(new RegExp(t.replace('themes', 'themes\\s*')))))
         // The last square of a row is where a tick or ring would be cut off.
         for (const group of ['Theme', 'Colour theme']) {
           const last = p.getByRole('radiogroup', { name: group, exact: true }).locator('label').last()

@@ -313,8 +313,8 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
         const unlike = (x: Row, y: Row) => Math.max(x.t.box.width, y.t.box.width) / Math.max(1, Math.min(x.t.box.width, y.t.box.width))
         if (line === 'start' && a.t.kind === b.t.kind && a.t.kind !== 'words' && unlike(a, b) > 1.6) return 0
         if (line === 'words' && unlike((a as (typeof words)[number]).icon, (b as (typeof words)[number]).icon) > 1.08) return 0
-        // The end of a sentence is where the sentence ends; a number stands by its last figure.
-        if (line === 'end' ? a.t.kind === 'words' && b.t.kind === 'words' && Math.max(a.t.r.width, b.t.r.width) > 160 : a.t.kind === 'words' && b.t.kind === 'words' && Math.max(a.t.r.width, b.t.r.width) < 16) return 0
+        // A sentence ends where it ends, and so do words that begin on one line; a number stands by its last figure.
+        if (line === 'end' ? a.t.kind === 'words' && b.t.kind === 'words' && (Math.max(a.t.r.width, b.t.r.width) > 160 || Math.abs(a.t.r.left - b.t.r.left) < 1) : a.t.kind === 'words' && b.t.kind === 'words' && Math.max(a.t.r.width, b.t.r.width) < 16) return 0
         const by = gap(a[side], b[side])
         if (by < 0.9 || [a[side], ...a.also[side]].some((x) => [b[side], ...b.also[side]].some((y) => gap(x, y) < 0.9))) return 0
         // Words stand a hair inside the line of round corners and of an icon's box.

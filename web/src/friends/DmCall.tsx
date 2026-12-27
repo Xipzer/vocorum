@@ -26,7 +26,7 @@ export function CallButton({ channel, state }: { channel: Channel; state: HubSta
   const here = useHere(channel.id)
   if (here || !canCall(state, channel)) return null
   // Someone in it already: the same press answers or joins.
-  const label = callIn(state, channel.id) ? 'Join call' : 'Start voice call'
+  const label = callIn(state, channel.id) ? 'Join Call' : 'Start Voice Call'
   return <button className="icon-button call-button" onClick={() => call(channel)} aria-label={label} title={label}><Icon name="phone" /></button>
 }
 

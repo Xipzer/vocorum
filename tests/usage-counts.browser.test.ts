@@ -154,12 +154,12 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
       {
         what: 'a thread\'s settings, every section',
         counts: sections('channel-', ['overview', 'notifications', 'output', 'permissions', 'archive', 'delete']),
-        run: async () => { await toThread(); await head('More').click(); await item('Edit thread').click(); await settings('Channel settings', ['Notifications', 'Output view', 'Permissions', 'Archive', 'Delete Thread']) },
+        run: async () => { await toThread(); await head('More').click(); await item('Edit Thread').click(); await settings('Channel Settings', ['Notifications', 'Output view', 'Permissions', 'Archive', 'Delete Thread']) },
       },
       {
         what: 'server settings, every section',
         counts: sections('server-', ['overview', 'channels', 'notifications', 'privacy', 'roles', 'members', 'permissions']),
-        run: async () => { await page.locator('.sidebar button[aria-haspopup="menu"]', { hasText: 'Home' }).click(); await item('Server settings').click(); await settings('Server settings', ['Channels', 'Notification Settings', 'Privacy Settings', 'Roles', 'Members', 'Permissions']) },
+        run: async () => { await page.locator('.sidebar button[aria-haspopup="menu"]', { hasText: 'Home' }).click(); await item('Server Settings').click(); await settings('Server Settings', ['Channels', 'Notification Settings', 'Privacy Settings', 'Roles', 'Members', 'Permissions']) },
       },
       {
         what: 'user settings, every section',
@@ -168,13 +168,13 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
       },
       // Side panels, including a channel shortcut to a tab and a tab opened by hand.
       panel('Search', 'search', () => head('Search messages').click()),
-      panel('Mentions here', 'mentions', async () => { await head('Notification Settings').click(); await item('Mentions in this chat').click() }),
+      panel('Mentions here', 'mentions', async () => { await head('Notification Settings').click(); await item('Mentions in This Chat').click() }),
       panel('Scheduled in Agents', 'scheduled', async () => {
         await head('More').click()
         await item(/^Scheduled/).click()
         await page.locator('.agents-panel .scheduled-list').waitFor()
       }),
-      panel('Linked sessions', 'links', async () => { await head('More').click(); await item(/^Linked sessions/).click() }),
+      panel('Linked sessions', 'links', async () => { await head('More').click(); await item(/^Linked Sessions/).click() }),
       panel('Services in Machines', 'services', async () => {
         await openMachines(page)
         const machines = page.locator('.machines-panel')

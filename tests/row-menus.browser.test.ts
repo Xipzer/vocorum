@@ -124,7 +124,7 @@ test.skipIf(!behaviour)('on a phone a thread\'s menu has what is done most first
     await row.dispatchEvent('contextmenu', { button: 2, clientX: 200, clientY: 300 })
     await p.locator('.sheet-item').first().waitFor()
     const cards = () => p.locator('.sheet-group').evaluateAll((all) => all.map((g) => [...g.querySelectorAll('.sheet-item-text')].map((t) => t.firstChild!.textContent!)))
-    expect(await cards()).toEqual([['Stop the run'], ['Change model', 'Give to my agent…'], ['Mute Thread', 'Close Thread', 'Rename'], ['More']])
+    expect(await cards()).toEqual([['Stop the Run'], ['Change Model', 'Give to My Agent…'], ['Mute Thread', 'Close Thread', 'Rename'], ['More']])
     // They are in reach as the sheet opens, without a scroll.
     expect(await p.getByRole('menuitem', { name: 'More', exact: true }).evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
     // The server's picture, with what the agent does on its corner.
@@ -135,7 +135,7 @@ test.skipIf(!behaviour)('on a phone a thread\'s menu has what is done most first
     const rest = await cards()
     expect(rest[0]).toEqual([expect.stringMatching(/^Mark /), 'Add to Favorites', 'Select'])
     expect(rest.at(-1)!.at(-1)).toBe('Delete Thread')
-    expect(rest.flat()).not.toContain('Stop the run')
+    expect(rest.flat()).not.toContain('Stop the Run')
   } finally { await p.context().close() }
 }, 60_000)
 

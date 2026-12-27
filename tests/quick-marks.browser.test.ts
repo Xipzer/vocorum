@@ -196,7 +196,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
         expect(await p.locator('.hold-row-quick').count(), rows).toBe(0)
       }
       await none('.sidebar .channel')
-      await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+      await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
       await none('.dm-list')
     } finally { await p.context().close() }
     p = await open(`#/c/${f.demo.kimaki.id}`, false)

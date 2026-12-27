@@ -309,10 +309,10 @@ export function ImageEditor({ file, seen, natural, load, start = 'crop', onDone,
 
   return createPortal(
     <div ref={layer} className="image-editor-layer">
-      <div ref={root} className="image-editor" role="dialog" aria-modal="true" aria-label="Edit image" tabIndex={-1}>
+      <div ref={root} className="image-editor" role="dialog" aria-modal="true" aria-label="Edit Image" tabIndex={-1}>
         <div className="image-editor-head">
           <button className="button" onClick={cancel}>Cancel</button>
-          <span className="image-editor-title">Edit image</span>
+          <span className="image-editor-title">Edit Image</span>
           <button className="button success" onClick={() => void done()} disabled={!shown || saving || !changed}><Waits on={saving} failed={!!saveFailed}>Done</Waits></button>
         </div>
         {saveFailed && <FormError retry={() => void done()}>Couldn’t save the picture.</FormError>}

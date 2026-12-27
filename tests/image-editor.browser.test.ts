@@ -100,7 +100,7 @@ test.skipIf(!ready)('a phone: Edit Image in the file\'s sheet turns, crops to a 
       const options = page.locator('.sheet-layer.phone .sheet')
       await options.waitFor()
       // As Discord's: Image Description, Mark as spoiler, Edit Image, then Remove file.
-      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
+      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as Spoiler', 'Edit Image', 'Remove File'])
       await options.getByRole('menuitem', { name: 'Edit Image' }).tap()
       await editor(page).waitFor()
       await page.locator('.image-editor canvas').waitFor()
@@ -183,7 +183,7 @@ test.skipIf(!ready)('a touch tablet (an iPad), as Discord\'s: the thumbnail abov
     const sheet = page.locator('.sheet-layer.phone.tablet .sheet')
     await sheet.waitFor()
     expect(await sheet.locator('.sheet-title').isVisible()).toBe(false)
-    expect(await sheet.getByRole('menuitem').or(sheet.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
+    expect(await sheet.getByRole('menuitem').or(sheet.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as Spoiler', 'Edit Image', 'Remove File'])
     const box = (await sheet.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - 590)).toBeLessThanOrEqual(1)
     // Discord's iPad sheet card is 500pt wide either way up (ipad-press-sheet).

@@ -83,7 +83,7 @@ const customStatus = async (p: Page, size: Size) => {
   await p.locator('.user-panel-me').locator('visible=true').first().tap()
   // A phone's and an iPad's own profile (the iPad's in a form card) has the custom status at once.
   await p.getByText(/Set Custom Status|Add Status|custom status/i).locator('visible=true').first().tap()
-  const dialog = p.getByRole('dialog', { name: 'Set a custom status' })
+  const dialog = p.getByRole('dialog', { name: 'Set Custom Status' })
   await dialog.locator('input').first().waitFor()
   await dialog.locator('input').first().focus()
   return dialog

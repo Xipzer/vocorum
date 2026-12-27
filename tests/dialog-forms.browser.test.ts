@@ -3,7 +3,7 @@
 // iPad, either way up, it is a form sheet: a card in the middle of the dimmed app, which a tap on the dim
 // puts away. Neither draws an X on a touch screen. With the keyboard up, the lowest field
 // and the dialog's own action stand above the keyboard, where a finger can reach them. The dialogs with
-// fields that a person opens most: Set a custom status, Create Channel, and a bot's form. Synthetic
+// fields that a person opens most: Set Custom Status, Create Channel, and a bot's form. Synthetic
 // channels on a test hub; each device opened as the iPhone or iPad app (its keyboard lies over the page).
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
@@ -31,7 +31,7 @@ const list = async (p: Page, d: Device) => {
 }
 type Opened = { name: string; at?: () => string; open: (p: Page, d: Device) => Promise<void> }
 const DIALOGS: Opened[] = [
-  { name: 'Set a custom status', open: async (p, d) => {
+  { name: 'Set Custom Status', open: async (p, d) => {
     await list(p, d)
     await tap(p, p.locator('.user-panel-me'))
     // A phone's and an iPad's own profile (the iPad's in a form card) has the custom status at once.

@@ -71,7 +71,7 @@ async function fixture(phone = false, thread = false, dm = false, first?: (p: Pa
   await box.waitFor()
   const card = p.locator('.vcard[aria-label="/invite"]')
   const option = p.locator('.slash-item.vocorum .slash-name', { hasText: /^\/invite$/ })
-  const action = card.getByRole('button', { name: /Open Members/ })
+  const action = card.getByRole('button', { name: /Open members/ })
   const refresh = async () => {
     const read = p.waitForResponse('**/client/state')
     f.hub.events.send('ACCESS_CHANGED', { guild_id: guild })
@@ -287,7 +287,7 @@ test.skipIf(!behaviour)('/invite: DM keeps Add device but cannot post an invitat
     }
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Upload a file' }).waitFor()
-    expect(await p.getByRole('menuitem', { name: /Schedule message|Upload your message as a file/ }).count()).toBe(0)
+    expect(await p.getByRole('menuitem', { name: /Schedule Message|Upload Your Message as a File/ }).count()).toBe(0)
     expect(await card.count()).toBe(0)
     expect(writes).toEqual([])
   } finally { await p.context().close() }

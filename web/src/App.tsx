@@ -496,7 +496,7 @@ function PanelMore() {
     const el = button.current
     if (!el) return
     const rows: SheetAction[] = items.filter((i) => off(`:scope > .${i.kind}-button`)).map((i) => ({ label: i.name, icon: i.icon, sub: i.count ? i.label.slice(i.name.length + 2) : undefined, run: i.open }))
-    if (update && off(':scope > .hub-update-badge')) rows.push({ label: 'Update available', icon: 'download', run: update })
+    if (update && off(':scope > .hub-update-badge')) rows.push({ label: 'Update Available', icon: 'download', run: update })
     if (!rows.length) return
     setSheet({ at: { rect: el.getBoundingClientRect(), above: 'start', measure: measured(() => (el.isConnected ? el.getBoundingClientRect() : null)) }, plain: true, title: 'More', groups: [rows] })
   }
@@ -567,7 +567,7 @@ function UserPanel({ state }: { state: HubState }) {
     headings: ['Online Status'],
     groups: [[
       ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], art: <i className={`status-icon ${s}`} aria-hidden="true" />, radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.failed) })),
-    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set a custom status', art: <Icon name="smile" className="status-own" />, leads: true, run: () => setCustomOpen(true) }]],
+    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set Custom Status', art: <Icon name="smile" className="status-own" />, leads: true, run: () => setCustomOpen(true) }]],
   } : null
   const alertsTarget = useAlertsTarget()
   const alerts = !phone && alertsTarget
@@ -637,10 +637,10 @@ function UserPanel({ state }: { state: HubState }) {
             <Icon name="gear" size={20} /> User Settings
           </button>
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.('add-device'))}>
-            <Icon name="handset" size={20} /> Add a device
+            <Icon name="handset" size={20} /> Add a Device
           </button>
           <button className="menu-item" onClick={() => (close(), void copyUserId(state.me.id))}>
-            <Icon name="copy" size={20} /> Copy User ID
+            <Icon name="copy" size={20} /> {W.copyUserId}
           </button>
           {!signedIn.local && (
             <button className="menu-item red" onClick={() => (close(), askLogOut())}>
@@ -1006,7 +1006,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void store.setThreadClosed(thread.id, !thread.thread_metadata?.archived).catch(store.failed) }] : []
     // Asks first, on the thread's own Delete page: it cannot be undone.
     const remove: SheetAction[] = can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, leads: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : []
-    const stop: SheetAction[] = state === 'busy' && session && supportsStop(session) ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => stopOrSay(session) }] : []
+    const stop: SheetAction[] = state === 'busy' && session && supportsStop(session) ? [{ label: 'Stop the Run', icon: 'stop', red: true, run: () => stopOrSay(session) }] : []
     onSheet({
       of: thread.id,
       at,
@@ -1364,7 +1364,7 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
   return (
     <button ref={row} data-nav={channel.id} {...(session ? mark : { 'aria-description': mark['aria-description'] })} aria-current={current ? 'page' : undefined} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
-        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{finger && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
+        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private Channel (locked)' : undefined}>{finger && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {session && state === 'busy' && <BusyHalo />}
       {pin && <PinMark />}
@@ -1387,8 +1387,8 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
         className="row-gear"
         role="button"
         tabIndex={-1}
-        aria-label="Edit channel"
-        title="Edit channel"
+        aria-label={W.editChannel}
+        title={W.editChannel}
         onClick={(e) => {
           e.stopPropagation()
           sessionActions.channelSettings?.(channel.id)
@@ -1531,7 +1531,7 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
   const home = current === DM_GUILD
   return (
     <>
-      <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct Messages" aria-label="Direct messages" aria-description={!home && unread.length ? 'Unread messages' : undefined} aria-current={home}>
+      <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct Messages" aria-label="Direct Messages" aria-description={!home && unread.length ? 'Unread messages' : undefined} aria-current={home}>
         <i className="rail-pip"><i /></i>
         <span className={`rail-guild rail-home${icon === THEME_ICON ? '' : ' has-icon'}`}>
           {icon === THEME_ICON ? <VocorumGlyph size={40} /> : <img src={iconUrl(icon)} alt="" draggable={false} />}
@@ -2405,7 +2405,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     const ids = [...state.channels, ...state.threads].filter((c) => folder.servers.includes(c.guild_id ?? state.guild.id)).map((c) => c.id)
     openMenu(folder.id, 'rail', () => ({
       ...(desktop ? { at: { x: el.getBoundingClientRect().right + 4, y: at.y }, plain: true } : { at: beside(el.querySelector('.rail-guild') ?? el, 'right'), popover: true }),
-      title: folder.name ?? 'Server folder',
+      title: folder.name ?? 'Server Folder',
       groups: [[
         readItem(() => store.markAllSeen(ids), W.markFolderAsRead),
         { label: W.folderSettings, icon: 'gear', leads: true, run: () => setFolderSettings(folder) },
@@ -2823,7 +2823,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
               <Icon name="addFriend" size={20} />
               Add Friends
             </button>}
-            <button className="icon-button side-tool dm-start" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
+            <button className="icon-button side-tool dm-start" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New Message" title="New Message">
               <Icon name="plus" />
             </button>
           </div>
@@ -2832,8 +2832,8 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
       <div className="channel-list dm-list" ref={listRef}>
         <div className="category">
           {!touch && <div className="category-name static dm-head">
-            Direct messages
-            <button className="icon-button dm-new" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
+            Direct Messages
+            <button className="icon-button dm-new" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New Message" title="New Message">
               <Icon name="plus" />
               <i className="reach" aria-hidden="true" />
             </button>
@@ -2887,7 +2887,7 @@ const NoDms = ({ onNew }: { onNew: (at: SheetAt) => void }) => (
       Talk to one person, away from the channels.
     </Empty>
     <button className="button success" onClick={(e) => onNew(below(e.currentTarget))}>
-      New message
+      New Message
     </button>
   </div>
 )
@@ -2899,7 +2899,7 @@ function NoConversation({ state, onNew }: { state: HubState; onNew: (at: SheetAt
     <Empty icon="chat" title="No conversation open">
       Pick someone on the left.
       <button className="link-button" onClick={(e) => onNew(below(e.currentTarget))}>
-        New message
+        New Message
       </button>
     </Empty>
   )
@@ -2915,7 +2915,7 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
   const open = (to: { recipient_id: string } | { machine: string }) => void store.openDm(to).then((c) => onOpen(c.id)).catch(() => {})
   return {
     at,
-    title: 'New message',
+    title: 'New Message',
     groups: [
       people.length
         ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, art: <Avatar id={u.id} name={displayName(u)} size="panel" version={u.avatar} immediate />, run: () => open({ recipient_id: u.id }) }))
@@ -3965,10 +3965,10 @@ function Main() {
             subtitle: label ?? url,
             groups: [
               [
-                ...(channelId ? [{ label: 'Go to channel', icon: 'thread' as const, run: () => setCurrent(channelId) }] : []),
+                ...(channelId ? [{ label: 'Go to Channel', icon: 'thread' as const, run: () => setCurrent(channelId) }] : []),
                 { label: W.openLink, icon: 'external' as const, run: () => void openOutside(url) },
                 { label: W.copyLink, icon: 'copy' as const, run: () => void copyText(url) },
-                ...('share' in navigator ? [{ label: 'Share link', icon: 'share' as const, run: () => void navigator.share({ url }).catch(() => {}) }] : []),
+                ...('share' in navigator ? [{ label: 'Share Link', icon: 'share' as const, run: () => void navigator.share({ url }).catch(() => {}) }] : []),
               ],
             ],
           }),
@@ -4079,7 +4079,7 @@ function Main() {
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
   // A chat opened from a rail entry's own column is still that entry's place, not its server's.
   const placeEntry = page ?? (railPick ? extensions.find((e) => e.id === railPick) : undefined)
-  const placeName = placeEntry ? (placeEntry.title ?? placeEntry.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
+  const placeName = placeEntry ? (placeEntry.title ?? placeEntry.id) : activeGuild === DM_GUILD ? 'Direct Messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
   const here = page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
   const selectedRole = roleSheet && channel?.id === roleSheet.channelId && here ? rolesIn(state, channel).find(r => r.id === roleSheet.id) : null
   if (roleSheet && !selectedRole) setRoleSheet(null)

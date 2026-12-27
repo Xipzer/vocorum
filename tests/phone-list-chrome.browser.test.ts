@@ -204,7 +204,7 @@ test.skipIf(!behaviour)('Dark keeps the phone list and its tools when the chat f
         return [s.backgroundColor, s.borderTopColor]
       }))
       const server = await tools()
-      await p.getByRole('button', { name: 'Direct messages', exact: true }).first().tap()
+      await p.getByRole('button', { name: 'Direct Messages', exact: true }).first().tap()
       await p.getByRole('button', { name: 'Add Friends' }).waitFor()
       const messages = await tools()
       await p.getByRole('button', { name: 'Find a conversation' }).tap()
@@ -231,7 +231,7 @@ test.skipIf(!behaviour)('at the minimum iPad column width Search and Add Friends
       ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`
       return ctx.measureText((el as HTMLInputElement).placeholder).width <= el.clientWidth + 1
     })).toBe(true)
-    await p.getByRole('button', { name: 'Direct messages', exact: true }).first().tap()
+    await p.getByRole('button', { name: 'Direct Messages', exact: true }).first().tap()
     const add = p.getByRole('button', { name: 'Add Friends' })
     await add.waitFor()
     expect(await add.evaluate(el => {

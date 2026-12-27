@@ -53,7 +53,7 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [true, false]) for 
         await p.locator('.sheet-quick.add').tap()
       } else {
         await row.hover()
-        await row.getByRole('button', { name: 'Add reaction', exact: true }).last().click()
+        await row.getByRole('button', { name: 'Add Reaction', exact: true }).last().click()
       }
       const picker = p.locator('.emoji-picker'), cell = (i: number) => picker.getByRole('button', { name: entries[i]!.name, exact: true })
       await cell(1).waitFor()

@@ -357,13 +357,13 @@ test.skipIf(!ready)('a phone: tapping himself opens his profile as a sheet, as D
     await expect.poll(() => status.innerText()).toBe(next)
   }
   // What is his to set elsewhere is in Settings alone.
-  for (const name of ['Add a device', 'Log Out', 'Blurple']) expect(await sheet.getByText(name, { exact: true }).count()).toBe(0)
+  for (const name of ['Add a Device', 'Log Out', 'Blurple']) expect(await sheet.getByText(name, { exact: true }).count()).toBe(0)
   await sheet.getByRole('button', { name: 'Close' }).tap()
   await sheet.waitFor({ state: 'detached' })
   // The custom status bubble opens its dialog; Settings in the bar opens settings.
   await page.locator('.user-panel-me').tap()
   await sheet.locator('.profile-bubble').tap()
-  const words = page.getByRole('dialog', { name: 'Set a custom status' })
+  const words = page.getByRole('dialog', { name: 'Set Custom Status' })
   await words.waitFor()
   await page.keyboard.press('Escape')
   await words.waitFor({ state: 'detached' })
@@ -580,7 +580,7 @@ test.skipIf(!ready)('a phone: the message sheet is Discord\'s iPhone sheet: the 
     expect(await sheet.locator('.sheet-head').isVisible()).toBe(false)
     // Six reactions and Add share one line, equally spaced inside the two 16pt gutters.
     const tiles = await sheet.locator('.sheet-lead .sheet-quick').evaluateAll((bs) => bs.map((el) => { const r = el.getBoundingClientRect(); return { label: el.getAttribute('aria-label'), x: r.x, right: r.right, w: r.width, h: r.height } }))
-    expect(tiles.map((t) => t.label)).toEqual(['React 👍', 'React ✅', 'React 👀', 'React ❤️', 'React 🎉', 'React 😂', 'Add reaction'])
+    expect(tiles.map((t) => t.label)).toEqual(['React 👍', 'React ✅', 'React 👀', 'React ❤️', 'React 🎉', 'React 😂', 'Add Reaction'])
     for (const t of tiles) expect(t.h).toBe(48)
     expect(tiles[0]!.x).toBe(16)
     const gaps = tiles.slice(1).map((t,i) => t.x - tiles[i]!.right)

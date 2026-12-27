@@ -70,7 +70,7 @@ test.skipIf(!ready)('Usage: a held Enter on a line presses nothing in its menu, 
     expect(await focus(p)).toEqual({ card: false, item: 'blake@example.test' })
 
     // Sign out asks first. Its answers are costly: the question starts on its card.
-    await down(p, 'Sign out')
+    await down(p, 'Sign Out')
     await p.keyboard.press('Enter')
     const q = question(p, 'Sign out of blake@example.test?')
     await q.waitFor()
@@ -79,7 +79,7 @@ test.skipIf(!ready)('Usage: a held Enter on a line presses nothing in its menu, 
     expect(asked).toEqual([])
     await q.waitFor()
     // Moved onto an answer and pressed there, it is the answer.
-    await down(p, 'Sign out on all 2 machines')
+    await down(p, 'Sign Out on All 2 Machines')
     await p.keyboard.press('Enter')
     await expect.poll(() => asked).toEqual(['DELETE /client/usage/plans/claude:blake alpha,beta'])
   } finally { await p.context().close() }

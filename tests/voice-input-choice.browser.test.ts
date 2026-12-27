@@ -60,8 +60,8 @@ test.skipIf(!behaviour || engine !== 'chromium')('a microphone chosen before a c
   const p = await start()
   try {
     const sheet = await menu(p, 'Microphone options')
-    expect(await sheet.getByRole('menuitemradio').allInnerTexts()).toEqual(['Noise suppression: standard', 'Noise suppression: none', 'System default', 'Desk microphone', 'Wireless headset'])
-    expect(await checked(p)).toEqual(['Noise suppression: standard', 'System default'])
+    expect(await sheet.getByRole('menuitemradio').allInnerTexts()).toEqual(['Noise Suppression: Standard', 'Noise Suppression: None', 'System default', 'Desk microphone', 'Wireless headset'])
+    expect(await checked(p)).toEqual(['Noise Suppression: Standard', 'System default'])
     await sheet.getByRole('menuitemradio', { name: 'Desk microphone' }).click()
     await sheet.waitFor({ state: 'detached' })
     // Choosing asks for nothing by itself.
@@ -91,7 +91,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('a microphone chosen before a c
     // One that will not open leaves the call listening, and says so.
     await p.evaluate(() => { (Reflect.get(window, 'mics') as { refuse: boolean }).refuse = true })
     await pick(p, 'Wireless headset')
-    await p.getByText(/Microphone unavailable: access is off.*You can still listen. Retry in Voice settings/).first().waitFor()
+    await p.getByText(/Microphone unavailable: access is off.*You can still listen. Retry in Voice Settings/).first().waitFor()
     expect((await mics(p)).open).toEqual([])
     await controls.getByRole('button', { name: 'Leave voice' }).click()
   } finally { await p.context().close() }

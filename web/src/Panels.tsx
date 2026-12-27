@@ -706,7 +706,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           // A finger opens it anywhere on the row, as it does in every other list; what the message carries keeps its own press.
           return <div key={m.id} className="pin" data-place={m.id} onClick={desktop ? undefined : (e) => { if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest('a, button, [role=button], video, audio, summary')) jump(e) }}>
             <div className="result-head">
-              <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned Message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
+              <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
                 <AuthorAvatar author={m.author} channel={store.channel(channelId)} name={author} size="inline" />
                 <span className="pin-by">
                   <b style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
@@ -1130,7 +1130,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
 function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: { group: Group; unread: (m: Mention) => boolean; showServer: boolean; asking?: boolean; onJump: Jump; onDismiss?: (gone: Mention[]) => void }) {
   const where = useWhere()
   const channel = group.newest.channel
-  const server = showServer ? (isDm(channel) ? 'Direct messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name) : null
+  const server = showServer ? (isDm(channel) ? 'Direct Messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name) : null
   const fresh = group.folds.some((f) => [f.latest, ...f.rest].some(unread))
   // Its tick leaves an empty place while the chat stands here: Dismiss all would slide under a second press.
   const [ticked, setTicked] = useState(fresh)
@@ -1202,7 +1202,7 @@ function DensitySwitch({ value, onChange }: { value: Density; onChange: (d: Dens
 }
 
 // The places the grouped view can be limited to: his servers, and his DMs when he has any.
-const mentionPlaces = (dms: boolean) => [...store.guilds().map((g) => ({ id: g.id, name: g.name })), ...(dms ? [{ id: DM_GUILD, name: 'Direct messages' }] : [])]
+const mentionPlaces = (dms: boolean) => [...store.guilds().map((g) => ({ id: g.id, name: g.name })), ...(dms ? [{ id: DM_GUILD, name: 'Direct Messages' }] : [])]
 
 // The Inbox's compact view keeps the server chooser, folding, triage and undo of old links.
 function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }: { source: ReturnType<typeof useMentions>; onJump: Jump; only: string | null; setOnly: (id: string | null) => void; hidden?: boolean }) {
@@ -1288,7 +1288,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           title: `Dismiss ${rest.length} mentions?`,
           confirm: true,
           subtitle: 'They leave Mentions for good. The messages stay.',
-          groups: [[{ label: 'Dismiss all', icon: 'close', run: () => onDismiss?.(rest) }]],
+          groups: [[{ label: 'Dismiss All', icon: 'close', run: () => onDismiss?.(rest) }]],
         })
       : onDismiss?.(rest)
   return (
@@ -1298,15 +1298,15 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
               <button
                 className="mention-scope"
                 aria-haspopup="menu"
-                aria-label={`Server: ${picked?.name ?? 'All servers'}`}
+                aria-label={`Server: ${picked?.name ?? 'All Servers'}`}
                 onClick={(e) => setSheet({
                   at: below(e.currentTarget, 'start'),
                   plain: true,
                   title: 'Show mentions from',
-                  groups: [[{ label: 'All servers', radio: true, checked: !picked, run: () => setOnly(null) }], places.map((g) => ({ label: g.name, radio: true, checked: picked?.id === g.id, run: () => setOnly(g.id) }))],
+                  groups: [[{ label: 'All Servers', radio: true, checked: !picked, run: () => setOnly(null) }], places.map((g) => ({ label: g.name, radio: true, checked: picked?.id === g.id, run: () => setOnly(g.id) }))],
                 })}
               >
-                {picked?.name ?? 'All servers'}
+                {picked?.name ?? 'All Servers'}
                 <Icon name="down" size={14} />
               </button>
             ) : (
@@ -1402,7 +1402,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const lines = useUnreadLines(channel.id, seen, UNREAD_LINES, Boolean(mentions))
   const words = useInboxWords(onJump)
   const guild = store.guilds().find((g) => g.id === store.guildOf(channel.id))
-  const server = isDm(channel) ? 'Direct messages' : guild?.name
+  const server = isDm(channel) ? 'Direct Messages' : guild?.name
   const first = mentions?.at(-1)?.message.id ?? lines?.first ?? last ?? channel.id
   const messages = mentions ? mentions.slice(0, UNREAD_LINES).map(m => m.message) : lines?.lines ?? []
   const total = mentions ? mentions.length : lines?.count ?? 0
@@ -1989,9 +1989,9 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         { label: 'Scheduled Messages', icon: 'calendar', run: () => enter('scheduled'), disabled: store.data.reminders === null },
         { label: W.notificationSettings, icon: 'bell', leads: true, run: () => sessionActions.settings?.('notifications') },
       ]] } : { title: 'Filter mentions', at: filters, groups: [[
-        filter('everyone', 'Include @everyone mentions'),
-        filter('roles', 'Include @role mentions'),
-        ...(guildId ? [filter('servers', 'Include all servers')] : []),
+        filter('everyone', 'Include @everyone Mentions'),
+        filter('roles', 'Include @role Mentions'),
+        ...(guildId ? [filter('servers', 'Include All Servers')] : []),
       ]] }} onClose={() => setFilters(null)} />}
       {!page && <div className="panel-meta inbox-tabs" ref={inboxTabs} tabIndex={-1} onKeyDown={e => {
         // Suppress type-anywhere only while focus is parked here.
@@ -2306,7 +2306,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             </div>
           </div>
           return <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
-            <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={<>
+            <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled message" desk={<>
               {editable && <button className="icon-button" disabled={action.busy} onClick={() => edits.start(s)} aria-label="Edit scheduled message" title="Edit">
                 <Icon name="pencil" />
               </button>}

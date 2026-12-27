@@ -18,7 +18,7 @@ for (const step of ['Enter', 'click', 'refusal', 'typing', 'typing then refusal'
     const rows = new Map<string, object>()
     const layer = p.getByRole('dialog', { name: 'Channel settings' })
     const topic = layer.getByRole('textbox', { name: 'Topic', exact: true })
-    const name = layer.getByRole('textbox', { name: 'Channel name', exact: true })
+    const name = layer.getByRole('textbox', { name: 'Channel Name', exact: true })
     const save = layer.getByRole('button', { name: 'Save', exact: true })
     const first = 'First submission'
     const next = 'Newer draft'

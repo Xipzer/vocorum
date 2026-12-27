@@ -399,7 +399,7 @@ for (const action of ['Cancel', 'Done', 'Later']) for (const change of ['refresh
     // Under way it also says so: "Done, waiting".
     const button = row.getByRole('button', { name: action === 'Cancel' ? 'Cancel reminder' : new RegExp(`^${action}\\b`), exact: true })
     await button.click()
-    if (action === 'Later') await f.p.getByRole('menuitem', { name: /In 20 minutes/ }).click()
+    if (action === 'Later') await f.p.getByRole('menuitem', { name: /In 20 Minutes/ }).click()
     await expect.poll(() => f.writes.length).toBe(1)
     if (change === 'replaced') {
       // A different occurrence can look identical. Returning to the old
@@ -443,7 +443,7 @@ for (const variant of ['accepted', 'partial', 'time', 'text', 'run', 'result', '
     await inbox.getByRole('tab', { name: 'Reminders' }).click()
     const row = inbox.locator('.reminder-row')
     await row.getByRole('button', { name: 'Later', exact: true }).click()
-    await f.p.getByRole('menuitem', { name: /In 20 minutes/ }).click()
+    await f.p.getByRole('menuitem', { name: /In 20 Minutes/ }).click()
     await expect.poll(() => f.moves.length).toBe(1)
     const stale = variant === 'stale quota'
     if (stale) {
@@ -512,7 +512,7 @@ for (const variant of ['done after later', 'later after later', 'later after ref
     if (variant === 'done after later') await row.getByRole('button', { name: 'Done', exact: true }).click()
     else {
       await row.getByRole('button', { name: 'Later', exact: true }).click()
-      await f.p.getByRole('menuitem', { name: /In 20 minutes/ }).click()
+      await f.p.getByRole('menuitem', { name: /In 20 Minutes/ }).click()
     }
     await expect.poll(() => f.writes.length).toBe(1)
     const settled = f.p.waitForResponse(r => r.request().method() !== 'GET' && r.url().endsWith('/client/schedules/' + item.id))

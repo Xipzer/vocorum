@@ -19,7 +19,7 @@ test.skipIf(!ready)('a chosen place that goes away stops limiting the grouped li
     await p.evaluate(() => { location.hash = '#/inbox' })
     const panel = p.locator('.inbox-panel')
     await panel.getByText('Tray count ready').waitFor()
-    await panel.getByRole('button', { name: /All servers/ }).click()
+    await panel.getByRole('button', { name: /All Servers/ }).click()
     await p.getByRole('menuitemradio', { name: 'Direct messages' }).click()
     await expect.poll(() => panel.getByText('Tray count ready').count()).toBe(0)
     gone = true
@@ -32,7 +32,7 @@ test.skipIf(!ready)('a chosen place that goes away stops limiting the grouped li
     const again = p.waitForResponse('**/client/state')
     f.hub.events.send('ACCESS_CHANGED', {})
     await again
-    await panel.getByRole('button', { name: /Direct messages/ }).waitFor()
+    await panel.getByRole('button', { name: /Direct Messages/ }).waitFor()
     await expect.poll(() => panel.getByText('Tray count ready').count()).toBe(0)
   } finally { await f.stop() }
 }, 40_000)

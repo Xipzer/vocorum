@@ -97,7 +97,7 @@ async function open(of: Side, name: string) {
       x.confirms.push(ask.page.act)
     }
   })().catch((e) => console.log(`${name}: the confirm on the phone failed: ${e}`))
-  await x.press('Direct messages')
+  await x.press('Direct Messages')
   await run.eval(`location.hash = '#/x/docked'`)
   return x
 }
@@ -168,7 +168,7 @@ try {
   await a.shot('chat')
   step('first messages both ways, delivered')
 
-  await a.menu('Lock now')
+  await a.menu('Lock Now')
   await a.says('Docked chats are locked')
   if (await a.run.eval<boolean>(`window.__k.says('keys arrive|Sam')`)) throw new Error('words of the chat are on screen while it is locked')
   await a.shot('locked')
@@ -179,11 +179,11 @@ try {
   const c = await open(one, 'Home desktop')
   await c.press('Set up')
   await c.says('No docked chat open')
-  await a.menu('Your devices')
+  await a.menu('Your Devices')
   // Not the phone's, which stands there too.
   await a.press('Approve', 'li:has(b) button', 'Home desktop')
   await a.says('Does your other device show the same?')
-  await c.menu('Your devices')
+  await c.menu('Your Devices')
   await c.says('Does your other device show the same?')
   if (String(await a.codes()) !== String(await c.codes())) throw new Error('the codes of his own two devices differ')
   await c.press('They match')

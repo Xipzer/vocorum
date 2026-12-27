@@ -66,7 +66,7 @@ export function userMenu(of: ProfileOf, at: SheetAt, card: SheetAt, channelId: s
         ...(box && !box.disabled ? [{ label: 'Mention', icon: 'at' as const, run: act(() => { typeIntoBox(`<@${user.id}> `) }) }] : []),
         ...(messageable(state, user) ? [{ label: 'Message', icon: 'chat' as const, run: act(() => void store.openDm({ recipient_id: user.id }).then((c) => { if (viewer()) goTo(`#/c/${c.id}`) }).catch(() => {})) }] : []),
       ],
-      machine ? [{ label: 'Copy machine name', icon: 'copy', run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyUserId(user.id) }),
+      machine ? [{ label: 'Copy Machine Name', icon: 'copy', run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyUserId(user.id) }),
     ].filter((g) => g.length > 0) as SheetSpec['groups'],
   }
 }
@@ -146,7 +146,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const actions: Action[] = [
     ...(canMessage && !desktop ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
     ...(me && sessionActions.settings ? [{ label: W.editProfile, icon: 'pencil' as const, go: true, run: () => sessionActions.settings?.('account') }] : []),
-    ...(self ? [] : machine ? [{ label: 'Copy machine name', icon: 'copy' as const, run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyUserId(user.id) })),
+    ...(self ? [] : machine ? [{ label: 'Copy Machine Name', icon: 'copy' as const, run: () => void copyText(machine) }] : idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyUserId(user.id) })),
   ]
   const buttons = <div className="profile-actions">
     {actions.map((a) => (
@@ -186,7 +186,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       </div>
       {self && (
         <button className="profile-bubble" onClick={self.onCustom}>
-          {custom ? <E>{custom.text}</E> : <><Icon name="plus" size={16} /><span>Set a custom status</span></>}
+          {custom ? <E>{custom.text}</E> : <><Icon name="plus" size={16} /><span>Set Custom Status</span></>}
         </button>
       )}
       <div className="profile-body">
@@ -225,7 +225,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
             : writes && <button className="profile-write" onClick={() => { const go = () => sessionActions.settings?.('account'); if (chrome) finish(go); else go() }}>Write something about yourself</button>}
           {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machineLabel(machine)} · {STATUS_TEXT[status]}</div></>}
           {since && <div className="profile-since">
-            <div className="profile-heading">Member since</div>
+            <div className="profile-heading">Member Since</div>
             <time dateTime={since}>{longDay(since)}</time>
           </div>}
           {held}

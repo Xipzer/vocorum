@@ -73,7 +73,7 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     if (at === PAGE.ipad) expect(await box(p, at)).toEqual({ left: 0, top: 0, width: size.width, height: size.height })
     else expect(await box(p, '.sheet.panel-sheet')).toEqual({ left: 0, top: 16, width: size.width, height: size.height - 16 })
     // Its head, on a phone and an iPad alike: Back first, then Search, Notifications, Edit and More.
-    expect(await page.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit channel', 'More options'])
+    expect(await page.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit Channel', 'More Options'])
     // What it is.
     expect(await shownText(page.locator('.channel-page-name'))).toBe('kimaki')
     expect(await shownText(page.locator('.channel-page-kind'))).toBe('Text Channel')
@@ -204,7 +204,7 @@ inBoth('a phone: Search, Threads and Linked sessions opened from the page lie ov
     const row = (name: string) => async () => { await page.getByRole('button', { name: 'More options' }).tap(); await menu.getByRole('menuitem', { name }).tap() }
     await from(f.demo.kimaki.id, async () => { await page.getByRole('button', { name: 'Search', exact: true }).tap() })
     await from(thread, row('Threads'))
-    await from(thread, row('Linked sessions'))
+    await from(thread, row('Linked Sessions'))
     // A thread chosen in its Threads opens, and the page goes with the list.
     await f.go(p, `#/c/${thread}`)
     await p.locator('.chat-header .chat-title').tap()

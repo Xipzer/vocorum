@@ -148,7 +148,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 440]) {
       await key('Add to message').tap()
       const bar = p.getByRole('toolbar', { name: 'Add to message' })
       await bar.waitFor(); await settle(p)
-      expect(await bar.locator('button').allInnerTexts()).toEqual(['Photos', 'Files', 'As file', 'Schedule', 'Voice'])
+      expect(await bar.locator('button').allInnerTexts()).toEqual(['Photos', 'Files', 'As File', 'Schedule', 'Voice'])
       expect(await p.locator('.attach-sheet').evaluate((el, original) => el === original, sheet)).toBe(true)
       await save('attachments', { controls: await bar.locator('button').allInnerTexts(), bottom: await bar.evaluate(el => el.getBoundingClientRect().bottom) })
       await key('Emoji').tap(); await drawer.locator('.emoji-cell').first().tap()

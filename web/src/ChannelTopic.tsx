@@ -17,12 +17,12 @@ export function ChannelTopic({ topic, page = false }: { topic: string; page?: bo
   return (
     <>
       <button className={page ? 'channel-page-topic' : 'sub-topic'} aria-haspopup="dialog" aria-label="Show channel topic" onClick={() => setOpen(true)}>{topic}</button>
-      {open && (desktop ? <Dialog title="Channel topic" onClose={close}>{body}</Dialog> : (
-        <Sheet opening={ONE} onClose={close} spec={{ title: 'Channel topic', tablet: true, groups: [], cardClass: 'topic-sheet', card: (finish) => (
+      {open && (desktop ? <Dialog title="Channel Topic" onClose={close}>{body}</Dialog> : (
+        <Sheet opening={ONE} onClose={close} spec={{ title: 'Channel Topic', tablet: true, groups: [], cardClass: 'topic-sheet', card: (finish) => (
           <>
             <DrawerClose onClick={() => finish(() => {})} />
             <div className="sheet-head">
-              <div className="sheet-titles"><div className="sheet-title">Channel topic</div></div>
+              <div className="sheet-titles"><div className="sheet-title">Channel Topic</div></div>
             </div>
             {body}
           </>

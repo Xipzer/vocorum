@@ -72,7 +72,7 @@ for (const [device, size, how] of SIZES) {
       await menu('.message .markdown')
       if (size === 'phone') await p.locator('.chat-header .menu').click()
       const row = (id: string) => `.sidebar .channel[data-nav="${id}"]`
-      await expect.poll(async () => (await menu(row(pins[1]!), true)).filter((r) => r.icon).map((r) => r.label)).toEqual(expect.arrayContaining(['Remove from Favorites', 'Move pin up', 'Move pin down']))
+      await expect.poll(async () => (await menu(row(pins[1]!), true)).filter((r) => r.icon).map((r) => r.label)).toEqual(expect.arrayContaining(['Remove from Favorites', 'Move Pin Up', 'Move Pin Down']))
       await menu(row(f.demo.website.id))
       // Rows without an icon too, whatever stands at their end.
       if (size === 'phone') {

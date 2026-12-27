@@ -524,9 +524,9 @@ async function controls(phone?: 'browser' | 'app') {
   const pick = () => view.locator('button.db-account[aria-label*="on Maple:"]').click()
   const sheet = p.locator('.sheet-layer')
   const item = (hasText: string) => sheet.locator('.sheet-item', { hasText })
-  const pay = item('Use this API key on Maple')
+  const pay = item('Use This API Key on Maple')
   const paid = async () => { await pick(); await item('Paid').click(); await pay.waitFor() }
-  const signOut = async () => { await more('Spare'); await item('Sign out').click(); await item('Only on Maple').waitFor() }
+  const signOut = async () => { await more('Spare'); await item('Sign Out').click(); await item('Only on Maple').waitFor() }
   const retired = async (label?: string) => {
     expect.soft(await sheet.count()).toBe(0)
     const stale = label ? item(label) : sheet.locator('.sheet-item:not(:disabled)').first()
@@ -547,7 +547,7 @@ for (const picker of [false, true]) {
   check(`account controls: ${where} retires the menu and sign-out question when actions go away`, async () => {
     const s = await controls()
     await s.more('Spare')
-    await s.item('Sign out').waitFor()
+    await s.item('Sign Out').waitFor()
     await s.state()
     expect.soft(await s.sheet.count()).toBe(0)
     await s.state('', s.actions)
@@ -596,7 +596,7 @@ for (const picker of [false, true]) {
     const s = await controls()
     s.hold()
     if (picker) { await s.pick(); await s.item('Spare').click() }
-    else { await s.more('Spare'); await s.item('Make active on Maple').click() }
+    else { await s.more('Spare'); await s.item('Make Active on Maple').click() }
     await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
     s.rows[0]!.active_on = []
     s.rows[0]!.active = false
@@ -640,7 +640,7 @@ check('account controls: losing the last active machine cannot hide and later re
 check('account controls: changing the saved key under the same id retires its row confirmation', async () => {
   const s = await controls()
   await s.more('Paid')
-  await s.item('Make active on Maple').click()
+  await s.item('Make Active on Maple').click()
   await s.pay.waitFor()
   s.rows[2]!.name = 'Replacement'
   await s.refresh()
@@ -722,7 +722,7 @@ for (const picker of [false, true]) {
       const s = await controls(phone)
       if (picker) await s.pick()
       else await s.more('Spare')
-      const resume = await deferChoice(s, picker ? 'Spare' : 'Make active on Maple')
+      const resume = await deferChoice(s, picker ? 'Spare' : 'Make Active on Maple')
       const finish = await accountSlide(s, loss)
       await resume()
       await finish()
@@ -746,7 +746,7 @@ for (const picker of [false, true]) {
       const s = await controls(phone)
       s.hold()
       if (picker) { await s.pick(); await s.item('Spare').click() }
-      else { await s.more('Spare'); await s.item('Make active on Maple').click() }
+      else { await s.more('Spare'); await s.item('Make Active on Maple').click() }
       await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
       const finish = await accountSlide(s, loss)
       await s.release()
@@ -759,7 +759,7 @@ for (const picker of [false, true]) {
     slides.push([`account slide: ${where} visible feedback and delayed readback after ${loss}`, async () => {
       const s = await controls(phone)
       if (picker) { await s.pick(); await s.item('Spare').click() }
-      else { await s.more('Spare'); await s.item('Make active on Maple').click() }
+      else { await s.more('Spare'); await s.item('Make Active on Maple').click() }
       const answer = s.view.locator('.db-account-said')
       await answer.filter({ hasText: 'Spare is now active on Maple' }).waitFor()
       const stale = s.rows.map(a => a.id === 'Spare' ? { ...a, active: true, active_on: ['maple'] }
@@ -783,8 +783,8 @@ for (const picker of [false, true]) {
       const sibling = await s.view.locator('.db-runs[aria-label="Cedar"]').elementHandle()
       const account = await s.row('Other').elementHandle()
       await s.more('Backup')
-      await s.item('Make active').click()
-      const button = s.item('Use this API key on Cedar')
+      await s.item('Make Active').click()
+      const button = s.item('Use This API Key on Cedar')
       await button.waitFor()
       const finish = await accountSlide(s, loss)
       await finish()
@@ -797,8 +797,8 @@ for (const picker of [false, true]) {
     slides.push([`account slide: ${where} independent Cedar answer survives Maple ${loss}`, async () => {
       const s = await controls(phone)
       s.hold()
-      await s.more('Backup'); await s.item('Make active').click()
-      await s.item('Use this API key on Cedar').click()
+      await s.more('Backup'); await s.item('Make Active').click()
+      await s.item('Use This API Key on Cedar').click()
       await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
       const finish = await accountSlide(s, loss)
       await s.release()
@@ -861,7 +861,7 @@ for (const [name, run, ms] of inTurn(slides.splice(0), 8)) check(name, run, ms)
 for (const change of ['owner', 'device', 'scope', 'removal', 'refresh']) check(`account controls: queued login choice after ${change}`, async () => {
   const s = await controls()
   await s.more('Spare')
-  const resume = await deferChoice(s, 'Make active on Maple')
+  const resume = await deferChoice(s, 'Make Active on Maple')
   if (change === 'scope') s.rows[1]!.machines = ['cedar']
   if (change === 'removal') s.rows.splice(1, 1)
   if (change === 'owner' || change === 'device') await s.state(change, s.actions)
@@ -883,10 +883,10 @@ check('account controls: a queued picker choice cannot open a new question after
 check('account controls: a newer answer on the same row wins over a delayed one', async () => {
   const s = await controls()
   s.hold()
-  await s.more('Spare'); await s.item('Make active on Maple').click()
+  await s.more('Spare'); await s.item('Make Active on Maple').click()
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ json: { results: [{ machine: 'cedar', ok: false, error: 'offline' }] } }))
-  await s.more('Spare'); await s.item('Make active on Cedar').click()
+  await s.more('Spare'); await s.item('Make Active on Cedar').click()
   const answer = s.row('Spare').getByRole('status')
   await answer.filter({ hasText: 'Cedar is offline' }).waitFor()
   await s.release()
@@ -897,7 +897,7 @@ for (const picker of [false, true]) check(`account controls: late ${picker ? 'pi
   const s = await controls()
   s.hold()
   if (picker) { await s.pick(); await s.item('Spare').click() }
-  else { await s.more('Spare'); await s.item('Make active on Maple').click() }
+  else { await s.more('Spare'); await s.item('Make Active on Maple').click() }
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   s.rows[1]!.machines = ['cedar']
   await s.refresh()
@@ -946,10 +946,10 @@ for (const [label, action, reply, expected] of [
   if (remove) {
     await s.signOut()
     expect(sent).toEqual([])
-    await s.item('Sign out on all 2 machines').click()
+    await s.item('Sign Out on All 2 Machines').click()
   } else {
     await s.more('Spare')
-    await s.item('Make active on Maple').click()
+    await s.item('Make Active on Maple').click()
   }
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   expect(sent).toEqual([remove ? ['DELETE', '/client/usage/plans/Spare', { machines: ['maple', 'cedar'] }]
@@ -968,7 +968,7 @@ for (const remove of [false, true]) check(`action feedback: an empty reply canno
     return r.fulfill({ json: { results: [] } })
   })
   if (remove) {
-    await s.more('Paid'); await s.item('Remove key').click()
+    await s.more('Paid'); await s.item('Remove Key').click()
     await s.item('Only on Maple').waitFor()
   } else await s.paid()
   expect(sent).toEqual([])
@@ -984,7 +984,7 @@ for (const remove of [false, true]) check(`action feedback: an empty reply canno
 for (const via of ['the machine', 'report']) check(`action feedback: a delayed success cannot contradict a later switch via ${via}`, async () => {
   const s = await controls()
   s.hold()
-  await s.more('Spare'); await s.item('Make active on Maple').click()
+  await s.more('Spare'); await s.item('Make Active on Maple').click()
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   // A report can arrive before the answer, or the refresh can still be in flight.
   const active = async (index: number) => {
@@ -1019,7 +1019,7 @@ check('action feedback: a later report clears a visible activation without reviv
 check('action feedback: a refusal from the Hub is still shown as a refusal', async () => {
   const s = await controls()
   await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ status: 400, json: { error: 'maple does not have this account' } }))
-  await s.more('Spare'); await s.item('Make active on Maple').click()
+  await s.more('Spare'); await s.item('Make Active on Maple').click()
   await s.row('Spare').getByRole('status').filter({ hasText: 'maple does not have this account' }).waitFor()
 })
 
@@ -1059,8 +1059,8 @@ check('phone Back: a complete access check during the slide retires only the que
   await p.locator('.chat-header .menu').click()
   await p.locator('.sidebar.open .user-panel-me').click()
   await p.locator('.profile-dock button').click()
-  await queue('Overview', 'Server name', server)
-  await queue('My Account', 'Display name', profile)
+  await queue('Overview', 'Server Name', server)
+  await queue('My Account', 'Display Name', profile)
   await p.evaluate(() => history.back())
   await p.locator('.settings-layer').waitFor({ state: 'detached' })
   await p.locator('body[data-held="2"]').waitFor({ state: 'attached' })
@@ -1107,15 +1107,15 @@ check('phone Back: a complete access check during the slide retires only the que
   await s.state()
   await expect.poll(() => title.innerText()).toContain('Restored')
   await s.release()
-  await expect.poll(() => profile).toEqual(['First Display name', 'Next Display name'])
-  expect(server).toEqual(['First Server name'])
+  await expect.poll(() => profile).toEqual(['First Display Name', 'Next Display Name'])
+  expect(server).toEqual(['First Server Name'])
   await title.click()
   await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
   await row('Overview').click()
-  expect(await field('Server name').inputValue()).toBe('Next Server name')
-  expect(server).toEqual(['First Server name'])
+  expect(await field('Server Name').inputValue()).toBe('Next Server Name')
+  expect(server).toEqual(['First Server Name'])
   await p.locator('.settings-layer').getByRole('button', { name: 'Save', exact: true }).click()
-  await expect.poll(() => title.innerText()).toContain('Next Server name')
-  expect(server).toEqual(['First Server name', 'Next Server name'])
-  expect(profile).toEqual(['First Display name', 'Next Display name'])
+  await expect.poll(() => title.innerText()).toContain('Next Server Name')
+  expect(server).toEqual(['First Server Name', 'Next Server Name'])
+  expect(profile).toEqual(['First Display Name', 'Next Display Name'])
 }, 30_000)

@@ -344,7 +344,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
           )}
           {!signIn && (scans ? (
             <button className="button success wide" disabled={still} onClick={() => void scan()}>
-              <Icon name="qr" size={18} />Scan QR code
+              <Icon name="qr" size={18} />Scan QR Code
             </button>
           ) : (
             <button className="button success wide" disabled={still} onClick={enterCode}>
@@ -353,7 +353,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
           ))}
           {(signIn || scans || appCan('pair-advanced')) && (
             <Rows title={signIn ? appCan('two-hubs') ? 'Add this device again' : 'Another hub' : undefined}>
-              {signIn && scans && <Row icon="qr" disabled={still} onClick={() => void scan()}>Scan QR code</Row>}
+              {signIn && scans && <Row icon="qr" disabled={still} onClick={() => void scan()}>Scan QR Code</Row>}
               {(signIn || scans) && <Row icon="passcode" disabled={still} onClick={enterCode}>Enter code</Row>}
               {appCan('pair-advanced') && <Row icon="filter" disabled={still} onClick={() => go('advanced')}>Advanced setup</Row>}
             </Rows>

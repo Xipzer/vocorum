@@ -20,7 +20,7 @@ const bot = async (path: string, method: string, body: unknown) => {
 const ago = (min: number) => Date.now() - min * 60_000
 const PARTS = ['queue', 'jobs', 'subagents', 'shells'] as const
 type Part = (typeof PARTS)[number]
-const TITLE = { queue: 'Prompt Queue', jobs: 'Jobs', subagents: 'Subagents', shells: 'Background Shells' }
+const TITLE = { queue: 'Prompt queue', jobs: 'Jobs', subagents: 'Subagents', shells: 'Background shells' }
 const SHELLS = ['cd ~/code/garden; sed -i \'s/red/green', 'cd ~/code/garage; export PA', 'Paint rocks, ferns and moss apart', 'Finish the harbour: walls, lights, sign', 'Start check, lamps, timing, icons', 'Compare both maps', 'Read the place of each photo', 'Make small copies for the map', 'Sort the photos of the beach', 'Watch for new photos', 'Build the tip', 'Count the trees', 'Draw the coast again', 'Check the bridges', 'Pack the sounds', 'Measure the roads', 'Render the night']
 const TASKS = ['Find photos that show the same beach', 'Review the harbour']
 const JOBS = [['Bake the terrain', 412, 960, 'tiles'], ['Upload the sounds', 38, 64, 'files']] as const
@@ -156,7 +156,7 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what needs him 
   try {
     await opened(p, touch, 4)
     const heads = (q: Page) => q.locator('.wait-panel .wait-name').evaluateAll((all) => all.map((b) => [(b as HTMLElement).innerText.replace(/\s+/g, ' ').trim(), b.getAttribute('aria-expanded')]))
-    expect(await heads(p)).toEqual([['Prompt Queue 3', 'true'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background Shells 17', 'false']])
+    expect(await heads(p)).toEqual([['Prompt queue 3', 'true'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background shells 17', 'false']])
     expect(await p.locator('.work-row').count()).toBe(0)
     await still(p, `${size}-first`)
     await opened(other, false, 4)
@@ -166,7 +166,7 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what needs him 
     expect(box.width).toBeGreaterThan((await p.locator('.wait-panel').boundingBox())!.width - 20)
     await (touch ? p.touchscreen.tap(box.x + box.width - 12, box.y + 4) : p.mouse.click(box.x + box.width - 12, box.y + 4))
     await expect.poll(() => p.locator('.waiting-shells .work-row').count()).toBe(17)
-    await expect.poll(() => heads(other)).toEqual([['Prompt Queue 3', 'true'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background Shells 17', 'true']])
+    await expect.poll(() => heads(other)).toEqual([['Prompt queue 3', 'true'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background shells 17', 'true']])
     await atRest(p)
     // Its rows came into sight, under their heading, and no command is among them.
     const seen = await p.evaluate(() => { const l = document.querySelector('.wait-sections')!.getBoundingClientRect(), row = document.querySelectorAll('.waiting-shells .job-entry')[1]!.getBoundingClientRect(); return row.bottom <= l.bottom && document.querySelector('.waiting-shells .queue-head')!.getBoundingClientRect().top >= l.top - 1 })
@@ -176,9 +176,9 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what needs him 
     // One list scrolls, no list in it.
     expect(await p.locator('.wait-sections').evaluate((el) => [el.scrollHeight > el.clientHeight, [...el.querySelectorAll('*')].filter((c) => /auto|scroll/.test(getComputedStyle(c).overflowY)).length])).toEqual([true, 0])
     await still(p, `${size}-shells`)
-    await press(p, touch, /^Prompt Queue/)
-    await press(p, touch, /^Background Shells/)
-    await expect.poll(() => heads(other)).toEqual([['Prompt Queue 3', 'false'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background Shells 17', 'false']])
+    await press(p, touch, /^Prompt queue/)
+    await press(p, touch, /^Background shells/)
+    await expect.poll(() => heads(other)).toEqual([['Prompt queue 3', 'false'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background shells 17', 'false']])
     // Folded, it has nothing the keyboard or a reader could still find, nor its Merge.
     await expect.poll(() => p.locator('.queue-row').count()).toBe(0)
     expect(await p.locator('.queue-merge').count()).toBe(0)
@@ -194,9 +194,9 @@ test.skipIf(!ready)('what failed in a folded part is said in its heading, and no
   try {
     await opened(p, true, 4)
     expect(await p.locator('.wait-trouble').count()).toBe(0)
-    for (const name of [/^Prompt Queue/, /^Jobs/]) await press(p, true, name)
+    for (const name of [/^Prompt queue/, /^Jobs/]) await press(p, true, name)
     await expect.poll(() => p.locator('.wait-trouble').allTextContents()).toEqual(['1 not delivered'])
-    await p.locator('.wait-panel').getByRole('button', { name: 'Prompt Queue 3 1 not delivered', exact: true }).waitFor()
+    await p.locator('.wait-panel').getByRole('button', { name: 'Prompt queue 3 1 not delivered', exact: true }).waitFor()
     await still(p, 'phone-trouble')
   } finally { await p.context().close() }
 })
@@ -210,7 +210,7 @@ test.skipIf(!ready)('the only part stands open with nothing to fold, and does no
     expect(await p.locator('.work-row').count()).toBe(5)
     await still(p, 'phone-one')
     await has(['jobs', 'shells'])
-    const shells = p.locator('.wait-panel').getByRole('button', { name: /^Background Shells/ })
+    const shells = p.locator('.wait-panel').getByRole('button', { name: /^Background shells/ })
     await shells.waitFor()
     expect(await shells.getAttribute('aria-expanded')).toBe('true')
     await shells.tap()
@@ -279,7 +279,7 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
         const look = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .fold-box')!.getBoundingClientRect().height, performance.now()]); if (w.on) requestAnimationFrame(look) }
         requestAnimationFrame(look)
       })
-      await press(p, touch, /^Background Shells/)
+      await press(p, touch, /^Background shells/)
       await p.waitForTimeout(700)
       const seen = await p.evaluate(() => { const w = window as unknown as { seen: number[][]; on: boolean }; w.on = false; return w.seen })
       expect(new Set(seen.map(([, bottom]) => Math.round(bottom! * 2))).size, way).toBe(1)
@@ -300,16 +300,16 @@ test.skipIf(!ready)('a part turned round on its way goes on from where it is', a
   const p = await at('phone', true, true)
   try {
     await opened(p, true, 4)
-    await press(p, true, /^Background Shells/)
+    await press(p, true, /^Background shells/)
     const box = p.locator('.waiting-shells .fold-box').first(), whole = () => box.evaluate((el) => el.hasAttribute('data-rest') ? el.clientHeight : 0)
     await expect.poll(whole).toBeGreaterThan(100)
     const high = await whole()
     // Slower, so that it is on its way as it is pressed again, however busy the computer is.
     await p.addStyleTag({ content: ':root { --panel-in: 1500ms !important; --panel-out: 1500ms !important }' })
-    await press(p, true, /^Background Shells/)
+    await press(p, true, /^Background shells/)
     await expect.poll(() => box.evaluate((el) => el.clientHeight)).toBeLessThan(high - 10)
     await p.evaluate(() => { const w = window as any, el = document.querySelector('.waiting-shells .fold-box')!; w.seen = []; const look = () => { w.seen.push(el.getBoundingClientRect().height); requestAnimationFrame(look) }; look() })
-    await press(p, true, /^Background Shells/)
+    await press(p, true, /^Background shells/)
     await expect.poll(whole, { timeout: 5000 }).toBe(high)
     const seen = await p.evaluate(() => (window as any).seen as number[]), turn = seen.indexOf(Math.min(...seen))
     // Back up in steps, not whole from one frame to the next.
@@ -322,7 +322,7 @@ test.skipIf(!ready)('the keyboard walks the headings, and folds and opens them',
   const p = await at('desktop', false)
   try {
     await opened(p, false, 4)
-    await press(p, false, /^Prompt Queue/)
+    await press(p, false, /^Prompt queue/)
     await press(p, false, /^Jobs/)
     await p.locator('.wait-sections').focus()
     for (const name of PARTS) {

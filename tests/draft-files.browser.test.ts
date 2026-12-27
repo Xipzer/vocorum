@@ -218,12 +218,12 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the + m
     await box.waitFor()
     const items = async () => { await p.locator('.composer .attach').click(); const all = await p.getByRole('menu').getByRole('menuitem').allInnerTexts(); return all }
     // An empty box: the menu as it was.
-    expect(await items()).not.toContain('Upload your message as a file')
+    expect(await items()).not.toContain('Upload Your Message as a File')
     await p.keyboard.press('Escape')
     // With words: second, under Upload a file, as Discord's.
     const words = 'A long answer that reads better as a file.\nSecond line.'
     await box.fill(words)
-    expect((await items()).slice(0, 2)).toEqual(['Upload a file', 'Upload your message as a file'])
+    expect((await items()).slice(0, 2)).toEqual(['Upload a File', 'Upload Your Message as a File'])
     await p.getByRole('menuitem', { name: 'Upload your message as a file' }).click()
     // The words leave the box and stand in it as message.txt, ready to send or remove.
     const tiles = p.locator('.composer-box .upload-tile')

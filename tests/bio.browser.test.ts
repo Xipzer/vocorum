@@ -42,7 +42,7 @@ for (const [name, width, height] of [['an iPhone', 440, 956], ['an iPad', 1376, 
       await p.reload()
       await profile(p)
       expect(await bio(p, '.self-sheet')).toEqual(READ)
-      expect(await p.locator('.self-sheet .profile-heading').allInnerTexts()).toEqual(['Bio', 'Member since'])
+      expect(await p.locator('.self-sheet .profile-heading').allInnerTexts()).toEqual(['Bio', 'Member Since'])
       expect(await p.locator('.self-sheet .profile-write').count()).toBe(0)
     } finally { await p.context().close() }
   }, 60_000)
@@ -101,6 +101,6 @@ test.skipIf(!ready)('a hub from before it: no field and no line for it', async (
     })
     await f.go(p, `#/c/${f.demo.website.id}`)
     await profile(p)
-    expect(await p.locator('.self-sheet .profile-heading').allInnerTexts()).toEqual(['Member since'])
+    expect(await p.locator('.self-sheet .profile-heading').allInnerTexts()).toEqual(['Member Since'])
   } finally { await p.context().close() }
 }, 60_000)

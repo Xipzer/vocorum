@@ -243,7 +243,7 @@ test.skipIf(!runnable)('a pick made the channel default is what the row says fro
   await p.getByRole('menuitemradio', { name: /Gemini 4 Pro/ }).click()
   await expect.poll(() => pill.innerText()).toContain('Gemini 4 Pro')
   await pill.click()
-  await p.getByRole('menuitem', { name: /^Make this the channel default/ }).click()
+  await p.getByRole('menuitem', { name: /^Make This the Channel Default/ }).click()
   await expect.poll(() => row.getAttribute('class')).not.toContain('changed')
   expect(await pill.innerText()).toContain('Gemini 4 Pro')
   // Changed elsewhere since: at the next opening the bot's word counts (this one kept its own default).

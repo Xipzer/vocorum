@@ -500,7 +500,7 @@ export function noMicrophone(e: unknown) {
   return 'it did not start.'
 }
 // A talk has its Retry beside the words (Talk.tsx).
-const listening = (why: string) => `${why} You can still listen.${ui.talk ? '' : ' Retry in Voice settings.'}`
+const listening = (why: string) => `${why} You can still listen.${ui.talk ? '' : ' Retry in Voice Settings.'}`
 const denied = (e: unknown) => listening(`Microphone unavailable: ${noMicrophone(e)}`)
 
 // Bind the choices to the call that opened the menu. Even a new call in
@@ -512,7 +512,7 @@ export async function inputRetries() {
   if (session !== s || !ui.listenOnly) return []
   const inputs = (devices ?? []).filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default')
   return [
-    { label: 'Retry microphone', retry: () => retryInput(s) },
+    { label: 'Retry Microphone', retry: () => retryInput(s) },
     ...inputs.map((d, i) => ({ label: `Retry with ${d.label || `Microphone ${i + 1}`}`, retry: () => retryInput(s, d.deviceId) })),
   ]
 }

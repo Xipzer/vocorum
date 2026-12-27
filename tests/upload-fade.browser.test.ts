@@ -114,7 +114,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
       await p.locator('.upload-thumb:not(.busy):not(.failed)').waitFor()
       await go(channel, caption)
       await thumb.locator('.upload-thumb-open').tap()
-      await p.getByText('Remove file', { exact: true }).waitFor()
+      await p.getByText('Remove File', { exact: true }).waitFor()
       await p.keyboard.press('Escape')
       await thumb.locator('.upload-thumb-remove').tap()
       await thumb.waitFor({ state: 'detached' })

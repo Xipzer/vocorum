@@ -54,7 +54,7 @@ Good to know:
 On the hub's computer, open Vocorum and go to **Settings, Devices, Add a device**. The first time, press
 **Let my devices connect**. Then it shows a QR code and a short code, for ten minutes and one device.
 
-- **With the Vocorum app:** choose **Scan QR code** or **Enter code** in it. That is all.
+- **With the Vocorum app:** choose **Scan QR Code** or **Enter code** in it. That is all.
 - **In a browser,** over Tailscale or WireGuard, not on an open network: scan the code with the camera,
   or open the link. The page shows the steps for that kind
   of device: it installs your hub's certificate, then opens Vocorum with the code filled in. Press

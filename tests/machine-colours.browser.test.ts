@@ -53,7 +53,7 @@ for (const kind of ['role', 'machine']) for (const theme of ['vocorum', 'dark'])
         await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
         await p.getByRole('button', { name: 'Workstation PC: change colour' }).click()
       }
-      const choice = p.getByRole('group', { name: kind === 'role' ? 'Role colour' : 'Workstation PC colour', exact: true })
+      const choice = p.getByRole('group', { name: kind === 'role' ? 'Role Colour' : 'Workstation PC colour', exact: true })
       const field = choice.getByLabel(/: hex$/)
       const saved = await field.inputValue()
       const target = kind === 'role' ? `**/client/guilds/*/roles/${roleId}` : '**/client/machines/workstation/color'

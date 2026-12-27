@@ -222,7 +222,7 @@ function ServiceRow({ service: s, status, tools }: { service: Service; status: S
   const memory = (jobOf(s, tools.all) ?? s).memory
   const actions: RowAction[] = [
     ...doings(s, tools.all, tools.clears).map((d): RowAction => ({ id: `${d.verb}:${d.target}`, label: d.label, name: d.name, icon: d.icon, disabled: d.disabled || tools.doing.has(pressOf(d)), tone: d.icon === 'stop' ? 'destructive' : 'neutral', costly: true, run: (row) => tools.ask(s, d, row) })),
-    { id: 'ask', label: 'Ask agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => tools.agent(s, row) },
+    { id: 'ask', label: 'Ask Agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => tools.agent(s, row) },
   ]
   return (
     <HoldRow className="service-hold" label={short(s.unit)} actions={actions}>

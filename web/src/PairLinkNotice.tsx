@@ -67,7 +67,7 @@ export function PairLinkHost() {
           </button>
           {told.there && told.page && (
             <button type="button" className="button primary" onClick={() => { openOutside(told.page!); close() }}>
-              Open in browser
+              Open in Browser
             </button>
           )}
         </>

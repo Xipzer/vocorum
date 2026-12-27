@@ -34,7 +34,7 @@ import { refusesMessage } from './takes-message.ts'
 import { headTime } from './text.ts'
 import { snowflakeTime } from './thread-list.ts'
 
-export const GIVE = 'Give to my agent…'
+export const GIVE = 'Give to My Agent…'
 const TITLE = 'Give to my agent'
 // Tried with real agents on a made-up thread: with these they read it, say where it stands and what it means for
 // their own work, and ask before they change a thing. "Go talk to this one" and "use what it did" also changed files and
@@ -314,7 +314,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
           </div>
         ) : <div className="give-box"><textarea className="give-words" value={words} rows={2} data-autofocus aria-label="What should it do?" onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!e.repeat) go() } }} />
-          {speaks && <button type="button" className="icon-button" aria-label="Record voice message" title="Record voice message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" /></button>}
+          {speaks && <button type="button" className="icon-button" aria-label="Record Voice Message" title="Record Voice Message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" /></button>}
         </div>}
         <SendButton disabled={!to || !(recording || note || words.trim())} />
       </div>

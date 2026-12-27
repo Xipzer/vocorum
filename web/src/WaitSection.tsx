@@ -65,7 +65,7 @@ export function WaitUnread({ label, children }: { label: string; children?: Reac
   return (
     <Outline label={label} className="wait-section wait-pending">
       <div className="queue-head" aria-hidden="true">
-        <span className="wait-name"><span className="queue-title"><Unread of="Background Shells" /></span>{' '}<span className="queue-total num"><Unread of="4" /></span></span>
+        <span className="wait-name"><span className="queue-title"><Unread of="Background shells" /></span>{' '}<span className="queue-total num"><Unread of="4" /></span></span>
       </div>
       {children && <div className="wait-rows" aria-hidden="true">{children}</div>}
     </Outline>

@@ -177,7 +177,7 @@ for (const theme of ['vocorum', 'dark']) {
       const choices: boolean[] = []
       p.on('filechooser', chooser => choices.push(chooser.isMultiple()))
       await p.keyboard.press('Control+Shift+u')
-      const upload = p.getByRole('menuitem', { name: 'Upload a file', exact: true })
+      const upload = p.getByRole('menuitem', { name: 'Upload a File', exact: true })
       await upload.waitFor()
       await cover(p, 119.5)
       await frames(p)

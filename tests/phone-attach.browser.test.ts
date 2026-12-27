@@ -272,7 +272,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await options.waitFor()
       await options.locator('.sheet-preview img').evaluate((img: HTMLImageElement) => img.decode())
       expect(await options.locator('.sheet-title').isVisible()).toBe(false)
-      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
+      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as Spoiler', 'Edit Image', 'Remove File'])
       const look = await options.evaluate((sheet) => {
         const box = (s: string) => sheet.querySelector(s)!.getBoundingClientRect()
         const pic = box('.sheet-preview img'), rows = box('.sheet-group'), wide = box('.sheet-wide'), title = box('.sheet-title')

@@ -29,7 +29,7 @@ test.skipIf(!ready)('recall is editable immediately; removing one recent or clea
     // the row), and in the menu a hold on it opens.
     expect(await button('Remove Compost').count()).toBe(1)
     await holdRow(p.locator('.search-recent', { hasText: 'Compost' }))
-    await p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove From Recent', exact: true }).tap()
+    await p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove from Recent', exact: true }).tap()
     // A menu's choice runs once the Back that closes the menu has landed (Sheet.tsx), a moment later.
     await expect.poll(() => rows.locator('span').allTextContents()).toEqual(['Clover beds', 'Clover'])
     expect.soft(await focused()).toBe(true)

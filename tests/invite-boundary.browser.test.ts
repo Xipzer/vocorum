@@ -198,7 +198,7 @@ for (const theme of ['vocorum', 'dark']) {
       await field.fill(`${keep}\n  @silent /INVITE ${marker}`)
       await p.getByRole('button', { name: 'Add to message' }).click()
       await p.getByRole('menuitem', { name: 'Upload a file' }).waitFor()
-      const exports = await p.getByRole('menuitem', { name: /Schedule message|Upload your message as a file/ }).count()
+      const exports = await p.getByRole('menuitem', { name: /Schedule Message|Upload Your Message as a File/ }).count()
       await p.keyboard.press('Escape')
       await field.press('Alt+Enter')
       await safe()

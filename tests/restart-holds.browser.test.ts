@@ -67,7 +67,7 @@ test.skipIf(!ready)('a computer: "Remove previews" asked before a restart is ans
     const mine = await f.hub.twin.simulateUserMessage({ channelId: thread.id, userId: f.owner, content: `This month ${url}`, embeds: [{ title: 'Tide tables', description: 'High and low water', url }] })
     const hub = await hubGap(f, p)
     await f.go(p, `#/c/${thread.id}`)
-    const row = p.locator(`#m-${mine.id}`), accept = p.getByRole('menuitem', { name: 'Remove previews', exact: true })
+    const row = p.locator(`#m-${mine.id}`), accept = p.getByRole('menuitem', { name: 'Remove Previews', exact: true })
     await row.locator('.embed-card').hover()
     await row.getByRole('button', { name: 'Remove link previews', exact: true }).click()
     await accept.waitFor()

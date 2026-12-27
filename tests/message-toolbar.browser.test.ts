@@ -82,7 +82,7 @@ test.skipIf(!behaviour)('Shift held over a message: Discord\'s bar of nine; its 
     await bar.locator('.quick').first().waitFor()
     const labels = () => bar.locator('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
     await p.keyboard.down('Shift')
-    await expect.poll(labels).toEqual(['Copy Message ID', 'Copy Message Link', 'Mark Unread', 'Bookmark Message', 'Pin Message', 'Add reaction', 'Reply', 'Forward', 'Delete Message'])
+    await expect.poll(labels).toEqual(['Copy Message ID', 'Copy Message Link', 'Mark Unread', 'Bookmark Message', 'Pin Message', 'Add Reaction', 'Reply', 'Forward', 'Delete Message'])
     const m = await bar.evaluate((el) => ({
       rule: el.querySelectorAll('.actions-rule').length,
       steps: [...el.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return r.left + r.width / 2 }).map((c, i, all) => (i ? c - all[i - 1]! : 0)).slice(1),
@@ -92,7 +92,7 @@ test.skipIf(!behaviour)('Shift held over a message: Discord\'s bar of nine; its 
     expect(m.steps).toEqual([28, 28, 28, 28, 28, 28, 28, 28])
     expect(m.red).toBe('rgb(248, 126, 122)')
     await p.keyboard.up('Shift')
-    await expect.poll(labels).toEqual(['React 👍', 'React ✅', 'React 👀', 'Add reaction', 'Reply', 'Forward', 'More'])
+    await expect.poll(labels).toEqual(['React 👍', 'React ✅', 'React 👀', 'Add Reaction', 'Reply', 'Forward', 'More'])
     const shiftDelete = async () => {
       await row.hover()
       await p.keyboard.down('Shift')

@@ -242,11 +242,11 @@ test.skipIf(!ready)('on an open hub this computer has no sign-out and its device
     await row.waitFor()
     await shot(p, 'defect5-open-devices-1584.png')
     expect(await row.textContent()).toContain('No sign-in needed')
-    expect(await row.getByRole('button', { name: 'Sign out' }).count()).toBe(0)
-    expect(await p.getByRole('button', { name: 'Sign out' }).count()).toBe(0)
+    expect(await row.getByRole('button', { name: 'Log Out' }).count()).toBe(0)
+    expect(await p.getByRole('button', { name: 'Log Out' }).count()).toBe(0)
     expect(await p.evaluate(() => fetch('/client/auth/status').then((r) => r.json()))).toMatchObject({ signedIn: true, local: true })
     // A paired browser the owner named "This computer" is still a paired device: it keeps
-    // Rename and Sign out, and open access never signs in as it.
+    // Rename and Log Out, and open access never signs in as it.
     const laptop = await open.hub.store.createDevice('laptop', open.config.ownerUserId)
     await open.hub.store.addCredential({ id: 'laptop-passkey', deviceId: laptop.id, publicKey: new Uint8Array([1]), counter: 0, transports: [] })
     await open.hub.store.renameDevice(laptop.id, 'This computer')
@@ -260,7 +260,7 @@ test.skipIf(!ready)('on an open hub this computer has no sign-out and its device
     await shot(p, 'local-device-renamed-1584.png')
     const renamed = row.filter({ hasNotText: 'No sign-in needed' })
     expect(await renamed.getByRole('button', { name: 'Rename' }).count()).toBe(1)
-    expect(await renamed.getByRole('button', { name: 'Sign out' }).count()).toBe(1)
+    expect(await renamed.getByRole('button', { name: 'Log Out' }).count()).toBe(1)
     expect(await row.filter({ hasText: 'No sign-in needed' }).getByRole('button').count()).toBe(0)
     await context.close()
     // A paired device still has a session to end.

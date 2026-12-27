@@ -14,7 +14,7 @@ for (const theme of ['dark', 'vocorum', 'light', 'onyx', 'ash'] as const) test.s
   try {
     await rewriteState(p, s => ({ ...s, guilds: [...s.guilds, { id: '3001', name: 'Grey Stone', icon: null }] }))
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    const home = p.locator('.rail .rail-item[aria-label="Direct messages"] .rail-guild.rail-home')
+    const home = p.locator('.rail .rail-item[aria-label="Direct Messages"] .rail-guild.rail-home')
     const plain = p.locator('.rail .rail-item:not(.active) .rail-guild:not(.has-icon, .rail-home)').first()
     await home.waitFor()
     await plain.waitFor()

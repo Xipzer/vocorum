@@ -148,7 +148,7 @@ test.skipIf(!ready)('a phone keeps the Message button', async () => {
   } finally { await p.context().close() }
 }, 60_000)
 
-for (const source of ['New message', 'profile'] as const)
+for (const source of ['New Message', 'profile'] as const)
   test.skipIf(!ready)(`${source}: a refused conversation is visible after the menu closes and can be retried`, async () => {
     const p = await f.page('phone', {}, { ios: true })
     try {
@@ -160,12 +160,12 @@ for (const source of ['New message', 'profile'] as const)
           : r.fulfill({ json: { id: '303', type: 1, recipients: [person] } })
       })
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
-      if (source === 'New message') {
+      if (source === 'New Message') {
         await p.getByRole('button', { name: 'Channels' }).first().tap()
-        await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+        await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
       }
       const choose = async () => {
-        if (source === 'New message') {
+        if (source === 'New Message') {
           await p.getByRole('button', { name: source, exact: true }).first().tap()
           await p.locator('.sheet-item', { hasText: 'Sample' }).first().tap()
         } else {
@@ -196,8 +196,8 @@ test.skipIf(!ready)('a late New message refusal stays out of the next channel', 
       await r.fulfill({ status: 503, json: { message: 'Unavailable' } })
     })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    await p.locator('.rail-item[aria-label="Direct messages"]').first().click()
-    await p.getByRole('button', { name: 'New message', exact: true }).first().click()
+    await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
+    await p.getByRole('button', { name: 'New Message', exact: true }).first().click()
     const pending = p.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/client/dms'))
     await p.locator('.sheet-item', { hasText: 'Sample' }).first().click()
     await pending

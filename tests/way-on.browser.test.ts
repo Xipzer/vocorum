@@ -37,7 +37,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await p.locator('.lightbox img').first().waitFor()
     const bar = await labels(p)
     // On a phone, as on an iPad, the way to it is in the picture's menu.
-    if (size === 'desktop') expect(bar).toContain('Open in browser')
+    if (size === 'desktop') expect(bar).toContain('Open in Browser')
     expect(bar).not.toContain('Download')
     expect(bar).not.toContain('Copy Image')
     if (size === 'desktop') expect(await p.locator('.lightbox-bar').getByRole('link', { name: 'Open in browser' }).getAttribute('href')).toBe(AWAY)

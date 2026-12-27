@@ -62,7 +62,7 @@ check('the user panel menu sets Do Not Disturb and a custom status that clears i
   await openStatus()
   await expect.poll(() => p.getByRole('menuitemradio', { name: /Do Not Disturb/ }).getAttribute('aria-checked')).toBe('true')
   await p.getByRole('menuitem', { name: 'Set Custom Status' }).click()
-  const dialog = p.getByRole('dialog', { name: 'Set a custom status' })
+  const dialog = p.getByRole('dialog', { name: 'Set Custom Status' })
   await dialog.getByRole('textbox').fill('Out for lunch')
   await dialog.getByRole('combobox').selectOption({ label: '30 minutes' })
   const before = Date.now()

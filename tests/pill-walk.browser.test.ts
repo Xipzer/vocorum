@@ -365,7 +365,7 @@ for (const [name, size] of [['a computer', { width: 1440, height: 900 }], ['a ph
   })), run()]).then(([frames]) => frames)
   try {
     await f.go(p, `#/c/${room.id}`)
-    await press('Join voice')
+    await press('Join Voice')
     await p.locator('.error-pill').waitFor()
     await p.locator('.error-pill').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
     for (const [what, run] of [['its chat opens', 'Show chat'], ['its chat closes', phone ? 'Close panel' : 'Hide chat']] as const) {

@@ -96,7 +96,7 @@ for (const theme of ['vocorum', 'dark']) for (const delayed of [false, true]) {
       expect(await file.count()).toBe(0)
       await box.fill('Second draft')
       await p.keyboard.press('Control+Shift+u')
-      await p.getByRole('menuitem', { name: 'Upload a file', exact: true }).waitFor()
+      await p.getByRole('menuitem', { name: 'Upload a File', exact: true }).waitFor()
       expect((await state()).current).toEqual([second, 1])
       await p.keyboard.press('Control+[')
       await p.locator('.sheet').waitFor({ state: 'detached' })

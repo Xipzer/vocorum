@@ -441,7 +441,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
           {/* A desktop's way to the picture editor (a phone has its row in the file's sheet). */}
           {onEditImage && (
             <button type="button" className="button upload-edit-image" onClick={() => { close(); onEditImage() }}>
-              <Icon name="crop" size={18} /> Edit image
+              <Icon name="crop" size={18} /> Edit Image
             </button>
           )}
           <button type="button" className="button" onClick={close}>
@@ -1933,7 +1933,7 @@ export function Composer({
         ...('cron' in when ? { cron: when.cron, zone: timeZone() } : { at: when.at }),
         ...deliveryFields({ ...when, ...going }), ...answers, ...(attached.length > 0 && scheduledFiles(attached)),
       }
-      const uncertain = () => { store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channelId) } }) }
+      const uncertain = () => { store.fail('Could not confirm the schedule.', { action: { label: 'Check scheduled', run: () => sessionActions.scheduled?.(channelId) } }) }
       let s
       try {
         s = await api.schedule(request)
@@ -2027,11 +2027,11 @@ export function Composer({
       title: 'Add to message',
       plain: true,
       groups: [[
-        ...(takesFiles || command ? [{ label: 'Upload a file', icon: 'file' as const, run: () => fileInput.current?.click() }] : [{ label: 'Upload a file', icon: 'file' as const, disabled: true, sub: NO_FILES, run: () => {} }]),
+        ...(takesFiles || command ? [{ label: 'Upload a File', icon: 'file' as const, run: () => fileInput.current?.click() }] : [{ label: 'Upload a File', icon: 'file' as const, disabled: true, sub: NO_FILES, run: () => {} }]),
         // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
-        ...(canAttachText ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: attachText }] : []),
-        ...(canSchedule ? [{ label: 'Schedule message', icon: 'calendar' as const, run: () => scheduleTyped(at, origin), more: () => origin ? scheduleSheet(at, origin) : null }] : []),
-        ...(!recording && !retained && takesVoice ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
+        ...(canAttachText ? [{ label: 'Upload Your Message as a File', icon: 'file' as const, run: attachText }] : []),
+        ...(canSchedule ? [{ label: 'Schedule Message', icon: 'calendar' as const, run: () => scheduleTyped(at, origin), more: () => origin ? scheduleSheet(at, origin) : null }] : []),
+        ...(!recording && !retained && takesVoice ? [{ label: 'Record Voice Message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
     })
   }
@@ -2251,21 +2251,21 @@ export function Composer({
       subtitle: upload?.error ? `Upload failed: ${upload.error}` : undefined,
       preview: <FilePreview name={source.name} alt={upload?.description || source.name} image={image} video={video} from={from} />,
       groups: [
-        upload?.error && !upload.final ? [{ label: 'Retry upload', icon: 'retry', run: () => draftFiles.retry(draftKey, upload.key) }] : [],
+        upload?.error && !upload.final ? [{ label: 'Retry Upload', icon: 'retry', run: () => draftFiles.retry(draftKey, upload.key) }] : [],
         [
           { label: kind === 'image' ? 'Image Description' : kind === 'video' ? 'Video Description' : 'File Description', icon: 'image', chevron: true, run: withFile((u) => setEditing(u.key)) },
-          { label: 'Mark as spoiler', icon: 'eyeOff', check: true, checked: !!upload?.spoiler, run: withFile((u) => changeUpload(u, { spoiler: !u.spoiler })) },
+          { label: 'Mark as Spoiler', icon: 'eyeOff', check: true, checked: !!upload?.spoiler, run: withFile((u) => changeUpload(u, { spoiler: !u.spoiler })) },
           ...(editable(upload?.file) || (item?.kind === 'image' && library?.edit) ? [{ label: 'Edit Image', icon: 'crop' as const, chevron: true, run: withFile((u) => setEditingImage(u.key)) }] : []),
         ],
       ],
-      wide: upload ? { label: 'Remove file', icon: 'trash', red: true, run: () => removeUpload(upload) }
-        : { label: 'Add file', icon: 'image', green: true, run: () => { if ('id' in source) togglePhoto(source) } },
+      wide: upload ? { label: 'Remove File', icon: 'trash', red: true, run: () => removeUpload(upload) }
+        : { label: 'Add File', icon: 'image', green: true, run: () => { if ('id' in source) togglePhoto(source) } },
     })
   }
   const addActions: AttachAction[] = [
     { key: 'files', label: 'Files', icon: 'paperclip', run: () => fileInput.current?.click() },
     // Words in the box: they go as a file instead (Discord's Upload message as file, a computer's too).
-    ...(canAttachText ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
+    ...(canAttachText ? [{ key: 'as-file', label: 'As File', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'calendar' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
     ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
@@ -2587,7 +2587,7 @@ export function Composer({
               // The shared error (ErrorNote): what failed in a few words, its reason for a pointer resting on it.
               <ErrorNote className="voice-recovery-note" detail={retained.reason}
                 retry={retained.final ? undefined : () => sendRetained(retained)}
-                actions={[...(saveUrl && (!retained.final || retained.reason) ? [{ label: 'Save audio', run: (e: ReactMouseEvent<HTMLElement>) => { if (exportOwn(retained.blob, retained.name, e.currentTarget)) e.preventDefault() }, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
+                actions={[...(saveUrl && (!retained.final || retained.reason) ? [{ label: 'Save Audio', run: (e: ReactMouseEvent<HTMLElement>) => { if (exportOwn(retained.blob, retained.name, e.currentTarget)) e.preventDefault() }, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
                 {reasonFor(retained.reason) ? `Voice note not sent: ${reasonFor(retained.reason)}` : 'Voice note not sent.'}
               </ErrorNote>
             )}

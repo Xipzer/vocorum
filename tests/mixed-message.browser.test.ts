@@ -165,7 +165,7 @@ for (const theme of ['vocorum', 'dark']) {
       const md = row.locator('.markdown').first()
       expect.soft(await md.locator('a a, a [role=button]').count()).toBe(0)
       const text = md.locator('strong')
-      for (const [action, result] of [['Copy Link', 'written'], ['Share link', 'shared'], ['Open Link', 'opened']] as const) {
+      for (const [action, result] of [['Copy Link', 'written'], ['Share Link', 'shared'], ['Open Link', 'opened']] as const) {
         await text.click({ button: 'right' })
         if (result === 'written') await shot('label')
         await p.getByRole('menuitem', { name: action, exact: true }).click()

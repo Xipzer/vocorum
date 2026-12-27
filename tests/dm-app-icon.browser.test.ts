@@ -8,7 +8,7 @@ let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-const home = (p: Page) => p.locator('.rail-item[aria-label="Direct messages"]')
+const home = (p: Page) => p.locator('.rail-item[aria-label="Direct Messages"]')
 const artwork = (p: Page) => home(p).evaluate(el => {
   const img = el.querySelector('img')
   return img?.naturalWidth ? img.getAttribute('src') : null

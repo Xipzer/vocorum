@@ -114,7 +114,7 @@ export function OtherServices({ name, services, earlier, all, onAsk }: { name: s
       <h3 className="db-list-head service-head">On {name} <span className="num">{services.length}</span>{memory > 0 && <span className="db-list-says num">{room(memory)}</span>}</h3>
       <div className="db-card">
         {rows.map((s) => (
-          <HoldRow key={s.unit} className="service-hold" label={short(s.unit)} actions={[{ id: 'ask', label: 'Ask agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => onAsk(s, row) }]}>
+          <HoldRow key={s.unit} className="service-hold" label={short(s.unit)} actions={[{ id: 'ask', label: 'Ask Agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => onAsk(s, row) }]}>
             <div className="service-row">
               <span className="service-line">
                 <i className={`st ${SERVICE_DOT[s.status]}`} role="img" aria-label={SERVICE_LABEL[s.status]} />

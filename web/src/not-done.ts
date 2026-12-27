@@ -75,7 +75,7 @@ export const NOT_DONE: readonly Named[] = [
   named('POST', 'confirm/elsewhere', 'Your other device was not asked.'),
   named('POST', 'devices/:id/open', 'It did not open there.'),
   named('PATCH', 'devices/:id', 'The device was not renamed.'),
-  named('DELETE', 'devices/:id', 'The device was not signed out.'),
+  named('DELETE', 'devices/:id', 'The device was not logged out.'),
   named('POST', 'devices/pair', 'No code could be made.'),
   named('POST', 'people/:id/end', 'Their access was not ended.'),
   named('POST', 'people/:id/end/undo', 'Their access did not come back.'),

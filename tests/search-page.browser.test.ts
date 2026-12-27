@@ -82,7 +82,7 @@ inBoth('Recent: a search is kept on this device, individual removal, and Clear a
   // row); a hold on it offers Remove From Recent too, and searches nothing.
   expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(1)
   await holdRow(p.locator('.search-recent', { hasText: 'heron' }))
-  const remove = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove From Recent', exact: true })
+  const remove = p.locator('.sheet[role=menu]').getByRole('menuitem', { name: 'Remove from Recent', exact: true })
   await remove.waitFor()
   expect(await shownTexts(p.locator('.search-recent-text'))).toEqual(['heron', 'flamingo'])
   expect(await field(p).inputValue()).toBe('')

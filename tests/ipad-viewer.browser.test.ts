@@ -79,7 +79,7 @@ for (const size of [{ width: 1032, height: 1376 }, { width: 1376, height: 1032 }
     // The picture in the middle of the glass.
     const picture = await at(p, '.lightbox-stage img')
     expect([picture.x, picture.y]).toEqual([Math.round(size.width / 2), size.height / 2])
-    expect(await p.locator('.lightbox').getByText(/Zoom in|Download|Open in browser/).filter({ visible: true }).count(), 'no words in its head').toBe(0)
+    expect(await p.locator('.lightbox').getByText(/Zoom in|Download|Open in Browser/).filter({ visible: true }).count(), 'no words in its head').toBe(0)
     expect(await p.locator('.lightbox-count').innerText()).toBe('1 of 2')
     expect(await middle(p), 'its number is over the middle of the picture').toBeCloseTo(size.width / 2, 0)
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/viewer-${size.width}.png` })

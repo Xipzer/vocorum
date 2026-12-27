@@ -23,7 +23,7 @@ beforeAll(async () => {
 afterAll(async () => { if (ready) await f.stop() })
 
 const dms = async (p: Page) => {
-  await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+  await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
   await p.locator('.dm-list').waitFor()
 }
 
@@ -59,7 +59,7 @@ test.skipIf(!behaviour)('computer: a right click on a DM row is the same menu; A
   const p = await f.page('desktop')
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    await p.locator('.rail-item[aria-label="Direct messages"]').first().click()
+    await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
     const row = p.locator('.dm-list .dm-row', { hasText: 'robin' })
     await row.click({ button: 'right' })
     const sheet = p.locator('.sheet-layer .sheet')
@@ -74,7 +74,7 @@ test.skipIf(!behaviour)('Ctrl+1 takes the DM rail route and Copy ID is developer
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.keyboard.press('Control+1')
     expect.soft(await p.locator('.dm-list').count()).toBe(1)
-    if (!await p.locator('.dm-list').count()) await p.locator('.rail-item[aria-label="Direct messages"]').first().click()
+    if (!await p.locator('.dm-list').count()) await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
     const row = p.locator(`.dm-row[data-nav="${dm}"]`)
     const copy = p.locator('.sheet-item', { hasText: 'Copy Channel ID' })
     await row.click({ button: 'right' })
@@ -146,7 +146,7 @@ test.skipIf(!behaviour)('a DM rising across a hidden list keeps the same visible
     await row.waitFor({ state: 'detached' })
     await owner.json(`/client/channels/${other.id}/messages`, { method: 'POST', json: { content: 'Newer than the visible rows' } })
     await f.hub.events.flush()
-    await p.locator('.rail-item[aria-label="Direct messages"]').first().click()
+    await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
     await row.waitFor()
     expect(await y()).toBeCloseTo(before, 0)
   } finally { await p.context().close() }

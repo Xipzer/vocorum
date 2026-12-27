@@ -134,7 +134,7 @@ function ServicesCard({ close }: Ctx) {
       </ul>
       <div className="vcard-actions">
         <button type="button" className="button" onClick={() => (close(), sessionActions.services?.())}>
-          Open Services
+          Open services
         </button>
       </div>
     </>
@@ -268,7 +268,7 @@ function InviteCard({ channelId, close }: Ctx) {
     <>
       <p className="vcard-line">To invite someone to <strong><bdi>{guild.name}</bdi></strong> with their own account, choose “Invite a person” in Members.</p>
       <div className="vcard-actions" onClickCapture={guard} onChangeCapture={guard} onSubmitCapture={guard}>
-        <button type="button" className="button" onClick={() => setMembers(true)}>Open Members</button>
+        <button type="button" className="button" onClick={() => setMembers(true)}>Open members</button>
         {members && <InvitePending.Provider value={setConfirming}><Settings initial="members" onClose={close} /></InvitePending.Provider>}
       </div>
     </>
@@ -366,7 +366,7 @@ function ThreadsCard({ channelId, close }: Ctx) {
       )}
       <div className="vcard-actions">
         <button type="button" className="button" onClick={() => (close(), sessionActions.threads?.(home))}>
-          Open Threads
+          Open threads
         </button>
       </div>
     </>
@@ -438,7 +438,7 @@ function LinksCard({ channelId, close }: Ctx) {
       )}
       <div className="vcard-actions">
         <button type="button" className="button" onClick={() => (close(), sessionActions.links?.(channelId))}>
-          Open Linked Sessions
+          Open linked sessions
         </button>
       </div>
     </>

@@ -35,7 +35,7 @@ for (const may of [true, false]) test.skipIf(!behaviour)(`a computer, ${may ? 'w
     await row.hover()
     const bar = row.getByRole('toolbar')
     await bar.waitFor()
-    expect(await bar.getByRole('button', { name: /^(React |Add reaction)/ }).count() > 0).toBe(may)
+    expect(await bar.getByRole('button', { name: /^(React |Add Reaction)/ }).count() > 0).toBe(may)
     await row.focus()
     await p.keyboard.press('+')
     await p.waitForTimeout(300)
@@ -54,7 +54,7 @@ for (const may of [true, false]) test.skipIf(!behaviour)(`a computer, ${may ? 'w
 
     expect(await p.locator('.composer .mic').count()).toBe(may ? 1 : 0)
     await p.locator('.composer .attach').click()
-    const upload = p.getByRole('menuitem', { name: /^Upload a file/ })
+    const upload = p.getByRole('menuitem', { name: /^Upload a File/ })
     await upload.waitFor()
     expect(await upload.isEnabled()).toBe(may)
     await shot(p, `rights-${may}`)
@@ -70,7 +70,7 @@ for (const may of [true, false]) test.skipIf(!behaviour)(`a computer, ${may ? 'w
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, room)
     const join = p.locator('.voice-join')
     await join.waitFor()
-    expect([await join.innerText(), await join.isEnabled()]).toEqual(may ? ['Join voice', true] : ['You can’t join here', false])
+    expect([await join.innerText(), await join.isEnabled()]).toEqual(may ? ['Join Voice', true] : ['You can’t join here', false])
     await shot(p, `room-${may}`)
   } finally { await p.context().close() }
 }, 90_000)

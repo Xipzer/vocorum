@@ -250,7 +250,7 @@ export function MediaExport() {
   }
   if (!ready?.valid()) return null
   return <Dialog layer="media-export" title={ready.copy ? 'Copy Image' : 'Save to device'} onClose={() => setReady(null)}
-    footer={<button className="button" onClick={() => { setReady(null); void share(ready, false) }}>Open Share Sheet</button>}>
+    footer={<button className="button" onClick={() => { setReady(null); void share(ready, false) }}>Open share sheet</button>}>
     {ready.copy ? 'Direct copy was unavailable. Choose Copy in the share sheet.' : 'Choose Save Image or Save to Files in the share sheet.'}
   </Dialog>
 }

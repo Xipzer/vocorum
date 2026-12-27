@@ -162,7 +162,7 @@ try {
       const channel = await hub.demo.kimaki.guild.channels.create({ name: `change-${i}` })
       await run.eval(`(location.hash = '#/c/${channel.id}', 1)`)
       const add = `[...document.querySelectorAll('.chat button')].find((b) => b.textContent.includes('Add members or roles'))`
-      const choice = `document.querySelector('.settings-layer [role=switch][aria-label="Private channel"], .settings-layer label [role=switch]')`
+      const choice = `document.querySelector('.settings-layer [role=switch][aria-label="Private Channel"], .settings-layer label [role=switch]')`
       // The page can be drawn anew between the look and the press.
       await until('the switch', 50_000, () => run.eval<boolean>(`(!${choice} && ${add}?.click(), Boolean(${choice}))`), 400)
       await sleep(5_000)

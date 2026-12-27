@@ -302,7 +302,7 @@ try {
       const room = await channel.guild.channels.create({ name: `e2e voice ${tag}`, type: 2 })
       const inRoom = () => hub.hub.twin.voiceStates().some((v) => v.channel_id === room.id && v.user_id === hub.ownerId)
       await page.eval(`location.hash = '#/c/${room.id}'`)
-      await until('the Join voice button', () => page.eval<boolean>(`Boolean(document.querySelector('.voice-join'))`))
+      await until('the Join Voice button', () => page.eval<boolean>(`Boolean(document.querySelector('.voice-join'))`))
       await page.eval(`document.querySelector('.voice-join').click()`)
       await until('the hub to see him in the call', async () => inRoom())
       await page.eval(`document.querySelector('[aria-label="Leave voice"]').click()`)

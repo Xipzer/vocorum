@@ -44,7 +44,7 @@ const LISTS: Surface[] = [
   } },
   { name: 'linked sessions', on: ['computer'], walk: async (at) => {
     await open(at, at.s.pier.id); await header(at)
-    await at.press(at.p.getByRole('menuitem', { name: /^Linked sessions/ })); await at.p.locator('.link-item').last().waitFor(); await at.look('Linked sessions')
+    await at.press(at.p.getByRole('menuitem', { name: /^Linked Sessions/ })); await at.p.locator('.link-item').last().waitFor(); await at.look('Linked sessions')
   } },
   { name: 'cards of a thread', walk: async (at) => {
     const { p, look, s } = at, box = p.locator('.app > .chat .composer textarea').first()

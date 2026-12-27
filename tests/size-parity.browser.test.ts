@@ -296,7 +296,7 @@ test.skipIf(!ready)("a computer: buttons, dialogs, the tooltip, menus, the autoc
     await p.locator('.settings-layer').waitFor({ state: 'detached' })
 
     // A direct message's row.
-    await p.locator('.rail-item[aria-label="Direct messages"]').click()
+    await p.locator('.rail-item[aria-label="Direct Messages"]').click()
     await p.locator('.dm-list .dm-row').first().waitFor()
     const dmRow = await measure(p, '.dm-list .dm-row:not(.unread)')
     atMost(off, 'DM row height (cap i-02)', dmRow.height, d.dmRow.height)

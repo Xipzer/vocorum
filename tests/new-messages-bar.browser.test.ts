@@ -50,7 +50,7 @@ test.skipIf(!behaviour)('desktop: the new-messages bar and line sit and read as 
     })
     expect(m.bar).toEqual({ left: 8, right: 16, height: 34, edge: '1px', edgeColour: 'rgba(152, 152, 160, 0.11)' })
     expect(m.weights).toEqual(['500', '600'])
-    expect(m.read).toBe('Mark as Read')
+    expect(m.read).toBe('Mark As Read')
     expect(m.solidIcon).toBe('currentColor')
     expect(m.line).toEqual({ left: 16, right: 30, tag: 13 })
   } finally { await p.context().close() }

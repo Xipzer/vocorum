@@ -8,6 +8,7 @@ import { ErrorNote, FormError } from '../ErrorNote.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { LoadingMark } from '../LoadingRows.tsx'
+import { W } from '../menu-words.ts'
 import { appPlatform } from '../native.ts'
 import { handling } from '../perf.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from '../Sheet.tsx'
@@ -47,9 +48,9 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
 function chatMenu(dock: Dock): SheetSpec['groups'] {
   return [
     [
-      { label: 'Name and devices', icon: 'pencil', leads: true, run: () => openAsk({ kind: 'people', dock: dock.id }) },
+      { label: 'Name and Devices', icon: 'pencil', leads: true, run: () => openAsk({ kind: 'people', dock: dock.id }) },
       // One that stopped for all can only be ended.
-      ...(standing(dock) === 'stopped' ? [] : [{ label: 'Make the chat anew', icon: 'retry' as const, leads: true, run: () => openAsk({ kind: 'repair', dock: dock.id }) }]),
+      ...(standing(dock) === 'stopped' ? [] : [{ label: 'Make the Chat Anew', icon: 'retry' as const, leads: true, run: () => openAsk({ kind: 'repair', dock: dock.id }) }]),
     ],
     [{ label: 'Undock', icon: 'leave', red: true, leads: true, run: () => openAsk({ kind: 'undock', dock: dock.id }) }],
   ]
@@ -295,8 +296,8 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
     at,
     title: name,
     groups: [
-      [{ label: 'Copy Text', icon: 'copy', run: () => void copyText(message.text) }],
-      [{ label: 'Delete on this device', icon: 'trash', red: true, run: () => void run('delete', { dock: dock.id, message: message.id }, () => gone(dock.id, message.id)) }],
+      [{ label: W.copyText, icon: 'copy', run: () => void copyText(message.text) }],
+      [{ label: 'Delete on This Device', icon: 'trash', red: true, run: () => void run('delete', { dock: dock.id, message: message.id }, () => gone(dock.id, message.id)) }],
     ],
   }))
   // Several devices of one person write as that person; the device is said on the name.

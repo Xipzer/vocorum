@@ -59,8 +59,8 @@ const PRESSES: Press[] = [
     ready: async (p) => { await last(p).hover(); await last(p).getByRole('button', { name: /reaction/i }).first().click(); await p.locator('.emoji-picker .emoji-cell').first().waitFor() },
     press: (p) => p.locator('.emoji-picker .emoji-cell').first().click(), done: () => f.hub.twin.prisma.reaction.count({ where: { userId: f.owner } }) },
   { name: 'a reminder', at: () => f.demo.website.id,
-    ready: async (p) => { await menu(p, /Remind/); await p.getByRole('menuitem', { name: /Remind/ }).first().click(); await p.getByRole('menuitem', { name: /hour|minutes/ }).first().waitFor() },
-    press: (p) => p.getByRole('menuitem', { name: /hour|minutes/ }).first().click(), done: (p) => listed(p, '/client/schedules') },
+    ready: async (p) => { await menu(p, /Remind/); await p.getByRole('menuitem', { name: /Remind/ }).first().click(); await p.getByRole('menuitem', { name: /hour|minutes/i }).first().waitFor() },
+    press: (p) => p.getByRole('menuitem', { name: /hour|minutes/i }).first().click(), done: (p) => listed(p, '/client/schedules') },
 ]
 
 test.skipIf(!behaviour)('a press in the gap waits for the hub and happens once', async () => {

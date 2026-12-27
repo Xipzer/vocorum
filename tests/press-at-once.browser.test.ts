@@ -262,7 +262,7 @@ test.skipIf(!behaviour)('in the menu of a thread: closed, muted and a favourite 
     const muting = await door(p, '**/client/notifications/*')
     await menu()
     await row(p, 'Mute Thread').click()
-    await row(p, 'For 1 hour').click()
+    await row(p, 'For 1 Hour').click()
     await menu()
     await p.getByRole('menuitem', { name: 'Unmute Thread' }).waitFor()
     await p.keyboard.press('Escape')

@@ -223,7 +223,7 @@ async function working(name: string) {
 const atWork = (p: Page, id: string) => p.locator(`[data-nav="${id}"][data-thread-activity="busy"]`).waitFor()
 const stop = async (p: Page, id: string) => {
   await row(p, id).click({ button: 'right' })
-  await p.getByRole('menuitem', { name: 'Stop the run', exact: true }).click()
+  await p.getByRole('menuitem', { name: 'Stop the Run', exact: true }).click()
 }
 
 test.skipIf(!behaviour)('Stop the run chosen while the hub is away stops the run once it is back (desktop)', async () => {

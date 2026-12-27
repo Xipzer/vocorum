@@ -37,7 +37,7 @@ for (const [what, first, words, then, now] of kinds) test.skipIf(!behaviour)(`${
     const messages = async (p: Page) => {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.getByRole('button', { name: 'Channels' }).first().tap()
-      await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+      await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
     }
     const line = list.locator('.dm-list .dm-row', { hasText: 'robin' }).locator('.dm-last'), card = chat.locator(`.thread-card[href="#/c/${thread.id}"]`).first().locator('.thread-card-last')
     const text = async (of: Locator) => (await of.textContent({ timeout: 500 }).catch(() => ''))!.trim()

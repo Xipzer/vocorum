@@ -40,7 +40,7 @@ for (const [name, size, at] of [['a phone', { width: 390, height: 844 }, 32], ['
       const row = p.locator('.dm-list .dm-row', { hasText: 'robin' }).locator('.presence')
       if (!(await row.count())) {
         await p.getByRole('button', { name: 'Channels' }).first().tap()
-        await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+        await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
       }
       expect(shown.status).toBe(await row.getAttribute('class'))
     } finally { await p.context().close() }

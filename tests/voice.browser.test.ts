@@ -332,14 +332,14 @@ test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys
   const menu = page.getByRole('menu')
   await plus.focus()
   await page.keyboard.press('Enter')
-  await expect(menu.getByRole('menuitem').allTextContents()).resolves.toEqual(['Upload a file', 'Schedule message', 'Record voice message'])
+  await expect(menu.getByRole('menuitem').allTextContents()).resolves.toEqual(['Upload a File', 'Schedule Message', 'Record Voice Message'])
   // Above the button, its left edge on the button's.
   const [b, m] = [(await plus.boundingBox())!, (await menu.boundingBox())!]
   expect(m.y + m.height).toBeLessThanOrEqual(b.y)
   expect(Math.round(m.x)).toBe(Math.round(b.x))
-  await page.waitForFunction(() => document.activeElement?.textContent === 'Upload a file', null, { polling: 'raf' })
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Upload a File', null, { polling: 'raf' })
   await page.keyboard.press('ArrowDown')
-  await page.waitForFunction(() => document.activeElement?.textContent === 'Schedule message', null, { polling: 'raf' })
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Schedule Message', null, { polling: 'raf' })
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Add to message', null, { polling: 'raf' })
@@ -352,7 +352,7 @@ test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys
   await page.locator('.composer textarea').fill('Later, please')
   await plus.click()
   await menu.getByRole('menuitem', { name: 'Schedule message' }).click()
-  await page.getByRole('menuitem', { name: /In 1 hour/ }).waitFor()
+  await page.getByRole('menuitem', { name: /In 1 Hour/ }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByRole('menu').waitFor({ state: 'detached' })
 
@@ -1332,12 +1332,12 @@ test.skipIf(!ready)('the hub is away: the note waits in the chat as a message, t
         expect(await waiting.getByRole('button', { name: 'Retry', exact: true }).isVisible()).toBe(false)
         await waiting.locator('.send-waiting-text').click()
         const sheet = p.locator('.sheet-layer')
-        for (const label of ['Retry', 'Save audio', 'Delete']) await sheet.getByText(label, { exact: true }).waitFor()
+        for (const label of ['Retry', 'Save Audio', 'Delete']) await sheet.getByText(label, { exact: true }).waitFor()
         if (process.env['NEVER_LOST_SHOTS']) await p.screenshot({ path: path.join(process.env['NEVER_LOST_SHOTS'], 'after-voice-waiting-sheet-phone.png'), animations: 'disabled' })
         await p.keyboard.press('Escape')
         await sheet.waitFor({ state: 'detached' })
       } else {
-        for (const name of ['Retry', 'Save audio', 'Delete']) expect(await waiting.getByRole('button', { name, exact: true }).count()).toBe(1)
+        for (const name of ['Retry', 'Save Audio', 'Delete']) expect(await waiting.getByRole('button', { name, exact: true }).count()).toBe(1)
       }
       // The box is free: a second note is recorded while the first waits, and waits after it.
       await record()

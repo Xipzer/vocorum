@@ -96,7 +96,7 @@ const openServerSettings = async (p: Page) => {
   await p.locator('.settings-scrim, .settings-layer').first().waitFor({ state: 'detached' })
   await p.locator('.side-title').click()
   await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
-  await dialog(p, 'Server settings').waitFor()
+  await dialog(p, 'Server Settings').waitFor()
 }
 // A button's fill against the token it should wear, in the Vocorum theme and in Dark (buttons ease
 // their fill, so each theme is polled).
@@ -168,7 +168,7 @@ test.skipIf(!ready)('settings: server notification default, Esc closes', async (
   await dialog(page).getByRole('heading', { name: 'Notifications' }).waitFor()
   await dialog(page).getByRole('radiogroup', { name: 'Server default' }).getByText('All messages').click()
   await expect.poll(async () => (await notificationsState(page)).settings[t.config.guildId]?.level).toBe('all')
-  await expect.poll(() => dialog(page).getByRole('radio', { name: /All messages/ }).isChecked()).toBe(true)
+  await expect.poll(() => dialog(page).getByRole('radio', { name: /All Messages/ }).isChecked()).toBe(true)
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
   // The app behind is usable again.
@@ -261,7 +261,7 @@ test.skipIf(!ready)('settings: display name, then a channel created, edited and 
 
   // Edit opens the channel's own settings.
   await dialog(page).getByRole('button', { name: 'Edit release-notes' }).click()
-  const channel = dialog(page, 'Channel settings')
+  const channel = dialog(page, 'Channel Settings')
   await channel.waitFor()
   await channel.getByRole('textbox', { name: 'Topic' }).fill('What shipped, per version')
   const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname.endsWith('/settings'))
@@ -306,9 +306,9 @@ test.skipIf(!ready)('settings: user settings are a centred dialog, server settin
   await openServerSettings(page)
   await expect.poll(() => box('.settings-layer')).toEqual([0, 0, 1280, 800])
   await expect(page.locator('.settings-scrim').count()).resolves.toBe(0)
-  await expect(dialog(page, 'Server settings').getByRole('button', { name: 'My Account', exact: true }).count()).resolves.toBe(0)
+  await expect(dialog(page, 'Server Settings').getByRole('button', { name: 'My Account', exact: true }).count()).resolves.toBe(0)
   await page.keyboard.press('Escape')
-  await dialog(page, 'Server settings').waitFor({ state: 'detached' })
+  await dialog(page, 'Server Settings').waitFor({ state: 'detached' })
 })
 
 test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the foot of full-screen settings, clear of the page's title", async () => {
@@ -324,8 +324,8 @@ test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the f
     // In the chat it sits 8px under the 49px header, once it has come in.
     await expect.poll(async () => Math.round((await pill.boundingBox())!.y)).toBe(57)
     await openServerSettings(q)
-    await dialog(q, 'Server settings').getByRole('button', { name: 'Notification Settings', exact: true }).click()
-    const title = dialog(q, 'Server settings').locator('.settings-title')
+    await dialog(q, 'Server Settings').getByRole('button', { name: 'Notification Settings', exact: true }).click()
+    const title = dialog(q, 'Server Settings').locator('.settings-title')
     await title.waitFor()
     const heading = await title.boundingBox()
     // The title's line runs under where the pill would be; the pill is 24px above the window's foot instead.
@@ -883,7 +883,7 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
   expect((BigInt(everyone.deny) & (1n << 10n)) !== 0n).toBe(true)
   // Its Permissions page shows it as private.
   await dialog(page).getByRole('button', { name: 'Edit secret-plans' }).click()
-  const channel = dialog(page, 'Channel settings')
+  const channel = dialog(page, 'Channel Settings')
   await channel.getByRole('button', { name: 'Permissions', exact: true }).click()
   await expect.poll(() => channel.getByRole('switch', { name: 'Private channel' }).getAttribute('aria-checked')).toBe('true')
   await page.keyboard.press('Escape')
@@ -931,7 +931,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async 
   for (const [i, name] of sections.entries()) {
     if (name === 'Overview') await openServerSettings(p)
     await dialog(p).getByRole('button', { name, exact: true }).click()
-    if (name === 'Devices') await dialog(p).getByRole('heading', { name: 'Current device', exact: true }).waitFor()
+    if (name === 'Devices') await dialog(p).getByRole('heading', { name: 'Current Device', exact: true }).waitFor()
     // The page is called what its row in the list is, and a button does not say again what stands beside it.
     await dialog(p).locator('.settings-title', { hasText: new RegExp(`^${name}$`) }).waitFor({ state: 'attached' })
     const twice = await dialog(p).locator('.settings-group-head').evaluateAll((heads) => heads.filter((h) => [...h.querySelectorAll('button')].some((b) => b.textContent?.trim() === h.querySelector('h3')?.textContent?.trim())).map((h) => h.textContent))
@@ -956,7 +956,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async 
   await openServerSettings(p)
   await dialog(p).getByRole('button', { name: 'Channels', exact: true }).click()
   await dialog(p).getByRole('button', { name: 'Edit kimaki' }).click()
-  const channel = dialog(p, 'Channel settings')
+  const channel = dialog(p, 'Channel Settings')
   for (const name of ['Overview', 'Notifications', 'Output view', 'Permissions', 'Delete Channel']) {
     await channel.getByRole('button', { name, exact: true }).click()
     await p.waitForTimeout(250)

@@ -40,7 +40,7 @@ async function settings(name: string, answer: (n: number) => Answer | Promise<An
     return (JSON.parse(String(row.availableTags)) as Array<{ id: string; name: string; moderated: boolean; emoji_name: string | null }>)
   }
   const names = async () => (await saved()).map((t) => t.name)
-  return { p, sent, dialog, saved, names, tag: dialog.getByRole('textbox', { name: 'Tag name', exact: true }), field: dialog.getByRole('textbox', { name: 'New tag name' }) }
+  return { p, sent, dialog, saved, names, tag: dialog.getByRole('textbox', { name: 'Tag Name', exact: true }), field: dialog.getByRole('textbox', { name: 'New tag name' }) }
 }
 
 for (const failure of ['refuse', 'drop'] as const) {

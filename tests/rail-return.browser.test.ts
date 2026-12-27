@@ -57,7 +57,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       await fixtures(p, false, home)
       const icons = p.locator(servers)
-      const dms = p.locator('.rail button[aria-label="Direct messages"]')
+      const dms = p.locator('.rail button[aria-label="Direct Messages"]')
       expect(await dms.count()).toBe(Number(home))
       const box = p.locator('.composer textarea')
       await box.fill('Keep this draft')

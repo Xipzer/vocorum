@@ -206,7 +206,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
   // Each ask has its own number: one that begins as the last dialog goes is a new dialog, not that one kept.
   const asks = useRef(0)
   const [limiting, setLimiting] = useState<{ a: PlanAccount; name: string; ask: number } | null>(null)
-  const limit = (a: PlanAccount) => (a.kind === 'plan' ? a.own_limit_on && { label: 'Usage limit', icon: 'pencil' as const, sub: ownLimitText(a) || undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : limits ? { label: 'Monthly limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : undefined)
+  const limit = (a: PlanAccount) => (a.kind === 'plan' ? a.own_limit_on && { label: 'Usage Limit', icon: 'pencil' as const, sub: ownLimitText(a) || undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : limits ? { label: 'Monthly Limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : undefined)
   const act = (a: PlanAccount, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)), limit(a))
   // A key asks first (account-actions.ts activate); a login is made active at once.
   const use = (row: string, a: PlanAccount, machine: string, at?: SheetAt) => {

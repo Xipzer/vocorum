@@ -1619,7 +1619,7 @@ const MessageItem = memo(function MessageItem({
         onSheet({
           at: below(button), title: 'Remove link previews?', confirm: true,
           subtitle: 'This hides the previews for everyone. The message and its links stay.',
-          groups: [[{ label: 'Remove previews', icon: 'close', red: true, run: () => void remove() }, { label: 'Cancel', run: () => {} }]],
+          groups: [[{ label: 'Remove Previews', icon: 'close', red: true, run: () => void remove() }, { label: 'Cancel', run: () => {} }]],
         })
       }
     : undefined
@@ -1641,7 +1641,7 @@ const MessageItem = memo(function MessageItem({
             <Emoji immediate emoji={emoji} />
           </button>
         )} />,
-        <button key="add" role="menuitem" className="sheet-quick add" onClick={() => finish(() => addReaction(at))} aria-label="Add reaction">
+        <button key="add" role="menuitem" className="sheet-quick add" onClick={() => finish(() => addReaction(at))} aria-label={W.addReaction}>
           <Icon name="smile" size={24} />
         </button>,
         <p key="tap" className="sheet-double-tap">
@@ -1960,7 +1960,7 @@ const MessageItem = memo(function MessageItem({
             {reactionsShown.map((r) => (
               <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} still={!mayReact && (reads || !r.me)} />
             ))}
-            {mayReact && <button className="reaction add" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
+            {mayReact && <button className="reaction add" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label={W.addReaction} title={W.addReaction}>
               <Icon name="smile" size={20} />
             </button>}
           </div>
@@ -1980,7 +1980,7 @@ const MessageItem = memo(function MessageItem({
         {bookmarks && <button onClick={toggleBookmark} aria-label={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'} title={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'}><Icon name={bookmarked ? 'bookmarked' : 'bookmark'} size={20} /></button>}
         {pinOk && <button onClick={() => changePin(null)} aria-label={message.pinned ? W.unpinMessage : W.pinMessage} title={message.pinned ? W.unpinMessage : W.pinMessage}><Icon name="pin" size={20} /></button>}
         {!reads && <>
-          {mayReact && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction"><Icon name="smile" size={20} /></button>}
+          {mayReact && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label={W.addReaction} title={W.addReaction}><Icon name="smile" size={20} /></button>}
           {!closed && <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>}
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
         </>}
@@ -1992,7 +1992,7 @@ const MessageItem = memo(function MessageItem({
           </button>
         ))}
         {mayReact && <i className="actions-rule" />}
-        {mayReact && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
+        {mayReact && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label={W.addReaction} title={W.addReaction}>
           <Icon name="smile" size={20} />
         </button>}
         {/* As Discord's: Reply on another person's message, Edit on your own, then Forward; Pin is under More. */}
@@ -2980,8 +2980,8 @@ export function Chat({
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
           ...(hasAgent && !split && isDesktop() && folded() ? [{ label: 'Agent', icon: 'robot' as const, run: onAgent! }] : []),
           ...(!dm && !guest && onWorkspace && isDesktop() && folded() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []),
-          ...(!dm && !guest && !noAgents ? [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, leads: true, run: onLinks }] : []),
-          ...(isThread && !guest && hasAsked() ? [{ label: 'What you asked', icon: 'check' as const, leads: true, run: () => sessionActions.asked?.(channel.id) }] : []),
+          ...(!dm && !guest && !noAgents ? [{ label: `Linked Sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, leads: true, run: onLinks }] : []),
+          ...(isThread && !guest && hasAsked() ? [{ label: 'What You Asked', icon: 'check' as const, leads: true, run: () => sessionActions.asked?.(channel.id) }] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
@@ -4393,7 +4393,7 @@ export function Chat({
               {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${nearDay(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
             </button>
             <button className="new-bar-read" onClick={markRead}>
-              Mark as Read
+              {W.markAsRead}
               <Icon name="markRead" size={18} />
             </button>
             <button className="new-bar-close" onClick={markRead} aria-label={W.markAsRead}>
@@ -4577,13 +4577,13 @@ export function Chat({
             <div className="present-bar">
               <span>You're viewing older messages</span>
               <button onClick={toPresent}>
-                Jump to present
+                Jump To Present
                 <Icon name="down" size={16} />
               </button>
             </div>
           )}
           {away && (
-            <button className="present-button" onClick={toPresent} aria-label="Jump to present"
+            <button className="present-button" onClick={toPresent} aria-label="Jump To Present"
               onTouchStart={handling('touchstart', e => { presentTouch.current = e.touches.length === 1 ? e.touches[0] : undefined })}
               onTouchMove={handling('touchmove', e => {
                 const start = presentTouch.current, t = e.touches[0]

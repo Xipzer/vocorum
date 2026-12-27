@@ -84,7 +84,7 @@ test.skipIf(!behaviour)("Settings' cog turns half a turn on hover as Discord's, 
 test.skipIf(!behaviour)("Home on the rail is Vocorum's own mark, named Direct Messages", async () => {
   const p = await open('vocorum', { homeIcon: 'onyx-liquid' })
   try {
-    const home = p.locator('.rail-item[aria-label="Direct messages"]')
+    const home = p.locator('.rail-item[aria-label="Direct Messages"]')
     // A retired icon uses the same replacement as Settings.
     expect(await home.locator('.rail-home img').getAttribute('src')).toBe('/icons/onyx-satin.svg')
     await home.hover()

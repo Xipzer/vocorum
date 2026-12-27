@@ -80,7 +80,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await p.evaluate((to) => { location.hash = to }, `#/c/${id}`)
     if (mode === 'desktop') {
       await press(p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }))
-      await press(p.getByRole('menuitem', { name: /^Linked sessions \([1-9]/ }))
+      await press(p.getByRole('menuitem', { name: /^Linked Sessions \([1-9]/ }))
     }
     else {
       await press(p.locator('.chat-header .chat-title'))

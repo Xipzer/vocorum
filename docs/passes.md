@@ -1,6 +1,6 @@
 # Passes
 
-A pass opens one thread to one other Vocorum and ends by itself. The owner presses "Copy pass" in the thread's menu and sends
+A pass opens one thread to one other Vocorum and ends by itself. The owner presses "Copy Pass" in the thread's menu and sends
 the link to a friend; the friend writes "go talk to this one" with it to an agent of theirs. That agent can then read that thread and
 ask about it. Nothing else is opened, and nobody needs an account, a port or a network in common.
 

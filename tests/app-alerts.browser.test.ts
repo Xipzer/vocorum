@@ -78,7 +78,7 @@ test.skipIf(!ready)('the page shows what the app keeps: on for a device that nev
   expect((await owner.json('/client/state')).notifications.push_subscribed).toBe(false)
   const page = await open(['alerts'])
   await expect.poll(() => says(page)).toBe('on')
-  await press(page, 'Turn off notifications on this device')
+  await press(page, 'Turn Off Notifications on This Device')
   await expect.poll(() => says(page)).toBe('off')
   // The app is started again (the page loads afresh; the app's file is as he left it): still off.
   await page.reload()
@@ -88,7 +88,7 @@ test.skipIf(!ready)('the page shows what the app keeps: on for a device that nev
   // The hub's state comes again (a reconnect): it does not put the hub's answer over the app's.
   await page.evaluate(() => fetch('/client/state'))
   expect(await says(page)).toBe('off')
-  await press(page, 'Turn on notifications on this device')
+  await press(page, 'Turn On Notifications on This Device')
   await expect.poll(() => says(page)).toBe('on')
   await page.reload()
   await page.locator('.system-pop').first().waitFor({ state: 'attached' })
@@ -103,7 +103,7 @@ test.skipIf(!ready)('turning them on while the system refuses the app\'s notific
   await page.locator('.system-pop').first().waitFor({ state: 'attached' })
   await page.waitForTimeout(1000)
   expect(await says(page)).toBe('off')
-  await press(page, 'Turn on notifications on this device')
+  await press(page, 'Turn On Notifications on This Device')
   await page.getByText('Notifications for Vocorum are off in System Settings. Turn them on there first.').first().waitFor()
   expect(await says(page)).toBe('off')
   await page.context().close()

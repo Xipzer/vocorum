@@ -53,7 +53,7 @@ for (const theme of ['vocorum', 'dark']) {
       const choosers: boolean[] = []
       p.on('filechooser', chooser => choosers.push(chooser.isMultiple()))
       await p.keyboard.press('Control+Shift+u')
-      const action = p.getByRole('menuitem', { name: 'Upload a file', exact: true })
+      const action = p.getByRole('menuitem', { name: 'Upload a File', exact: true })
       await action.waitFor()
       await frames(p)
       expect.soft(await focused(action)).toBe(true)
@@ -188,7 +188,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect(await file.count()).toBe(0)
       await box.fill('Second draft')
       await p.keyboard.press('Control+Shift+u')
-      await p.getByRole('menuitem', { name: 'Upload a file', exact: true }).waitFor()
+      await p.getByRole('menuitem', { name: 'Upload a File', exact: true }).waitFor()
       await p.keyboard.press('Control+[')
       await p.locator('.sheet').waitFor({ state: 'detached' })
       await expect.poll(() => layers(p)).toBe(0)

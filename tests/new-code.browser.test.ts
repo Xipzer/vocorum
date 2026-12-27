@@ -107,14 +107,14 @@ test.skipIf(!behaviour)('a hub only this computer reaches: the code without a pi
 test.skipIf(!ready)('signing out the only device says how to come back', async () => {
   const { p, page } = await members('desktop', { section: 'Devices' })
   const only = async (route: any) => { const response = await route.fetch(), json = await response.json(); await route.fulfill({ response, json: { ...json, devices: json.devices.filter((d: any) => d.current) } }) }
-  const own = () => page.getByRole('button', { name: 'Sign out', exact: true }).first().click()
+  const own = () => page.getByRole('button', { name: 'Log Out', exact: true }).first().click()
   await own()
-  await page.getByText('Sign out this device? You will need a new pairing code.').waitFor()
+  await page.getByText('Log out this device? You will need a new pairing code.').waitFor()
   await p.route('**/client/devices', only)
   await p.locator('.settings-nav-item', { hasText: 'Accessibility' }).first().click()
   await p.locator('.settings-nav-item', { hasText: 'Devices' }).first().click()
   await own()
-  await page.getByText('Sign out your only device? To come back, run this on the hub’s computer:').waitFor()
+  await page.getByText('Log out your only device? To come back, run this on the hub’s computer:').waitFor()
   await page.getByRole('button', { name: /^Copy vocorum pair \w/ }).waitFor()
   await shoot(p, 'only')
   await p.context().close()

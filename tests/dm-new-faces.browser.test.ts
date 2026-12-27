@@ -18,7 +18,7 @@ for (const [size, across] of [['phone', 32], ['desktop', 24]] as const) test.ski
   try {
     await f.go(p, `#/c/${f.demo.website.id}`)
     if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
-    await p.locator('.rail-item[aria-label="Direct messages"]').first().click()
+    await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
     await p.getByRole('button', { name: /New message/i }).first().click()
     const face = p.locator('.sheet-item', { hasText: 'robin' }).locator('> .avatar')
     await face.waitFor()

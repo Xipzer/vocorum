@@ -27,7 +27,7 @@ test.skipIf(!ready)('phone app: a muted parent is never offered as a local unmut
       }
     }
     expect(await settings.innerText()).toContain('Channel muted')
-    await p.getByRole('menuitem', { name: 'For 15 minutes', exact: true }).tap()
+    await p.getByRole('menuitem', { name: 'For 15 Minutes', exact: true }).tap()
     await expect.poll(() => p.evaluate(async id => (await (await fetch('/client/notifications')).json()).settings[id]?.muted_until ?? 0, thread.id)).toBeGreaterThan(Date.now())
     await p.locator('.channel-page-acts').getByRole('button', { name: 'Notifications' }).tap()
     await p.getByRole('menuitem', { name: /^Unmute Thread/ }).tap()
@@ -92,7 +92,7 @@ test.skipIf(!behaviour)('phone app: a busy thread keeps its parent, and the bell
     const bell = p.locator('.channel-page-acts').getByRole('button', { name: 'Notifications' })
     await p.locator('.chat-title').tap()
     await bell.tap()
-    await p.getByRole('menuitem', { name: 'For 1 hour', exact: true }).tap()
+    await p.getByRole('menuitem', { name: 'For 1 Hour', exact: true }).tap()
     const muted = () => p.evaluate(async id => (await (await fetch('/client/notifications')).json()).settings[id]?.muted_until ?? 0, thread.id)
     await expect.poll(muted).toBeGreaterThan(Date.now() + 59 * 60_000)
     await bell.tap()

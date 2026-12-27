@@ -1,4 +1,4 @@
-// His own profile on the iPad (R167). Scrolled, his round picture and "Set a custom status"
+// His own profile on the iPad (R167). Scrolled, his round picture and "Set Custom Status"
 // stood still over the tabs and the rows that went by under them: both were placed by the sheet, not by the box in it
 // that scrolls. And held, his name opened a small menu loose over the chat, where Discord's is a sheet from the foot.
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -74,7 +74,7 @@ for (const { name, width, height } of SIZES) {
         }
       })
       expect(got).toEqual({ middle: width / 2, foot: height, width: Math.min(width, 500), dim: true, title: 'Change Online Status', heading: 'Online Status',
-        rows: ['Online', 'Idle', 'Do Not Disturb', 'Invisible', 'Set a custom status'], dots: [16, 16, 16, 16], colours: 4 })
+        rows: ['Online', 'Idle', 'Do Not Disturb', 'Invisible', 'Set Custom Status'], dots: [16, 16, 16, 16], colours: 4 })
       await p.getByRole('menuitemradio', { name: 'Idle' }).tap()
       await expect.poll(() => p.locator('.user-panel-name small').innerText()).toBe('Idle')
     } finally { await p.context().close() }

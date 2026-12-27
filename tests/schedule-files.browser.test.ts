@@ -23,7 +23,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await p.getByRole('button', { name: 'Add to message' }).click()
     if (size === 'phone') await p.locator('.attach-sheet, .attach-bar').getByRole('button', { name: 'Schedule' }).first().click()
     else await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
   }
   const kept = async () => (await f.hub.schedules['rows']("status = 'pending' ORDER BY created_at", [])).map((s) => [s.content, s.files?.map((x) => x.filename)])
   try {
@@ -68,7 +68,7 @@ for (const back of ['after', 'before'] as const) test.skipIf(!behaviour)(`the ch
     await p.locator('.composer input[type=file]').first().setInputFiles(FILES[0]!)
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.website.id)
     await p.getByPlaceholder('Message #website').waitFor()
     uploading.resolve()

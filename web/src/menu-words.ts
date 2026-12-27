@@ -1,7 +1,12 @@
-// The words of every menu item Discord also has, as Discord writes them, in Discord's casing (its
-// desktop menus: thread More, channel, category and server menus, message menu; its user and link
-// menus). Every menu takes them from here, so one item reads the same wherever it appears. Items
-// Discord does not have keep our own words where they are made (tests/menu-words.test.ts).
+// How a label is written, everywhere (tests/menu-words.test.ts):
+// - What Discord has too is written as Discord writes it, in a menu and anywhere else: "Server Name", "Mark As Read", "Log Out".
+// - A row of a menu has capitals like its neighbours, ours too: "Show as Output Feed". Small words stay small, and a row that
+//   only says why there is nothing to choose is a sentence.
+// - All else of ours has one capital: "Setup and health".
+//
+// Below: the words of every menu item Discord also has (its desktop menus: thread More, channel, category and server menus,
+// message menu; its user and link menus). Every menu takes them from here, so one item reads the same wherever it appears.
+// Items Discord does not have keep our own words where they are made.
 export const W = {
   jumpToTop: 'Jump To Top',
   markAsRead: 'Mark As Read',

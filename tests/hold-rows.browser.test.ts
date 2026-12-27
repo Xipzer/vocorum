@@ -81,7 +81,7 @@ const SURFACES: Surface[] = [
     await p.locator('.inbox-button:visible').first().tap()
     return p.locator('.inbox-panel .notif', { hasText: 'Planting tray 1' }).first()
   } },
-  { name: 'search', menu: ['Remove From Recent'], never: /^(Remove|Actions for|More)\b/, quick: ['Remove flamingo feathers'], open: async (p, phone) => {
+  { name: 'search', menu: ['Remove from Recent'], never: /^(Remove|Actions for|More)\b/, quick: ['Remove flamingo feathers'], open: async (p, phone) => {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     const key = await p.evaluate(async () => { const s = await (await fetch('/client/state')).json(); return `recent-searches:${s.bot.id}:${s.device.id}:${s.me.id}` })
     await p.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify(['flamingo feathers', 'heron'])), { key })

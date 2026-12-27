@@ -252,10 +252,10 @@ export async function disablePush(): Promise<string> {
   return 'Notifications are off for this device.'
 }
 
-export const LEVEL_TEXT: Record<NotifyLevel, string> = { all: 'All messages', mentions: 'Only @mentions', nothing: 'Nothing' }
+export const LEVEL_TEXT: Record<NotifyLevel, string> = { all: 'All Messages', mentions: 'Only @mentions', nothing: 'Nothing' }
 const HOUR = 3_600_000
 // How long a mute can last. "Until I turn it back on" is a time far away, told apart by being over a year off.
-export const MUTE_FOR = { '15 minutes': 15 * 60_000, '1 hour': HOUR, '3 hours': 3 * HOUR, '8 hours': 8 * HOUR, '24 hours': 24 * HOUR }
+export const MUTE_FOR = { '15 Minutes': 15 * 60_000, '1 Hour': HOUR, '3 Hours': 3 * HOUR, '8 Hours': 8 * HOUR, '24 Hours': 24 * HOUR }
 export const FOREVER = 100 * 365 * 24 * HOUR
 export const forever = (until: number) => until > Date.now() + 365 * 24 * HOUR
 const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${untilTime(t)}`}`
@@ -287,9 +287,9 @@ export function serverMuteAction(state: HubState, id: string, at: SheetAt, open:
 function levelActions(state: HubState, place: Channel, set: Setter, withDefault: boolean): SheetAction[] {
   const own = state.notifications?.settings[place.id]?.level ?? null
   const chosen = withDefault ? own : effective(state, place).level
-  const above = THREAD_TYPES.has(place.type) ? 'channel' : place.type !== 4 && place.type !== -1 && byId(state.channels, place.parent_id ?? '')?.type === 4 ? 'category' : 'server'
+  const above = THREAD_TYPES.has(place.type) ? 'Channel' : place.type !== 4 && place.type !== -1 && byId(state.channels, place.parent_id ?? '')?.type === 4 ? 'Category' : 'Server'
   return [
-    ...(withDefault ? [{ label: place.type === -1 ? 'Use the default' : `Use ${above} default`, sub: LEVEL_TEXT[effective(state, { ...place, id: '__none__' } as Channel).level], radio: true, checked: own === null, run: () => set({ level: null }) }] : []),
+    ...(withDefault ? [{ label: place.type === -1 ? 'Use the Default' : `Use ${above} Default`, sub: LEVEL_TEXT[effective(state, { ...place, id: '__none__' } as Channel).level], radio: true, checked: own === null, run: () => set({ level: null }) }] : []),
     ...(Object.entries(LEVEL_TEXT) as Array<[NotifyLevel, string]>).map(([l, label]) => ({ label, radio: true, checked: chosen === l, run: () => set({ level: l }) })),
   ]
 }
@@ -302,14 +302,14 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   const now = effective(state, channel)
   const set = setter(channel.id)
   const subscribed = state.notifications?.push_subscribed
-  const mentions: SheetAction[] = channel.type !== -1 && !isGuest(state) ? [{ label: 'Mentions in this chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
+  const mentions: SheetAction[] = channel.type !== -1 && !isGuest(state) ? [{ label: 'Mentions in This Chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
   const levels = levelActions(state, channel, set, true)
   const device: SheetAction[] = subscribed
     ? [
-        { label: 'Send a test notification', icon: 'send', run: () => void orNotDone(api.pushTest(), 'The test was not sent.').then((r) => { if (r.sent) store.notice('Test sent to this device.'); else store.fail('The test could not be delivered.') }, store.failed) },
-        { label: 'Turn off notifications on this device', icon: 'silent', red: true, run: () => void switchPush(false) },
+        { label: 'Send a Test Notification', icon: 'send', run: () => void orNotDone(api.pushTest(), 'The test was not sent.').then((r) => { if (r.sent) store.notice('Test sent to this device.'); else store.fail('The test could not be delivered.') }, store.failed) },
+        { label: 'Turn Off Notifications on This Device', icon: 'silent', red: true, run: () => void switchPush(false) },
       ]
-    : [{ label: 'Turn on notifications on this device', icon: 'bell', run: () => void switchPush(true) }]
+    : [{ label: 'Turn On Notifications on This Device', icon: 'bell', run: () => void switchPush(true) }]
   // Unmute only clears this place. A parent mute must not turn the local
   // action into an Unmute that does nothing, even when both places are muted.
   const until = state.notifications?.settings[channel.id]?.muted_until ?? null

@@ -26,7 +26,7 @@ afterAll(async () => { if (ready) await f.stop() })
 const messages = async (p: Page) => {
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()
-  await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+  await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
   await p.locator('.dm-list').waitFor()
 }
 const font = (p: Page, selector: string) => p.locator(selector).first().evaluate((el) => getComputedStyle(el).fontSize)
@@ -37,7 +37,7 @@ for (const width of [390, 430])
     try {
       await messages(p)
       const head = p.locator('.side-head')
-      expect(await head.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()))).toEqual(['Find a conversation', 'Add Friends', 'New message'])
+      expect(await head.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()))).toEqual(['Find a conversation', 'Add Friends', 'New Message'])
       expect(await p.locator('.dm-list .dm-head').count()).toBe(0)
       expect(await head.getByRole('textbox').count()).toBe(0)
       // Search: the field in the buttons' place, focused; Cancel puts them back.
@@ -170,7 +170,7 @@ test.skipIf(!behaviour)('an iPad: the Messages list has Discord\'s head and two-
     const row = p.locator('.dm-list .dm-row', { hasText: 'robin' })
     await row.waitFor()
     const head = p.locator('.side-head')
-    expect(await head.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()))).toEqual(['Find a conversation', 'Add Friends', 'New message'])
+    expect(await head.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()))).toEqual(['Find a conversation', 'Add Friends', 'New Message'])
     expect(await head.locator('.side-title').innerText()).toMatch(/^Messages\s*$/)
     const panel = (await head.boundingBox())!
     const find = (await head.locator('.dm-find').boundingBox())!

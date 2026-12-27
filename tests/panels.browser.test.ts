@@ -56,7 +56,7 @@ test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', 
   }
   await message.hover()
   // As on Discord the toolbar has Forward where Pin was: Pin is under More.
-  expect(await message.locator('.message-actions').getByRole('button').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')).slice(-4))).toEqual(['Add reaction', 'Reply', 'Forward', 'More'])
+  expect(await message.locator('.message-actions').getByRole('button').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')).slice(-4))).toEqual(['Add Reaction', 'Reply', 'Forward', 'More'])
   await message.locator('.message-actions').getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'Pin Message', exact: true }).click()
   const confirmation = page.locator('.sheet.confirm')
@@ -314,7 +314,7 @@ test.skipIf(!ready)("linked sessions: links Kimaki records itself (session_links
   await refreshLinks()
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('menuitem', { name: /^Linked sessions \(\d+\)$/ }).click()
+  await page.getByRole('menuitem', { name: /^Linked Sessions \(\d+\)$/ }).click()
   const item = page.locator('.link-item', { hasText: 'Linked in Kimaki only' })
   await expect.poll(() => item.locator('.link-where').textContent()).toContain('liaison')
   await item.getByText('Linked in Kimaki; no message between them on this hub.', { exact: true }).waitFor()
@@ -1217,7 +1217,7 @@ test.skipIf(!ready)('fresh-eyes fixes: DMs with none open, a name kept on Esc, a
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByPlaceholder('Message #kimaki').waitFor()
   // Direct messages with nothing open: their own page, not the last channel.
-  await p.evaluate(() => (document.querySelector('.rail-item[aria-label="Direct messages"]') as HTMLElement).click())
+  await p.evaluate(() => (document.querySelector('.rail-item[aria-label="Direct Messages"]') as HTMLElement).click())
   // (Earlier tests may have opened DMs: then the newest one opens instead.)
   await expect.poll(() => p.getByPlaceholder('Message #kimaki').count()).toBe(0)
   await p.locator('.chat.no-channel, .chat-header .dm-avatar, .chat-header .title-avatar').first().waitFor()

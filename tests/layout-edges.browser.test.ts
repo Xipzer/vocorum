@@ -109,7 +109,7 @@ test.skipIf(!ready)('a docked column grows with the window in one line: no step 
       await thread(p, demo.thread.id)
       expect(await p.locator('.wide-screen').count()).toBe(0)
       await p.locator('.app > .chat > .chat-header').getByRole('button', { name: 'More', exact: true }).click()
-      await p.getByRole('menuitem', { name: /^Linked sessions/ }).click()
+      await p.getByRole('menuitem', { name: /^Linked Sessions/ }).click()
       await p.locator('.app > .side-panel').waitFor()
       const w = (await p.locator('.app > .side-panel').boundingBox())!.width
       expect(Math.abs(w - docked(width)), `docked at ${width}: ${w}`).toBeLessThan(0.5)
@@ -164,12 +164,12 @@ test.skipIf(!ready)('with the member list open, Workspace is on the toolbar or u
       if (width <= 1100) await p.locator('.members-panel').getByRole('button', { name: 'Close', exact: true }).click()
       const onToolbar = async (name: RegExp) => (await header.getByRole('button', { name }).filter({ visible: true }).count()) > 0
       const shown = await onToolbar(/^Workspace$/)
-      expect(await onToolbar(/^Services|^Linked sessions/)).toBe(false)
+      expect(await onToolbar(/^Services|^Linked sessions/i)).toBe(false)
       await header.getByRole('button', { name: 'More', exact: true }).click()
       await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
       const listed = async (name: RegExp) => (await p.getByRole('menuitem', { name }).count()) > 0
       const under = await listed(/^Workspace( · needs you)?$/)
-      expect(await listed(/^Linked sessions/)).toBe(true)
+      expect(await listed(/^Linked Sessions/)).toBe(true)
       expect(await listed(/^Services/)).toBe(false)
       expect(shown !== under, `Workspace at ${width}px with a ${side}px list: toolbar ${shown}, More ${under}`).toBe(true)
       // The header runs on over the member list, so it has the room: it stays on the toolbar.

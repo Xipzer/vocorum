@@ -27,7 +27,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     const row = p.locator(`[data-nav="${id}"][data-thread-activity="busy"]`).first()
     await row.waitFor()
     await row.click({ button: 'right' })
-    await p.getByRole('menuitem', { name: 'Stop the run', exact: true }).or(p.locator('.sheet-item', { hasText: 'Stop the run' })).first().click()
+    await p.getByRole('menuitem', { name: 'Stop the Run', exact: true }).or(p.locator('.sheet-item', { hasText: 'Stop the Run' })).first().click()
     const said = p.locator('.snackbar', { hasText: 'The run did not stop. The bot did not answer.' }).first()
     await said.waitFor()
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/stop-${size}.png` })

@@ -227,7 +227,7 @@ function readSection() {
   const layer = settingsLayer
   if (!layer) return
   const label = (layer.querySelector('.settings-nav-item[aria-current="page"] span') ?? layer.querySelector('.settings-phone-head h1'))?.textContent ?? ''
-  const names = layer.getAttribute('aria-label') === 'Channel settings' ? CHANNEL_SETTINGS : USER_SETTINGS
+  const names = layer.getAttribute('aria-label') === 'Channel Settings' ? CHANNEL_SETTINGS : USER_SETTINGS
   const section = Object.hasOwn(names, label) ? names[label]! : null
   if (section && section !== settingsSection) bump(`settings-${section}`, 'open')
   settingsSection = section

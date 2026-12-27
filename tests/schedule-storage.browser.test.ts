@@ -103,7 +103,7 @@ for (const pick of [false, true]) for (const mode of pick ? ['unchanged', 'volat
       expect(await disk()).toEqual([volatile ? (['volatile previous', 'volatile denied read'].includes(mode) ? B : null) : A, null])
       await p.getByRole('button', { name: 'Add to message' }).click()
       await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-      await p.getByRole('menuitem', { name: pick ? 'Pick a time' : /In 1 hour/ }).click()
+      await p.getByRole('menuitem', { name: pick ? 'Pick a time' : /In 1 Hour/ }).click()
       if (pick) await p.getByRole('button', { name: 'Schedule', exact: true }).click()
       await expect.poll(() => requests.length).toBe(1)
       if (['volatile peer', 'peer', 'volatile equal'].includes(mode)) {

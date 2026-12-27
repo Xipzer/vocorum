@@ -31,11 +31,11 @@ export function remindOptions(now = new Date()): { label: string; at: number }[]
   const tomorrow = at9(addDays(now, 1))
   const monday = at9(addDays(now, ((8 - now.getDay()) % 7) || 7))
   return [
-    { label: 'In 20 minutes', at: now.getTime() + 20 * 60_000 },
-    { label: 'In 1 hour', at: now.getTime() + 60 * 60_000 },
-    { label: 'In 3 hours', at: now.getTime() + 3 * 60 * 60_000 },
+    { label: 'In 20 Minutes', at: now.getTime() + 20 * 60_000 },
+    { label: 'In 1 Hour', at: now.getTime() + 60 * 60_000 },
+    { label: 'In 3 Hours', at: now.getTime() + 3 * 60 * 60_000 },
     { label: 'Tomorrow', at: tomorrow.getTime() },
-    { label: 'Next week', at: monday.getTime() },
+    { label: 'Next Week', at: monday.getTime() },
     // On a Sunday next week is tomorrow: one item for that time.
   ].filter((o, i, all) => all.findIndex((x) => remindTime(x.at) === remindTime(o.at)) === i)
 }
@@ -104,17 +104,17 @@ export function timesSheet(at: SheetAt, { now, repeat = false, choice, pick, onE
   const today = new Date()
   const nine = (days: number) => at9(addDays(today, days)).getTime()
   const options = [
-    { label: 'In 1 hour', at: today.getTime() + 3_600_000 },
+    { label: 'In 1 Hour', at: today.getTime() + 3_600_000 },
     { label: 'Tomorrow', at: nine(1) },
-    { label: 'Next week', at: nine(((8 - today.getDay()) % 7) || 7) },
+    { label: 'Next Week', at: nine(((8 - today.getDay()) % 7) || 7) },
   ]
   return {
     at,
     title: 'Schedule message',
     groups: [
-      ...(now ? [[{ label: 'Send now', icon: 'send' as const, run: now }]] : []),
+      ...(now ? [[{ label: 'Send Now', icon: 'send' as const, run: now }]] : []),
       options.map((o) => ({ label: o.label, sub: remindTime(o.at).replace(/^Tomorrow /, ''), icon: 'clock' as const, run: () => void pick({ at: o.at }).catch((e: Error) => onError(failureText(e))) })),
-      [{ label: 'Pick a time', icon: 'pencil', leads: true, run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat, choice, onPick: pick }) }],
+      [{ label: 'Pick a Time', icon: 'pencil', leads: true, run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat, choice, onPick: pick }) }],
     ],
   }
 }

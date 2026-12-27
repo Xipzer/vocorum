@@ -25,7 +25,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-const GIVE = 'Give to my agent…'
+const GIVE = 'Give to My Agent…'
 const READY = 'Read it and tell me in short where it stands and what matters for us here.'
 async function open(size: Size, at: string, touch = size !== 'desktop') {
   const p = await f.page(size, { theme: process.env['FOLD_LIGHT'] ? 'light' : 'vocorum' }, touch ? { touch: true, ios: true } : {})

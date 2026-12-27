@@ -1,6 +1,6 @@
 // Settings, as Discord's: Log Out asks first (from the settings list and the user menu); a Reduce
 // motion switch in Accessibility that stops animations whatever the system says and follows it
-// when off; Devices can sign out every other device at once, after a confirm. FOLD_SHOTS takes
+// when off; Devices can log out every other device at once, after a confirm. FOLD_SHOTS takes
 // each in both themes.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -11,7 +11,7 @@ let f: Fold
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  // Two more of his devices, for Sign out of all other devices.
+  // Two more of his devices, for Log Out All Other Devices.
   for (const name of ['Old laptop', 'Spare phone']) await f.hub.store.createDevice(name, f.owner)
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
@@ -69,14 +69,14 @@ test.skipIf(!behaviour)('Reduce motion: on, motion stops whatever the system say
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('Devices: Sign out of all other devices asks, then signs out every other one', async () => {
+test.skipIf(!behaviour)('Devices: Log Out All Other Devices asks, then logs out every other one', async () => {
   const p = await settings('Devices')
   // A device that was added and never came.
   await p.locator('.settings-list-row', { hasText: 'Old laptop' }).getByText('Not used yet', { exact: false }).waitFor()
-  const button = p.getByRole('button', { name: 'Sign out of all other devices' })
+  const button = p.getByRole('button', { name: 'Log Out All Other Devices' })
   await button.click()
-  await p.getByRole('button', { name: 'Sign out', exact: true }).last().click()
-  await p.getByText(/devices? (is|are) signed out/).waitFor()
+  await p.getByRole('button', { name: 'Log Out', exact: true }).last().click()
+  await p.getByText(/devices? (is|are) logged out/).waitFor()
   expect(await p.locator('.settings-list-row').count()).toBe(1)
   await p.context().close()
 }, 60_000)

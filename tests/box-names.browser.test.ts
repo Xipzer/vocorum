@@ -106,7 +106,7 @@ test.skipIf(!behaviour)('a scheduled message has the id, and is edited by name',
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
     const asked = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/client/schedules'))
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
     expect((await asked).postDataJSON()).toMatchObject({ channel_id: id, content: expect.stringMatching(new RegExp(`^remind <@${ids[0]}>`)) })
     await expect.poll(() => box(p).inputValue()).toBe('')
   } finally { await p.context().close() }

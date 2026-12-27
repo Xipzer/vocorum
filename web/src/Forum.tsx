@@ -125,7 +125,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
             {canPost && (!composing || tags.length > 0) && (
               <button className="button success" style={composing ? { visibility: 'hidden' } : undefined} onClick={() => setComposing(true)}>
                 <Icon name="plus" size={16} />
-                New post
+                New Post
               </button>
             )}
           </div>
@@ -340,7 +340,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
           {emojiButton(t, t.id, `Emoji for ${t.name}`)}
           <input
             className="settings-input"
-            aria-label="Tag name"
+            aria-label="Tag Name"
             maxLength={20}
             defaultValue={t.name}
             disabled={disabled}
@@ -369,7 +369,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
           }}
         >
           {emojiButton(emoji, null, 'Emoji for the new tag')}
-          <input className="settings-input" aria-label="New tag name" placeholder="Tag name" maxLength={20} readOnly={adding} value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="settings-input" aria-label="New tag name" placeholder="Tag Name" maxLength={20} readOnly={adding} value={name} onChange={(e) => setName(e.target.value)} />
           <button type="submit" className="button" disabled={!name.trim() || adding}>
             Add tag
           </button>

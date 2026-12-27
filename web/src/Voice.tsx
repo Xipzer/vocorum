@@ -31,7 +31,7 @@ import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
-const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'
+const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting' : v.listenOnly ? 'Voice Connected · Listen-only' : 'Voice Connected'
 const leaves = (channel: Channel | undefined) => (isDm(channel) ? 'Leave call' : 'Leave voice')
 const nameOf = (state: HubState, id: string) => {
   const u = state.users.find((x) => x.id === id)
@@ -124,13 +124,13 @@ async function settingsSheet(at: SheetSpec['at'], voice: VoiceUi, part?: 'input'
   }
   if (plays) add('Voice & Video Settings', [{ label: 'Deafen', sub: 'Turns off all sound', icon: 'headphones-off', toggle: true, checked: voice.deaf, run: () => setDeaf(!voice.deaf) }])
   if (hears) add('Noise Suppression', [
-    { label: phone ? 'Standard' : 'Noise suppression: standard', radio: true, checked: voice.noise === 'standard', run: () => void setNoise('standard') },
-    { label: phone ? 'None' : 'Noise suppression: none', radio: true, checked: voice.noise === 'none', run: () => void setNoise('none') },
+    { label: phone ? 'Standard' : 'Noise Suppression: Standard', radio: true, checked: voice.noise === 'standard', run: () => void setNoise('standard') },
+    { label: phone ? 'None' : 'Noise Suppression: None', radio: true, checked: voice.noise === 'none', run: () => void setNoise('none') },
   ])
   if (retries.length) add('Microphone', retries.map(({ label, retry }) => ({ label, duringTap: true, run: () => void retry() })))
   else if (mics.length > 1) devices('Microphone', mics, voice.input, (id) => void setInput(id))
   if (speakers.length > 1) devices(phone ? 'Audio Output' : 'Speaker', speakers, voice.output, (id) => void setOutput(id))
-  return { title: 'Voice settings', at, groups, headings }
+  return { title: 'Voice Settings', at, groups, headings }
 }
 
 // The desktop bar also works before a call: the same mute and deafen state, device
@@ -189,7 +189,7 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
             <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} size={24} />
           </button>
           <SpeedButton className="voice-button" />
-          <button className="voice-button" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setSheet)} aria-label="Voice settings" title="Voice settings">
+          <button className="voice-button" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setSheet)} aria-label="Voice Settings" title="Voice Settings">
             <Icon name="gear" size={24} />
           </button>
           <button className="voice-button leave" onClick={leave} aria-label={leaves(channel)} title={leaves(channel)}>
@@ -199,7 +199,7 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
       ) : (
         <Fragment key="out">
           <button className="button success wide voice-join" onClick={() => dm ? call(channel) : void join(channel.id, state.me.id)} disabled={!mayJoin || voice.status === 'connecting'}>
-          {!mayJoin ? 'You can’t join here' : voice.channelId && voice.channelId !== channel.id ? 'Move here' : dm ? 'Join call' : 'Join voice'}
+          {!mayJoin ? 'You can’t join here' : voice.channelId && voice.channelId !== channel.id ? 'Move here' : dm ? 'Join Call' : 'Join Voice'}
           </button>
           {chatButton}
         </Fragment>
@@ -307,7 +307,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
               </span>
             </span>
           </div>
-          <span className="chat-sub">{here ? voice.status === 'connecting' ? <WaitLine>{connectionLabel(voice)}</WaitLine> : connectionLabel(voice) : people.length ? `${people.length} in voice` : 'Voice channel'}</span>
+          <span className="chat-sub">{here ? voice.status === 'connecting' ? <WaitLine>{connectionLabel(voice)}</WaitLine> : connectionLabel(voice) : people.length ? `${people.length} in voice` : 'Voice Channel'}</span>
         </div>
         {/* Phones: Discord's call header, a row of chips over the call. */}
         {!isDm(channel) && can(P.MANAGE_CHANNELS, channel) ? (
@@ -322,7 +322,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
         )}
         <span className="voice-chips phone-only-button">
           {here && (
-            <button className="icon-button voice-chip" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setAudio)} aria-label="Audio output" title="Audio output">
+            <button className="icon-button voice-chip" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setAudio)} aria-label="Audio Output" title="Audio Output">
               <Icon name="speaker" />
             </button>
           )}

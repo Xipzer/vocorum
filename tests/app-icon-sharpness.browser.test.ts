@@ -54,7 +54,7 @@ for (const theme of ['vocorum', 'dark'] as const)
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.getByRole('button', { name: 'Channels' }).first().tap()
       const soft: Record<string, number> = {}
-      const home = p.locator('.rail-item[aria-label="Direct messages"] img')
+      const home = p.locator('.rail-item[aria-label="Direct Messages"] img')
       await home.evaluate(img => (img as HTMLImageElement).decode())
       const rail = await ratio(home, 'blurple-satin')
       if (rail < 0.8) soft['Home blurple-satin'] = rail

@@ -27,7 +27,7 @@ export function ReadersMark({ id, onSheet }: { id: string; onSheet: (spec: Sheet
   const label = more.length === 0 ? `${first.name} reads this` : more.length === 1 ? `${first.name} and ${more[0]!.name} read this` : `${first.name} and ${more.length} others read this`
   const page = sessionActions.person
   const pages: SheetAction[] = page ? readers.map((r) => ({ label: r.name, art: <Avatar id={r.user_id} name={r.name} size="inline" />, chevron: true, run: () => page(r.user_id) })) : []
-  const stops: SheetAction[] = readers.map((r) => ({ label: `Stop sharing with ${r.name}`, icon: 'eyeOff', red: true, run: () => void stop(r) }))
+  const stops: SheetAction[] = readers.map((r) => ({ label: `Stop Sharing with ${r.name}`, icon: 'eyeOff', red: true, run: () => void stop(r) }))
   return (
     <button type="button" className="icon-button readers-mark" aria-label={label} title={label} aria-haspopup="menu"
       onClick={(e) => onSheet({ at: below(e.currentTarget), title: label, groups: [pages, stops].filter((g) => g.length) })}>

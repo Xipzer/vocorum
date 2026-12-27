@@ -130,11 +130,11 @@ function pickerSpec(channelId: string, choice: NewThreadChoice | null, channel: 
   return {
     title: TITLE,
     groups: [
-      ...(choice ? [[{ label: 'Use channel default', icon: 'undo' as const, sub: channel?.name, run: () => setChoice(channelId, null) }]] : []),
+      ...(choice ? [[{ label: 'Use Channel Default', icon: 'undo' as const, sub: channel?.name, run: () => setChoice(channelId, null) }]] : []),
       categories.filter((c) => c.icon).map((c) => category(c.label, c.rows, c.icon)),
       categories.filter((c) => !c.icon).map((c) => category(c.label, c.rows)),
       [{ label: 'Reasoning', icon: 'bulb', sub: level || 'Default', more: () => levelSheet(channelId, choice, channel), run: () => openSheet(levelSheet(channelId, choice, channel)) }],
-      ...(choice ? [[{ label: 'Make this the channel default', icon: 'pin' as const, sub: 'Every new thread here', run: () => void makeChannelDefault(channelId, choice).then(() => { setChoice(channelId, null); store.notice(`${choice.name ?? choice.model} is now this channel's model`) }, failed) }]] : []),
+      ...(choice ? [[{ label: 'Make This the Channel Default', icon: 'pin' as const, sub: 'Every new thread here', run: () => void makeChannelDefault(channelId, choice).then(() => { setChoice(channelId, null); store.notice(`${choice.name ?? choice.model} is now this channel's model`) }, failed) }]] : []),
     ],
   }
 }

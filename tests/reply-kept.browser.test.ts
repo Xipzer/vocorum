@@ -109,7 +109,7 @@ test.skipIf(!behaviour)('a reply that is scheduled is kept as one, also where it
     await p.locator('.composer textarea').fill('the round one')
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
     const kept = [['the round one', asked.id, false]]
     await expect.poll(plans).toEqual(kept)
     await expect.poll(() => bar(p).count()).toBe(0)

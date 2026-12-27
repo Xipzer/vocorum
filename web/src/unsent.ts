@@ -12,7 +12,7 @@ export const ownsUnsent = (owner: (m: Message) => UnsentActions | null) => void 
 export function unsentActions(m: Message): UnsentActions | null {
   for (const owner of owners) {
     const actions = owner(m)
-    if (actions) return m.local_waiting && heldCount() > 1 ? { ...actions, more: [{ label: 'Send all', icon: 'send', run: sendHeld }, ...(actions.more ?? [])] } : actions
+    if (actions) return m.local_waiting && heldCount() > 1 ? { ...actions, more: [{ label: 'Send All', icon: 'send', run: sendHeld }, ...(actions.more ?? [])] } : actions
   }
   return null
 }

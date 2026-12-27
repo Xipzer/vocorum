@@ -101,7 +101,7 @@ export const STATES: Surface[] = [
     await channels(at); await openDashboardTab(p, 'Usage', touch); await p.locator('.machines-panel .db-account').first().waitFor(); await look('Machines, usage of every kind')
     const rows = p.locator('.machines-panel .db-account')
     for (const i of [0, 1]) { await press(rows.nth(i)); await p.waitForTimeout(500); await look(`Machines, a login's own card ${i + 1}`); await p.keyboard.press('Escape'); await p.waitForTimeout(400) }
-    await press(rows.first()); await p.waitForTimeout(500); await pick(at, 'Usage limit'); await p.locator('.usage-limit').waitFor(); await look('Dialog, a limit of his own')
+    await press(rows.first()); await p.waitForTimeout(500); await pick(at, 'Usage Limit'); await p.locator('.usage-limit').waitFor(); await look('Dialog, a limit of his own')
   } },
   { name: 'terminal, what ran', walk: async (at) => {
     const { p, press, look } = at, one = (kind: string, text: string, i: number) => ({ session: '1', kind, text, device: 'desktop', at: Date.now() - i * MIN })
@@ -295,7 +295,7 @@ export const STATES: Surface[] = [
     const { p, press, look } = at, own = { compare: null, large: [{ dock: 'dock-sam', device: 'mine-pc', bytes: 4.2e8 }], devices: [{ ...mac, device: mac.id, in: true, kind: 'macos' }, { ...samsPc, device: 'mine-pc', id: 'mine-pc', mine: true, name: 'Attic computer', kind: 'windows', in: false, signed_in: Date.now() - DAY }], absent: [{ device: mac.id, docks: ['dock-sam'] }], job: null }
     await docked(at, { list: list([dock({ label: 'Sam', devices: [mac, samsMac, samsPc] })], { own } as never) })
     await channels(at); await press(p.getByRole('button', { name: 'Direct messages' }).first())
-    await press(p.getByRole('button', { name: 'Docked chats menu' }).first()); await p.waitForTimeout(300); await pick(at, 'Your devices')
+    await press(p.getByRole('button', { name: 'Docked chats menu' }).first()); await p.waitForTimeout(300); await pick(at, 'Your Devices')
     await p.locator('.dock-own').waitFor(); await look('Docked chats, his own devices')
   } },
   { name: 'a docked chat with two devices', walk: async (at) => {
@@ -315,7 +315,7 @@ export const STATES: Surface[] = [
     const body = p.locator(screen === 'phone' ? '.settings-push.page .settings-content' : '.settings-content').last(), button = (name: string | RegExp) => body.getByRole('button', { name }).first()
     await button('Rename').waitFor(); await button(/change colour$/).click(); await p.waitForTimeout(300); await look('Settings, Devices, a colour of a machine')
     await button('Rename').click(); await body.getByRole('textbox', { name: 'Device name' }).first().fill('Desk upstairs'); await p.waitForTimeout(300); await look('Settings, Devices, another name'); await body.getByRole('button', { name: 'Cancel' }).first().click()
-    await button('Sign out').click(); await p.waitForTimeout(300); await look('Settings, Devices, one to be signed out')
+    await button('Log Out').click(); await p.waitForTimeout(300); await look('Settings, Devices, one to be signed out')
   } },
   { name: 'nothing there', walk: async (at) => {
     const { p, look, touch } = at
@@ -380,7 +380,7 @@ export const STATES: Surface[] = [
     await press(p.getByRole('button', { name: 'Join voice' })); await p.locator('.voice-controls').first().waitFor()
     if (await by(/^Mute$/).count()) await press(by(/^Mute$/))
     await p.waitForTimeout(300); await look('In a call, muted')
-    await press(p.getByRole('button', { name: /^(Voice settings|Audio output)$/ }).first()); await p.locator('.sheet, [role="menu"]').first().waitFor(); await p.waitForTimeout(300); await look('Menu, a call')
+    await press(p.getByRole('button', { name: /^(Voice Settings|Audio Output)$/ }).first()); await p.locator('.sheet, [role="menu"]').first().waitFor(); await p.waitForTimeout(300); await look('Menu, a call')
   } },
   { name: 'the nightly backup', walk: async (at) => {
     const { p, press, look, f } = at, good = { at: midnight() - DAY + 3 * HOUR, bytes: 84e6 }, found = ['Dropbox', 'attic'].map((name) => ({ name, path: `/media/${name}` }))

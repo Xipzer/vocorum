@@ -215,7 +215,7 @@ check('from the open chat too: its own More offers it, on a computer and on a ph
     await p.goto(`${f.origin}/#/c/${id}`)
     if (size === 'phone') {
       await p.locator('.chat-header .chat-title').tap()
-      await p.getByRole('button', { name: 'More options', exact: true }).tap()
+      await p.getByRole('button', { name: 'More Options', exact: true }).tap()
     } else await p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
     await share(p).click()
     await dialog(p).locator('button[type="submit"]').click()
@@ -293,7 +293,7 @@ check('not shared: said in our words, and all he chose stays', async () => {
 check('who reads this chat: a face by the bell, one press more ends it for this thread alone, and Undo for as long as the hub takes it', async () => {
   const { p, say, asked } = await open('desktop', { readers: ['Sam'] })
   const face = p.locator('.chat-header .readers-mark'), told = () => f.hub.events.send('PERSON_SHARES', { user_id: SAM.id }, { userId: f.owner })
-  const stop = async (row = 'Stop sharing with Sam') => { await face.click(); await p.locator('.sheet').getByText(row, { exact: true }).click() }
+  const stop = async (row = 'Stop Sharing with Sam') => { await face.click(); await p.locator('.sheet').getByText(row, { exact: true }).click() }
   await p.getByRole('button', { name: 'Sam reads this' }).waitFor()
   const act = (what: string) => asked.filter(([a]) => a === what).length
   say.fails = true
@@ -316,7 +316,7 @@ check('who reads this chat: a face by the bell, one press more ends it for this 
   // Several: each press names whom it means.
   say.readers = ['Sam', 'Robin', 'Kim']; told()
   await p.getByRole('button', { name: 'Sam and 2 others read this' }).waitFor()
-  await stop('Stop sharing with Robin')
+  await stop('Stop Sharing with Robin')
   await expect.poll(() => act(`DELETE /s1?only=${f.demo.thread.id}`)).toBe(1)
   await f.go(p, `#/c/${f.demo.website.id}`)
   expect(await face.count()).toBe(0)
@@ -366,7 +366,7 @@ test.skipIf(!stills)('pictures', async () => {
     const { p } = await open(size, { readers: ['Sam'] })
     await p.locator('.readers-mark').waitFor()
     await p.locator('.readers-mark').click()
-    await p.getByText('Stop sharing with Sam', { exact: true }).waitFor()
+    await p.getByText('Stop Sharing with Sam', { exact: true }).waitFor()
     await still(p, `share-face-${size}`)
     await p.keyboard.press('Escape')
     if (size === 'phone') await f.go(p, '')

@@ -183,7 +183,7 @@ for (const phone of [false, true]) {
         if (older) expect(await x.result(1)).toBe(true)
         else {
           if (await x.code.count()) {
-            for (const name of ['Copy', 'Copy link', 'Share invite']) await x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
+            for (const name of ['Copy', 'Copy Link', 'Share invite']) await x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
           }
           expect.soft(await x.code.count()).toBe(0)
           expect(await x.p.evaluate(() => !!document.body.dataset.shared)).toBe(false)
@@ -223,7 +223,7 @@ for (const phone of [false, true]) {
         else {
           expect.soft(await x.code.count()).toBe(0)
           if (await x.code.count()) {
-            for (const name of ['Copy', 'Copy link', 'Share invite']) await x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
+            for (const name of ['Copy', 'Copy Link', 'Share invite']) await x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
           }
           expect(await x.p.evaluate(() => !!document.body.dataset.shared)).toBe(false)
           x.membership.recipient = '2026-01-02T00:00:00.123Z'
@@ -266,7 +266,7 @@ for (const phone of [false, true]) {
       const x = await scene(phone, true)
       const press = (name: string) => x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
       const notice = x.p.locator('.copy-notice')
-      const failure = x.p.getByText('Could not share the invite. Try Copy link.', { exact: true })
+      const failure = x.p.getByText('Could not share the invite. Try Copy Link.', { exact: true })
       try {
         await x.invite.click()
         await x.name.fill('first_reader')
@@ -275,7 +275,7 @@ for (const phone of [false, true]) {
         await x.release()
         await x.code.waitFor()
         await press('Share invite')
-        await press('Copy link')
+        await press('Copy Link')
         if (outcome === 'Back') {
           await x.p.evaluate(() => history.back())
           await x.code.waitFor({ state: 'detached' })
@@ -298,7 +298,7 @@ for (const phone of [false, true]) {
           expect(await x.name.inputValue()).toBe('next_reader')
           expect(await x.name.evaluate(el => el === document.activeElement)).toBe(true)
         } else if (outcome === 'newer attempt') {
-          await press('Copy link')
+          await press('Copy Link')
           await x.answer(3, false)
           expect(await notice.allInnerTexts()).toEqual(['Could not copy. Try again.'])
           await press('Share invite')

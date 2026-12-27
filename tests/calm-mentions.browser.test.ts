@@ -371,7 +371,7 @@ for (const size of ['desktop', 'tablet', 'phone'] as const) for (const theme of 
 
 test.skipIf(!behaviour)('the server chooser and the 14 days stay', async () => {
   const p = await open()
-  expect(await p.locator('.compact-scope').textContent()).toBe('All servers · last 14 days')
+  expect(await p.locator('.compact-scope').textContent()).toBe('All Servers · last 14 days')
   await p.getByRole('button', { name: 'Server: All servers' }).click()
   await p.getByRole('menuitemradio', { name: 'Friends' }).click()
   await expect.poll(() => rows(p).count()).toBe(2)

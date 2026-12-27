@@ -118,7 +118,7 @@ async function run(theme: string, c: Case) {
       await hold(hand, p, rb.x + 40, rb.y + rb.height / 2)
       // Once the sheet stands still: a tap aimed at it while it still rises lands on the row below.
       await settled(p)
-      await p.locator('.sheet-layer [aria-label="Add reaction"], .sheet-layer [aria-label="Add Reaction"]').first().tap()
+      await p.locator('.sheet-layer [aria-label="Add Reaction"], .sheet-layer [aria-label="Add Reaction"]').first().tap()
       const field = p.locator('input[aria-label="Search emoji"]').first()
       await field.waitFor(); await settled(p)
       const b = (await field.boundingBox())!

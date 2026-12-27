@@ -180,7 +180,7 @@ for (const ipad of [IPADS[1]!, IPADS[2]!]) {
       try {
         const sheet = p.locator('.sheet-layer.whole-page .sheet').filter({ visible: true }).first()
         const row = (name: string) => sheet.getByRole('menuitem', { name })
-        await inner(p, 'More options')
+        await inner(p, 'More Options')
         await sheet.waitFor()
         expect(await box(p, '.sheet-layer.whole-page .sheet')).toEqual({ whole: true })
         // The page's own tabs and buttons are not said again. A thread's page has no Threads, so there it is a row.
@@ -189,14 +189,14 @@ for (const ipad of [IPADS[1]!, IPADS[2]!]) {
         expect(await sheet.getByRole('menuitem', { name: 'Threads', exact: true }).count()).toBe(threads)
         if (threads) {
           await row('Mute Thread').tap()
-          await row('For 15 minutes').waitFor()
+          await row('For 15 Minutes').waitFor()
           expect(await box(p, '.sheet-layer.whole-page .sheet')).toEqual({ whole: true })
         }
         await sheet.locator('.sheet-head > .panel-back').tap()
         await expect.poll(() => visible(p, '.sheet-layer')).toBe(0)
         expect(await visible(p, '.channel-panel.whole-page')).toBe(1)
         // A row about the chat itself leaves the page, so what it does is seen.
-        await inner(p, 'More options')
+        await inner(p, 'More Options')
         await row('Select Messages').tap()
         await p.locator('.selection-dock').filter({ visible: true }).first().waitFor()
         await expect.poll(() => visible(p, '.channel-panel')).toBe(0)

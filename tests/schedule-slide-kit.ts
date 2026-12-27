@@ -147,7 +147,7 @@ async function scene(app: boolean, entry: Entry = 'agents') {
     if (entry === 'footer') await p.locator('.scheduled-link').tap()
     if (entry === 'menu') {
       await p.locator('.chat-title').first().tap()
-      await p.locator('.channel-panel').getByRole('button', { name: 'More options', exact: true }).tap()
+      await p.locator('.channel-panel').getByRole('button', { name: 'More Options', exact: true }).tap()
       await p.locator('.sheet-item', { hasText: 'Scheduled (1)' }).tap()
     }
     if (entry === 'command') {

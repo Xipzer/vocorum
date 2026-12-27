@@ -205,7 +205,7 @@ for (const [name, size, flags] of [
         expect(await row(room).innerText()).not.toContain('Notes for Monday')
         expect(await row(thread).innerText()).not.toContain('harbour.txt')
       }
-      await p.getByRole('button', { name: 'Direct messages', exact: true }).first().click()
+      await p.getByRole('button', { name: 'Direct Messages', exact: true }).first().click()
       await row(dm).click()
       await p.locator('.message', { hasText: 'Morning tide' }).first().waitFor()
       await box.fill('Continue the conversation')

@@ -948,7 +948,7 @@ export function useSlashCommand({
       retry={() => void review(form, true)}
       actions={[
         { label: `Review /${form.name}`, run: () => void review(form, false) },
-        ...(form.ref ? [{ label: 'Copy Run ID', run: () => void navigator.clipboard?.writeText(form.ref!).catch(() => {}) }] : []),
+        ...(form.ref ? [{ label: 'Copy run ID', run: () => void navigator.clipboard?.writeText(form.ref!).catch(() => {}) }] : []),
       ]}
       onDismiss={() => dismissAll(form)}>
       /{form.name} may have run. Check the thread.

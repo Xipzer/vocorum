@@ -60,10 +60,10 @@ test.skipIf(!ready)('Schedule message: the Enter held on Pick a time opens the d
     // By the keyboard all the way: the + menu, its Schedule message menu, Pick a time.
     await p.getByRole('button', { name: 'Add to message' }).focus()
     await p.keyboard.press('Enter')
-    await down(p, 'Schedule message')
+    await down(p, 'Schedule Message')
     await p.keyboard.press('Enter')
     await p.getByRole('menuitem', { name: 'Pick a time' }).waitFor()
-    await down(p, 'Pick a time')
+    await down(p, 'Pick a Time')
     const dialog = p.getByRole('dialog', { name: 'Schedule message' })
     await holdEnter(p, () => dialog.waitFor())
     await p.waitForTimeout(300)

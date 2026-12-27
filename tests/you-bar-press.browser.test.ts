@@ -131,7 +131,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'tablet'
         await p.getByRole('button', { name: /^Status:/ }).click()
         await p.getByRole('menuitem', { name: 'Set Custom Status' }).click()
       }
-      const modal = p.getByRole('dialog', { name: 'Set a custom status' })
+      const modal = p.getByRole('dialog', { name: 'Set Custom Status' })
       const text = modal.getByRole('textbox')
       await text.fill('First status')
       await text.press('Enter')

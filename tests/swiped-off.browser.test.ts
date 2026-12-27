@@ -43,7 +43,7 @@ const PAGES = {
       await p.locator('.chat-header .chat-title').tap()
       await p.locator('.channel-panel').waitFor()
       await quiet(p)
-      await p.locator('.panel-sheet button[aria-label="Edit thread"]').first().tap()
+      await p.locator('.panel-sheet button[aria-label="Edit Thread"]').first().tap()
     },
   },
 }

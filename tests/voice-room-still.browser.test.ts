@@ -39,8 +39,8 @@ for (const [name, size, how] of SIZES) test.skipIf(!behaviour || !calls)(`nothin
   const press = (l: ReturnType<typeof on>) => ('ios' in how ? l.tap() : l.click())
   try {
     await f.go(p, `#/c/${room.id}`)
-    await on('Join voice').waitFor()
-    await step('joined', () => press(on('Join voice')), () => on('Leave voice').waitFor())
+    await on('Join Voice').waitFor()
+    await step('joined', () => press(on('Join Voice')), () => on('Leave voice').waitFor())
     await step('connected', async () => {}, () => p.waitForTimeout(800))
     // WebKit has no microphone here: he listens, and what is wrong with it is said over the bar.
     if (engine === 'chromium') await step('muted', () => press(on('Mute')), () => on('Unmute').waitFor())
@@ -51,9 +51,9 @@ for (const [name, size, how] of SIZES) test.skipIf(!behaviour || !calls)(`nothin
     const bot = (channelId: string | null) => f.hub.twin.setUserVoiceChannel({ userId: f.hub.options.config.botUserId, guildId: f.hub.options.config.guildId, channelId })
     await step('one goes', () => bot(null), () => expect.poll(() => view.locator('.voice-tile').count()).toBe(1))
     await step('one comes', () => bot(room.id), () => expect.poll(() => view.locator('.voice-tile').count()).toBe(2))
-    await step('left', () => press(on('Leave voice')), () => on('Join voice').waitFor())
+    await step('left', () => press(on('Leave voice')), () => on('Join Voice').waitFor())
     if (name === 'phone') {
-      await press(on('Join voice'))
+      await press(on('Join Voice'))
       await on('Leave voice').waitFor()
       await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.thread.id)
       const pill = p.locator('.call-pill')

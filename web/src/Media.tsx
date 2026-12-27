@@ -631,7 +631,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
         <span className="lightbox-count num">{items.length > 1 && `${index + 1} of ${items.length}`}</span>
         {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
         {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
-        {!ours && item.video && <a className="icon-button" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
+        {!ours && item.video && <a className="icon-button" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in Browser" title="Open in Browser">
           <Icon name="external" />
         </a>}
         {ours && <a className="icon-button" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
@@ -670,8 +670,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
           <Icon name="download" size={22} /> <span className="viewer-words">Download</span>
         </a>}
         {(posted || !ours) && (
-          <a className={ours ? 'viewer-action desk-only' : 'viewer-action'} href={mediaLink(item.url)} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
-            <Icon name="external" size={22} /> <span className="viewer-words">Open in browser</span>
+          <a className={ours ? 'viewer-action desk-only' : 'viewer-action'} href={mediaLink(item.url)} target="_blank" rel="noreferrer noopener" aria-label="Open in Browser" title="Open in Browser">
+            <Icon name="external" size={22} /> <span className="viewer-words">Open in Browser</span>
           </a>
         )}
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
@@ -1913,7 +1913,7 @@ function EmbedVideo({ e, onOpen }: { e: Embed; onOpen: () => void }) {
             <Icon name="play" size={20} />
           </button>
         ) : null}
-        <a href={page} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
+        <a href={page} target="_blank" rel="noreferrer noopener" aria-label="Open in Browser" title="Open in Browser">
           <Icon name="external" size={18} />
         </a>
       </div>

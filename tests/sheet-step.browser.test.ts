@@ -145,10 +145,10 @@ test.skipIf(!behaviour)('phone: a message\u2019s menu and Create Reminder are on
     await p.waitForTimeout(700)
     await film(p)
     await row.tap()
-    await sheet(p).getByRole('menuitem', { name: /In 1 hour/ }).waitFor()
+    await sheet(p).getByRole('menuitem', { name: /In 1 Hour/ }).waitFor()
     await p.waitForTimeout(600)
     expect((await filmed(p)).every((x) => x.sheets === 1 && x.same)).toBe(true)
-    await sheet(p).getByRole('menuitem', { name: /In 1 hour/ }).tap()
+    await sheet(p).getByRole('menuitem', { name: /In 1 Hour/ }).tap()
     await p.getByText(/Reminder set for/).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
@@ -165,7 +165,7 @@ test.skipIf(!behaviour)('a message to go later: the line over the box says when,
     }
     await later('Snuff the lamp', 'Tomorrow')
     await p.getByRole('button', { name: /^1 scheduled message · Tomorrow \d\d:\d\d$/ }).waitFor()
-    await later('Trim the wick', 'In 1 hour')
+    await later('Trim the wick', 'In 1 Hour')
     await p.getByRole('button', { name: /^2 scheduled messages · next (Tomorrow )?\d\d:\d\d$/ }).waitFor()
   } finally { await p.context().close() }
 }, 60_000)

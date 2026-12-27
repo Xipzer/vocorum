@@ -854,7 +854,7 @@ if (typeof window !== 'undefined') {
         const locks = navigator.locks
         void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(notDeleted)
       },
-      ...(!d.final && { more: [{ label: 'Save audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }] }),
+      ...(!d.final && { more: [{ label: 'Save Audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }] }),
     }
   })
   // The hub can be reached again, or the app has just learnt who he is (its start): what the device

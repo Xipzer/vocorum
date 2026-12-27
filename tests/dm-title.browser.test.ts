@@ -14,7 +14,7 @@ async function dms(size: 'phone' | 'desktop', theme: 'vocorum' | 'dark' = 'vocor
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
-  await p.locator('.rail-item[aria-label="Direct messages"]').click()
+  await p.locator('.rail-item[aria-label="Direct Messages"]').click()
   await p.locator('.dm-list').waitFor()
   return p
 }
@@ -25,7 +25,7 @@ test.skipIf(!behaviour)('a phone titles the page Messages; a desktop keeps Direc
   expect(await title(phone)).toBe('Messages')
   await phone.context().close()
   const desk = await dms('desktop')
-  expect(await title(desk)).toBe('Direct messages')
+  expect(await title(desk)).toBe('Direct Messages')
   await desk.context().close()
 }, 90_000)
 

@@ -280,7 +280,7 @@ export const SURFACES: Surface[] = [
     await p.keyboard.press('Escape'); await p.waitForTimeout(400)
     await menu(at, his()); await pick(at, /^Create Reminder$/)
     await p.waitForTimeout(300); await look('Remind me')
-    const own = p.getByRole('menuitem', { name: /^(Pick a time|Custom|Another time|Choose)/ }).first()
+    const own = p.getByRole('menuitem', { name: /^(Pick a Time|Custom|Another time|Choose)/ }).first()
     if (await own.count()) { await own.dispatchEvent('click'); await p.getByRole('dialog').last().waitFor(); await look('Dialog, a time of his own') }
     await p.keyboard.press('Escape'); await p.waitForTimeout(400); await p.keyboard.press('Escape'); await p.waitForTimeout(400)
     await menu(at, his()); await pick(at, /^Select Messages$/)
@@ -324,8 +324,8 @@ export const SURFACES: Surface[] = [
     await p.locator('.upload-tile, .upload-thumb').nth(1).waitFor(); await look('Files in the message box')
     if (touch) { await press(p.locator('.upload-thumb-open').last()); await pick(at, 'Edit Image') }
     else { await press(p.locator('.upload-tile').last().getByRole('button', { name: 'Modify Attachment' })); await look('Dialog, a file of the message'); await press(p.getByRole('button', { name: 'Edit image' })) }
-    await dialog(at, 'Edit image').waitFor(); await p.waitForTimeout(400); await look('Picture editor')
-    await press(dialog(at, 'Edit image').getByRole('button', { name: /^Draw/ }).or(dialog(at, 'Edit image').getByRole('tab', { name: /^Draw/ })).first()); await look('Picture editor, drawing')
+    await dialog(at, 'Edit Image').waitFor(); await p.waitForTimeout(400); await look('Picture editor')
+    await press(dialog(at, 'Edit Image').getByRole('button', { name: /^Draw/ }).or(dialog(at, 'Edit Image').getByRole('tab', { name: /^Draw/ })).first()); await look('Picture editor, drawing')
     await chat(at, s.cards.id)
     await press(p.locator('.app > .chat img[alt="The harbour at dawn"]').first())
     await p.locator('.lightbox').waitFor(); await look('Picture viewer')
@@ -384,7 +384,7 @@ export const SURFACES: Surface[] = [
     const { p, look, f, touch } = at, row = p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`).first()
     await channels(at, f.demo.website.id)
     // What is done most stands in the menu's first page, which "More" would leave.
-    await (touch ? row.dispatchEvent('contextmenu') : row.click({ button: 'right' })); await pick(at, 'Give to my agent…')
+    await (touch ? row.dispatchEvent('contextmenu') : row.click({ button: 'right' })); await pick(at, 'Give to My Agent…')
     await dialog(at, 'Give to my agent').waitFor(); await look('Dialog, give to my agent')
   } },
   { name: 'channels', walk: async (at) => {
@@ -596,7 +596,7 @@ export const SURFACES: Surface[] = [
     const { p, press, look } = at
     await channels(at)
     await press(p.locator('.user-panel-me')); await p.locator('.self-card, .profile-dock').first().waitFor(); await look('His own card')
-    if (at.screen === 'computer') { await press(p.getByRole('button', { name: /^Status:/ })); await pick(at, 'Set Custom Status') } else await press(p.getByRole('button', { name: 'Set a custom status' }))
+    if (at.screen === 'computer') { await press(p.getByRole('button', { name: /^Status:/ })); await pick(at, 'Set Custom Status') } else await press(p.getByRole('button', { name: 'Set Custom Status' }))
     await p.waitForTimeout(400); await look('Dialog, a status of his own')
   } },
   { name: 'direct messages', walk: async (at) => {
@@ -629,7 +629,7 @@ export const SURFACES: Surface[] = [
     const { p, press, look } = at
     await channels(at)
     await press(p.locator('.side-title')); await pick(at, 'Server Settings')
-    await pages(at, 'Server settings', {
+    await pages(at, 'Server Settings', {
       Members: async (body) => { await press(body.getByRole('button', { name: 'Invite a person' })); await p.waitForTimeout(300); await look('Server settings, Members, an invite') },
       Roles: async (body) => { const add = body.getByRole('button', { name: /^(Create|New|Add)/ }).first(); if (await add.count()) { await press(add); await p.waitForTimeout(400); await look('Server settings, Roles, one role') } },
     })
@@ -637,7 +637,7 @@ export const SURFACES: Surface[] = [
   { name: 'channel settings', walk: async (at) => {
     await channels(at)
     await menu(at, at.p.locator('.sidebar .channel', { hasText: 'website' }).first()); await pick(at, /^Edit Channel$/i)
-    await pages(at, 'Channel settings', {
+    await pages(at, 'Channel Settings', {
       // Its Save stands beside the field once there is something to save.
       Overview: async (body) => {
         const field = body.locator('.settings-field-row input, .settings-field-row textarea').first(), was = await field.inputValue()

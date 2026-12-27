@@ -106,8 +106,8 @@ export function modelCategories(list: ModelChoice[], provider?: string) {
   const { recent, frequent } = modelHistory(list)
   const providers = [...groups].sort(([a], [b]) => Number(b === provider) - Number(a === provider) || a.localeCompare(b))
   const categories: { label: string; rows: ModelChoice[]; icon?: 'clock' | 'star' }[] = []
-  if (recent.length) categories.push({ label: 'Recently used', rows: recent, icon: 'clock' })
-  if (frequent.length) categories.push({ label: 'Frequently used', rows: frequent, icon: 'star' })
+  if (recent.length) categories.push({ label: 'Recently Used', rows: recent, icon: 'clock' })
+  if (frequent.length) categories.push({ label: 'Frequently Used', rows: frequent, icon: 'star' })
   for (const [id, rows] of providers) {
     const maker = rows[0]!.maker || id
     const shared = providers.some(([other, choices]) => other !== id && (choices[0]!.maker || other) === maker)

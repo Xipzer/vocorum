@@ -362,7 +362,7 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
         )}
         {shown && (
           <div className="wait-lift">
-            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Running'}>
+            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt queue' : 'Running'}>
               <div className="wait-body">
                 <WaitLists channelId={channelId} jobs={running} waiting={count > 0} phone={isPhone} onTotal={tell} onSections={place} onJump={jump} onEdit={onEdit && (id => { setOpen(false); onEdit(id) })} />
               </div>
@@ -400,7 +400,7 @@ function WaitLists({ channelId, jobs, waiting, phone, onTotal, onSections, onJum
         {work.jobs.length > 0 && <WaitSection list="jobs" title="Jobs" total={work.jobs.length} alone={alone} className="waiting-jobs"
           trouble={work.stalled ? { text: `${work.stalled} stalled`, tone: 'warn' } : undefined}><div className="queue-rows">{work.jobs}</div></WaitSection>}
         {work.subagents.length > 0 && <WaitSection list="subagents" title="Subagents" total={work.subagents.length} alone={alone} className="waiting-subagents"><div className="queue-rows">{work.subagents}</div></WaitSection>}
-        {work.shells.length > 0 && <WaitSection list="shells" title="Background Shells" total={work.shells.length} alone={alone} className="waiting-shells"><div className="queue-rows">{work.shells}</div></WaitSection>}
+        {work.shells.length > 0 && <WaitSection list="shells" title="Background shells" total={work.shells.length} alone={alone} className="waiting-shells"><div className="queue-rows">{work.shells}</div></WaitSection>}
         {pending && (work.failed && !gone ? <div className="wait-section wait-pending wait-failed"><NotLoaded line retry={work.again}>The machine did not say what runs.</NotLoaded></div>
           : <WaitUnread label="Loading what runs">{alone && <WorkUnread rows={Math.min(8, Math.max(1, work.unknown))} />}</WaitUnread>)}
       </div>
@@ -544,7 +544,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
   const undelivered = items.filter((i) => i.undelivered).length
 
   return (
-    <WaitSection list="queue" title="Prompt Queue" total={items.length + more} alone={alone} className="queue-list"
+    <WaitSection list="queue" title="Prompt queue" total={items.length + more} alone={alone} className="queue-list"
       trouble={undelivered ? { text: `${undelivered} not delivered`, tone: 'bad' } : undefined}
       // A press on Merge waits for the agent, and says what went wrong, here in the title's
       // place: a line added under the head grew the panel and moved its rows in one frame.
@@ -609,7 +609,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
                       Don't let an open menu silently take the new revision. What it offers now
                       (a check under way, a report gone stale) it reads from `held`. */}
                   {desktop ? <div className="queue-top">{main}{actions}</div>
-                    : <HoldRow key={JSON.stringify([channelId, me, grant, queue?.revision, i, item])} card className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued Message" actions={held}>{main}</HoldRow>}
+                    : <HoldRow key={JSON.stringify([channelId, me, grant, queue?.revision, i, item])} card className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued message" actions={held}>{main}</HoldRow>}
                   {item.parts && item.parts.length > 0 && <QueueParts parts={item.parts} me={me} />}
                 </div>
               </div>

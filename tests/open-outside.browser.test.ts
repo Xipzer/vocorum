@@ -102,7 +102,7 @@ test.skipIf(!behaviour)('the desktop app: View whole file goes to the browser, b
     // Pressed, each asks for a window there, which the app hands to the browser. What the app saves is asked for at its own address.
     await p.context().route('https://hub.invalid/**', (r) => r.fulfill({ body: '' }))
     const opens = async (name: string) => { const [there] = await Promise.all([p.waitForEvent('popup'), p.getByRole('link', { name }).first().click()]); await there.waitForLoadState(); const url = there.url(); await there.close(); return url }
-    expect(await opens('Open in browser')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/dawn\.png/)
+    expect(await opens('Open in Browser')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/dawn\.png/)
     await p.keyboard.press('Escape')
     await p.locator('.lightbox').waitFor({ state: 'detached' })
     expect(await opens('View whole file')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/notes\.txt/)

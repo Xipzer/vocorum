@@ -19,7 +19,7 @@ const viewers = ['101', '102'] as const
 const members = viewers.map(userId => ({ userId, roles: JSON.stringify(['130']) }))
 type Levels = Record<string, NotificationLevel>
 const settings = (levels: Levels, id: string) => ({ [guild.id]: { level: levels[id]!, muted_until: null } })
-const label = { mentions: 'Only @mentions', nothing: 'Nothing', all: 'All messages' }
+const label = { mentions: 'Only @mentions', nothing: 'Nothing', all: 'All Messages' }
 
 // Keep the actual chain, role lookup, eligibility, cooldown and NOTIFY fanout.
 // No listening port or push subscription: only the final sockets are collectors.
@@ -153,7 +153,7 @@ for (const [before, after] of [['mentions', 'nothing'], ['nothing', 'mentions']]
         await check('initial')
         if (id === '101') {
           const pending = p.waitForRequest('**/client/notifications/104')
-          await radios.getByText('All messages', { exact: true }).click()
+          await radios.getByText('All Messages', { exact: true }).click()
           await pending
           expect(await selected()).toBe('all')
           levels[id] = after

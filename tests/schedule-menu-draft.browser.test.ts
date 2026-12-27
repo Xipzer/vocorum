@@ -44,7 +44,7 @@ for (const edit of [true, false]) test.skipIf(!behaviour)(`schedule menu: ${edit
       }
     }
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
     await p.getByText(/^Message scheduled for /).first().waitFor()
     const visible = await field.inputValue(), saved = await disk()
     console.log('MENU', JSON.stringify({ engine, edit, visible, saved, posts, sends, errors }))

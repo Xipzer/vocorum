@@ -112,7 +112,7 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
   }
   return (
     <Dialog
-      title="Set a custom status"
+      title="Set Custom Status"
       onClose={onClose}
       onSubmit={(close) => void save(close)}
       footer={(close) => (

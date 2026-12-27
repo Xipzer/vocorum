@@ -252,7 +252,7 @@ export function dmUser(c: Channel, me: string) {
 export function dmName(c: Channel, me: string) {
   if (c.machine) return agentName(store.data.state?.machine_bots, c.machine)
   const u = dmUser(c, me)
-  return u ? displayName(u) : 'Direct message'
+  return u ? displayName(u) : 'Direct Message'
 }
 
 /** A chat as a line of words names it: a person with @, a text channel with #, and what has its own picture

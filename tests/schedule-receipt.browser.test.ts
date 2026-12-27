@@ -47,7 +47,7 @@ for (const mode of ['once', '201', '202', '206', 'time', 'flags', 'viewer', 'don
       await box.fill(draft)
       await p.getByRole('button', { name: 'Add to message' }).click()
       await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-      await p.getByRole('menuitem', { name: repeat ? 'Pick a time' : /In 1 hour/ }).click()
+      await p.getByRole('menuitem', { name: repeat ? 'Pick a time' : /In 1 Hour/ }).click()
       if (repeat) {
         const dialog = p.getByRole('dialog', { name: 'Schedule message' })
         await dialog.locator('select').first().selectOption('daily')
@@ -79,7 +79,7 @@ test.skipIf(!behaviour)('a schedule whose answer was lost goes again by itself a
     await p.locator('.composer textarea').first().fill(words)
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
     await p.getByText(/^Message scheduled for /).first().waitFor({ timeout: 40_000 })
     expect(attempts).toEqual([expect.any(String), attempts[0]])
     expect((await owner.json('/client/schedules')).schedules.filter((s: { content: string }) => s.content === words)).toHaveLength(1)

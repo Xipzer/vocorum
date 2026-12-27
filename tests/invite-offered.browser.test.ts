@@ -17,7 +17,7 @@ for (const may of [true, false]) test.skipIf(!ready)(`Add Friends where the serv
   })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()
-  await p.locator('.rail-item[aria-label="Direct messages"]').first().tap()
+  await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
   await p.locator('.side-head').getByRole('button', { name: 'New message' }).waitFor()
   expect(await p.locator('.side-head').getByRole('button', { name: 'Add Friends' }).count()).toBe(may ? 1 : 0)
   await p.context().close()

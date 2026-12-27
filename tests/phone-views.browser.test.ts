@@ -265,7 +265,7 @@ test.skipIf(!behaviour)('a sheet redrawn while it slides away does not come back
     await p.locator('.sheet-item', { hasText: 'Idle' }).tap()
     await expect.poll(() => sheets.count(), { timeout: 4000 }).toBe(0)
     await hold(him)
-    await p.locator('.sheet-item', { hasText: /custom status/ }).tap()
+    await p.locator('.sheet-item', { hasText: /custom status/i }).tap()
     const dialog = p.getByRole('dialog', { name: /custom status/i }), field = dialog.locator('input').first()
     await field.waitFor()
     await expect.poll(() => field.evaluate((el) => { const r = el.getBoundingClientRect(); return el.parentElement!.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), { timeout: 4000 }).toBe(true)

@@ -175,7 +175,7 @@ async function scheduleAgain(row: Schedule, viewer: () => boolean) {
   } catch (error) {
     if (!viewer()) return
     if (error instanceof ApiError && error.status >= 400 && error.status < 500) keep(because('Not scheduled again.', error))
-    else store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channel_id) } })
+    else store.fail('Could not confirm the schedule.', { action: { label: 'Check scheduled', run: () => sessionActions.scheduled?.(channel_id) } })
   }
 }
 

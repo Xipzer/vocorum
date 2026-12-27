@@ -63,7 +63,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: the chat\'s
     expect(await p.evaluate((top) => document.elementFromPoint(200, top / 2)?.matches('.sheet-layer.phone') ?? false, at.top)).toBe(true)
     // The page itself, as the full-screen page had it: its head (Back first), what it is, its tabs, Members chosen.
     const sheet = p.locator(drawer)
-    expect(await sheet.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit channel', 'More options'])
+    expect(await sheet.locator('.panel-head button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))).toEqual(['Close panel', 'Search', 'Notifications', 'Edit Channel', 'More Options'])
     expect(await sheet.locator('.channel-page-name').innerText()).toBe('kimaki')
     expect(await sheet.getByRole('tab', { name: 'Members' }).getAttribute('aria-selected')).toBe('true')
     expect(await shownText(sheet.locator('.panel-section').first())).toMatch(/^Online —\s+\d+$/)

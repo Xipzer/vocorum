@@ -28,13 +28,13 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
     title: 'Docked chats',
     groups: [
       [
-        { label: 'Invite someone', icon: 'invite', leads: true, run: () => openAsk({ kind: 'invite' }) },
-        { label: 'Open a link', icon: 'link', leads: true, run: () => openAsk({ kind: 'accept' }) },
+        { label: 'Invite Someone', icon: 'invite', leads: true, run: () => openAsk({ kind: 'invite' }) },
+        { label: 'Open a Link', icon: 'link', leads: true, run: () => openAsk({ kind: 'accept' }) },
       ],
       [
-        { label: 'Your devices', icon: 'monitor', run: () => show(OWN, onOpen) },
+        { label: 'Your Devices', icon: 'monitor', run: () => show(OWN, onOpen) },
         // In the press itself: after it, an action waits until the menu is gone.
-        { label: 'Lock now', icon: 'key', duringTap: true, run: lock },
+        { label: 'Lock Now', icon: 'key', duringTap: true, run: lock },
       ],
     ],
   })

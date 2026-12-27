@@ -39,7 +39,7 @@ for (const mode of ['unchanged', 'back', 'preedit', 'failed status', 'different 
       await box.blur()
       await p.getByRole('button', { name: 'Add to message' }).tap()
       await p.getByRole('toolbar', { name: 'Add to message' }).getByRole('button', { name: 'Schedule' }).tap()
-      await p.getByRole('menuitem', { name: /In 1 hour/ }).tap()
+      await p.getByRole('menuitem', { name: /In 1 Hour/ }).tap()
       await expect.poll(() => schedules).toBe(1)
       if (mode === 'back') {
         await box.fill('Edited')

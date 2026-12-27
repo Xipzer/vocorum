@@ -155,7 +155,7 @@ for (const kind of ['category', 'tags']) for (const step of [...cases, ...(kind 
       expect((await read()).selected).toEqual(show(initial))
     }
     if (step === 'other guild') await refresh('ACCESS_CHANGED', other)
-    const name = dialog.getByRole('textbox', { name: tags ? 'Thread name' : 'Channel name', exact: true })
+    const name = dialog.getByRole('textbox', { name: tags ? 'Thread Name' : 'Channel Name', exact: true })
     if (step === 'unrelated field') {
       f.hub.events.send(tags ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', { ...rows.get(target), name: 'updated' })
       await expect.poll(() => name.inputValue()).toBe('updated')

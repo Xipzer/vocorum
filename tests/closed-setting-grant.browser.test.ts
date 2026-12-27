@@ -20,7 +20,7 @@ for (const step of ['unchanged', 'other server', 'still revoked', 'restored', 'r
     const writes: Array<{ viewer: string; grant: string; path: string; body: unknown }> = []
     const endpoint = topic ? `/client/channels/${channel}/settings` : `/client/guilds/${guild}`
     const layer = p.getByRole('dialog', { name: topic ? 'Channel settings' : 'Server settings' })
-    const field = layer.getByRole('textbox', { name: topic ? 'Topic' : 'Server name', exact: true })
+    const field = layer.getByRole('textbox', { name: topic ? 'Topic' : 'Server Name', exact: true })
     const live = p.locator(topic ? '.chat-header .sub-topic' : '.side-title').first()
     const first = 'Initial edit', second = 'Queued edit'
     const body = (value: string) => topic ? { topic: value } : { name: value }
@@ -149,7 +149,7 @@ for (const step of ['self', 'self refused', 'fresh edit', 'other member', 'other
     const removed = step === 'other server' ? garden : guild
     const targetLost = removed === guild && step !== 'other member'
     const layer = p.getByRole('dialog', { name: 'Server settings' })
-    const field = layer.getByRole('textbox', { name: 'Server name', exact: true })
+    const field = layer.getByRole('textbox', { name: 'Server Name', exact: true })
     const title = p.locator('.side-title')
     const viewer = p.locator('.user-panel-me .user-panel-line')
     const first = 'First rename', queued = 'Earlier draft', fresh = 'Intentional rename'

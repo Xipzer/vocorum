@@ -40,7 +40,7 @@ const press = (p: Page, sel: string) => p.evaluate(async (sel) => {
   await new Promise(requestAnimationFrame)
   for (const a of document.getAnimations()) a.pause()
 }, sel)
-const gear = '.channel-panel button[aria-label="Edit thread"], .panel-sheet button[aria-label="Edit thread"]'
+const gear = '.channel-panel button[aria-label="Edit Thread"], .panel-sheet button[aria-label="Edit Thread"]'
 
 test.skipIf(!ready)('a thread\'s settings are pushed in over its page and go off again the same way', async () => {
   const p = await page()
@@ -79,7 +79,7 @@ test.skipIf(!ready)('a thread\'s settings are pushed in over its page and go off
     await p.locator(layer).waitFor({ state: 'detached' })
     await quiet(p)
     expect(await place(p, chat)).toEqual(rest)
-    expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Edit thread')
+    expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Edit Thread')
     // And once more: the second time is as the first.
     await press(p, gear)
     await at(p, 0)

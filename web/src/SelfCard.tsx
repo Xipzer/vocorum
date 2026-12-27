@@ -19,7 +19,7 @@ export function SelfCard({ name, handle, device, status, mark, custom, face, pre
           <i className={`status-icon ${mark}`} /><span className="self-presence">{status}{custom && <small>{custom}</small>}</span><Icon name="chevron" size={16} />
         </button>
         <button className="menu-item" aria-expanded={section === 'colour'} onClick={() => setSection(section === 'colour' ? null : 'colour')}>
-          <i className="swatch" style={{background: 'var(--accent)'}} />Accent colour<Icon name="chevron" size={16} />
+          <i className="swatch" style={{background: 'var(--accent)'}} />Accent Colour<Icon name="chevron" size={16} />
         </button>
       </div>
       <div className="self-group">{children}</div>

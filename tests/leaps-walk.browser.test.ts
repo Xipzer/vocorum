@@ -46,7 +46,7 @@ const MEANT: Array<{ press: RegExp; only: RegExp }> = [
   // A covered picture is drawn a tenth larger, so that its blur has no edge.
   { press: /Show spoiler/, only: /^img / },
   // An older bot is asked in the thread itself, in the first moment that its chat is open.
-  { press: /sheet-item Change model/, only: /./ },
+  { press: /sheet-item Change Model/, only: /./ },
   // From this press on all is at once.
   { press: /Reduce motion/, only: /./ },
   // The chat of another server, whose header begins with another sign.

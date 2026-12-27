@@ -55,7 +55,7 @@ export function bulkSheet(kind: BulkKind, at: SheetSpec['at']): SheetSpec {
     title: `${n} ${NOUN[kind][n === 1 ? 0 : 1]}`,
     groups: [
       bulkActions(kind, ids).map((a) => ({ label: a.label, icon: a.icon, red: a.red, run: () => a.run(ids, at!) })),
-      [{ label: 'Clear selection', icon: 'close', run: selection.clear }],
+      [{ label: 'Clear Selection', icon: 'close', run: selection.clear }],
     ],
   }
 }

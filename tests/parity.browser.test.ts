@@ -96,7 +96,7 @@ test.skipIf(!ready)('scheduling "@silent " text asks for a silent message withou
   const asked = p.waitForRequest((r) => r.url().endsWith('/client/schedules') && r.method() === 'POST')
   await p.getByRole('button', { name: 'Add to message' }).click()
   await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-  await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+  await p.getByRole('menuitem', { name: /In 1 Hour/ }).click()
   expect((await asked).postDataJSON()).toMatchObject({ kind: 'message', content: 'Ship it later.', flags: MessageFlags.SuppressNotifications })
   await p.context().close()
 }, 45_000)

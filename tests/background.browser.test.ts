@@ -114,7 +114,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await press(p.locator('.strip-count'))
     const list = p.locator('.wait-sections'), rows = list.locator('.job-entry')
     // What it runs beside its jobs is the name and the number of it, until he opens it: then on all his devices.
-    for (const name of [/^Subagents 1/, /^Background Shells 2/]) {
+    for (const name of [/^Subagents 1/, /^Background shells 2/]) {
       const head = list.getByRole('button', { name })
       expect(await head.getAttribute('aria-expanded')).toBe(String(mode !== 'desktop'))
       if (mode === 'desktop') await press(head)
@@ -128,7 +128,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     expect(await since()).toBe(said)
     // A shell that reports to a job is that job's row, not one more among the shells.
     expect(await list.getByText('Read the place of each photo').count()).toBe(1)
-    expect(await list.locator('.queue-title').allTextContents()).toEqual(['Jobs', 'Subagents', 'Background Shells'])
+    expect(await list.locator('.queue-title').allTextContents()).toEqual(['Jobs', 'Subagents', 'Background shells'])
     expect(await list.innerText()).toContain('812 done')
     expect(await list.innerText()).toMatch(/Nothing new for 41 mins/)
     expect(await rows.filter({ hasText: 'same beach' }).innerText()).toMatch(/12 mins/)
@@ -588,14 +588,14 @@ for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: 
     await f.go(p, `#/c/${at}`)
     const count = p.locator('.strip-count')
     await (touch ? count.tap() : count.click())
-    await p.locator('.wait-sections').getByRole('button', { name: /^Background Shells 2/ }).waitFor()
+    await p.locator('.wait-sections').getByRole('button', { name: /^Background shells 2/ }).waitFor()
     // Until the machine is there too, the hub has nobody to ask.
     let asks = 0
     await p.route('**/client/threads/*/background*', (r) => (++asks < 3 ? r.fulfill({ status: 503, json: { error: 'Its machine is not connected.' } }) : r.fallback()))
     const parts = '.wait-sections .queue-title, .wait-sections .wait-pending'
-    expect(await hub.restart(parts)).toEqual(['Jobs, Subagents, Background Shells'])
+    expect(await hub.restart(parts)).toEqual(['Jobs, Subagents, Background shells'])
     await expect.poll(() => asks, { timeout: 12_000 }).toBeGreaterThan(3)
-    expect(await p.locator(parts).allInnerTexts()).toEqual(['Jobs', 'Subagents', 'Background Shells'])
+    expect(await p.locator(parts).allInnerTexts()).toEqual(['Jobs', 'Subagents', 'Background shells'])
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -610,7 +610,7 @@ for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: 
     const count = p.locator('.strip-count')
     await count.waitFor()
     expect((await hub.restart('.wait-failed', () => (touch ? count.tap() : count.click())))).toEqual([null])
-    await p.locator('.wait-sections').getByRole('button', { name: /^Background Shells 2/ }).waitFor()
+    await p.locator('.wait-sections').getByRole('button', { name: /^Background shells 2/ }).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -652,7 +652,7 @@ test.skipIf(!ready)('desktop: a row of either list ends at the same place, wheth
       await p.getByRole('button', { name: `${n} running · ${n} queued` }).click()
       const lists = p.locator('.wait-panel[data-open] .queue-rows')
       await expect.poll(() => lists.locator('.queue-row').count()).toBe(n)
-      const shells = p.locator('.wait-panel').getByRole('button', { name: /^Background Shells/ })
+      const shells = p.locator('.wait-panel').getByRole('button', { name: /^Background shells/ })
       if ((await shells.getAttribute('aria-expanded')) === 'false') await shells.click()
       await expect.poll(() => lists.count()).toBe(2)
       await expect.poll(() => lists.locator('.work-row').count()).toBe(n)

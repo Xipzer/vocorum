@@ -292,7 +292,7 @@ export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: s
     if (!valid()) return
     try { await navigator.share({ url }) }
     catch (e) {
-      if (valid() && !(e instanceof DOMException && e.name === 'AbortError')) store.fail('Could not share the invite. Try Copy link.')
+      if (valid() && !(e instanceof DOMException && e.name === 'AbortError')) store.fail('Could not share the invite. Try Copy Link.')
     }
   }
   return (
@@ -306,7 +306,7 @@ export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: s
       </div>
       {link && <div className="action-row">
         {typeof navigator.share === 'function' && <button className="button" onClick={() => void share(link)}><Icon name="share" size={16} /> Share invite</button>}
-        <button className="button" onClick={() => void copy(link)}><Icon name="link" size={16} /> Copy link</button>
+        <button className="button" onClick={() => void copy(link)}><Icon name="link" size={16} /> {W.copyLink}</button>
       </div>}
       <div className="settings-item-note">{link ? <>For {to}, until {fmtTime(expires)}.{ways && ` Hub: ${ways.hub.short}.`}</> : ONLY_HERE}</div>
     </div>
@@ -372,13 +372,13 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         <Icon name="back" size={16} /> Roles
       </button>
       <Page title={everyone ? '@everyone' : role.name}>
-        {!allowed && <p className="settings-note">{!ctx.canRoles ? 'You need Manage roles to change roles.' : hubsOwn(state, role) ? 'Only the hub\'s owner can change this role: it decides who may use the agents.' : 'This role is at or above your highest role, so you can only look.'}</p>}
+        {!allowed && <p className="settings-note">{!ctx.canRoles ? 'You need Manage Roles to change roles.' : hubsOwn(state, role) ? 'Only the hub\'s owner can change this role: it decides who may use the agents.' : 'This role is at or above your highest role, so you can only look.'}</p>}
         <Feedback text={feedback.text} />
         {!everyone && (
           <Group title="Display">
-            <TextSetting target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} saveMode="recover" label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
-            <Item stack label="Role colour" note="Members use the colour of their highest role.">
-              <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} label="Role colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
+            <TextSetting target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} saveMode="recover" label="Role Name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
+            <Item stack label="Role Colour" note="Members use the colour of their highest role.">
+              <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} label="Role Colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
             </Item>
             <Item label="Show members separately" note="In their own group in the member list.">
               <Switch label="Show members separately" checked={role.hoist} disabled={!editable} onChange={(v) => patch({ hoist: v })} />
@@ -423,12 +423,12 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
           </Group>
         )}
         {!everyone && editable && (
-          <Group title="Delete role" note="Members lose what this role gave them. Channel overrides for it go too.">
+          <Group title="Delete Role" note="Members lose what this role gave them. Channel overrides for it go too.">
             {deleting ? (
-              <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
+              <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
             ) : (
               <button className="button soft-danger" onClick={() => setDeleting(role)}>
-                Delete role
+                Delete Role
               </button>
             )}
           </Group>
@@ -574,7 +574,7 @@ export function RolesPage({ state }: { state: HubState }) {
         </button>
       </div>
     </RoleRow>
-    {deleting === r && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />}
+    {deleting === r && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />}
     </Fragment>
   )
   return (
@@ -583,7 +583,7 @@ export function RolesPage({ state }: { state: HubState }) {
         note={ctx.owner ? 'A role decides what the people who have it may do.' : 'You can manage the roles below your own highest role.'}
         action={
           <button className="button success" disabled={!writable} onClick={() => create()}>
-            Create role
+            Create Role
           </button>
         }
       >
@@ -833,7 +833,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
               <span className="settings-item-note">Letters, digits, dots and underscores.</span>
             </label>
             <label className="settings-field">
-              <span className="settings-label">Display name</span>
+              <span className="settings-label">Display Name</span>
               <input className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
             </label>
           </div>
@@ -845,7 +845,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
               Cancel
             </button>
             <button type="submit" className="button success" disabled={busy || ctx.checking || username.trim().length < 2}>
-              <Waits on={busy} failed={feedback.text?.ok === false}>{known ? 'Invite again' : 'Create invite'}</Waits>
+              <Waits on={busy} failed={feedback.text?.ok === false}>{known ? 'Invite again' : 'Create Invite'}</Waits>
             </button>
           </div>
         </form>
@@ -1017,7 +1017,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
         <Sheet
           opening={menu}
           spec={{ at: menu, title: name, groups: [
-            ...(canCode && (!canWelcome || fits('(max-width: 369px)')) ? [[{ label: canWelcome ? 'Welcome' : 'New sign-in code', icon: 'handset' as const, run: () => sendCode() }]] : []),
+            ...(canCode && (!canWelcome || fits('(max-width: 369px)')) ? [[{ label: canWelcome ? 'Welcome' : 'New Sign-in Code', icon: 'handset' as const, run: () => sendCode() }]] : []),
             ...(canRemove ? [[{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' as const : 'close' as const, red: true, run: () => setRemoving({ current: stillAllowed }) }]] : []),
             idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyText(member.user_id) }),
           ] }}
@@ -1367,10 +1367,10 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
         </> : <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
       </Group>}
       <Group>
-        <Item label="Private channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only the roles and members you pick can see this channel.'}>
-          <Switch label="Private channel" sure checked={privateNow} disabled={!scope.editable || !scope.grant(P.VIEW_CHANNEL)} saving={!editable} onChange={setPrivate} />
+        <Item label="Private Channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only the roles and members you pick can see this channel.'}>
+          <Switch label="Private Channel" sure checked={privateNow} disabled={!scope.editable || !scope.grant(P.VIEW_CHANNEL)} saving={!editable} onChange={setPrivate} />
         </Item>
-        {!scope.editable && <p className="settings-note">You need Manage roles in this channel to change its permissions.</p>}
+        {!scope.editable && <p className="settings-note">You need Manage Roles in this channel to change its permissions.</p>}
         <Feedback text={feedback.text} />
       </Group>
       <Group title="Advanced permissions" note="Inherit follows the server’s roles.">
@@ -1547,7 +1547,7 @@ function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
       <div className="settings-add-actions">
         {at.network && native ? (
           <a className="button success" href={`${at.browser}/#/settings/add-device`} target="_blank" rel="noreferrer noopener">
-            Open in browser <Icon name="external" size={16} />
+            Open in Browser <Icon name="external" size={16} />
           </a>
         ) : at.network ? (
           <button className="button success" disabled={opening} onClick={open}>

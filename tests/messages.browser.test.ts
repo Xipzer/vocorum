@@ -67,7 +67,7 @@ test.skipIf(!ready)("the image viewer on a computer says who posted the picture 
   expect(await by.locator('time').innerText()).toMatch(/^Today at \d{1,2}:\d{2}(\s[AP]M)?$/)
   expect(await viewer.locator('.lightbox-name').innerText()).toBe('chart.png')
   // The tools, in Discord's order, each named: Download keeps its word.
-  expect(await viewer.locator('.lightbox-bar').locator('button, a').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim()))).toEqual(['Zoom in', 'Copy Image', 'Forward', 'Download', 'Open in browser', 'Close'])
+  expect(await viewer.locator('.lightbox-bar').locator('button, a').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim()))).toEqual(['Zoom in', 'Copy Image', 'Forward', 'Download', 'Open in Browser', 'Close'])
   expect(await viewer.getByRole('link', { name: 'Download' }).innerText()).toContain('Download')
   // Open in browser is a link to the file itself, in a new tab.
   const link = viewer.getByRole('link', { name: 'Open in browser' })

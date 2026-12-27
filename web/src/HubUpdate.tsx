@@ -45,9 +45,9 @@ function ChangeList({ days }: { days: ChangeDay[] }) {
   const [all, setAll] = useState(cameBack?.all ?? false)
   const total = days.reduce((n, d) => n + d.lines.length, 0)
   if (!total) return null
-  const shown = all ? days : [{ key: 'preview', label: "What's new", lines: topLines(days, 3) }]
+  const shown = all ? days : [{ key: 'preview', label: "What's New", lines: topLines(days, 3) }]
   return (
-    <section className="changelog" data-all={all || undefined} aria-label="What's new">
+    <section className="changelog" data-all={all || undefined} aria-label="What's New">
       {shown.map(d => (
         <div key={d.key} className="changelog-day">
           <h4 className="changelog-date">{d.label}</h4>

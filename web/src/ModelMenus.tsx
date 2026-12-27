@@ -80,7 +80,7 @@ function listSpec(threadId: string, model: ThreadModel | undefined, openSheet: (
     groups: [
       categories.filter(c => c.icon).map(c => category(c.label, c.rows, c.icon)),
       categories.filter(c => !c.icon).map(c => category(c.label, c.rows)),
-      [{ label: 'Browse models', icon: 'search', leads: true, run: () => { if (valid()) openBulkModel([threadId]) } }],
+      [{ label: 'Browse Models', icon: 'search', leads: true, run: () => { if (valid()) openBulkModel([threadId]) } }],
     ],
   }
 }
@@ -162,8 +162,8 @@ export function modelActions(threadId: string, model: ThreadModel | undefined, o
       void botAnswered(api.command(threadId, name, [])).catch(failed)
     }
     return [
-      ...(has('model') ? [{ label: 'Change model', icon: 'model' as const, sub: named, run: run('model') }] : []),
-      ...(has('model-variant') ? [{ label: 'Change reasoning', icon: 'bulb' as const, run: run('model-variant') }] : []),
+      ...(has('model') ? [{ label: 'Change Model', icon: 'model' as const, sub: named, run: run('model') }] : []),
+      ...(has('model-variant') ? [{ label: 'Change Reasoning', icon: 'bulb' as const, run: run('model-variant') }] : []),
     ]
   }
   return [

@@ -138,18 +138,18 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     await open()
     if (control === 'permission' || control === 'everyone') await layer.getByRole('switch', { name: 'Create invite' }).click()
     if (control === 'level') await layer.getByRole('radio', { name: /^Nothing/ }).check({ force: true })
-    // '3 hours' stands in a channel's own menu, so it stands here too.
-    if (control === 'mute') await layer.getByLabel('Mute server', { exact: true }).selectOption({ label: '3 hours' })
+    // '3 Hours' stands in a channel's own menu, so it stands here too.
+    if (control === 'mute') await layer.getByLabel('Mute Server', { exact: true }).selectOption({ label: '3 Hours' })
     if (control === 'separately') await layer.getByRole('switch', { name: 'Show members separately' }).click()
     if (control === 'colour') await layer.getByRole('button', { name: '#1abc9c', exact: true }).click()
     if (control === 'category') await layer.getByLabel('Category', { exact: true }).selectOption(shelf.id)
-    if (control === 'override') await layer.getByRole('radio', { name: 'Allow Create invite', exact: true }).click()
+    if (control === 'override') await layer.getByRole('radio', { name: 'Allow Create Invite', exact: true }).click()
     await expect.poll(() => writes.length).toBe(1)
     if (event === 'again') {
       await closeAll()
       await open()
       // An override is sent whole: the second choice waits until the first is in it.
-      const next = layer.getByRole('radio', { name: 'Allow Manage channels', exact: true })
+      const next = layer.getByRole('radio', { name: 'Allow Manage Channels', exact: true })
       expect(await next.isDisabled()).toBe(true)
       held.resolve()
       await next.click()
@@ -235,7 +235,7 @@ for (const kind of ['two permissions', 'one level'] as const) test.skipIf(!behav
     await settle(p)
   }
   const change = (n: number) => both
-    ? layer.getByRole('radio', { name: n ? 'Allow Manage channels' : 'Allow Create invite', exact: true }).click()
+    ? layer.getByRole('radio', { name: n ? 'Allow Manage Channels' : 'Allow Create Invite', exact: true }).click()
     : layer.getByRole('radio', { name: n ? /^Only @mentions/ : /^Nothing/ }).check({ force: true })
   const answer = async (n: number) => {
     const reply = p.waitForResponse(r => r.request().method() !== 'GET' && /permissions|notifications/.test(r.url()))

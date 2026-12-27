@@ -12,6 +12,7 @@ import { E } from './emoji.tsx'
 import { CHANNEL_TAB_LABEL, CHANNEL_TABS, Finds, type ChannelTab, type FindKind } from './Finds.tsx'
 import { Icon } from './icons.tsx'
 import type { MarkdownContext } from './markdown.tsx'
+import { W } from './menu-words.ts'
 import { bellSheet } from './notify.ts'
 import { AgentPanel, EmbeddedPanels, InDrawer, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -66,8 +67,8 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
         <span className="channel-page-acts">
           <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" full /></button>
           <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" full /></button>
-          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" full className="channel-page-gear" /></button>}
-          <button className="icon-button" onClick={(e) => sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: drawer ?? onClose })} aria-label="More options"><Icon name="more" /></button>
+          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? W.editThread : W.editChannel}><Icon name="gear" full className="channel-page-gear" /></button>}
+          <button className="icon-button" onClick={(e) => sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: drawer ?? onClose })} aria-label="More Options"><Icon name="more" /></button>
         </span>
       }
     >

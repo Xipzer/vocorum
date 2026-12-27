@@ -157,7 +157,7 @@ async function openDrawer(p: Page, phone = false) {
     // A jump from the drawer can leave it open: the row would close it.
     if (!(await drawer(p).count())) {
       await p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
-      await p.getByRole('menuitem', { name: /^Linked sessions \([1-9]/ }).click()
+      await p.getByRole('menuitem', { name: /^Linked Sessions \([1-9]/ }).click()
     }
   }
   await drawer(p).locator('.link-item').nth(5).waitFor({ timeout: 15_000 })

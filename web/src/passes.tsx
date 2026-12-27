@@ -19,7 +19,7 @@ import { store, THREAD_TYPES } from './store.ts'
 import { Switch } from './Switch.tsx'
 import { fromTime, lineOf, untilTime } from './text.ts'
 
-export const COPY_PASS = 'Copy pass'
+export const COPY_PASS = 'Copy Pass'
 const PRIVATE_THREAD = 12
 const HOUR = 60 * 60_000, DAY = 24 * HOUR
 type Found = { places: number; friends: number; names: string[] }
@@ -40,7 +40,7 @@ function changeSheet(was: Pass, at: SheetAt): SheetSpec {
   const last = row('ends_at'), wait = row('unused_until')
   const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => from + ms > Date.now()).map(([label, ms]) => row(label, ms))
   return { at, title: 'Change pass', subtitle: pass.name, headings: [...(answersHere() ? [undefined] : []), ...(pass.used_at ? ['It ends'] : ['If nobody uses it', 'Used, it ends'])], groups: [
-    ...(answersHere() ? [[{ label: 'Answers by itself', sub: 'From this thread alone. What it does not say waits for you.', toggle: true, checked: pass.by_itself === true, run: () => void change(pass.id, { by_itself: !pass.by_itself }) }]] : []),
+    ...(answersHere() ? [[{ label: 'Answers by Itself', sub: 'From this thread alone. What it does not say waits for you.', toggle: true, checked: pass.by_itself === true, run: () => void change(pass.id, { by_itself: !pass.by_itself }) }]] : []),
     ...(pass.used_at ? [] : [still([['After 1 hour', HOUR], ['After 6 hours', 6 * HOUR], ['After a day', DAY]], wait)]),
     still([['After a day', DAY], ['After 3 days', 3 * DAY], ['After 7 days', 7 * DAY], ['After 30 days', 30 * DAY]], last),
   ] }
@@ -89,8 +89,8 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
       const { places, friends, names } = e.found
       const says = [places && `Addresses, phone numbers or email stand here ${places === 1 ? 'once' : `${places} times`}.`, friends && `${names.slice(0, 3).join(', ')} ${names.length === 1 ? 'is' : 'are'} named.`].filter(Boolean).join(' ')
       return open({ at, confirm: true, title: 'Your friend’s agent would read this too', subtitle: says, groups: [[
-        { label: 'Copy pass anyway', icon: 'copy', run: () => void copyPass(thread, at, open, { sure: true }) },
-        { label: 'Only what is written from now on', icon: 'clock', run: () => void copyPass(thread, at, open, { from: 'now' }) },
+        { label: 'Copy Pass Anyway', icon: 'copy', run: () => void copyPass(thread, at, open, { sure: true }) },
+        { label: 'Only What Is Written from Now On', icon: 'clock', run: () => void copyPass(thread, at, open, { from: 'now' }) },
       ]] })
     }
     // Made, and the clipboard did not take it: a press of its own does.

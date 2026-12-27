@@ -82,7 +82,7 @@ for (const mode of ['unchanged', 'revert', 'B and back', 'different', 'peer rest
       }
       peer.remove()
     }, { id, A })
-    const later = p.getByRole('menuitem', { name: /In 1 hour/ })
+    const later = p.getByRole('menuitem', { name: /In 1 Hour/ })
     await later.waitFor()
     await pointer('pointerup')
     await later.click()
