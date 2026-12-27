@@ -23,6 +23,7 @@ import { UploadParts } from './upload-parts.ts'
 import { COPY_TYPE, VIDEO_FORMATS, videoFormat, VideoCopies } from './video-copies.ts'
 import { Pages } from './page-parts.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
+import { cutTo } from './signs.ts'
 
 // Sized previews (?width=), like Discord's media proxy: a 4000 px photo shown at
 // 400 px need not be decoded at full size by every client. Widths round up to
@@ -87,9 +88,15 @@ function findSharp() {
   return sharpUrl
 }
 
+/** A name that can stand in an address, in a folder and in a line for an agent. Letters of every script stay, and emoji: two
+ *  files called in Arabic are not both `_.pdf`. Out goes what is not seen, which can turn a name round (U+202E). A name too
+ *  long for a folder (255 bytes, two or three of them for such a letter) is cut before its ending. */
 export function safeFilename(name: string): string {
-  const base = path.basename(name).replace(/[^\w.\- ]+/g, '_').replace(/^\.+/, '').slice(0, 120)
-  return base || 'file'
+  const base = path.basename(name).normalize('NFC').replace(/[[^\w.\- \u{80}-\u{10ffff}][[\p{C}\p{Z}]--[ \u200c\u200d]]]+/gv, '_').replace(/^\.+/, '')
+  const ending = /(?<=.)\.[^.]{1,16}$/su.exec(base)?.[0] ?? ''
+  let stem = cutTo(base.slice(0, base.length - ending.length), 120 - ending.length)
+  while (Buffer.byteLength(stem + ending) > 240) stem = cutTo(stem, stem.length - 1)
+  return stem + ending || 'file'
 }
 
 // Width and height of a PNG, GIF, JPEG or WebP from its header, so clients can
