@@ -287,7 +287,7 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   expect(await linked(page).count()).toBe(0)
   await expect.poll(() => moved(page, folded)).toEqual([])
 
-  // The row grows (its thread is given a role line): the count stays on its middle.
+  // The row grows (its thread is given a role line): the count goes to its middle with the rows below.
   const role = (text: string | null) => page.evaluate(async ([id, text]) => {
     const r = await fetch(`/client/channels/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role_line: text }) })
     if (!r.ok) throw Error(`${r.status} ${await r.text()}`)
@@ -298,11 +298,11 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   }
   await role('Keeps the release list')
   await row(page, ROWS[2]!).locator('.channel-role').waitFor()
-  await page.waitForTimeout(100)
+  await settled(page)
   expect(await off()).toEqual({ tall: true, off: 0 })
   await role(null)
   await row(page, ROWS[2]!).locator('.channel-role').waitFor({ state: 'detached' })
-  await page.waitForTimeout(100)
+  await settled(page)
   expect(await off()).toEqual({ tall: false, off: 0 })
 
   // Folded on a page too busy to draw: the rows are there until the fold is over, and folded and
@@ -346,6 +346,54 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   const [bounds, count] = [await box(working), await box(chip(page))]
   expect(count.x + count.width).toBeLessThanOrEqual(bounds.x + bounds.width)
   expect(Math.abs(count.y + count.height / 2 - (bounds.y + bounds.height / 2))).toBeLessThanOrEqual(0.5)
+}, 60_000)
+
+// What folds in the list lets the rows go from where they stood to where they stand (rows-glide.ts). The count hangs out of a box
+// without a height, after its row: it stood at its new place from the first frame, and the row came to it.
+test.skipIf(!behaviour)('older threads and a category fold: everything goes from where it stood, the count with its row', async () => {
+  const wide = await browser.newContext({ storageState: await desktop.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
+  // Three days on: what is read is behind "N older".
+  await wide.addInitScript((by) => {
+    const real = Date, now = Date.now.bind(Date)
+    window.Date = new Proxy(real, { construct: (of, a) => (a.length ? Reflect.construct(of, a) : new of(now() + by)), get: (of, k) => (k === 'now' ? () => now() + by : Reflect.get(of, k)) })
+  }, 3 * 24 * 60 * MIN)
+  const p = await wide.newPage()
+  try {
+    await visit(p, `${origin}/#/c/${ids[ROWS[2]!]}`)
+    await expect.poll(() => chip(p).allTextContents(), { timeout: 15_000 }).toEqual(['7'])
+    await p.mouse.move(900, 600)
+    // Each move is held at its first moment: whatever is drawn off the place it had was left behind.
+    const press = (button: string) => p.evaluate(async (button) => {
+      const list = document.querySelector('.channel-list')!, group = list.querySelector('.link-chip')!.closest('.category')!
+      // One that grows keeps its top and an arrow that turns its middle: what was left behind has neither.
+      const at = (el: Element) => { const box = el.getBoundingClientRect(); return [box.top, box.top + box.height / 2] as const }
+      const stood = new Map([...list.querySelectorAll('*')].filter((el) => el.getClientRects().length).map((el) => [el, at(el)]))
+      const own = Element.prototype.animate, held: Animation[] = []
+      let changed = false
+      const watch = new MutationObserver(() => { changed = true })
+      watch.observe(list, { childList: true, subtree: true })
+      Element.prototype.animate = function (...a) { const run = own.apply(this, a); run.pause(); run.currentTime = 0; held.push(run); return run }
+      group.querySelector<HTMLElement>(button)!.click()
+      while (!changed) await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      const off = [...stood].flatMap(([el, was]) => {
+        if (!el.isConnected || !el.getClientRects().length) return []
+        const by = at(el).map((place, i) => Math.round(place - was[i]!))
+        return by.every((px) => Math.abs(px) > 1) ? [`${el.localName}.${el.getAttribute('class')} ${by[0]}`] : []
+      })
+      Element.prototype.animate = own
+      watch.disconnect()
+      const moves = held.filter((run) => /translate/.test(JSON.stringify((run.effect as KeyframeEffect).getKeyframes()))).length
+      for (const run of held) run.finish()
+      return { off, moves: moves > 0 }
+    }, button)
+    for (const button of ['.channel.older', '.category-name', '.category-name', '.row-fold']) {
+      await settled(p)
+      expect(await press(button), button).toEqual({ off: [], moves: true })
+    }
+  } finally {
+    await wide.close()
+  }
 }, 60_000)
 
 test.skipIf(!behaviour)('a resting pointer peeks at the linked sessions beside the list and moves nothing; a finger has no peek', async () => {

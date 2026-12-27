@@ -41,10 +41,11 @@ export function rowsGlide(list: HTMLElement): () => void {
       for (const el of box.children) {
         if (getComputedStyle(el).position === 'fixed') { over.add(el); continue }
         const by = drawn + (off.get(el) ?? 0)
-        // A box that is only its rows (display: contents) has no place of its own. An icon has no offsetHeight; one that is
-        // turned keeps its turn, which the glide would take from it.
+        // A box that is only its rows (display: contents) has no place of its own; one without a height has, with all that hangs
+        // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
+        // which the glide would take from it.
         const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
-        if (icon || (el as HTMLElement).offsetHeight) now.set(el, el.getBoundingClientRect().top - from - by)
+        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) now.set(el, el.getBoundingClientRect().top - from - by)
         if (goesIn(el, deep)) each(el, deep + 1, by)
       }
     }

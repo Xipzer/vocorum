@@ -1145,9 +1145,9 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
       if (!box.current || !chip.current) return
       const gap = parseFloat(getComputedStyle(row).columnGap) || 0
       name.style.marginRight = `${chip.current.offsetWidth + gap}px`
-      const from = box.current.getBoundingClientRect(), line = row.getBoundingClientRect()
-      chip.current.style.left = `${name.getBoundingClientRect().right + gap - from.left}px`
-      chip.current.style.top = `${line.top + (line.height - chip.current.offsetHeight) / 2 - from.top}px`
+      chip.current.style.left = `${name.getBoundingClientRect().right + gap - box.current.getBoundingClientRect().left}px`
+      // By where they stand, not where they are drawn: a row that grows sends what is below it on its way (rows-glide.ts).
+      chip.current.style.top = `${row.offsetTop - box.current.offsetTop + (row.offsetHeight - chip.current.offsetHeight) / 2}px`
     }
     place()
     const observer = new ResizeObserver(place)
