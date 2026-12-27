@@ -34,9 +34,9 @@ const discordService = async (paths: HubPaths) => ({ name: `${(await kimakiServi
 
 export type Found = { dataDir: string; bot: Named; /** Kimaki's shared bot, not one of the person's own. */ shared: boolean; you: (Named & { avatar?: string }) | null; servers: Array<Named & { icon: string | null }>; threads: number }
 
-type DiscordUser = { id: string; username?: string; global_name?: string | null; avatar?: string | null }
+export type DiscordUser = { id: string; username?: string; global_name?: string | null; avatar?: string | null }
 const called = (user: DiscordUser): Named => ({ id: user.id, name: user.global_name || user.username || user.id })
-const withPicture = (user: DiscordUser) => ({ ...called(user), ...(user.avatar && { avatar: user.avatar }) })
+export const withPicture = (user: DiscordUser) => ({ ...called(user), ...(user.avatar && { avatar: user.avatar }) })
 
 /** The Kimaki on this computer that talks to Discord, and what Discord says of it. Null: none. */
 export async function lookAtDiscord(dataDir = path.join(os.homedir(), '.kimaki')): Promise<Found | null> {

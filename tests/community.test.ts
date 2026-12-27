@@ -29,6 +29,7 @@ const everyone = String(P.VIEW_CHANNEL | P.SEND_MESSAGES | P.READ_MESSAGE_HISTOR
 
 const routes: Record<string, unknown> = {
   '/users/@me': user('1500000000000000999', 'importer', true),
+  [`/users/${OWNER}`]: user(OWNER, 'sam'),
   '/applications/@me': { flags: 1 << 18 },
   [`/guilds/${G}`]: { id: G, name: 'Gardening Club', icon: null, owner_id: OWNER },
   [`/guilds/${G}/channels`]: [
@@ -127,8 +128,12 @@ const config = () => ({ ...t.config, port: t.hub.port })
 const sees = async (userId: string, channel: string) => (await t.hub.access.view(userId)).channels.has(channel)
 
 test('a community comes across with its roles, members, permissions, private thread, forum, pins, reactions and emoji', async () => {
+  const his = () => t.hub.twin.prisma.user.findUnique({ where: { id: t.config.ownerUserId } }).then((u: any) => u.globalName ?? u.username)
+  expect(await his()).toBe('owner')
   const report = await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })
   const c = report.guilds[G]!.community!
+  // The owner is called there what Discord calls him, not "owner".
+  expect(await his()).toBe('Sam')
   expect(c).toMatchObject({ roles: 3, members: 5, overwrites: 2, private_threads: 1, private_thread_members: 2, reactions: 3, emoji: 1, forum_tags: 2 })
   expect(c.admins.sort()).toEqual(['Carol (@carol)', 'you'])
   const missing = c.not_imported.join('\n')

@@ -19,6 +19,7 @@ import { alreadyDrawn, type Drawn, LATE, REPLY_WINDOW } from './replies.ts'
 import { DiscordRest, snowflakeAt, snowflakeTime, TEXT_TYPES } from './rest.ts'
 import { THREAD_TYPES } from '../access.ts'
 import { readSide } from './side.ts'
+import { type DiscordUser, withPicture } from './theirs.ts'
 
 type User = { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }
 type Overwrite = { id: string; type: number; allow: string; deny: string }
@@ -201,6 +202,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   const own = await rest.servers()
   const me = await rest.maybe<{ id: string; username: string }>('/users/@me')
   if (own && me) await hub.call('POST', '/admin/discord/bot-servers', { bot: { id: me.id, name: me.username }, servers: own.map((g) => ({ id: g.id, name: g.name })) }).catch(() => {})
+  // Who came from Discord goes by their name from there, unless they have one here already.
+  const you = config.ownerDiscordIds?.[0] && (await rest.maybe<DiscordUser>(`/users/${config.ownerDiscordIds[0]}`))
+  if (you) await hub.call('POST', '/admin/mirror/owner', withPicture(you)).catch(() => {})
   const ids = options.guilds === 'all' ? (own ?? []).map((g) => g.id) : options.guilds
   if (!ids.length) throw new Error('The bot is in no Discord server it can list. Pass the server id instead of all (vocorum discord scan shows them).')
   // Kept, and before anything is read: the next run may be one of all servers, by a timer.
