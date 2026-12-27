@@ -26,6 +26,7 @@ const BEAT = 1000 / AMBIENT_HZ
 // So it moves already as it comes into view.
 const NEAR = '200px'
 const MOMENT_MS = 1000
+const ROUND_MS = 60_000
 
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
 
@@ -60,6 +61,27 @@ export function installStill(root: HTMLElement = document.documentElement) {
   let measuring = 0
   const still = () => 'still' in root.dataset
   const watched = new WeakSet<Element>()
+  // WebKit wakes the page at the end of every round of every endless CSS animation, also of those the system moves alone,
+  // as soon as anything listens for any word of one: `started` does, and React for all of them. So as many rounds as fill
+  // a minute are made one, each drawn as it was, and an agent's three dots wake it three times a minute and not 150.
+  // Motion in steps (the Linux app's signs) stays as it is: on Apple's systems the page itself draws each step, and on
+  // Linux a long round of them costs no less. What the stylesheet says later of a length no longer counts, so with motion
+  // reduced each rule takes its animation away (tests/stylesheets.test.ts).
+  const long = new WeakSet<Animation>()
+  const lengthen = (animations: Animation[]) => {
+    for (const a of animations) {
+      if (!(a instanceof CSSAnimation) || long.has(a) || !endless(a) || a.playState === 'idle') continue
+      const effect = a.effect as KeyframeEffect
+      const { duration, direction } = effect.getComputedTiming()
+      const rounds = Math.ceil(ROUND_MS / Number(duration))
+      if (direction !== 'normal' || rounds < 2 || !Number.isFinite(rounds)) continue
+      const one = effect.getKeyframes()
+      if (one.some((frame) => /^step/.test(frame.easing))) continue
+      effect.setKeyframes(Array.from({ length: rounds }, (_, r) => one.map(({ computedOffset, ...frame }) => ({ ...frame, offset: (r + computedOffset) / rounds }))).flat())
+      effect.updateTiming({ duration: Number(duration) * rounds })
+      long.add(a)
+    }
+  }
   // Those that belong together (a run's three dots, rising from behind the box) come into sight a few frames apart: one
   // that stood for a moment only goes on where it would be had it not, so they stay in step.
   const stood = new WeakMap<Animation, { began: CSSNumberish; from: number }>()
@@ -109,6 +131,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
     if (!(el instanceof Element)) return
     const animations = el.getAnimations({ subtree: true })
     watch(animations)
+    lengthen(animations)
     take(animations)
   }
   // The display's rate, from the gaps between a few frames: the third shortest, since a frame that
@@ -147,6 +170,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
   }
   update()
   watch(document.getAnimations())
+  lengthen(document.getAnimations())
   document.addEventListener('animationstart', started, true)
   window.addEventListener('focus', update)
   window.addEventListener('blur', update)

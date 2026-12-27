@@ -236,6 +236,17 @@ test('every endless animation is held still with the window', () => {
   expect(loose).toEqual([])
 })
 
+// Its round is made a minute long (web/src/still.ts), which the short length that ends every other animation with motion
+// reduced no longer reaches: it is there only while motion is not reduced, or a rule of its own takes it away.
+test('every endless animation is taken away with motion reduced', () => {
+  const css = files.filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
+  const rules = [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, on, body]) => ({ on: on!.split(/,(?![^(]*\))/).map((s) => s.trim().replace(/\s+/g, ' ')), body: body! }))
+  const gone = new Set(rules.filter((r) => /animation:\s*none\b/.test(r.body)).flatMap((r) => r.on).flatMap((s) => /^(?::where\(|html)?\[data-motion='reduce'\]\)? (.+)$/.exec(s)?.[1] ?? []))
+  const endless = rules.filter((r) => /animation:\s*[^;]*\binfinite\b/.test(r.body)).flatMap((r) => r.on)
+  expect(endless.length).toBeGreaterThan(10)
+  expect(endless.filter((s) => !/^(:where\()?html:not\(\[data-motion='reduce'\]\)/.test(s) && !gone.has(s))).toEqual([])
+})
+
 // The page listens to no animation's rounds (hearNoRounds in still.ts): a handler for them would never be called.
 test('nothing asks to hear the rounds of an animation', () => {
   expect(files.filter((f) => /\.tsx?$/.test(f) && f !== 'still.ts' && /animationiteration/i.test(fs.readFileSync(path.join(dir, f), 'utf8')))).toEqual([])
