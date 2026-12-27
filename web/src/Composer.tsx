@@ -2088,14 +2088,11 @@ export function Composer({
     // phone on its side) never so tall that the header, the box and the row of files a pick will
     // add (with the line it brings down under it) would be pushed off the screen; at least the
     // handle and the bar.
-    // (The list's own room: what a keyboard up now has taken from it is counted back in.)
+    // (The list's own room: what a keyboard up now has taken from it, or this drawer still on its way out, is counted back in.)
     const chat = textarea.current?.closest('.chat')
     const list = chat?.querySelector<HTMLElement>('.messages')
-    const room = chat && list ? list.clientHeight + keyboardTakes(chat) - 10 - (uploads.length ? 0 : 77 + 24) - 24 : Infinity
-    // Reopening before the keyboard arrives cancels the handover. The list is
-    // still shortened by this drawer, so measuring it again would shrink the drawer.
-    const height = addingNow?.phase === 'yielding' && !keyboard ? addingNow.height
-      : Math.round(Math.max(116, Math.min(likelyKeyboard(), window.innerHeight * 0.55, room)))
+    const room = chat && list ? list.getBoundingClientRect().height + keyboardTakes(chat) - 10 - (uploads.length ? 0 : 77 + 24) - 24 : Infinity
+    const height = Math.round(Math.max(116, Math.min(likelyKeyboard(), window.innerHeight * 0.55, room)))
     textarea.current?.blur()
     settleKeyboard()
     setAdding({ height, phase: keyboard && !shell ? 'swap' : 'lift', kind })

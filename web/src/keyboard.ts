@@ -161,10 +161,13 @@ let pulled = () => 0
 /** How much of the chat list's height is given up to what stands under the box (the keyboard, or
  *  a sheet in its place): the list's own room, with nothing up, is its height and this. Where the
  *  keyboard lies over the page it is the room the list has traded for its lift (its bottom margin,
- *  composer.css); elsewhere the window itself is shorter by the keyboard. */
-export const keyboardTakes = (chat: Element) => keyboardOverlay()
-  ? parseFloat(getComputedStyle(chat).getPropertyValue('--kb-spacer')) || 0
-  : keyboardUp() ? keyboardHeight() : 0
+ *  composer.css); elsewhere the window itself is shorter by the keyboard, and a sheet stands in the
+ *  chat's foot: what it takes there now, also on its way in or out. */
+export function keyboardTakes(chat: Element) {
+  if (keyboardOverlay()) return parseFloat(getComputedStyle(chat).getPropertyValue('--kb-spacer')) || 0
+  const sheet = chat.querySelector<HTMLElement>('.attach-sheet'), at = sheet && getComputedStyle(sheet)
+  return (keyboardUp() ? keyboardHeight() : 0) + (at ? sheet.offsetHeight + parseFloat(at.marginTop) + parseFloat(at.marginBottom) : 0)
+}
 /** The page is about to let go of the box itself (dropKeyboard): with the iPhone app's overlay the
  *  box's move is made now, and the blur comes two frames later (the caller), so the move is
  *  already with the screen when the keyboard sets off. Going down, a page frame reached the screen about
