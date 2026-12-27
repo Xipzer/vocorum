@@ -174,7 +174,7 @@ export async function checkCardEdge(card: import('playwright-core').Locator, fil
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(img, 0, 0)
     const { data } = ctx.getImageData(0, 0, img.width, img.height)
-    const scale = img.width / el.getBoundingClientRect().width
+    const { top, bottom, width } = el.getBoundingClientRect(), scale = img.width / width
     const rgb = (x: number, y: number) => {
       const i = 4 * (Math.floor(y) * img.width + Math.floor(x))
       return (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!
@@ -184,7 +184,9 @@ export async function checkCardEdge(card: import('playwright-core').Locator, fil
     // Screenshots round fractional bounds outwards. Check the entire right
     // edge for a copy of the stripe rather than assuming the last pixel is it.
     const right = Array.from({ length: Math.ceil(4 * scale) }, (_, i) => rgb(img.width - i - 1, img.height / 2))
-    const has = (x: number, y: number) => rgb(x * scale, y < 0 ? img.height + y * scale : y * scale) === colour
+    // A card may stand on part of a pixel, by the heights of the lines around it: counted from its own edges.
+    const over = top - Math.floor(top), under = Math.ceil(bottom) - bottom
+    const has = (x: number, y: number) => rgb(x * scale, y < 0 ? Math.floor(img.height + (y - under) * scale) : Math.ceil((y + over) * scale)) === colour
     // Where the inner curve of these corners has let the bar be 4px wide: 3px from each end of a corner of 8, 5px of one of 12.
     const r = parseFloat(getComputedStyle(el).borderTopLeftRadius), solid = Math.ceil(r - Math.sqrt((r - 1) ** 2 - (r - 4) ** 2))
     return {
