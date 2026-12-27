@@ -9,6 +9,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { whyWaits, type Kept, type Waits } from './goes-on.ts'
 import type { HubPaths } from './config.ts'
+import { whyNot } from './fetch-words.ts'
 import { fetchFfmpeg, ffmpegBytes, hasFfmpeg } from './ffmpeg.ts'
 import { thisProcess, stillRuns } from './folder-owner.ts'
 import { fetchFile } from './talk-setup.ts'
@@ -147,7 +148,7 @@ export async function setupJob(paths: HubPaths, id: string): Promise<void> {
     say({ done: true })
   } catch (error) {
     const waits = whyWaits(error)
-    say({ failed: (error as Error).message, ...(waits && { waits }) })
+    say({ failed: whyNot(error), ...(waits && { waits }) })
     throw error
   }
 }

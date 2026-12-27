@@ -159,7 +159,7 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
       return rows.length === 2 && rows.some(r => r.user_id === config.ownerUserId && r.channel_id === room.id && r.self_mute === mute && !r.self_deaf) && rows.some(r => r.user_id === invite.user.id && !r.self_mute && !r.self_deaf)
     })
     async function listenOnly() {
-      try { await a.getByRole('alert').filter({ hasText: 'Microphone capture is unavailable' }).waitFor() }
+      try { await a.getByRole('alert').filter({ hasText: 'The microphone stopped' }).waitFor() }
       catch (cause) {
         const diagnostic = { status: await a.locator('.voice-strip-status').allTextContents(), alerts: await a.locator('.error-pill').allTextContents(),
           tracks: (await inspect(a)).tracks, peerSawMute: (await states()).find(r => r.user_id === config.ownerUserId)?.self_mute, errors }

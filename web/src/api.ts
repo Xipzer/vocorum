@@ -1451,6 +1451,8 @@ export type TalkSetup = {
   state: 'none' | 'loading' | 'on' | 'failed'
   strength: TalkStrength | null
   percent?: number
+  /** It goes on by itself, and `why` says when. */
+  waits?: 'net' | 'room'
   /** What failed, or that Light stands in for Best. */
   why?: string
   /** He turned it off himself: it is not among what is not on yet. */

@@ -89,6 +89,13 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`one press
   await expect.poll(() => row('talk').innerText(), { timeout: 6000 }).toContain('Waits for the internet')
   expect((await row('talk').getByRole('button').allInnerTexts()).map((s) => s.trim())).toEqual(['Cancel'])
   await still(p, `extras-waiting-${size}`)
+  // Broken off with the computer: the hub goes on by itself, and the row follows without a press.
+  if (size === 'desktop') {
+    given.rows = [{ id: 'talk', state: 'failed', line: 'It was broken off. Try again: it goes on where it stopped.' }, ...NEW.slice(1).map(on)]
+    await row('talk').getByRole('button', { name: 'Talk: Turn on' }).waitFor({ timeout: 20_000 })
+    given.rows = [{ id: 'talk', state: 'loading', line: 'Getting it ready, 41%', percent: 41 }, ...NEW.slice(1).map(on)]
+    await expect.poll(() => row('talk').innerText(), { timeout: 20_000 }).toContain('41%')
+  }
   // What he turned on is seen here until he goes.
   given.rows = NEW.map(on)
   await expect.poll(() => card.locator('.extras-head [role=status]').innerText(), { timeout: 6000 }).toBe('All on')
@@ -116,7 +123,10 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Setup and
   await row('updates').getByText('On', { exact: true }).waitFor({ state: 'attached' })
   // Talk has two strengths to choose from.
   await row('talk').getByRole('button').click()
-  await p.getByRole('dialog', { name: 'Talk' }).getByText('Best (recommended)').waitFor()
+  const choice = p.getByRole('dialog', { name: 'Talk' })
+  await choice.getByText('Best (recommended)').waitFor()
+  // The window lies over its row, on a phone over all of it: it says itself how it stands.
+  await choice.getByText('Off. Speak to a thread, and hear its answers.').waitFor()
   await p.context().close()
 }, 90_000)
 

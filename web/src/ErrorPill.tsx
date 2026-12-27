@@ -20,6 +20,7 @@ import { redNote } from './red-notes.ts'
 import { Waits } from './WaitRing.tsx'
 
 const SAID_MS = 8000
+const LEAST_WIDE = 200
 
 type Said = { of: ReactNode; words: string; noted?: string; retry?: () => void; act?: string; press: () => void; away: () => void; busy?: boolean; detail?: string; at: HTMLElement }
 let said: Said[] = []
@@ -144,7 +145,10 @@ export function ErrorPills() {
       const head = page.querySelector<HTMLElement>(HEAD)
       if (!head?.offsetHeight) return say('--pill-top', over.top - whole.top + 8)
       const row = restsAt(head), sides = [...head.querySelectorAll('button')].filter((b) => b.offsetHeight).map(restsAt)
-      most(Math.min(over.right - over.left - 24, ...sides.map((b) => 2 * Math.max(b.left - middle, middle - b.right) - 16)))
+      const room = Math.min(...sides.map((b) => 2 * Math.max(b.left - middle, middle - b.right) - 16))
+      // Between buttons that leave it no width for words it goes under the row.
+      if (room < LEAST_WIDE) return say('--pill-top', row.bottom - whole.top + 8)
+      most(Math.min(over.right - over.left - 24, room))
       say('--pill-top', (row.top + row.bottom - el.offsetHeight) / 2 - whole.top)
     }
     place()

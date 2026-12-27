@@ -19,7 +19,7 @@ type Choice = TalkStrength | 'none'
 const NAME = { best: 'Best', light: 'Light' }
 const GOOD = { best: 'Hears you sooner, and answers sooner.', light: 'Runs without a graphics card.' }
 
-/** What the hub says of Talk, read again while it loads; null before its first answer and on a hub without it. */
+/** What the hub says of Talk, read again while it loads, and once it stopped, as most goes on by itself; null before its first answer and on a hub without it. */
 // What this hub said last: where it stood before it stands from the first frame, and is asked again.
 const heard = new Map<string, Setup>()
 export function useTalkSetup() {
@@ -29,15 +29,15 @@ export function useTalkSetup() {
   const [lost, setLost] = useState(false)
   const [again, setAgain] = useState<number | null>(0)
   const open = useRef(true)
-  const loading = now?.state === 'loading'
+  const loading = now?.state === 'loading', stopped = now?.state === 'failed'
   useEffect(() => {
     open.current = true
     // Refused, or a hub without it: no row. Once it was there, no answer is said.
     const read = () => api.talkSetup().then((said) => { if (open.current) { setNow(said); setLost(false) } }, (e) => { if (open.current) { setLost(true); if (refused(e)) setAgain(null) } })
     void read()
-    const timer = loading ? setInterval(read, 2000) : undefined
+    const timer = loading || stopped ? setInterval(read, loading ? 2000 : 5000) : undefined
     return () => { open.current = false; clearInterval(timer) }
-  }, [loading, again])
+  }, [loading, stopped, again])
   useWhenBack(lost && again !== null, () => setAgain((n) => (n ?? 0) + 1))
   if (!now) return null
   const { strength, state, percent = 0, why } = now
@@ -52,7 +52,7 @@ export function useTalkSetup() {
     possible: now.options.some((o) => o.off === null),
     /** While it loads. */
     percent: loading ? percent : null,
-    line: lost ? "The hub doesn't answer." : loading ? `Getting ${strength ? NAME[strength] : 'it'} ready, ${percent}%. You can go on meanwhile.` : state === 'failed' ? `Not working: ${why}` : state === 'on' ? why ?? 'On. Press the headphones in a thread.' : 'Off. Speak to a thread, and hear its answers.',
+    line: lost ? "The hub doesn't answer." : loading ? `Getting ${strength ? NAME[strength] : 'it'} ready, ${percent}%. You can go on meanwhile.` : state === 'failed' ? (now.waits ? why! : `Not working: ${why}`) : state === 'on' ? why ?? 'On. Press the headphones at the top of a thread.' : 'Off. Speak to a thread, and hear its answers.',
     choose: (to: Choice) => change(api.talkSetup(to)),
     chooseVoice: (id: string) => change(api.talkVoice(id)),
   }
@@ -158,7 +158,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
   const gb = (n: number) => `${n.toFixed(1)} GB`
   const ask = (to: TalkStrength) => (of(to).download_gb === 0 ? void pick(to) : setAsked(to))
   // What he has already, to be set up once more: its button is picked, and cannot be picked again.
-  const again = !asked && !sent && now.strength && !of(now.strength).off && (now.state === 'failed' || (now.state === 'on' && of(now.strength).download_gb > 0)) ? now.strength : null
+  const again = !asked && !sent && now.strength && !of(now.strength).off && ((now.state === 'failed' && !now.waits) || (now.state === 'on' && of(now.strength).download_gb > 0)) ? now.strength : null
   return (
     <>
       <Radios<Choice>

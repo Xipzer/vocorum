@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
+import { whyNot } from '../src/fetch-words.ts'
 import { bestObstacle } from '../src/talk-best.ts'
 import { readEnv } from '../src/platform.ts'
 import { chosenVoice, fetchFile, files, makeBot, talkKilled, talkObstacles, talkPaths, talkReadiness, talkSlow, talkRemove, talkSetup, talkTerms, voiceNow } from '../src/talk-setup.ts'
@@ -35,7 +36,9 @@ test('each thing in the way is said in plain words, and nothing on a computer th
   expect(talkObstacles({ ...GOOD, glibc: '2.17' })[0]).toMatch(/glibc 2\.17/)
   expect(talkObstacles({ ...GOOD, cpu: 'sse2 avx' })[0]).toMatch(/AVX2/)
   expect(talkObstacles({ ...GOOD, memory: 2 * 1024 ** 3 })[0]).toMatch(/2\.0 GB in all/)
-  expect(talkObstacles({ ...GOOD, free: 1e9 })[0]).toMatch(/1\.0 GB are free/)
+  expect(talkObstacles({ ...GOOD, free: 1e9 })[0]).toMatch(/needs 2\.1 GB free .* 1\.0 GB are free/)
+  // What came already needs no room any more.
+  expect(talkObstacles({ ...GOOD, free: 1.5e9, lacks: 0.3e9 })).toEqual([])
 })
 
 test('one that was killed is said, with why that is most often; one that runs, ended or stopped with the computer is not', () => {
@@ -127,6 +130,16 @@ test('another file than the one named is never taken', async () => {
   expect(got).toBeLessThanOrEqual(1000)
 })
 
+test('what stopped a setup is said in the app without a file, a path, a program or a code', async () => {
+  const offline = await fetchFile({ ...file, url: 'http://127.0.0.1:1/model' }, path.join(dir, 'offline'), undefined, 1).catch((error: unknown) => error)
+  const npm = (code: string) => new Error(`Command failed: /opt/node/bin/npm ci --cache /opt/x\nnpm error code ${code}\nnpm error syscall write`)
+  const words = [offline, npm('ENOTFOUND'), npm('ENOSPC'), npm('E404'), new Error('model.onnx could not be downloaded: huggingface.co answered 403. Try again: it goes on where it stopped.'), new Error('Talk was started but is not ready after 3 minutes. What it says is in /opt/talk/talk.log')].map(whyNot)
+  expect(words).toEqual([/no way to the internet/, /no way to the internet/, /disk of the hub's computer is full/, /could not be set up/, /does not give it now/, /could not be set up/].map((like) => expect.stringMatching(like)))
+  for (const line of words) expect(line).not.toMatch(/npm|onnx|\/|E[A-Z]{4}|vocorum/)
+  // One that is for a person stays as it is.
+  expect(whyNot(new Error(talkObstacles({ ...GOOD, free: 1e9 })[0]))).toMatch(/1\.0 GB are free/)
+})
+
 test('its bot: every server but Admin, one key kept, and never in the place of another Talk bot by itself', async () => {
   const t = await startTestHub()
   const { hub } = t
@@ -193,10 +206,21 @@ test('the app: the owner alone sees and chooses; what cannot run is refused with
     const progress = path.join(paths.root, 'talk-setup.json')
     fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), percent: 40 }))
     expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'loading', strength: 'light', percent: 40 })
+    // A disk that fills up as it loads is no reason against what loads.
+    const room = vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 300_000, bsize: 1000 } as never)
+    fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), percent: 40 }))
+    const loads = await talkChoice(paths, t.hub.store)
+    // One that ended on a disk without any room could not write down why.
+    fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), started: 'another', percent: 40 }))
+    room.mockReturnValue({ bavail: 0, bsize: 1000 } as never)
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', waits: 'room', percent: 40, why: expect.stringMatching(/room on the disk/) })
+    room.mockRestore()
+    expect(loads).toMatchObject({ state: 'loading' })
+    expect(loads.options[1]!.off ?? '').not.toMatch(/GB/)
     fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), started: 'another', percent: 40 }))
     expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', why: expect.stringMatching(/goes on where it stopped/) })
     fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), failed: 'No room.' }))
-    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', why: 'No room.' })
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', strength: 'light', why: 'No room.' })
     // Off clears it.
     expect((await chooseTalk(paths, t.hub.store, 'none')).state).toBe('none')
     // After an update that wants other parts it is no Talk that is off: it says why, and can be turned off.

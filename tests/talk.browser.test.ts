@@ -497,6 +497,50 @@ test.skipIf(!ready)('a talk opens with the mic live though the bar rests muted, 
   await context.close()
 }, 60_000)
 
+test.skipIf(!ready)('a thread beside its channel has the headphones too', async () => {
+  const { context, page } = await open('desktop')
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
+  await page.locator('.thread-card', { hasText: demo.thread.name }).first().click()
+  const talk = page.locator('.split-panel .talk-button')
+  await talk.click()
+  await expect.poll(() => talk.getAttribute('aria-pressed')).toBe('true')
+  await page.locator('.call-bubble-face').waitFor()
+  await context.close()
+}, 60_000)
+
+test.skipIf(!ready)('a headset taken off in a talk: it goes on with the microphone and the speaker that are there', async () => {
+  const { context, page } = await open('desktop')
+  await page.evaluate(() => localStorage.setItem('voice:output', 'headset'))
+  await page.reload()
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
+  await page.evaluate(() => {
+    const sinks: string[] = [], real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    let there = true
+    HTMLMediaElement.prototype.setSinkId = async (id: string) => void sinks.push(id)
+    navigator.mediaDevices.enumerateDevices = async () => (there ? [{ kind: 'audiooutput', deviceId: 'headset', label: 'Headset' }] : []) as MediaDeviceInfo[]
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const stream = await real(c)
+      Object.assign(window, { sinks, heard: stream, headset: (on: boolean) => {
+        there = on
+        navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+        if (!on) stream.getAudioTracks()[0]!.dispatchEvent(new Event('ended'))
+      } })
+      return stream
+    }
+  })
+  await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heard')?.active)).toBe(true)
+  const first = await page.evaluateHandle(() => Reflect.get(window, 'heard') as MediaStream)
+  await page.waitForTimeout(1000)
+  await page.evaluate(() => Reflect.get(window, 'headset')(false))
+  await expect.poll(() => page.evaluate((was) => { const now = Reflect.get(window, 'heard') as MediaStream; return now !== was && now.active }, first)).toBe(true)
+  await expect.poll(() => page.getByRole('alert').filter({ hasText: 'microphone' }).count()).toBe(0)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'sinks'))).toEqual(['headset', ''])
+  await page.evaluate(() => { Reflect.get(window, 'headset')(true) })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'sinks'))).toEqual(['headset', '', 'headset'])
+  await context.close()
+}, 60_000)
+
 for (const view of ['phone', 'desktop'] as const) test.skipIf(!ready)(`${view}: a talk without a microphone says why, and Retry there opens it, live`, async () => {
   const { context, page } = await open(view)
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
@@ -511,11 +555,16 @@ for (const view of ['phone', 'desktop'] as const) test.skipIf(!ready)(`${view}: 
     }
   })
   await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+  // Beside the circle too, which shows only a mark.
+  const beside = page.locator('.error-pill:has([data-words*="access is off"])')
+  await beside.getByRole('button', { name: 'Retry' }).waitFor()
+  // Wide enough to read, also where it goes to the head for a button at the foot.
+  await expect.poll(async () => { const at = (await beside.boundingBox())!; return at.width > 200 && at.height < 90 }).toBe(true)
   await page.locator('.call-bubble-face').click()
   await page.getByRole('button', { name: 'Retry microphone' }).waitFor()
   await page.locator('.call-bubble-face').click()
   const screen = page.locator('.talk-screen')
-  await screen.getByRole('alert').getByText('Microphone unavailable: access is off. Allow it for Vocorum in this device’s settings. You can still listen.', { exact: true }).waitFor()
+  await screen.getByRole('alert').getByText('Microphone unavailable: access is off. Allow it beside the address of this page. You can still listen.', { exact: true }).waitFor()
   const retry = screen.getByRole('button', { name: 'Retry', exact: true })
   await refuse('NotFoundError')
   await retry.click()

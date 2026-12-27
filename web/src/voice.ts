@@ -337,7 +337,19 @@ export const canPickOutput = typeof HTMLMediaElement !== 'undefined' && 'setSink
 export async function setOutput(deviceId: string) {
   localStorage.setItem('voice:output', deviceId)
   set({ output: deviceId })
-  await (session?.player as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | undefined)?.setSinkId?.(deviceId).catch(() => {})
+  if (session) await soundsFrom(session.player, deviceId)
+}
+const soundsFrom = async (player: HTMLAudioElement, id: string) => { await (player as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(id).catch(() => {}) }
+/** The speaker he chose, and the system's own while that one is not there: pulled out in a call, it took the sound with it. */
+function keepsSounding(player: HTMLAudioElement, signal: AbortSignal) {
+  let from = ui.output
+  navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+    if (!ui.output || !canPickOutput) return
+    const there = (await outputs()).some((o) => o.id === ui.output) ? ui.output : ''
+    if (signal.aborted || (there === from && there === ui.output)) return
+    from = there
+    await soundsFrom(player, there)
+  }, { signal })
 }
 export async function outputs() {
   return canPickOutput ? devicesOf('audiooutput', 'Speaker') : [SYSTEM_DEVICE]
@@ -373,7 +385,7 @@ function stopCapture(s: Session) {
 function captureFailed(s: Session) {
   if (session !== s || !s.stream) return
   stopCapture(s)
-  set({ listenOnly: true, error: listening('Microphone capture is unavailable.'), speaking: { ...ui.speaking, [s.meId]: false } })
+  set({ listenOnly: true, error: listening('The microphone stopped.'), speaking: { ...ui.speaking, [s.meId]: false } })
   sendState() // If still connecting, onopen sends the same effective mute.
 }
 
@@ -477,8 +489,11 @@ const openInput = (id?: string) => navigator.mediaDevices.getUserMedia({ audio: 
 /** Why no microphone opened, in words he can act on. */
 export function noMicrophone(e: unknown) {
   if (!navigator.mediaDevices) return 'it needs the app, or an https address.'
-  const name = e instanceof Error || e instanceof DOMException ? e.name : ''
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'access is off. Allow it for Vocorum in this device’s settings.'
+  const { name, message } = e instanceof Error || e instanceof DOMException ? e : { name: '', message: '' }
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    // A browser asks for each page; the system can refuse the browser itself, and then says so.
+    return native || /system/i.test(message) ? `access is off. Allow it for ${native ? 'Vocorum' : 'this browser'} in this device’s settings.` : 'access is off. Allow it beside the address of this page.'
+  }
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none was found on this device.'
   if (name === 'NotReadableError' || name === 'AbortError') return 'it did not start. Another app may be using it.'
   return 'it did not start.'
@@ -585,7 +600,8 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   const player = new Audio()
   player.srcObject = out.stream
   void player.play().catch(() => {})
-  if (ui.output) void (player as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(ui.output).catch(() => {})
+  if (ui.output) void soundsFrom(player, ui.output)
+  keepsSounding(player, audio.signal)
 
   const output: Output = { ctx, player, audio }
   attempt.output = output
@@ -740,7 +756,12 @@ async function startCapture(s: Session, stream: MediaStream) {
   if (!input || input.readyState === 'ended') return captureFailed(s)
   const watch = s.inputWatch = new AbortController()
   const lost = () => { if (s.stream === stream) captureFailed(s) }
-  input.addEventListener('ended', lost, { signal: watch.signal })
+  input.addEventListener('ended', () => {
+    if (s.stream !== stream) return
+    lost()
+    // A headset that was taken off or ran empty: a talk goes on with the microphone that is there. Others hear a call, so there he decides.
+    if (ui.talk) void retryInput(s)
+  }, { signal: watch.signal })
   await s.ctx.audioWorklet.addModule('/voice-worklet.js')
   if (session !== s || s.stream !== stream) return
   if (input.readyState !== 'live') return lost()

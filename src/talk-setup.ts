@@ -140,7 +140,7 @@ export function talkReadiness(paths: HubPaths, wanted?: string): string | null {
 export function talkKilled(at: Pick<TalkPaths, 'runs'>, booted = Date.now() - os.uptime() * 1000): string | null {
   const left = fs.statSync(at.runs, { throwIfNoEntry: false })
   if (!left || left.mtimeMs < booted || runningPid(at.runs) !== null) return null
-  return `Talk was stopped from outside while it ran. Most often that is the system when the memory runs out: Talk needs about ${COST.memoryGb} GB for itself. Close something else, or turn Talk off: vocorum talk remove`
+  return `Talk was stopped from outside while it ran. Most often that is the system when the memory runs out: Talk needs about ${COST.memoryGb} GB for itself. Close something else, or turn Talk off.`
 }
 
 /** Making one sentence while it also listens: how long it took, and how long that sentence sounds, in seconds; and how
@@ -174,7 +174,7 @@ function measured(at: TalkPaths): string | null {
 }
 
 /** What is in the way on this computer, in words a person can act on. */
-export function talkObstacles({ platform = process.platform, arch = process.arch, node = process.versions.node, trustsCerts = typeof tls.setDefaultCACertificates === 'function', glibc = glibcVersion(), cpu = cpuFlags(), memory = os.totalmem(), release = os.release(), chip = os.cpus()[0]?.model ?? '', free }: { platform?: string; arch?: string; node?: string; trustsCerts?: boolean; glibc?: string | null; cpu?: string | null; memory?: number; release?: string; chip?: string; free?: number } = {}): string[] {
+export function talkObstacles({ platform = process.platform, arch = process.arch, node = process.versions.node, trustsCerts = typeof tls.setDefaultCACertificates === 'function', glibc = glibcVersion(), cpu = cpuFlags(), memory = os.totalmem(), release = os.release(), chip = os.cpus()[0]?.model ?? '', free, lacks = COST.diskGb * 1e9 }: { platform?: string; arch?: string; node?: string; trustsCerts?: boolean; glibc?: string | null; cpu?: string | null; memory?: number; release?: string; chip?: string; free?: number; lacks?: number } = {}): string[] {
   const mac = platform === 'darwin' && arch === 'arm64'
   if (platform === 'darwin' && !mac && chip.startsWith('Apple')) return ["Talk needs the Node.js made for Apple's chip. This one is made for Intel, and the Mac only translates it. Install the arm64 one from https://nodejs.org, then run this again."]
   if (!mac && (platform !== 'linux' || arch !== 'x64')) return ["Talk is a preview for Linux on a 64-bit Intel or AMD computer, and for a Mac with Apple's own chip (M1 or later). This one cannot run it yet; your phone, tablet and other devices can use it with a hub on one of those."]
@@ -186,7 +186,7 @@ export function talkObstacles({ platform = process.platform, arch = process.arch
   if (!mac && (major < 2 || (major === 2 && minor < 28))) out.push(glibc ? `Talk needs a Linux from about 2019 or later (glibc 2.28, as in Debian 10 or Ubuntu 20.04). This one has glibc ${glibc}.` : 'Talk needs a Linux with glibc, such as Ubuntu, Debian or Fedora. This one (Alpine, perhaps) has another C library.')
   if (cpu !== null && !cpu.includes('avx2')) out.push('Talk needs a processor from about 2013 or later (with AVX2) to listen in time. This one is older, or a virtual machine hides it.')
   if (memory < 3.5 * 1024 ** 3) out.push(`Talk needs about ${COST.memoryGb} GB of memory for itself. This computer has ${(memory / 1024 ** 3).toFixed(1)} GB in all.`)
-  if (free !== undefined && free < (COST.diskGb + 1) * 1e9) out.push(`Talk needs ${COST.diskGb} GB of disk, and some room to unpack. ${(free / 1e9).toFixed(1)} GB are free.`)
+  if (free !== undefined && free < lacks + 1e9) out.push(`Talk needs ${(lacks / 1e9 + 1).toFixed(1)} GB free on the disk of the hub's computer. ${(free / 1e9).toFixed(1)} GB are free.`)
   return out
 }
 
@@ -279,7 +279,7 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
       return fs.renameSync(part, to)
     } catch (error) {
       if (taken?.aborted) throw taken.reason
-      if (left <= 1) throw new Error(`${file.name} could not be downloaded: ${(error as Error).message}. Run this again: it goes on where it stopped.`, { cause: error })
+      if (left <= 1) throw new Error(`${file.name} could not be downloaded: ${(error as Error).message}. Try again: it goes on where it stopped.`, { cause: error })
       await new Promise((resolve) => setTimeout(resolve, 1500))
     }
   }
@@ -367,7 +367,8 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
   const at = talkPaths(paths)
   // What is there already needs no room.
   const { bavail, bsize } = fs.statfsSync(paths.root)
-  const obstacles = talkObstacles(lacking(at, 'light') ? { free: bavail * bsize } : {})
+  const lacks = lacking(at, 'light')
+  const obstacles = talkObstacles(lacks ? { free: bavail * bsize, lacks } : {})
   if (strength === 'best') obstacles.push(...[bestObstacle(await card(), runsBest(at)), roomForBest(at, bavail * bsize)].filter((o) => o !== null))
   if (obstacles.length) throw new Error(obstacles.join('\n'))
   await checkBot(paths, replace)

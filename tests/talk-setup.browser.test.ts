@@ -209,6 +209,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what he h
     await expect.poll(() => stopped.chosen).toEqual(['light'])
   }
   await stopped.p.context().close()
+  // What goes on by itself does not read as broken.
+  const waits = await page(size, { state: 'failed', strength: 'light', waits: 'net', percent: 40, why: 'Waits for the internet, then goes on.', options: [best, light] })
+  await waits.layer.getByText('Waits for the internet, then goes on.').waitFor()
+  expect([await waits.layer.getByText(/not working/i).count(), await waits.layer.getByRole('button', { name: 'Download' }).count()]).toEqual([0, 0])
+  await waits.p.context().close()
 }, 60_000)
 
 test.skipIf(!ready || !behaviour)('set up by hand: it says so once, and offers no choice that cannot be made', async () => {

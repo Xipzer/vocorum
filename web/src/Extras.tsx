@@ -48,7 +48,8 @@ function useExtras() {
     const viewer = store.viewerGuard()
     return api.extras().then((next) => { if (viewer()) setRows(next) }, () => {})
   }, [setRows])
-  const loading = rows?.some((r) => r.state === 'loading') === true, waiting = rows?.some((r) => r.state === 'waiting') === true, talkIs = talk?.now.state
+  // What was broken off goes on by itself too (src/goes-on.ts).
+  const loading = rows?.some((r) => r.state === 'loading') === true, waiting = rows?.some((r) => r.state === 'waiting' || r.state === 'failed') === true, talkIs = talk?.now.state
   useEffect(() => {
     if (!offered || !online) return
     void read()
@@ -81,7 +82,7 @@ function useExtras() {
     pressAll: one.length < 2 ? null : () => (one.some((r) => r.id === 'talk') ? setAsking('all') : turnOn(one)),
     under: <>
       <Feedback text={feedback.text} />
-      {asking === 'talk' && talk && <Dialog title="Talk" onClose={() => setAsking(null)}><TalkChoice setup={talk} /></Dialog>}
+      {asking === 'talk' && talk && <Dialog title="Talk" sub={talk.line} onClose={() => setAsking(null)}><TalkChoice setup={talk} /></Dialog>}
       {asking === 'all' && (
         <Confirm title="Turn on all" action={gb ? 'Download' : 'Turn on'} onCancel={() => setAsking(null)} onConfirm={() => turnOn(one).then(() => setAsking(null))}>
           <p>{gb ? `${size(gb)} go to the hub's computer. You can go on meanwhile.` : 'You can go on meanwhile.'}</p>

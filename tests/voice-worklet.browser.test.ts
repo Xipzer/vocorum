@@ -56,7 +56,7 @@ test.skipIf(!ready)('a call on a login-checked hub has its microphone: the workl
   // Capture starts after the call connects; a refused worklet turns it listen-only moments later.
   await page.waitForTimeout(2000)
   expect(await status.textContent()).toBe('Voice connected')
-  expect(await page.getByText('Microphone capture is unavailable', { exact: false }).count()).toBe(0)
+  expect(await page.getByText('The microphone stopped', { exact: false }).count()).toBe(0)
   expect(await page.locator('.voice-strip button:is([aria-label="Mute"], [aria-label="Unmute"])').isDisabled()).toBe(false)
   expect(takeRefusedWorklets()).toEqual([])
   await page.locator('.voice-strip button[aria-label="Leave voice"]').click()

@@ -4311,6 +4311,7 @@ export function Chat({
           {!selection.picked && <CollapseHere pane={scroller} content={content} follow={follow} />}
           {split ? (
           <span className="chat-actions">
+            {isThread && <TalkButton channel={channel} />}
             <ReadersMark id={channel.id} onSheet={setSheet} />
             <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label={W.notificationSettings} title={W.notificationSettings}>
               <Icon name="bell" />

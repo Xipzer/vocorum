@@ -9,8 +9,9 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { type HubConfig, hubPaths, type HubPaths } from './config.ts'
+import { whyNot } from './fetch-words.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
-import { carried, keptOn, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
+import { carried, keptOn, WAITS, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
 import { notWanted } from './not-wanted.ts'
 import { BEST_COST, bestObstacle, card } from './talk-best.ts'
 import { chooseVoice, COST, hasOwnBot, lacking, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
@@ -66,7 +67,8 @@ export async function talkSetupJob(config: HubConfig, paths: HubPaths, strength:
     }
     writeWhole(progressFile(paths), JSON.stringify({ ...carried(now), id, strength, at: new Date().toISOString(), ...thisProcess(), ...next } satisfies Progress))
   }
-  let percent = 0
+  // One that goes on starts where it stood.
+  let percent = readProgress(paths)?.percent ?? 0
   say({ percent })
   const alive = setInterval(() => say({ percent }), 20_000)
   try {
@@ -83,7 +85,7 @@ export async function talkSetupJob(config: HubConfig, paths: HubPaths, strength:
   } catch (error) {
     clearInterval(alive)
     const waits = whyWaits(error)
-    say({ percent, failed: (error as Error).message, ...(waits && { waits }) })
+    say({ percent, failed: whyNot(error), ...(waits && { waits }) })
     throw error
   }
 }
@@ -111,7 +113,9 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   const loading = going(progress)
   const status = await talkStatus(paths)
   const byHand = !status.set_up && !loading && (await hasOwnBot(paths, bots))
-  const general = byHand ? BY_HAND : (talkObstacles(lacking(at, 'light') ? { free } : {}).join(' ') || null)
+  // What loads has its room already, or says that it waits for it.
+  const lacks = lacking(at, 'light')
+  const general = byHand ? BY_HAND : (talkObstacles(lacks && !loading ? { free, lacks } : {}).join(' ') || null)
   const off = { light: general, best: general ?? bestObstacle(await theCard(), runsBest(at) || (loading && progress?.strength === 'best')) ?? (loading ? null : roomForBest(at, free)) }
   const option = (id: TalkStrength, memory: { memory_gb: number; card_gb?: number }) => ({ id, recommended: off[id] === null && (id === 'best' || off.best !== null), off: off[id], download_gb: Math.round(lacking(at, id) / 1e8) / 10, ...memory })
   const byHandAt = byHand ? byHandPaths(paths) : null
@@ -120,8 +124,13 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   if (loading) return { state: 'loading', strength: progress!.strength, percent: progress!.percent ?? 0, ...known }
   if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, ...known }
   const strength = status.set_up ? (standsIn(at) ? 'light' : status.strength) : null
-  if (progress?.waits) return { state: 'failed', strength: progress.strength, percent: progress.percent ?? 0, why: progress.failed, ...waited(progress), ...known }
-  if (progress) return { state: 'failed', strength, why: progress.failed ?? 'It was broken off. Choose it again: it goes on where it stopped.', ...known }
+  // On a disk with no room at all it could not even write down why it stopped.
+  const waits = progress?.waits ?? (progress && !progress.failed && free < 50e6 ? 'room' : undefined)
+  if (progress && waits) return { state: 'failed', strength: progress.strength, percent: progress.percent ?? 0, why: `${WAITS[waits]}.`, ...waited({ ...progress, waits }), ...known }
+  if (progress) {
+    const why = progress.failed ?? 'It was broken off. Try again: it goes on where it stopped.'
+    return { state: 'failed', strength: progress.strength, why: status.running && strength === 'light' && progress.strength === 'best' ? `${why} Light goes on meanwhile.` : why, ...known }
+  }
   // Its key is here: an update wants other parts than were fetched.
   if (!status.set_up && status.has_key) return { state: 'failed', strength: status.strength, why: 'An update needs new parts for Talk. Choose it again to get them.', ...known }
   if (!status.set_up) return { state: 'none', strength: null, ...(notWanted(paths).has('talk') && { unwanted: true as const }), ...known }
@@ -197,7 +206,7 @@ async function choose(paths: HubPaths, bots: Bots, to: TalkStrength | 'none', be
   await stop(paths)
   // The page shows it at once.
   const id = crypto.randomUUID()
-  writeWhole(progressFile(paths), JSON.stringify({ ...before, id, strength: to, at: new Date().toISOString(), percent: now.percent ?? 0 } satisfies Progress))
+  writeWhole(progressFile(paths), JSON.stringify({ ...before, id, strength: to, at: new Date().toISOString(), percent: to === now.strength ? now.percent ?? 0 : 0 } satisfies Progress))
   const { detach } = await import('./discord/local.ts')
   const { serviceManager } = await import('./platform.ts')
   // Without a service manager the job starts Talk itself, so it must not be a unit that ends with it.

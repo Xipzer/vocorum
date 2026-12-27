@@ -99,7 +99,7 @@ test.skipIf(!behaviour)('phone: a thumb on the rim of the message box writes, an
 
 for (const [why, name, says] of [
   ['a page that may not record', null, 'Microphone unavailable: it needs the app, or an https address.'],
-  ['access refused', 'NotAllowedError', 'Microphone unavailable: access is off. Allow it for Vocorum in this device’s settings.'],
+  ['access refused', 'NotAllowedError', 'Microphone unavailable: access is off. Allow it beside the address of this page.'],
   ['no microphone', 'NotFoundError', 'Microphone unavailable: none was found on this device.'],
   ['a microphone in use', 'NotReadableError', 'Microphone unavailable: it did not start. Another app may be using it.'],
 ] as const) test.skipIf(!behaviour)(`the microphone's trouble is said in words: ${why}`, async () => {

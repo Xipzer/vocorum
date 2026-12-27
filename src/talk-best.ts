@@ -17,13 +17,15 @@ import { endProgram } from './talk/libs.ts'
 const run = promisify(execFile)
 const VERSION = '0.3.1'
 const NAME = `nemo-speech-${VERSION}-linux-x86_64-cuda`
-// It fetches its own model, checked against the hash written in it.
 const HEARS = 'nemotron-en'
 /** The voice it had until December 2026, 0.6 GB. */
 const VOICE_BEFORE = ['magpie_tts_multilingual_357m', 'nemo-nano-codec-22khz-1.89kbps-21.5fps']
 const PROGRAM = { name: `${NAME}.tar.gz`, url: `https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v${VERSION}/${NAME}.tar.gz`, bytes: 704_005_317, sha256: 'b9e5e436bb0e1b1958f1a1ddaacf99f68631f0dde7cfb11ecba33464b4f6396a' }
-const MODEL_BYTES = 700_000_000
-const HEARS_BYTES = PROGRAM.bytes + MODEL_BYTES
+/** What it knows as HEARS, in the folder where it looks for it. */
+const MODEL_AT = ['nvidia/nemotron-speech-streaming-en-0.6b', 'ebe59e5a817142986528bbbee5dba8db7b38ed50'] as const
+const MODEL_NAME = 'nemotron-speech-streaming-en-0.6b.q8_0.gguf'
+const MODEL = { at: MODEL_AT.join('/'), name: MODEL_NAME, url: `https://huggingface.co/${MODEL_AT[0]}/resolve/${MODEL_AT[1]}/${MODEL_NAME}`, bytes: 699_872_960, sha256: 'd9a01898d2a611c8764e23a1c2f45e70bbd5a425dc4de93692ac951dd603812d' }
+const HEARS_BYTES = PROGRAM.bytes + MODEL.bytes
 export const BEST_BYTES = HEARS_BYTES + CARD_VOICE_BYTES
 export const BEST_DISK_GB = 3.6
 /** On top of Light: on the disk, with its archive while it is unpacked, on the card, and all of the computer's memory (measured). */
@@ -37,12 +39,6 @@ const programIn = (dir: string) => path.join(dir, NAME, 'bin/nemo-speech')
 const surroundings = (dir: string) => ({ PATH: process.env['PATH'] ?? '', HOME: dir, NEMO_SPEECH_MODEL_DIR: path.join(dir, 'models'), ...(process.env['LD_LIBRARY_PATH'] && { LD_LIBRARY_PATH: process.env['LD_LIBRARY_PATH'] }) })
 const whole = (dir: string) => path.join(dir, `whole-${VERSION}`)
 export const hasBest = (dir: string) => fs.existsSync(whole(dir))
-
-function sizeOf(dir: string): number {
-  let bytes = 0
-  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) if (entry.isFile()) bytes += fs.statSync(path.join(entry.parentPath, entry.name), { throwIfNoEntry: false })?.size ?? 0
-  return bytes
-}
 
 type Fetch = typeof import('./talk-setup.ts').fetchFile
 /** Bytes of BEST_BYTES that are still to come. An installation from before its voice ran on the card has the
@@ -69,16 +65,9 @@ async function fetchHearing(dir: string, fetchFile: Fetch, got: (bytes: number) 
     fs.rmSync(part, { recursive: true })
     fs.rmSync(archive)
   }
-  const models = path.join(dir, 'models')
-  fs.mkdirSync(models, { recursive: true })
-  const look = setInterval(() => got(PROGRAM.bytes + Math.min(MODEL_BYTES, sizeOf(models))), 1000)
-  try {
-    await run(programIn(dir), ['pull', HEARS], { env: surroundings(dir), timeout: 6 * 3_600_000, maxBuffer: 64 << 20 }).catch((error: { stderr?: string }) => {
-      throw new Error(`${HEARS} could not be downloaded: ${String(error.stderr ?? '').trim().split('\n').at(-1)}. Run this again: it goes on where it stopped.`)
-    })
-  } finally {
-    clearInterval(look)
-  }
+  // Its own `pull` needs curl, which a new Ubuntu does not have.
+  const model = path.join(dir, 'models', MODEL.at, MODEL.name)
+  if (fs.statSync(model, { throwIfNoEntry: false })?.size !== MODEL.bytes) await fetchFile(MODEL, model, (bytes) => got(PROGRAM.bytes + bytes))
   fs.writeFileSync(whole(dir), '')
 }
 

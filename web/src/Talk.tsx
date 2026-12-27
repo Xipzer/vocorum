@@ -171,10 +171,15 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
       { label: 'Stop talking', icon: 'stop', tone: 'leave', run: leave },
     ],
   }
-  return <CallBubble key={call.id} spec={spec} onOpen={() => {
-    circle.current = atRest(document.querySelector<HTMLElement>('.call-bubble-face img'))
-    setFull(true)
-  }} />
+  return (
+    <>
+      <CallBubble key={call.id} spec={spec} onOpen={() => {
+        circle.current = atRest(document.querySelector<HTMLElement>('.call-bubble-face img'))
+        setFull(true)
+      }} />
+      <TalkError voice={call.voice} />
+    </>
+  )
 }
 
 // The circle grows under a press (call-bubble.css), about its middle: the face flies from and to the one that is not pressed.
@@ -182,6 +187,16 @@ function atRest(face: HTMLElement | null) {
   if (!face) return null
   const { x, y, width, height } = face.getBoundingClientRect(), w = face.offsetWidth, h = face.offsetHeight
   return new DOMRect(x + (width - w) / 2, y + (height - h) / 2, w, h)
+}
+
+// What is wrong in a talk that goes on, most often that no microphone opened, with its Retry. Beside the circle too: that shows only a mark.
+function TalkError({ voice }: { voice: VoiceUi }) {
+  const [trying, setTrying] = useState(false)
+  const retry = () => {
+    setTrying(true)
+    void retryMicrophone().finally(() => setTrying(false))
+  }
+  return <FormError busy={trying} {...(voice.listenOnly && { retry })}>{voice.error}</FormError>
 }
 
 // Why the talk ended, when the hub or the network ended it: until he dismisses it or calls again.
@@ -244,11 +259,6 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
   useModal(root, onClose, { hold: true })
   useBackEntry(true, onClose)
   useLayoutEffect(() => first.current?.focus({ preventScroll: true }), [])
-  const [trying, setTrying] = useState(false)
-  const retry = () => {
-    setTrying(true)
-    void retryMicrophone().finally(() => setTrying(false))
-  }
   const mic = micAction(voice)
   const speaker = speakerAction(voice)
   return createPortal(
@@ -268,7 +278,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
           <b>{view.label}</b>
           {view.teaches ? <Tip id="talk" on className="in-line">{view.sub}</Tip> : view.sub && <span>{view.sub}</span>}
         </div>
-        <FormError busy={trying} {...(voice.listenOnly && { retry })}>{voice.error}</FormError>
+        <TalkError voice={voice} />
         <Words view={view} agent={call.agentName} />
         <Spoken view={view} agent={call.agentName} />
       </div>
