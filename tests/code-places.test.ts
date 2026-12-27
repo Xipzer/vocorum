@@ -55,8 +55,8 @@ test('an invite for several that nobody used does not stop the clearing of peopl
 test('a code for three devices lets in three of his own, each to be signed out alone, and no fourth', async () => {
   const made = await make({ places: 3 })
   expect(made).toMatchObject({ places: 3, taken: [], id: expect.stringMatching(/^[0-9a-f]{32}$/) })
-  expect(made.link).toMatch(/^vocorum:\/\/pair\?/)
-  expect(made.link.length).toBeLessThan(210)
+  // It signs in as him: scanned or typed, never a link to send.
+  expect(made.link).toBeNull()
   const all = [await comes(made.code), await comes(made.code)]
   expect(await look(made.id)).toMatchObject({ places: 3, open: true, taken: [{ name: expect.any(String) }, {}] })
   all.push(await comes(made.code))
@@ -100,6 +100,8 @@ test('one press ends the rest, and who is in stays in', async () => {
 test('an invite for three: three new people, none of them the owner or each other', async () => {
   const made = await invite({ places: 3 })
   expect(made.user).toBeUndefined()
+  expect(made.link).toMatch(/^vocorum:\/\/pair\?/)
+  expect(made.link.length).toBeLessThan(210)
   const came = await Promise.all([friend(made.code), friend(made.code), friend(made.code)])
   const people = came.map((c) => c.me), me = (await owner.json('/client/state')).me.id
   expect(new Set([...people, me]).size).toBe(4)
@@ -120,6 +122,11 @@ test('an invite for three: three new people, none of them the owner or each othe
   await came[0]!.device.json('/client/me', { method: 'PATCH', json: { global_name: 'Sam' } })
   expect((await came[0]!.device.json('/client/state')).nameless).toBeUndefined()
   expect((await look(made.id)).taken.map((p: { name: string }) => p.name)).toContain('Sam')
+  // The username follows, once, and never takes another's.
+  await came[1]!.device.json('/client/me', { method: 'PATCH', json: { global_name: 'Sám' } })
+  await came[0]!.device.json('/client/me', { method: 'PATCH', json: { global_name: 'Samuel' } })
+  const called = async (id: string) => (await hub.twin.prisma.user.findUnique({ where: { id } }))!.username
+  expect([await called(people[0]!), await called(people[1]!)]).toEqual(['sam', 'sam2'])
 })
 
 test('an invite is as good as who made it, and no other person sees or ends a code', async () => {

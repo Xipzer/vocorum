@@ -109,14 +109,15 @@ export class Members {
     const own = this.hub.privateListener
     const listener = deviceListener(this.hub.options.config) ? own : null
     const links = own?.pairingLinks(full) ?? { setup: null, app: null }
-    return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
+    return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places, false), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
   }
 
   // What a page shows of a code besides the code itself, whatever it is for. `link` is the app's address with the code in it:
-  // the hub keeps no more than its sum, so only the answer that makes a code has it.
-  private places(code: string, until: number, places: number) {
+  // the hub keeps no more than its sum, so only the answer that makes a code has it. None of a device's: a code that signs in as
+  // himself is scanned or typed, never sent.
+  private places(code: string, until: number, places: number, link = true) {
     const listener = deviceListener(this.hub.options.config) ? this.hub.privateListener : null
-    return { id: codeId(sha256(code)), link: listener?.pairingLinks(code).app ?? null, until, places, taken: [] }
+    return { id: codeId(sha256(code)), link: (link && listener?.pairingLinks(code).app) || null, until, places, taken: [] }
   }
 
   // A code he made, or one into a server he manages: who came in by it, and its end. Who is in stays in.
@@ -140,12 +141,26 @@ export class Members {
     const guild = maker && !maker.revokedAt && guildId !== options.config.adminGuildId ? await access.guild(this.hub.userOf(maker), guildId) : null
     if (!guild || !(guild.perms & P.MANAGE_GUILD)) throw new HttpError(403, 'This invite has ended. Ask for a new one.')
     return () => (this.making = this.making.catch(() => {}).then(async () => {
-      let username = 'friend'
-      for (let n = 2; await this.prisma.user.findFirst({ where: { username }, select: { id: true } }); n++) username = `friend${n}`
-      const userId = await this.hub.twin.createUser({ username, globalName: null })
+      const userId = await this.hub.twin.createUser({ username: await this.free('friend'), globalName: null })
       await this.hub.community.letIn(guildId, userId)
       return userId
     }))
+  }
+  private async free(username: string) {
+    for (let n = 1; ; n++) {
+      const next = n === 1 ? username : `${username.slice(0, 28)}${n}`
+      if (!(await this.prisma.user.findFirst({ where: { username: next }, select: { id: true } }))) return next
+    }
+  }
+  /** Whoever came in by an invite for several says who they are: the username, which nobody chose for them, follows. */
+  async named(userId: string, name: string) {
+    this.making = this.making.catch(() => '').then(async () => {
+      const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { username: true, globalName: true } })
+      const username = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 32)
+      if (user && !user.globalName && NAMELESS.test(user.username) && username.length > 1 && !NAMELESS.test(username)) await this.prisma.user.update({ where: { id: userId }, data: { username: await this.free(username) } })
+      return userId
+    })
+    await this.making
   }
   // One after the other: two who come at once are not both the same friend.
   private making: Promise<string> = Promise.resolve('')
