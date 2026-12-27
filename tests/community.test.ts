@@ -448,6 +448,26 @@ test('a post of the machine bot stays out only when the hub has that very messag
   expect((await run()).messages_created).toBe(0)
 })
 
+test('an answer somebody deleted here does not come back from its copy on Discord', async () => {
+  const DEL = '1500000000000000311'
+  const active = routes[`/guilds/${G}/threads/active`] as { threads: unknown[] }
+  active.threads.push({ id: DEL, type: 11, name: 'mulch', parent_id: GENERAL, guild_id: G })
+  await t.hub.mirror.channel(null, { id: DEL, guild_id: G, type: 11, name: 'mulch', parent_id: GENERAL })
+  const at = (ms: number) => String(BigInt(Math.floor(ms) - 1_420_070_400_000) << 22n)
+  const start = Date.now() - 3_600_000
+  const bot = { author: user(BOT, 'helper', true) }
+  routes[`/channels/${DEL}/messages`] = [message(at(start), DEL, BOT, 'The mulch is down.', bot), message(at(start + 60000), DEL, BOT, 'The path is swept.', bot)]
+  const ids = [at(start + 1000), at(start + 61000)]
+  for (const [i, content] of ['The mulch is down.', 'The path is swept.'].entries()) await t.hub.twin.mirrorMessage({ id: ids[i]!, channelId: DEL, authorId: t.config.botUserId, content, timestamp: new Date(start + i * 60000 + 1000) }, { quiet: true })
+  const run = async () => (await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })).guilds[G]!
+  expect((await run()).messages_created).toBe(0)
+  const phone = await pairedDevice(t.hub, 'deleter')
+  const res = await phone.fetch(`/client/channels/${DEL}/messages/${ids[0]}`, { method: 'DELETE' })
+  expect(res.status).toBeLessThan(300)
+  expect((await run()).messages_created).toBe(0)
+  active.threads.pop()
+})
+
 test('a run that is cut off keeps what waited in the one before; an old archive brings no answer twice', async () => {
   const CUT = '1500000000000000310'
   const active = routes[`/guilds/${G}/threads/active`] as { threads: unknown[] }
