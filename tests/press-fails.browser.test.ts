@@ -233,6 +233,8 @@ async function walk(scene: Scene, size: Size, left: () => boolean) {
           // With words in its fields it is a surface of its own.
           if (steps.at(-1) !== FILL && await o.p.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, [contenteditable=true]')].some((el) => el.getBoundingClientRect().width > 4 && !(el.value ?? el.textContent)))) todo.push([...steps, FILL])
         }
+        // A surface with many presses took five minutes beyond the time: the file was ended in the last size.
+        if (!left()) break
         const b = (await buttons(o.p)).find((x) => !LEFT.test(x.key) && (onlyPresses.test(x.key) || via.test(x.key)) && !taken(`${size.kind} ${x.key}`))
         if (!b) break
         const n = ++number
@@ -321,7 +323,7 @@ const within = (minutes: number) => { const from = process.hrtime.bigint(); retu
 for (const size of SIZES.filter((s) => onlySizes.test(s.id)))
   test.skipIf(!ready)(`what fails is said and leaves a way on: ${size.id}`, async () => {
     if (out) for (const dir of ['shots', 'claims']) fs.mkdirSync(path.join(out, dir), { recursive: true })
-    const first = night ? (day * 13) % SCENES.length : 0, left = within(night ? 17 : 600)
+    const first = night ? (day * 13) % SCENES.length : 0, left = within(night ? 14 : 600)
     for (const scene of [...SCENES.slice(first), ...SCENES.slice(0, first)]) if (left() && onlyScenes.test(scene.name) && (!scene.on || scene.on(size)) && !(scene.signedOut && engine === 'webkit')) {
       await walk(scene, size, left)
       save(size)
