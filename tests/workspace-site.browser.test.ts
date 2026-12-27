@@ -309,7 +309,7 @@ test.skipIf(!behaviour && !stills)('Services lists every site an agent launched,
   await panel.locator('.service-head', { hasText: 'Sites' }).waitFor()
   expect((await shownText(panel.locator('.service-head', { hasText: 'Sites' }))).replace(/\s+/g, ' ')).toBe('Sites 2')
   const rows = panel.locator('.service-row', { has: p.locator('.result-where', { hasText: 'Ship the importer' }) })
-  expect(await shownTexts(rows)).toEqual(['Importer\nrunning · port 5173\nShip the importer · kimaki', 'Docs site\nstopped · port 4321\nShip the importer · kimaki'])
+  expect(await shownTexts(rows)).toEqual(['Importer\nrunning · port 5173\nShip the importer · Kimaki', 'Docs site\nstopped · port 4321\nShip the importer · Kimaki'])
   await still(p, 'site-1440-services')
   await rows.first().click()
   await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${work.id}?w=importer@1`)
@@ -339,7 +339,7 @@ test.skipIf(!behaviour)('Services removes only the closed site when the next ref
     const offline = p.waitForResponse((r) => r.url().endsWith('/client/workspace') && r.status() === 500)
     close()
     await (await offline).finished()
-    expect(await rows.allInnerTexts()).toEqual(['Project 1 · kimaki'])
+    expect(await rows.allInnerTexts()).toEqual(['Project 1 · Kimaki'])
   } finally { await p.context().close() }
 }, 30_000)
 
