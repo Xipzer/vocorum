@@ -1365,7 +1365,9 @@ test.skipIf(!ready)('jump to present: a floating pill centred over the chat, as 
   const p2 = await ctx2.newPage()
   await visit(p2, `${origin}/#/c/${demo.thread.id}`)
   await p2.locator('.message', { hasText: 'zz-older 39' }).waitFor()
-  await p2.locator('.messages').evaluate((el) => { el.scrollTop = 0 })
+  // With the wheel, as a person: where a script puts a chat that is only just opening, it does not stay.
+  await p2.locator('.messages').hover()
+  await p2.mouse.wheel(0, -5000)
   await p2.locator('.present-bar').waitFor()
   await p2.mouse.move(1, 1)
   await p2.waitForTimeout(400)
