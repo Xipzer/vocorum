@@ -3330,6 +3330,16 @@ class Store {
     this.set({ opened: { ...this.data.opened, [id]: channel.id === id ? channel : null } })
   }
 
+  /** Whether this chat was deleted or taken from him. That the page does not list it says too little: he can have been let
+   *  into it a moment ago, or the list is still being read. So the hub is asked, and only its own word for it counts, not an
+   *  answer that did not come or was about something else. Undefined: not known. */
+  async chatGone(id: string): Promise<boolean | undefined> {
+    if (this.channel(id)) return false
+    const access = this.data.accessVersion, viewer = this.viewerGuard()
+    const gone = await api.channel(id).then(() => false, (error) => (error instanceof ApiError && error.status === 404 && error.message === 'Unknown channel') || undefined)
+    return viewer() && access === this.data.accessVersion ? gone : undefined
+  }
+
   // A direct message: the hub's one if it exists, else a new one; it joins the list at once.
   private openingDms = new Map<string, Promise<Channel>>()
   private dmChoice = 0

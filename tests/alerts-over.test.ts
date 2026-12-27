@@ -1,7 +1,7 @@
 // Which of the alerts that stand on a device are over (notify.ts): one whose cause still stands never is.
 import { afterEach, expect, test, vi } from 'vitest'
 import type { HubState } from '../web/src/api.ts'
-import { alertsOver, type ShownAlert } from '../web/src/notify.ts'
+import { alertsOver, overWithGone, type ShownAlert } from '../web/src/notify.ts'
 import { store } from '../web/src/store.ts'
 
 const chat = '100', me = '7'
@@ -65,4 +65,67 @@ test('nothing is judged by what the page knew before the line was cut, until all
   vi.stubGlobal('fetch', () => new Promise(() => {}))
   void s.loadOverview()
   expect(s.upToDate()).toBe(false)
+})
+
+test('the alert of a chat that was deleted, or that he may no longer see, is over by the hub\'s own word and by nothing less', async () => {
+  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  const was = { ...store.data }, json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const asked: string[] = [], unknown = () => json(404, { error: 'Unknown channel' })
+  let answer: (id: string) => Response | Promise<Response> = unknown
+  vi.stubGlobal('fetch', async (path: string) => {
+    const id = String(path).split('/').at(-1)!
+    asked.push(id)
+    return answer(id)
+  })
+  const state = { me: { id: me }, dm_calls: [], channels: [{ id: chat, type: 0 }], threads: [{ id: '102', type: 11 }] } as unknown as HubState
+  const page = (more: object = {}) => Object.assign(store.data, known({ state, online: true, presencePending: false, keptAt: undefined, pendingAccess: undefined, opened: {}, accessVersion: 1, ...more }))
+  const next = { message_id: '51' }, gone = at({ ...next, channel_id: '101', tag: '101' }), listed = at(next), thread = at({ ...next, channel_id: '102', tag: '102' })
+  const [reminder, call] = [{ ...gone, kind: 'reminder', tag: 'reminder-r1' }, { ...gone, kind: 'call' }]
+  try {
+    page({ reminders: [{ id: 'r1', due: true, at: 1 }], state: { ...state, dm_calls: [{ channel_id: '101', ringing: [me] }] } })
+    const over = overWithGone()
+    // One that names no message too. A reminder and a call have their own cause, and a page of the app is no chat.
+    const nameless = { ...gone, message_id: null }, usage = { tag: 'login:a', channel_id: 'x:usage', kind: 'needs_you' }
+    expect(await over([gone, nameless, listed, thread, reminder, call, usage])).toEqual([gone, nameless])
+    // Asked once, until his rights change.
+    expect(await over([gone, listed])).toEqual([gone])
+    expect(asked).toEqual(['101'])
+
+    // The list lacks it, and the hub has it: he was let into it a moment ago, or it is not listed yet.
+    answer = (id) => json(200, { id, type: 11 })
+    page({ accessVersion: 2 })
+    expect(await over([gone])).toEqual([])
+    expect(asked).toEqual(['101', '101'])
+    // Then it is taken from him.
+    answer = unknown
+    page({ accessVersion: 3 })
+    expect(await over([gone])).toEqual([gone])
+
+    // Before its first list, on what the device kept, with the line cut and while his rights are read, nothing is even asked.
+    asked.length = 0
+    for (const not of [{ state: null }, { keptAt: 1 }, { online: false }, { presencePending: true }, { pendingAccess: new Set(['*']) }]) {
+      page({ accessVersion: 4, ...not })
+      expect(await over([gone])).toEqual([])
+    }
+    expect(asked).toEqual([])
+
+    // No answer, another one, and one from before his rights changed again say nothing. It is asked again.
+    page({ accessVersion: 5 })
+    for (const other of [() => json(404, { error: 'Not found' }), () => json(502, { error: 'Bad gateway' }), () => Promise.reject(new TypeError('Failed to fetch')), () => { store.data.accessVersion!++; return unknown() }]) {
+      answer = other
+      expect(await over([gone])).toEqual([])
+    }
+    // The line was cut while the hub was asked, or the chat was listed by then.
+    answer = () => { store.data.online = false; return unknown() }
+    page({ accessVersion: 8 })
+    expect(await over([gone])).toEqual([])
+    answer = () => { store.data.state = { ...state, threads: [{ id: '101', type: 11 }] } as unknown as HubState; return unknown() }
+    page({ accessVersion: 9 })
+    expect(await over([gone])).toEqual([])
+    answer = unknown
+    page({ accessVersion: 10 })
+    expect(await over([gone])).toEqual([gone])
+  } finally {
+    Object.assign(store.data, was)
+  }
 })

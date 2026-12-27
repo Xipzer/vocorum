@@ -127,15 +127,32 @@ export type ShownAlert = { tag: string; channel_id?: string; message_id?: string
 // A reminder's alert comes a moment before the hub counts it as due, and this device's clock is not the hub's.
 const SOON = 5 * 60_000
 /** Those that are over: the message was read, here or on another device, the question is answered, the reminder done or put
- *  off, or it no longer rings. By what the hub said last, so only while `store.upToDate()`. */
-export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
+ *  off, it no longer rings, or its chat is one of `gone`. By what the hub said last, so only while `store.upToDate()`. */
+export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gone?: ReadonlySet<string>) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
   if (!id) return false
   // What he set a reminder on he has read long ago, and a call rings whatever he has read.
   if (kind === 'reminder') return tag.startsWith('reminder-') && d.inboxReads?.reminders === 'ready' && !d.reminders?.some((r) => tag === `reminder-${r.id}` && (r.due || r.at < Date.now() + SOON))
   if (kind === 'call') return Boolean(d.state && !d.state.dm_calls?.some((c) => c.channel_id === id && c.ringing.includes(d.state!.me.id)))
+  if (gone?.has(id)) return true
   if (!at) return false
   return Boolean(d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting')
 })
+
+/** The same, with the chats that were deleted or that he may no longer see: the page does not list those, and asks the hub
+ *  once about each until his rights change (`asked`). */
+export function overWithGone() {
+  let asked = new Map<string, boolean>(), access: number | undefined
+  return async <A extends ShownAlert>(shown: A[]): Promise<A[]> => {
+    if (!store.upToDate() || !store.data.state) return []
+    if (access !== store.data.accessVersion) [asked, access] = [new Map(), store.data.accessVersion]
+    const its = asked, unlisted = new Set(shown.flatMap(({ channel_id: id }) => (id && /^\d+$/.test(id) && !store.channel(id) ? [id] : [])))
+    await Promise.all([...unlisted].filter((id) => !its.has(id)).map(async (id) => {
+      const gone = await store.chatGone(id)
+      if (gone !== undefined) its.set(id, gone)
+    }))
+    return store.upToDate() ? alertsOver(shown, store.data, new Set([...unlisted].filter((id) => its === asked && its.get(id) && !store.channel(id)))) : []
+  }
+}
 
 const inBrowser = async () => ((await navigator.serviceWorker.getRegistration().then((reg) => reg?.getNotifications()).catch(() => null)) ?? [])
   .map((alert) => ({ ...(alert.data as object), tag: alert.tag, close: () => alert.close() }))
@@ -145,24 +162,25 @@ export function useAlertsOver() {
   useEffect(() => {
     if (!native && !('serviceWorker' in navigator)) return
     let timer = 0, was: unknown[] = []
+    const ended = overWithGone()
     // What the app said last holds until it shows another (vocorum:alert), or he comes back: while it slept, Apple may have.
     let there: AppAlert[] | null = null, news = 0
     const look = async () => {
       timer = 0
-      if (!store.upToDate() || (there && !alertsOver(there).length)) return
+      if (!store.upToDate() || (there && !(await ended(there)).length)) return
       if (!native) {
         const shown = await inBrowser()
-        if (store.upToDate()) for (const alert of alertsOver(shown)) alert.close()
+        for (const alert of await ended(shown)) alert.close()
         return
       }
       const asked = news, now = await alertsThere()
-      const over = now && store.upToDate() ? alertsOver(now) : []
+      const over = now ? await ended(now) : []
       if (over.length) await alertsAway(over.map((alert) => alert.id))
       if (asked === news) there = now && now.filter((alert) => !over.includes(alert))
     }
     const soon = () => { timer ||= window.setTimeout(() => void look(), 1000) }
     const changed = () => {
-      const d = store.data, now = [d.seen, d.sessions, d.reminders, d.state?.dm_calls, store.upToDate()]
+      const d = store.data, now = [d.seen, d.sessions, d.reminders, d.state?.dm_calls, d.accessVersion, d.goneGuild, store.upToDate()]
       if (now.every((one, i) => one === was[i]) && was.length) return
       was = now
       soon()
