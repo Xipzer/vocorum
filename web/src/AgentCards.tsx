@@ -22,10 +22,9 @@ import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { STATE_WORDS, stateWord } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
 import { duration } from '../../src/duration.ts'
-import { ago } from './SettingsKit.tsx'
 import { below, sessionActions, type SheetSpec } from './Sheet.tsx'
 import { agentIn, byId, store, useLinkedSessions, useStore } from './store.ts'
-import { askWords, fromTime, linkless, plain, untilTime } from './text.ts'
+import { askWords, fromTime, linkless, plain, shortAgo, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems } from './workspace-items.ts'
 import { useSleep } from './SendWay.tsx'
@@ -171,7 +170,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
       {pages.length > 0 && <>
         <div className="panel-section">Its pages</div>
         <div className="agent-card">
-          {pages.slice(0, PAGES).map((item) => <Row key={item.id} name={<E>{item.title}</E>} value={ago(item.updated_at)} onClick={() => openItemInWorkspace(id, item.id, item.v)} />)}
+          {pages.slice(0, PAGES).map((item) => <Row key={item.id} name={<E>{item.title}</E>} value={shortAgo(item.updated_at)} onClick={() => openItemInWorkspace(id, item.id, item.v)} />)}
           {pages.length > PAGES && <Row name={`All ${pages.length}`} onClick={() => openWorkspace(id)} />}
         </div>
       </>}

@@ -34,9 +34,9 @@ import { useStable } from './stable.ts'
 import { byId, machineOf, store, useGrant, useMachineName, useStore } from './store.ts'
 import { asSeen, popSheetMotion } from './motion.ts'
 import { sizeGlides, sizeOf } from './size-glide.ts'
-import { displayName, leave } from './text.ts'
+import { displayName, leave, shortAgo } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
-import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
+import { forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
 import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './WorkspaceList.tsx'
 import { pickedHere, usePage } from './WorkspacePage.tsx'
 import { MailFrame, mailRow } from './WorkspaceMail.tsx'
@@ -434,7 +434,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
       const form = hub && (mailRow(hub) ?? formOf(channelId, hub)), asks = form && !hub.mail
       return {
         ...choice(choiceKey(i), () => show(i)), title: called(i, i.id === item?.id ? v : undefined), kind: asks ? 'form' : LISTED[kindOfItem(i)], icon: asks ? 'poll' : ICONS[kindOfItem(i)],
-        who: who(i), at, age: agoAt(at), v: hub?.site ? 1 : newest(i), fresh: Boolean(hub && unseen(hub) && (!form || form.state === 'quiet') && Date.now() - at < NEW_FOR), checked: i.id === item?.id,
+        who: who(i), at, age: shortAgo(at), v: hub?.site ? 1 : newest(i), fresh: Boolean(hub && unseen(hub) && (!form || form.state === 'quiet') && Date.now() - at < NEW_FOR), checked: i.id === item?.id,
         ...(hub?.site && { live: siteState(hub.site) }), look: lookOf(i, covered), ...(form && { form }),
       }
     }
@@ -616,7 +616,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
         <button className="wsp-title" onClick={(e) => openMenu(e.currentTarget)} aria-haspopup="dialog" aria-label={`${item ? called(item, v) : 'Workspace'}: the thread's files`} disabled={!items.length && !more}>
           <span className="look-name">{item ? called(item, v) : 'Workspace'}</span>
           <Icon name="down" size={16} />
-          {item && !item.hub?.site && !item.hub?.mail && <span className="ws-meta num wsp-meta">{bytes(item.output ? item.output.versions[v]!.attachment.size : item.hub!.versions[v]!.size)} · {agoAt(item.output ? item.output.versions[v]!.at : Date.parse(item.hub!.versions[v]!.at))}</span>}
+          {item && !item.hub?.site && !item.hub?.mail && <span className="ws-meta num wsp-meta">{bytes(item.output ? item.output.versions[v]!.attachment.size : item.hub!.versions[v]!.size)} · {shortAgo(item.output ? item.output.versions[v]!.at : Date.parse(item.hub!.versions[v]!.at))}</span>}
         </button>
         <span className="wsp-tools">{tools}</span>
         {phone ? (

@@ -9,7 +9,8 @@ export type Seeded = { report: (machine: string, accounts: unknown[]) => Promise
 
 export function usageAccounts(now: number) {
   const weekly = (used: number, left: number) => [{ id: 'seven_day', label: 'Weekly limit', used, window: 168 * H, resets_at: now + left }]
-  const claude = (who: string, used: number, active: boolean) => ({ id: `claude:${who}`, provider: 'Claude', kind: 'plan', name: 'Ultra', account: `${who}@example.test`, status: 'ok', active, limits: weekly(used, 145 * H), threads: [], read_at: now })
+  // The half hour keeps "6d 1h" while a test runs: what is left is cut, not rounded.
+  const claude = (who: string, used: number, active: boolean) => ({ id: `claude:${who}`, provider: 'Claude', kind: 'plan', name: 'Ultra', account: `${who}@example.test`, status: 'ok', active, limits: weekly(used, 145.5 * H), threads: [], read_at: now })
   const out = { id: 'anthropic:key:iqaa', provider: 'Anthropic', kind: 'key', name: 'Anthropic 5', hint: '...IQAA', status: 'credit', since: now - 5 * H, active: false, limits: [], spend: { today: 0, month: 225.77 }, threads: [], read_at: now }
   const spare = { id: 'anthropic:key:rqaa', provider: 'Anthropic', kind: 'key', name: 'Anthropic', hint: '...RQAA', status: 'ok', active: false, limits: [], spend: { today: 0, month: 0 }, threads: [], read_at: now }
   const pro = { id: 'chatgpt:casey', provider: 'ChatGPT', kind: 'plan', name: 'Pro', account: 'casey@example.test', status: 'limited', until: now + 60 * H, active: true, limits: weekly(100, 60 * H), threads: [], read_at: now }

@@ -6,12 +6,13 @@ import { useEffect, useReducer, useState } from 'react'
 import { api } from './api.ts'
 import { AskAgent, type Ask } from './AskAgent.tsx'
 import { useBackupWords } from './backup-words.ts'
+import { lasted } from './expected.ts'
 import { knownBackup, useKnown } from './known.ts'
 import { lastRead } from './last-read.ts'
 import { goTo } from './layers.ts'
 import { Unread } from './LoadingRows.tsx'
 import { store, useMachineName, useStore } from './store.ts'
-import { dateTime } from './time-format.ts'
+import { dateTime, nearDay, relative } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
 import { copyTrouble, replicaAge, type ReplicaSamples, type Stopped } from '../../src/replica-health.ts'
 
@@ -40,14 +41,8 @@ const machineOf = (machines: readonly Machine[], name: string) => machines.find(
 /** Copies on a machine that is not in the list of machines: they are said under it. */
 const elsewhere = (replicas: ReplicaSamples | undefined, machines: readonly Machine[]) => Object.keys(replicas ?? {}).filter((name) => !machineOf(machines, name)).sort()
 
-function span(seconds: number) {
-  const [n, word] = seconds < 60 ? [seconds, 'second'] : seconds < 3600 ? [Math.floor(seconds / 60), 'minute'] : seconds < 86_400 ? [Math.floor(seconds / 3600), 'hour'] : [Math.floor(seconds / 86_400), 'day']
-  return `${n} ${word}${n === 1 ? '' : 's'}`
-}
-function day(at: number) {
-  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000)
-  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
-}
+const span = (seconds: number) => lasted(seconds * 1000)
+const day = (at: number) => nearDay(at).toLowerCase() || relative(at)
 
 const NONE: string[] = []
 /** The machines whose copy needs him now. While the app itself is offline nothing new can be known, so nothing is called old. */

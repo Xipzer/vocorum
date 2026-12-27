@@ -25,7 +25,7 @@
   & .ov-line { margin-block: 6px 2px; color: var(--text); font-size: 14px; line-height: 20px; }
   & .ov-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   & .ov-title:has(> .ov-words > .tally) { -webkit-line-clamp: 3; }
-  & .ov-where, & .ov-age { color: var(--text-muted); }
+  & .ov-where { color: var(--text-muted); }
   & .ov-open { font-weight: 600; }
   & .ov-main { min-width: 0; }
   & .ov-age { align-self: start; }

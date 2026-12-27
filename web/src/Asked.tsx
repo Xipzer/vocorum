@@ -5,18 +5,19 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Ask, AsksReply, AskState } from '../../src/asks-types.ts'
 import { ApiError, call } from './api.ts'
 import { Empty } from './Empty.tsx'
+import { lasted } from './expected.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { lastRead } from './last-read.ts'
 import { Outlines } from './Outlines.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { ageIn, useMessageAge } from './message-age.ts'
+import { useMessageAge } from './message-age.ts'
 import { Panel, type Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { useStable } from './stable.ts'
 import { STATE_WORDS } from './state-words.ts'
 import { machineName, nameVersion, store, useStore } from './store.ts'
-import { plain } from './text.ts'
+import { ageIn, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 
 export const hasAsked = () => store.data.state?.features?.includes('asks') === true
@@ -64,15 +65,13 @@ function useAsks(thread?: string) {
   return { reply: reply ?? earlier, earlier: !reply && !!earlier, failed, again: useCallback(() => again((n) => n + 1), []) }
 }
 
-const days = (ms: number) => { const n = Math.floor(ms / 86_400_000); return n === 1 ? 'a day' : `${n} days` }
-
 type Go = { jump: (a: Ask) => void; names: (text: string) => string; settle: (a: Ask, state: 'done' | 'open') => void }
 /** `said`: he said so here just now. What stood in its lines stays, so that nothing in the row moves under his finger. */
 const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a: Ask; note: string | undefined; said: boolean; dot: string; /** In its own thread, whose name says nothing. */ here: boolean; busy: boolean; go: Go }) {
   drawn('ask-row')
   const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => ageIn(Date.now() - t))
   // Being worked on says little once nothing has changed for days.
-  const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? days(silent) : ''
+  const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? lasted(silent) : ''
   const from = `${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}${here ? '' : go.names(a.title)}`
   const words = go.names(a.words) || 'A picture or a file', what = closed ? 'Still open' : 'Done'
   return (

@@ -14,10 +14,10 @@ import { Outlines } from './Outlines.tsx'
 import { motionAt } from './motion.ts'
 import { changesOf, topLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows, lastOpen, type DeviceState } from './device-ui.ts'
-import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
+import { Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { machineName, store, useStore } from './store.ts'
-import { clock, dateTime } from './text.ts'
+import { clock, dateTime, relative } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { cameBack, drawn } from './update-press.ts'
 import { changeHub, checkUpdates, desktopUpdates, hubAsks, offered, pending, pressUpdate, showsUpdate, under, updateFailed, useUpdates, type Under, type Updates } from './updates.ts'
@@ -135,8 +135,8 @@ export function useUpdateView() {
     : waiting && alone ? `Installs by itself after ${alone}, with everything new by then.`
     : onlyApp ? `Version ${app!.version}.`
     : manual || !canCheck ? null
-    : updated && !waiting ? `Updated ${ago(updated)}.` : owner && (checking || loading) ? <>Checked <Unread of="4m ago" /></>
-    : checked?.supported ? `Checked ${ago(checked.checked_at)}.` : null
+    : updated && !waiting ? `Updated ${relative(updated)}.` : owner && (checking || loading) ? <>Checked <Unread of="4 min ago" /></>
+    : checked?.supported ? `Checked ${relative(checked.checked_at)}.` : null
 
   const bar = useRef<(Under & { key: number }) | null>(null), was = useRef(on), [stands, setStands] = useState(false)
   if (now) bar.current = { ...now, key: press?.at ?? 0 }
@@ -234,8 +234,8 @@ function DeviceDetails({ device, local, ready }: { device: DeviceInfo; local: Lo
   if (!app) return <div className="update-detail">No app report yet.</div>
   return <dl className="update-detail">
     <dt>App build</dt><dd>Vocorum {app.version}{app.build && ` (${app.build})`}</dd>
-    {deviceUiRows(device, local?.ui, ready).map(row => <Fragment key={row.label}><dt>{row.label}</dt><dd>{'at' in row ? ago(row.at) : row.value}</dd></Fragment>)}
-    {!local?.ui && device.app && <><dt>Reported</dt><dd>{ago(device.app.at)}</dd></>}
+    {deviceUiRows(device, local?.ui, ready).map(row => <Fragment key={row.label}><dt>{row.label}</dt><dd>{'at' in row ? relative(row.at) : row.value}</dd></Fragment>)}
+    {!local?.ui && device.app && <><dt>Reported</dt><dd>{relative(device.app.at)}</dd></>}
   </dl>
 }
 const marks: Partial<Record<DeviceState, [IconName, tone: string]>> = { Current: ['check', 'ok'], 'Updates when it opens': ['clock', 'info'], 'App update ready': ['download', 'warn'] }
@@ -283,7 +283,7 @@ function Devices({ status }: { status: Updates }) {
         return <details key={d.id}>
           <summary>
             <Icon name={deviceIcon(d.name, d.app?.platform)} />
-            <span className="update-name">{d.name}{d.current && <small>This device</small>}{open && <small className="update-last">Last open {ago(open)}</small>}</span>
+            <span className="update-name">{d.name}{d.current && <small>This device</small>}{open && <small className="update-last">Last open {relative(open)}</small>}</span>
             <span className="update-state" data-tone={tone}>{mark && <Icon name={mark} size={16} />}{label}</span>
             <Icon name="chevron" size={16} />
           </summary>

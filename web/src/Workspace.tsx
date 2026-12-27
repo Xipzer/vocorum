@@ -54,14 +54,6 @@ export const stem = (name: string) =>
     .replace(/(?:[-_ ](?:v?\d{1,3}|copy|final|new)|\s\(\d+\))+$/, '')
 
 const time = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
-export const ago = (id: string) => agoAt(time(id))
-export function agoAt(at: number) {
-  const m = Math.round((Date.now() - at) / 60_000)
-  if (m < 1) return 'just now'
-  if (m < 60) return `${m}m`
-  if (m < 1440) return `${Math.round(m / 60)}h`
-  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-}
 
 export function useOutputs(channelId: string) {
   const entry = useStore((d) => d.messages[channelId])

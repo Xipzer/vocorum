@@ -15,9 +15,10 @@ import { goTo } from './layers.ts'
 import { continueMany, sendToMany, type Post } from './many-send.ts'
 import { Check } from './Modal.tsx'
 import { allThreads, MANY, quietThreads, stoppedThreads, takesMessage, type Picked, type Scope, type Touched } from './pick-threads.ts'
-import { ago, message } from './SettingsKit.tsx'
+import { message } from './SettingsKit.tsx'
 import { useStore } from './store.ts'
 import { closeThreads, threadsOf } from './thread-bulk.ts'
+import { relative } from './time-format.ts'
 
 const DAY = 86_400_000
 const VIEWS = [
@@ -107,7 +108,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
           {list.length ? (
             <div className="settings-radios many-threads" role="group" aria-label="Threads">
               <Check label={ids.length === list.length ? `All ${list.length} selected` : `${ids.length} of ${list.length} selected`} checked={ids.length === list.length} onChange={() => flip(ids.length === list.length ? ids : list.map((t) => t.thread.id).filter((id) => !on(id)))} />
-              {list.map((t) => <Check key={t.thread.id} label={title(t.thread)} note={[!scope.channelId && where(t.thread, channels), t.why ?? ago(t.at)].filter(Boolean).join(' · ')} checked={on(t.thread.id)} onChange={() => flip([t.thread.id])} />)}
+              {list.map((t) => <Check key={t.thread.id} label={title(t.thread)} note={[!scope.channelId && where(t.thread, channels), t.why ?? relative(t.at)].filter(Boolean).join(' · ')} checked={on(t.thread.id)} onChange={() => flip([t.thread.id])} />)}
             </div>
           ) : <p className="field-description">{VIEWS.find((v) => v.id === view)!.none}</p>}
         </>

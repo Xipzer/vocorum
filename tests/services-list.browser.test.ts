@@ -103,7 +103,7 @@ async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.de
 test.skipIf(!ready)('what is broken stands first with its reason; the rest is folded by project with the memory it holds', async () => {
   const { p } = await open()
   try {
-    expect(await panel(p).locator('.service-broken .service-line').evaluateAll((all) => all.map((el) => el.textContent))).toEqual(['price-feedcrashed 14 times', 'site-nightlyfailed 18 hours ago', 'bench-h102one-off, failed 9 days ago'])
+    expect(await panel(p).locator('.service-broken .service-line').evaluateAll((all) => all.map((el) => el.textContent))).toEqual(['price-feedcrashed 14 times', 'site-nightlyfailed 18 h ago', 'bench-h102one-off, failed 9 days ago'])
     expect(await panel(p).locator('.service-why').allInnerTexts()).toEqual(['connect ECONNREFUSED 127.0.0.1:5432', 'the search page keeps its filter after Back'])
     expect(await words(panel(p).locator('.service-head'))).toBe('On Workstation 11 3.1 GB of 62 GB')
     // The most memory first; what no project claims, last.
@@ -283,7 +283,7 @@ test.skipIf(!ready)('one service: what it takes, how often it crashed, how old i
     await row(p, 'shop-api').locator('.service-row').click()
     const facts = panel(p).locator('.service-facts > div')
     await expect.poll(() => facts.count()).toBe(4)
-    expect((await facts.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Memory 412 MB', 'CPU 3%', 'Crashes, 7 days 2', 'Version, 2h old a41f9c2'])
+    expect((await facts.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Memory 412 MB', 'CPU 3%', 'Crashes, 7 days 2', 'Version, 2 h ago a41f9c2'])
     expect(await words(panel(p).locator('.service-title'))).toBe('shop-api up 4d')
     expect((await panel(p).locator('.service-actions button').allInnerTexts()).map((t) => t.trim())).toEqual(['Restart', 'Stop', 'Ask agent'])
     expect(await words(panel(p).locator('.service-agent:not(.service-log-row)'))).toBe(f.demo.thread.name)
@@ -349,11 +349,11 @@ test.skipIf(!ready || stills)('started by agents: the last group, what a closed 
   const { p } = await open({ programs: await leftRunning() })
   try {
     await expect.poll(() => group(p).count()).toBe(5)
-    expect(await words(group(p).nth(0))).toBe('vite port 4183 · 2 days 300 MB Closed thread · Shop pictures')
+    expect(await words(group(p).nth(0))).toBe('vite port 4183 · 2d 300 MB Closed thread · Shop pictures')
     expect(await group(p).nth(0).getByRole('img').getAttribute('aria-label')).toBe('Left running')
-    expect(await words(group(p).nth(1))).toContain('http-server port 5188 · 3 days 40 MB')
-    expect(await words(group(p).nth(2))).toContain('Shell command 2× · 2 hours 80 MB')
-    expect(await words(group(p).nth(3))).toBe('train.py 1 hour 2.1 GB A thread that is not in your list')
+    expect(await words(group(p).nth(1))).toContain('http-server port 5188 · 3d 40 MB')
+    expect(await words(group(p).nth(2))).toContain('Shell command 2× · 2h 80 MB')
+    expect(await words(group(p).nth(3))).toBe('train.py 1h 2.1 GB A thread that is not in your list')
     // One of a thread he does not have opens nothing.
     expect(await group(p).nth(3).isDisabled()).toBe(true)
     // The last of the list, and the rest behind its own filter.

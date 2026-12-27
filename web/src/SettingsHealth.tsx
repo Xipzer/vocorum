@@ -22,13 +22,14 @@ import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useMachineName, useStore } from './store.ts'
-import { ago, Group, message, Page } from './SettingsKit.tsx'
+import { Group, message, Page } from './SettingsKit.tsx'
 import { ExtrasGroup } from './Extras.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Fold } from './Fold.tsx'
 import { MoveRows, useMove } from './MoveFromDiscord.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { TalkSetup } from './TalkSetup.tsx'
+import { relative } from './time-format.ts'
 import { VoiceNotesGroup } from './VoiceNotesHere.tsx'
 import { Waits } from './WaitRing.tsx'
 import { openOutside } from './outside.ts'
@@ -259,7 +260,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   return (
     <Page title="Setup and health">
       <Group
-        note={health ? `${summary} Checked ${ago(health.checked_at)}.` : summary}
+        note={health ? `${summary} Checked ${relative(health.checked_at)}.` : summary}
         action={
           <button className="button" disabled={checking} onClick={() => check(true)}>
             <Waits on={checking && !!health} failed={!!failed}>Check now</Waits>

@@ -70,7 +70,7 @@ export type PlanAccount = {
 
 import { duration } from '../../src/duration.ts'
 import { limitWords } from '../../src/limit-window.ts'
-import { clock, dayMonth, formatted } from './time-format.ts'
+import { agoIn, clock, dayMonth, formatted } from './time-format.ts'
 import { ownLimitOn, theWeek, type OwnLimit } from '../../src/own-limit.ts'
 import { makerName, makerOf, type Maker } from './makers.ts'
 
@@ -199,9 +199,6 @@ export function runsOutAt(l: PlanLimit, now: number): number | null {
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
-/** How long ago, in one unit: "4m", "3h", "2d". */
-const age = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))}m` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.round(ms / 86_400_000)}d`)
-
 // A weekday names one day only while it is not this day of last week or the next.
 const weekdayTells = (t: number, now: number) => Math.abs(Math.round((new Date(t).setHours(12, 0, 0, 0) - new Date(now).setHours(12, 0, 0, 0)) / 86_400_000)) < 7
 
@@ -237,7 +234,7 @@ export const rolling = (l: PlanLimit) => (l.window ?? 0) > 0 && l.window! <= 60_
 /** When a limit starts again, in words and by the clock: "resets in 2h 10m" and "16:52"; "back in 38m" once it is spent. */
 export function resets(l: PlanLimit, now: number): { words: string; at: string } | null {
   if (rolling(l)) return { words: 'each minute', at: '' }
-  if (l.last_read !== undefined) return { words: `Reset · read ${age(now - l.last_read)} ago`, at: '' }
+  if (l.last_read !== undefined) return { words: `Reset · read ${agoIn(l.last_read, now)}`, at: '' }
   // A window that has not started (nothing used in it yet) has no reset to tell.
   if (!l.resets_at) return l.window && share(l) === 0 ? { words: 'not used yet', at: '' } : null
   if (l.resets_at <= now) return null

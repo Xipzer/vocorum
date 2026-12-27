@@ -5,13 +5,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, type StartedProgram } from './api.ts'
 import type { Ask } from './AskAgent.tsx'
+import { lasted } from './expected.ts'
 import { because } from './failure.ts'
 import { HoldRow } from './HoldRow.tsx'
-import { room, lasted } from './service-words.ts'
+import { room } from './service-words.ts'
 import { lastRead } from './last-read.ts'
 import { below, Sheet, type SheetAt } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
-import { plain } from './text.ts'
+import { ageIn, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 
 /** `thread` is null where he has none to open. */
@@ -92,7 +93,7 @@ export function StartedRows({ rows, onOpen, onAsk, onStop }: { rows: Started[]; 
         <span className="service-line">
           <i className={`st ${p.closed ? 'left' : 'ok'}`} role="img" aria-label={p.closed ? 'Left running' : 'Running'} />
           <b>{p.name}</b>
-          <span className="service-meta num">{[p.count > 1 && `${p.count}×`, p.ports.length > 0 && `port ${p.ports.join(', ')}`, lasted(p.age * 1000)].filter(Boolean).join(' · ')}</span>
+          <span className="service-meta num">{[p.count > 1 && `${p.count}×`, p.ports.length > 0 && `port ${p.ports.join(', ')}`, ageIn(p.age * 1000)].filter(Boolean).join(' · ')}</span>
           <span className="service-memory num">{room(p.memory)}</span>
         </span>
         <span className="service-from">{p.closed && 'Closed thread · '}{p.from}</span>

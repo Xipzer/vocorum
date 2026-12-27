@@ -15,9 +15,8 @@ import { FilterMenu } from './FilterMenu.tsx'
 import { Icon } from './icons.tsx'
 import { useKept } from './kept.ts'
 import { Switch } from './Switch.tsx'
-import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
-import { topicText } from './text.ts'
+import { agoIn, topicText } from './text.ts'
 import { shownAuthor, snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
 import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
@@ -173,7 +172,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
                     <Icon name="chat" size={14} />
                     <PostCount id={post.id} />
                   </span>
-                  <span className="num">{ago(snowflakeTime(last))}</span>
+                  <span className="num">{agoIn(snowflakeTime(last))}</span>
                   {post.thread_metadata?.archived && <span>Archived</span>}
                 </span>
               </button>

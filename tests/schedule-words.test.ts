@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from 'vitest'
-import { cadence, relative } from '../web/src/schedule-words.ts'
+import { cadence } from '../web/src/schedule-words.ts'
 import { saveTimeFormat } from '../web/src/time-format.ts'
 
 // Times read in 24-hour here; the 12-hour test sets its own.
@@ -58,14 +58,4 @@ test('cadence: in 12-hour time when that is the time format chosen', () => {
   expect(winter('0 9 * * 1 (UTC)')).toMatch(/^Mondays at 9:00\sAM$/)
   expect(winter('0 9,17 * * * (UTC)')).toMatch(/^Every day at 9:00\sAM and 5:00\sPM$/)
   expect(cadence(`at ${new Date(2026, 11, 2, 14, 0).toISOString()}`)).toMatch(/^Once, 2 Dec 2:00\s?PM$/i)
-})
-
-test('relative: from now, either way', () => {
-  const now = Date.UTC(2026, 11, 1, 12)
-  expect(relative(now + 20_000, now)).toBe('now')
-  expect(relative(now + 5 * 60_000, now)).toBe('in 5 min')
-  expect(relative(now + 3 * 3_600_000, now)).toBe('in 3 h')
-  expect(relative(now + 26 * 3_600_000, now)).toBe('in 1 day')
-  expect(relative(now + 3 * 86_400_000, now)).toBe('in 3 days')
-  expect(relative(now - 12 * 60_000, now)).toBe('12 min ago')
 })

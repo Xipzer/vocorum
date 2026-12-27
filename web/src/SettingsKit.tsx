@@ -21,17 +21,6 @@ export { Switch } from './Switch.tsx'
 
 export const message = (e: unknown) => failureText(e)
 
-export function ago(value: number | string | null) {
-  if (value === null) return 'never'
-  const ms = Date.now() - new Date(value).getTime()
-  const m = Math.round(ms / 60_000)
-  if (m < 1) return 'just now'
-  if (m < 60) return `${m} min ago`
-  if (m < 60 * 24) return `${Math.round(m / 60)} h ago`
-  const day = new Date(value)
-  return day.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(day.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })
-}
-
 export function mutedText(until: number | null) {
   if (!until || until <= Date.now()) return null
   return forever(until) ? 'Muted' : `Muted until ${weekdayTime(until)}`

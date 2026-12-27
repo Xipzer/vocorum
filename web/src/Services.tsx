@@ -4,6 +4,7 @@
 // each thread opened shows its own, and a page with no thread shows them all until a thread is open again.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lasted } from './expected.ts'
 import { askAbout, firstOf, StartedRows, useStartedPrograms, useStopStarted, type Started } from './StartedPrograms.tsx'
 import { api, showsServices, type Service, type ServicesHost, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
@@ -17,14 +18,14 @@ import { Logs } from './Logs.tsx'
 import { askAboutOther, LOOK_MS, OtherServices, useMachinesOff, useOtherServices } from './MachineServices.tsx'
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
-import { Panel, PanelTabs, since } from './Panels.tsx'
-import { lasted, room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
+import { Panel, PanelTabs } from './Panels.tsx'
+import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { lastRead } from './last-read.ts'
 import { Outline, Unread } from './LoadingRows.tsx'
 import { Outlines } from './Outlines.tsx'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
-import { clock, clockSeconds, dateTime, plain } from './text.ts'
+import { ageIn, ahead, clock, clockSeconds, dateTime, plain, relative } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -38,16 +39,7 @@ const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 function until(iso: string | null): string {
   if (!iso) return ''
   const s = (Date.parse(iso) - Date.now()) / 1000
-  if (s < 60) return 'next in <1m'
-  if (s < 3600) return `next in ${Math.round(s / 60)}m`
-  return `next ${clock(iso)}`
-}
-
-function ago(iso: string): string {
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000)
-  if (s < 60) return 'just now'
-  const [n, word] = s < 3600 ? [Math.round(s / 60), 'min'] : s < 86_400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day']
-  return `${n} ${word}${n === 1 || word === 'min' ? '' : 's'} ago`
+  return s < 60 ? 'due now' : `next ${s < 3600 ? ahead(iso) : clock(iso)}`
 }
 
 // A scheduled job in one line: how often, and how its last run went ("Runs every 2 hours · last
@@ -58,7 +50,7 @@ function scheduleLine(timer: Service, job: Service | undefined) {
   if (job?.status === 'running' || job?.status === 'starting') return { tone: 'ok', text: `${head} · running now` }
   const last = job?.lastRun ?? (job && job.since && (job.status === 'failed' || job.status === 'waiting' || job.status === 'stopped') ? { at: job.since, ok: job.status !== 'failed', error: null } : null)
   if (!last) return { tone: timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · has not run yet` }
-  const tail = last.ok ? `last run passed ${ago(last.at)}` : `last run failed ${ago(last.at)}${last.error ? `: ${last.error}` : ''}`
+  const tail = last.ok ? `last run passed ${relative(last.at)}` : `last run failed ${relative(last.at)}${last.error ? `: ${last.error}` : ''}`
   return { tone: !last.ok ? 'bad' : timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · ${tail}` }
 }
 
@@ -200,10 +192,10 @@ function whenOf(s: Service, status: Service['status'], { all, machineName }: Pic
   if (status === 'restarting') return s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing'
   if (status === 'failed') {
     const at = (jobOf(s, all) ?? s).lastRun?.at ?? (jobOf(s, all) ?? s).since
-    return `${oneOff(s) ? 'one-off, ' : ''}failed${at ? ` ${ago(at)}` : ''}`
+    return `${oneOff(s) ? 'one-off, ' : ''}failed${at ? ` ${relative(at)}` : ''}`
   }
   if (s.kind === 'timer') return status === 'stopped' ? 'paused' : status === 'running' ? 'running now' : until(s.next)
-  return status === 'running' ? since(s.since) : SERVICE_LABEL[status].toLowerCase()
+  return status !== 'running' ? SERVICE_LABEL[status].toLowerCase() : s.since ? ageIn(Date.now() - Date.parse(s.since)) : ''
 }
 
 /** One that is broken: its reason, and what can be done in sight. */
@@ -604,7 +596,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
     })
   }
   const status = service ? (service.kind === 'timer' ? scheduled(service, all) : service.status) : null
-  const up = status === 'running' && service?.kind === 'service' && service.since ? `up ${since(service.since)}` : status && service ? whenOf(service, status, { all, machineName }) : ''
+  const up = status === 'running' && service?.kind === 'service' && service.since ? `up ${ageIn(Date.now() - Date.parse(service.since))}` : status && service ? whenOf(service, status, { all, machineName }) : ''
   const crashes = events?.filter((e) => (e.kind === 'crashed' || e.kind === 'failed') && Date.now() - e.at < WEEK).length ?? null
   const version = service?.version ?? job?.version
   const newest = events?.find((e) => e.kind === 'version')
@@ -615,7 +607,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
     (!!memory || service.kind === 'service') && ['Memory', memory ? room(memory) : '–'],
     service.kind === 'service' && ['CPU', !runs || (cpu === null && (events !== null || error)) ? '–' : cpu === null ? <Unread of="3%" /> : `${cpu > 0 && cpu < 0.01 ? '<1' : Math.round(cpu * 100)}%`],
     [service.kind === 'timer' ? 'Failed runs, 7 days' : 'Crashes, 7 days', crashes ?? (error ? '–' : <Unread of="0" />)],
-    !!version && [newest ? `Version, ${since(new Date(newest.at).toISOString())} old` : 'Version', version],
+    !!version && [newest ? `Version, ${relative(newest.at)}` : 'Version', version],
   ]
   const boot = service && (service.transient ? (/one-off/.test(up) ? '' : 'One-off.') : service.enabled ? 'Starts with the machine.' : service.kind === 'service' && !service.timer ? 'Started by hand.' : '')
   return (

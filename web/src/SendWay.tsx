@@ -28,14 +28,13 @@ import { queueName, queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue
 import { Switch } from './Switch.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { liveRows } from './live-rows.ts'
-import { ago } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
 import { onLayer, useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useGrant, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
 import { failureText } from './failure.ts'
-import { clock, lineOf, plain } from './text.ts'
+import { ageIn, clock, lineOf, plain } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
@@ -592,9 +591,9 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
                         {label && <span className="queue-label">{label}</span>}
                         {fork && <span className="queue-label">fork</span>}
                         {item.add && <span className="queue-label">after this step</span>}
-                        {phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
+                        {phone && <span className="queue-ago num">{ageIn(Date.now() - item.queuedAt)}</span>}
                         {text === null ? <LoadingMark size={16} label="Loading this message" /> : <span className="queue-text">{lineOf(text)}</span>}
-                        {!phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
+                        {!phone && <span className="queue-ago num">{ageIn(Date.now() - item.queuedAt)}</span>}
                       </span>
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
                       {n && <span className="queue-note" role="status">{n.kind === 'waiting' ? <WaitLine>{n.text}</WaitLine> : n.text}</span>}

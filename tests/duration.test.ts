@@ -7,5 +7,5 @@ test('one way to write a length of time, as the closing line of a run does', () 
     .toEqual(['0s', '58s', '59s', '1m', '2m 4s', '59m 59s', '1h', '1h 35m', '2h', '23h 59m', '1d', '3d 18h'])
 })
 test('without seconds where nobody counts them', () => {
-  expect([5 * S, 38 * M + 20 * S, 59.6 * M, 72 * M, 47.6 * H].map((ms) => duration(ms, 'minute'))).toEqual(['1m', '38m', '1h', '1h 12m', '2d'])
+  expect([5 * S, 38 * M + 20 * S, 59.6 * M, 72 * M, 47.6 * H].map((ms) => duration(ms, 'minute'))).toEqual(['1m', '38m', '59m', '1h 12m', '1d 23h'])
 })

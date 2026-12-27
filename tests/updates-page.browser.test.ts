@@ -559,7 +559,7 @@ check('a device shows the UI a page loaded and when, apart from what its shell w
     // Current is done, the others are on their way.
     expect(await tones(p)).toEqual(['info', 'info', 'ok'])
     // One that has been away for days says since when; one that is open does not.
-    expect((await p.locator('.update-devices summary small').allInnerTexts()).map((t) => t.replace(' 2026', ''))).toEqual(['Last open 26 Nov'])
+    expect(await p.locator('.update-devices summary small').allInnerTexts()).toEqual(['Last open 4 days ago'])
     // It stands under the name, however much room there is beside it.
     const [name, last] = await p.locator('.update-name').first().evaluate((el) => { const r = document.createRange(); r.selectNode(el.firstChild!); return [r, el.querySelector('small')!].map((x) => x.getBoundingClientRect()).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })) })
     expect([last!.left, last!.top >= name!.bottom]).toEqual([name!.left, true])
@@ -567,12 +567,11 @@ check('a device shows the UI a page loaded and when, apart from what its shell w
       const row = p.locator('.update-devices details').nth(i)
       await row.locator('summary').click()
       await expect.poll(() => row.locator('dd').first().innerText()).not.toBe('')
-      // A date of this year is written without it.
-      return (await row.locator('dt, dd').allInnerTexts()).map((t) => t.replace(/^(\d+ \w+) 2026$/, '$1'))
+      return row.locator('dt, dd').allInnerTexts()
     }
     expect(await detail(0)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Not reported', 'Served UI', 'Bundle 12', 'Reported', 'just now'])
-    expect(await detail(1)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Bundle 11', 'Last loaded', '27 Nov', 'Served UI', 'Bundle 12', 'Reported', 'just now'])
-    expect(await detail(2)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Bundle 12', 'Last loaded', '20 Nov', 'Reported', 'just now'])
+    expect(await detail(1)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Bundle 11', 'Last loaded', '3 days ago', 'Served UI', 'Bundle 12', 'Reported', 'just now'])
+    expect(await detail(2)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Bundle 12', 'Last loaded', '10 days ago', 'Reported', 'just now'])
   } finally { await p.context().close() }
 })
 

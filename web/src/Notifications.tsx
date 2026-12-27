@@ -9,30 +9,12 @@ import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { DM_GUILD, dmName, isDm, shownAuthor, store, THREAD_TYPES, useStore } from './store.ts'
-import { dayMonth, plain, summary } from './text.ts'
+import { plain, shortAgo, summary } from './text.ts'
 import { takeReturn } from './focus-return.ts'
 import { W } from './menu-words.ts'
 import { useMessageAge } from './message-age.ts'
 import { drawn } from './perf.ts'
 export { focusWhenBack } from './focus-return.ts'
-
-/** How long ago, as Discord's list says it: 5m, 2h, 3d, then the date. */
-export function shortAgo(at: number | string, now = Date.now()) {
-  const t = typeof at === 'number' ? at : Date.parse(at)
-  const m = Math.floor((now - t) / 60_000)
-  if (m < 1) return 'now'
-  if (m < 60) return `${m}m`
-  if (m < 1440) return `${Math.floor(m / 60)}h`
-  if (m < 30 * 1440) return `${Math.floor(m / 1440)}d`
-  return dayMonth(t)
-}
-
-/** As Discord's Messages list: shortAgo for a month, then months (2mo) and years (1y). */
-export function listAgo(at: number, now = Date.now()) {
-  const days = (now - at) / 86_400_000
-  if (days < 30) return shortAgo(at, now)
-  return days < 365 ? `${Math.floor(days / 30)}mo` : `${Math.floor(days / 365)}y`
-}
 
 export type NotificationProps = {
   /** A stable key of what it is about (a mention's message id), for a place to come back to. */

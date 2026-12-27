@@ -82,7 +82,7 @@ test.skipIf(!behaviour)('a machine that is off has a day before its copy is call
     await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Live copy 20 hours old, test restore passed yesterday')
     expect(await button(p).locator('.count-badge').count()).toBe(0)
     changed({ laptop: copy(25 * 3600, { verify: passed() }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('Live copy is 1 day old.')
+    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('Live copy is 25 hours old.')
   } finally { await p.context().close() }
 }, 60_000)
 

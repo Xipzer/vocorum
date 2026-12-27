@@ -76,7 +76,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, dayLine, dayMonth, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
@@ -2542,14 +2542,6 @@ const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n 
 // Discord's iPhone app names a thread in quotes; a long name loses its end and the closing quote.
 const threadQuote = (title: string) => `"${title.length > 22 ? clip(title, 22) : `${title}"`}`
 
-function ago(iso: string): string {
-  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.round(s / 60)} min ago`
-  if (s < 86_400) return `${Math.round(s / 3600)} h ago`
-  return dayMonth(iso)
-}
-
 // The output panel: the newest pinned bot message, kept on top and updated in place.
 function usePanel(channelId: string, output: boolean) {
   const list = useStore((d) => d.messages[channelId]?.list)
@@ -4382,7 +4374,7 @@ export function Chat({
       {output && panel && (
         <div className="output-panel">
           {message(panel, false, true)}
-          <div className="panel-fresh num">Updated {ago(panel.edited_timestamp ?? panel.timestamp)}</div>
+          <div className="panel-fresh num">Updated {relative(panel.edited_timestamp ?? panel.timestamp)}</div>
         </div>
       )}
       <div className="jump-dock top">

@@ -50,7 +50,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(await heads(p)).toEqual(['Needs you 1', 'Not started 2', 'Being worked on 2', 'Done 10'])
     expect(await p.locator('.asked').innerText()).not.toContain('yes, go on')
     // What stood still for a day says so, and what was turned down is not green.
-    expect(await p.locator('.asked-row', { hasText: 'The fence needs paint' }).locator('.asked-from').innerText()).toBe('No news for a day. Garden')
+    expect(await p.locator('.asked-row', { hasText: 'The fence needs paint' }).locator('.asked-from').innerText()).toBe('No news for 25 hours. Garden')
     expect(await p.locator('.asked-row', { hasText: 'A second gate' }).locator('.st').getAttribute('class')).toBe('st idle')
     // The rows' words are not cut at the panel's edge.
     expect(await p.locator('.agents-panel .panel-body').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)

@@ -77,7 +77,7 @@ export const untilTime = (t: number, now = Date.now()) => (t - now < 23 * 3_600_
 /** A time gone by, after "from": "20:53" of today, else with its day: "4 Dec, 12:05". */
 export const fromTime = (t: number) => (new Date(t).toDateString() === new Date().toDateString() ? clock(t) : dateTime(t))
 /** The same, and of the day before in words: "yesterday 22:10". */
-export const seenTime = (t: number) => (new Date(t).toDateString() === new Date(Date.now() - 86_400_000).toDateString() ? `yesterday ${clock(t)}` : fromTime(t))
+export const seenTime = (t: number) => (nearDay(t) === 'Yesterday' ? `yesterday ${clock(t)}` : fromTime(t))
 // A day and time without the separators some languages put between them: "Fri 4 Dec 12:05".
 export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
 export const shortDate = (date: Date) => formatted(date, 'date')
@@ -86,8 +86,8 @@ export const dayMonth = (t: When) => formatted(at(t), 'dayMonth')
 export const dayYear = (t: When) => formatted(at(t), 'dayYear')
 export const longDay = (t: When) => formatted(at(t), 'longDay')
 /** Today and yesterday by their names; an older day has none, and whoever asks writes its date. */
-export function nearDay(t: When): 'Today' | 'Yesterday' | '' {
-  const day = at(t).toDateString(), before = new Date()
+export function nearDay(t: When, now = new Date()): 'Today' | 'Yesterday' | '' {
+  const day = at(t).toDateString(), before = new Date(now)
   if (day === before.toDateString()) return 'Today'
   before.setDate(before.getDate() - 1)
   return day === before.toDateString() ? 'Yesterday' : ''
@@ -96,3 +96,31 @@ export function nearDay(t: When): 'Today' | 'Yesterday' | '' {
 export const dayLine = (t: When) => nearDay(t) || longDay(t)
 // The whole date and time, as Discord's tooltip on a message's time and its <t:…:F> stamps read.
 export const fullStamp = (iso: string) => formatted(new Date(iso), 'full')
+
+// How long ago, and how long until. One count for all of it, cut and never rounded, so one moment has one number wherever it is shown.
+const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, MONTH = 30 * DAY
+const count = (ms: number): [number, 'm' | 'h' | 'd'] | null => (ms < MINUTE ? null : ms < HOUR ? [Math.floor(ms / MINUTE), 'm'] : ms < DAY ? [Math.floor(ms / HOUR), 'h'] : [Math.floor(ms / DAY), 'd'])
+/** An age in a row: "now", "4m", "3h", "2d". */
+export const ageIn = (ms: number) => count(ms)?.join('') ?? 'now'
+// A month back it is the day itself, with its year when that is over.
+const longAgo = (t: When, now: number) => (at(t).getFullYear() === new Date(now).getFullYear() ? dayMonth(t) : dayYear(t))
+/** How long ago on the card of a thread or a post, where it is Discord's: "just now", "4m ago", "3h ago", "2d ago", "4 Dec". */
+export function agoIn(t: When, now = Date.now()): string {
+  const ms = now - at(t).getTime()
+  return ms < MINUTE ? 'just now' : ms < MONTH ? `${ageIn(ms)} ago` : longAgo(t, now)
+}
+const inWords = (ms: number) => { const [n, unit] = count(ms)!; return `${n} ${unit === 'm' ? 'min' : unit === 'h' ? 'h' : n === 1 ? 'day' : 'days'}` }
+/** The same in a sentence: "just now", "2 min ago", "3 h ago", "2 days ago", "4 Dec". Where the hub's clock is ahead of this one, "just now". */
+export function relative(t: When, now = Date.now()): string {
+  const ms = now - at(t).getTime()
+  return ms < MINUTE ? 'just now' : ms < MONTH ? `${inWords(ms)} ago` : longAgo(t, now)
+}
+/** How long until, in a sentence: "now", "in 5 min", "in 3 h", "in 2 days". */
+export const ahead = (t: When, now = Date.now()) => { const ms = at(t).getTime() - now; return ms < MINUTE ? 'now' : `in ${inWords(ms)}` }
+/** How long ago in a list, as Discord's has it: "now", "5m", "2h", "3d", "4 Dec". */
+export const shortAgo = (t: When, now = Date.now()) => (now - at(t).getTime() < MONTH ? ageIn(now - at(t).getTime()) : dayMonth(t))
+/** As Discord's Messages list: a month of days, then months ("2mo") and years ("1y"). */
+export function listAgo(t: When, now = Date.now()) {
+  const days = Math.floor((now - at(t).getTime()) / DAY)
+  return days < 30 ? shortAgo(t, now) : days < 365 ? `${Math.floor(days / 30)}mo` : `${Math.floor(days / 365)}y`
+}

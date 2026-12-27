@@ -22,7 +22,7 @@ import type { DraftFile } from './draft.ts'
 import { hubShown, keepFrame, pictureLost, sentFilm, sentPicture, uploadKey, upSince } from './sent-files.ts'
 import { useSendingFile } from './uploads.ts'
 import { SendMark } from './SendMark.tsx'
-import { clock, leave, shortDate } from './text.ts'
+import { clock, leave, nearDay, shortDate } from './text.ts'
 import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { playingFile } from './VoiceMini.tsx'
@@ -62,10 +62,8 @@ export function bytes(n: number) {
 export function stamp(iso: string) {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  const day = d.toDateString()
-  if (day === new Date().toDateString()) return `Today at ${clock(iso)}`
-  if (day === new Date(Date.now() - 86_400_000).toDateString()) return `Yesterday at ${clock(iso)}`
-  return `${shortDate(d)} ${clock(iso)}`
+  const near = nearDay(d)
+  return near ? `${near} at ${clock(iso)}` : `${shortDate(d)} ${clock(iso)}`
 }
 
 const web = (url: unknown): string | undefined => (typeof url === 'string' && /^(https?:\/\/|\/)/i.test(url) ? url : undefined)

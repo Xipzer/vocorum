@@ -2,6 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { SessionSummary } from './api.ts'
 import { ranFor, saysNext } from './expected.ts'
 import { elapsedRun } from './run-clock.ts'
+import { agoIn } from './time-format.ts'
 
 // One timer for all mounted message ages. Only the rows crossing a minute,
 // hour or day boundary need a new label. Catch up after backgrounding.
@@ -72,21 +73,9 @@ export function useRan(from: number | undefined, to = 0) {
   return now()
 }
 
-/** An age beside a line, in one unit: "now", "4m", "3h", "2d". */
-export function ageIn(ms: number) {
-  const m = Math.floor(ms / minute)
-  return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`
-}
-
-/** How long ago, in one unit: "just now", "4m ago", "3h ago", "2d ago". */
-export function agoIn(ms: number) {
-  const m = Math.floor(ms / minute)
-  return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
-}
-
 // The card and the thread list share the same compact age and refresh boundaries.
 export function useThreadAge(at: number | undefined) {
-  return useMessageAge(at, time => agoIn(Date.now() - time))
+  return useMessageAge(at, agoIn)
 }
 
 /** How long a run has gone on, by the hub's clock (run-clock.ts); empty where it was never told. */

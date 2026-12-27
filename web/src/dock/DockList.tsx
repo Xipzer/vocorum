@@ -3,9 +3,9 @@
 import { STATE_WORDS } from '../state-words.ts'
 import { Icon } from '../icons.tsx'
 import { below, type SheetSpec } from '../Sheet.tsx'
-import { listAgo } from '../Notifications.tsx'
 import { chats, DOCK_ROUTE, lock, openAsk, OWN, personOf, show, standing, useDock, useDocked } from './dock.ts'
 import type { Dock } from './shapes.ts'
+import { listAgo } from '../time-format.ts'
 
 /** What stands between him and writing there, in a word or two for the row. */
 function waits(d: Dock) {

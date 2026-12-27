@@ -88,12 +88,3 @@ function expand(field: string): number[] | null {
   }
   return out
 }
-
-/** When, from now: "in 5 min", "in 3 h", "in 2 days", "now", "12 min ago". */
-export function relative(ms: number, now = Date.now()): string {
-  const diff = ms - now
-  const a = Math.abs(diff)
-  const words = a < 60_000 ? null : a < 3_600_000 ? `${Math.round(a / 60_000)} min` : a < 86_400_000 ? `${Math.round(a / 3_600_000)} h` : `${Math.round(a / 86_400_000)} ${Math.round(a / 86_400_000) === 1 ? 'day' : 'days'}`
-  if (!words) return 'now'
-  return diff > 0 ? `in ${words}` : `${words} ago`
-}

@@ -1,6 +1,7 @@
 // Side panels beside the thread (docked on desktop, full screen on phones):
 // message search and a channel's pins. Plus the mentions inbox view.
 
+import { lasted } from './expected.ts'
 import { keptTab, useKeepTab } from './tab-memory.ts'
 import { useFirstRows } from './late-rows.ts'
 import { keepFrom, keepPlace, placeFor, restorePlace, takePlace, usePlaceBack, type ListPlace } from './list-place.ts'
@@ -60,7 +61,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { askWords, clock, saidIn, dateTime, dayLine, dayMonth, dayYear, lineOf, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
+import { ageIn, askWords, clock, saidIn, dateTime, dayLine, dayMonth, dayYear, lineOf, plain, relative, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -2043,7 +2044,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
             <span className="link-title">
               <i className={`st ${n.state}`} />
               <b>{n.title}</b>
-              <span className="ov-age title-age num">{since(needAt(need))}</span>
+              <span className="ov-age title-age num">{ageIn(Date.now() - Date.parse(needAt(need)))}</span>
             </span>
             {/* What it needs of him comes first, in up to two lines; where it is, under that. */}
             {n.asks && <span className={`needs-ask${n.failed ? ' failed' : ''}`}>{n.asks}</span>}
@@ -2528,8 +2529,7 @@ const LINK_GROUPS: Array<{ id: LinkGroup; title: string }> = [
   { id: 'quiet', title: 'Quiet' },
 ]
 const msOf = (iso?: string) => (iso ? Date.parse(iso) : 0)
-// "12m ago", or "just now".
-const before = (iso: string) => (since(iso) === 'just now' ? 'just now' : `${since(iso)} ago`)
+const spent = (iso: string) => lasted(Date.now() - Date.parse(iso))
 const bare = (text: string) => text.replace(/^(question|error):\s*/i, '')
 const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 1420070400000n) : 0)
 
@@ -2538,19 +2538,19 @@ const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 142007
 // Who waits on whom comes from the sessions' states and the threads' own messages today; an
 // agent's request ledger, once it publishes one, adds what each side asked of the other.
 function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine: SessionSummary | undefined, other: Channel | undefined, own: Channel | undefined, name: string, lasts: Record<string, string>) {
-  if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${since(session.since)}${askWords(session.ask) ? `: ${bare(askWords(session.ask)!)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
-  if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `${waitsToRetry(session) ? 'Waiting to retry since' : 'Failed'} ${before(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
+  if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${spent(session.since)}${askWords(session.ask) ? `: ${bare(askWords(session.ask)!)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
+  if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `${waitsToRetry(session) ? 'Waiting to retry since' : 'Failed'} ${relative(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
   const wait = link.waits?.[0]
-  if (wait) return { group: 'each' as const, tone: 'each', text: wait.side === 'here' ? `This session has waited on ${name} for ${since(wait.since)}: ${wait.text}` : `${name} has waited on this session for ${since(wait.since)}: ${wait.text}`, ledger: true }
+  if (wait) return { group: 'each' as const, tone: 'each', text: wait.side === 'here' ? `This session has waited on ${name} for ${spent(wait.since)}: ${wait.text}` : `${name} has waited on this session for ${spent(wait.since)}: ${wait.text}`, ledger: true }
   if (session?.state === 'busy') {
     const run = elapsedRun(session)
-    return { group: 'active' as const, tone: 'busy', text: [`Working${run !== null ? ` for ${since(new Date(Date.now() - run).toISOString())}` : ''}`, session.lastStep].filter(Boolean).join(': ') }
+    return { group: 'active' as const, tone: 'busy', text: [`Working${run !== null ? ` for ${lasted(run)}` : ''}`, session.lastStep].filter(Boolean).join(': ') }
   }
   const out = msOf(link.out), back = msOf(link.in)
   // This session wrote to it last, and it has not posted anything since.
-  if (out > back && sentAt(other && lasts[other.id]) <= out) return { group: 'each' as const, tone: 'each', text: `No reply yet: this session wrote to it ${before(link.out!)}, and it has not posted since` }
+  if (out > back && sentAt(other && lasts[other.id]) <= out) return { group: 'each' as const, tone: 'each', text: `No reply yet: this session wrote to it ${relative(link.out!)}, and it has not posted since` }
   // It wrote here last, and nothing has been posted here since.
-  if (back > out && mine?.state !== 'busy' && sentAt(own && lasts[own.id]) <= back) return { group: 'each' as const, tone: 'each', text: `Not answered here: it wrote to this session ${before(link.in!)}, and nothing has been posted here since` }
+  if (back > out && mine?.state !== 'busy' && sentAt(own && lasts[own.id]) <= back) return { group: 'each' as const, tone: 'each', text: `Not answered here: it wrote to this session ${relative(link.in!)}, and nothing has been posted here since` }
   return { group: 'quiet' as const, tone: '', text: '' }
 }
 
@@ -2624,7 +2624,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                       {x ? (
                         said && (
                           <span className="link-last">
-                            <span className="link-who">{who} wrote, {before(x.at)}:</span> <span className="link-said">{names(bare(x.text))}</span>
+                            <span className="link-who">{who} wrote, {relative(x.at)}:</span> <span className="link-said">{names(bare(x.text))}</span>
                           </span>
                         )
                       ) : (
@@ -2647,15 +2647,6 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   )
 }
 
-
-export const since = (iso: string | null) => iso ? sinceMs(Date.now() - Date.parse(iso)) : ''
-function sinceMs(ms: number): string {
-  const s = Math.max(0, ms / 1000)
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`
-  return `${Math.floor(s / 86_400)}d`
-}
 
 // A thread's first prompt, when the channel isn't loaded that far back: one small request,
 // a few at a time, asked for only once its card is near the screen.
@@ -2764,9 +2755,9 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const raw = state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
-  const run = useRunAge(state === 'busy' ? session : undefined, sinceMs)
+  const run = useRunAge(state === 'busy' ? session : undefined, ageIn)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
-  const age = useMessageAge(at, (time) => sinceMs(Date.now() - time))
+  const age = useMessageAge(at, (time) => ageIn(Date.now() - time))
   const mark = [edge && edge !== 'unread' && edge !== 'background' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), beside && 'In the background', unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>

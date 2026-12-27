@@ -182,10 +182,10 @@ test.skipIf(!behaviour)('the drawer groups linked sessions by who waits on whom 
     const order = await drawer(p).locator('.link-title b').allTextContents()
     // Waiting on you the longest first; then the pairs, newest first; then working; then quiet.
     expect(order).toEqual([ASKS, FAILS, UNANSWERED, NO_REPLY, WORKS, QUIET])
-    expect(await card(p, ASKS).locator('.link-status').textContent()).toBe('Waiting on you for 50m: Reporting to this session: the build is ready to sign. Question: Sign with the current certificate, or wait for the new one?')
-    expect(await card(p, FAILS).locator('.link-status').textContent()).toBe('Failed 45m ago: the changelog script exited with code 1. Reported to this session.')
-    expect(await card(p, NO_REPLY).locator('.link-status').textContent()).toBe('No reply yet: this session wrote to it 25m ago, and it has not posted since')
-    expect(await card(p, UNANSWERED).locator('.link-status').textContent()).toBe('Not answered here: it wrote to this session 10m ago, and nothing has been posted here since')
+    expect(await card(p, ASKS).locator('.link-status').textContent()).toBe('Waiting on you for 50 minutes: Reporting to this session: the build is ready to sign. Question: Sign with the current certificate, or wait for the new one?')
+    expect(await card(p, FAILS).locator('.link-status').textContent()).toBe('Failed 45 min ago: the changelog script exited with code 1. Reported to this session.')
+    expect(await card(p, NO_REPLY).locator('.link-status').textContent()).toBe('No reply yet: this session wrote to it 25 min ago, and it has not posted since')
+    expect(await card(p, UNANSWERED).locator('.link-status').textContent()).toBe('Not answered here: it wrote to this session 10 min ago, and nothing has been posted here since')
     expect(await card(p, WORKS).locator('.link-status').textContent()).toBe('Working: bash pnpm screenshots --width 1440')
     expect(await card(p, QUIET).locator('.link-status').count()).toBe(0)
     // A question or an error is the last message itself: said once, with a way to it.
@@ -193,8 +193,8 @@ test.skipIf(!behaviour)('the drawer groups linked sessions by who waits on whom 
     expect(await card(p, FAILS).locator('.link-last').count()).toBe(0)
     expect(await card(p, FAILS).locator('.link-jump').textContent()).toBe('Open at the error')
     // The last message between the two, with thread links named.
-    expect(await card(p, QUIET).locator('.link-last').textContent()).toBe(`This session wrote, 35m ago: Thanks #${QUIET}, I will link it from the checklist.`)
-    expect(await card(p, UNANSWERED).locator('.link-last').textContent()).toBe('It wrote, 10m ago: Export format settled. Can this session drop the CSV option from the checklist?')
+    expect(await card(p, QUIET).locator('.link-last').textContent()).toBe(`This session wrote, 35 min ago: Thanks #${QUIET}, I will link it from the checklist.`)
+    expect(await card(p, UNANSWERED).locator('.link-last').textContent()).toBe('It wrote, 10 min ago: Export format settled. Can this session drop the CSV option from the checklist?')
     // No raw reference count any more; the relation is a short word.
     expect(await drawer(p).getByText(/references?$/).count()).toBe(0)
     expect(await card(p, NO_REPLY).locator('.link-where').textContent()).toContain('named here')
@@ -210,13 +210,13 @@ test.skipIf(!behaviour)('the drawer groups linked sessions by who waits on whom 
     // Answering it here turns the wait round: now this session waits for its reply.
     await openDrawer(p)
     await (await bot.channels.fetch(ids[HUB]!) as ThreadChannel).send(`Yes, ${`<#${ids[UNANSWERED]}>`}: dropping the CSV option.`)
-    await expect.poll(() => card(p, UNANSWERED).locator('.link-status').textContent(), { timeout: 10_000 }).toMatch(/^No reply yet: this session wrote to it (just now|1m ago), and it has not posted since$/)
+    await expect.poll(() => card(p, UNANSWERED).locator('.link-status').textContent(), { timeout: 10_000 }).toMatch(/^No reply yet: this session wrote to it (just now|1 min ago), and it has not posted since$/)
     expect(await drawer(p).locator('.panel-section').allTextContents()).toEqual(['Needs you 2', 'Waiting on each other 2', 'Working 1', 'Quiet 1'])
     // Its reply, not naming this session, ends the wait: the pair is quiet.
     await (await bot.channels.fetch(ids[UNANSWERED]!) as ThreadChannel).send('Dropped it from the export options too.')
     await expect.poll(() => card(p, UNANSWERED).locator('.link-status').count(), { timeout: 10_000 }).toBe(0)
     expect(await drawer(p).locator('.panel-section').allTextContents()).toEqual(['Needs you 2', 'Waiting on each other 1', 'Working 1', 'Quiet 2'])
-    expect(await card(p, UNANSWERED).locator('.link-last').textContent()).toMatch(/^This session wrote, (just now|1m ago): Yes, #Session export format: dropping the CSV option\.$/)
+    expect(await card(p, UNANSWERED).locator('.link-last').textContent()).toMatch(/^This session wrote, (just now|1 min ago): Yes, #Session export format: dropping the CSV option\.$/)
   } finally {
     await p.context().close()
   }

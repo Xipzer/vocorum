@@ -13,7 +13,7 @@ import { modelWords } from '../../src/thread-model.ts'
 import { componentText } from '../../src/message-words.ts'
 import { NOTE, WRITTEN } from '../../src/source-line.ts'
 import { goes } from './gesture.ts'
-import { clock, formatted, shortDate } from './time-format.ts'
+import { clock, formatted, nearDay, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
 import { isSpoiler, listedFiles } from './spoiler-file.ts'
@@ -24,7 +24,7 @@ import { goesFromHere, takenOff } from './taken-off.ts'
 import { wholeAddress } from '../../src/whole-address.ts'
 import { timestampDate } from '../../src/relative-time.ts'
 
-export { clock, clockSeconds, dateTime, dayLine, dayMonth, dayTime, dayYear, fromTime, fullStamp, hourCycle, hourOptions, longDay, nearDay, saveTimeFormat, savedTimeFormat, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
+export { ageIn, agoIn, ahead, clock, clockSeconds, dateTime, dayLine, dayMonth, dayTime, dayYear, fromTime, fullStamp, hourCycle, hourOptions, listAgo, longDay, nearDay, relative, saveTimeFormat, savedTimeFormat, shortAgo, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
 
 // Limit the Markdown work after masking. Its mark patterns take the square
 // of the length on a long run of * or _.
@@ -168,11 +168,8 @@ export function wallHue(name: string): string {
 export const headTime = (iso: string, now?: Date) => headDay(iso, now) + clock(iso)
 /** The part of it before the time, empty today: compact messages show the time alone (60-compact-messages.css). */
 export function headDay(iso: string, now = new Date()): string {
-  const at = new Date(iso)
-  const yesterday = new Date(now)
-  yesterday.setDate(now.getDate() - 1)
-  if (at.toDateString() === now.toDateString()) return ''
-  return at.toDateString() === yesterday.toDateString() ? 'Yesterday at ' : `${shortDate(at)} `
+  const near = nearDay(iso, now)
+  return near === 'Today' ? '' : near ? `${near} at ` : `${shortDate(new Date(iso))} `
 }
 
 export { machineLabel } from '../../src/shown-name.ts'

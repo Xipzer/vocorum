@@ -52,10 +52,10 @@ import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
 import { machineName, byChannelOrder, byId, grantGuard, store, THREAD_TYPES, useGrant, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
-import { clock, leave, machineLabel, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
+import { clock, leave, machineLabel, motion, plain, relative, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { IMAGE_LIMIT, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { openTimeline } from './usage/state.ts'
 import { hasTimeline } from './usage/timeline.tsx'
@@ -980,7 +980,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           <div className="settings-item-text">
             <div className="settings-label">{d.name}</div>
             <div className="settings-item-note">
-              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${ago(d.last_seen_at)}` : 'Not used yet'} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${ago(d.created_at)}${from(d)}`}
+              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${relative(d.last_seen_at)}` : 'Not used yet'} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${relative(d.created_at)}${from(d)}`}
             </div>
           </div>
           {/* Open access signs in again at once, and finds this row by its name. */}
