@@ -20,7 +20,7 @@ import { api, ApiError, connectEvents, onTryFailed, reconnectNow, reportWaits, s
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
 import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
-import { orNotDone, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped } from './hub-away.ts'
+import { orNotDone, START_SAID_MS, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped } from './hub-away.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
@@ -2939,7 +2939,7 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   const { on, failed, fails, retry } = useHubTry()
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
-  const away = !told && !(keptAt === undefined && (online || !(shown || waiting)))
+  const away = !told && (shown || waiting > 0) && (keptAt !== undefined || !online)
   // It answers again (line-back.ts): that is the line, before its events are there. What was kept is under its words until the
   // hub's own is here, after "Connected" where they were red, but they say no more that there is no connection.
   const near = useLineAnswers() || online, hoped = useLineHoped()
@@ -4218,6 +4218,8 @@ const OUT_MS = 15_000
 const strange = (e: unknown) => e instanceof ApiError && (e.reason === 'certificate' || /certificate has changed since this app/.test(e.message))
 // A bare 401 can be a refusal that passes: it counts, and takes the kept chats, once it was said twice, this far apart.
 const AGAIN_MS = 10_000
+// A hub that is near has said its first word by then.
+const SILENT_MS = 900
 
 export function App() {
   const [phase, setPhase] = useState<'loading' | 'login' | 'ready' | 'error'>('loading')
@@ -4244,6 +4246,8 @@ export function App() {
   // He left the card to add this device again: no answer or refusal of the hub takes the page he types in away.
   const adding = useRef(false)
   const refusedOnce = useRef(false)
+  // The hub has said something to this start, if not yet all of it: it is there.
+  const answered = useRef(false)
   // A try is out (the first, at launch, too): the card's ring turns instead of counting.
   const [trying, setTrying] = useState(true)
   // Open on what this device kept (kept-start.ts) until the hub answers, which is asked for all the while.
@@ -4268,6 +4272,7 @@ export function App() {
       let away: unknown = null
       const ask = () => api.status().catch((e) => { away = e; if (turnedAway(e)) return { signedIn: false, device: null, open: false, local: false }; throw e })
       let status: Awaited<ReturnType<typeof api.status>> = await ask()
+      answered.current = true
       if (!status.signedIn && status.open) {
         await api.openSignIn()
         status = await ask()
@@ -4315,10 +4320,14 @@ export function App() {
   useEffect(() => {
     if (phase !== 'loading') return setSlow(false)
     let over = false
-    // What this device kept is there before the card would be; the card comes after 3 s where it kept nothing.
-    let timer = window.setTimeout(() => void openKept().then((open) => {
-      if (!open && !over) timer = window.setTimeout(() => setSlow(true), 1000)
-    }), 2000)
+    // What this device kept is there before the card would be: soon where the hub has said nothing at all, and after 2 s
+    // where only the rest of its answer is late. The card comes after 3 s where it kept nothing.
+    let timer = window.setTimeout(() => {
+      if (!answered.current) void openKept()
+      timer = window.setTimeout(() => void openKept().then((open) => {
+        if (!open && !over) timer = window.setTimeout(() => setSlow(true), 1000)
+      }), START_SAID_MS - SILENT_MS)
+    }, SILENT_MS)
     return () => { over = true; window.clearTimeout(timer) }
   }, [phase])
   // The hub ends the line of a device it lets in no more, and to the page that looks like a hub out of reach. So while

@@ -52,6 +52,9 @@ export function useHubRestarting(): { update: boolean } | null {
 // so the note at the top and a message he sends meanwhile say it together. Until then nothing shows that the hub is away
 // (`quiet` in the store). A restart the hub announced gets longer: it comes with every update, and is over by then.
 const AWAY_SAID_MS = 3000, RESTART_SAID_MS = 10_000
+// A start on what the device kept: until then the hub can still come, and nothing says that it is slow.
+export const START_SAID_MS = 2000
+const began = performance.now()
 let awaySaid = false, awayTimer: number | undefined, awaySince: number | undefined
 const awayListeners = new Set<() => void>()
 const sayAway = (said: boolean) => {
@@ -59,12 +62,15 @@ const sayAway = (said: boolean) => {
   alarmSaid(said && !lineHoped() && Boolean(store.data.eventsClosed))
 }
 const watchAway = () => {
-  const { online, keptAt, state, quiet } = store.data
+  const { online, keptAt, state, quiet, eventsClosed } = store.data
   // Back, and still quiet: what the hub knows is on its way. If it does not come, the quiet ends all the same.
   if ((online && !quiet) || !state || keptAt !== undefined) {
     window.clearTimeout(awayTimer)
     awayTimer = awaySince = undefined
-    return sayAway(keptAt !== undefined)
+    const left = began + START_SAID_MS - performance.now()
+    if (keptAt === undefined || awaySaid || eventsClosed || left <= 0) return sayAway(keptAt !== undefined)
+    awayTimer = window.setTimeout(watchAway, left)
+    return
   }
   const now = performance.now(), since = (online ? undefined : awaySince) ?? now
   if (online) (awaySince = undefined, sayAway(false))

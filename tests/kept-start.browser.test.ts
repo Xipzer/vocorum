@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice, NO_CHAT, inTurn } from './helpers.ts'
+import { leaps, watchOpening } from './leaps-kit.ts'
 
 let f: Fold
 const shots = process.env['HUB_SCREENSHOTS']
@@ -123,16 +124,19 @@ for (const size of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behavi
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('a line that says nothing is not waited for: after 2 s what is kept is there, and says that the connection is slow', async () => {
+test.skipIf(!behaviour)('a line that says nothing is not waited for: what is kept is there within a second or so, and after 2 s says that the connection is slow', async () => {
   const { p } = await kept()
-  const seen = () => p.evaluate(() => (window as any).seen as { ran: number; kept?: number })
+  const seen = () => p.evaluate(() => (window as any).seen as { ran: number; chat?: number; kept?: number })
   await p.addInitScript(() => {
-    const seen: { ran: number; kept?: number } = (window as any).seen = { ran: performance.now() }
-    new MutationObserver(() => { if (document.querySelector('.offline-age')) seen.kept ??= performance.now() }).observe(document, { childList: true, subtree: true })
+    const seen: { ran: number; chat?: number; kept?: number } = (window as any).seen = { ran: performance.now() }
+    new MutationObserver(() => {
+      if (document.querySelector('.chat .message')) seen.chat ??= performance.now()
+      if (document.querySelector('.offline-age')) seen.kept ??= performance.now()
+    }).observe(document, { childList: true, subtree: true })
   })
   const slow = (ms: number) => p.route(HUB, async (r) => { await new Promise((done) => setTimeout(done, ms)); await r.fallback() })
   // An answer that is only late opens the app once, on the hub's own word.
-  await slow(1000)
+  await slow(500)
   await p.reload()
   await p.locator('.footer textarea').waitFor({ timeout: 15_000 })
   expect((await seen()).kept).toBe(undefined)
@@ -143,7 +147,8 @@ test.skipIf(!behaviour)('a line that says nothing is not waited for: after 2 s w
   await note(p).filter({ hasText: /^The connection is slow\.? Last updated \d/ }).waitFor()
   expect(await card(p).count()).toBe(0)
   // By the page's own clock; its reading and drawing of what is kept takes a busy machine a while.
-  const { ran, kept: at } = await seen()
+  const { ran, chat: opened, kept: at } = await seen()
+  expect(opened! - ran).toBeLessThan(at! - ran - 300)
   expect(at! - ran).toBeGreaterThan(1900)
   expect(at! - ran).toBeLessThan(4000)
   if (shots) await p.screenshot({ path: `${shots}/kept-start-silent.png` })
@@ -166,6 +171,32 @@ test.skipIf(!behaviour)('a slow start on what is kept: the hub\'s own is there w
     await p.locator('.offline-age').first().waitFor({ state: 'detached', timeout: 9000 })
     expect(states.length).toBe(1)
     expect(Date.now() - states[0]!, 'ms from the question to the page').toBeLessThan(5000)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a hub whose first word comes just after what is kept: nothing says it is slow, and nothing moves as its own is there (${size})`, async () => {
+  const { p } = await kept(size)
+  try {
+    await watchOpening(p, '.app > .chat')
+    await p.addInitScript(() => {
+      const seen: string[] = (window as any).seen = []
+      const tell = (what: string) => void (seen.at(-1) !== what && seen.push(what))
+      new MutationObserver(() => {
+        if (document.querySelector('.offline-pill')) tell('pill')
+        else if (document.querySelector('.chat .message')) tell('chat')
+        else if (seen.length) tell('no chat')
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await p.routeWebSocket('**/client/events', (client) => void setTimeout(() => client.connectToServer(), 1300))
+    let held = true
+    const answered = new Promise<void>((done) => void p.route(HUB, async (r) => { if (held) await new Promise((on) => setTimeout(on, 1300)); await r.fallback(); if (/client.state/.test(r.request().url())) done() }))
+    await p.reload()
+    await chat(p).waitFor()
+    await answered
+    held = false
+    await p.waitForTimeout(2500)
+    expect(await p.evaluate(() => (window as any).seen)).toEqual(['chat'])
+    expect((await leaps(p)).found).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
 
