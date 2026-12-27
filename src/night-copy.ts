@@ -371,7 +371,7 @@ export class NightCopies {
 
   // Each once. A new one comes only after one there has worked again; what was said is kept with the state.
   private async warn() {
-    await this.warnOfPlace()
+    await this.warnOfPlace().catch((error: Error) => console.error('[backup]', error.message))
     const state = readState(this.paths)
     if (!state.failing || state.said || Date.now() - state.failing < WARN_MS) return
     const { sent } = await this.hub.notifications.tellOwner({ title: 'No backup for three days', body: sayHere(state.here?.why ?? 'other'), tag: 'backup', url: '/#/settings/backup' }, () => !!readState(this.paths).failing)
@@ -392,8 +392,10 @@ export class NightCopies {
     }
     // Before he is told: a hub that ends in between does not tell him twice. Nobody heard it: the next night says it again.
     mark(true)
-    const { sent } = await this.hub.notifications.tellOwner({ title: `No backup on ${place} for ${days} days`, body: there.why ? sayThere(there.why, there.folder) : sayHere(here!.why!), tag: 'backup-place', url: '/#/settings/backup' }, () => daysWithout(readChoice(this.paths), readState(this.paths)) !== undefined)
-    if (!sent) mark(false)
+    let sent = 0
+    try {
+      ({ sent } = await this.hub.notifications.tellOwner({ title: `No backup on ${place} for ${days} days`, body: there.why ? sayThere(there.why, there.folder) : sayHere(here!.why!), tag: 'backup-place', url: '/#/settings/backup' }, () => daysWithout(readChoice(this.paths), readState(this.paths)) !== undefined))
+    } finally { if (!sent) mark(false) }
   }
 
   /** Looks for them behind an answer, never before one: view() has what was found so far. */

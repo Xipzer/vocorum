@@ -532,6 +532,30 @@ test('a chosen place without a backup for 14 days is told once, to the owner alo
   } finally { await own.cleanup() }
 }, 60_000)
 
+test('one notice that fails keeps no other back, and is said the next night', async () => {
+  const own = await startTestHub(), DAY = 86_400_000, folder = 'sftp:sam@attic:/backups'
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const told = vi.spyOn(own.hub.notifications, 'tellOwner').mockResolvedValue({ sent: 1, failed: 0 })
+    const night = async () => {
+      told.mockClear()
+      await (new NightCopies(own.hub) as unknown as { warn(): Promise<void> }).warn()
+      return told.mock.calls.map(([notice]) => notice.title)
+    }
+    fs.writeFileSync(path.join(own.paths.root, 'backup.json'), JSON.stringify({ folder, since: Date.now() - 60 * DAY }))
+    const there = { folder, at: Date.now() - 14.5 * DAY, why: 'away' }
+    writeState(own.paths, { failing: Date.now() - 4 * DAY, here: { why: 'full' }, there } as never)
+    vi.spyOn(own.hub.sessions, 'machines').mockRejectedValueOnce(new Error('made up'))
+    expect(await night()).toEqual(['No backup for three days'])
+    expect(logged).toHaveBeenCalledWith('[backup]', 'made up')
+    told.mockRejectedValueOnce(new Error('not sent'))
+    expect(await night()).toEqual(['No backup on Attic for 14 days'])
+    expect(logged).toHaveBeenCalledWith('[backup]', 'not sent')
+    expect(await night()).toEqual(['No backup on Attic for 14 days'])
+    expect(await night()).toEqual([])
+  } finally { logged.mockRestore(); await own.cleanup() }
+}, 60_000)
+
 test.skipIf(process.platform === 'win32')('restic is fetched whole and as it should be, or not at all', async () => {
   const packed = execFileSync('bzip2', ['-c'], { input: '#!/bin/sh\necho made up\n' })
   const answers = { whole: (res: http.ServerResponse) => res.end(packed), other: (res: http.ServerResponse) => res.end(Buffer.alloc(packed.length)), cut: (res: http.ServerResponse) => { res.writeHead(200, { 'content-length': packed.length }); res.write(packed.subarray(0, 20), () => setTimeout(() => res.destroy(), 300)) } }
