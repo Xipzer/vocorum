@@ -5,9 +5,9 @@
 
 import type http2 from 'node:http2'
 
-/** On its way before anything is known of the line, and never less than this. */
-const LEAST = 128 * 1024
-/** What stands in the queue is there this long. */
+/** On its way before anything is known of the line, and never less than this: Node's own. */
+const LEAST = 96 * 1024
+/** What stands in the queue is there about this long. */
 const QUEUE_MS = 75
 /** The word to go on leaves once half the window has come, so on a far line only half of it is on its way: it is twice as large. */
 const HALVES = 2
@@ -15,6 +15,8 @@ const HALVES = 2
 const SAMPLES = 4
 /** After this long without an upload it begins small again: the device may be on another line by now. */
 const REST_MS = 1000
+/** So often at most it is asked whether late answers mean a farther line or a slow one. */
+const TRY_MS = 10_000
 /** Not more pings than one in this time. */
 const PAUSE_MS = 20
 
@@ -29,60 +31,101 @@ export const WIDE_UPLOADS = 16
 export const HELD_MB = 2 * WIDE_UPLOADS * WIDE / (1 << 20)
 
 /** What all uploads of one connection may have on their way together. */
-class Line {
+export class Line {
   private window = LEAST
-  /** The shortest round trip, in ms, and bytes a ms. */
+  /** A round trip with nothing in the queue, in ms: asked when the connection begins and when its last upload has come. */
   private base = Infinity
-  private rates: number[] = []
+  /** What came and in how long, of the last pings. */
+  private samples: Array<[bytes: number, ms: number]> = []
   private looking = false
   private last = 0
+  private tried = 0
+  /** So many pings in a row were late for what was on its way. */
+  private late = 0
+  /** The pings with LEAST on its way and then with twice that, while it tries whether the line is a farther one. */
+  private tries: Array<[came: number, ms: number]> | null = null
 
   constructor(private readonly session: http2.ServerHttp2Session) {
     session.setLocalWindowSize(LEAST)
+    this.empty()
+  }
+
+  /** Nothing is in the queue now. */
+  empty() {
+    this.ping((ms) => { this.base = ms })
   }
 
   /** An upload begins. */
   begins(coming: () => boolean) {
     if (this.looking) return
-    // Nothing stands in the queue now: the next answer says how far the line is.
-    this.base = Infinity
     if (performance.now() - this.last > REST_MS) {
-      this.rates = []
+      this.samples = []
+      this.tried = 0
       this.set(LEAST)
     }
     this.look(coming)
   }
 
+  private ping(back: (ms: number) => void, failed = () => {}) {
+    const { session } = this, at = performance.now()
+    if (session.closed || session.destroyed) return failed()
+    // One it does not take, with ten unanswered, comes back as an error too.
+    session.ping((error) => (error || session.destroyed ? failed() : back(Math.max(performance.now() - at, 0.1))))
+  }
+
   /** Measures again and again for as long as something is `coming`. */
   private look(coming: () => boolean) {
-    const { session } = this
-    if (session.closed || session.destroyed) return
-    const had = session.socket.bytesRead, at = performance.now()
+    const had = this.session.socket?.bytesRead ?? 0
     const again = (ms: number) => {
-      this.looking = coming()
       this.last = performance.now()
+      this.looking = coming()
       if (this.looking) setTimeout(() => this.look(coming), Math.max(0, PAUSE_MS - ms)).unref()
     }
     this.looking = true
-    const asked = session.ping((error) => {
-      if (error || session.destroyed) return void (this.looking = false)
-      const ms = Math.max(performance.now() - at, 0.1)
-      this.learn(session.socket.bytesRead - had, ms)
+    this.ping((ms) => {
+      this.learn(this.session.socket.bytesRead - had, ms)
       again(ms)
+    }, () => {
+      this.looking = false
+      if (!this.session.closed && !this.session.destroyed) again(0)
     })
-    if (!asked) again(0)
   }
 
   private learn(came: number, ms: number) {
     this.base = Math.min(this.base, ms)
+    if (this.tries) return this.try(came, ms)
+    // Late for what is on its way: a slow line, or one that is farther than it was.
+    this.late = ms > this.base * 1.5 + QUEUE_MS ? this.late + 1 : 0
+    if (this.late >= SAMPLES && performance.now() - this.tried > TRY_MS) {
+      this.tries = []
+      return this.set(LEAST)
+    }
     // It sent less than it may: that says nothing of the line.
     if (came < this.window * 0.4) return
     // Later than all that was meant to be on its way: the line is slower than it was, and what it carried before counts no more.
-    if (ms > (this.base + QUEUE_MS) * HALVES * 1.5) this.rates = []
-    this.rates.push(came / ms)
-    if (this.rates.length > SAMPLES) this.rates.shift()
-    const window = Math.round(Math.min(2 * WIDE, this.window * 2, Math.max(LEAST, Math.max(...this.rates) * (this.base + QUEUE_MS) * HALVES)))
+    if (ms > (this.base + QUEUE_MS) * HALVES * 1.5) this.samples = this.samples.slice(-1)
+    this.samples.push([came, ms])
+    if (this.samples.length > SAMPLES) this.samples.shift()
+    if (this.samples.length < 2) return
+    // Two together: what comes in one round trip alone may be a heap that stood somewhere.
+    const rates = this.samples.slice(1).map(([bytes, took], i) => (bytes + this.samples[i]![0]) / (took + this.samples[i]![1]))
+    const window = Math.round(Math.min(2 * WIDE, this.window * 2, Math.max(LEAST, Math.max(...rates) * (this.base + QUEUE_MS) * HALVES)))
     if (Math.abs(window - this.window) >= this.window / 8) this.set(window)
+  }
+
+  /** On a slow line twice as much on its way brings nothing more, on a far one nearly twice as much. */
+  private try(came: number, ms: number) {
+    const tries = this.tries!
+    // The first of each three still has what was on its way before.
+    if (tries.push([came, ms]) === 3) this.set(2 * LEAST)
+    if (tries.length < 6) return
+    const best = (from: number) => Math.max(...tries.slice(from, from + 2).map(([bytes, took]) => bytes / took))
+    if (best(4) > best(1) * 1.5) this.base = Math.min(tries[1]![1], tries[2]![1])
+    this.tries = null
+    this.samples = []
+    this.late = 0
+    this.tried = performance.now()
+    this.set(LEAST)
   }
 
   private set(window: number) {
@@ -110,6 +153,7 @@ export function wideUploads(server: http2.Http2SecureServer) {
         if (!open) return
         open = false
         if (--uploads <= WIDE_UPLOADS / 2 && narrow) set(false)
+        if (!uploads) line.empty()
       }
       stream.once('end', over).once('close', over)
     })

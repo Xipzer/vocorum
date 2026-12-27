@@ -176,7 +176,7 @@ test('a stop answers an HTTP/2 request in flight, then closes the connection', a
 })
 
 test('the pace of a line can be left out with a setting read as the hub starts', async () => {
-  // Pings are how a pace measures: a long answer without one goes out as Node sends it.
+  // Pings are how a pace measures: a long answer without one goes out as Node sends it. One belongs to the uploads, as the connection begins.
   const pings = async (listener: PrivateListener) => {
     await listener.start()
     const client = http2.connect(`https://127.0.0.1:${listener.port}`, { ca, servername: NAME })
@@ -192,10 +192,10 @@ test('the pace of a line can be left out with a setting read as the hub starts',
     attach: (server) => void server.on('request', (_req, res) => res.end(Buffer.alloc(600_000))),
     tailscaleLogins: () => new Map(),
   })
-  expect(await pings(make())).toBeGreaterThan(0)
+  expect(await pings(make())).toBeGreaterThan(1)
   vi.stubEnv('VOCORUM_PACED', 'off')
   try {
-    expect(await pings(make())).toBe(0)
+    expect(await pings(make())).toBe(1)
   } finally {
     vi.unstubAllEnvs()
   }
