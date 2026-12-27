@@ -52,8 +52,26 @@ function withoutMarks(text: string, [start, end]: Span): Span {
   return [start, end]
 }
 
+// The same words are drawn again and again, a chat that opens once more above all, and a long text takes a while to search.
+// The last used stay, up to so many letters in all.
+const LETTERS = 500_000
+const searched = new Map<string, ReadonlyArray<Readonly<Span>>>()
+let letters = 0
+
 /** Where a text's secrets stand, in order, none over another. */
-export const secretPlaces = (text: string) => inOrder(text, [...marked(text), ...named(text)])
+export function secretPlaces(text: string) {
+  const known = searched.get(text)
+  if (known) searched.delete(text)
+  else letters += text.length
+  const found = known ?? inOrder(text, [...marked(text), ...named(text)])
+  searched.set(text, found)
+  for (const [oldest] of searched) {
+    if (letters <= LETTERS) break
+    searched.delete(oldest)
+    letters -= oldest.length
+  }
+  return found
+}
 
 // In a program names like key= and token: stand before code. There a secret has the form of a known key, or is written
 // out between quotes: letters and numbers without a space.
@@ -122,7 +140,7 @@ export function coverSecrets(text: string, under?: string): Covered {
 /** A file as it stands, by the ending of its name. */
 export const coverFile = (kind: string, text: string) => covered(text, PROGRAM.test(kind) ? inProgram(text) : secretPlaces(text))
 
-function covered(text: string, places: Span[]): Covered {
+function covered(text: string, places: ReadonlyArray<Readonly<Span>>): Covered {
   if (!places.length) return { text, values: [] }
   const spoilers = text.includes('||') ? spoilerSpans(text) : [], values: string[] = []
   let out = '', from = 0

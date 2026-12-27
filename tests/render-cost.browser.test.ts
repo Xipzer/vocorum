@@ -174,6 +174,23 @@ test.skipIf(!ready)('a new message redraws only its own row; one elsewhere redra
   expect((await rowDraws()) - before).toBeLessThanOrEqual(3)
 }, 60_000)
 
+test.skipIf(!ready)('a chat that opens measures its box once', async () => {
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
+  await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
+  await quiet()
+  await page.evaluate(() => {
+    const w = window as unknown as { measured: number }
+    w.measured = 0
+    new MutationObserver((all) => { w.measured += all.flatMap((m) => [...m.addedNodes]).filter((n) => n instanceof HTMLTextAreaElement).length }).observe(document.body, { childList: true })
+  })
+  await page.locator('.sidebar .channel', { hasText: 'website' }).click()
+  await page.getByPlaceholder('Message #website').waitFor()
+  await quiet()
+  expect(await page.evaluate(() => (window as unknown as { measured: number }).measured)).toBe(1)
+  // Under a resting pointer the list holds its place for the tests after this one.
+  await page.mouse.move(2, 2)
+}, 60_000)
+
 test.skipIf(!ready)('a message elsewhere does not draw the app: the newest message ids are kept apart from the state', async () => {
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()

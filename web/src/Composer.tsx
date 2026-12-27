@@ -1519,8 +1519,13 @@ export function Composer({
     const highest = footer?.querySelector(':scope > .upload-row:not(.going)') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
     if (box && header && highest !== undefined) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`)
   }
-  useLayoutEffect(() => fit.current(true), [shown])
-  useLayoutEffect(() => fit.current(), [uploads.length, touchPhone, phone])
+  // Once for all that changed: both ways of it as a chat opened measured the box twice.
+  const fittedIn = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    const room = `${uploads.length} ${touchPhone} ${phone}`, typed = fittedIn.current === room
+    fittedIn.current = room
+    fit.current(typed)
+  }, [shown, uploads.length, touchPhone, phone])
   // The text is measured in the font it is drawn in: one that arrives after the box was fitted (a
   // start with a kept draft, on a slow connection) wraps it anew, and the box is fitted again.
   useEffect(() => {

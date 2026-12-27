@@ -1,6 +1,6 @@
 // Passwords and keys in what people read: the same rule as in the logs, in the chat with a press that shows the value.
 import { expect, test } from 'vitest'
-import { coverFile, coverSecrets, displayText, DOTS, uncovered } from '../src/hidden-words.ts'
+import { coverFile, coverSecrets, displayText, DOTS, secretPlaces, uncovered } from '../src/hidden-words.ts'
 import { maskSecrets, REDACTED } from '../src/mask-secrets.ts'
 import { plainText } from '../src/sessions.ts'
 
@@ -19,6 +19,17 @@ test('the chat holds a value back wherever it is written, keeps every other word
     expect(displayText(text)).toBe(text.replace(VALUE, DOTS))
     expect(displayText(displayText(text)), text).toBe(displayText(text))
   }
+})
+
+test('the same words are searched once, and what was not used for long is let go', () => {
+  const text = `password: ${VALUE}`, found = secretPlaces(text), filler = 'word '.repeat(20_000)
+  for (let n = 0; n < 4; n++) secretPlaces(`${n} ${filler}`)
+  expect(secretPlaces(text)).toBe(found)
+  for (let n = 4; n < 8; n++) secretPlaces(`${n} ${filler}`)
+  expect(secretPlaces(text)).toBe(found)
+  for (let n = 8; n < 14; n++) secretPlaces(`${n} ${filler}`)
+  expect(secretPlaces(text)).not.toBe(found)
+  expect(secretPlaces(text)).toEqual(found)
 })
 
 test('what the logs hide the chat hides too, also with the same words around it again and again', () => {
