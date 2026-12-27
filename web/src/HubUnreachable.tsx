@@ -40,8 +40,8 @@ export const isKeyKept = (reason: string | undefined): reason is KeyKept => reas
 export function keyKeptWords(kept: KeyKept, platform: string | undefined): { title: string; note: string } {
   if (platform === 'macos')
     return kept === 'key-locked'
-      ? { title: 'Unlock your Mac', note: 'Vocorum then goes on by itself. If it’s already unlocked, try again and enter your password if macOS asks.' }
-      : { title: 'Vocorum needs its sign-in key', note: 'Try again, and if macOS asks, enter your password and choose Always Allow. If it doesn’t ask, quit Vocorum and open it again.' }
+      ? { title: 'Unlock your Mac', note: 'Then Vocorum goes on by itself. Already unlocked? Try again, with your password if macOS asks.' }
+      : { title: 'Vocorum needs its sign-in key', note: 'Try again. If macOS asks, choose Always Allow; if it doesn’t, quit and reopen Vocorum.' }
   if (platform === 'linux') return { title: 'Unlock your keyring', note: 'Enter your keyring’s password if a window asks: Vocorum needs its sign-in key.' }
   return { title: 'Unlock this device', note: 'Vocorum can read its sign-in key once this device is unlocked.' }
 }

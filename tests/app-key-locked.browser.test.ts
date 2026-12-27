@@ -90,7 +90,7 @@ describe.each(engines)('in %s', (engine, there, launch) => {
     await card.getByRole('heading', { name: 'Vocorum needs its sign-in key' }).waitFor()
     const words = (await card.textContent()) ?? ''
     expect(words).toContain('choose Always Allow')
-    expect(words).toContain('quit Vocorum and open it again')
+    expect(words).toContain('quit and reopen Vocorum')
     expect(words).not.toMatch(/unlock|reach the hub|key store|keychain status/i)
     if (process.env['KEY_SHOTS']) await page.screenshot({ path: path.join(process.env['KEY_SHOTS'], `withheld-${engine}.png`) })
     await card.getByRole('button', { name: 'Try again' }).click()
