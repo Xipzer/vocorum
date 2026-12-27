@@ -101,6 +101,51 @@ check('what comes in by a way of its own is no row that moved: a sign and its sp
   expect(went).toEqual({ coming: [[], []], there: [[], []], moved: [[], ['translate(0px, -40px)']] })
 })
 
+// A row of Settings whose words are lifted by the line that folds in under them, and stays as high as its button is.
+check('what a fold has moved inside its row stands there: the next change in the list neither moves it once more nor fades it in', async () => {
+  const p = await browser.newPage()
+  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<style>#fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 100ms } #fold.open { grid-template-rows: 1fr } #line { min-height: 0; overflow: hidden } #row { display: flex; align-items: center; height: 64px }</style>
+    <div id="list"><div id="room"></div><div id="row"><div><b id="label" style="display: block">Checking</b><div id="fold"><div id="line">Checked a moment ago</div></div></div><button>Check now<i id="ring"></i></button></div></div>` }))
+  await p.goto('http://127.0.0.1:9877/')
+  await p.addScriptTag({ content: script })
+  const went = await p.evaluate(async () => {
+    const el = (id: string) => document.getElementById(id)!, frame = () => new Promise(requestAnimationFrame), top = () => el('label').getBoundingClientRect().top
+    ;(window as unknown as { rowsGlide: (list: HTMLElement) => () => void }).rowsGlide(el('list'))
+    const change = async (act: () => void) => { act(); await new Promise((done) => setTimeout(done)); return ['label', 'fold', 'line', 'row'].flatMap((id) => el(id).getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => `${id} ${JSON.stringify((a.effect as KeyframeEffect).getKeyframes()[0]!['transform'] ?? 'fades')}`)) }
+    await frame(); await frame()
+    const before = top()
+    // On its way as well, and once it is there.
+    el('fold').className = 'open'
+    const opens = el('fold').getAnimations()[0]!
+    opens.pause()
+    opens.currentTime = 50
+    await frame(); await frame()
+    const halfway = await change(() => { el('ring').textContent = '.' })
+    opens.finish()
+    await frame(); await frame()
+    return { lifted: Math.round(before - top()) > 5, halfway, there: await change(() => { el('ring').textContent = '..' }), moved: await change(() => { el('room').style.height = '40px'; el('ring').textContent = '...' }) }
+  })
+  expect(went).toEqual({ lifted: true, halfway: [], there: [], moved: ['row "translate(0px, -40px)"'] })
+})
+
+// A dialog comes in by growing to its size, and what it has read is there a moment later.
+check('what stands in a dialog that still grows to its size is noted where it stands: a change after that moves only what it moves', async () => {
+  const p = await browser.newPage()
+  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<style>* { box-sizing: border-box } @keyframes pop { from { scale: 0.9 } } #dialog { width: 640.5px; padding: 20px; animation: pop 200ms -50ms linear paused } #list > div { height: 60px }</style>
+    <div id="dialog"><div id="list"><div id="first">First<div id="room"></div></div><div>Second</div><div>Third</div><div id="last">Last</div></div></div>` }))
+  await p.goto('http://127.0.0.1:9877/')
+  await p.addScriptTag({ content: script })
+  const went = await p.evaluate(async () => {
+    const el = (id: string) => document.getElementById(id)!, list = el('list'), grows = el('dialog').getAnimations()[0]!
+    ;(window as unknown as { rowsGlide: (list: HTMLElement) => () => void }).rowsGlide(list)
+    const change = async (act: () => void) => { act(); await new Promise((done) => setTimeout(done)); return [...list.children].flatMap((row) => row.getAnimations().map((a) => `${row.id} ${String((a.effect as KeyframeEffect).getKeyframes()[0]!['transform'])}`)) }
+    const growing = await change(() => { el('room').textContent = '.' })
+    grows.finish()
+    return { growing, grown: await change(() => { el('room').textContent = '..' }), moved: await change(() => { el('last').before(document.createElement('div')); el('room').textContent = '...' }) }
+  })
+  expect(went).toEqual({ growing: [], grown: [], moved: [' undefined', 'last translate(0px, -60px)'] })
+})
+
 // The screen goes on with a glide without the page, and what a busy page says of its place is that of the last frame it drew.
 for (const [how, first, more] of [
   ['rows', '<div id="list"><div id="room"></div><p id="goes">It goes</p><p id="says">Read</p></div>', 'const room = document.getElementById("room"); room.style.height = "300px"; room.append("More")'],
@@ -120,8 +165,11 @@ for (const [how, first, more] of [
       const from = (run: Animation) => { const k = (run.effect as KeyframeEffect).getKeyframes()[0]!; return Math.max(...String(k['transform'] ?? k['translate']).match(/-?[\d.]+(?=px)/g)!.map((n) => Math.abs(Number(n)))) }
       await frames(3)
       ;(0, eval)(more)
-      await frames(5)
-      const run = goes.getAnimations()[0]!, way = from(run), began = Number(run.startTime)
+      while (!goes.getAnimations().length) await Promise.resolve()
+      const run = goes.getAnimations()[0]!
+      await run.ready
+      const way = from(run), began = Number(run.startTime)
+      await frames(1)
       for (const until = performance.now() + busy; performance.now() < until;);
       list.append(document.createElement(how === 'a line' ? 'b' : 'p'))
       const at = Math.min(1, (performance.now() - began) / 300)

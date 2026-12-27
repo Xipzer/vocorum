@@ -42,28 +42,32 @@ const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !
 export function rowsGlide(list: HTMLElement): () => void {
   lists.add(list)
   // Where each stood in the list, and how far the list was scrolled. What still comes in stands nowhere yet (null).
-  let stood = new Map<Element, Place | null>(), scrolled = list.scrollTop, came: Promise<unknown> | undefined
+  let stood = new Map<Element, Place | null>(), scrolled = list.scrollTop, came: Promise<unknown> | undefined, parts: Element[] = []
   // A sheet, a menu or a dialog of a row is drawn beside it in the page and lies over all of it: none of the rows. It comes and
   // stands by its own rules. Taken for a new row it faded in, the only sheets of the app that did.
   let over = new Set<Element>()
   const runs = new Map<Element, Animation>()
   const note = () => {
-    const edge = list.getBoundingClientRect(), from = edge.top - list.scrollTop, now = new Map<Element, Place | null>()
+    const edge = list.getBoundingClientRect(), now = new Map<Element, Place | null>()
+    // A dialog that still comes in is drawn smaller, and its rows nearer to one another than they stand.
+    const size = edge.width / parseFloat(getComputedStyle(list).width), drawn = Math.abs(size - 1) > 0.001 ? size : 1
     const coming = new Map(list.getAnimations({ subtree: true }).filter(comes).map((a) => [(a.effect as KeyframeEffect).target!, a.finished]))
     over = new Set()
-    const each = (box: Element, deep: number, drawn: Way) => {
+    parts = []
+    const each = (box: Element, deep: number, led: Way) => {
       for (const el of box.children) {
+        parts.push(el)
         const { position, translate } = getComputedStyle(el)
         if (position === 'fixed') { over.add(el); continue }
         if (coming.has(el)) { now.set(el, null); continue }
         // Its place in the layout, also while some are on their way: what folds or grows meanwhile moves the others by itself.
         // Asked right beside its box: WebKit goes on with a glide between the two.
-        const by = both(both(drawn, gliding.has(el) ? drawnOff(el) : undefined), drawnBy(translate))
+        const by = both(both(led, gliding.has(el) ? drawnOff(el) : undefined), drawnBy(translate))
         // A box that is only its rows (display: contents) has no place of its own; one without a height has, with all that hangs
         // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
         // which the glide would take from it.
         const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
-        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) { const at = el.getBoundingClientRect(); now.set(el, { x: at.left - edge.left - by.x, y: at.top - from - by.y, wide: at.width }) }
+        if (icon || (el instanceof HTMLElement && el.getClientRects().length)) { const at = el.getBoundingClientRect(); now.set(el, { x: (at.left - edge.left) / drawn - by.x, y: (at.top - edge.top) / drawn + list.scrollTop - by.y, wide: at.width / drawn }) }
         if (goesIn(el, deep)) each(el, deep + 1, by)
       }
     }
@@ -75,7 +79,15 @@ export function rowsGlide(list: HTMLElement): () => void {
   }
   note()
   const sizes = new ResizeObserver(note)
-  const watch = () => { sizes.disconnect(); sizes.observe(list); for (const el of list.children) sizes.observe(el) }
+  // Each part of a row too: what folds or grows in there moves the others beside it, and the row can stay as high as it was.
+  // (Only what came or went: all of them watched anew are all told of anew.)
+  let watched = new Set<Element>()
+  const watch = () => {
+    const now = new Set([list, ...parts])
+    for (const el of watched) if (!now.has(el)) sizes.unobserve(el)
+    for (const el of now) if (!watched.has(el)) sizes.observe(el)
+    watched = now
+  }
   watch()
   const scrolls = () => { scrolled = list.scrollTop }
   const offScroll = listen(list, 'scroll', scrolls, { passive: true })
