@@ -99,3 +99,33 @@ test.skipIf(!behaviour)("a computer: an entry another account left says nothing 
     expect(await p.evaluate(() => history.state?.vocorumBoard?.account)).toBe(me)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a phone: the Workspace goes with its chat as the list comes, and nothing of it stays over the list', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await openThread(p, a, 'Notes attached.')
+    const at = `#/c/${a.id}?w=notes.md@1`
+    await p.evaluate((h) => { location.hash = h }, at)
+    const doc = pop(p).locator('.look-doc h1', { hasText: 'Walk notes' })
+    await doc.waitFor()
+    const list = p.locator('.sidebar.open'), toList = () => p.locator('.app > .chat .chat-header .menu').click()
+    await toList()
+    await list.waitFor()
+    await pop(p).waitFor({ state: 'detached' })
+    await p.reload()
+    await p.locator('.message, .sidebar.open').first().waitFor()
+    if (await list.count()) expect(await pop(p).count()).toBe(0)
+    else { await doc.waitFor(); await toList(); await list.waitFor(); await pop(p).waitFor({ state: 'detached' }) }
+    // Its row opens the chat alone, without a sheet that rises and goes.
+    await p.evaluate(() => { const w = window as unknown as { seen: number }; w.seen = 0; new MutationObserver(() => { w.seen += document.querySelectorAll('.workspace-pop').length }).observe(document.body, { childList: true, subtree: true }) })
+    await p.locator(`.sidebar [data-nav="${a.id}"]`).first().click()
+    await list.waitFor({ state: 'detached' })
+    await p.waitForTimeout(700)
+    expect(await p.evaluate(() => (window as unknown as { seen: number }).seen)).toBe(0)
+    // Back to the address that names it: there again, and it stays.
+    await p.evaluate((h) => { location.hash = h }, at)
+    await doc.waitFor()
+    await p.waitForTimeout(700)
+    expect(await pop(p).count()).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -3414,6 +3414,16 @@ function Main() {
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-chat-stacked', !drawer && chatStack.size() > 0)
   }, [current, drawer, state, opened])
+  // A phone's Workspace lies over its chat alone: as the list comes it goes down with the chat. A slide back to the chat
+  // brings it again; a row pressed in the list opens the chat alone, as its address says.
+  // `turn`: each time it comes it is a new one, or one still on its way out would close itself for good.
+  const [sheetUnder, setSheetUnder] = useState<{ at: 'goes' | 'gone' | null; turn: number }>({ at: drawer ? 'gone' : null, turn: 0 })
+  const listIn = useRef(drawer)
+  const sheetWithChat = useCallback(() => setSheetUnder((was) => (listIn.current && isPhone() ? (was.at ? was : { ...was, at: 'goes' }) : was.at ? { at: null, turn: was.turn + 1 } : was)), [])
+  useLayoutEffect(() => {
+    listIn.current = drawer
+    sheetWithChat()
+  }, [drawer, sheetWithChat])
   const back = () => {
     opening.current++
     if (listHere()) return
@@ -3423,7 +3433,15 @@ function Main() {
     // Back to the list: the slide sets off at once with the page as it is, and the list is said
     // open once it is over (navSlide's then), so its first frame is not held up by the redraw.
     if (!to) {
-      if (isPhone() && motion() !== 'auto' && !navSliding() && document.querySelector('.app > .chat')) return navSlide(0, 1, undefined, undefined, () => setDrawer(true))
+      if (isPhone() && motion() !== 'auto' && !navSliding() && document.querySelector('.app > .chat')) {
+        navSlide(0, 1, undefined, undefined, () => setDrawer(true))
+        // It sets off with the slide. A row pressed meanwhile turns that back, and the list was never there.
+        if (panelNow.current?.kind === 'workspace') {
+          setSheetUnder((was) => (was.at ? was : { ...was, at: 'goes' }))
+          whenStill(sheetWithChat)
+        }
+        return
+      }
       return setDrawer(true)
     }
     const chat = document.querySelector<HTMLElement>('.app > .chat')
@@ -3562,8 +3580,8 @@ function Main() {
   const workspaceGone = useCallback(() => setPanel(p => p?.kind === 'workspace' && p.leaves ? null : p), [])
   // Another chat came with the same step: the Workspace went with the one it was of.
   useLayoutEffect(() => {
-    if (panel?.kind === 'workspace' && panel.leaves && panel.channelId !== current) workspaceGone()
-  }, [panel, current, workspaceGone])
+    if (panel?.kind === 'workspace' && panel.leaves && (panel.channelId !== current || sheetUnder.at === 'gone')) workspaceGone()
+  }, [panel, current, sheetUnder, workspaceGone])
   useEffect(() => {
     if (workspaceOpen) clearAsked(workspaceOpen)
   }, [workspaceOpen])
@@ -4287,7 +4305,7 @@ function Main() {
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={closeOver} onOpen={openThread} onCreate={() => startThread(panel.channelId)} />}
-      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}.${panel.anew ?? 0}`} channelId={panel.channelId} ctx={ctx} leaves={panel.leaves} onGone={workspaceGone} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
+      {panel?.kind === 'workspace' && channel?.id === panel.channelId && sheetUnder.at !== 'gone' && <WorkspacePopover key={`w${panel.channelId}.${panel.anew ?? 0}.${sheetUnder.turn}`} channelId={panel.channelId} ctx={ctx} leaves={panel.leaves || sheetUnder.at === 'goes'} onGone={() => { workspaceGone(); setSheetUnder((was) => (was.at ? { ...was, at: 'gone' } : was)) }} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
       {panel?.kind === 'search' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={closeOver} onJump={jump} onOpen={(id) => (closeFor(id), open(id))} /></OverPage.Provider>}
       {panel?.kind === 'members' && (panel.modal && isPhone()
         ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
