@@ -93,6 +93,49 @@ test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions;
   } finally { await p.context().close() }
 }, 90_000)
 
+// One press for every computer that is there. The one that is off says so on its own line and is not asked, so nothing
+// is told as failed; a key still asks first, and names where.
+test.skipIf(!ready)('all at once: the computers that are there, and the one that is off is said, not asked', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  const asked: unknown[] = []
+  const all = ['desk', 'laptop', 'attic'], off = new Set(['attic'])
+  const row = { ...max, id: 'claude:sam@example.test', account: 'sam@example.test', hint: 'sam@example.test', machines: all, active_on: [] }
+  const spare = { ...key, id: 'claude:key:0000000000aa', name: 'Spare key', active: false, machines: ['desk', 'laptop'], active_on: [] }
+  try {
+    await p.route('**/client/state*', async (r) => {
+      const response = await wholeState(r), json = await response.json()
+      await r.fulfill({ response, json: { ...json, features: [...(json.features ?? []), 'plan-account'] } })
+    })
+    await p.route('**/client/overview*', async (r) => {
+      const response = await r.fetch(), json = await response.json()
+      await r.fulfill({ response, json: { ...json, machines: all.map((name) => ({ ...json.machines.find((m: { name: string }) => m.name === name), name, online: !off.has(name), ...(off.has(name) && { away: { why: 'asleep' } }) })) } })
+    })
+    await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [row, spare], machines: all.map((name) => ({ name, at: Date.now() })) } }))
+    await p.route('**/client/usage/plans/**', async (r) => {
+      const body = r.request().postDataJSON() as { machines: string[] }
+      asked.push(body)
+      await r.fulfill({ json: { results: body.machines.map((machine) => ({ machine, ok: true })) } })
+    })
+    await f.go(p, NO_CHAT)
+    await p.locator('.machines-button').first().click()
+    await p.getByRole('tab', { name: 'Usage' }).click()
+    const line = (name: string) => p.locator('.machines-panel .db-account-row', { hasText: name })
+    const lines = () => p.locator('.sheet-layer .sheet-item').evaluateAll((el) => el.map((e) => (e as HTMLElement).innerText.trim().replace(/\s*\n\s*/g, ' | ')))
+    await line('sam').click({ button: 'right' })
+    await expect.poll(lines).toEqual(['Make active on all | Not on Attic', 'Make active on Desk', 'Make active on Laptop', 'Make active on Attic | Asleep or off', 'Sign out'])
+    await p.locator('.sheet-item', { hasText: 'Make active on all' }).click()
+    await expect.poll(() => asked).toEqual([{ machines: ['desk', 'laptop'] }])
+    await line('sam').getByRole('status').filter({ hasText: /^sam@example.test is now active on Desk, Laptop$/ }).waitFor()
+    await line('Spare key').click({ button: 'right' })
+    expect((await lines())[0]).toBe('Make active on all | API key, pay per use')
+    await p.locator('.sheet-item', { hasText: 'Make active on all' }).click()
+    await p.locator('.sheet-layer', { hasText: 'Use Spare key on Desk, Laptop?' }).waitFor()
+    expect(asked).toHaveLength(1)
+    await p.locator('.sheet-item', { hasText: 'Use this API key on Desk, Laptop' }).click()
+    await expect.poll(() => asked.at(-1)).toEqual({ machines: ['desk', 'laptop'], confirmed_paid: true })
+  } finally { await p.context().close() }
+}, 90_000)
+
 // Fine on the desk, while the laptop keeps an old sign-in of it that has expired and says only the address it is saved
 // under. The desk's line read "Sign in again", and the old one stood under "Not in use" as an account of its own.
 test.skipIf(!ready)('phone: a login signed out on another machine is fine on its own line, and its menu says and ends it for that machine alone', async () => {

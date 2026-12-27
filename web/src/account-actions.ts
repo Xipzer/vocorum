@@ -6,6 +6,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
+import { awayNow } from './computer-away.ts'
 import { failureText } from './failure.ts'
 import { signInAt } from './login.tsx'
 import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
@@ -246,12 +247,17 @@ export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: ()
   const page = a.kind === 'key' ? keyPage(a) : null
   const away = signedOutOn(a)
   const off = a.status === 'login' ? [] : a.machines.filter((m) => !activeOn(a).includes(m) && !away.includes(m))
+  // All at once are those that are there: one that is off would only say that it did not answer.
+  const gone = off.filter((m) => awayNow(m)), there = off.filter((m) => !gone.includes(m))
   const act = (what: (controls: Controls) => void) => () => {
     const controls = begin()
     if (controls) what(controls)
   }
   return ([
-    off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : onMachine(a, m).status === 'unreachable' ? 'Not reachable' : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
+    [
+      ...(there.length > 1 ? [{ label: 'Make active on all', icon: 'check' as const, sub: [a.kind === 'key' ? PAID_KEY : '', gone.length ? `Not on ${listed(gone)}` : ''].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, there, at, controls)) }] : []),
+      ...off.map((m): SheetAction => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: [a.kind === 'key' ? PAID_KEY : '', awayNow(m) ?? (onMachine(a, m).status === 'unreachable' ? 'Not reachable' : '')].filter(Boolean).join(' · ') || undefined, run: act((controls) => activate(a, [m], at, controls)) })),
+    ],
     a.status === 'login' ? signIns(a.machines) : [],
     away.length ? [
       ...signIns(away, `Signed out on ${listed(away)}`),

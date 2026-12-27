@@ -19,6 +19,8 @@ export const awayAround = (m: Of): [before: string, after: string] =>
   m?.away?.why === 'asleep' ? ['', ' is asleep or off'] : m?.away?.why === 'stopped' ? ['The agent on ', ' has stopped'] : ['', ' is offline']
 
 const line = (m: Of, name: string) => awayAround(m).join(name)
+/** Why nothing can be done on it now; nothing where it is there, or not known. */
+export const awayNow = (machine: string) => { const m = found(store.data.machines, machine); return m && m.online === false ? awayState(m) : undefined }
 /** "Desk is asleep or off", with no full stop. */
 export const awayLine = (machine: string) => line(found(store.data.machines, machine), machineName(machine))
 
