@@ -274,13 +274,14 @@ test.skipIf(!ready)('his spoken turn is marked, and the call screen captions it 
   await waitFor(() => (hub.voice.talkOwner(demo.thread.id) ? true : undefined))
   const res = await fetch(`${hub.localUrl}/hub/talk/messages`, { method: 'POST', headers: { authorization: `Bot ${talkBot.clientId}:${talkBot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: demo.thread.id, user_id: hub.options.config.ownerUserId, content: 'What is left before the release?', nonce: 'turn-1' }) })
   expect(res.status).toBe(200)
-  const turn = page.locator('.message', { hasText: 'What is left before the release?' }).last()
+  const turn = page.locator('.message', { hasText: 'What is left before the release?', hasNotText: 'Got it' }).last()
   await turn.waitFor()
   expect(await turn.getByRole('img', { name: 'Said aloud' }).count()).toBe(1)
   // A second turn straight after keeps its mark too (a talk turn is never folded into the one before).
   const again = await fetch(`${hub.localUrl}/hub/talk/messages`, { method: 'POST', headers: { authorization: `Bot ${talkBot.clientId}:${talkBot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: demo.thread.id, user_id: hub.options.config.ownerUserId, content: 'And who signs it off?', nonce: 'turn-2' }) })
   expect(again.status).toBe(200)
-  const second = page.locator('.message', { hasText: 'And who signs it off?' }).last()
+  // Not the agent's "Got it", which repeats it and may be there first.
+  const second = page.locator('.message', { hasText: 'And who signs it off?', hasNotText: 'Got it' }).last()
   await second.waitFor()
   expect.soft(await second.getByRole('img', { name: 'Said aloud' }).count(), 'second turn marked').toBe(1)
   // The demo agent's quick acknowledgements of both turns are in before its real answer.
