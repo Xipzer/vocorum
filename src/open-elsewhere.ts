@@ -12,6 +12,7 @@
 //   #/requests/<request>   #/x/terminal   #/settings/secrets   #/settings/backup
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
+import { inSentence } from './direction.ts'
 import type { Hub } from './hub.ts'
 import { spoilerFile } from './spoiler-files.ts'
 import { SPOILER_WORD } from './spoiler-text.ts'
@@ -95,7 +96,7 @@ export class OpenElsewhere {
         devices.push({ id, name, how: 'shown' })
         continue
       }
-      const { sent } = await this.hub.notifications.pushAll({ kind: 'needs_you', title: 'Confirm on this device', body: what.kind === 'request' ? what.title : `Open ${what.title}`, tag: `confirm-${data.url}`, url: `/${data.url}`, channel_id: '', guild_id: null, message_id: null }, { deviceId: id })
+      const { sent } = await this.hub.notifications.pushAll({ kind: 'needs_you', title: 'Confirm on this device', body: what.kind === 'request' ? what.title : `Open ${inSentence(what.title)}`, tag: `confirm-${data.url}`, url: `/${data.url}`, channel_id: '', guild_id: null, message_id: null }, { deviceId: id })
       devices.push({ id, name, how: sent ? 'alerted' : 'waits' })
     }
     return { devices }

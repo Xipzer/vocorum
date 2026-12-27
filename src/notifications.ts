@@ -27,6 +27,7 @@ import type { NotificationLevel, NotificationSetting, PushSubscription } from '.
 import { relativeTimes } from './relative-time.ts'
 import { withoutLines, writerIn, type Writer } from './writers.ts'
 import { cutTo } from './signs.ts'
+import { inSentence } from './direction.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
@@ -389,17 +390,17 @@ export class Notifications {
       if (userId === message.author?.id) return null
       // A call's line is news once the call is over, to whoever was not in it. Its ringing is `calling`.
       const face = () => writerFace(this.hub, userId, message.author?.id, message.author?.writer, where.machine)
-      if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${author}`, body: '', message_id: message.id, face } : null
+      if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${inSentence(author)}`, body: '', message_id: message.id, face } : null
       const mention = direct || byRole.has(userId) || mentionsUser(message, userId)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
       const body = clip((await worded(userId)) || '(attachment)', 180)
-      return { kind: mention ? 'mention' : 'message', title: direct ? author : `${(await speaks(userId)) ?? author} in #${where.name}`, body, message_id: message.id, face }
+      return { kind: mention ? 'mention' : 'message', title: direct ? author : `${inSentence((await speaks(userId)) ?? author)} in ${inSentence(`#${where.name}`)}`, body, message_id: message.id, face }
     }
   }
 
   private question(userId: string, summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): News {
     const body = clip(hideSpoilers(displayText(askWords(summary.ask) || 'Waiting for you')).replace(/\s+/g, ' ').trim(), 180)
-    return { kind: 'needs_you', title: `Needs you: ${summary.title}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
+    return { kind: 'needs_you', title: `Needs you: ${inSentence(summary.title)}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
   }
 
   // Whether this person's settings and access let an alert of this kind through, access last.
@@ -421,7 +422,7 @@ export class Notifications {
     return {
       ...n,
       ...(picture && { picture }),
-      title: where.guildName && this.hub.guilds.length > 1 ? `${n.title} · ${where.guildName}` : n.title,
+      title: where.guildName && this.hub.guilds.length > 1 ? `${n.title} · ${inSentence(where.guildName)}` : n.title,
       tag: channelId,
       url: `/?channel=${channelId}${n.message_id ? `&message=${n.message_id}` : ''}`,
       channel_id: channelId,
@@ -466,7 +467,7 @@ export class Notifications {
   private async call(userId: string, channelId: string, messageId: string | null): Promise<News | null> {
     if (!this.hub.dmCalls.rings(channelId, userId)) return null
     const caller = await this.hub.twin.prisma.user.findUnique({ where: { id: this.hub.dms.people(channelId).find((id) => id !== userId) } })
-    return { kind: 'call', title: `${caller?.globalName ?? caller?.username ?? 'Someone'} is calling`, body: '', message_id: messageId, face: () => writerFace(this.hub, userId, caller?.id, undefined, null) }
+    return { kind: 'call', title: `${inSentence(caller?.globalName ?? caller?.username ?? 'Someone')} is calling`, body: '', message_id: messageId, face: () => writerFace(this.hub, userId, caller?.id, undefined, null) }
   }
 
   // The call is over and he was not in it: its line is told as any message to him is.
@@ -696,7 +697,7 @@ export class Notifications {
 
   /** Asked for by a person, to see that alerts come there. */
   test(device: { id: string; name: string }) {
-    const payload = { kind: 'mention' as const, title: 'Vocorum', body: `Notifications work on ${device.name}.`, tag: 'test', url: '/', channel_id: '', guild_id: null, message_id: null }
+    const payload = { kind: 'mention' as const, title: 'Vocorum', body: `Notifications work on ${inSentence(device.name)}.`, tag: 'test', url: '/', channel_id: '', guild_id: null, message_id: null }
     return this.pushAll(payload, { deviceId: device.id })
   }
 

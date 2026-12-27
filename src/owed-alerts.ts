@@ -11,6 +11,7 @@
 // just before it is told, so nothing that changes one of those has to know about this table.
 
 import { randomUUID } from 'node:crypto'
+import { inSentence } from './direction.ts'
 import { RING_MS } from './dm-calls.ts'
 import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
@@ -155,7 +156,7 @@ export class OwedAlerts {
         else group.rest.push(o.id)
       }
       for (const [channelId, { rest }] of chats) if (rest.length) {
-        const name = (await this.hub.notifications.chain(channelId))?.name ?? 'one chat'
+        const name = inSentence((await this.hub.notifications.chain(channelId))?.name ?? 'one chat')
         line(rest.length + PER_CHAT < KEPT_PER_CHAT ? `And ${rest.length} more in ${name}` : `${KEPT_PER_CHAT} or more in ${name}`, 'Questions and mentions.', channelId, rest)
       }
       chats.clear()

@@ -30,6 +30,7 @@ import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
 import { rehearsal } from './rehearsal.ts'
 import { SqliteDb } from './sqlite.ts'
 import { cutTo } from './signs.ts'
+import { inSentence } from './direction.ts'
 
 /** In /client/state features: this hub can make and use passes now. */
 export const PASSES_FEATURE = 'passes-v1'
@@ -385,12 +386,12 @@ export class Passes {
     if (p.hub === by) return this.welcome(p, name)
     if (!right) return { ok: false }
     // The link is in two hands. Which one was meant nobody can say here.
-    if (p.hub) { await this.end(p.id, 'two'); await this.alert(p, `Two Vocorums used your pass for ${name}. It has ended.`); return { ok: false, why: 'two' } }
+    if (p.hub) { await this.end(p.id, 'two'); await this.alert(p, `Two Vocorums used your pass for ${inSentence(name)}. It has ended.`); return { ok: false, why: 'two' } }
     const calls = title(q['calls'], 60) || 'somebody'
     // How long it lasts counts from here, or one that is opened in the evening would be over by the morning.
     const at = Date.now()
     await this.note(p.id, { what: 'took', text: calls }, { hub: by, calls, usedAt: at, endsAt: at + p.endsAt - p.madeAt })
-    await this.alert(p, `A Vocorum that calls itself ${calls} took your pass for ${name}`)
+    await this.alert(p, `A Vocorum that calls itself ${inSentence(calls)} took your pass for ${inSentence(name)}`)
     return this.welcome(p, name)
   }
 
@@ -415,7 +416,7 @@ export class Passes {
     await this.put('asks', { id, pass: p.id, theirs, text, state: now ? 'thinking' : 'waits', answer: null, reason: null, machine: null, message: null, askedAt: Date.now(), endedAt: null })
     await this.note(p.id, { what: 'asked', text })
     if (now) void this.think(id)
-    else await this.alert(p, `${p.calls} asks about ${name}`)
+    else await this.alert(p, `${inSentence(p.calls)} asks about ${inSentence(name)}`)
     return { ok: true, state: 'waits' }
   }
 
@@ -445,7 +446,7 @@ export class Passes {
         const answer = p.byItself && text ? masked(text).slice(0, PASS_LIMITS.answer) : null
         await this.put('asks', answer ? { ...a, state: 'answered', byItself: true, answer, endedAt: Date.now() } : { ...a, state: 'waits', reason: away ? 'away' : 'unsaid' })
         if (answer) return this.note(p.id, { what: 'answered', text: answer })
-        await this.alert(p, away ? `${p.calls} asks, and no model could answer` : `${p.calls} asks something your thread doesn’t say`)
+        await this.alert(p, away ? `${inSentence(p.calls)} asks, and no model could answer` : `${inSentence(p.calls)} asks something your thread doesn’t say`)
       })
     } finally { this.thinking.delete(id) }
   }
@@ -530,7 +531,7 @@ export class Passes {
       const text = body['state'] === 'answered' && typeof body['text'] === 'string' ? masked(body['text'].trim()).slice(0, PASS_LIMITS.answer) : ''
       await this.put('asks', { ...now, state: text ? 'draft' : 'waits', answer: text || null, reason: text ? null : String(body['reason'] ?? 'empty').slice(0, 20) })
       const p = this.passes.get(a.pass)
-      if (p) await this.alert(p, text ? `Your answer to ${p.calls} is ready to look at` : `Your agent did not answer ${p.calls}`)
+      if (p) await this.alert(p, text ? `Your answer to ${inSentence(p.calls)} is ready to look at` : `Your agent did not answer ${inSentence(p.calls)}`)
       return { id, state: text ? 'answered' : 'failed' }
     })
   }

@@ -311,6 +311,18 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   gone = false
 }, 90_000)
 
+// A phone lays an alert's title out from its first letter: a name from right to left would turn the whole line round.
+test('a name in Hebrew or Arabic stands by itself in the title of an alert', async () => {
+  await phone.json('/client/push', { method: 'PUT', json: { endpoint: `${pushBase}/sub/iphone`, keys: { p256dh: browser.p256dh, auth: browser.auth } } })
+  const abroad = await bot.guilds.cache.first()!.channels.create({ name: 'تقرير-المرفأ' })
+  const sara = await t.hub.twin.createUser({ username: 'sara', globalName: 'שרה כהן' })
+  await laterOn()
+  received.length = 0
+  await t.hub.twin.simulateUserMessage({ channelId: abroad.id, userId: sara, content: `<@${t.config.ownerUserId}> متى؟`, mentions: [{ id: t.config.ownerUserId } as never] })
+  expect((await waitFor(() => received.shift())).payload).toMatchObject({ title: '\u200e\u2067שרה כהן\u2069 in \u200e#\u2067تقرير-المرفأ\u2069', body: '@you متى؟' })
+  await phone.fetch('/client/push', { method: 'DELETE' })
+})
+
 // A time sync that sets the wall clock forward is not three seconds gone by (clock-step.test.ts).
 test('a second mention at once does not buzz again when the wall clock is set forward', async () => {
   // The case above ended with the subscription dropped.
