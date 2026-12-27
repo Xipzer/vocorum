@@ -8,8 +8,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
+import { readSecret } from '../src/config.ts'
 import { DiscordRest } from '../src/discord/rest.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
 
@@ -335,11 +336,11 @@ test('a thread an agent of the hub works in takes what else Discord has in it; t
   // BOT is the machine's Discord bot: it posts the agent's replies on Discord, and a script posts with its token too.
   await t.hub.mirror.machineBot('desktop', { discord_user_id: BOT, name: 'helper' })
   ;(routes[`/channels/${POST}/messages`] as unknown[]).push(message('1500000000000002001', POST, ALICE, 'Try watering less'))
-  await t.hub.twin.simulateUserMessage({ channelId: PRIVATE, userId: t.config.botUserId, content: 'The reply, as the hub has it' })
+  await t.hub.twin.simulateUserMessage({ channelId: PRIVATE, userId: t.config.botUserId, content: `The seeds are in, <@${t.config.ownerUserId}>.` })
   const now = Date.now()
   const reply = at(now + 1_000), script = at(now + 2 * 3_600_000), person = at(now + 2 * 3_600_000 + 1_000)
   ;(routes[`/channels/${PRIVATE}/messages`] as unknown[]).push(
-    message(reply, PRIVATE, BOT, 'The same reply, as the Discord bot posted it', { author: user(BOT, 'helper', true) }),
+    message(reply, PRIVATE, BOT, `The seeds are in, <@${OWNER}>.`, { author: user(BOT, 'helper', true) }),
     message(script, PRIVATE, BOT, 'Daily total: 5,078', { author: user(BOT, 'helper', true) }),
     message(person, PRIVATE, BOB, 'Nice'),
   )
@@ -355,6 +356,95 @@ test('a thread an agent of the hub works in takes what else Discord has in it; t
   // A second run brings nothing twice.
   const again = await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })
   expect(again.guilds[G]!.messages_created).toBe(0)
+})
+
+test('what a thread said before its agent answered in it here still comes', async () => {
+  // Both sides work together before the history is read: the thread has its newest words here, and nothing of the time before.
+  const OLD = '1500000000000004000', early = '1500000000000004001', reply = '1500000000000004002'
+  const active = routes[`/guilds/${G}/threads/active`] as { threads: unknown[] }
+  active.threads.push({ id: OLD, type: 11, name: 'Water the roof', parent_id: GENERAL, guild_id: G })
+  const admin = { authorization: `Bearer ${readSecret(t.paths.adminToken)}`, 'content-type': 'application/json' }
+  const add = await fetch(`${t.hub.localUrl}/admin/mirror/channels`, { method: 'POST', headers: admin, body: JSON.stringify([{ id: OLD, guild_id: G, type: 11, name: 'Water the roof', parent_id: GENERAL }]) })
+  expect(add.status).toBe(200)
+  const said = message(String(BigInt(Date.now() - 1_420_070_400_000) << 22n), OLD, ALICE, 'And today?')
+  expect((await fetch(`${t.hub.localUrl}/admin/mirror/messages`, { method: 'POST', headers: admin, body: JSON.stringify([said]) })).status).toBe(200)
+  await t.hub.twin.simulateUserMessage({ channelId: OLD, userId: t.config.botUserId, content: 'It rains today' })
+  routes[`/channels/${OLD}/messages`] = [message(early, OLD, ALICE, 'How much water does the roof need?'), message(reply, OLD, BOT, 'Ten litres', { author: user(BOT, 'helper', true) }), said]
+  const report = await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })
+  const here = async () => (await t.hub.twin.prisma.message.findMany({ where: { channelId: OLD }, orderBy: { id: 'asc' } })).map((m) => m.content)
+  expect(await here()).toEqual(['How much water does the roof need?', 'Ten litres', 'And today?', 'It rains today'])
+  expect(report.guilds[G]!.gaps).toEqual({})
+  expect((await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })).guilds[G]!.messages_created).toBe(0)
+})
+
+test('an answer from just before the move comes, one given since then stands here once', async () => {
+  // The hub's Kimaki runs on Discord since a minute; the agent has answered there, and its answer is not here yet.
+  const at = (ms: number) => String(BigInt(Date.now() - ms - 1_420_070_400_000) << 22n)
+  const THREAD = at(200_000), before = at(90_000), since = at(30_000), asked = at(31_000)
+  const active = routes[`/guilds/${G}/threads/active`] as { threads: unknown[] }
+  active.threads.push({ id: THREAD, type: 11, name: 'Count the bees', parent_id: GENERAL, guild_id: G })
+  fs.writeFileSync(path.join(t.paths.root, 'discord-side.json'), JSON.stringify({ stage: 'history', bot: { id: BOT, name: 'helper' }, since: Date.now() - 60_000 }))
+  routes[`/channels/${THREAD}/messages`] = [message(before, THREAD, BOT, 'Four hives', { author: user(BOT, 'helper', true) }), message(asked, THREAD, ALICE, 'And bees?'), message(since, THREAD, BOT, 'Many', { author: user(BOT, 'helper', true) })]
+  // The question came over by itself, and was answered here a moment ago.
+  const admin = { authorization: `Bearer ${readSecret(t.paths.adminToken)}`, 'content-type': 'application/json' }
+  expect((await fetch(`${t.hub.localUrl}/admin/mirror/channels`, { method: 'POST', headers: admin, body: JSON.stringify([{ id: THREAD, guild_id: G, type: 11, name: 'Count the bees', parent_id: GENERAL }]) })).status).toBe(200)
+  await t.hub.twin.simulateUserMessage({ channelId: THREAD, userId: t.config.botUserId, content: 'Many, here' })
+  const here = async () => (await t.hub.twin.prisma.message.findMany({ where: { channelId: THREAD }, orderBy: { id: 'asc' } })).map((m) => m.content)
+  await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })
+  expect(await here()).toEqual(['Four hives', 'And bees?', 'Many, here'])
+  active.threads.pop()
+  fs.rmSync(path.join(t.paths.root, 'discord-side.json'))
+})
+
+test('a post of the machine bot stays out only when the hub has that very message; what the hub never got comes across once', async () => {
+  const LIVE = '1500000000000000309'
+  ;(routes[`/guilds/${G}/threads/active`] as { threads: unknown[] }).threads.push({ id: LIVE, type: 11, name: 'watering', parent_id: GENERAL, guild_id: G })
+  const at = (ms: number) => String(BigInt(Math.floor(ms) - 1_420_070_400_000) << 22n)
+  const start = Date.now() - 3_600_000
+  const discord: unknown[] = (routes[`/channels/${LIVE}/messages`] = [])
+  const posted = (seconds: number, content: string) => {
+    const id = at(start + seconds * 1000)
+    discord.push(message(id, LIVE, BOT, content, { author: user(BOT, 'helper', true) }))
+    return id
+  }
+  const here = async (seconds: number, content: string, authorId = t.config.botUserId) => {
+    await t.hub.twin.mirrorMessage({ id: at(start + seconds * 1000), channelId: LIVE, authorId, content, timestamp: new Date(start + seconds * 1000) }, { quiet: true })
+  }
+  await t.hub.mirror.channel(null, { id: LIVE, guild_id: G, type: 11, name: 'watering', parent_id: GENERAL })
+  // Before the hub's agent was there.
+  posted(0, 'The pump is mended and both beds are wet.')
+  posted(10, 'ok'); posted(20, 'ok'); posted(30, 'ok')
+  // From here on both sides have it.
+  await here(31, 'ok')
+  posted(40, '-# » **owner (Vocorum):** And the roses?')
+  await here(39, 'And the roses?', t.config.ownerUserId)
+  const long = Array.from({ length: 60 }, (_, i) => `Rose ${i + 1} stands in the sun and has had its water today.`)
+  posted(50, long.slice(0, 30).join('\n')); posted(51, long.slice(30).join('\n'))
+  await here(51.5, long.join('\n'))
+  posted(60, '-# *41s ⋅ 12% ⋅ big-model*')
+  await here(61, '-# *42s ⋅ 12% ⋅ big-model*')
+  const run = async () => (await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })).guilds[G]!
+  const came = async () => (await t.hub.twin.prisma.message.findMany({ where: { channelId: LIVE, authorId: BOT }, orderBy: { id: 'asc' } })).map((m) => m.content)
+  expect((await run()).gaps).toEqual({})
+  expect(await came()).toEqual(['The pump is mended and both beds are wet.', 'ok', 'ok'])
+  expect((await run()).messages_created).toBe(0)
+
+  // A post so new that the hub's bot may still be drawing it waits, also when something newer came across meanwhile.
+  const drawnSoon = posted(3595, 'The hose is rolled up.')
+  const neverDrawn = posted(3596, 'The gate is shut.')
+  discord.push(message(at(start + 3597_000), LIVE, ALICE, 'Thanks!'))
+  expect(await run()).toMatchObject({ messages_created: 1, waiting: 2 })
+  await here(3598, 'The hose is rolled up.')
+  const real = Date.now
+  const later = vi.spyOn(Date, 'now').mockImplementation(() => real() + 600_000)
+  try {
+    expect(await run()).toMatchObject({ messages_created: 1 })
+  } finally {
+    later.mockRestore()
+  }
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id: drawnSoon } })).toBeNull()
+  expect((await t.hub.twin.prisma.message.findUnique({ where: { id: neverDrawn } }))?.content).toBe('The gate is shut.')
+  expect((await run()).messages_created).toBe(0)
 })
 
 test('a file of any size comes across from Discord whole, never read into memory at once', async () => {

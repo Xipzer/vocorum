@@ -15,7 +15,9 @@ import path from 'node:path'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { isDiscordCdn, withComponentFiles } from '../mirror-files.ts'
 import { findSecrets, HubAdmin, HubRefused, jobDir, mask, openHubDb, openTwin, readJson, writeJson } from './local.ts'
-import { DiscordRest, snowflakeTime, TEXT_TYPES, THREAD_TYPES } from './rest.ts'
+import { alreadyDrawn, type Drawn, LATE, REPLY_WINDOW } from './replies.ts'
+import { DiscordRest, snowflakeAt, snowflakeTime, TEXT_TYPES, THREAD_TYPES } from './rest.ts'
+import { readSide } from './side.ts'
 
 type User = { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }
 type Overwrite = { id: string; type: number; allow: string; deny: string }
@@ -33,7 +35,7 @@ const MESSAGE_CONTENT = (1 << 18) | (1 << 19)
 export type ImportReport = {
   started: string
   finished: string | null
-  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; live_threads?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community; finished?: string }>
+  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; live_threads?: number; waiting?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community; finished?: string }>
   secrets: Array<{ kind: string; masked: string; channel: string; date: string }>
 }
 
@@ -139,23 +141,47 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   // A thread an agent of the hub's works in: the hub's bot draws the session there, and the
   // machine's Discord bot posts the same replies on Discord under other ids. Those stay out (they
   // would show every reply twice); what else Discord has in it comes across like any channel's:
-  // a script posting with that bot's token, another app, people. A post of the machine's Discord
-  // bot is a reply when the hub's bot drew in that thread within REPLY_WINDOW of it.
-  const live = async (channelId: string) => (await twin.execute({ sql: 'SELECT 1 FROM Message WHERE channelId = ? AND authorId = ? LIMIT 1', args: [channelId, config.botUserId] })).rows.length > 0
+  // a script posting with that bot's token, another app, people, and what the agent said while the
+  // hub's bot was not there. Which posts of the machine's Discord bot are here already: replies.ts. Where that
+  // bot is run by the hub's own Kimaki (connect.ts), all it said before that moment is history.
+  const together = readSide(paths)
   const hubDb = openHubDb(paths)
   const hubBots = [config.botUserId, ...(await hubDb.execute('SELECT user_id FROM bot_users')).rows.map((r) => String(r['user_id']))]
-  const drawn = async (channelId: string) => (await twin.execute({ sql: `SELECT timestamp FROM Message WHERE channelId = ? AND authorId IN (${hubBots.map(() => '?').join(', ')})`, args: [channelId, ...hubBots] })).rows.map((r) => Date.parse(String(r['timestamp'])))
+  const live = async (channelId: string) => (await twin.execute({ sql: `SELECT 1 FROM Message WHERE channelId = ? AND authorId IN (${hubBots.map(() => '?').join(', ')}) LIMIT 1`, args: [channelId, ...hubBots] })).rows.length > 0
+  const drawn = async (channelId: string, since: number): Promise<Drawn[]> => {
+    const from = snowflakeAt(Math.max(since, snowflakeTime('0')))
+    const rows = (await twin.execute({ sql: 'SELECT id, authorId, timestamp, type, content, components, embeds, attachments FROM Message WHERE channelId = ? AND (length(id), id) >= (?, ?)', args: [channelId, from.length, from] })).rows
+    const theirs = await cameFromDiscord(rows.map((r) => String(r['id'])))
+    return rows
+      .filter((r) => !theirs.has(String(r['id'])))
+      .map((r) => ({ at: Date.parse(String(r['timestamp'])), typed: !hubBots.includes(String(r['authorId'])), type: Number(r['type']), content: String(r['content']), components: JSON.parse(String(r['components'])), embeds: JSON.parse(String(r['embeds'])), attachments: JSON.parse(String(r['attachments'])) }))
+  }
+  const cameFromDiscord = async (ids: string[]) => new Set((await hubDb.execute({ sql: "SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })).rows.map((r) => String(r['id'])))
+  // Where the next run reads a thread from when a post was too new to say whether the hub's bot still draws it.
+  const againFile = path.join(dir, 'read-again.json')
+  const again = () => readJson<Record<string, string>>(againFile, {})
+  const readAgain = (channelId: string, from: string | null) => {
+    const { [channelId]: _before, ...others } = again()
+    writeJson(againFile, from ? { ...others, [channelId]: from } : others)
+  }
   // The newest message that came from Discord. One the hub's bots drew or somebody typed here is newer than what
   // Discord got just before it, and would hide that from every later run.
   const newestFromDiscord = async (channelId: string) => {
     for (let before = '9'.repeat(20); ;) {
       const ids = (await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? AND (length(id), id) < (?, ?) ORDER BY length(id) DESC, id DESC LIMIT 200', args: [channelId, before.length, before] })).rows.map((r) => String(r['id']))
       if (!ids.length) return '0'
-      const theirs = new Set((await hubDb.execute({ sql: "SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })).rows.map((r) => String(r['id'])))
+      const theirs = await cameFromDiscord(ids)
       const newest = ids.find((id) => theirs.has(id))
       if (newest) return newest
       before = ids.at(-1)!
     }
+  }
+  // An agent of the hub's may answer in a thread before a run has read it. One that began here while both sides worked
+  // has its first message from then; where that is later, what came before is still only on Discord.
+  const fromItsStart = async (threadId: string) => {
+    if (together) return snowflakeTime(threadId) >= together.since
+    const first = (await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? ORDER BY length(id), id LIMIT 1', args: [threadId] })).rows[0]
+    return first !== undefined && snowflakeTime(String(first['id'])) - snowflakeTime(threadId) <= REPLY_WINDOW
   }
   const hubIds = async (channelId: string) => new Set((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? UNION SELECT m.id FROM Message m JOIN Channel t ON t.id = m.channelId WHERE m.id = t.id AND t.parentId = ?', args: [channelId, channelId] })).rows.map((r) => String(r['id'])))
 
@@ -217,7 +243,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const { community, listed: inServer } = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)
       const stats: ImportReport['guilds'][string] = { name: guild.name, channels: channels.filter((c) => c.type !== 4 && c.type !== 2).length, threads: threads.length, complete: 0, messages_created: 0, files_copied: 0, files_missing: 0, files_failed: 0, gaps: {}, unreadable: [], community }
       report.guilds[guildId] = stats
-      const containers = [...channels.filter((c) => c.type !== 4 && c.type !== 2), ...threads]
+      // The chats people are in first: a whole history can take hours.
+      const lately = (c: Channel) => BigInt(c.last_message_id ?? c.id)
+      const containers = [...channels.filter((c) => c.type !== 4 && c.type !== 2), ...threads].sort((a, b) => (lately(a) > lately(b) ? -1 : lately(a) < lately(b) ? 1 : 0))
       let index = 0
       for (const c of containers) {
         // Said before the chat is read, whatever becomes of it: a run in which nothing is new would look like one that hangs.
@@ -226,19 +254,29 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         const agent = THREAD_TYPES.has(c.type) && (await live(c.id))
         if (agent) stats.live_threads = (stats.live_threads ?? 0) + 1
         // A channel finished in an earlier run only needs what came after the hub's newest message.
-        const finished = agent || done.has(c.id)
+        const finished = done.has(c.id) || (agent && (await fromItsStart(c.id)))
         const seen = new Map<string, Message>()
         if (!finished) for (const m of readArchive(options.archive, guildId, c.id)) seen.set(m.id, m)
         const newest = finished ? await newestFromDiscord(c.id) : '0'
-        const after = finished ? newest : [...seen.keys()].reduce((a, b) => (BigInt(b) > BigInt(a) ? b : a), '0')
+        const from = again()[c.id]
+        const after = from && BigInt(from) < BigInt(newest) ? from : finished ? newest : [...seen.keys()].reduce((a, b) => (BigInt(b) > BigInt(a) ? b : a), '0')
         const fresh = await pageAfter(rest, c.id, after)
         if (fresh === null) {
           stats.unreadable.push(c.name ?? c.id)
           continue
         }
-        const draws = agent ? await drawn(c.id) : []
-        const reply = (m: Message) => m.author.bot === true && machineBots.has(m.author.id) && draws.some((at) => Math.abs(at - snowflakeTime(m.id)) <= REPLY_WINDOW)
-        for (const m of fresh) if (!reply(m)) seen.set(m.id, m)
+        // Asked again once Discord was read: an agent may just have answered here.
+        const works = agent || (THREAD_TYPES.has(c.type) && (together !== null || (await live(c.id))))
+        const old = (m: Message) => together?.bot.id === m.author.id && snowflakeTime(m.id) < together.since
+        const known = works ? await hubIds(c.id) : new Set<string>()
+        const posts = works ? fresh.filter((m) => m.author.bot === true && !old(m) && machineBots.has(m.author.id) && !known.has(m.id)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) })) : []
+        const stays = posts.length ? alreadyDrawn(posts, await drawn(c.id, Math.min(...posts.map((m) => snowflakeTime(m.id))) - LATE)) : new Set<string>()
+        const waiting = posts.filter((m) => !stays.has(m.id) && Math.abs(Date.now() - snowflakeTime(m.id)) <= REPLY_WINDOW).map((m) => m.id)
+        if (waiting.length) {
+          stats.waiting = (stats.waiting ?? 0) + waiting.length
+          readAgain(c.id, String(waiting.map(BigInt).reduce((a, b) => (b < a ? b : a)) - 1n))
+        }
+        for (const m of fresh) if (!stays.has(m.id) && !waiting.includes(m.id)) seen.set(m.id, m)
         // Files shown only through components are the message's files too (mirror-files.ts).
         const messages = [...seen.values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) }))
         for (const m of messages) {
@@ -250,6 +288,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         }
         const refused: string[] = [], leftOut: string[] = []
         stats.messages_created += await sendBatches(hub, messages, refused, leftOut)
+        if (from && !waiting.length) readAgain(c.id, null)
         if (refused.length) log(`${c.name ?? c.id}: ${refused.length} left as the hub has ${refused.length === 1 ? 'it' : 'them'} (${refused.slice(0, 5).join(', ')}${refused.length > 5 ? ', ...' : ''}): the hub has a message of its own under that id`)
         // Those are not in the hub: nothing to put a reaction or a file on.
         const taken = leftOut.length ? messages.filter((m) => !leftOut.includes(m.id)) : messages
@@ -312,6 +351,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       stats.finished = new Date().toISOString()
       log(`${guild.name}: ${stats.complete} of ${containers.length} complete, ${stats.messages_created} new messages, ${stats.files_copied} files copied, ${stats.files_missing} already gone on Discord`)
       if (stats.live_threads) log(`${guild.name}: ${stats.live_threads} threads an agent of the hub's works in: what else Discord has in them came across, its replies are already there`)
+      if (stats.waiting) log(`${guild.name}: ${stats.waiting} posts of the last minutes wait for the next run: the hub may be about to show them itself`)
       log(`${guild.name}: ${community.roles} roles, ${community.members ?? 'no'} members, permissions of ${community.overwrites} channels, ${community.reactions} reactions, ${community.emoji} custom emoji${community.private_threads ? `, ${community.private_threads} private threads (${community.private_thread_members} memberships)` : ''}`)
       for (const line of community.not_imported) log(`  not imported: ${line}`)
     }
@@ -333,8 +373,6 @@ function readArchive(dir: string | undefined, guildId: string, channelId: string
 }
 
 // Every message after `after`, oldest first; null when the bot may not read the channel.
-const REPLY_WINDOW = 3 * 60_000
-
 async function pageAfter(rest: DiscordRest, channelId: string, after: string): Promise<Message[] | null> {
   const out: Message[] = []
   for (;;) {
