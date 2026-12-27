@@ -269,6 +269,10 @@ test('limits: idle, total, a takeover, the switch going off, and the level dropp
   try {
     expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: true, ...(await confirm('switch')) } })).json()).toMatchObject({ reason: 'level' })
     expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ level_ok: false, level_commands: ['vocorum config set localAccess off', 'vocorum restart'] })
+    // The listener of an open hub, for the app on that computer alone, lets no other device in: setup comes first.
+    const listener = hub.options.config.privateListener!
+    hub.options.config.privateListener = { ...listener, localApp: true }
+    try { expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ level_commands: ['vocorum setup'] }) } finally { hub.options.config.privateListener = listener }
   } finally {
     hub.options.config.localAccess = undefined
   }

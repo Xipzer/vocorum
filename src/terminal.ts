@@ -30,6 +30,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
+import { deviceListener } from './config.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { maskSecrets } from './mask-secrets.ts'
@@ -583,7 +584,7 @@ export class Terminal {
       online: [...this.hub.botTokens.values()].some((m) => m.toLowerCase() === machine) && this.hub.queues.tokensOf(machine, this.hub.botTokens).size > 0,
       ...(await this.windows(machine) && { missing: 'windows' }),
       level_ok: this.levelOk(),
-      ...(!this.levelOk() && { level_commands: this.hub.options.config.privateListener ? ['vocorum config set localAccess off', 'vocorum restart'] : ['vocorum setup'] }),
+      ...(!this.levelOk() && { level_commands: deviceListener(this.hub.options.config) ? ['vocorum config set localAccess off', 'vocorum restart'] : ['vocorum setup'] }),
       // `left`: this device's own, waiting for it to come back.
       session: s || w ? { opened_at: (s ?? w)!.openedAt, device: (s ?? w)!.deviceName, ...(left && { left: true }) } : null,
     }
