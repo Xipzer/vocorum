@@ -90,7 +90,8 @@ const Ask = ({ i }: { i: number }) => (
   </div></div></section>
 )
 const Setting = ({ i }: { i: number }) => <div className="settings-item"><div className="settings-item-text"><div className="settings-label">{name(i)}</div><div className="settings-item-note">{said(i)}</div></div></div>
-const Device = ({ i }: { i: number }) => <div className="settings-list-row"><i className="settings-online" /><div className="settings-item-text"><div className="settings-label">{one(['Workstation', 'Phone'], i)}</div><div className="settings-item-note"><Unread of="Online now · Notifications on" /></div></div><div className="settings-actions"><Room of="Rename" /><Room of="Log Out" /></div></div>
+/** Beside its two buttons on a phone the note takes two or three lines. These words, drawn smaller, break where it does. */
+const Device = ({ i }: { i: number }) => <div className="settings-list-row"><i className="settings-online" /><div className="settings-item-text"><div className="settings-label">{one(['Workstation', 'Phone'], i)}</div><div className="settings-item-note"><i className="to-come said" data-of="The lamps along the pier are lit again, and the first ferry leaves at nine" /></div></div><div className="settings-actions"><Room of="Rename" /><Room of="Log Out" /></div></div>
 const Secret = () => <div className="settings-list-row settings-secret"><div className="settings-item-text"><div className="settings-label"><Unread of="HARBOUR_TOKEN" /></div><div className="settings-item-note">{said(1)}</div></div></div>
 const Health = ({ i }: { i: number }) => (
   <section className="settings-group"><h3 className="settings-heading"><Unread of={['Discord', 'Machines', 'Security'][i % 3]!} /></h3><div className="settings-list">
