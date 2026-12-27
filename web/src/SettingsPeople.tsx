@@ -14,6 +14,7 @@ import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, typ
 import { hubAway } from './writes.ts'
 import { native, ownComputer, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
+import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
 import { useRowsGlide } from './rows-glide.ts'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
@@ -991,7 +992,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           <div className="settings-label" style={{ color: memberColor(ctx, member, user) }}>
             {member.nick ?? name}
             {isOwner && <span className="settings-tag">Owner</span>}
-            {user?.bot && <span className="settings-tag">Bot</span>}
+            {user?.bot && <BotTag />}
             {me && <span className="settings-tag">You</span>}
           </div>
           <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username}</div>

@@ -12,6 +12,7 @@ const PARTS: Look[] = [
 /** What looks another way than the same part does elsewhere:
  *  - a letter in a circle that does not go with the size of the circle;
  *  - words of weight 900, which no rule asks for: a <b> in a title that is bold already;
+ *  - a bot without the tag BOT;
  *  - the dot of a state beside another line of its row than the first;
  *  - a question whose lines stand as close as the browser sets them. */
 export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evaluate(({ parts, phone }) => {
@@ -34,6 +35,7 @@ export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evalu
     if (!node.data.trim() || read.has(el) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
     read.add(el)
     if (Number(getComputedStyle(el).fontWeight) > 800) out.push(`${name(el)} "${words(el)}" is bolder than bold`)
+    if (/^bot$/i.test(node.data.trim()) && !el.matches('.bot-tag')) out.push(`${name(el)} says ${node.data.trim()} without the tag of a bot`)
   }
   for (const el of document.querySelectorAll('.modal p, .confirm-card p')) if (shown(el) && words(el) && getComputedStyle(el).lineHeight === 'normal') out.push(`"${words(el)}" has no line height`)
   for (const dot of document.querySelectorAll('.st')) {
