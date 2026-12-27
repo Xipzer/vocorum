@@ -63,3 +63,21 @@ test.skipIf(!ready).each([440, 320])('the card of a text file has its outline al
     expect(lines).toEqual({ line: ['1px', '1px', '1px'], inside: [1, 1, 1] })
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('nothing of a long list shows under the buttons at its foot', async () => {
+  const p = await f.page({ width: 320, height: 640 }, {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator(`#m-${ids['many']} .select-trigger`).tap()
+    const foot = p.locator('.choice-foot')
+    await foot.waitFor()
+    await p.waitForTimeout(700)
+    const at = (await foot.boundingBox())!
+    expect(at.y + at.height).toBeLessThan(640)
+    // What is under the foot, down to the end of the screen, is the sheet and nothing else: one colour.
+    const strip = await p.screenshot({ clip: { x: at.x, y: Math.ceil(at.y + at.height), width: at.width, height: Math.floor(640 - at.y - at.height) } })
+    const { default: sharp } = await import('sharp')
+    const { channels } = await sharp(strip).stats()
+    expect(channels.map((c) => c.max - c.min)).toEqual(channels.map(() => 0))
+  } finally { await p.context().close() }
+}, 60_000)

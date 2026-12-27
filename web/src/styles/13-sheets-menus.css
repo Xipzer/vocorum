@@ -557,6 +557,8 @@ button.sheet-way-out:focus-visible {
   --sheet-dy: inherit;
   --sheet-clock: inherit;
   background: var(--sheet);
+  /* The sheet's own room under it: at half height the list went on there. */
+  box-shadow: 0 max(12px, env(safe-area-inset-bottom)) 0 var(--sheet);
   translate: 0 calc(-1 * clamp(0px, var(--sheet-dy, 0px), var(--half-down, 0px)));
   transition: translate var(--sheet-clock, var(--sheet-move) var(--sheet-ease));
 }
