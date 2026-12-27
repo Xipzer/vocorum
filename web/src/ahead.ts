@@ -9,14 +9,33 @@ const KEY = 'askAhead'
 // An answer older than this is nobody's: something else than the start asks.
 const MOST_MS = 10_000
 
-/** The next start of this person asks for the state with these words (what the device keeps of it: kept-answer.ts). */
-export function askAhead(state: string) {
-  try { localStorage.setItem(KEY, JSON.stringify({ owner: lastOwner(), state })) } catch { /* It asks once its script is read. */ }
+/** `state`: what the device keeps of it (kept-answer.ts). `more`: what this page adds to the question for a start's chat,
+ *  behind the words the small script knows by itself. */
+type Next = { owner: string | null; state: string; more?: string }
+const kept = (): Next | null => {
+  try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
 }
+const keep = (next: Next) => {
+  try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* It asks once its script is read. */ }
+}
+
+/** The next start of this person asks for the state with these words. */
+export const askAhead = (state: string) => keep({ ...kept(), owner: lastOwner(), state })
 export const forgetAhead = () => localStorage.removeItem(KEY)
+
+// A page that asks for that chat in other words than the small script has it do so from the next start on.
+const CHAT = /^\/client\/channels\/(\d+)\/messages\?limit=50&read=\d+(.*)$/
+let learnt = false
+function learn(path: string) {
+  const [, chat, more] = CHAT.exec(path) ?? [], next = kept()
+  if (learnt || !chat || !next || performance.now() > MOST_MS || location.hash !== `#/c/${chat}`) return
+  learnt = true
+  if ((next.more ?? '') !== more) keep({ ...next, more })
+}
 
 /** The answer to this question, if it was asked ahead; `ask` where it was not, or came to nothing. */
 export function askedAhead(path: string, headers: Headers, signal: AbortSignal | null | undefined, ask: () => Promise<Response>): Promise<Response> {
+  learn(path)
   const all = (globalThis as { askedAhead?: Record<string, Asked> }).askedAhead, one = all?.[path]
   if (!one) return ask()
   delete all[path]

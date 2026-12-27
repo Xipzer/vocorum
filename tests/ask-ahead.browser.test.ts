@@ -79,6 +79,28 @@ test.skipIf(!behaviour)('what this page would ask in other words it asks itself,
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('a page that asks for its chat in other words teaches the next start, and what nobody took is let go', async () => {
+  const p = await kept()
+  try {
+    // As after an update whose page adds something to that question, or no longer does.
+    await p.evaluate(() => localStorage.setItem('askAhead', JSON.stringify({ ...JSON.parse(localStorage.getItem('askAhead')!), more: '&nobody=1' })))
+    await p.goto('about:blank')
+    const ended: string[] = [], began = Date.now()
+    p.on('requestfailed', (r) => { if (r.url().includes('&nobody=1')) ended.push(r.url()) })
+    await p.route(/&nobody=1/, () => {})
+    await start(p)
+    await p.getByText('The reducer skipped turns with').waitFor()
+    await expect.poll(async () => JSON.parse((await next(p))!).more, { timeout: 5000 }).toBe('')
+    await expect.poll(() => ended.length, { timeout: 15_000 }).toBe(1)
+    expect(Date.now() - began).toBeGreaterThan(9000)
+    await p.goto('about:blank')
+    await start(p)
+    await p.getByText('The reducer skipped turns with').waitFor()
+    // All of them were its own questions.
+    expect(await p.evaluate(() => Object.keys((window as any).askedAhead))).toEqual([])
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour)('nobody is asked for who is not signed in here, nor in a guest\'s page', async () => {
   const p = await kept()
   try {

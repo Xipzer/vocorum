@@ -75,6 +75,8 @@ if (!guest) (function () {
     ask('/client/auth/status', {})
     ask('/client/state', { 'x-vocorum-state': next.state })
     var chat = /^#\/c\/(\d+)$/.exec(location.hash), seen = JSON.parse(localStorage.getItem('seen:' + owner)) || {}
-    if (chat) ask('/client/channels/' + chat[1] + '/messages?limit=50&read=' + (seen[chat[1]] || '0'), { 'x-vocorum-had': '' })
+    if (chat) ask('/client/channels/' + chat[1] + '/messages?limit=50&read=' + (seen[chat[1]] || '0') + (next.more || ''), { 'x-vocorum-had': '' })
+    // What nobody has taken by then (ahead.ts) holds none of the browser's few connections any longer.
+    setTimeout(function () { for (var path in asked) asked[path].stop.abort() }, 10000)
   } catch (e) {}
 })()
