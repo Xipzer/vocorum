@@ -1,4 +1,4 @@
-// "Ask agent" beside something that is wrong (a service, an old hub backup): a filled-in message to the thread
+// "Ask agent" beside something that is wrong (a service, an old live copy): a filled-in message to the thread
 // that looks after it. Both can be changed, and nothing goes out before Send.
 
 import { useState } from 'react'

@@ -1,4 +1,4 @@
-// A copy of the hub on another computer that has stopped is told in the thread the owner chose:
+// The live copy of the hub on another computer that has stopped is told in the thread the owner chose:
 // once at six hours, once more each day, once when it is well again (src/copy-alarm.ts).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -65,11 +65,11 @@ test('the sender is dead: once at six hours, once more each day, once when it is
   await pass(6 * HOUR - MINUTE)
   expect(await said()).toEqual([])
   await pass(23 * HOUR)
-  expect(await said()).toEqual([`The copy of this hub on attic is 6 hours old. The last whole one is from ${at(last)}. Nothing says why: what sends it is not running, or still busy with one copy.`])
+  expect(await said()).toEqual([`The live copy of this hub on attic is 6 hours old. The last whole one is from ${at(last)}. Nothing says why: what sends it is not running, or still busy with one copy.`])
   await pass(48 * HOUR)
   expect((await said()).map((m) => /is (\d+ \w+) old/.exec(m)![1])).toEqual(['6 hours', '30 hours', '2 days'])
   await pass(2 * HOUR, true)
-  expect((await said()).slice(3)).toEqual([`The copy of this hub on attic is up to date again, after standing still since ${at(last)}.`])
+  expect((await said()).slice(3)).toEqual([`The live copy of this hub on attic is up to date again, after standing still since ${at(last)}.`])
 })
 
 test('the other computer is off: one message, which says so', async () => {
@@ -174,5 +174,5 @@ test('a report that cannot be read any more: the last one stands and grows old',
 test('never a whole copy, and the reasons a sender gives', async () => {
   copy = { cutAt: null, stopped: 'limit', limit: 11_500_000_000 }
   await pass(7 * HOUR)
-  expect(await said()).toEqual(['There is no whole copy of this hub on attic. It has reached its limit of 11.5 GB and does not go on by itself.'])
+  expect(await said()).toEqual(['There is no whole live copy of this hub on attic. It has reached its limit of 11.5 GB and does not go on by itself.'])
 })

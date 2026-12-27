@@ -18,7 +18,7 @@ import { liveRows } from './live-rows.ts'
 import { useScrollAnchor } from './scroll-anchor.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
-import { HubCopies, useCopyTrouble } from './Replicas.tsx'
+import { FailedBackup, HubCopies, useCopyTrouble } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { useMachineName, useStore } from './store.ts'
@@ -173,6 +173,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
           )
         })}
       </div>
+      <FailedBackup />
       <HubCopies />
     </section>
   )

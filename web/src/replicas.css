@@ -1,4 +1,4 @@
-/* A hub backup's one line (Replicas.tsx), last on its machine's card. */
+/* A live copy's one line (Replicas.tsx), last on its machine's card. */
 .db-copy { display: flex; align-items: center; gap: 8px; min-width: 0; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .db-copy > .st { width: 6px; height: 6px; }
 .db-copy > .st.ok { background: var(--ok); }
@@ -7,9 +7,9 @@
 .db-copy.bad, .db-copy.bad b { color: var(--danger-text); }
 .db-machines ~ .db-copy { margin-top: 8px; padding-inline: 12px; }
 .db-machines + .db-copy { margin-top: 12px; }
-.button.ask-agent { flex: none; background: var(--fill-control-hover); }
+.button:is(.ask-agent, .to-backup) { flex: none; background: var(--fill-control-hover); }
 .button.ask-agent > svg { color: var(--accent-mark); }
-@media (hover: hover) { .button.ask-agent:hover { background: var(--fill-press); } }
+@media (hover: hover) { .button:is(.ask-agent, .to-backup):hover { background: var(--fill-press); } }
 /* The card it opens (AskAgent.tsx): beside the button on a computer, a sheet on touch. */
 .sheet.ask-sheet { padding: 16px; }
 .sheet-layer:not(.phone) .sheet.ask-sheet { width: 442px; max-width: calc(100vw - 16px); }

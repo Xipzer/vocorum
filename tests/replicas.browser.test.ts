@@ -1,4 +1,4 @@
-// A hub's backup on another machine is one line on that machine's card (Replicas.tsx), never a tab: its age and last test
+// A live copy of the hub on another machine is one line on that machine's card (Replicas.tsx), never a tab: its age and last test
 // restore while it works, and red with Ask agent and a count on the Machines button once it needs him.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -29,7 +29,7 @@ test.skipIf(!behaviour)('one line on the machine that holds it; old or unproven 
     await f.go(p, NO_CHAT)
     await button(p).click()
     expect((await p.locator('.machines-panel [role=tab]').allInnerTexts()).map((t) => t.trim())).toEqual(['Stats', 'Services', 'Logs', 'Usage'])
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup \d+ seconds? old, test restore passed yesterday$/)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy \d+ seconds? old, test restore passed yesterday$/)
     expect(await line(p, 'Studio').count()).toBe(0)
     expect(await button(p).getAttribute('aria-label')).toBe('Machines: 1 healthy')
     // An hour is not old; a second more is.
@@ -37,29 +37,29 @@ test.skipIf(!behaviour)('one line on the machine that holds it; old or unproven 
     await expect.poll(() => line(p, 'Laptop').innerText()).toContain('58 minutes old')
     expect(await button(p).locator('.count-badge').count()).toBe(0)
     changed({ laptop: copy(9 * 86_400 + 60, { verify: passed(9), stopped: { why: 'limit', bytes: 11_500_000_000 } }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup has stopped, over its 11\.5 GB limit, last copy 9 days old\s+Ask agent$/)
-    expect(await button(p).getAttribute('aria-label')).toBe('Machines: 1 healthy, a hub backup needs you')
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy has stopped, over its 11\.5 GB limit, last copy 9 days old\s+Ask agent$/)
+    expect(await button(p).getAttribute('aria-label')).toBe('Machines: 1 healthy, a live copy needs you')
     expect(await button(p).locator('.count-badge').innerText()).toBe('1')
     expect((await p.locator('.machines-panel .dashboard-tabs [role=tab]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Stats 1', 'Services', 'Logs', 'Usage'])
     // Switched off on purpose is no fault; a disk without room is one only once the copy is old.
     changed({ laptop: copy(9 * 86_400 + 60, { verify: passed(9), stopped: { why: 'off' } }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup switched off, last copy 9 days old')
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Live copy switched off, last copy 9 days old')
     await expect.poll(() => button(p).locator('.count-badge').count()).toBe(0)
     changed({ laptop: copy(1500, { verify: passed(), stopped: { why: 'disk' } }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup 25 minutes old, waiting: the disk there is full')
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Live copy 25 minutes old, waiting: the disk there is full')
     changed({ laptop: copy(7300, { verify: passed(), stopped: { why: 'disk' } }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup is 2 hours old\. The disk there is full\.\s+Ask agent$/)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy is 2 hours old\. The disk there is full\.\s+Ask agent$/)
     changed({ laptop: copy(1500, { verify: passed(), stopped: { why: 'failed' } }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup 25 minutes old, waiting: the last try failed')
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Live copy 25 minutes old, waiting: the last try failed')
     changed({ laptop: copy(7300, { verify: passed(), stopped: { why: 'away' } }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup is 2 hours old\. It does not answer\.\s+Ask agent$/)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy is 2 hours old\. It does not answer\.\s+Ask agent$/)
     changed({ laptop: copy(3, { verify: { ok: false, at: Date.now(), seconds: 8 } }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup failed its test restore\. It is \d+ seconds? old\./)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy failed its test restore\. It is \d+ seconds? old\./)
     changed({ laptop: copy(null) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup has not arrived yet\./)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy has not arrived yet\./)
     // One on a machine that is not in the list is still said.
     changed({ laptop: copy(2, { verify: { ok: true, at: Date.now() + 1000, seconds: 8 } }), attic: copy(2 * 86_400) })
-    await expect.poll(() => p.locator('.machines-panel .db-panel > .db-copy').innerText()).toMatch(/^Hub backup on Attic is 2 days old\./)
+    await expect.poll(() => p.locator('.machines-panel .db-panel > .db-copy').innerText()).toMatch(/^Live copy on Attic is 2 days old\./)
     // Two of them keep their places, whichever the sender names first.
     const order = () => p.locator('.machines-panel .db-panel > .db-copy').evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.copy))
     changed({ shed: copy(5), attic: copy(6) })
@@ -79,10 +79,10 @@ test.skipIf(!behaviour)('a machine that is off has a day before its copy is call
     await machines(p, () => ({ laptop: copy(20 * 3600, { verify: passed() }) }), false)
     await f.go(p, NO_CHAT)
     await button(p).click()
-    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup 20 hours old, test restore passed yesterday')
+    await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Live copy 20 hours old, test restore passed yesterday')
     expect(await button(p).locator('.count-badge').count()).toBe(0)
     changed({ laptop: copy(25 * 3600, { verify: passed() }) })
-    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('Hub backup is 1 day old.')
+    await expect.poll(() => line(p, 'Laptop').innerText()).toContain('Live copy is 1 day old.')
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -99,7 +99,7 @@ test.skipIf(!behaviour)('only a later restore can clear a failure, independently
     await expect.poll(() => line(p, 'Laptop').innerText()).toContain('It is 1 minute old')
     expect(await line(p, 'Laptop').innerText()).toContain('failed its test restore')
     changed(made(at + 4000, true, at + 4000))
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup \d+ seconds? old, test restore passed today$/)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy \d+ seconds? old, test restore passed today$/)
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -124,7 +124,7 @@ test.skipIf(!behaviour)('its age grows on by itself, whatever the clock says; wh
     await expect.poll(() => line(p, 'Laptop').innerText()).toContain('5 minutes old')
     await close()
     await p.clock.fastForward(3_600_000)
-    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup 1 hour old when last seen/)
+    await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Live copy 1 hour old when last seen/)
     expect(await button(p).locator('.count-badge').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
@@ -147,7 +147,7 @@ test.skipIf(!ready)('Ask agent opens a filled-in message to the thread that look
     const to = card.locator('.ask-to')
     expect(await to.locator('b').innerText()).toBe(f.demo.thread.name)
     const text = card.getByRole('textbox', { name: 'Message' })
-    expect(await text.inputValue()).toBe("The hub's backup on Laptop has stopped, over its 11.5 GB limit. Find the cause and fix it, then check that a new copy arrives and restores.")
+    expect(await text.inputValue()).toBe("The live copy of the hub on Laptop has stopped, over its 11.5 GB limit. Find the cause and fix it, then check that a new copy arrives and restores.")
     // Escape puts it away and sends nothing; the keyboard is back on the button.
     await p.keyboard.press('Escape')
     await card.waitFor({ state: 'detached' })
@@ -169,7 +169,7 @@ test.skipIf(!ready)('Ask agent opens a filled-in message to the thread that look
 }, 60_000)
 
 for (const theme of ['dark', 'vocorum'] as const) for (const size of ['desktop', 'phone'] as const)
-  test.skipIf(!stills)(`stills: backups, ${size}, ${theme}`, async () => {
+  test.skipIf(!stills)(`stills: live copies, ${size}, ${theme}`, async () => {
     const p = await f.page(size, theme === 'dark' ? { theme } : {})
     try {
       await machines(p, () => ({ studio: copy(4, { verify: passed() }), laptop: copy(9 * 86_400 + 60, { unit: 'hub-copy@laptop.service', stopped: { why: 'limit', bytes: 11_500_000_000 } }) }))

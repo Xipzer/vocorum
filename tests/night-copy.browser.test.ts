@@ -165,3 +165,36 @@ test.skipIf(!behaviour)('a device that cannot confirm asks the one that can', as
   expect(await page.getByRole('button', { name: 'Show', exact: true }).count()).toBe(0)
   await p.context().close()
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Machines says it only when it failed, with the way to its page: ${size}`, async () => {
+  const p = await f.page(size, { theme: 'dark' })
+  let now: Partial<BackupView> = STATES.failed
+  await p.route('**/client/backup', (r) => r.fulfill({ json: { running: false, found, ...now } }))
+  await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'Studio', online: true, running: 2, waiting: 0, failed: 0 }], sessions: [] } }))
+  const machines = async () => {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
+    await p.locator('.machines-button').first().click()
+    await p.locator('.machines-panel .db-machine').first().waitFor()
+  }
+  await machines()
+  const line = p.locator('.machines-panel .db-copy')
+  await line.waitFor()
+  await p.waitForTimeout(600)
+  await still(p, `backup-machines-${size}`)
+  if (behaviour) {
+    expect((await line.innerText()).replace(/\s+/g, ' ')).toBe(`The last backup failed. ${FULL} Open`)
+    expect(await wide(p)).toBeLessThanOrEqual(0)
+    await line.getByRole('button', { name: 'Open Settings, Backup' }).click()
+    await p.locator('.settings-layer').getByText(FULL).waitFor()
+    for (now of [STATES.normal, STATES.away, STATES.off]) {
+      const read = p.waitForResponse('**/client/backup')
+      await p.reload()
+      await machines()
+      await read
+      await p.waitForTimeout(200)
+      expect(await line.count()).toBe(0)
+    }
+  }
+  await p.context().close()
+}, 90_000)

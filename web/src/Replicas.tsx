@@ -1,13 +1,18 @@
-// The hub's backups on other machines (src/replica-status.ts). Each is one line on the card of the machine that holds
-// it, and counts on the Machines button while it is old or failed its test restore. One that works needs no page.
+// The live copies of the hub on other machines (src/replica-status.ts). Each is one line on the card of the machine that
+// holds it, and counts on the Machines button while it is old or failed its test restore. One that works needs no page.
+// "Backup" is the nightly one alone (SettingsBackup.tsx), which is said here only when it failed.
 
-import { useEffect, useReducer } from 'react'
+import { useEffect, useReducer, useState } from 'react'
+import { api } from './api.ts'
 import { AskAgent, type Ask } from './AskAgent.tsx'
+import { knownBackup, useKnown } from './known.ts'
 import { lastRead } from './last-read.ts'
+import { goTo } from './layers.ts'
 import { Unread } from './LoadingRows.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { dateTime } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
+import { failedBackup } from '../../src/night-copy-types.ts'
 import { copyTrouble, replicaAge, type ReplicaSamples, type Stopped } from '../../src/replica-health.ts'
 
 type Copy = ReplicaSamples[string]
@@ -69,7 +74,7 @@ function CopyLine({ name, copy, online, away, named }: { name: string; copy: Cop
   const seconds = replicaAge(copy, performance.now())
   const trouble = away ? null : copyTrouble(copy, seconds, online)
   const on = machineName(name)
-  const what = named ? `Hub backup on ${on}` : 'Hub backup'
+  const what = named ? `Live copy on ${on}` : 'Live copy'
   const { stopped } = copy, off = stopped?.why === 'off', waits = stopped && WAITS[stopped.why]
   const old = trouble === 'old', last = seconds === null ? '' : `last copy ${span(seconds)} old`
   const bold = trouble === 'none' ? `${what} has not arrived yet.` : old ? `${what} is ${span(seconds!)} old.` : trouble === 'unproven' ? `${what} failed its test restore.` : trouble === 'stopped' ? `${what} has stopped,` : what
@@ -81,7 +86,7 @@ function CopyLine({ name, copy, online, away, named }: { name: string; copy: Cop
     : `${seconds === null ? 'not seen yet' : `${span(seconds)} old`}${away ? ' when last seen' : ''}${proof?.ok ? `, test restore passed ${day(proof.at)}` : ', not tested yet'}`
   const ask = (): Ask => ({
     threads: store.data.services?.find((s) => s.unit === copy.unit)?.threads ?? [],
-    text: `The hub's backup on ${on} ${trouble === 'none' ? 'has never arrived' : trouble === 'stopped' ? `has stopped, ${limit(stopped!)}` : old ? `is ${span(seconds!)} old` : 'failed its last test restore'}${waits ? `: ${waits}` : ''}. Find the cause and fix it, then check that a new copy arrives and restores.`,
+    text: `The live copy of the hub on ${on} ${trouble === 'none' ? 'has never arrived' : trouble === 'stopped' ? `has stopped, ${limit(stopped!)}` : old ? `is ${span(seconds!)} old` : 'failed its last test restore'}${waits ? `: ${waits}` : ''}. Find the cause and fix it, then check that a new copy arrives and restores.`,
     ...(copy.unit && { read: `Look at ${copy.unit}${copy.cutAt ? `, last copy ${dateTime(copy.cutAt)}` : ''}.` }),
   })
   return (
@@ -104,7 +109,23 @@ export function HubCopies({ machine }: { machine?: string }) {
   const active = names.length > 0
   useEffect(() => active ? watch(redraw) : undefined, [active])
   // A machine that held one keeps the room of its line until the hub says how old it is.
-  if (!replicas && machine && holders.get()?.value.some((name) => same(name, machine))) return <div className="db-copy" aria-hidden="true"><i className="st idle" /><span><Unread of="Hub backup 4 minutes old, test restore passed today" /></span></div>
+  if (!replicas && machine && holders.get()?.value.some((name) => same(name, machine))) return <div className="db-copy" aria-hidden="true"><i className="st idle" /><span><Unread of="Live copy 4 minutes old, test restore passed today" /></span></div>
   if (!replicas || !active) return null
   return <>{names.map((name) => <CopyLine key={name} name={name} copy={replicas[name]!} online={machineOf(machines, name)?.online !== false} away={away} named={!machine} />)}</>
+}
+
+/** The hub's own backup, once it failed: why, and the way to its page. */
+export function FailedBackup() {
+  const offered = useStore((d) => d.state?.hub_owner !== false && d.state?.features?.includes('backup') === true)
+  const [now, setNow] = useState(() => knownBackup.get('') ?? null)
+  useKnown(knownBackup, '', now)
+  useEffect(() => offered ? whileSeen(() => void api.backup().then(setNow, () => {}), 600_000) : undefined, [offered])
+  const why = offered && now ? failedBackup(now) : undefined
+  return why ? (
+    <div className="db-copy bad">
+      <i className="st failed" aria-hidden="true" />
+      <span><b>The last backup failed.</b> {why}</span>
+      <button type="button" className="button to-backup" aria-label="Open Settings, Backup" onClick={() => goTo('#/settings/backup')}>Open</button>
+    </div>
+  ) : null
 }

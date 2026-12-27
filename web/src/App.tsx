@@ -444,7 +444,7 @@ function useBarItems(): BarItem[] {
   const waiting = waits.rows.length
   const services = useServiceCounts()
   const oldCopies = useCopyTrouble()
-  const machines = [services.label, oldCopies.length > 0 && (oldCopies.length === 1 ? 'a hub backup needs you' : `${oldCopies.length} hub backups need you`)].filter(Boolean).join(', ')
+  const machines = [services.label, oldCopies.length > 0 && (oldCopies.length === 1 ? 'a live copy needs you' : `${oldCopies.length} live copies need you`)].filter(Boolean).join(', ')
   const inbox = useInboxCount().bell
   if (useGuest()) return []
   return [

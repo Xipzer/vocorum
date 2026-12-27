@@ -18,7 +18,7 @@ without it nobody can open that backup. You can see it again in **Settings, Back
 
 - It is made after 03:30, or soon after the next start if the computer was off. Seven nights and four weeks are kept.
 - A drive that is not plugged in is no fault: the next night catches up.
-- The hub tells you when none has worked for three days.
+- The hub tells you when none has worked for three days. **Machines, Stats** says it as soon as one failed.
 - `vocorum backup --nightly` says the same in a terminal. There you can also choose another computer that you reach
   by SSH without a password: `vocorum backup --nightly sftp:sam@example.com:/backups/vocorum`.
 
@@ -72,9 +72,9 @@ restic -r ~/.vocorum/backups/nightly --insecure-no-password restore latest --tar
 
 What comes out is a whole backup: `vocorum restore ~/vocorum-backup`. It holds the hub's keys, so delete it afterwards.
 
-## A copy that is always up to date
+## The live copy
 
-If you run something that copies the hub's folder to another computer all the time, it can tell the hub about it. After each whole copy that the other computer has confirmed, it writes `~/.vocorum/replicas.json`:
+This is no backup, and the hub does not make it. If you run something that copies the hub's folder to another computer all the time, it can tell the hub about it. After each whole copy that the other computer has confirmed, it writes `~/.vocorum/replicas.json`:
 
 ```json
 { "attic": { "cutAt": 1797902505966, "stopped": null, "verify": { "ok": true, "at": 1797900000000, "seconds": 41 } } }
@@ -85,7 +85,7 @@ If you run something that copies the hub's folder to another computer all the ti
 - `verify`: the last test restore, if you make them.
 - `unit`: the systemd service that makes the copies, if there is one. **Ask agent** on that line then goes to the thread that looks after it.
 
-The app shows each copy and its age on the card of its computer, under **Machines, Stats**. To be told when one stops, name a thread, then restart the hub:
+The app shows it and its age as **Live copy** on the card of its computer, under **Machines, Stats**. To be told when one stops, name a thread, then restart the hub:
 
 ```bash
 vocorum config set copyAlerts <thread id or link>

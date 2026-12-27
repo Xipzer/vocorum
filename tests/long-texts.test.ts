@@ -34,7 +34,7 @@ const LONGER: Array<[why: string, texts: string[]]> = [
   ['said to an agent, not to the person', [
     'web/src/FirstSteps.tsx: On the computer running my',
     'web/src/FirstSteps.tsx: Move my Discord history into',
-    'web/src/Replicas.tsx: The hub\'s backup on …',
+    'web/src/Replicas.tsx: The live copy of the hub',
     'src/briefing.ts: … names a file ("path"):',
   ]],
   ['a warning that has to say its danger and what to do, with no control beside it that says either', [

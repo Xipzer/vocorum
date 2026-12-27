@@ -1,4 +1,4 @@
-// Says in a thread that a copy of the hub on another computer has stopped (config copyAlerts).
+// Says in a thread that the live copy of the hub on another computer has stopped (config copyAlerts).
 //
 // The measure is the newest whole copy the other computer has confirmed (replicas.json), and how
 // old it is by now. A sender that died, one that fails and a computer that is off all come to the
@@ -76,11 +76,11 @@ export class CopyAlarm {
       if (age >= LATE_MS && watched >= SEEN_MS) {
         const days = Math.floor((age - LATE_MS) / AGAIN_MS)
         if (known && known.cutAt === cutAt && known.days >= days) continue
-        const last = cutAt === null ? `There is no whole copy of this hub on ${name}.` : `The copy of this hub on ${name} is ${long(age)} old. The last whole one is from <t:${Math.floor(cutAt / 1000)}:f>.`
+        const last = cutAt === null ? `There is no whole live copy of this hub on ${name}.` : `The live copy of this hub on ${name} is ${long(age)} old. The last whole one is from <t:${Math.floor(cutAt / 1000)}:f>.`
         await this.say([name, cutAt, days], `${last} ${why(name, stopped)}`)
         await db.execute({ sql: 'INSERT INTO copy_alarms (copy, cut_at, days) VALUES (?, ?, ?) ON CONFLICT(copy) DO UPDATE SET cut_at = excluded.cut_at, days = excluded.days', args: [name, cutAt, days] })
       } else if (known && cutAt !== null && cutAt !== known.cutAt && age < LATE_MS) {
-        await this.say([name, known.cutAt, 'well'], `The copy of this hub on ${name} is up to date again${known.cutAt === null ? '' : `, after standing still since <t:${Math.floor(known.cutAt / 1000)}:f>`}.`)
+        await this.say([name, known.cutAt, 'well'], `The live copy of this hub on ${name} is up to date again${known.cutAt === null ? '' : `, after standing still since <t:${Math.floor(known.cutAt / 1000)}:f>`}.`)
         await db.execute({ sql: 'DELETE FROM copy_alarms WHERE copy = ?', args: [name] })
       }
     }

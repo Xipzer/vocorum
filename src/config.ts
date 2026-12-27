@@ -71,8 +71,8 @@ export type HubConfig = {
   updatesWhileBusy?: true | null
   // With updates 'auto': how many hours lie between two installs by itself (updates.ts keptUntil); 0: none. Absent: three.
   updatesApart?: number | null
-  // The thread that is told when a copy of this hub on another computer has stopped (copy-alarm.ts).
-  // Absent: only Machines, Copies shows it.
+  // The thread that is told when the live copy of this hub on another computer has stopped (copy-alarm.ts).
+  // Absent: only Machines, Stats shows it.
   copyAlerts?: string | null
   // Signed UI bundles for the desktop app (ui-bundles.ts): a folder the signer writes and the hub
   // only reads. Absent: none are offered.
