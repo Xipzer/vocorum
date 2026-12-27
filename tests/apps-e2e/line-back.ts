@@ -12,7 +12,9 @@
 // works: the same as stands, and the hub works on the change for twenty seconds. upload: files go up over a slow line as the event
 // stream begins anew. press: an agent's button in the tunnel, each second time heard by the hub, whose answer is lost.
 // change: he makes a new channel private in its settings; what the hub got and what the page says. After it which of the above
-// it is: stands, works, tunnel or dies. message: he sends one on a line that died; press takes dies too.
+// it is: stands, works, tunnel, dies, or wakes: as works, and the hub stands still for two seconds again once it woke.
+// message: he sends one on a line that died. press takes dies too, and works: the hub is at work on it for fifteen
+// seconds and stands still from the second to the eleventh; `joined`: how many more came for it meanwhile.
 
 import net from 'node:net'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Events, type AnyThreadChannel } from 'discord.js'
@@ -27,7 +29,7 @@ async function relay(port: number) {
   const open = new Set<net.Socket>()
   const dead = new Set<net.Socket>(), unheard = new Set<net.Socket>()
   let carries = true
-  let held: Array<() => void> | undefined
+  let held: Array<{ from: net.Socket; goes: () => void }> | undefined, late: Set<net.Socket> | undefined
   let came = 0, bytes = 0, up = 0, rate = 0, free = 0
   const server = net.createServer((from) => {
     came++
@@ -36,7 +38,7 @@ async function relay(port: number) {
     if (lost) hub.destroy()
     for (const [a, b] of [[from, hub], [hub, from]] as const) {
       const goes = (part: Buffer) => {
-        if (held) held.push(() => b.write(part))
+        if (held && (!late || late.has(from))) held.push({ from, goes: () => b.write(part) })
         else if (!lost && (a === from && unheard.has(from) || carries && !dead.has(from))) b.write(part)
       }
       a.on('data', (part) => {
@@ -62,7 +64,23 @@ async function relay(port: number) {
     goes() { carries = false; for (const s of open) s.resetAndDestroy() },
     comes() { carries = true },
     /** What comes meanwhile is kept, and goes on after `ms`: a hub that stands still. */
-    async stands(ms: number) { held = []; await sleep(ms); const all = held; held = undefined; for (const goes of all) goes() },
+    async stands(ms: number, first?: () => Promise<unknown>) {
+      const was = new Set(open)
+      held = []
+      await sleep(ms)
+      // The connections made meanwhile go on before those that were there, until `first` ends: a hub answers them in any order.
+      if (first) {
+        const all = held
+        late = was
+        held = all.filter((one) => was.has(one.from))
+        for (const one of all) if (!was.has(one.from)) one.goes()
+        await first()
+        late = undefined
+      }
+      const all = held
+      held = undefined
+      for (const one of all) one.goes()
+    },
     /** Neither what is open nor what is new carries anything, without a word. */
     leaves(heard = false) { for (const s of open) { dead.add(s); if (heard) unheard.add(s) } carries = false },
     dies() { for (const s of open) dead.add(s) },
@@ -79,13 +97,18 @@ link.searchParams.set('a', ELSEWHERE)
 const run = await launchLinux({ app: app!, link: link.href })
 const sockets = () => [...(hub.hub.events as unknown as { sockets: Map<unknown, unknown> }).sockets.keys()]
 const streams = () => sockets().length
+/** Waits for an event stream that is not among those there now. */
+const anew = () => {
+  const old = sockets()
+  return () => until('a new event stream', 5_000, () => sockets().some((one) => !old.includes(one)), 2).then(() => sleep(20), () => {})
+}
 // What is asked with `works` in its address the hub begins to answer twenty seconds later, and all else at once.
 const [tls] = (hub.hub.privateListener as unknown as { servers: import('node:http').Server[] }).servers
 const answers = tls!.listeners('request') as Array<(...of: unknown[]) => void>
 tls!.removeAllListeners('request')
 const changes: string[] = []
 tls!.on('request', (request, response) => { if (request.method === 'PUT' && request.url?.endsWith('/private')) changes.push(request.url) })
-tls!.on('request', (request, response) => void setTimeout(() => { for (const one of answers) one.call(tls, request, response) }, request.url?.includes('&works') || seen === 'works' && request.url?.endsWith('/private') ? 20_000 : 0))
+tls!.on('request', (request, response) => void setTimeout(() => { for (const one of answers) one.call(tls, request, response) }, request.url?.includes('&works') || (seen === 'works' || seen === 'wakes') && request.url?.endsWith('/private') ? 20_000 : 0))
 const until = async (what: string, ms: number, is: () => boolean | Promise<boolean>, step = 5) => {
   const began = performance.now()
   while (!(await is())) {
@@ -130,20 +153,23 @@ try {
       const channel = await hub.demo.kimaki.guild.channels.create({ name: `change-${i}` })
       await run.eval(`(location.hash = '#/c/${channel.id}', 1)`)
       const add = `[...document.querySelectorAll('.chat button')].find((b) => b.textContent.includes('Add members or roles'))`
-      await until('the way to its settings', 30_000, () => run.eval<boolean>(`Boolean(${add})`), 200)
-      await run.eval(`(${add}.click(), 1)`)
       const choice = `document.querySelector('.settings-layer [role=switch][aria-label="Private channel"], .settings-layer label [role=switch]')`
-      await until('the switch', 20_000, () => run.eval<boolean>(`Boolean(${choice})`), 200)
+      // The page can be drawn anew between the look and the press.
+      await until('the switch', 50_000, () => run.eval<boolean>(`(!${choice} && ${add}?.click(), Boolean(${choice}))`), 400)
       await sleep(5_000)
       const heard = seen === 'tunnel' && i % 2 === 1, had = changes.length
-      if (seen === 'works') void sleep(1_000).then(() => line.stands(10_000))
+      // Awake for as long as the new event stream needs, or longer.
+      const awake = [0, 5, 20, 50, 200, 1_000][i % 6]!
+      const newer = anew()
+      if (seen === 'works') void sleep(1_000).then(() => line.stands(10_000, newer))
+      else if (seen === 'wakes') void sleep(1_000).then(() => line.stands(10_000, newer)).then(() => awake && sleep(awake)).then(() => line.stands(2_000))
       else if (seen === 'stands') void line.stands(10_000)
       else if (seen === 'dies') line.dies()
       else { line.leaves(heard); void sleep(12_000).then(() => line.comes()) }
       await run.eval(`(window.words = [], ((began) => { const look = () => { for (const one of document.querySelectorAll('[role=alert]')) { const said = one.textContent.trim(); if (said && !window.words.some((w) => w[1] === said)) window.words.push([Math.round(performance.now() - began), said]) } }; clearInterval(window.looks); window.looks = setInterval(look, 50) })(performance.now()), ${choice}.click(), 1)`)
       await sleep(30_000)
       const isPrivate = await run.eval(`${choice}?.getAttribute('aria-checked')`)
-      console.log(JSON.stringify({ page, seen, heard, hubGot: changes.length - had, said: await run.eval('window.words'), shows: isPrivate, off: await run.eval(`Boolean(${choice}?.disabled)`) }))
+      console.log(JSON.stringify({ page, seen, ...(seen === 'wakes' && { awake }), heard, hubGot: changes.length - had, said: await run.eval('window.words'), shows: isPrivate, off: await run.eval(`Boolean(${choice}?.disabled)`) }))
       line.buries()
       await run.eval(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), location.reload(), 1)`)
       await sleep(4_000)
@@ -156,6 +182,19 @@ try {
       pressed++
       void i.deferUpdate().catch(() => {})
     })
+    // The hub is not done with the first press as the page asks for it again: that one joins it.
+    let joined = 0, busy = 0
+    const { attempts } = hub.hub, interaction = attempts.interaction.bind(attempts)
+    if (seen === 'works') attempts.interaction = ((user, attempt, asked, what, start, answer) => {
+      if (busy) joined++
+      return interaction(user, attempt, asked, what, start, async (id, before) => {
+        busy++
+        const said = await answer(id, before)
+        await sleep(15_000)
+        busy--
+        return said
+      })
+    }) as typeof interaction
     const ask = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('ask:tunnel').setLabel('Go on then').setStyle(ButtonStyle.Primary))
     await ((await hub.demo.bot.channels.fetch(hub.demo.thread.id)) as AnyThreadChannel).send({ content: 'Shall I?', components: [ask] })
     await run.eval(`(location.hash = '#/c/${hub.demo.thread.id}', 1)`)
@@ -164,8 +203,10 @@ try {
       await sleep(5_000)
       const press = `[...document.querySelectorAll('.message button:not([disabled])')].find((b) => b.textContent.includes('Go on then'))`
       await until('the button', 20_000, () => run.eval<boolean>(`Boolean(${press})`), 200)
-      const [before, heard] = [pressed, i % 2 === 1]
+      const [before, heard, newer] = [pressed, i % 2 === 1, anew()]
+      joined = 0
       if (seen === 'dies') line.dies()
+      else if (seen === 'works') void sleep(1_000).then(() => line.stands(10_000, newer))
       else line.leaves(heard)
       await run.eval(`(${press}.click(), 1)`)
       if (seen !== 'dies') await sleep(12_000)
@@ -176,7 +217,7 @@ try {
       const at = Math.round(performance.now() - began)
       // Long enough for a second one, if there were any.
       await sleep(25_000)
-      rows.push({ heardInTheTunnel: inside, afterLine: at, pressed: pressed - before, said: await run.eval('[...document.querySelectorAll("[role=alert]")].map((e) => e.textContent)') })
+      rows.push({ ...(seen === 'works' && { joined }), heardInTheTunnel: inside, afterLine: at, pressed: pressed - before, said: await run.eval('[...document.querySelectorAll("[role=alert]")].map((e) => e.textContent)') })
       line.buries()
     }
     for (const row of rows) console.log(JSON.stringify({ page, ...(row as object) }))
