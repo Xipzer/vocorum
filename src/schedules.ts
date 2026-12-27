@@ -14,7 +14,7 @@ import { HttpError } from './auth.ts'
 import type { InStatement, ResultSet } from './sqlite.ts'
 import { JSON_LIMIT, match, readBody, readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
-import { messageText, type Viewer } from './client-api.ts'
+import { messageText, startOf, type Viewer } from './client-api.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { schedulesRun } from './rehearsal.ts'
 import { runWords } from './run-words.ts'
@@ -75,6 +75,8 @@ export const SCHEDULE_EDIT_FEATURE = 'schedule-edit'
 export const SCHEDULE_ATTEMPTS_FEATURE = 'schedule-attempts'
 // POST /client/schedules takes attachmentIds and descriptions, as a message does.
 export const SCHEDULE_FILES_FEATURE = 'schedule-files'
+// It takes `start` too: the model the thread begins on.
+export const SCHEDULE_START_FEATURE = 'schedule-start'
 // A failed message with no receipt kept either way: only its person can say it may go again.
 export class MayHaveSent extends Error {
   constructor() { super('This message may have been sent.') }
@@ -127,6 +129,7 @@ const toSchedules = (result: ResultSet): Schedule[] => result.rows.map((r) => ({
     flags: Number(r['flags'] ?? 0),
     delivery: deliveryOf(r['delivery']),
     ...(r['files'] != null && { files: JSON.parse(String(r['files'])) as ScheduledFile[] }),
+    ...(r['start'] != null && { start: JSON.parse(String(r['start'])) as NonNullable<Schedule['start']> }),
     cron: r['cron'] == null ? null : String(r['cron']),
     zone: r['zone'] == null ? null : String(r['zone']),
     next_at: r['next_at'] == null ? null : Number(r['next_at']),
@@ -182,6 +185,7 @@ export class Schedules {
     await this.hub.store.addColumn('schedules', 'delivery', 'TEXT')
     await this.hub.store.addColumn('schedules', 'ping', 'INTEGER')
     await this.hub.store.addColumn('schedules', 'files', 'TEXT')
+    await this.hub.store.addColumn('schedules', 'start', 'TEXT')
     // When a failed one was due: its send's receipt is kept by that time (occurrence).
     await this.hub.store.addColumn('schedules', 'due_at', 'INTEGER')
     await this.db.execute(REVISIONS)
@@ -318,7 +322,7 @@ export class Schedules {
       // schedule moved on) posts nothing new.
       const { nonce } = occurrence(s)
       try {
-        const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, nonce, enforce_nonce: true, ...(s.delivery && { delivery: s.delivery }),
+        const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, nonce, enforce_nonce: true, ...(s.delivery && { delivery: s.delivery }), ...(s.start && { start: s.start }),
           ...(s.files && { attachmentIds: s.files.map((f) => f.id), descriptions: Object.fromEntries(s.files.map((f) => [f.id, f.description])) }),
           ...(s.message_id && { message_reference: { message_id: s.message_id }, allowed_mentions: { replied_user: s.ping !== false } }) })
         return `posted ${message.id}`
@@ -481,6 +485,8 @@ export class Schedules {
     if (body['delivery'] != null && !delivery) throw new HttpError(400, 'delivery must be queue or fork, on a message')
     // Only a thread can ever take one; whether its agent does is asked when it is sent.
     if (delivery && !this.hub.agentChats.has(channel)) throw new HttpError(409, 'Only a thread takes a queued or forked message')
+    const start = kind === 'message' ? startOf(body['start']) : null
+    if (start && THREAD_TYPES.has(channel.type)) throw new HttpError(400, 'start goes with a message that begins a thread, not one in it')
     let files: ScheduledFile[] = []
     if (kind === 'message') {
       if (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length) {
@@ -509,14 +515,14 @@ export class Schedules {
     }
     const ping = messageId && body['ping'] === false ? 0 : null
     // Asked again after an answer that was lost, it is the one already made, whatever became of it since.
-    return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), ['schedule', kind, channelId, messageId, ping, content, flags, delivery, ...(files.length ? [files] : []), cron, zone, cron ? null : at], crypto.randomUUID(), async (id) => {
+    return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), ['schedule', kind, channelId, messageId, ping, content, flags, delivery, ...(files.length ? [files] : []), ...(start ? [{ start }] : []), cron, zone, cron ? null : at], crypto.randomUUID(), async (id) => {
       const { rows: [made], revision: asOf } = await this.listed(v.userId, 'id = ?', [id])
       if (made) return { ...made, ...asOf }
       // Judged only now: asked again, its time may have come meanwhile.
       if (!cron && at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
       const revision = await this.writePending(v.userId, { insert: {
-        sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, ping, content, flags, delivery, files, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
-        args: [id, v.userId, kind, channelId, messageId, ping, content, flags, delivery, files.length ? JSON.stringify(files) : null, cron, zone, next, Date.now()],
+        sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, ping, content, flags, delivery, files, start, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+        args: [id, v.userId, kind, channelId, messageId, ping, content, flags, delivery, files.length ? JSON.stringify(files) : null, start && JSON.stringify(start), cron, zone, next, Date.now()],
       } })
       this.arm()
       this.changed(v.userId, id)

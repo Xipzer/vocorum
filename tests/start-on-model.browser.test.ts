@@ -4,6 +4,7 @@ import type { Message } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 
 let f: Fold
@@ -227,5 +228,24 @@ test.skipIf(!runnable)('words that come back to the box bring their model back',
     refuse = false
     await p.getByRole('button', { name: /^Send anyway/ }).first().click()
     await begun(p, 'Held back')
+  } finally { await p.context().close() }
+}, 90_000)
+
+for (const known of [true, false]) test.skipIf(!runnable)(`scheduled, it ${known ? 'keeps the model he picked for its time' : 'leaves the picked model in the box where the hub cannot keep it'}`, async () => {
+  const p = await open()
+  try {
+    if (!known) {
+      await rewriteState(p, (s) => ({ ...s, features: s.features.filter((x: string) => x !== 'schedule-start') }))
+      await p.reload()
+    }
+    await pick(p)
+    await box(p).fill(`For later ${known}`)
+    await p.getByRole('button', { name: 'Add to message' }).click()
+    await p.getByRole('menuitem', { name: 'Schedule message' }).click()
+    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByText(/^Message scheduled for /).waitFor()
+    const [row] = await f.hub.schedules['rows']('content = ?', [`For later ${known}`])
+    expect(row!.start).toEqual(known ? PICKED : undefined)
+    await expect.poll(() => pill(p).innerText()).toContain(known ? 'Claude Fable 5.2' : 'Gemini 4 Pro')
   } finally { await p.context().close() }
 }, 90_000)

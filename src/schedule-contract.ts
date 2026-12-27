@@ -18,6 +18,8 @@ export type Schedule = {
   delivery: 'queue' | 'fork' | null
   /** The files it is sent with, in order; left out when there are none. */
   files?: ScheduledFile[]
+  /** The model the thread it begins runs on; left out for the channel's own. */
+  start?: { model: string; variant?: string }
   cron: string | null
   next_at: number | null
   status: 'pending' | 'done' | 'failed' | 'cancelled'

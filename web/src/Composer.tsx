@@ -1878,6 +1878,7 @@ export function Composer({
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const localInput = inviting || inviteInput !== null || typedInvite
   const canSchedule = schedulesOn && !target && !localInput
+  const schedulesStart = useStore((d) => d.state?.features?.includes('schedule-start') === true)
   const schedulesFiles = useStore((d) => d.state?.features?.includes('schedule-files') === true)
   const canAttachText = takesFiles && !command && !localInput && text.trim()
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
@@ -1926,10 +1927,11 @@ export function Composer({
       if (!owned()) return
       const attached = files.length ? await filesUp(files) : []
       if (!attached || !owned()) return
+      const going: Going = schedulesStart ? startNow() : {}
       const request: ScheduleRequest = {
         channel_id: channelId, content: expanded, ...(flags && { flags }),
         ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
-        ...deliveryFields(when), ...answers, ...(attached.length > 0 && scheduledFiles(attached)),
+        ...deliveryFields({ ...when, ...going }), ...answers, ...(attached.length > 0 && scheduledFiles(attached)),
       }
       const uncertain = () => { store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channelId) } }) }
       let s
@@ -1953,6 +1955,7 @@ export function Composer({
       }
       // What was changed or added since stays for the next message.
       if (attached.length && !attachmentsChanged(draftKey, files, attached, reviewing.current)) draftFiles.spent(draftKey, files.map((u) => u.key))
+      started(going.start)
       if (answers && replyRevision.current === answered) onCancelReply()
       store.upsertScheduled(s)
       store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindSaid(when.at)}.`)

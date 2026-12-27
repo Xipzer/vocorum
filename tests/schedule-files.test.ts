@@ -56,3 +56,39 @@ test('the files go with the message at its time, once, and again with each repea
     await expect(sam.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'mine now', attachmentIds: [plan] } })).rejects.toThrow('Unknown attachment')
   } finally { await t.cleanup() }
 })
+
+test('the model picked for the thread it begins goes with the message, each time', async () => {
+  const t = await startTestHub()
+  try {
+    const phone = await pairedDevice(t.hub, 'phone')
+    const state = await phone.json('/client/state'), general = state.channels.find((c: { name: string }) => c.name === 'general').id as string
+    expect(state.features).toContain('schedule-start')
+    const start = { model: 'example/quick-2', variant: 'high' }
+    const schedule = (body: object) => phone.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general, content: 'Later', at: Date.now() + 60_000, ...body } })
+    const posted = async (content: string) => ((await phone.json(`/client/channels/${general}/messages`)).messages as Array<{ id: string; content: string; start?: object }>).filter((m) => m.content === content)
+
+    const once: Schedule = await schedule({ start })
+    expect(once).toMatchObject({ start })
+    expect((await phone.json('/client/schedules')).schedules[0]).toMatchObject({ id: once.id, start })
+    await t.hub.schedules.runDue(once.next_at! + 1)
+    const sent = await posted('Later')
+    expect(sent).toMatchObject([{ start }])
+
+    const daily: Schedule = await schedule({ content: 'Every day', cron: '0 9 * * *', start: { model: start.model } })
+    await t.hub.schedules.runDue(daily.next_at!)
+    const again = (await phone.json('/client/schedules')).schedules.find((s: Schedule) => s.id === daily.id) as Schedule
+    await t.hub.schedules.runDue(again.next_at!)
+    expect((await posted('Every day')).map((m) => m.start)).toEqual([{ model: start.model }, { model: start.model }])
+
+    // Asked again after a lost answer it is the one already made; on another model it is another message.
+    const lost = { at: Date.now() + 60_000, attempt: 'lost' }
+    const made: Schedule = await schedule({ ...lost, start })
+    expect(await schedule({ ...lost, start })).toMatchObject({ id: made.id, start })
+    await expect(schedule({ ...lost, start: { model: 'example/other' } })).rejects.toThrow('-> 409')
+
+    expect(await schedule({ content: 'On its own' })).not.toHaveProperty('start')
+    await expect(schedule({ start: { model: 'quick' } })).rejects.toThrow('-> 400')
+    const thread = await phone.json(`/client/channels/${general}/messages/${sent[0]!.id}/threads`, { method: 'POST', json: { name: 'Begun' } })
+    await expect(schedule({ channel_id: thread.id, start })).rejects.toThrow('-> 400')
+  } finally { await t.cleanup() }
+})
