@@ -57,7 +57,7 @@ for (const [name, width, height] of [['an iPhone', 440, 956], ['an iPad', 1376, 
       for (const name of ['Devices', 'Appearance']) await layer.getByText(name, { exact: true }).first().waitFor()
       const row = (name: string) => layer.locator('button, a').filter({ hasText: new RegExp(`^${name}`) }).first()
       await row('Devices').tap()
-      await layer.getByRole('button', { name: 'Add a device' }).waitFor()
+      await layer.getByRole('button', { name: 'Make a code' }).waitFor()
       if (width < 768) await p.goBack()
       await row('Appearance').tap()
       await layer.getByRole('radiogroup', { name: 'Accent colour' }).waitFor()
