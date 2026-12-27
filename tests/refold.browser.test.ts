@@ -116,6 +116,30 @@ for (const size of ['desktop', 'phone'] as const) for (const [name, kind] of Obj
     } finally { await p.context().close() }
   }, 60_000)
 
+// The toolbar comes last in its row and hangs from its top. Past what stood under the edge of the view it was not looked for, was
+// taken for new as that came into view, and sprang down by all the words had lost.
+test.skipIf(!behaviour)('what hangs from the top of a message stays there as its words fold, also with its foot out of view', async () => {
+  const thread = await talk('Refold under the edge', relay(9), 14), p = await open(thread.id, 'desktop')
+  try {
+    const toggle = p.locator('.relay-toggle').first()
+    await toggle.evaluate((b) => { const pane = b.closest('.chat-history')!; pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().bottom + 60 })
+    await p.waitForTimeout(400)
+    await toggle.click()
+    await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true')
+    await p.waitForTimeout(500)
+    const { foot, stood, first } = await toggle.evaluate((b) => {
+      const pane = b.closest<HTMLElement>('.chat-history')!, row = b.closest('.message')!, tops = () => ['.message-actions', '.relay-toggle'].map((of) => row.querySelector(of)?.getBoundingClientRect().top)
+      const was = { foot: row.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom, stood: tops() }
+      ;(b as HTMLElement).click()
+      for (const run of pane.getAnimations({ subtree: true })) if (!(run instanceof CSSTransition)) { run.pause(); run.currentTime = 0 }
+      return { ...was, first: tops() }
+    })
+    expect(foot, 'its foot is out of view').toBeGreaterThan(20)
+    expect(stood[0], 'the toolbar is there').toBeGreaterThan(0)
+    expect(first).toEqual(stood)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // "Show less" beside the title, from the middle of a long one: what he reads stays where it is, in every frame.
 test.skipIf(!behaviour)('folded from the middle by the button beside the title, what stands below does not move', async () => {
   for (const [name, body] of [['relay', relay(60)], ['steps', null]] as const) {

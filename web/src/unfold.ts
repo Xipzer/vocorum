@@ -17,18 +17,20 @@ const holds = (e: Element) => getComputedStyle(e).position !== 'static' || [...e
 export const whole = (e: Element): Element[] => holds(e) ? [e] : [...e.children].flatMap(whole)
 // Everything he sees on each side of `head`, as few and as large pieces as there are: its neighbours, its row's, the row's own.
 function around(head: Element, pane: Element, far: number, itself = true): Way {
-  const own = head.nextElementSibling?.matches('.unfolds') ? head.nextElementSibling : null
+  const own = head.nextElementSibling?.matches('.unfolds') ? head.nextElementSibling : null, row = head.closest('.message')
   const view = pane.getBoundingClientRect(), up: Element[] = [], down: Element[] = []
   let at: Element = head
   if (itself) up.push(...whole(head))
   while (at !== pane) {
+    // The rows stand in their order. In a row the last to come can stand at its top (the toolbar), and is asked for past what is out of view.
+    const within = row?.contains(at) && at !== row
     for (let e = at.previousElementSibling; e; e = e.previousElementSibling) {
-      if (e.getBoundingClientRect().bottom < view.top - far) break
+      if (e.getBoundingClientRect().bottom < view.top - far) { if (within) continue; break }
       up.push(...whole(e))
     }
     for (let e = at.nextElementSibling; e; e = e.nextElementSibling) {
       if (e === own) continue
-      if (e.getBoundingClientRect().top > view.bottom + far) break
+      if (e.getBoundingClientRect().top > view.bottom + far) { if (within) continue; break }
       down.push(...whole(e))
     }
     if (!at.parentElement) break
