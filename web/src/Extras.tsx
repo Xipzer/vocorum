@@ -9,8 +9,8 @@ import { Dialog } from './Dialog.tsx'
 import { Fold } from './Fold.tsx'
 import { endKept } from './follow.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { lastRead } from './last-read.ts'
 import { useSignInAt } from './login.tsx'
-import { navigationViewer } from './navigation-viewer.ts'
 import { alertsUnwanted, enablePush, pushSupported } from './notify.ts'
 import { PressButton } from './PressButton.tsx'
 import { Feedback, Group, useFeedback } from './SettingsKit.tsx'
@@ -28,8 +28,8 @@ const LOOKS: Record<Extra['id'], { icon: IconName; title: string; press?: string
 const SPOKEN = new Set(['talk', 'voice-notes'])
 const size = (gb: number) => `${gb.toFixed(1)} GB`
 
-// What this hub said last: where it stood before it stands from the first frame, and is asked again.
-const heard = new Map<string, Extra[]>()
+// What this hub said last, as this device heard it: where it stood before it stands from the first frame, and is asked again.
+const heard = lastRead<Extra[]>('extras')
 
 function useExtras() {
   const offered = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('extras') === true)
@@ -39,9 +39,8 @@ function useExtras() {
   const [refused, setRefused] = useState<string | null>(null)
   const signIn = useSignInAt()
   const talk = useTalkSetup()
-  const viewerIs = navigationViewer(store.data.state)
-  const [rows, set] = useState<Extra[] | null>(() => heard.get(viewerIs) ?? null)
-  const setRows = useCallback((said: Extra[]) => { heard.set(viewerIs, said); set(said) }, [viewerIs])
+  const [rows, set] = useState<Extra[] | null>(() => heard.get()?.value ?? null)
+  const setRows = useCallback((said: Extra[]) => { heard.set(said); set(said) }, [])
   const [asking, setAsking] = useState<'talk' | 'all' | null>(null)
   const feedback = useFeedback({ latestOnly: true, target: 'extras' })
   const read = useCallback(() => {

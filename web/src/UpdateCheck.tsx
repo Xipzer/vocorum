@@ -2,7 +2,8 @@
 // the single Updates button lives beside the other controls, wherever this device draws them.
 import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
-import { Folds, useUpdateView } from './HubUpdate.tsx'
+import { Folds } from './Fold.tsx'
+import { useUpdateView } from './HubUpdate.tsx'
 import { appInfo, invoke } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store, useStore } from './store.ts'

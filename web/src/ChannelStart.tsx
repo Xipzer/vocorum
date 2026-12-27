@@ -7,7 +7,11 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
+import { useFleet } from './fleet.ts'
+import { Folds } from './Fold.tsx'
+import { endKept } from './follow.ts'
 import { homeFromAlone, onlineHome, offersProjects, visibleHome } from './home-machine.ts'
+import { useAwaySaid } from './hub-away.ts'
 import { ProjectDialogs } from './NewProject.tsx'
 import { Icon } from './icons.tsx'
 import { goTo } from './layers.ts'
@@ -61,10 +65,12 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       )}
       {locked && <WhoCanSee channel={channel} />}
       {machine && !firstRun && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
-      {alone && (
-        <div className="start-project">
-          <p>No agent is in this server. Yours answers in <button className="link-button" onClick={() => goTo(`#/c/${alone}`)}>Home</button>.</p>
-        </div>
+      {!thread && !firstRun && (
+        <Folds onGrows={endKept}>{alone && (
+          <div className="start-project">
+            <p>No agent is in this server. Yours answers in <button className="link-button" onClick={() => goTo(`#/c/${alone}`)}>Home</button>.</p>
+          </div>
+        )}</Folds>
       )}
       {steps && !thread && (
         <div className="start-steps">
@@ -79,12 +85,14 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
 // Losing the connection removes the entry point, but the owner can still
 // cancel or retry an open form. Never transfer it to a different machine.
 function GeneralProjects({ machine }: { machine: string }) {
-  const connected = useStore(d => onlineHome(d)?.machine === machine)
-  const available = useStore(d => offersProjects(d.machines.find(m => m.name === machine)))
+  const { machines, read } = useFleet(), its = machines.find(m => m.name === machine), away = useAwaySaid()
+  // The computers are read a moment after the chat: until then it is as this device saw it last, so that the start opens at its height.
+  const connected = useStore(d => d.sessionsRead ? onlineHome(d)?.machine === machine : !away && read !== 'not yet' && its?.online === true)
+  const available = offersProjects(its)
   const [project, setProject] = useState(false)
   return (
     <>
-      {connected && (
+      <Folds onGrows={endKept}>{connected && (
         <div className="start-project">
           <p>Ask your agent here for one-off tasks. For lasting work, {available ? 'start a new project.' : 'ask your agent to help you set up a project.'}</p>
           {available && (
@@ -93,7 +101,7 @@ function GeneralProjects({ machine }: { machine: string }) {
             </button>
           )}
         </div>
-      )}
+      )}</Folds>
       {project && <ProjectDialogs machine={machine} onClose={() => setProject(false)} />}
     </>
   )

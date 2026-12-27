@@ -2,9 +2,8 @@
 // bar's dialog show the same.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type DeviceInfo, type HubUpdate } from './api.ts'
-import { useGrows } from './card-grows.ts'
 import { ErrorPill } from './ErrorPill.tsx'
-import { Fold } from './Fold.tsx'
+import { Folds } from './Fold.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { deviceIcon } from './device-icon.ts'
 import { couldNotRead } from './failure.ts'
@@ -80,13 +79,6 @@ function AgentVersion({ agent }: { agent: NonNullable<HubUpdate['agent']> }) {
     </Item>
     {error && <ErrorPill retry={now}>{error}</ErrorPill>}
   </>
-}
-
-// What comes and goes with an update folds, with what it last showed. What comes in the place of that glides to its height.
-export function Folds({ children }: { children?: ReactNode }) {
-  const last = useRef(children), grows = useGrows<HTMLDivElement>()
-  if (children) last.current = children
-  return <Fold open={Boolean(children)}><div ref={grows}>{last.current}</div></Fold>
 }
 
 // What is behind the update the bar shows at once, from where it is drawn. Then it goes on for as long as a part may take,

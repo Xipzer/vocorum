@@ -246,6 +246,56 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
   } finally { await p.context().close(); await f.hub.twin.prisma.channel.delete({ where: { id: other } }) }
 }, 60_000)
 
+// The computers are read a moment after the chat. The line that needs them pushed all that stands over it up in one frame, at every
+// start: what changes in a chat's first second is there at once. What else the hub can do is read as late, and opened anew each time.
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the line about projects opens as the computers are read, and is there from the first frame the next time, with all else that was: ${size}`, async () => {
+  const p = await f.page(size, {}, { motion: true }), { sessions } = f.hub, none = sessions.machines
+  try {
+    await rewriteState(p, (state) => ({ ...state, first_steps: true, agent: 'connected', machines: ['studio-pc'], general_agent: { channel_id: home, machine: 'studio-pc' }, local_machine: undefined }))
+    await p.route('**/client/talk/setup', (r) => r.fulfill({ status: 404, json: {} }))
+    let answer!: () => void, extras!: () => void
+    const held = new Promise<void>((done) => { answer = done }), later = new Promise<void>((done) => { extras = done })
+    await p.route('**/client/overview', async (r) => { await held; await r.fallback().catch(() => {}) })
+    await p.route('**/client/setup/extras', async (r) => { await later; await r.fulfill({ json: [{ id: 'voice-notes', state: 'off', line: 'Written out on the hub’s computer', gb: 0.8 }, { id: 'backup', state: 'on', line: 'Every night' }] }).catch(() => {}) })
+    const line = p.locator('.start-project'), top = () => p.locator('.channel-start h2').evaluate((el) => el.getBoundingClientRect().top)
+    await f.go(p, `#/c/${home}`)
+    await p.locator('.welcome-step').first().waitFor()
+    // Within the chat's first second, as it is on most lines.
+    expect(await line.count()).toBe(0)
+    const before = await top()
+    await watchLeaps(p)
+    // (Its events say the same from then on.)
+    sessions.machines = async () => [{ name: 'studio-pc', online: true, waiting: 0, running: 0, failed: 0, features: ['projects'] }]
+    answer()
+    await line.getByRole('button', { name: 'New project' }).waitFor()
+    await p.waitForTimeout(700)
+    expect((await leaps(p)).found).toEqual([])
+    const between = await top()
+    expect(before - between, 'it did not make room').toBeGreaterThan(25)
+    if (shots) await p.screenshot({ path: path.join(shots, `project-line-${size}.png`) })
+    extras()
+    await p.locator('.welcome-extras').waitFor()
+    await p.waitForTimeout(700)
+    const after = await top()
+    expect(between - after, 'it did not make room').toBeGreaterThan(100)
+    // The app opened again, and nobody says anything of either: it is as it was last.
+    for (const late of ['overview', 'setup/extras']) { await p.unroute(`**/client/${late}`); await p.route(`**/client/${late}`, () => {}) }
+    await p.addInitScript(() => {
+      const look = () => {
+        const title = document.querySelector('.channel-start h2')
+        if (title) Object.assign(window, { first: { top: title.getBoundingClientRect().top, line: document.querySelector('.start-project')?.textContent } })
+        else requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+    })
+    await p.reload()
+    await p.locator('.welcome-step').first().waitFor()
+    const first = await (await p.waitForFunction(() => (window as unknown as { first?: { top: number; line?: string } }).first)).jsonValue()
+    expect(first!.line).toMatch(/start a new project/)
+    expect(Math.abs(first!.top - after), `${first!.top}, and ${after} before`).toBeLessThan(2)
+  } finally { sessions.machines = none; await p.context().close() }
+}, 60_000)
+
 // All that changes in a chat's first second is there at once. What began to open in it goes on past it, and was taken for something
 // that sets out then: the whole page sprang up by as much as was open by that time, and glided back.
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a step that opens as the chat has just come moves the page once: ${size}`, async () => {

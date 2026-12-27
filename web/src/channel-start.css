@@ -160,7 +160,9 @@
   }
 }
 
-/* #general: for lasting work, a new project on the machine that answers there (NewProject.tsx). */
+/* #general: for lasting work, a new project on the machine that answers there (NewProject.tsx). It opens like a fold; the ring of
+   its button and the reach of a finger go a little over its edge. */
+.channel-start > .fold-box > .fold-clip { overflow: visible; clip-path: inset(-12px); }
 .channel-start .start-project {
   display: flex;
   align-items: center;
