@@ -171,11 +171,14 @@ async function groups(p: Page) {
 const stands = (p: Page) => menu(p).evaluate((el) => [el, ...el.querySelectorAll('.sheet-item, .sheet-item > *')].map((one) => { const r = one.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10) }))
 const AGENT = ['Model Claude Opus 5.6 ›', 'Reasoning High ›', 'Context 62% used ›']
 const computer = (size: Parameters<Fold['page']>[0] = 'desktop') => f.page(size)
+/** Until a chat's messages are there: how full its agent's context is comes with them, and a menu keeps the rows it opened with. */
+const read = (p: Page, newest: string, where = '.app > .chat') => p.locator(where).getByText(newest).last().waitFor()
+const open = async (p: Page, id: string, newest = 'All lit.') => { await f.go(p, `#/c/${id}`); await read(p, newest) }
 
 test.skipIf(!behaviour)('a computer: no button and no column; model, reasoning and context stand first in the thread\'s menu, each on one line, and nothing of it moves once it is open', async () => {
   const p = await computer()
   try {
-    await f.go(p, `#/c/${pier}`)
+    await open(p, pier)
     await bar(p, 'More').waitFor()
     const order = await p.locator('.chat-actions .icon-button').evaluateAll((all) => all.map((el) => (el.getAttribute('aria-label') ?? '').replace(/:.*/, '')))
     expect(order.slice(order.indexOf('Pinned Messages')).slice(0, 4)).toEqual(['Pinned Messages', 'Members', 'Workspace', 'More'])
@@ -210,7 +213,7 @@ test.skipIf(!behaviour)('a computer: the question stands beside Context; by the 
   const p = await computer()
   const focus = () => p.evaluate(() => { const el = document.activeElement!; return el.querySelector('.sheet-item-text')?.textContent && !el.matches('.sheet') ? el.querySelector('.sheet-item-text')!.textContent : el.getAttribute('aria-label') })
   try {
-    await f.go(p, `#/c/${pier}`)
+    await open(p, pier)
     await bar(p, 'More').focus()
     await p.keyboard.press('Enter')
     await expect.poll(focus).toBe('Model')
@@ -250,7 +253,7 @@ test.skipIf(!behaviour)('a computer: while it works Stop is the last row, apart 
   const looks = () => item(p, 'Stop the Run').evaluate((el) => { const s = getComputedStyle(el); return [el.textContent, s.color, el.querySelector('svg')!.innerHTML] })
   try {
     await works(true)
-    await f.go(p, `#/c/${pier}`)
+    await open(p, pier)
     await expect.poll(() => shownText(p.locator('.status-line'))).toMatch(/is working/)
     await p.locator(`.channel-list [data-nav="${pier}"]`).last().click({ button: 'right' })
     expect((await groups(p)).at(-1)).toEqual(['Stop the Run'])
@@ -304,7 +307,7 @@ test.skipIf(!behaviour)('a computer: while it sleeps Wake is the fourth row, and
   const asleep = p.locator('.status-line .tally[data-tip^="Asleep until"]')
   try {
     await sleeps(true)
-    await f.go(p, `#/c/${pier}`)
+    await open(p, pier)
     await asleep.waitFor()
     const said = await woken()
     await bar(p, 'More').click()
@@ -333,7 +336,7 @@ test.skipIf(!behaviour)('a computer: while it sleeps Wake is the fourth row, and
 test.skipIf(!behaviour)('the lists keep Model and Reasoning as they were, and say nothing of the context', async () => {
   const p = await computer()
   try {
-    await f.go(p, `#/c/${pier}`)
+    await open(p, pier)
     const listed = p.locator(`.channel-list [data-nav="${pier}"]`).last()
     await listed.click({ button: 'right' })
     const all = (await groups(p)).flat()
@@ -356,7 +359,7 @@ test.skipIf(!behaviour)('a computer: with no agent there, a channel, a direct me
   }
   const p = await computer()
   try {
-    await f.go(p, `#/c/${bare}`)
+    await open(p, bare, 'Paint, rope, two lamps.')
     await none(p, 'a thread without an agent')
     await f.go(p, `#/c/${plain}`)
     await none(p, 'a channel')
@@ -370,6 +373,7 @@ test.skipIf(!behaviour)('a computer: with no agent there, a channel, a direct me
     await rewriteState(guest, (s) => ({ ...s, guest: true, channels: [], features: ['guests-v1'], frames: [{ id: kimaki.id, guild_id: kimaki.guildId, type: 0, name: 'kimaki' }],
       threads: s.threads.filter((t) => t.id === pier).map((t) => ({ ...t, permissions: may })), guilds: s.guilds.map((g) => ({ ...g, permissions: '0' })) }))
     await guest.goto(`${f.origin}/#/c/${pier}`)
+    await read(guest, 'All lit.')
     await none(guest, 'a guest')
   } finally { await works(false); await guest.context().close() }
 }, 90_000)
@@ -377,7 +381,7 @@ test.skipIf(!behaviour)('a computer: with no agent there, a channel, a direct me
 test.skipIf(!behaviour)('what is not known is no row, what cannot be compacted no question, and a long name is cut at its end', async () => {
   const p = await computer()
   try {
-    await f.go(p, `#/c/${fresh}`)
+    await open(p, fresh, 'lamps.md')
     await bar(p, 'More').click()
     expect((await groups(p))[0]).toEqual(['Model Claude Opus 5.6 ›', 'Reasoning High ›'])
     await p.keyboard.press('Escape')
@@ -386,7 +390,7 @@ test.skipIf(!behaviour)('what is not known is no row, what cannot be compacted n
   const q = await computer()
   try {
     await rewriteState(q, (s) => ({ ...s, commands: s.commands.filter((c) => c.name !== 'compact'), ...('guildCommands' in s && s.guildCommands && { guildCommands: Object.fromEntries(Object.entries(s.guildCommands).map(([id, list]) => [id, list.filter((c) => c.name !== 'compact')])) }) }))
-    await f.go(q, `#/c/${long}`)
+    await open(q, long, 'Nearly there.')
     await bar(q, 'More').click()
     const [first] = await groups(q)
     expect(first![2]).toBe('Context 91% used')
@@ -430,8 +434,8 @@ test.skipIf(!behaviour)('how full a context is has one colour on the phone and i
     expect(seen).toEqual([[['--measure-context'], true], [['--warn-text'], true], [['--danger-icon'], true]])
     const q = await f.page('desktop', theme), menus: typeof seen = []
     try {
-      for (const id of [pier, long, full.id]) {
-        await f.go(q, `#/c/${id}`)
+      for (const [id, newest] of [[pier, 'All lit.'], [long, 'Nearly there.'], [full.id, 'No more room.']] as const) {
+        await open(q, id, newest)
         await bar(q, 'More').click()
         await item(q, 'Context').waitFor()
         menus.push([await paint(item(q, 'Context').locator('.usage-ring')), await inkOf(item(q, 'Context').locator('.sheet-value')) === await inkOf(item(q, 'Model').locator('.sheet-value'))])
@@ -446,7 +450,7 @@ test.skipIf(!behaviour)('how full a context is has one colour on the phone and i
 test.skipIf(!behaviour)('in a narrow window they stand in More with the Workspace; in a low one the menu scrolls to its last row', async () => {
   const p = await computer({ width: 900, height: 800 })
   try {
-    await f.go(p, `#/c/${pier}`)
+    await open(p, pier)
     await bar(p, 'More').click()
     const all = await groups(p)
     expect(all[0]).toEqual(AGENT)
@@ -471,6 +475,7 @@ test.skipIf(!behaviour)('an iPad: a thread beside its channel has them in its me
   try {
     await f.go(p, `#/c/${plain}`)
     await p.locator('.app > .chat .thread-card', { hasText: 'Pier' }).first().tap()
+    await read(p, 'All lit.', '.split-panel')
     await p.locator('.split-panel').getByRole('button', { name: 'More', exact: true }).tap()
     expect((await groups(p))[0]).toEqual(AGENT)
     await p.keyboard.press('Escape')
