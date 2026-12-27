@@ -14,7 +14,7 @@ import crypto from 'node:crypto'
 import type http from 'node:http'
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server'
 import { VIEW_HEADER } from './guest-view.ts'
-import { isShortCode, type DeviceRow, type HubStore } from './store.ts'
+import { isShortCode, serverOf, type DeviceKind, type DeviceRow, type HubStore } from './store.ts'
 import { HttpError } from './http-error.ts'
 import { cutTo } from './signs.ts'
 
@@ -60,6 +60,7 @@ export class NotAMember extends HttpError {
     super(403, message)
   }
 }
+const USED_UP = 'Pairing code already used or expired'
 export const TAGGED = 'tagged-devices'
 
 type Challenge = { challenge: string; kind: 'register' | 'login' | 'app'; origin: string; codeHash?: string; deviceName?: string; userId?: string | null; expiresAt: number }
@@ -154,6 +155,8 @@ export class HubAuth {
       allowedOrigins: () => string[]
       localOpen?: (req: http.IncomingMessage) => boolean
       guest: (userId: string) => boolean
+      // Somebody new comes in by a code for a server: throws where it lets nobody in any more, else makes the person.
+      comesIn: (guildId: string, codeHash: string) => Promise<() => Promise<string>>
       // Whose rights a request with a View as pass has; throws where the pass stands no more.
       view: (pass: unknown, device: DeviceRow | null) => DeviceRow
       rpName: string
@@ -305,7 +308,7 @@ export class HubAuth {
     const options = await (await webauthn()).generateRegistrationOptions({
       rpName: this.options.rpName,
       rpID: new URL(origin).hostname,
-      userName: `${pairing.userId ?? 'owner'} (${pairing.deviceName || ownName(body.name)})`,
+      userName: `${serverOf(pairing.userId) ? 'friend' : pairing.userId ?? 'owner'} (${pairing.deviceName || ownName(body.name)})`,
       userDisplayName: pairing.deviceName || ownName(body.name),
       attestationType: 'none',
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
@@ -322,6 +325,15 @@ export class HubAuth {
     return { challengeId, options }
   }
 
+  // Everybody who comes in has a device of their own, by a code for a server also a person of their own.
+  private async letIn(codeHash: string, userId: string | null, name: string, kind: DeviceKind = 'web') {
+    const server = serverOf(userId), person = server ? await this.options.comesIn(server, codeHash) : null
+    if (!(await this.store.consumePairing(codeHash))) throw new HttpError(403, USED_UP)
+    const device = await this.store.createDevice(name, person ? await person() : userId, kind)
+    await this.store.notePairingDevice(codeHash, device)
+    return device
+  }
+
   // POST /client/auth/register/verify {challengeId, response}
   async register(origin: string, body: { challengeId?: unknown; response?: unknown }) {
     const challenge = this.takeChallenge(body.challengeId, 'register', origin)
@@ -335,10 +347,9 @@ export class HubAuth {
       throw new HttpError(400, `Passkey rejected: ${error.message}`)
     })
     if (!verification.verified || !verification.registrationInfo) throw new HttpError(400, 'Passkey rejected')
-    // Single use: a second enrollment with the same code fails here.
-    if (!challenge.codeHash || !(await this.store.consumePairing(challenge.codeHash))) throw new HttpError(403, 'Pairing code already used or expired')
-    const device = await this.store.createDevice(challenge.deviceName ?? 'device', challenge.userId ?? null)
-    await this.store.notePairingDevice(challenge.codeHash, device.id)
+    // A place of the code goes here: with none left, an enrolment begun in time fails.
+    if (!challenge.codeHash) throw new HttpError(403, USED_UP)
+    const device = await this.letIn(challenge.codeHash, challenge.userId ?? null, challenge.deviceName ?? 'device')
     const { credential } = verification.registrationInfo
     await this.store.addCredential({ id: credential.id, deviceId: device.id, publicKey: credential.publicKey, counter: credential.counter, transports: credential.transports ?? [] })
     const session = await this.store.createSession(device.id, SESSION_TTL_MS)
@@ -431,9 +442,7 @@ export class HubAuth {
       this.noteWrongCode(peer)
       throw new HttpError(403, await this.codeProblem(body.code))
     }
-    if (!(await this.store.consumePairing(pairing.codeHash))) throw new HttpError(403, 'Pairing code already used or expired')
-    const device = await this.store.createDevice(pairing.deviceName || ownName(body.name), pairing.userId, 'app')
-    await this.store.notePairingDevice(pairing.codeHash, device.id)
+    const device = await this.letIn(pairing.codeHash, pairing.userId, pairing.deviceName || ownName(body.name), 'app')
     const keyId = crypto.randomBytes(16).toString('base64url')
     await this.store.addAppKey(keyId, device.id, publicKey, approvalKey)
     return { device: { id: device.id, name: device.name, userId: device.userId }, keyId }

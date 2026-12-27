@@ -312,6 +312,7 @@ async function fill(paths: HubPaths, dir: string, { files, earlier = null, link 
     if (KIMAKI_DIRS.includes(name)) return copyState(from, to, (file) => createClient({ url: `file:${file}` }), KIMAKI_OWN, (inner, a, b) => (inner === SENT && !files ? 0 : copyTree(a, b, { link: () => link, earlier: before(b) })), [], link)
     return copyTree(from, to, { link: () => link, earlier: before(to) })
   }, DATABASES, link)
+  await withoutCodes(dir)
   if (databaseHeader(path.join(paths.root, 'dock.db'))) {
     // A mailbox that cannot be read, whatever the reason, stops the docks, never the hub, and so no backup of it either.
     const rows = await withDocks(paths.root, (store) => store.backupRows()).catch((error: unknown) => {
@@ -359,16 +360,32 @@ async function ownTalkBot(paths: HubPaths): Promise<string | null> {
   return readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN']?.split(':')[0] || null
 }
 
-// A code to add a computer that was open when the backup was made (add-computer.ts) opens nothing here, and a shell
+// The one place a hub keeps a code as it is typed: an invite an agent asked for, until the friend is in (requests.ts).
+// Whoever reads the copy must not come in by it.
+async function withoutCodes(dir: string) {
+  const { openSqlite } = await import('./sqlite.ts')
+  const db = openSqlite(`file:${path.join(dir, 'hub.db')}`)
+  try {
+    const { rows } = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'change_requests'").catch(() => ({ rows: [] }))
+    if (!rows.length) return
+    await db.execute('PRAGMA secure_delete = ON')
+    await db.execute("UPDATE change_requests SET result = json_set(result, '$.code', NULL, '$.ways', NULL, '$.link', NULL, '$.pairing', 'expired') WHERE json_valid(result) AND json_extract(result, '$.code') IS NOT NULL")
+  } finally {
+    db.close()
+  }
+}
+
+// A code that was open when the backup was made, for a person, a device or a computer (add-computer.ts), opens nothing here, and a shell
 // that ran then (terminal.ts) is not taken back.
 async function voidLines(root: string) {
   const { openSqlite } = await import('./sqlite.ts')
   const db = openSqlite(`file:${path.join(root, 'hub.db')}`)
   try {
     // One that cannot be read is said by the counts.
-    const { rows } = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('computer_lines', 'terminal_open')").catch(() => ({ rows: [] }))
+    const { rows } = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('computer_lines', 'terminal_open', 'pairings')").catch(() => ({ rows: [] }))
     const has = (table: string) => rows.some((r) => r['name'] === table)
     if (has('terminal_open')) await db.execute('UPDATE terminal_open SET keep = NULL')
+    if (has('pairings')) await db.execute('UPDATE pairings SET expires_at = 0 WHERE used_at IS NULL')
     if (has('computer_lines')) await db.execute({ sql: 'UPDATE computer_lines SET ended_at = ? WHERE used_at IS NULL AND ended_at IS NULL', args: [Date.now()] })
   } finally {
     db.close()

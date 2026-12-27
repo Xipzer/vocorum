@@ -380,6 +380,7 @@ export class Hub {
       allowedOrigins: () => this.allowedOrigins,
       localOpen: (req) => this.localOpen(req),
       guest: (userId) => this.guests.is(userId),
+      comesIn: (guildId, codeHash) => this.members.comesIn(guildId, codeHash),
       view: (pass, device) => this.views.as(pass, device),
       rpName: 'Vocorum',
     })

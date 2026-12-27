@@ -48,7 +48,7 @@ import { HttpError } from './auth.ts'
 import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
 import { StillSignedIn } from './community.ts'
-import { KnownPerson } from './members.ts'
+import { KnownPerson, NAMELESS } from './members.ts'
 import { endJson, match, readBody, readJson, sendJson, sendUnkept, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, sha256, type AttachmentRow, type DeviceRow, type NotificationSetting } from './store.ts'
@@ -1227,8 +1227,11 @@ export class ClientApi {
         ? await localMachineAtOnce(this.hub.options.paths, here, computers, await this.hub.homeGeneral()) : undefined
       const device = await signedIn()
       if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(401, 'Not signed in')
+      // `nameless`: in by an invite for several, which could not say who comes (Members.comesIn). The page asks for the name.
+      const who = this.hub.access.isHubOwner(v.userId) ? null : await this.hub.twin.prisma.user.findUnique({ where: { id: v.userId }, select: { username: true, globalName: true } })
+      const nameless = who && !who.globalName && NAMELESS.test(who.username)
       // `here`: he sits at the hub's own computer, where something else keeps him from the hub than on another device (web/src/why-away.ts).
-      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name, ...(here && { here }) }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }) } }
+      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name, ...(here && { here }) }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }), ...(nameless && { nameless }) } }
     }
     throw new HttpError(503, 'Channel access is changing. Try again.')
   }

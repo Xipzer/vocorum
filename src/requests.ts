@@ -80,10 +80,6 @@ export class Requests {
     return (await this.db.execute({ sql: "SELECT id FROM change_requests WHERE status = 'pending' AND expires_at > ?", args: [Date.now()] })).rows.map((row) => String(row['id']))
   }
 
-  private owner(): Viewer {
-    return { userId: this.hub.options.config.ownerUserId, device: { id: 'request', name: 'request', userId: null, kind: 'web', createdAt: 0, lastSeenAt: null, revokedAt: null, local: false } }
-  }
-
   // POST /admin/requests { method, route, body, summary, reason, origin }
   async create(input: Record<string, unknown>, { prefix = '', reverses, viewer }: { prefix?: string; reverses?: string; viewer?: Viewer } = {}) {
     const method = String(input['method'] ?? '').toUpperCase()
@@ -161,7 +157,7 @@ export class Requests {
     }
     const roleChange = body['permissions'] !== undefined ? ` with permissions: ${perms(body['permissions'])}` : ''
     let p: Record<string, string> | null
-    if ((p = match('/client/guilds/:id/invites', route))) return typeof body['user_id'] === 'string' ? `Add ${await userName(body['user_id'])} (already on the hub) to ${await guildName(p['id']!)}` : `Invite a new person, ${String(body['username'] ?? 'someone')}, to ${await guildName(p['id']!)}`
+    if ((p = match('/client/guilds/:id/invites', route))) return typeof body['user_id'] === 'string' ? `Add ${await userName(body['user_id'])} (already on the hub) to ${await guildName(p['id']!)}` : `Invite ${body['username'] === undefined ? `${Number(body['places']) > 1 ? `up to ${Number(body['places'])} new people` : 'a new person'}, whoever opens the link,` : `a new person, ${String(body['username'])},`} to ${await guildName(p['id']!)}`
     if ((p = match('/client/guilds/:id/members/:user/roles', route))) {
       const roles = Array.isArray(body['roles']) ? await Promise.all((body['roles'] as string[]).map(roleName)) : []
       return `Set ${await userName(p['user']!)}'s roles in ${await guildName(p['id']!)} to ${roles.length ? roles.join(', ') : 'none'}`
@@ -206,9 +202,9 @@ export class Requests {
     if (result && typeof result['code'] === 'string' && match('/client/guilds/:id/invites', r.route)) {
       const pairing = await this.hub.store.pairingState(result['code'])
       // Once used or expired the code is worth nothing: drop it from the stored result too.
-      if (pairing !== 'ready') await this.db.execute({ sql: 'UPDATE change_requests SET result = ? WHERE id = ?', args: [JSON.stringify({ ...result, code: null, ways: null, pairing }), r.id] })
+      if (pairing !== 'ready') await this.db.execute({ sql: 'UPDATE change_requests SET result = ? WHERE id = ?', args: [JSON.stringify({ ...result, code: null, ways: null, link: null, pairing }), r.id] })
       const shown = pairing === 'ready' && secrets
-      result = { ...result, code: shown ? result['code'] : null, ways: shown ? this.hub.codeWays(result['code']) : null, pairing }
+      result = { ...result, code: shown ? result['code'] : null, link: shown ? (result['link'] ?? null) : null, ways: shown ? this.hub.codeWays(result['code']) : null, pairing }
     }
     return { id: r.id, kind: r.kind, summary: r.summary, reason: r.reason, origin: r.origin, method: r.method, route: r.route, body: JSON.parse(r.body) as unknown, status: r.status, created_at: Number(r.created_at), expires_at: Number(r.expires_at), decided_at: r.decided_at === null ? null : Number(r.decided_at), result, undoable: Boolean(r.undo) }
   }
@@ -244,11 +240,11 @@ export class Requests {
     } finally { this.deciding.delete(id) }
   }
 
-  // Runs the change as the owner, through the same handlers as the settings screens.
+  // Runs the change as the owner on the device he approved it on, through the same handlers as the settings screens: a code
+  // it makes ends with that device.
   private async apply(row: RequestRow, viewer: Viewer, confirmedAt: number) {
     const body = Buffer.from(row.body)
     const req = Object.assign(Readable.from([body]), { method: row.method, headers: { 'content-type': 'application/json', 'content-length': String(body.length) } }) as unknown as http.IncomingMessage
-    const owner = this.owner()
     const before = await this.snapshot(row)
     const check = () => {
       if (!this.hub.access.isHubOwner(viewer.userId)) throw new HttpError(403, 'Only the hub owner decides requests')
@@ -259,10 +255,10 @@ export class Requests {
     if (current.route !== row.route || current.body !== row.body || current.method !== row.method || Number(current.expires_at) <= Date.now()) throw new HttpError(409, 'Request changed or expired')
     check()
     try {
-      let result = await this.hub.members.handle(req, row.route, owner)
+      let result = await this.hub.members.handle(req, row.route, viewer)
       if (result === undefined) {
         check()
-        result = await this.hub.settings.handle(req, {} as http.ServerResponse, row.route, owner)
+        result = await this.hub.settings.handle(req, {} as http.ServerResponse, row.route, viewer)
       }
       if (result === undefined) throw new HttpError(400, 'Nothing handles that change')
       const undo = before ?? this.reverseFromResult(row, result)

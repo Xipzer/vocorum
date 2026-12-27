@@ -300,6 +300,14 @@ const SCHEMA = [
     expires_at INTEGER NOT NULL,
     used_at INTEGER
   )`,
+  // Who came in by a code: one row for each place of it that was taken.
+  `CREATE TABLE IF NOT EXISTS pairing_uses (
+    code_hash TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    user_id TEXT,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (code_hash, device_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS credentials (
     id TEXT PRIMARY KEY,
     device_id TEXT NOT NULL REFERENCES devices(id),
@@ -392,6 +400,12 @@ const SCHEMA = [
   )`,
 ]
 
+/** Names a code to who may look at it or end it. It opens nothing. */
+export const codeId = (codeHash: string) => sha256(codeHash).slice(0, 32)
+// A code for a server and not for a person: who comes in by it is made then. Not null, which is the owner, and no person's
+// id either: read by a way that does not know of it, it opens nobody's account.
+export const forServer = (guildId: string) => `guild:${guildId}`
+export const serverOf = (userId: string | null | undefined) => /^guild:(\d+)$/.exec(userId ?? '')?.[1] ?? null
 export const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
 
 // The UI an app's shell would serve its page: the commit it was built from, and whether it came built
@@ -526,6 +540,9 @@ export class HubStore {
     await this.addColumn('pairings', 'created_at', 'INTEGER')
     // The device a code was asked for on (Add a device): signed out, its open codes go with it.
     await this.addColumn('pairings', 'made_by', 'TEXT')
+    // How many a code lets in, each once. used_at is set with the last one, so what is used up reads as it always did.
+    await this.addColumn('pairings', 'places', 'INTEGER NOT NULL DEFAULT 1')
+    await this.addColumn('pairings', 'taken', 'INTEGER NOT NULL DEFAULT 0')
     await this.addColumn('profiles', 'show_presence', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'show_activity', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'tailscale_login', 'TEXT')
@@ -1366,12 +1383,12 @@ export class HubStore {
 
   // userId: who the new device belongs to (null: the owner). An invite for a new person lasts longer.
   // A device name of '' lets the device name itself when it pairs.
-  // madeBy: the device it is made on.
-  async createPairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000, madeBy = null }: { userId?: string | null; ttlMs?: number; madeBy?: string | null } = {}): Promise<string> {
-    // 10 characters of Crockford-ish base32: ~50 bits, single use.
+  // madeBy: the device it is made on. places: how many it lets in.
+  async createPairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000, madeBy = null, places = 1 }: { userId?: string | null; ttlMs?: number; madeBy?: string | null; places?: number } = {}): Promise<string> {
+    // 10 characters of Crockford-ish base32: ~50 bits.
     for (;;) {
       const code = randomCode(10)
-      const added = await this.db.execute({ sql: 'INSERT OR IGNORE INTO pairings (code_hash, device_name, expires_at, user_id, created_at, made_by) VALUES (?, ?, ?, ?, ?, ?)', args: [sha256(code), deviceName, Date.now() + ttlMs, userId, Date.now(), madeBy] })
+      const added = await this.db.execute({ sql: 'INSERT OR IGNORE INTO pairings (code_hash, device_name, expires_at, user_id, created_at, made_by, places) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [sha256(code), deviceName, Date.now() + ttlMs, userId, Date.now(), madeBy, places] })
       if (!added.rowsAffected) continue
       this.onDevices()
       return code
@@ -1379,10 +1396,10 @@ export class HubStore {
   }
 
   // Add a device: the full code (QR, app link) and a 6-character one (~29 bits) a person types from
-  // another screen, both for the same single use. Only typed codes come under the hub-wide guess cap,
+  // another screen, both for the same places. Only typed codes come under the hub-wide guess cap,
   // so many peers guessing can never stop a QR or a link from working.
-  async createDevicePairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000, madeBy = null }: { userId?: string | null; ttlMs?: number; madeBy?: string | null } = {}): Promise<{ code: string; short: string }> {
-    const code = await this.createPairing(deviceName, { userId, ttlMs, madeBy })
+  async createDevicePairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000, madeBy = null, places = 1 }: { userId?: string | null; ttlMs?: number; madeBy?: string | null; places?: number } = {}): Promise<{ code: string; short: string }> {
+    const code = await this.createPairing(deviceName, { userId, ttlMs, madeBy, places })
     for (;;) {
       const short = randomCode(SHORT_CODE_LENGTH)
       const taken = await this.rows('SELECT 1 FROM pairings WHERE short_hash = ? AND used_at IS NULL AND expires_at > ?', [sha256(short), Date.now()])
@@ -1392,8 +1409,24 @@ export class HubStore {
     }
   }
 
-  async notePairingDevice(codeHash: string, deviceId: string) {
-    await this.db.execute({ sql: 'UPDATE pairings SET device_id = ? WHERE code_hash = ?', args: [deviceId, codeHash] })
+  async notePairingDevice(codeHash: string, device: DeviceRow) {
+    await this.db.batch([
+      { sql: 'UPDATE pairings SET device_id = ? WHERE code_hash = ?', args: [device.id, codeHash] },
+      { sql: 'INSERT OR IGNORE INTO pairing_uses (code_hash, device_id, user_id, at) VALUES (?, ?, ?, ?)', args: [codeHash, device.id, device.userId, Date.now()] },
+    ], 'write')
+  }
+
+  /** A code by the id that names it and opens nothing: how many places it has, who took one, and who made it for whom. */
+  async codeById(id: string): Promise<{ codeHash: string; userId: string | null; madeBy: string | null; until: number; places: number; open: boolean; taken: Array<{ device: string; name: string; userId: string | null }> } | null> {
+    const row = (await this.rows('SELECT * FROM pairings')).find((r) => codeId(String(r['code_hash'])) === id)
+    if (!row) return null
+    const codeHash = String(row['code_hash']), until = Number(row['expires_at'])
+    const uses = await this.rows('SELECT u.device_id, u.user_id, d.name FROM pairing_uses u LEFT JOIN devices d ON d.id = u.device_id WHERE u.code_hash = ? ORDER BY u.at, u.rowid', [codeHash])
+    return {
+      codeHash, until, places: Number(row['places']), open: row['used_at'] == null && until > Date.now(),
+      userId: row['user_id'] == null ? null : String(row['user_id']), madeBy: row['made_by'] == null ? null : String(row['made_by']),
+      taken: uses.map((u) => ({ device: String(u['device_id']), name: String(u['name'] ?? ''), userId: u['user_id'] == null ? null : String(u['user_id']) })),
+    }
   }
 
   // What became of a code someone was shown: still waiting, used (by which device), or expired.
@@ -1424,17 +1457,20 @@ export class HubStore {
 
   /** Which device each one was added on, for those whose code came from another device. */
   async addedOn(): Promise<Map<string, string>> {
-    return new Map((await this.rows('SELECT device_id, made_by FROM pairings WHERE device_id IS NOT NULL AND made_by IS NOT NULL')).map((r) => [String(r['device_id']), String(r['made_by'])]))
+    return new Map((await this.rows('SELECT device_id, made_by FROM pairings WHERE device_id IS NOT NULL AND made_by IS NOT NULL UNION SELECT u.device_id, p.made_by FROM pairing_uses u JOIN pairings p ON p.code_hash = u.code_hash WHERE p.made_by IS NOT NULL')).map((r) => [String(r['device_id']), String(r['made_by'])]))
   }
 
   /** Who else was let in on each device: by a code that still opens, or that was used by somebody who is still in, on whatever device. */
   async invitedOn(): Promise<Array<{ device: string; userId: string }>> {
     return (await this.rows(`SELECT DISTINCT p.made_by, p.user_id FROM pairings p JOIN devices m ON m.id = p.made_by
-      WHERE p.user_id IS NOT NULL AND p.user_id IS NOT m.user_id AND CASE WHEN p.used_at IS NULL THEN p.expires_at > ? ELSE EXISTS (SELECT 1 FROM devices d WHERE d.user_id = p.user_id AND d.revoked_at IS NULL) END`, [Date.now()])).map((r) => ({ device: String(r['made_by']), userId: String(r['user_id']) }))
+      WHERE p.user_id IS NOT NULL AND p.user_id NOT LIKE 'guild:%' AND p.user_id IS NOT m.user_id AND CASE WHEN p.used_at IS NULL THEN p.expires_at > ? ELSE EXISTS (SELECT 1 FROM devices d WHERE d.user_id = p.user_id AND d.revoked_at IS NULL) END
+      UNION SELECT p.made_by, u.user_id FROM pairing_uses u JOIN pairings p ON p.code_hash = u.code_hash JOIN devices m ON m.id = p.made_by
+      WHERE p.user_id LIKE 'guild:%' AND EXISTS (SELECT 1 FROM devices d WHERE d.user_id = u.user_id AND d.revoked_at IS NULL)`, [Date.now()])).map((r) => ({ device: String(r['made_by']), userId: String(r['user_id']) }))
   }
 
+  // Takes one place, in one statement: two who come at once never both have the last.
   async consumePairing(codeHash: string): Promise<boolean> {
-    const result = await this.db.execute({ sql: 'UPDATE pairings SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?', args: [Date.now(), codeHash, Date.now()] })
+    const result = await this.db.execute({ sql: 'UPDATE pairings SET taken = taken + 1, used_at = CASE WHEN taken + 1 >= places THEN ? END WHERE code_hash = ? AND used_at IS NULL AND taken < places AND expires_at > ?', args: [Date.now(), codeHash, Date.now()] })
     return result.rowsAffected > 0
   }
 
@@ -1463,14 +1499,14 @@ export class HubStore {
     return rowsAffected
   }
 
-  // The owner's codes that still make a device (a code without a person is the owner's). The id names a code, it opens nothing.
+  // The owner's codes that still make a device (a code without a person is the owner's), and those that let anybody into a server. The id names a code, it opens nothing.
   async openPairings(ownerId: string): Promise<Array<{ id: string; name: string; createdAt: number | null }>> {
-    return (await this.rows('SELECT code_hash, device_name, created_at FROM pairings WHERE (user_id IS NULL OR user_id = ?) AND used_at IS NULL AND expires_at > ?', [ownerId, Date.now()]))
-      .map((r) => ({ id: sha256(String(r['code_hash'])).slice(0, 32), name: String(r['device_name'] ?? ''), createdAt: r['created_at'] == null ? null : Number(r['created_at']) }))
+    return (await this.rows('SELECT code_hash, device_name, created_at FROM pairings WHERE (user_id IS NULL OR user_id = ? OR user_id LIKE \'guild:%\') AND used_at IS NULL AND expires_at > ?', [ownerId, Date.now()]))
+      .map((r) => ({ id: codeId(String(r['code_hash'])), name: String(r['device_name'] ?? ''), createdAt: r['created_at'] == null ? null : Number(r['created_at']) }))
   }
 
   async dropPairing(id: string) {
-    const hashes = (await this.rows('SELECT code_hash FROM pairings WHERE used_at IS NULL')).map((r) => String(r['code_hash'])).filter((h) => sha256(h).slice(0, 32) === id)
+    const hashes = (await this.rows('SELECT code_hash FROM pairings WHERE used_at IS NULL')).map((r) => String(r['code_hash'])).filter((h) => codeId(h) === id)
     for (const hash of hashes) await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE code_hash = ?', args: [hash] })
   }
 
@@ -1541,7 +1577,7 @@ export class HubStore {
       await this.db.execute({ sql: 'DELETE FROM owed_alerts WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM alert_proofs WHERE device_id = ?', args: [device.id] })
       // An invitation of somebody else goes on, and is named (invitedOn). A code for nobody is the owner's, whose device may bear his number.
-      await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND (user_id IS NULL OR user_id = ?) AND used_at IS NULL', args: [device.id, device.userId] })
+      await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND (user_id IS NULL OR user_id = ? OR user_id LIKE \'guild:%\') AND used_at IS NULL', args: [device.id, device.userId] })
     }
     this.onDevices()
     return devices.map((device) => device.id)

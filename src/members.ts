@@ -14,7 +14,7 @@ import { ALL, decidesAgents, P, parseBits, THREAD_TYPES } from './access.ts'
 import { channelAudience } from './channel-audience.ts'
 import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
-import type { Overwrite } from './store.ts'
+import { codeId, forServer, serverOf, sha256, type Overwrite } from './store.ts'
 import { cutTo } from './signs.ts'
 
 /** A name typed for someone new is that of someone who was here: the owner takes them back by their id, or picks another name. */
@@ -25,6 +25,13 @@ export class KnownPerson extends HttpError {
   }
 }
 const INVITE_TTL_MS = 24 * 3600_000
+const MOST_PLACES = 10
+// What a person is called until they say it.
+export const NAMELESS = /^friend\d*$/
+const placesOf = ({ places = 1 }: Record<string, unknown>) => {
+  if (!Number.isInteger(places) || (places as number) < 1 || (places as number) > MOST_PLACES) throw new HttpError(400, `places must be 1 to ${MOST_PLACES}`)
+  return places as number
+}
 
 const bits = (value: unknown, field: string) => {
   try {
@@ -56,6 +63,7 @@ export class Members {
     let params: Record<string, string> | null
     if (pathname === '/client/devices/pair' && method === 'POST') return this.pairOwnDevice(v, await readJson(req))
     if (pathname === '/client/devices/pair/outcome' && method === 'POST') return this.pairingOutcome(v, await readJson(req))
+    if ((params = match('/client/codes/:id', pathname)) && (method === 'GET' || method === 'DELETE')) return this.madeCode(v, params['id']!, method === 'DELETE')
     if ((params = match('/client/guilds/:id/invites', pathname)) && method === 'POST') return this.invite(v, params['id']!, await readJson(req))
     if ((params = match('/client/guilds/:id/members/:user', pathname)) && method === 'DELETE') return this.removeMember(v, params['id']!, params['user']!)
     if ((params = match('/client/guilds/:id/members/:user/roles', pathname)) && method === 'PUT') return this.setRoles(v, params['id']!, params['user']!, await readJson(req))
@@ -89,20 +97,58 @@ export class Members {
   // --- people
 
   // A code for another device of the viewer (10 minutes).
-  // Add a device: a short code the new device types or scans, ten minutes, once. With no name the
+  // Add a device: a short code the new device types or scans, ten minutes, once, or by as many as he says. With no name the
   // device names itself. qr and app_link are null when no other device can reach the hub. downloads:
   // what the app is installed from, for the computer this is opened on (Native app first).
   private async pairOwnDevice(v: Viewer, body: Record<string, unknown>) {
     const name = typeof body['name'] === 'string' && body['name'].trim() ? cutTo(body['name'].trim(), 64) : ''
-    const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
-    const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id })
+    const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId, places = placesOf(body)
+    const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id, places })
     // An open hub's loopback listener reaches only the app on this computer (where its browser is):
     // its app link, but no QR or hub name for another device.
     const own = this.hub.privateListener
     const listener = deviceListener(this.hub.options.config) ? own : null
     const links = own?.pairingLinks(full) ?? { setup: null, app: null }
-    return { code, expires_at: Date.now() + 10 * 60_000, hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
+    return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
   }
+
+  // What a page shows of a code besides the code itself, whatever it is for. `link` is the app's address with the code in it:
+  // the hub keeps no more than its sum, so only the answer that makes a code has it.
+  private places(code: string, until: number, places: number) {
+    const listener = deviceListener(this.hub.options.config) ? this.hub.privateListener : null
+    return { id: codeId(sha256(code)), link: listener?.pairingLinks(code).app ?? null, until, places, taken: [] }
+  }
+
+  // A code he made, or one into a server he manages: who came in by it, and its end. Who is in stays in.
+  private async madeCode(v: Viewer, id: string, end: boolean) {
+    const { store, access, options } = this.hub, code = await store.codeById(id), server = serverOf(code?.userId)
+    const maker = code?.madeBy ? await store.getDevice(code.madeBy) : null
+    const his = code && (access.isHubOwner(v.userId) || (maker && this.hub.userOf(maker) === v.userId) || (server && ((await access.guild(v.userId, server))?.perms ?? 0n) & P.MANAGE_GUILD))
+    if (!his) throw new HttpError(404, 'Unknown code')
+    if (end) await store.dropPairing(id)
+    const own = !server && (code.userId ?? options.config.ownerUserId) === v.userId
+    const people = own ? [] : await this.prisma.user.findMany({ where: { id: { in: code.taken.flatMap((t) => t.userId ?? []) } }, select: { id: true, username: true, globalName: true } })
+    const taken = own ? code.taken.map((t) => ({ id: t.device, name: t.name })) : code.taken.flatMap((t) => people.filter((p) => p.id === t.userId).map((p) => ({ id: p.id, name: p.globalName || p.username })))
+    return { id, until: code.until, places: code.places, taken, open: code.open && !end }
+  }
+
+  // Somebody opened an invite that names nobody. It is as good as who made it: signed out there, or no longer a manager
+  // here, it lets nobody in. The person is made once a place is theirs, and names themselves in the app.
+  async comesIn(guildId: string, codeHash: string) {
+    const { store, access, options } = this.hub
+    const code = await store.codeById(codeId(codeHash)), maker = code?.madeBy ? await store.getDevice(code.madeBy) : null
+    const guild = maker && !maker.revokedAt && guildId !== options.config.adminGuildId ? await access.guild(this.hub.userOf(maker), guildId) : null
+    if (!guild || !(guild.perms & P.MANAGE_GUILD)) throw new HttpError(403, 'This invite has ended. Ask for a new one.')
+    return () => (this.making = this.making.catch(() => {}).then(async () => {
+      let username = 'friend'
+      for (let n = 2; await this.prisma.user.findFirst({ where: { username }, select: { id: true } }); n++) username = `friend${n}`
+      const userId = await this.hub.twin.createUser({ username, globalName: null })
+      await this.hub.community.letIn(guildId, userId)
+      return userId
+    }))
+  }
+  // One after the other: two who come at once are not both the same friend.
+  private making: Promise<string> = Promise.resolve('')
 
   // Whether the code Add a device showed has been used, and by which device. Only its maker asks.
   private async pairingOutcome(v: Viewer, body: Record<string, unknown>) {
@@ -112,6 +158,7 @@ export class Members {
 
   // { username, global_name? }: a new person, with a pairing code for their first device.
   // { user_id }: someone already on the hub joins this guild.
+  // { places }: a code that so many new people come in by, each as a person of their own.
   async invite(v: Viewer, guildId: string, body: Record<string, unknown>) {
     await this.me(v, guildId, P.MANAGE_GUILD)
     if (guildId === this.hub.options.config.adminGuildId) throw new HttpError(400, 'The Admin server is only for you and your admin agent')
@@ -128,6 +175,12 @@ export class Members {
       const code = out ? await this.hub.community.welcome(v, user.id) : { code: null, expires_at: null }
       return { user: await this.hub.settings.profile(user.id), ...code }
     }
+    const places = placesOf(body)
+    if (body['username'] === undefined && body['places'] !== undefined) {
+      const code = await this.hub.store.createPairing('', { userId: forServer(guildId), ttlMs: INVITE_TTL_MS, madeBy: v.device.id, places })
+      return { code, expires_at: Date.now() + INVITE_TTL_MS, ways: this.hub.codeWays(code), ...this.places(code, Date.now() + INVITE_TTL_MS, places) }
+    }
+    if (places > 1) throw new HttpError(400, 'An invite with a name is for one person')
     const username = typeof body['username'] === 'string' ? body['username'].trim().toLowerCase() : ''
     if (!/^[a-z0-9_.]{2,32}$/.test(username)) throw new HttpError(400, 'A username must be 2 to 32 letters, digits, dots or underscores')
     const known = await this.prisma.user.findFirst({ where: { username } })
@@ -136,7 +189,7 @@ export class Members {
     const userId = await this.hub.twin.createUser({ username, globalName })
     await this.hub.community.letIn(guildId, userId)
     const code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS, madeBy: v.device.id })
-    return { user: await this.hub.settings.profile(userId), code, expires_at: Date.now() + INVITE_TTL_MS, ways: this.hub.codeWays(code) }
+    return { user: await this.hub.settings.profile(userId), code, expires_at: Date.now() + INVITE_TTL_MS, ways: this.hub.codeWays(code), ...this.places(code, Date.now() + INVITE_TTL_MS, 1) }
   }
 
   // The name is somebody's: one who is in no server any more (ended or removed), or whose code ran out before he used it.
