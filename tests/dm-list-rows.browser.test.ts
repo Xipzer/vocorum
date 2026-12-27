@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { pairedDevice, rewriteState, shownTexts, wholeState } from './helpers.ts'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let owner: Awaited<ReturnType<typeof pairedDevice>>
@@ -25,7 +25,7 @@ afterAll(async () => { if (ready) await f.stop() })
 
 const messages = async (p: Page) => {
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await backToList(p)
   await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
   await p.locator('.dm-list').waitFor()
 }

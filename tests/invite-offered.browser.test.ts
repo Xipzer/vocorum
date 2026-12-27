@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { backToList, ready, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 // Messages belongs to no server: its Add Friends opens Members of the server he had open last. It asked whether he may
@@ -16,7 +16,7 @@ for (const may of [true, false]) test.skipIf(!ready)(`Add Friends where the serv
     return { ...s, hub_owner: false, guilds: [...s.guilds.map((g: any) => ({ ...g, ...of(may) })), { ...s.guilds[0], id: '140000000000000077', name: 'Elsewhere', ...of(true) }] }
   })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await backToList(p)
   await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
   await p.locator('.side-head').getByRole('button', { name: 'New message' }).waitFor()
   expect(await p.locator('.side-head').getByRole('button', { name: 'Add Friends' }).count()).toBe(may ? 1 : 0)

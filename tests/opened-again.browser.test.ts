@@ -4,6 +4,7 @@
 // beside what is still drawn of the thing. (One in a menu that went as it came cannot be pressed.) And the drawers of the message box in
 // windows so low that the chat's room says how tall they are: measured while they still took some of it, they came back lower.
 // A page that goes takes no press itself: a finger on what is left of it, or beside it, is for what lies beneath.
+// A quick double tap on Back is one step: the second tap falls on whatever stands there by then, and is nobody's.
 // All of it takes many minutes: a run by itself takes the few that stand for the rest, a round before a release six of those in
 // turn (and four of the pages), AGAIN=all every one, AGAIN=<words> those whose name has them.
 import fs from 'node:fs'
@@ -245,7 +246,7 @@ test.skipIf(!behaviour)('what he presses behind a panel that goes is pressed onc
       expect(dark, 'a button above the sheet').not.toBeNull()
       await heard()
       // (Both taps of a double one in one moment, however busy the computer is.)
-      if (taps === 'twice') await p.evaluate(({ x, y }) => { for (let i = 0; i < 2; i++) document.elementFromPoint(x, y)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })) }, dark!)
+      if (taps === 'twice') await p.evaluate(({ x, y }) => { for (let i = 0; i < 2; i++) document.elementFromPoint(x, y)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: i + 1, clientX: x, clientY: y })) }, dark!)
       else await p.touchscreen.tap(dark!.x, dark!.y)
       if (comes.length) {
         const at = (await row.boundingBox())!, y = at.y + at.height / 2
@@ -298,7 +299,7 @@ test.skipIf(!behaviour)('as a page goes, the second tap of a quick double one on
       const box = (await p.locator(one.is).locator('.panel-back').first().boundingBox())!
       // The second as soon as the page is off that place. The finger's own times say how quick the two are, not this computer's.
       await p.evaluate(async ({ is, x, y }) => {
-        const tap = (at: number) => document.elementFromPoint(x, y)!.dispatchEvent(Object.defineProperty(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }), 'timeStamp', { value: at }))
+        const tap = (at: number) => document.elementFromPoint(x, y)!.dispatchEvent(Object.defineProperty(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }), 'timeStamp', { value: at }))
         const from = performance.now()
         tap(from)
         while ((document.querySelector(is)?.getBoundingClientRect().left ?? innerWidth) <= x) await new Promise((done) => requestAnimationFrame(done))
@@ -351,6 +352,66 @@ test.skipIf(!behaviour)('as a page goes, the second tap of a quick double one on
     await p.locator(last.is).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
+
+// The button in a chat's head: Back on a phone; on an iPad it brings a folded list back, and is gone then.
+const BACKS: Array<[screen: Screen, name: string, by: 'finger' | 'mouse', apart: number, there: string, heard: number]> = [
+  ['phone', 'a chat over the list', 'finger', 150, 'the list', 1], ['phone', 'a chat over the list', 'mouse', 200, 'the list', 1],
+  ['phone', 'a thread over its channel', 'finger', 150, 'kimaki', 1], ['phone', 'a thread over its channel', 'mouse', 200, 'kimaki', 1],
+  ['phone', 'a chat opened from Notifications', 'finger', 150, 'Notifications', 1],
+  ['iPad', 'the folded list', 'finger', 250, 'the list, website', 1], ['iPad', 'the folded list', 'mouse', 250, 'the list, website', 1],
+  // Two steps, as he means them.
+  ['phone', 'a thread over its channel', 'finger', 450, 'the list', 2],
+]
+test.skipIf(!behaviour)('a quick double tap on a chat’s own Back is one step, by a finger and a mouse; two presses with a pause are two', async () => {
+  const told: string[] = []
+  for (const screen of ['phone', 'iPad'] as const) {
+    const p = await f.page(SCREENS[screen], { theme: 'dark' }, { touch: true, ios: true, motion: true })
+    const press = async (l: Locator) => { await l.first().waitFor(); await settle(p); await l.first().tap() }
+    const at: At = { p, f, s, screen, touch: true, press, look: async () => {} }, rest = async () => { await settle(p); await p.waitForTimeout(250); await settle(p) }
+    const there = () => p.evaluate(([kimaki, website]) => {
+      const chat = location.hash.includes(kimaki!) ? 'kimaki' : location.hash.includes(website!) ? 'website' : location.hash
+      if (document.querySelector('.inbox-panel')) return 'Notifications'
+      if (document.querySelector('.sidebar.open')) return 'the list'
+      return innerWidth > 800 && document.documentElement.dataset['sideCollapsed'] !== 'true' ? `the list, ${chat}` : chat
+    }, [f.demo.kimaki.id, f.demo.website.id])
+    // Heard before the app has a say: the time each click was made at.
+    await p.addInitScript(() => { const made: number[] = []; Object.assign(window, { made }); addEventListener('click', (e) => made.push(e.timeStamp), true) })
+    try {
+      for (const [on, name, by, apart, goes, times] of BACKS) if (on === screen) {
+        // (Too busy a computer makes no quick double tap: tried again.)
+        for (let left = 6; ; left--) {
+          await p.goto('about:blank')
+          if (screen === 'phone') {
+            const one = OVERS.find((o) => o.name === name)!
+            await one.from(at)
+            await press(one.by(at))
+            await p.locator(one.is).first().waitFor()
+          } else {
+            await f.go(p, `#/c/${f.demo.website.id}`)
+            await p.keyboard.press('Control+b')
+            await p.locator('html[data-side-collapsed="true"]').waitFor()
+          }
+          await rest()
+          await hears(p)
+          const box = (await p.getByRole('button', { name: 'Channels' }).first().boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
+          const tap = () => (by === 'finger' ? p.touchscreen.tap(x, y) : p.mouse.click(x, y))
+          await p.evaluate(() => { (window as unknown as { made: number[] }).made.length = 0 })
+          const went = Date.now()
+          await tap()
+          await p.waitForTimeout(Math.max(0, apart - (Date.now() - went)))
+          await tap()
+          await rest()
+          const made = await p.evaluate(() => (window as unknown as { made: number[] }).made), quick = made[1]! - made[0]!
+          if (left && made.length === 2 && apart < 400 && quick >= 400) continue
+          const heard = await heardOf(p), stands = await there()
+          if (made.length !== 2 || stands !== goes || heard.join() !== Array(times).fill('app: Channels').join()) told.push(`${screen}, ${name}, ${by}, ${Math.round(quick)} ms apart: ${stands}, pressed ${heard.join(' and ') || 'nothing'}`)
+          break
+        }
+      }
+    } finally { await p.context().close() }
+  }
+  expect(told).toEqual([])
+}, 120_000)
 
 /** Who would take a press in each place, as it stands: `x,y`, in steps. */
 const standing = (p: Page) => p.evaluate(() => {

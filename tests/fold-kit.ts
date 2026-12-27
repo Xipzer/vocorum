@@ -12,7 +12,7 @@ import WebSocket from 'ws'
 import { Hub } from '../src/hub.ts'
 import type { HubExtensionFactory } from '../src/extensions.ts'
 import { startDemoBot } from './demo-bot.ts'
-import { LOGIN, pairedDevice, startTestHub, visit, vocorumLook } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TAPS_APART, visit, vocorumLook } from './helpers.ts'
 
 export const webDir = process.env['FOLD_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 export const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
@@ -415,6 +415,11 @@ export async function still(p: Page, name: string, anchor?: Locator, { pointer }
   fs.writeFileSync(path.join(shots, `${stage}-${name}.json`), JSON.stringify({ anchor: box ?? null, pointer: pointer ?? null }))
 }
 
+/** A phone, from a chat to its list, whose first tile stands where Back stood: the press after this may be on that. */
+export async function backToList(p: Page) {
+  await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await p.waitForTimeout(TAPS_APART)
+}
 /** Where every element matching `selector` is drawn, as text, to compare before and after a change. */
 /** Everything that moves has come to rest: no animation that ends still runs, and `sel` (what he is about to touch, or
  *  what is about to be measured) stands where it stood two frames ago. Waited for by a test whose page has its motion on.

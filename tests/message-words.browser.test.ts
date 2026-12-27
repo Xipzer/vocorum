@@ -6,7 +6,7 @@ import { AttachmentBuilder } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice } from './helpers.ts'
 
 let f: Fold, robin = '', dm = ''
@@ -38,7 +38,7 @@ for (const [what, first, words, then, now] of kinds) test.skipIf(!behaviour)(`${
     const at = f.demo.website, thread = await at.threads.create({ name: `Import: ${what}`, startMessage: (await at.send(`Import: ${what}`)).id })
     const messages = async (p: Page) => {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
-      await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await backToList(p)
       await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
     }
     const line = list.locator('.dm-list .dm-row', { hasText: 'robin' }).locator('.dm-last'), card = chat.locator(`.thread-card[href="#/c/${thread.id}"]`).first().locator('.thread-card-last')

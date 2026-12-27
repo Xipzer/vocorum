@@ -4,7 +4,7 @@
 import { shownText } from './helpers.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -13,7 +13,7 @@ afterAll(async () => { if (f) await f.stop() })
 async function dms(size: 'phone' | 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+  if (size === 'phone') await backToList(p)
   await p.locator('.rail-item[aria-label="Direct Messages"]').click()
   await p.locator('.dm-list').waitFor()
   return p

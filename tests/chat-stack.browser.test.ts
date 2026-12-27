@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TAPS_APART, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -73,8 +73,10 @@ const link = async (page: Page, to: string) => {
   await page.waitForFunction((to) => location.hash === to && !document.querySelector('.sidebar.open'), to)
   await settled(page)
 }
+// A step of its own, also right after the one before.
 const back = async (page: Page) => {
   await page.locator('.chat-header .menu').first().tap()
+  await page.waitForTimeout(TAPS_APART)
   await settled(page)
 }
 const atList = (page: Page) => page.locator('.sidebar.open').waitFor()

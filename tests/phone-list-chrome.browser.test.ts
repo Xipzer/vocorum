@@ -17,7 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, engine, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
@@ -197,7 +197,7 @@ test.skipIf(!behaviour)('Dark keeps the phone list and its tools when the chat f
     const p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
-      if (size === PHONE) await p.getByRole('button', { name: 'Channels' }).first().tap()
+      if (size === PHONE) await backToList(p)
       const list = await style(p, '.side-main', 'background-color')
       const tools = () => p.locator('.side-head .search, .side-head .field-box').evaluateAll(els => els.map(el => {
         const s = getComputedStyle(el)

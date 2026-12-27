@@ -425,20 +425,25 @@ export function openerNow(opener: HTMLElement): HTMLElement | null {
 }
 /** A press made again, on `on`: the same one, where that is still in the page. */
 export const pressAgain = (press: MouseEvent, on: Element) => on.isConnected && on.dispatchEvent(new (press.constructor as typeof MouseEvent)('click', press))
-// The last two presses, wherever they were, the latest first.
-let presses: Array<{ x: number; y: number; at: number }> = []
-if (typeof window !== 'undefined') window.addEventListener('click', (e) => { presses = [{ x: e.clientX, y: e.clientY, at: e.timeStamp }, ...presses.slice(0, 1)] }, true)
-/** The latest press is the second tap of a quick double one: meant for what the first was on, never for what that uncovered. */
-export const secondTap = () => {
-  const [now, was] = presses
-  return Boolean(now && was && now.at - was.at < 400 && Math.hypot(now.x - was.x, now.y - was.y) < 24)
-}
+// The latest press, and the one that led away from where it was made (leadsAway).
+type Press = { x: number; y: number; at: number }
+let latest: Press | null = null, led: Press | null = null
+if (typeof window !== 'undefined') window.addEventListener('click', (e) => {
+  const now = { x: e.clientX, y: e.clientY, at: e.timeStamp }
+  // (A key presses what has the focus: it is no tap. And after a press on something else, the next one is no second tap.)
+  if (!led || !e.detail || now.at - led.at >= 400 || Math.hypot(now.x - led.x, now.y - led.y) >= 24) return void ([latest, led] = [now, null])
+  e.preventDefault()
+  e.stopImmediatePropagation()
+}, true)
+/** What the latest press was on goes away with it: Back, a page that closes, a panel pressed off. The second tap of a quick
+ *  double one was meant for the same, and is nobody's, whatever stands in that place by then. */
+export const leadsAway = () => { led = latest }
 /** For something clear over what cannot take a press yet, while a page or a panel is still on its way out: the last press on it
- *  is kept, and `made` once that is gone, `on` what is asked for then. The second tap of a quick double one is none. */
+ *  is kept, and `made` once that is gone, `on` what is asked for then. */
 export function pressesKept() {
   let last: { press: MouseEvent; on: () => Element | null } | null = null
   return {
-    keep(press: MouseEvent, on: () => Element | null) { last = secondTap() ? null : { press, on } },
+    keep(press: MouseEvent, on: () => Element | null) { last = { press, on } },
     drop() { last = null },
     made() {
       const kept = last

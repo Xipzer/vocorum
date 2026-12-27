@@ -457,6 +457,9 @@ export const KEEP_OUTSIDE = `window.opened = []; HTMLAnchorElement.prototype.cli
   apply: (click, link) => !link.isConnected && (link.target === '_blank' || link.origin !== location.origin) ? void window.opened.push(link.href) : Reflect.apply(click, link, []),
 })`
 
+/** Between two taps in one place that are meant as two: a second one within 400 ms of Back is the second tap of a double one
+ *  and nobody's (leadsAway in web/src/layers.ts). */
+export const TAPS_APART = 450
 /** The bytes a press on Save gives in the iPhone and iPad app: the file handed to iOS's share sheet, not a download. */
 export async function sharedFile(p: Page, press: () => Promise<unknown>) {
   await p.evaluate(() => {

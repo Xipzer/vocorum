@@ -1,6 +1,6 @@
 // Whom to write to shows each person's picture, not one mark for all; and a forum's tags stay put as a post is begun.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice, rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -17,7 +17,7 @@ for (const [size, across] of [['phone', 32], ['desktop', 24]] as const) test.ski
   const p = await f.page(size)
   try {
     await f.go(p, `#/c/${f.demo.website.id}`)
-    if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+    if (size === 'phone') await backToList(p)
     await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
     await p.getByRole('button', { name: /New message/i }).first().click()
     const face = p.locator('.sheet-item', { hasText: 'robin' }).locator('> .avatar')

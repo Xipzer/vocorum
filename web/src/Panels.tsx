@@ -37,7 +37,7 @@ import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
 import { focusWhenBack, MentionNotification, NotificationItem, Previewed, readOrNot } from './Notifications.tsx'
-import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, pressesKept, underShields, useBackEntry, useLayer, useFocusKept } from './layers.ts'
+import { focusBack, focusNow, holdAround, keepTab, leadsAway, marked, openerNow, pressesKept, underShields, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { useLineGlide } from './line-glide.ts'
@@ -414,7 +414,9 @@ function PanelShield({ dashboard, close, at }: { dashboard?: boolean; /** Sends 
   return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => {
     e.stopPropagation()
     const on = underShields(e.clientX, e.clientY)
-    if (close?.()) presses.drop(); else presses.keep(e.nativeEvent, () => on)
+    if (!close?.()) return presses.keep(e.nativeEvent, () => on)
+    presses.drop()
+    leadsAway()
   }} />
 }
 const drawers = new Set<() => void>()

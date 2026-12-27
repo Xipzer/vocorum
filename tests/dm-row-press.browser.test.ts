@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { pairedDevice, rewriteState, shownTexts } from './helpers.ts'
-import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
@@ -31,7 +31,7 @@ test.skipIf(!behaviour)('phone: a long press on a DM row shows its menu; Close D
   const p = await f.page('phone')
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await backToList(p)
     await dms(p)
     const row = p.locator('.dm-list .dm-row', { hasText: 'robin' })
     const sheet = p.locator('.sheet-layer .sheet')

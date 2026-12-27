@@ -2,7 +2,7 @@
 // finger or a second tap takes it over where it is, and what the hub sends waits until it is over.
 
 import { castEdge } from './edge.ts'
-import { pressesKept, secondTap, underShields } from './layers.ts'
+import { leadsAway, pressesKept, underShields } from './layers.ts'
 import { byTheClock } from './motion.ts'
 import { navFrame, navTiming, pageFrame } from './nav-motion.ts'
 import { store } from './store.ts'
@@ -249,18 +249,19 @@ export function pageGoes(copy: HTMLElement, page: HTMLElement) {
  *  app has the page for open until then, or only a still copy lies there. A clear shield over it all takes them. (`beneath`:
  *  what he sees there is on its way to its place with this, and is pressed where it will stand.)
  *  `his`: what lies beneath is his at once (a page of Settings). There is no shield then, and a press beside the page goes
- *  through, but for the second tap of a quick double one. Returns what ends it: with the page `gone`, the press is made. */
+ *  through. Returns what ends it: with the page `gone`, the press is made. */
 export function goingShield(page: Element, beneath: Element | null = shown, his = false): (gone: boolean) => void {
   const presses = pressesKept(), heard = new AbortController(), el = document.createElement('div')
   const press = (e: MouseEvent) => {
     const { clientX: x, clientY: y } = e, { left, top } = page.getBoundingClientRect(), on = x >= left && y >= top
     // (A key presses what has the focus.)
-    if (his && (!e.detail || (!on && !secondTap()))) return presses.drop()
+    if (his && (!e.detail || !on)) return presses.drop()
     e.preventDefault()
     e.stopImmediatePropagation()
     const seen = underShields(x, y), at = on ? x : beneath && x - new DOMMatrix(getComputedStyle(beneath).transform).m41
     presses.keep(e, () => (at === null ? seen : document.elementFromPoint(at, y)))
   }
+  leadsAway()
   if (his) window.addEventListener('click', press, { capture: true, signal: heard.signal })
   else {
     el.className = 'going-shield'

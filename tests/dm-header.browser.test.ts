@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { pairedDevice } from './helpers.ts'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let dm = ''
@@ -39,7 +39,7 @@ for (const [name, size, at] of [['a phone', { width: 390, height: 844 }, 32], ['
       expect(shown.size).toBe(at)
       const row = p.locator('.dm-list .dm-row', { hasText: 'robin' }).locator('.presence')
       if (!(await row.count())) {
-        await p.getByRole('button', { name: 'Channels' }).first().tap()
+        await backToList(p)
         await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
       }
       expect(shown.status).toBe(await row.getAttribute('class'))

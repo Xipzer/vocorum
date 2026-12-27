@@ -3,7 +3,7 @@
 // opens. Copy User ID stays neutral; a phone keeps its Message button. Both themes. (PROF-001)
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { backToList, ready, startFold, type Fold } from './fold-kit.ts'
 import { wholeState } from './helpers.ts'
 
 let f: Fold
@@ -161,7 +161,7 @@ for (const source of ['New Message', 'profile'] as const)
       })
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       if (source === 'New Message') {
-        await p.getByRole('button', { name: 'Channels' }).first().tap()
+        await backToList(p)
         await p.locator('.rail-item[aria-label="Direct Messages"]').first().tap()
       }
       const choose = async () => {
