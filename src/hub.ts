@@ -297,6 +297,8 @@ export class Hub {
   private readonly adminToken: string
   // Registered token key -> machine.
   private activeBotTokens = new Map<string, string>()
+  /** The servers a computer is in, connected or away. The Talk bot is in every one and answers no message. */
+  attended?: ReadonlySet<string>
   private listeningAt = 0
   private warming: NodeJS.Timeout | undefined
   private charge: Charge | null = null
@@ -1065,7 +1067,7 @@ export class Hub {
     await this.store.pruneBotGuilds(this.trustConfig, known)
     const memberships = await this.store.botGuilds()
     const ownUsers = await this.store.botUsers()
-    const active = new Map<string, string>()
+    const active = new Map<string, string>(), attended = new Set<string>()
     for (const bot of bots) {
       const token = `${bot.clientId}:${bot.secretHash}`
       if (bot.revokedAt) {
@@ -1078,6 +1080,7 @@ export class Hub {
       // Until vocorum admin setup has the admin Kimaki logged in once, the admin bot is in no server at all.
       const inGuilds = machineGuilds(this.trustConfig, memberships, bot.machine, known)
       await this.twin.setGatewayClientGuilds({ token, guildIds: inGuilds })
+      if (bot.machine.toLowerCase() !== TALK_MACHINE) for (const id of inGuilds) attended.add(id)
       if (bot.machine === 'admin') continue
       const own = ownUsers.get(bot.machine)
       if (own) await this.ownBotUser(own, inGuilds)
@@ -1089,6 +1092,9 @@ export class Hub {
     }
     for (const token of this.activeBotTokens.keys()) if (!active.has(token)) this.twin.revokeGatewayClient({ token })
     this.activeBotTokens = active
+    const before = this.attended
+    this.attended = attended
+    if (before) for (const id of known) if (attended.has(id) !== before.has(id)) this.events.send('GUILD_AGENTS', { guild_id: id, attended: attended.has(id) }, { guildId: id })
     this.gone.know(bots)
     this.machineProjects.registrationsChanged()
     // The Talk bot (voice.ts talk rooms): the own user of the machine named "talk", while its bot is live.

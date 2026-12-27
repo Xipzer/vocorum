@@ -217,6 +217,8 @@ export type HubState = {
   general_agent?: { channel_id: string; machine: string } | null
   /** The only computer of a server, by server; none is said for one with several. */
   guild_machines?: Record<string, string>
+  /** The servers no computer of this hub is in (nobody-here.ts). */
+  unattended_guilds?: string[]
   /** Whether this hub has an agent (the hub's computers.ts); a hub from before this does not say. */
   agent?: AgentState
   inbox_alerts?: InboxAlerts

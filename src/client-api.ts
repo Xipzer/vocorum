@@ -1299,6 +1299,8 @@ export class ClientApi {
         const machine = this.hub.sessions.onlyMachineIn(g.id)
         return machine && seesMachines.has(machine.toLowerCase()) ? [[g.id, machine]] : []
       })),
+      // The servers no computer is in, brought over from Discord or people's own: nobody answers an agent's chat there.
+      unattended_guilds: guilds.map((g) => g.id).filter((id) => !this.hub.attended?.has(id)),
       // Each machine's own Discord bot (its Kimaki on Discord): messages by that user are the machine's.
       machine_bots: await this.machineBotsFor(seesMachines),
       // Direct messages the viewer is in (Discord's private_channels).

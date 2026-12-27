@@ -110,6 +110,8 @@ import { passAction, PassRows } from './passes.tsx'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
+import { awaitsAnswer, nobodyHere } from './nobody-here.ts'
+import { useHasDraft } from './draft.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { chatDrawn, chatGone } from './chat-open.ts'
@@ -2675,12 +2677,15 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   // for its agent says under itself whom it waits for.
   const away = useAwayMachine(channelId), asked = useStore((d) => { const last = d.messages[channelId]?.list.at(-1); return !last?.inbox && last?.author.id === d.state?.me.id })
   const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null }) ?? (asked ? away : null)
+  const typed = useHasDraft(channelId), nobody = useStore((d) => (typed || awaitsAnswer(d, channelId)) && nobodyHere(d, channelId))
+  // Only the hub's owner can, and Setup and health is where.
+  const connects = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('setup-health') === true)
   const machineName = useMachineName()
   const slot = useRef<HTMLDivElement>(null)
   const { says, thing } = useLineState({
     work: work.busy,
     end,
-    rest: work.typing.length ? 'typing' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : null,
+    rest: work.typing.length ? 'typing' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : nobody ? 'nobody' : null,
   })
   const part = useLineMotion(slot, thing, says)
   return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
@@ -2688,6 +2693,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
       {thing && <LinePart key={thing} part={part} says={says}>
         {says === 'typing' ? <><span className="busy-dot" /><span className="num">{whoTypes(work.typing)}</span></>
           : says === 'lost' ? <span className="num"><strong>{lost && machineName(lost)}</strong> is offline</span>
+          : says === 'nobody' ? <span>No agent answers here yet{connects && <> · <button className="link-button connect-one" onClick={() => sessionActions.settings?.('health')}>Connect one</button></>}</span>
           : says === 'sleep' ? sleep && <AsleepPart channelId={channelId} sleep={sleep} />
           : says === 'scheduled' ? (
             <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
@@ -2892,7 +2898,8 @@ export function Chat({
   const isThread = THREAD_TYPES.has(channel.type)
   // The hub's owner, before any machine has connected: the start of a channel shows what to do first.
   const firstRun = useStore(noAgentYet)
-  const unanswered = useStore(nobodyAnswers(channel.guild_id))
+  // There the line over the message box says it, not a second one under his message.
+  const unanswered = useStore((d) => nobodyAnswers(channel.guild_id)(d) && !nobodyHere(d, channel.id))
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
   const noAgents = useStore(agentless)
