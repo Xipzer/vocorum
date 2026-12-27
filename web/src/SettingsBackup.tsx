@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { api, type BackupView } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
-import { ErrorNote } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
 import { couldNotRead } from './failure.ts'
 import { knownBackup, useKnown } from './known.ts'
 import { Outlines } from './Outlines.tsx'
@@ -17,6 +17,7 @@ import { Feedback, Group, Item, Page, Radios, useFeedback } from './SettingsKit.
 import { store } from './store.ts'
 import { dateTime } from './text.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { failedBackup } from '../../src/night-copy-types.ts'
 
 const KEY = 'backup-key'
 const folderName = (path: string, found: BackupView['found']) => found.find((f) => path === f.path || path.startsWith(`${f.path}/`))?.name ?? path
@@ -61,7 +62,7 @@ export function BackupPage() {
   })
   const last = (went: BackupView['there']) => running ? <WaitLine>Making one now</WaitLine> : went?.at ? `${dateTime(went.at)} · ${room(went.bytes ?? 0)}` : went?.why ? 'None yet' : 'None yet. The first comes by itself soon.'
   const place = (label: string, went: BackupView['there'], control?: React.ReactNode) => (
-    <Item label={label} note={<>{last(went)}{!running && went?.away && <><br />{went.why}</>}{!running && went?.why && !went.away && <ErrorNote role="status" className="in-full">{went.why}</ErrorNote>}</>}>{control}</Item>
+    <Item label={label} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
   )
   return (
     <Page title="Backup" stacked>
@@ -76,6 +77,7 @@ export function BackupPage() {
           </Item>
         )}
         {!picking && <Feedback text={folder.text} />}
+        {failedBackup(now) && <FormError busy={running} retry={() => void choice.run(async () => setNow(await api.backUpNow()))}>The last backup failed.</FormError>}
       </Group>
       <Group title="Every night">
         <Radios name="backup" label="Every night" value={picking ? 'folder' : now.choice} onChange={(to) => {

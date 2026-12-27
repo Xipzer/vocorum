@@ -37,6 +37,7 @@ async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', co
   })
   await rewriteState(p, (s) => ({ ...s, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }] }))
   await p.route('**/client/backup', (r) => {
+    if (r.request().method() === 'POST') { hub.asked.push('now'); hub.now = { ...hub.now, running: true } }
     if (r.request().method() === 'PUT') { hub.asked.push(r.request().postDataJSON()); hub.now = { ...hub.now, choice: r.request().postDataJSON().choice, folder: undefined } }
     return r.fulfill({ json: hub.now })
   })
@@ -51,8 +52,13 @@ async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', co
   await p.evaluate(() => { location.hash = '#/settings/backup' })
   await p.locator('.settings-group').first().waitFor()
   await p.getByRole('radiogroup', { name: 'Every night' }).waitFor()
+  if (first.here?.why) {
+    await pill(p).waitFor()
+    await pill(p).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  }
   return { p, hub, page: p.locator('.settings-content').first() }
 }
+const pill = (p: Page) => p.locator('.error-pill:not([data-gone])')
 const wide = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
 
 for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop', 'phone', { width: 820, height: 1180 }] as const) for (const theme of ['dark', 'light']) {
@@ -69,8 +75,8 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
       if (name === 'normal') expect(said).toContain('6.8 GB')
       if (name === 'failed') expect(said).toContain('84 MB')
       // Red is for what went wrong; a drive that is away is none.
-      expect(await page.locator('.error-note').count()).toBe(name === 'failed' ? 1 : 0)
-      if (name === 'failed') expect(await page.locator('.error-note-text').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+      expect(await pill(p).count()).toBe(name === 'failed' ? 1 : 0)
+      expect(await page.locator('.error-note').count()).toBe(0)
       expect(await wide(p)).toBeLessThanOrEqual(0)
       for (const row of await page.locator('.settings-item:has(.button)').all()) {
         const [a, b] = [(await row.boundingBox())!, (await row.locator('.button').first().boundingBox())!]
@@ -105,6 +111,24 @@ test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put aw
   await page.getByRole('radio', { name: /^On the hub’s computer/ }).click({ force: true })
   await expect.poll(() => hub.asked.at(-1)).toEqual({ choice: 'here' })
   await expect.poll(() => page.getByText(KEY).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('one that failed is made again from the pill, which goes once it worked; put away, the row still says why', async () => {
+  const { p, hub, page } = await open('phone', STATES.failed)
+  await pill(p).getByRole('button', { name: 'Retry' }).click()
+  await page.getByText('Making one now').waitFor()
+  expect(hub.asked).toEqual(['now'])
+  hub.now = { ...hub.now, running: false }
+  await page.getByText(FULL).waitFor()
+  await pill(p).click({ position: { x: 20, y: 8 } })
+  await expect.poll(() => pill(p).count()).toBe(0)
+  expect(await page.innerText()).toContain(FULL)
+  hub.now = { ...hub.now, here: good }
+  await p.evaluate(() => { location.hash = '#/settings/devices' })
+  await p.evaluate(() => { location.hash = '#/settings/backup' })
+  await expect.poll(() => page.innerText()).not.toContain(FULL)
+  expect(await pill(p).count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

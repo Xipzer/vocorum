@@ -2222,11 +2222,6 @@ select.settings-input {
   margin-top: 8px;
 }
 
-/* Settings, Backup: what kept the last one from being made. */
-.settings-item-note > .error-note {
-  margin-top: 8px;
-}
-
 /* Add a device: the QR code (its own light card, so it scans in either theme) beside the short
    code and what to do with it. */
 .settings-add {

@@ -10,3 +10,7 @@ export type BackupView = {
   there?: { at?: number; bytes?: number; why?: string; away?: true }
   found: Array<{ name: string; path: string }>
 }
+
+/** Why the last one failed, or undefined. A place that was away is no failure. */
+export const failedBackup = ({ choice, here, there }: BackupView): string | undefined =>
+  choice === 'off' ? undefined : (here?.why ?? (there?.away ? undefined : there?.why))

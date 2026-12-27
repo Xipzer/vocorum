@@ -418,7 +418,9 @@ test.skipIf(!ready)('in the app: the owner alone, the folder and the key only af
   expect(await broken.view()).toMatchObject({ here: { at: expect.any(Number), why: expect.stringContaining('It did not work.') } })
   expect(readState(t.paths).failing).toBeDefined()
 
-  await copies.run()
+  // Retry, on the page.
+  vi.spyOn(t.hub.nightCopies, 'run').mockImplementationOnce(async () => copies.run())
+  await owner.json('/client/backup', { method: 'POST' })
   await vi.waitFor(() => expect(readState(t.paths).run).toBeDefined(), { timeout: 30_000, interval: 5 })
   await copies.stop()
   expect(readState(t.paths).run).toBeUndefined()

@@ -342,6 +342,10 @@ export class NightCopies {
       choose(this.paths, to)
       return this.view()
     }
+    if (pathname === '/client/backup' && method === 'POST') {
+      await this.run()
+      return this.view()
+    }
     if (pathname === `${SECRET}/confirm` && method === 'POST') return this.hub.stepUp.options(v, `vault-${body['action'] === 'change' ? 'change' : 'reveal'}:backup-key`, origin)
     if (pathname === `${SECRET}/reveal` && method === 'POST') {
       await this.hub.stepUp.confirmed(v, 'vault-reveal:backup-key', body, origin)
