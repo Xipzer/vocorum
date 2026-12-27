@@ -31,6 +31,7 @@ import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { archOf, downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
+import { fits } from './window-fits.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -1012,7 +1013,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
         <Sheet
           opening={menu}
           spec={{ at: menu, title: name, groups: [
-            ...(canCode && !canWelcome ? [[{ label: 'New sign-in code', icon: 'handset' as const, run: () => sendCode() }]] : []),
+            ...(canCode && (!canWelcome || fits('(max-width: 369px)')) ? [[{ label: canWelcome ? 'Welcome' : 'New sign-in code', icon: 'handset' as const, run: () => sendCode() }]] : []),
             ...(canRemove ? [[{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' as const : 'close' as const, red: true, run: () => setRemoving({ current: stillAllowed }) }]] : []),
             idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyText(member.user_id) }),
           ] }}

@@ -130,8 +130,7 @@ export const UNSEEN: Unseen[] = [
   [/\.confirm-card > \.command-line/, 'the hub’s own computer, its browser told where it goes on (every-browser)'],
   [/\.settings-health-row\.done > svg/, 'a check that has just passed (connect-computer)'],
   [/\.settings-radio\.off /, 'a choice that is not his to make (wait-ring)'],
-  [/\.settings-layer\.phone \.settings-item:has\(> \.settings-item-text > \.settings-item-note\)/, 'a phone: a setting with a note and two buttons'],
-  [/\.settings-layer\.phone \.settings-member-main/, 'a phone: a person in a list, a button with words beside'],
+  [/\.settings-layer\.phone \.settings-member-main/, 'a phone narrower than those walked: a person who is not here yet'],
   [/\.updates-page /, 'updates of the app and the hub together (update-panel)'],
   // --- docked chats
   ['dock-digits', 'a number to type on another device'],

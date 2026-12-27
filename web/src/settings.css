@@ -523,14 +523,14 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-item.stack > .settings-item-control:has(> .colour-choice) {
   container-type: inline-size;
 }
-/* A phone: one button stays at the right, in line with the label, whatever the row says under it: the words wrap. Two or
-   more would leave the words no room: they go under them. */
-.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button ~ .button) {
-  flex-wrap: wrap;
-  row-gap: 12px;
-}
-.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button ~ .button) > .settings-item-text {
-  flex-basis: 100%;
+/* A button stays at the right, in the middle of its row, whatever the row says and however many there are: the words wrap.
+   Where a narrow phone would leave them less than 120px beside two buttons, the second one goes under the first. */
+.settings-layer.phone :is(.settings-item, .settings-list-row):has(.settings-actions > .button ~ .button) {
+  flex-wrap: nowrap;
+  & > .settings-item-text { min-width: 80px; }
+  & > .settings-item-text:has(> .settings-item-note) { min-width: min(120px, 45%); }
+  & > .settings-item-control { flex-shrink: 1; }
+  & .settings-actions { justify-content: flex-end; }
 }
 .settings-item-text {
   flex: 1;
@@ -1054,24 +1054,6 @@ select.settings-input {
 .settings-list-row > svg {
   flex: none;
   color: var(--text-faint);
-}
-/* A phone: two buttons go under the name and note of their row, lined up with them; one stays beside them (as .settings-item above). */
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions > .button ~ .button) {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions > .button ~ .button) > .settings-item-text {
-  flex-basis: calc(100% - var(--lead, 0px));
-}
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions > .button ~ .button) > .settings-item-text + .settings-actions {
-  margin-left: var(--lead, 0px);
-}
-/* What stands before the words, with the gap after it: it keeps its place beside them. */
-.settings-list-row > .settings-online ~ :is(.settings-item-text, .settings-actions) {
-  --lead: 22px;
-}
-.settings-list-row > svg:first-child ~ :is(.settings-item-text, .settings-actions) {
-  --lead: 32px;
 }
 .settings-list-edit {
   flex: 1;
@@ -1807,17 +1789,9 @@ select.settings-input {
   align-items: center;
   gap: 12px;
 }
-/* A phone: a member's buttons go under the name and username, lined up with them. */
-.settings-layer.phone .settings-member-main:has(> .button) {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-.settings-layer.phone .settings-member-main:has(> .button) > .settings-item-text {
-  flex-basis: calc(100% - 88px);
-}
-.settings-layer.phone .settings-member-main > .button {
-  order: 1;
-  margin-left: 44px;
+/* A phone too narrow for a button beside the name has it in the row's menu (SettingsPeople.tsx). */
+@media (max-width: 369px) {
+  .settings-layer.phone .settings-member-main:has(> .icon-button) > .button { display: none; }
 }
 /* Under the name, past the picture. */
 .settings-member .role-chips {

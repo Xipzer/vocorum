@@ -1,7 +1,7 @@
 // Buttons sit where Discord puts them on a desktop: on the line of the text they act on, at its
-// right edge, or in a row of buttons. On a phone one button stays there too, in the middle of its text however
-// many lines that has, and the text wraps; two, those beside a server's picture, and a failed run's Resume at every
-// width take their own row under the text. They are drawn 32px tall on both, on a phone with a 44pt touch area round them.
+// right edge, or in a row of buttons. On a phone they stay there too, one or two, in the middle of their text however
+// many lines that has, and the text wraps; those of a question, those beside a server's picture, and a failed run's Resume at
+// every width take their own row under the text. They are drawn 32px tall on both, on a phone with a 44pt touch area round them.
 // FOLD_SHOTS=before|after takes cropped stills for the pairs instead (fold-kit.ts).
 
 import fs from 'node:fs'
@@ -132,7 +132,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
 
 const boxes = (l: Locator) => l.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } }))
 
-test.skipIf(!behaviour)('buttons share a line with their text on a desktop and on a phone take a row under it when there are two, at Discord\'s sizes', async () => {
+test.skipIf(!behaviour)('buttons share a line with their text on a desktop and on a phone, at Discord\'s sizes', async () => {
   const long: string[] = []
   for (const size of ['desktop', 'phone'] as const) {
     for (const s of scenes) {
@@ -169,7 +169,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
       for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(32)
       if (s.text) {
         const text = await boxes(s.text(p))
-        if (s.name === 'resume' || (size === 'phone' && (drawn.length > 1 || s.name === 'server-icon'))) {
+        if (s.name === 'resume' || (size === 'phone' && (s.name === 'sign-out-confirm' || s.name === 'server-icon'))) {
           // Under the text: every button starts below the text's last line, the row's buttons side by
           // side (a failed run's stacked at full width on a phone), lined up with the text's start.
           for (const b of drawn) expect(b.top, `${s.name} ${size}: under its text`).toBeGreaterThanOrEqual(Math.max(...text.map((t) => t.bottom)))
@@ -209,8 +209,49 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
       await p.context().close()
     }
   }
-  expect(long).toContain('invite phone')
+  expect(long).toEqual(expect.arrayContaining(['invite phone', 'device-row phone']))
 }, 300_000)
+
+test.skipIf(!behaviour)('two buttons of a row stay at its right on every phone, and its text keeps room to be read', async () => {
+  const p = await f.page('phone')
+  await settings(p, 'phone', 'Devices')
+  await device(p).getByRole('button', { name: 'Rename' }).waitFor()
+  for (const width of [440, 390, 320]) {
+    await p.setViewportSize({ width, height: 956 })
+    const [row, text, ...buttons] = await boxes(device(p).locator('xpath=self::* | ./*[contains(@class, "settings-item-text")] | .//button'))
+    const mid = (all: Array<{ top: number; bottom: number }>) => (Math.min(...all.map((b) => b.top)) + Math.max(...all.map((b) => b.bottom))) / 2
+    expect(text!.right - text!.left, `${width}: room for the text`).toBeGreaterThanOrEqual(115)
+    for (const b of buttons) expect([b.left > text!.right, b.right < row!.right + 1], `${width}: at the right`).toEqual([true, true])
+    expect(Math.abs(mid(buttons) - mid([text!])), `${width}: in the middle`).toBeLessThanOrEqual(2)
+    expect(new Set(buttons.map((b) => Math.round(b.top))).size, `${width}: lines of buttons`).toBe(width === 320 ? 2 : 1)
+  }
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a person who is not here yet: Welcome stays beside the name, and a phone too narrow for it has it in the menu', async () => {
+  const p = await f.page('phone')
+  await settings(p, 'phone', 'Members', true)
+  const page = p.locator('.settings-layer')
+  await page.getByRole('button', { name: 'Invite a person' }).tap()
+  await page.getByRole('textbox', { name: 'Username' }).fill('sam')
+  await page.getByRole('button', { name: 'Create invite' }).tap()
+  const row = page.locator('.settings-member-main', { hasText: 'sam' }), welcome = row.getByRole('button', { name: 'Welcome' })
+  await page.getByLabel('Pairing code').waitFor()
+  await p.keyboard.press('Escape')
+  for (const width of [440, 390]) {
+    await p.setViewportSize({ width, height: 956 })
+    await welcome.waitFor()
+    const [text, button] = await boxes(row.locator('.settings-item-text, .button'))
+    expect(text!.right - text!.left, `${width}: room for the name`).toBeGreaterThanOrEqual(115)
+    expect(button!.left, `${width}: at the right`).toBeGreaterThan(text!.right)
+    expect(Math.abs((button!.top + button!.bottom - text!.top - text!.bottom) / 2), `${width}: in the middle`).toBeLessThanOrEqual(2)
+  }
+  await p.setViewportSize({ width: 320, height: 956 })
+  await welcome.waitFor({ state: 'hidden' })
+  await row.getByRole('button', { name: /^More for/ }).tap()
+  await p.getByRole('menuitem', { name: 'Welcome' }).waitFor()
+  await p.context().close()
+}, 60_000)
 
 test.skipIf(!behaviour)('a phone: a waiting row\'s "Open to answer" is one line of text to see and 44pt to touch', async () => {
   const p = await f.page('phone')
