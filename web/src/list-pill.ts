@@ -22,6 +22,8 @@ export const PILL_SETTLE_MS = 220
 /** An unread row come this close to the list's edge from beyond it (or in view) counts as in view:
  *  the pill goes. unmeasured: to set from Discord's trace. */
 export const PILL_NEAR_PX = 8
+/** So long after it comes a press goes to the row beneath it: the finger was on its way there before the pill was to be seen. */
+export const PILL_THROUGH_MS = 300
 
 const active = new WeakMap<HTMLElement, Animation>()
 
@@ -45,5 +47,9 @@ export function springPill(pill: HTMLElement, edge: 'top' | 'bottom', way: 'in' 
     fill: entering ? 'none' : 'forwards',
   })
   active.set(pill, run)
+  if (entering && !interrupted) {
+    pill.style.pointerEvents = 'none'
+    setTimeout(() => pill.style.removeProperty('pointer-events'), PILL_THROUGH_MS)
+  }
   return run
 }

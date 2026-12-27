@@ -88,6 +88,41 @@ test.skipIf(!ready)('phone: a room that turns unread behind the open chat calls 
   } finally { await p.context().close() }
 })
 
+for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true], ['iPad', { width: 1194, height: 834 }, true], ['computer', 'desktop', false]] as const) {
+  test.skipIf(!ready)(`${name}: a press on its way to a row as the pill comes up over it reaches the row`, async () => {
+    const p = await f.page(size, {}, { ios: touch, touch })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.sidebar .user-panel').locator('visible=true').waitFor()
+      await p.locator('.sidebar .channel-list').evaluate((e) => { e.scrollTop = 0 })
+      await p.waitForTimeout(3700)
+      const under = p.evaluate(() => new Promise<Array<{ after: number; what: string }>>((resolve) => {
+        const said: Array<{ after: number; what: string }> = []
+        let since = 0
+        const look = () => {
+          const pill = document.querySelector('.list-pill-dock.bottom .list-pill')
+          if (pill) {
+            since ||= performance.now()
+            const box = pill.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+            said.push({ after: performance.now() - since, what: hit?.closest('.list-pill') ? 'pill' : hit?.closest('.channel-list') ? 'list' : hit?.className ?? '' })
+            if (performance.now() - since > 700) return resolve(said)
+          }
+          requestAnimationFrame(look)
+        }
+        look()
+      }))
+      await ((await f.demo.kimaki.client.channels.fetch(rooms.at(-1 - turn++)!)) as TextChannel).send('new')
+      const all = await under
+      // The springs overshoot, and a computer's comes from behind the account bar.
+      const early = all.filter((one) => one.after > 60 && one.after < 250), late = all.filter((one) => one.after > 450)
+      expect(early.length).toBeGreaterThan(0)
+      expect([...new Set(early.map((one) => one.what))]).toEqual(['list'])
+      expect([...new Set(late.map((one) => one.what))]).toEqual(['pill'])
+    } finally { await p.context().close() }
+  }, 30_000)
+}
+
 // A finger's flicks follow one another, so the list rests only at its very top: the pill stood there until then, a
 // thousand px past the row it told of, with nothing new to see.
 for (const [name, size] of [['phone', { width: 440, height: 956 }], ['iPad', { width: 1032, height: 1376 }]] as const) for (const edge of ['top', 'bottom'] as const) {
