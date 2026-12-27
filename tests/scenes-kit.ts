@@ -8,7 +8,6 @@ import { AttachmentBuilder, ChannelType, type Guild, type Message, type TextChan
 import type { CDPSession, Locator, Page } from 'playwright-core'
 import { vi } from 'vitest'
 import { engine, startFold, type Fold } from './fold-kit.ts'
-import { friendly } from './friends-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 
 export type Size = { id: string; width: number; height: number; touch: boolean; kind: 'desktop' | 'tablet' | 'phone'; insets?: { top: number; bottom: number } }
@@ -247,7 +246,7 @@ async function newHub(stage: Stage, at: Record<string, unknown> | null) {
 async function computers(stage: Stage, line: 'open' | null = null, came = false) {
   const { p, s } = stage
   const now = { line: line && { id: 'l1', made_on: 'my-phone', expires_at: NOW + 30 * MIN, asking: null }, added: came ? [{ name: 'laptop', system: 'Windows', at: NOW - MIN, connected: true, news: true }] : [] }
-  await friendly(p, ['full-access-v1', 'add-computer-v1'], { full_access: [], computers: now, hub_owner: true })
+  await rewriteState(p, (state) => ({ ...state, features: [...new Set([...(state.features ?? []), 'full-access-v1', 'add-computer-v1'])], full_access: [], computers: now, hub_owner: true }))
   await p.route('**/client/computers**', (r) => {
     const at = new URL(r.request().url()).pathname, method = r.request().method()
     if (method === 'GET') return r.fulfill({ json: { ...now, reach: true, tailscale: true, again: ['tower'], confirm: false } })
@@ -282,12 +281,14 @@ export const SCENES: Scene[] = [
   { name: 'forum', run: async (st) => { await open(st, `#/c/${st.s.forum.id}`); await st.p.locator('.forum-post').first().waitFor() } },
   { name: 'title-bar', on: desktop, windows: true, run: (st) => chat(st, st.s.gallery.id) },
   { name: 'offline', run: async (st) => {
-    // The hub lost after the app drew: its live connection is cut and not taken again.
+    // The hub lost after the app drew: its live connection is cut and not taken again, and nothing answers. A hub that still
+    // answers is near, and for half a minute nobody says otherwise.
     const live: Array<{ close(): Promise<void> }> = []
     let cut = false
     await st.p.routeWebSocket(/\/client\/events/, (ws) => { if (cut) return void ws.close(); live.push(ws); ws.connectToServer() })
     await chat(st, st.s.gallery.id)
     cut = true
+    await st.p.route('**/client/**', (r) => r.abort())
     for (const ws of live) await ws.close()
     await st.p.locator('.offline-notice').waitFor()
   } },

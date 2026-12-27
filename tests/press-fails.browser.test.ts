@@ -174,13 +174,14 @@ async function tap(p: Page, size: Size, at: number) {
 async function reached(scene: Scene, size: Size, steps: string[]): Promise<Opened> {
   const o = await opened(scene, size)
   try {
-    await quiet(o.p)
+    // In a chat's first second what changes takes its size at once (OPENING_MS in Chat.tsx): a fast computer pressed within it.
+    await quiet(o.p, 1100)
     for (const step of steps) {
       if (step === FILL) { await fill(o.p); continue }
       const b = (await buttons(o.p)).find((x) => x.key === step)
       if (!b) throw new Error(`"${step}" is not there again`)
       await tap(o.p, size, b.at)
-      await quiet(o.p, 700)
+      await quiet(o.p, 1100)
     }
     return o
   } catch (e) {

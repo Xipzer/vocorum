@@ -94,7 +94,7 @@ for (const { size, place } of inTurn(CASES, 2)) test.skipIf(!behaviour)(`what ch
     if (place === 'at the end') {
       const last = await thread.send('✗ **Sheet folding** · failed after 1m 9s: The folder jammed on sheet two.')
       await row(last.id).waitFor()
-      for (const what of ['the last job opens', 'the last job closes']) await step(p, what, () => row(last.id).locator('.job-outcome summary').first().click())
+      for (const what of ['the last job opens', 'the last job closes']) await step(p, what, () => row(last.id).locator('.job-outcome summary').first().click(), last.id)
     }
     await step(p, 'the New line comes', () => menu(at['relay']!.id, 'Mark Unread'), at['relay']!.id)
     await step(p, 'the New line goes to another message', () => menu(at['spoiler']!.id, 'Mark Unread'), at['spoiler']!.id)

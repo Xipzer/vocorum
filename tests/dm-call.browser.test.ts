@@ -111,7 +111,8 @@ test.skipIf(!ready)('a call opens over the messages and closes again in one move
   await watchLeaps(me, '.chat')
   const closes = await tall(() => stage(me).getByRole('button', { name: 'Leave call' }).click(), () => stage(me).waitFor({ state: 'detached' }))
   const closed = await leaps(me)
-  expect(closed.found, 'closed').toEqual([])
+  // The line of the call says from now on how long it was, and the time at its end goes along.
+  expect(closed.found.filter(({ what }) => !/^time\.message-time "[^"|]*"$/.test(what)), 'closed').toEqual([])
   expect(closes.some((h) => h > 0 && h < full), 'on its way back').toBe(true)
 }, 60_000)
 
