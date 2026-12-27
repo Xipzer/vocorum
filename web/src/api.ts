@@ -16,6 +16,8 @@ import type { OpenForm } from '../../src/form-types.ts'
 import type { OldOpencode } from '../../src/opencode-old.ts'
 import { HAND_EVERY_MS } from '../../src/hand.ts'
 import { busy } from './busy.ts'
+import type { BackupView } from '../../src/night-copy-types.ts'
+export type { BackupView } from '../../src/night-copy-types.ts'
 import type { LogLine } from './log-lines.ts'
 import { keptAnswer } from './kept-answer.ts'
 import { StateReader } from './state-reader.ts'
@@ -1086,6 +1088,8 @@ export const api = {
   channelConversation: (id: string, on?: boolean) => call<ChannelConversation>(`/client/channels/${id}/coordinator`, on === undefined ? {} : { method: 'PUT', body: JSON.stringify({ on }) }),
   /** Talking aloud on this hub (src/talk-setup.ts): what runs, what could, and the choice. The owner's alone. */
   talkSetup: (strength?: TalkStrength | 'none') => call<TalkSetup>('/client/talk/setup', strength === undefined ? {} : { method: 'PUT', body: JSON.stringify({ strength }) }),
+  backup: () => call<BackupView>('/client/backup'),
+  chooseBackup: (choice: 'here' | 'off') => call<BackupView>('/client/backup', { method: 'PUT', body: JSON.stringify({ choice }) }),
   talkVoice: (voice: string) => call<TalkSetup>('/client/talk/setup', { method: 'PUT', body: JSON.stringify({ voice }) }),
   /** Voice notes written out on the hub's own computer (src/voice-notes.ts). `note`: the agent's message that one could not be turned into text. The owner's alone. */
   voiceNotes: (note?: { channel: string; message: string }) => call<VoiceNotesHere>(`/client/voice-notes/setup${note ? `?${new URLSearchParams(note)}` : ''}`),

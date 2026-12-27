@@ -3,7 +3,7 @@
 // to show. A lost connection alone does not: what is of one chat, or of several, stays while he may do in each of them
 // what he could then, as a chat's own messages do.
 import { useEffect } from 'react'
-import { ApiError, type DeviceInfo, type SecretInfo } from './api.ts'
+import { ApiError, type BackupView, type DeviceInfo, type SecretInfo } from './api.ts'
 import { store } from './store.ts'
 
 export { useHubGone, useWhenBack } from './hub-away.ts'
@@ -68,3 +68,4 @@ export const saysFailed = (kept: unknown) => !kept || store.data.online
 /** His devices, for each page that lists them. */
 export const knownDevices = known<DeviceInfo[]>()
 export const knownSecrets = known<SecretInfo[]>()
+export const knownBackup = known<BackupView>()

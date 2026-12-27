@@ -1365,7 +1365,7 @@ select.settings-input {
   padding-bottom: 0;
   border-bottom: 0;
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list) {
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list) {
   background: var(--group);
   --avatar-bg: var(--avatar-raised);
 }
@@ -1376,7 +1376,7 @@ select.settings-input {
 .settings-layer.phone .settings-list .settings-tag {
   background: var(--group-line);
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list > *) {
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list > *) {
   position: relative;
   min-height: var(--sheet-row-h);
   padding: 10px 16px;
@@ -1394,11 +1394,11 @@ select.settings-input {
 .settings-layer.phone :is(.settings-channel-head, .settings-channel.category) {
   padding: 0 16px 4px 0;
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item:not(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item), .settings-channel:not(.category, .settings-channel:not(.category) + .settings-channel)) {
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item:not(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item), .settings-channel:not(.category, .settings-channel:not(.category) + .settings-channel)) {
   border-start-start-radius: var(--r-group);
   border-start-end-radius: var(--r-group);
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item:not(:has(+ .settings-item, + .settings-said:empty + .settings-item)), .settings-channel:not(.category, :has(+ .settings-channel:not(.category)))) {
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item:not(:has(+ .settings-item, + .settings-said:empty + .settings-item)), .settings-channel:not(.category, :has(+ .settings-channel:not(.category)))) {
   border-end-start-radius: var(--r-group);
   border-end-end-radius: var(--r-group);
 }
@@ -2219,6 +2219,11 @@ select.settings-input {
   gap: 0;
 }
 .settings-layer.phone .settings-secret-edit > .settings-input + .paste-field {
+  margin-top: 8px;
+}
+
+/* Settings, Backup: what kept the last one from being made. */
+.settings-item-note > .error-note {
   margin-top: 8px;
 }
 

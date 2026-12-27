@@ -1,0 +1,116 @@
+// Settings, Backup: the row says how it stands and never more than is so, a folder is chosen and its key shown only after
+// a confirm, and the key goes from the screen. The hub's answers are stood in for (tests/night-copy.test.ts has the real ones).
+
+import os from 'node:os'
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { BackupView } from '../src/night-copy-types.ts'
+import { behaviour, ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
+
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const AT = new Date().setHours(3, 32, 0, 0), KEY = 'EXAMP-0EKEY-0MADE-0VPKG-00000-11111'
+// What the pictures show; never looked at on the disk.
+const HOME = process.env['BACKUP_HOME'] ?? os.tmpdir()
+const found = ['Dropbox', 'attic'].map((name) => ({ name, path: `${HOME}/${name}` }))
+const good = { at: AT, bytes: 84e6 }
+const FULL = 'The disk of the hub’s computer is full. Free some space there: it tries again by itself.'
+const STATES = {
+  never: { choice: 'here' },
+  making: { choice: 'here', running: true },
+  normal: { choice: 'folder', folder: found[0]!.path, here: good, there: { at: AT, bytes: 6.8e9 } },
+  failed: { choice: 'here', here: { at: AT - 3 * 86_400_000, bytes: 84e6, why: FULL } },
+  away: { choice: 'folder', folder: found[1]!.path, here: good, there: { at: AT - 86_400_000, bytes: 6.8e9, away: true, why: 'The folder was not there. Plug its drive in, or start its program: the next night catches up.' } },
+  off: { choice: 'off', here: good },
+} satisfies Record<string, Partial<BackupView>>
+
+async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true } = {}) {
+  const p = await f.page(size, { theme })
+  const hub = { now: { running: false, found, ...first } as BackupView, asked: [] as unknown[] }
+  await p.addInitScript(() => {
+    const bytes = new Uint8Array([1]).buffer
+    Object.assign(window, { PublicKeyCredential: class {} })
+    Object.defineProperty(navigator, 'credentials', { value: { get: async () => ({ id: 'AQ', rawId: bytes, type: 'public-key', getClientExtensionResults: () => ({}), response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: null } }) } })
+  })
+  await rewriteState(p, (s) => ({ ...s, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }] }))
+  await p.route('**/client/backup', (r) => {
+    if (r.request().method() === 'PUT') { hub.asked.push(r.request().postDataJSON()); hub.now = { ...hub.now, choice: r.request().postDataJSON().choice, folder: undefined } }
+    return r.fulfill({ json: hub.now })
+  })
+  await p.route('**/client/secrets/backup-key{,/*}', (r) => {
+    const { challengeId, response, ...body } = r.request().postDataJSON()
+    if (r.request().url().endsWith('/confirm')) return r.fulfill({ json: { challengeId: 'c', options: { challenge: 'AQ', allowCredentials: [] } } })
+    hub.asked.push({ ...body, confirmed: Boolean(challengeId && response) })
+    if (r.request().method() === 'PUT') hub.now = { ...hub.now, choice: 'folder', folder: body.folder, there: undefined, running: true }
+    return r.fulfill({ json: { value: KEY, ...(r.request().method() === 'PUT' && hub.now) } })
+  })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.evaluate(() => { location.hash = '#/settings/backup' })
+  await p.locator('.settings-group').first().waitFor()
+  await p.getByRole('radiogroup', { name: 'Every night' }).waitFor()
+  return { p, hub, page: p.locator('.settings-content').first() }
+}
+const wide = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+
+for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop', 'phone', { width: 820, height: 1180 }] as const) for (const theme of ['dark', 'light']) {
+  test.skipIf(!ready)(`it says how it stands: ${name}, ${typeof size === 'string' ? size : 'tablet'}, ${theme}`, async () => {
+    const { p, page } = await open(size, state, { theme })
+    await still(p, `backup-${name}-${typeof size === 'string' ? size : 'tablet'}-${theme}`)
+    if (behaviour) {
+      const said = await page.innerText()
+      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: 'The folder was not there.', off: 'The last one is from' }[name]!
+      expect(said).toContain(expected)
+      // He reads it on a phone as well, which is not the hub's.
+      expect(said).not.toMatch(/this computer/i)
+      expect(said.includes('Making one now')).toBe(name === 'making')
+      if (name === 'normal') expect(said).toContain('6.8 GB')
+      if (name === 'failed') expect(said).toContain('84 MB')
+      // Red is for what went wrong; a drive that is away is none.
+      expect(await page.locator('.error-note').count()).toBe(name === 'failed' ? 1 : 0)
+      if (name === 'failed') expect(await page.locator('.error-note-text').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+      expect(await wide(p)).toBeLessThanOrEqual(0)
+      for (const row of await page.locator('.settings-item:has(.button)').all()) {
+        const [a, b] = [(await row.boundingBox())!, (await row.locator('.button').first().boundingBox())!]
+        expect(b.height).toBeLessThanOrEqual(typeof size === 'string' && size === 'desktop' ? 32 : 44)
+        expect(Math.abs(a.y + a.height / 2 - b.y - b.height / 2)).toBeLessThan(3)
+      }
+    }
+    await p.context().close()
+  }, 60_000)
+}
+
+test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put away with the app; back to the hub’s own takes no confirm', async () => {
+  const { p, hub, page } = await open('desktop', STATES.never)
+  await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
+  await still(p, 'backup-choose-desktop')
+  if (!behaviour) return void (await p.context().close())
+  expect(hub.asked).toEqual([])
+  await page.getByRole('button', { name: 'Use Dropbox' }).click()
+  await page.getByText(KEY).waitFor()
+  expect(hub.asked).toEqual([{ folder: found[0]!.path, confirmed: true }])
+  await page.getByText('Making one now').first().waitFor()
+  hub.now = { ...hub.now, ...STATES.normal, running: false }
+  await page.getByText('6.8 GB').waitFor()
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) })
+  await expect.poll(() => page.getByText(KEY).count()).toBe(0)
+  await page.getByRole('button', { name: 'Show', exact: true }).click()
+  await page.getByText(KEY).waitFor()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByRole('textbox').fill(`${HOME}/other`)
+  await page.getByRole('textbox').press('Enter')
+  await expect.poll(() => hub.asked.at(-1)).toEqual({ folder: `${HOME}/other`, confirmed: true })
+  await page.getByRole('radio', { name: /^On the hub’s computer/ }).click({ force: true })
+  await expect.poll(() => hub.asked.at(-1)).toEqual({ choice: 'here' })
+  await expect.poll(() => page.getByText(KEY).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a device that cannot confirm asks the one that can', async () => {
+  const { p, page } = await open('desktop', STATES.normal, { confirms: false })
+  await page.getByRole('button', { name: /^Show or change on Sam/ }).waitFor()
+  expect(await page.getByRole('button', { name: 'Show', exact: true }).count()).toBe(0)
+  await p.context().close()
+}, 60_000)

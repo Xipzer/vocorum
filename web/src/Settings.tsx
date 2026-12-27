@@ -6,6 +6,7 @@
 
 import { PassesPage } from './passes.tsx'
 import { passesHere } from './pass-list.ts'
+import { BackupPage } from './SettingsBackup.tsx'
 import { SecretsPage } from './SettingsSecrets.tsx'
 import { SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
@@ -1919,6 +1920,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },
   { id: 'passes', label: 'Passes', icon: 'linked', keywords: 'copy pass friend agent link share thread end stop' },
+  { id: 'backup', label: 'Backup', icon: 'archive', keywords: 'last backup every night nightly copy restore key folder drive usb dropbox icloud onedrive google drive on the hub’s computer its key off' },
   { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'hub setup health status doctor checks discord import migrate machines tailscale security level certificate service talk speak aloud listen voice nvidia' },
 ]
 const APP_SECTIONS: NavItem[] = [
@@ -1984,7 +1986,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const user: NavGroup[] = [
     // Link previews and the owner's recording switch are not on everyone's Privacy: search knows their words only where they are.
     // Setup and health: the hub owner's alone, on a hub that has it.
-    { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches see the timeline erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
+    { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).filter((i) => i.id !== 'backup' || state.features?.includes('backup') === true).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches see the timeline erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
@@ -2008,6 +2010,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'privacy' ? <PrivacyPage state={state} onLeave={onClose} />
     : section === 'secrets' ? <SecretsPage />
     : section === 'passes' ? <PassesPage />
+    : section === 'backup' ? <BackupPage />
     : section === 'health' ? <SetupHealthPage onOpen={setPicked} />
     : section === 'advanced' ? <AdvancedPage />
     : section === 'server' ? <ServerPage key={guild.id} state={state} />

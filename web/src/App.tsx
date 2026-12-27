@@ -3545,7 +3545,7 @@ function Main() {
   useEffect(() => {
     const onHash = (followed: boolean) => {
       const mentions = location.hash === '#/inbox'
-      const page = location.hash === '#/settings/secrets' ? 'secrets' : location.hash === '#/settings/add-device' ? 'add-device' : null
+      const page = /^#\/settings\/(secrets|backup|add-device)$/.exec(location.hash)?.[1]
       if (!mentions && !page && !/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
       const back = current?.startsWith('x:') ? `#/x/${current.slice(2)}` : current ? `#/c/${current}` : '#'
       history.replaceState(history.state, '', back)
