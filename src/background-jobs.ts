@@ -1,6 +1,7 @@
 // What works for a hub's folder beside the hub: jobs begun in the background (detach in discord/local.ts), and an update.
 // Read by a computer that was added too (leave.ts), which has Node.js alone: nothing here needs a package.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import type { HubPaths } from './config.ts'
 import { stillRuns } from './folder-owner.ts'
@@ -40,9 +41,12 @@ export async function jobs(paths: HubPaths): Promise<Array<Job & { running: bool
 async function working(paths: HubPaths): Promise<Job[]> {
   const mine = process.platform === 'linux' ? (() => { try { return fs.readFileSync('/proc/self/cgroup', 'utf8') } catch { return '' } })() : ''
   const { commandOf } = await import('./discord/theirs.ts')
-  const found: Job[] = []
+  const found: Job[] = [], booted = Date.now() - os.uptime() * 1000
   for (const job of await jobs(paths)) {
-    if (!job.running || job.pid === process.pid || (job.unit && mine.includes(`/${job.unit}.service`))) continue
+    // What was begun is bin/vocorum.js, and this its child.
+    if (!job.running || job.pid === process.pid || job.pid === process.ppid || (job.unit && mine.includes(`/${job.unit}.service`))) continue
+    // Windows does not tell when a process started: one from before the computer did is over.
+    if (job.pid && !job.mark && Date.parse(job.started) < booted) continue
     if (job.pid && !(await commandOf(job.pid)).command?.some((part) => /[\\/]vocorum\.js$/.test(part))) continue
     found.push(job)
   }
@@ -51,8 +55,10 @@ async function working(paths: HubPaths): Promise<Job[]> {
 export const workingJobs = async (paths: HubPaths) => (await working(paths)).map((job) => job.name)
 
 /** Ends what still works for this folder in the background, with all it started, and waits for its end: a folder that is moved
- *  aside or deleted under it would be written into again, and one put in its place taken for its own. */
+ *  aside or deleted under it would be written into again, and one put in its place taken for its own. An update is such a job
+ *  too, and has stopped the hub for a while: cut off there, neither version would run. */
 export async function endJobs(paths: HubPaths): Promise<void> {
+  if (updating(paths)) throw new Error('Vocorum is being updated. Try again when that is done.')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true, timeout: 120_000 }, () => resolve()))
   await Promise.all((await working(paths)).map(async (job) => {

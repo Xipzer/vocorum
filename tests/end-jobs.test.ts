@@ -36,7 +36,7 @@ test('all that was begun for a folder has ended before it is moved, with what it
   const file = path.join(paths.root, 'jobs.json'), list = JSON.parse(fs.readFileSync(file, 'utf8')) as Job[]
   const stranger = other('-e', KEEPS), later = other(cli, 'elsewhere')
   const old = { unit: null, log: '/nowhere', started: '2026-01-01T00:00:00Z' }
-  fs.writeFileSync(file, JSON.stringify([...list, { ...old, name: 'import', pid: stranger }, { ...old, name: 'purge-1', pid: later, mark: 'another start' }]))
+  fs.writeFileSync(file, JSON.stringify([...list, { ...old, name: 'import', pid: stranger }, { ...old, name: 'purge-1', pid: later, mark: 'another start' }, { ...old, name: 'purge-2', pid: later }]))
   expect((await workingJobs(paths)).sort()).toEqual(['connect', 'talk-setup'])
 
   await stopAll(null, paths, '/nowhere')
@@ -54,4 +54,21 @@ test('an update at work is waited for: it would start the hub again', async () =
   const paths = folder('updates')
   fs.writeFileSync(path.join(paths.root, 'update.lock'), JSON.stringify(other('-e', KEEPS)))
   await expect(stopAll(null, paths, '/nowhere')).rejects.toThrow('Vocorum is being updated. Try again when that is done.')
+  // Also where the hub is stopped: the update stopped it.
+  await detach(paths, 'update', ['update'], { cli, unit: false })
+  await expect(endJobs(paths)).rejects.toThrow('Vocorum is being updated.')
+  const [update] = await jobs(paths)
+  expect(update!.running).toBe(true)
+  fs.rmSync(path.join(paths.root, 'update.lock'))
+  await endJobs(paths)
+  expect(alive(update!.pid!)).toBe(false)
 }, 30_000)
+
+test('the job that asks for it goes on: what was begun is the parent of what runs', async () => {
+  const paths = folder('itself'), asks = path.join(dir, 'asks', 'vocorum.js'), done = path.join(dir, 'done')
+  fs.mkdirSync(path.dirname(asks))
+  const inner = `const { endJobs } = await import(${JSON.stringify(path.resolve('src/background-jobs.ts'))}); await endJobs({ root: process.env.VOCORUM_DIR }); (await import('node:fs')).writeFileSync(${JSON.stringify(done)}, 'yes')`
+  fs.writeFileSync(asks, `setTimeout(() => require('child_process').spawn(process.execPath, ['--import', ${JSON.stringify(import.meta.resolve('tsx'))}, '--input-type=module', '-e', ${JSON.stringify(inner)}], { stdio: 'inherit' }).on('exit', () => process.exit(0)), 1000)`)
+  await detach(paths, 'asks', ['asks'], { cli: asks, unit: false })
+  await expect.poll(() => fs.existsSync(done), { timeout: 30_000 }).toBe(true)
+}, 60_000)
