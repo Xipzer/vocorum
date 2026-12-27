@@ -21,9 +21,10 @@ import { seedUsage } from './usage-fixture.ts'
 export type Screen = 'computer' | 'iPad' | 'phone'
 export const SCREENS: Record<Screen, { width: number; height: number }> = { computer: { width: 1440, height: 900 }, iPad: { width: 1194, height: 834 }, phone: { width: 440, height: 956 } }
 
-const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString(), midnight = () => new Date().setHours(0, 0, 0, 0)
-const SAM = '900000000000000001', PICTURE = path.resolve(import.meta.dirname, '../web/public/icon-192.png')
+export const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR
+export const ago = (ms: number) => new Date(Date.now() - ms).toISOString(), midnight = () => new Date().setHours(0, 0, 0, 0)
+export const PICTURE = path.resolve(import.meta.dirname, '../web/public/icon-192.png')
+const SAM = '900000000000000001'
 const button = (custom_id: string, label: string, style = 2) => ({ type: 2, style, label, custom_id })
 const row = (...components: object[]) => ({ type: 1, components })
 
@@ -111,26 +112,26 @@ export type Filled = Awaited<ReturnType<typeof fillSurfaces>>
 export type Walk = { p: Page; f: Fold; s: Filled; screen: Screen; touch: boolean; press: (at: Locator) => Promise<void>; look: (where: string) => Promise<void> }
 export type Surface = { name: string; on?: Screen[]; /** What this device has kept. */ kept?: Record<string, string>; /** In a browser, not the app. */ browser?: true; walk: (at: Walk) => Promise<unknown> }
 
-const chat = async ({ p, f }: Walk, id: string) => {
+export const chat = async ({ p, f }: Walk, id: string) => {
   await f.go(p, `#/c/${id}`)
   await p.locator('.app > .chat .message').last().waitFor()
 }
-const channels = async (at: Walk, id = at.f.demo.website.id) => {
+export const channels = async (at: Walk, id = at.f.demo.website.id) => {
   await chat(at, id)
   if (at.screen === 'phone') { await at.p.getByRole('button', { name: 'Channels' }).first().tap(); await at.p.locator('.sidebar.open').waitFor() }
 }
 /** A row's menu, with all of it, and one of its lines. */
-const menu = async ({ p, touch }: Walk, on: Locator) => {
+export const menu = async ({ p, touch }: Walk, on: Locator) => {
   await on.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await (touch ? on.dispatchEvent('contextmenu') : on.click({ button: 'right' }))
   await allOfIt(p)
 }
-const pick = async (at: Walk, name: string | RegExp) => { await atRest(at.p); await at.p.getByRole('menuitem', { name }).first().dispatchEvent('click') }
-const message = ({ p }: Walk, text: string) => p.locator('.app > .chat .message', { hasText: text }).last()
+export const pick = async (at: Walk, name: string | RegExp) => { await atRest(at.p); await at.p.getByRole('menuitem', { name }).first().dispatchEvent('click') }
+export const message = ({ p }: Walk, text: string) => p.locator('.app > .chat .message', { hasText: text }).last()
 const shut = async ({ p }: Walk, what: Locator) => { await p.keyboard.press('Escape'); await what.waitFor({ state: 'detached' }) }
-const dialog = ({ p }: Walk, name: string | RegExp) => p.getByRole('dialog', { name }).last()
+export const dialog = ({ p }: Walk, name: string | RegExp) => p.getByRole('dialog', { name }).last()
 
-const settings = async (at: Walk) => {
+export const settings = async (at: Walk) => {
   await channels(at)
   if (at.screen === 'computer') { await at.press(at.p.locator('.user-panel').getByRole('button', { name: 'Settings', exact: true })); await at.press(at.p.getByRole('button', { name: 'User settings' })) }
   else { await at.press(at.p.locator('.user-panel-me')); await at.press(at.p.locator('.profile-dock button').first()) }
@@ -153,7 +154,7 @@ const pages = async (at: Walk, title: string, inPage: Record<string, (body: Loca
   }
 }
 
-const service = (name: string, more: object = {}) => ({ unit: `${name}.service`, kind: 'service', description: '', status: 'running', sub: 'running', pid: 41, since: ago(5 * HOUR), restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null, schedule: null, project: null, lastRun: null, memory: null, ...more })
+export const service = (name: string, more: object = {}) => ({ unit: `${name}.service`, kind: 'service', description: '', status: 'running', sub: 'running', pid: 41, since: ago(5 * HOUR), restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null, schedule: null, project: null, lastRun: null, memory: null, ...more })
 const machines = ['workstation', 'studio', 'laptop']
 /** What the hub says of machines, agents, services and logs. */
 export const fleet = async ({ p, f, s }: Walk) => {
@@ -166,7 +167,7 @@ export const fleet = async ({ p, f, s }: Walk) => {
     session(s.quiet.id, 'Site speed', 'done', { since: new Date(midnight() - HOUR).toISOString() }),
   ]
   // The day has the same in it whatever the time is.
-  const runs: TodayRun[] = [{ at: Date.now(), text: 'The lamps are lit', state: 'live' }, { at: Date.now(), text: 'The posts stand', state: 'landed' }]
+  const runs: TodayRun[] = [{ at: Date.now(), text: 'The lamps along the pier are lit from dusk on, and the one at its end is new', state: 'live' }, { at: Date.now(), text: 'The posts stand', state: 'landed' }]
   await p.route('**/client/today*', (r) => r.fulfill({ json: { since: midnight(), threads: [{ ...runs[0]!, id: s.pier.id, title: 'Pier', project: null, machine: null, runs: 2 }], jobs: {} } satisfies TodayReply }))
   await p.route('**/client/today/*', (r) => r.fulfill({ json: { runs } }))
   await rewriteState(p, (state) => ({ ...state, features: [...new Set([...(state.features ?? []), 'machine-stats', 'machine-log', 'plan-usage', 'terminal', 'asks', 'project-registration', 'passes'])], machines, hub_owner: true }))
@@ -183,7 +184,7 @@ export const fleet = async ({ p, f, s }: Walk) => {
   await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: true, machine_on: !r.request().url().includes('laptop'), switches: true, online: true, level_ok: true, session: null } }))
   await p.route('**/client/machines/*/terminal/history', (r) => r.fulfill({ json: { entries: [{ session: '1', kind: 'command', text: 'df -h', device: 'desktop', at: Date.now() - MIN }] } }))
 }
-const panel = async (at: Walk, tab: Parameters<typeof openDashboardTab>[1]) => {
+export const panel = async (at: Walk, tab: Parameters<typeof openDashboardTab>[1]) => {
   await fleet(at)
   await channels(at)
   return openDashboardTab(at.p, tab, at.touch)
@@ -242,7 +243,7 @@ export const noAgent = async ({ p }: Walk, local: object = {}) => {
 }
 
 /** The app with docked chats, standing in (dock-kit.ts). */
-const docked = async ({ p, f, touch }: Walk, over: Parameters<typeof fake>[0]) => {
+export const docked = async ({ p, f, touch }: Walk, over: Parameters<typeof fake>[0]) => {
   await p.context().addInitScript(standIn(fake(over)))
   await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.97', platform: touch ? 'ios' : 'macos', paired: true, signedOut: false, origin: f.origin, device: 'laptop', pendingLink: null, features: ['dock', 'step-up', ...(touch ? IOS_APP_FEATURES : [])] } }))
   await p.route('**/client/docks/asks', (r) => r.fulfill({ json: { asks: [] } }))
@@ -445,6 +446,8 @@ export const SURFACES: Surface[] = [
     const face = p.locator('.call-bubble-face')
     await face.waitFor(); await look('A talk, its circle')
     await press(face); await p.locator('.call-bubble[data-open]').waitFor(); await p.waitForTimeout(500); await look('A talk, its buttons')
+    // They fold by themselves after some idle seconds, and a look can take longer.
+    if (!await p.locator('.call-bubble[data-open]').count()) { await press(face); await p.locator('.call-bubble[data-open]').waitFor() }
     await press(face); await p.locator('.talk-screen').waitFor(); await p.waitForTimeout(500)
     const says = async (label: string, where: string) => { await p.locator('.talk-stage-state b', { hasText: label }).waitFor(); await look(`A talk, ${where}`) }
     tell('speed', { rate: 1.25, hold_rate: 1.75, hold: false }); await says('Listening', 'listening')
@@ -545,7 +548,7 @@ export const SURFACES: Surface[] = [
     await fleet(at)
     for (const [page, title] of [['terminal', 'Terminal'], ['usage', 'Usage']] as const) { await at.f.go(at.p, `#/x/${page}`); await at.p.waitForTimeout(800); await at.look(`${title}, its page`) }
     const since = midnight() - DAY, used = [{ from: since + 9 * HOUR, to: since + 10 * HOUR }]
-    await at.p.route(/\/client\/telemetry\/timeline(\/\w+)?(\?|$)/, (r) => r.fulfill({ json: r.request().url().includes('/day') ? { since, lanes: [{ id: 'd1', name: 'pocket phone', minutes: 60, used, offline: [], slow: [], wrong: [] }], most: [{ what: 'a chat', n: 12 }], again: [] }
+    await at.p.route(/\/client\/telemetry\/timeline(\/\w+)?(\?|$)/, (r) => r.fulfill({ json: r.request().url().includes('/day') ? { since, lanes: [{ id: 'd1', name: 'pocket phone', minutes: 60, used, offline: [{ from: since + 9.2 * HOUR, to: since + 9.3 * HOUR }], slow: [{ from: since + 9.6 * HOUR, to: since + 9.7 * HOUR }], wrong: [since + 9.8 * HOUR] }], most: [{ what: 'a chat', n: 12 }, { what: 'Settings', n: 3 }], again: [] }
       : r.request().url().includes('/lines') ? { lines: [{ at: used[0]!.from, text: 'Opened a chat' }], total: 40 } : { days: Array.from({ length: 30 }, (_, i) => ({ since: since - (28 - i) * DAY, devices: [{ name: 'pocket phone', minutes: 60 }] })) } }))
     await at.press(at.p.locator('.usage').getByRole('tab', { name: 'Timeline' })); await at.p.locator('.tl-strip').waitFor()
     await at.press(at.p.getByRole('button', { name: 'Day before' })); await at.p.locator('.tl-used').first().dispatchEvent('click'); await at.p.waitForTimeout(400); await at.look('Usage, a day')
