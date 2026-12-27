@@ -24,6 +24,12 @@ export const AMBIENT_HZ = 60
 export const FAST_HZ = 120
 const BEAT = 1000 / AMBIENT_HZ
 
+// A display's rate is read from the middle one of so many gaps between frames: a frame that comes late is one long gap
+// among them. Never from the shortest: at 120 Hz WebKit's gaps wander between 5 and 11 ms, and by the short ones that is a
+// display of 160 Hz.
+export const LOOK = 24
+export const fastDisplay = (gaps: number[]) => 1000 / [...gaps].sort((a, b) => a - b)[gaps.length >> 1]! > FAST_HZ * 1.1
+
 // So it moves already as it comes into view.
 const NEAR = '200px'
 const MOMENT_MS = 1000
@@ -153,9 +159,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
     lengthen(animations)
     take(animations)
   }
-  // The display's rate, from the gaps between a few frames: the third shortest, since a frame that
-  // comes late spans two or more of the display's own, and none comes early. Read again each time
-  // the window comes into use, since it may be on another screen.
+  // The display's rate, read again each time the window comes into use, since it may be on another screen.
   const measure = () => {
     if (measuring) return
     const gaps: number[] = []
@@ -163,15 +167,14 @@ export function installStill(root: HTMLElement = document.documentElement) {
     const frame = (t: number) => {
       if (last) gaps.push(t - last)
       last = t
-      if (gaps.length < 12 && !still()) {
+      if (gaps.length < LOOK && !still()) {
         measuring = requestAnimationFrame(frame)
         return
       }
       measuring = 0
-      if (gaps.length < 12) return
-      const gap = gaps.sort((a, b) => a - b)[2]!
+      if (gaps.length < LOOK) return
       const wasFast = fast
-      fast = 1000 / gap > FAST_HZ * 1.1
+      fast = fastDisplay(gaps)
       if (fast && !wasFast) take(document.getAnimations())
       else if (!fast && wasFast) release()
     }
