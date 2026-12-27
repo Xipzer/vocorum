@@ -161,7 +161,7 @@ export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | 
 /** In place of the accounts where no machine has one to report. */
 export function NoPlan({ children }: { children?: ReactNode }) {
   const connect = useSignInAt()
-  return <Empty icon="key" title="No AI plan connected" action={connect && <button type="button" className="button success" onClick={connect}>Connect a plan</button>}>Your agents need one to answer.{children}</Empty>
+  return <Empty icon="key" title="No AI plan connected" action={connect && <button type="button" className="button success" onClick={connect}>Connect a plan</button>}>Until then your agents use a free model, which soon reaches its limit.{children}</Empty>
 }
 
 /** The accounts on their way, each line where it will be. */
