@@ -1,24 +1,36 @@
 // The hub's own backup each night, with the real restic on a made-up hub: what is in it, what a second night costs, a
 // drive that is away, a full disk, a job that is killed, and the way back.
 
+import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createClient } from '@libsql/client'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { addStored, night, restore } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
+import { asKey, chooseFolder, keyFile, readState, tonight, writeState } from '../src/night-copy.ts'
+import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-night-'))
 const at = (...parts: string[]) => path.join(work, ...parts)
+// Fetched once, and kept beside the other things tests keep.
+const PROGRAMS = path.resolve(import.meta.dirname, '../node_modules/.cache/restic')
+let program = ''
+const go = () => tonight(t.paths, new AbortController().signal)
+const here = (): Store => ({ at: path.join(t.paths.root, 'backups/nightly'), key: null })
+const there = (folder: string): Store => ({ at: storeIn(folder)!, key: keyFile(t.paths) })
 const PICTURE = 'a picture of a cat'
 
 beforeAll(async () => {
+  program = await fetchRestic(PROGRAMS)
   t = await startTestHub()
   initHub(t.paths, { port: t.hub.port })
   owner = await pairedDevice(t.hub, 'phone')
@@ -26,6 +38,8 @@ beforeAll(async () => {
   const general = (await t.hub.twin.prisma.channel.findFirst({ where: { guildId: t.config.guildId, type: 0 } }))!
   for (let i = 0; i < 30; i++) await t.hub.twin.prisma.message.create({ data: { id: String(1575100000000000100n + BigInt(i)), channelId: general.id, authorId: t.config.ownerUserId, content: `walnut ${i}` } })
   await t.hub.attachments.save({ id: '1575100000000000001', filename: 'cat.txt', contentType: 'text/plain', data: Buffer.from(PICTURE), uploadedBy: 'test', durationSecs: null, waveform: null })
+  fs.mkdirSync(path.join(t.paths.root, 'restic'))
+  fs.copyFileSync(program, path.join(t.paths.root, 'restic', path.basename(program)))
   const kimaki = path.join(t.paths.root, 'kimaki-data')
   for (const dir of ['attachments/1', 'projects/site']) fs.mkdirSync(path.join(kimaki, dir), { recursive: true })
   fs.writeFileSync(path.join(kimaki, 'attachments/1/sent.png'), 'what was sent')
@@ -98,3 +112,124 @@ test('put back over the hub it is of, a night without stored files keeps the one
   expect((await restore(hubPaths(other), dir, { replace: true })).without_files).toBe(true)
   expect(fs.existsSync(path.join(other, 'attachments/7'))).toBe(false)
 })
+
+test('a night on this computer, and a second one that reads and writes next to nothing again', async () => {
+  // Something of a size that would be seen.
+  fs.writeFileSync(path.join(t.paths.root, 'kimaki-data/projects/site/big.bin'), crypto.randomBytes(8_000_000))
+  await go()
+  const first = readState(t.paths)
+  expect(first).toMatchObject({ here: { at: expect.any(Number), bytes: expect.any(Number), tidied: expect.any(Number), part: 1 } })
+  expect(first.here!.why ?? first.run ?? first.failing ?? first.there).toBeUndefined()
+  expect(first.here!.bytes).toBeGreaterThan(8_000_000)
+  expect(fs.readdirSync(path.join(t.paths.root, 'backups'))).toEqual(['nightly'])
+  await go()
+  const [second] = JSON.parse(await restic(program, here(), ['snapshots', 'latest', '--json'])) as Array<{ summary: { files_unmodified: number; files_changed: number; data_added_packed: number } }>
+  expect(second!.summary.data_added_packed).toBeLessThan(300_000)
+  expect(readState(t.paths).here!.bytes! - first.here!.bytes!).toBeLessThan(300_000)
+  // The big one was not even opened: only the databases, the manifest and what tells one run from the next.
+  expect(second!.summary.files_changed).toBeLessThan(8)
+}, 60_000)
+
+test('seven nights and four weeks are kept', async () => {
+  const small = at('small')
+  fs.mkdirSync(small)
+  fs.writeFileSync(path.join(small, 'x'), 'x')
+  for (const days of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 23, 30, 60, 90]) {
+    const when = new Date(Date.now() - days * 86_400_000)
+    const two = (n: number) => String(n).padStart(2, '0')
+    await restic(program, here(), ['backup', '.', '--host', 'vocorum', '--time', `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} 03:30:00`], { cwd: small })
+  }
+  await go()
+  const ages = (await nightsOf(program, here())).map((n) => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(n.at).setHours(0, 0, 0, 0)) / 86_400_000))
+  expect(ages.slice(0, 7)).toEqual([0, 1, 2, 3, 4, 5, 6])
+  expect(ages.length).toBeLessThanOrEqual(11)
+  expect(ages.at(-1)).toBeGreaterThanOrEqual(16)
+  expect(ages.at(-1)).toBeLessThanOrEqual(30)
+}, 60_000)
+
+test('also in a folder of his: locked with a key, with the stored files; a drive that is away is made up for, and nothing is written where it was', async () => {
+  const drive = at('drive')
+  await expect(chooseFolder(t.paths, drive)).rejects.toThrow('There is no such folder')
+  await expect(chooseFolder(t.paths, path.join(t.paths.root, 'media'))).rejects.toThrow(/no such folder|the hub’s own/)
+  await expect(chooseFolder(t.paths, t.paths.root)).rejects.toThrow('the hub’s own')
+  fs.mkdirSync(drive)
+  fs.writeFileSync(path.join(drive, 'holiday.jpg'), 'his own')
+  const key = await chooseFolder(t.paths, drive)
+  expect(key).toMatch(/^([0-9A-HJKMNP-TV-Z]{5}-){5}[0-9A-HJKMNP-TV-Z]{5}$/)
+  expect(asKey(` ${key.toLowerCase().replaceAll('-', ' ')}\n`)).toBe(key)
+  if (process.platform !== 'win32') expect(fs.statSync(keyFile(t.paths)).mode & 0o777).toBe(0o600)
+  expect(fs.readdirSync(drive).sort()).toEqual(['Vocorum backup', 'holiday.jpg'])
+  await go()
+  expect(readState(t.paths)).toMatchObject({ there: { folder: drive, at: expect.any(Number) } })
+  const listed = await restic(program, there(drive), ['ls', 'latest'])
+  expect(listed).toContain('/attachments/1575100000000000001/cat.txt')
+  expect(listed).toContain('/kimaki-data/attachments/1/sent.png')
+  expect(listed).not.toContain('/apps')
+  expect(await restic(program, here(), ['ls', 'latest'])).not.toContain('cat.txt')
+  await expect(restic(program, { at: there(drive).at, key: null }, ['snapshots'])).rejects.toMatchObject({ why: 'key' })
+
+  // Unplugged: what is left is the empty place it was at.
+  fs.renameSync(drive, at('unplugged'))
+  fs.mkdirSync(drive)
+  const before = readState(t.paths)
+  await go()
+  const away = readState(t.paths)
+  expect(away.there).toMatchObject({ why: 'away', at: before.there!.at })
+  expect(away.here!.at).toBeGreaterThan(before.here!.at!)
+  expect(away.failing).toBeUndefined()
+  expect(fs.readdirSync(drive)).toEqual([])
+  fs.rmdirSync(drive)
+  fs.renameSync(at('unplugged'), drive)
+  await go()
+  expect(readState(t.paths).there!.why).toBeUndefined()
+
+  // The store of another hub is left as it is.
+  const other = at('others-drive')
+  fs.mkdirSync(other)
+  fs.writeFileSync(at('other-key'), 'another')
+  await restic(program, { at: path.join(other, 'Vocorum backup'), key: at('other-key') }, ['init'])
+  await expect(chooseFolder(t.paths, other)).rejects.toThrow('a backup with another key')
+}, 90_000)
+
+test('a full disk and a store that cannot be read are said, and what worked before stays; one that works again ends it', async () => {
+  const before = readState(t.paths)
+  const statfs = fs.statfsSync
+  const full = vi.spyOn(fs, 'statfsSync').mockImplementation(((dir: string) => ({ ...statfs(dir), bavail: 1000, bsize: 4096 })) as never)
+  try { await go() } finally { full.mockRestore() }
+  const now = readState(t.paths)
+  expect(now).toMatchObject({ here: { why: 'full', at: before.here!.at }, there: { why: 'full' }, failing: expect.any(Number) })
+  writeState(t.paths, { ...now, failing: 5, said: true })
+  await go()
+  expect(readState(t.paths).failing ?? readState(t.paths).said ?? readState(t.paths).here!.why).toBeUndefined()
+
+  const [pack] = (fs.readdirSync(path.join(here().at, 'data'), { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name)).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)
+  const whole = fs.readFileSync(pack!)
+  fs.chmodSync(pack!, 0o600)
+  fs.writeFileSync(pack!, crypto.randomBytes(whole.length))
+  // Whichever tenth it is in.
+  await expect(restic(program, here(), ['check', '--read-data'])).rejects.toMatchObject({ why: 'damaged' })
+  fs.writeFileSync(pack!, whole)
+}, 90_000)
+
+test.skipIf(process.platform === 'win32')('killed in the middle it leaves no copy of the hub about, and the next one is whole', async () => {
+  const script = path.join(import.meta.dirname, '../src/night-copy.ts')
+  const child = spawn(process.execPath, ['--import', 'tsx', '-e', "const { tonight } = await import(process.argv[1]); await tonight({ root: process.argv[2] }, new AbortController().signal)", script, t.paths.root], { cwd: path.join(import.meta.dirname, '..'), stdio: 'inherit' })
+  const tree = path.join(t.paths.root, 'backups/tonight.partial')
+  await vi.waitFor(() => expect(fs.existsSync(path.join(tree, 'manifest.json'))).toBe(true), { timeout: 30_000, interval: 5 })
+  child.kill('SIGKILL')
+  await once(child, 'exit')
+  expect(readState(t.paths).run?.pid).toBe(child.pid)
+  await go()
+  expect(readState(t.paths).run).toBeUndefined()
+  expect(fs.existsSync(tree)).toBe(false)
+  await restic(program, here(), ['check', '--read-data'])
+
+  const stop = new AbortController()
+  const was = readState(t.paths)
+  const running = tonight(t.paths, stop.signal)
+  await vi.waitFor(() => expect(fs.existsSync(path.join(tree, 'manifest.json'))).toBe(true), { timeout: 30_000, interval: 5 })
+  stop.abort()
+  await expect(running).rejects.toThrow()
+  expect(readState(t.paths)).toEqual(was)
+  expect(fs.existsSync(tree)).toBe(false)
+}, 90_000)
