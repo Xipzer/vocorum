@@ -125,7 +125,7 @@ test.skipIf(!unix)('it says first what comes onto the computer, once, and --no-a
   expect(none).not.toContain('An AI agent')
 })
 
-test.skipIf(process.platform !== 'linux')('where there is a screen the browser opens by itself, and it says so; without one the address stands there', () => {
+test.skipIf(process.platform !== 'linux')('where there is a screen the browser opens by itself, and it says so; without one the address stands there', async () => {
   version('first')
   const opened = path.join(root, 'opened')
   fs.mkdirSync(path.join(root, 'desk'))
@@ -136,7 +136,8 @@ test.skipIf(process.platform !== 'linux')('where there is a screen the browser o
   expect(without).not.toContain('Opening')
   expect(fs.existsSync(opened)).toBe(false)
   expect(run({ DISPLAY: ':0' })).toMatch(/Open http:\/\/localhost:47999 in a browser[^]*Opening it now/)
-  expect(fs.readFileSync(opened, 'utf8')).toBe('http://localhost:47999\n')
+  // The install does not wait for his browser.
+  await expect.poll(() => fs.existsSync(opened) && fs.readFileSync(opened, 'utf8'), { timeout: 10_000 }).toBe('http://localhost:47999\n')
 })
 
 test.skipIf(!unix)('neither curl nor wget: it says so', () => {
