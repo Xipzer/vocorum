@@ -71,3 +71,12 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
   .dm-call .voice-stage { display: none; }
   .dm-call .voice-controls { align-self: stretch; max-width: none; margin: 0; padding: 0; background: none; box-shadow: none; }
 }
+/* Connect with someone (Connect.tsx). */
+.connect .modal-body { display: flex; flex-direction: column; gap: 12px; }
+.connect .modal-body p { margin: 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
+.connect .modal-body > .button { align-self: stretch; }
+.connect .connect-note { font: 400 12px/16px var(--font); }
+.connect .field { margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line-card); }
+.connect-who { display: flex; align-items: center; gap: 12px; min-width: 0; font: 600 16px/20px var(--font); color: var(--text-strong); }
+.connect-who > .avatar { flex: none; width: 48px; height: 48px; }
+.connect-who > b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }

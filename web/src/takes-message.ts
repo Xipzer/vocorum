@@ -4,6 +4,7 @@
 import type { Channel } from './api.ts'
 import { canSend } from './perms.ts'
 import { machineName, store } from './store.ts'
+import { inSentence } from './direction.ts'
 
 export type Closed = { by: 'note' | 'locked' | 'rights' | 'output'; words: string }
 
@@ -11,6 +12,8 @@ export type Closed = { by: 'note' | 'locked' | 'rights' | 'output'; words: strin
 export function refusesMessage(channel: Channel): Closed | null {
   // What the hub says of an agent's direct messages, with the machine named as everywhere else.
   if (channel.note) return { by: 'note', words: channel.machine ? channel.note.replace(channel.machine, machineName(channel.machine)) : channel.note }
+  const friend = store.data.friends?.find((f) => f.channel_id === channel.id)
+  if (friend && friend.state !== 'on') return { by: 'note', words: friend.state === 'off' ? `You disconnected from ${inSentence(friend.name)}.` : `${inSentence(friend.name)} disconnected.` }
   if (canSend(channel)) return null
   return channel.thread_metadata?.locked ? { by: 'locked', words: 'This thread is locked' } : { by: 'rights', words: 'You can’t send messages here' }
 }

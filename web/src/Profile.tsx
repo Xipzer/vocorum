@@ -27,6 +27,8 @@ import { chrome } from './TitleBar.tsx'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { send } from './outbox.ts'
+import { friendBy } from './friends/connect.ts'
+import { Disconnect } from './friends/Connect.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { inSentence, sideBySide } from './direction.ts'
 
@@ -72,7 +74,7 @@ export function userMenu(of: ProfileOf, at: SheetAt, card: SheetAt, channelId: s
   }
 }
 
-const messageable = (state: HubState | null, user: User) => !user.bot && user.id !== state?.me.id && Boolean(state?.private_channels)
+const messageable = (state: HubState | null, user: User) => !user.bot && (friendBy(user.id)?.state ?? 'on') === 'on' && user.id !== state?.me.id && Boolean(state?.private_channels)
 
 /** What his own card carries on a phone and an iPad, where tapping himself opens it as in Discord's apps: his status
  *  opens Change Online Status from here (R167). What else is his to set is in Settings, at its foot. */
@@ -112,6 +114,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state, p) : (p?.status ?? 'offline')
   const custom = user.bot ? null : liveCustom(me ? state.user_status?.custom_status : p?.custom_status)
   const name = authorName(state.machine_bots, user, machine)
+  const friend = user.bot ? undefined : friendBy(user.id)
   const writes = self && state.features?.includes(BIO_FEATURE)
   // His own is the accent he picked, wherever his card is opened.
   const hue = me ? 'var(--accent)' : user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
@@ -131,7 +134,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
     : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: sideBySide([`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)]) }))
   const statusText = pending ? 'Status unavailable' : STATUS_TEXT[status]
   const onDiscord = user.discord ? p?.discord_status : undefined
-  const presence = user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord${user.bot ? '' : ', not yet on Vocorum'}` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
+  const presence = friend ? (friend.state === 'on' ? 'In a Vocorum of their own' : 'Not connected any more') : user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord${user.bot ? '' : ', not yet on Vocorum'}` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
   const guildId = channelId ? store.guildOf(channelId) : state.guild.id
   const joined = !machine && !user.pending && guildId ? state.members?.[guildId]?.find(m => m.user_id === user.id)?.joined_at : undefined
   const member = () => guildId ? store.data.state?.members?.[guildId]?.find(m => m.user_id === user.id) : undefined
@@ -160,6 +163,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         {a.label}
       </button>
     ))}
+    {friend && <Disconnect userId={user.id} wide={!desktop} onDone={() => finish(() => {})} />}
   </div>
   const devices = chips.length > 0 && (
     <div className="profile-chips" aria-label={user.bot ? 'Machine and state' : 'Devices'}>
@@ -183,7 +187,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       <div className="profile-avatar">
         <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} immediate />
         {onDiscord ? <i className={`presence ${onDiscord}`} role="img" aria-label={`${STATUS_TEXT[onDiscord]} on Discord`} />
-          : !user.discord && <StatusDot status={pending ? 'unknown' : status} typing={working} label={statusText} />}
+          : !user.discord && !friend && <StatusDot status={pending ? 'unknown' : status} typing={working} label={statusText} />}
       </div>
       {self && (
         <button className="profile-bubble" dir="auto" onClick={self.onCustom}>
@@ -193,7 +197,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       <div className="profile-body">
         <div className="profile-name" dir="auto"><E>{name}</E></div>
         <div className="profile-user">
-          <bdi>{user.username}</bdi>
+          {!friend && <bdi>{user.username}</bdi>}
           {user.bot && <BotTag />}
         </div>
         {custom && !self && <div className="profile-custom" dir="auto"><E>{custom.text}</E></div>}
@@ -207,9 +211,9 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         {desktop ? <>
           {!pending && devices}
           {held}
-          {actions.length > 0 && buttons}
+          {(actions.length > 0 || friend) && buttons}
           {canMessage && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
-        </> : !main ? activity : <TabPages label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} page={(id) => id === 'activity' ? activity : <>
+        </> : friend ? null : !main ? activity : <TabPages label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} page={(id) => id === 'activity' ? activity : <>
           {self?.panels && (
             <div className="profile-group">
               {self.panels.map((i) => (

@@ -117,6 +117,8 @@ import { passAction, PassRows } from './passes.tsx'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
+import { friendIn } from './friends/connect.ts'
+import { ConnectAgain, NotDelivered } from './friends/Connect.tsx'
 import { typedCommands } from './SlashCommand.tsx'
 import { useHasAgent } from './AgentCards.tsx'
 import { awaitsAnswer, nobodyHere } from './nobody-here.ts'
@@ -1040,7 +1042,9 @@ function RelayedPart({ part: { who, words, thread, at }, ctx }: { part: Part; ct
 function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {
   const users = useStore((d) => d.state!.users)
   const bots = useStore((d) => d.state!.machine_bots)
-  const profile = users.find((u) => u.id === message.author.id)
+  // A friend with a Vocorum of their own is none of this hub's people, and has a card all the same.
+  const friend = useStore(() => friendIn(channelId)?.user_id === message.author.id)
+  const profile = users.find((u) => u.id === message.author.id) ?? (friend ? message.author : undefined)
   const name = authorName(bots, message.author, writerMachine(message.author, botName))
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const author = profile && { user: profile, machine: writerMachine(message.author, botName) }
@@ -1947,6 +1951,7 @@ const MessageItem = memo(function MessageItem({
         {(goesUp || (mine && message.local_failed === undefined && !waits && justUp(message))) && <UploadState message={message} goes={goesUp} followed={Boolean(message.inbox)} />}
         {message.local && message.local_failed === undefined && !waits && !goesUp && <BehindState message={message} />}
         {mine && (message.local ? message.local_failed === undefined && !waits && !goesUp && !justUp(message) : message.inbox) && <InboxState message={message} />}
+        {mine && !message.local && <NotDelivered message={message} />}
         {(components || ask || resume || note) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {away && <AnswersAway machine={away} />}
         {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <ErrorNote className="interaction-failed">{pressFailed.why ?? `${inSentence(name)} didn't respond in time`}</ErrorNote>}
@@ -4163,6 +4168,7 @@ export function Chat({
   const dmWith = dm ? dmUser(channel, state.me.id) : undefined
   const title = dm ? dmName(channel, state.me.id) : plain(channel.name ?? '', ctx.userName, ctx.channelName)
   // No message box, and why; with one, the chat keeps room at its end for the line above it.
+  const friend = useStore(() => friendIn(channel.id))
   const closed = noMessageBox(channel)
   const composing = !closed
 
@@ -4498,7 +4504,7 @@ export function Chat({
             <div className="channel-start dm-start">
               <DmAvatar channel={channel} size="panel" />
               <h2 dir="auto">{title}</h2>
-              <span className="dm-start-user" dir="auto">{channel.machine ? 'Agent' : dmWith?.username}</span>
+              <span className="dm-start-user" dir="auto">{channel.machine ? 'Agent' : friend ? 'In a Vocorum of their own' : dmWith?.username}</span>
               <p>
                 {channel.machine ? (
                   <>
@@ -4614,6 +4620,7 @@ export function Chat({
                 Allow replies
               </button>
             )}
+            <ConnectAgain channelId={channel.id} />
           </div>
         ) : closed?.by === 'locked' ? null : closed ? (
           <div className="archived-bar" role="status">

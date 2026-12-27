@@ -152,7 +152,9 @@ export const pairAppAdvanced = (pairing: AdvancedPairing) =>
   appCan('pair-advanced') ? invoke<{ hub: string }>('pair_advanced', { pairing }) : 'link' in pairing ? pairApp(pairing.link) : Promise.reject(new Error('Update the app for Advanced setup, or paste the link from Add a device.'))
 // The camera, for the QR code another device shows (app feature "scan-qr"). The text it read, or null
 // when cancelled; NO_CAMERA where there is none.
-export const scanQr = () => invoke<string | null>('scan_qr')
+export const canScan = () => appCan('scan') || appCan('scan-qr')
+/** `what`: whose code it is, for the words over the camera (an app that does not know it says those for a device). */
+export const scanQr = (what?: 'connect') => invoke<string | null>('scan_qr', what && { what })
 export const signInApp = () => invoke('sign_in')
 export const approveInApp = (id: string) => invoke('approve_request', { id })
 // Seeing or changing a vault secret, confirmed with the app's approval key (Face ID, Touch ID, Windows Hello).

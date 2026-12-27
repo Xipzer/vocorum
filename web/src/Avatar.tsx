@@ -6,6 +6,7 @@
 // the hub kept hashes) it still tries, and falls back to the initial on a 404; the hub saying the
 // user changed (their picture arrived) asks again.
 
+import { friendIn } from './friends/connect.ts'
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { dmName, dmUser, givenBack, machineOf, sameShown, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
@@ -227,8 +228,10 @@ export function AuthorAvatar({ author, channel, name, size }: { author: Pick<Use
 // The picture for a direct message: the person's avatar, or the machine's bot picture.
 // A direct message's status, one rule for its row in the list and its header: a machine's DM is its
 // machine online or not, a person's is their presence.
+/** Null for a friend with a Vocorum of their own: whether they are there is not known here. */
 export function dmStatus(channel: Channel, user: User | undefined, machines: ReadonlyArray<{ name: string; online: boolean | null }>, presence: Presence | undefined) {
   if (channel.machine) return machines.find((m) => m.name.toLowerCase() === channel.machine!.toLowerCase())?.online === false ? 'offline' : 'online'
+  if (friendIn(channel.id)) return null
   return user ? (presence?.status ?? 'offline') : 'offline'
 }
 
@@ -267,7 +270,9 @@ export function DmPresence({ channel }: { channel: Channel }) {
   const presence = usePresence(channel.machine ? null : user?.id)
   const machines = useStore((d) => d.machines)
   const typing = useTypes(channel.id, user?.id)
-  return <StatusDot status={dmStatus(channel, user, machines, presence)} typing={typing} />
+  useStore((d) => d.friends)
+  const status = dmStatus(channel, user, machines, presence)
+  return status && <StatusDot status={status} typing={typing} />
 }
 
 export function DmAvatar({ channel, size }: { channel: Channel; size: 'inline' | 'panel' }) {

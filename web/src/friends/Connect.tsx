@@ -1,0 +1,144 @@
+// Connect with someone (docs/connect.md): one dialog. He makes a link and sends it, or puts in the one he was sent, sees
+// whose it is, and says yes. What went wrong is said in the hub's own words.
+
+import { useEffect, useRef, useState } from 'react'
+import type { Message } from '../api.ts'
+import { ApiError } from '../api.ts'
+import { Avatar } from '../Avatar.tsx'
+import { Confirm } from '../Confirm.tsx'
+import { Dialog } from '../Dialog.tsx'
+import { FormError } from '../ErrorNote.tsx'
+import { goTo } from '../layers.ts'
+import { canScan, scanQr } from '../native.ts'
+import { PasteField } from '../PasteField.tsx'
+import { OneOff, OneOffRow } from '../OneOff.tsx'
+import { PressButton } from '../PressButton.tsx'
+import { remindSaid } from '../remind.ts'
+import { SendMark } from '../SendMark.tsx'
+import { store, useStore } from '../store.ts'
+import { connectApi, connectHost, connectLinkOf, friendBy, friendIn, keepFriend, mayConnect, openConnect, watchFriends, type FriendLink } from './connect.ts'
+import { inSentence } from '../direction.ts'
+
+const why = (e: unknown) => (e instanceof ApiError && e.message) || 'The hub did not answer. Try again.'
+
+/** Mounted once. */
+export function ConnectHost() {
+  const [open, setOpen] = useState(false)
+  useEffect(() => { const end = watchFriends(); connectHost(() => { if (mayConnect()) setOpen(true) }); return () => { connectHost(null); end() } }, [])
+  return open && <Connect onClose={() => setOpen(false)} />
+}
+
+const NONE: FriendLink[] = []
+type Sent = { link: string; name: string }
+
+function Connect({ onClose }: { onClose: () => void }) {
+  const [from, setFrom] = useState<Sent | null>(null)
+  return from ? <Yes {...from} onClose={onClose} /> : <Links onSent={setFrom} onClose={onClose} />
+}
+
+/** The one made last, for as long as this window is open: the hub keeps only its hash, so it can be shown nowhere else. */
+let kept: { id: string; link: string } | null = null
+const ends = (until: number) => `Ends ${remindSaid(until)}`
+
+function Links({ onSent, onClose }: { onSent: (sent: Sent) => void; onClose: () => void }) {
+  const links = useStore((d) => d.friendLinks) ?? NONE
+  const [error, setError] = useState<string | null>(null)
+  const [text, setText] = useState('')
+  const [refused, setRefused] = useState<string | null>(null)
+  const here = links.find((l) => l.id === kept?.id)
+  // Made on another device, or before this page was read anew: who came can be seen, and its end.
+  const others = links.filter((l) => l !== here && l.taken.length < l.places)
+  const make = async (places: number) => {
+    setError(null)
+    try {
+      const { link, ...made } = await connectApi.link(places)
+      kept = { id: made.id, link }
+      store.setFriendLinks([made, ...links])
+      return true
+    } catch (e) { setError(why(e)); return false }
+  }
+  const end = (id: string) => connectApi.endLink(id).then((now) => store.setFriendLinks(now.links), (e: unknown) => { setError(why(e)); return false })
+  const asked = useRef<AbortController | null>(null)
+  useEffect(() => () => asked.current?.abort(), [])
+  const put = (value: string) => {
+    setText(value)
+    setRefused(null)
+    asked.current?.abort()
+    const link = value.trim()
+    if (link.length < 16) return
+    const { signal } = (asked.current = new AbortController())
+    connectApi.look(link, signal).then(({ name }) => { if (!signal.aborted) onSent({ link, name }) }, (e: unknown) => { if (!signal.aborted) setRefused(why(e)) })
+  }
+  const scan = async () => {
+    const text = await scanQr('connect').catch(() => null), link = text && connectLinkOf(text)
+    if (link) put(link)
+    else if (text) setRefused('That QR code is not a link to connect.')
+    return null
+  }
+  return (
+    <Dialog title="Connect with someone" className="connect" onClose={onClose}>
+      <p>Write to someone who has a Vocorum of their own.</p>
+      <OneOff of="person" way={here && kept ? { ...here, link: kept.link } : null} scan="Scan it inside Vocorum, or send the link." words={(link) => `Paste this in Vocorum under Messages, +, “Connect with Someone”:\n${link}`} until={here && ends(here.until)} onMake={make} onEnd={() => end(here!.id)} error={error} />
+      {others.map((l) => <OneOffRow key={l.id} of="person" way={l} until={ends(l.until)} onEnd={() => end(l.id)} />)}
+      <label className="field">
+        <span className="field-label">Got a link?</span>
+        <PasteField value={text} placeholder="Paste it here" autoComplete="off" onChange={(e) => put(e.target.value)} />
+      </label>
+      {canScan() && <PressButton className="button" icon="camera" onPress={scan}>Scan QR Code</PressButton>}
+      <FormError>{refused}</FormError>
+    </Dialog>
+  )
+}
+
+function Yes({ link, name, onClose }: Sent & { onClose: () => void }) {
+  const [error, setError] = useState<{ words: string; over: boolean } | null>(null)
+  const yes = async () => {
+    setError(null)
+    try {
+      const friend = await connectApi.yes(link)
+      keepFriend(friend)
+      onClose()
+      goTo(`#/c/${friend.channel_id}`)
+      return true
+    } catch (e) {
+      setError({ words: why(e), over: e instanceof ApiError && e.status === 410 })
+      return false
+    }
+  }
+  return (
+    <Dialog title={`Connect with ${inSentence(name)}?`} className="connect" onClose={onClose} footer={(close) => error?.over ? <button type="button" className="button" onClick={close}>Close</button> : <>
+      <button type="button" className="button" onClick={close}>Cancel</button>
+      <PressButton className="button success" onPress={yes}>Yes, connect</PressButton>
+    </>}>
+      <div className="connect-who"><Avatar id={name} name={name} size="panel" immediate /><b dir="auto">{name}</b></div>
+      {error?.over ? <p role="alert">{error.words}</p> : <p>You can write to each other. Neither of you gets into the other’s Vocorum.</p>}
+      <FormError>{error?.over ? null : error?.words}</FormError>
+    </Dialog>
+  )
+}
+
+/** Under a message of his that is not over there yet. */
+export function NotDelivered({ message }: { message: Message }) {
+  const waits = useStore((d) => Boolean(d.friends?.some((f) => f.channel_id === message.channel_id && f.waiting.includes(message.id))))
+  return waits && <div className="send-waiting" role="status"><SendMark done={false} progress={0} /><span>Not delivered yet</span></div>
+}
+
+/** In the place of the message box, once either of them has disconnected. */
+export function ConnectAgain({ channelId }: { channelId: string }) {
+  const friend = useStore(() => friendIn(channelId))
+  return friend && friend.state !== 'on' && <button className="link-button" onClick={openConnect}>Connect again</button>
+}
+
+/** On a friend's profile. */
+export function Disconnect({ userId, wide, onDone }: { userId: string; wide: boolean; onDone: () => void }) {
+  const friend = useStore(() => friendBy(userId))
+  const [asks, setAsks] = useState(false)
+  if (friend?.state !== 'on') return null
+  const end = () => connectApi.end(userId).then((now) => { keepFriend(now); setAsks(false); onDone() }, (e: unknown) => { setAsks(false); store.fail(why(e)) })
+  return <>
+    <button type="button" className={`button${wide ? ' wide' : ''}`} aria-haspopup="dialog" onClick={() => setAsks(true)}>Disconnect</button>
+    {asks && <Confirm title={`Disconnect from ${inSentence(friend.name)}?`} action="Disconnect" danger onCancel={() => setAsks(false)} onConfirm={end}>
+      <p>You can still read the chat. To write again, send a new link.</p>
+    </Confirm>}
+  </>
+}

@@ -1,0 +1,213 @@
+// Connect's three screens (web/src/friends/Connect.tsx), on a phone and a computer: a link made and copied, whose link it
+// is and Yes, and the chat with what is not over there yet, until one of the two disconnects.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { atRest, IOS_APP_FEATURES, ready, startFold, still, type Fold } from './fold-kit.ts'
+import { side, type Side } from './connect-kit.ts'
+import { fakeRelay } from './pass-kit.ts'
+import { rewriteState } from './helpers.ts'
+import { roadFolders } from './road-kit.ts'
+
+const folders = roadFolders()
+let f: Fold, relay: Awaited<ReturnType<typeof fakeRelay>>
+const friends: Side[] = []
+beforeAll(async () => {
+  if (!ready) return
+  relay = await fakeRelay()
+  f = await startFold()
+  f.hub.options.config.connect = { relays: [relay.url] }
+  f.hub.friends.program = async () => folders.dir
+  await f.hub.friends.start()
+  await f.hub.twin.prisma.user.update({ where: { id: f.owner }, data: { globalName: 'Alex' } })
+}, 90_000)
+afterAll(async () => { await f?.stop(); for (const s of friends) await s.t.cleanup(); await relay?.stop(); folders.clean() })
+
+test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on a %s: a link, a Yes, a chat, and the end of it', async (size, name) => {
+  const phone = size === 'phone'
+  const friend = await side(name, relay.url, folders.dir)
+  friends.push(friend)
+  // Max, who used up a link, is their friend too.
+  friend.friend = () => friend.hub.friends.all().find((x) => x.name !== 'Max')!
+  const p = await f.page(size, { theme: process.env['CONNECT_THEME'] ?? 'dark' }, { ...(phone && { ios: true, touch: true }) })
+  await p.addInitScript(() => {
+    const sent: string[] = []
+    Object.assign(window, { sent })
+    Object.defineProperty(navigator, 'share', { value: async ({ text }: { text: string }) => { sent.push(text) } })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { sent.push(text) } } })
+  })
+  const press = async (label: string | RegExp) => { const b = p.getByRole('button', { name: label, exact: typeof label === 'string' }).last(); await (phone ? b.tap() : b.click()) }
+  const shot = async (what: string) => { await atRest(p); await still(p, `${size}-${what}`) }
+  const open = async () => {
+    await press('New Message')
+    const row = p.locator('.sheet-item, .menu-item, [role=menuitem]').filter({ hasText: 'Connect with someone' }).last()
+    await row.waitFor()
+    await shot('0-door')
+    await (phone ? row.tap() : row.click())
+    await p.getByRole('dialog', { name: 'Connect with someone' }).waitFor()
+  }
+  const paste = (link: string) => p.getByLabel('Got a link?').fill(link)
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    if (phone) await p.locator('.chat-header button').first().tap()
+    const rail = p.getByRole('button', { name: 'Direct Messages' })
+    await (phone ? rail.tap() : rail.click())
+    if (phone) {
+      await press('Add Friends')
+      const rows = p.locator('.sheet .sheet-item')
+      await rows.nth(1).waitFor()
+      expect((await rows.allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['Connect with Someone', 'Invite to Server'])
+      await shot('0-add')
+      await p.keyboard.press('Escape')
+      await rows.first().waitFor({ state: 'detached' })
+    }
+    await open()
+    await shot('1-link')
+    await press('Make a link')
+    await p.getByRole('img', { name: 'QR code of the link' }).waitFor()
+    await press(phone ? 'Share Link' : 'Copy Link')
+    await expect.poll(() => p.evaluate(() => (window as unknown as { sent: string[] }).sent.length)).toBe(1)
+    const text = (await p.evaluate(() => (window as unknown as { sent: string[] }).sent))[0]!
+    expect(text).toMatch(/^Paste this in Vocorum under Messages, \+, “Connect with Someone”:\nvocorum:\/\/connect\//)
+    // All of it can be pasted: the other hub finds the link in it.
+    expect(await friend.device.json('/client/friends/look', { method: 'POST', json: { link: text } })).toMatchObject({ until: expect.any(Number) })
+    await shot('1-link-made')
+    // Ended, it is gone from the page and opens nothing; another can be made.
+    const { links: [mine] } = await p.evaluate(async () => (await fetch('/client/friends/link')).json())
+    expect(mine).toMatchObject({ places: 1, taken: [] })
+    await press('End link')
+    await p.getByRole('button', { name: 'Make a link' }).waitFor()
+    expect((await p.evaluate(async () => (await fetch('/client/friends/link')).json())).links).toEqual([])
+
+    // One that is not whole says so at the field.
+    await paste('vocorum://connect/abcdefgh')
+    await p.getByText('This link is not whole. Copy it again.').waitFor()
+    // One that is over, and a hub that is off, are said at Yes.
+    const link = async () => (await friend.device.json('/client/friends/link', { method: 'POST', json: {} })).link as string
+    const used = await link()
+    const third = await side('Max', relay.url, folders.dir)
+    friends.push(third)
+    await third.device.json('/client/friends', { method: 'POST', json: { link: used } })
+    await paste(used)
+    await p.getByRole('dialog', { name: `Connect with ${name}?` }).waitFor()
+    await shot('2-yes')
+    await press('Yes, connect')
+    await p.getByText('This link has expired. Ask for a new one.').waitFor()
+    await shot('2-yes-over')
+    await press('Close')
+    await p.getByRole('dialog').waitFor({ state: 'detached' })
+
+    const good = await link()
+    await open()
+    await paste(good)
+    await friend.off()
+    await press('Yes, connect')
+    await p.getByText(`${name}'s Vocorum does not answer. Try again when it is on.`).waitFor({ timeout: 60_000 })
+    await shot('2-yes-off')
+    await friend.again()
+    // Theirs needs a moment until its line stands again.
+    await expect.poll(async () => { const b = p.getByRole('button', { name: 'Yes, connect' }); if (await b.isEnabled().catch(() => false)) await press('Yes, connect').catch(() => {}); await p.waitForTimeout(1000); return p.getByRole('dialog').count() }, { timeout: 60_000 }).toBe(0)
+    expect(new URL(p.url()).hash).toBe(`#/c/${(await f.hub.friends.all()).find((x) => x.name === name)!.channel}`)
+
+    await friend.say('Hello! The boat is back in the water.')
+    await p.getByText('The boat is back in the water.').first().waitFor({ timeout: 20_000 })
+    expect(await p.getByRole('button', { name: 'Start Voice Call' }).count()).toBe(0)
+    const say = async (words: string) => { const box = p.locator('.composer textarea').last(); await box.fill(words); await (phone ? press(/^Send/) : box.press('Enter')) }
+    await say('Lovely. Shall we take it out on Sunday?')
+    await expect.poll(async () => (await friend.chat()).join('\n'), { timeout: 20_000 }).toContain('take it out on Sunday')
+    expect(await p.getByText('Not delivered yet').count()).toBe(0)
+    await friend.off()
+    await say('I will bring the sandwiches.')
+    await p.getByText('Not delivered yet').waitFor({ timeout: 40_000 })
+    await shot('3-chat')
+    await friend.again()
+    await p.getByText('Not delivered yet').waitFor({ state: 'detached', timeout: 60_000 })
+
+    // Read anew the friend is still known: the profile opens, and New message has them.
+    await p.reload()
+    await p.getByText('The boat is back in the water.').first().waitFor()
+    await atRest(p)
+    const face = p.locator('.message .avatar').first()
+    await (phone ? face.tap() : face.click())
+    await p.getByRole('button', { name: 'Disconnect' }).waitFor()
+    await shot('3-profile')
+    await press('Disconnect')
+    await p.getByRole('dialog', { name: `Disconnect from ${name}?` }).waitFor()
+    await shot('3-disconnect')
+    await press('Disconnect')
+    await p.getByText(`You disconnected from ${name}.`).waitFor()
+    await shot('3-over')
+    expect(await p.locator('.composer textarea').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 240_000)
+
+test.skipIf(!ready)('one link for two: who comes in is seen at once, also after the page is read anew, and the last place ends it', async () => {
+  const [ann, ben] = [await side('Ann', relay.url, folders.dir), await side('Ben', relay.url, folders.dir)]
+  friends.push(ann, ben)
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true })
+  let scanned = ''
+  await p.exposeFunction('scanned', () => scanned)
+  await p.route('**/app/info', async (route) => route.fulfill({ json: { version: '0.2.70', platform: 'ios', paired: true, signedOut: false, origin: f.origin, device: 'phone', pendingLink: null, features: [...IOS_APP_FEATURES, 'scan-qr'] } }))
+  await p.addInitScript(() => {
+    const app = (window as any).__TAURI_INTERNALS__, invoke = app.invoke
+    app.invoke = (cmd: string, args: unknown) => (cmd === 'scan_qr' ? (window as any).scanned() : invoke(cmd, args))
+  })
+  const press = (name: string) => p.getByRole('button', { name, exact: true }).last().tap()
+  const open = async () => {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-header button').first().tap()
+    await press('Direct Messages')
+    await press('New Message')
+    await p.locator('.sheet-item').filter({ hasText: 'Connect with someone' }).tap()
+    await p.getByRole('dialog', { name: 'Connect with someone' }).waitFor()
+  }
+  const comes = async (who: Side, link: string) => { await who.device.json('/client/friends', { method: 'POST', json: { link } }) }
+  try {
+    const made = p.waitForResponse((r) => r.url().endsWith('/client/friends/link') && r.request().method() === 'POST')
+    await open()
+    expect(await p.getByRole('button', { name: 'One less' }).isDisabled()).toBe(true)
+    await press('One more')
+    expect(await p.getByRole('group', { name: 'How many people' }).innerText()).toMatch(/2/)
+    await press('Make a link')
+    const { link } = await (await made).json() as { link: string }
+    await p.getByRole('img', { name: 'QR code of the link' }).waitFor()
+    await comes(ann, link)
+    await p.getByText('1 of 2: Ann').waitFor()
+    expect(await p.getByRole('img', { name: 'QR code of the link' }).count()).toBe(1)
+    await atRest(p); await still(p, 'phone-4-one-of-two')
+
+    // Read anew the page no longer has the link, and still says who came.
+    await p.reload()
+    await open()
+    await p.getByText('1 of 2: Ann').waitFor()
+    await p.getByRole('button', { name: 'End link' }).waitFor()
+    expect(await p.getByRole('img', { name: 'QR code of the link' }).count()).toBe(0)
+    await p.getByRole('button', { name: 'Make a link' }).waitFor()
+    await atRest(p); await still(p, 'phone-4-read-anew')
+
+    await comes(ben, link)
+    await p.getByText('1 of 2: Ann').waitFor({ state: 'detached' })
+    const late = await side('Cid', relay.url, folders.dir)
+    friends.push(late)
+    await expect(comes(late, link)).rejects.toThrow()
+
+    // The camera's text: only a link to connect goes on.
+    scanned = 'https://example.com/?a=1'
+    await press('Scan QR Code')
+    await p.getByText('That QR code is not a link to connect.').waitFor()
+    scanned = (await late.device.json('/client/friends/link', { method: 'POST', json: {} })).link
+    await press('Scan QR Code')
+    await p.getByRole('dialog', { name: 'Connect with Cid?' }).waitFor()
+    expect((await late.device.json('/client/friends/link')).links[0].taken).toEqual([])
+  } finally { await p.context().close() }
+}, 240_000)
+
+test.skipIf(!ready)('a hub that does not offer it shows nothing of it', async () => {
+  const p = await f.page('desktop')
+  try {
+    await rewriteState(p, (state) => ({ ...state, features: state.features.filter((x: string) => x !== 'connect-v1') }))
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Direct Messages' }).click()
+    await p.getByRole('button', { name: 'New Message' }).first().click()
+    await p.getByText('Invite to Server').waitFor()
+    expect(await p.getByText('Connect with someone').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

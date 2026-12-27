@@ -12,7 +12,7 @@ import { haptic } from './haptics.ts'
 import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, hubsReady, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
-import { appCan, appInfo, appPlatform, appVersion, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
+import { appCan, appInfo, appPlatform, appVersion, canScan, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { canBeCode, hubAddressOf, pairLinkOf, usualPort, withPort } from './pair-link.ts'
 import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
@@ -29,8 +29,6 @@ const YES_LINK = 'pair-link-yes'
 /** How long a code is seen whole before it goes by itself, and at most for one who types slowly: `vocorum pair` prints codes of ten
  *  letters, so his seventh has to come in time. With one more than six it waits for his press. */
 const WHOLE_MS = 450, WHOLE_MOST_MS = 2000
-// The app's camera, by the name of either app build.
-const canScan = () => appCan('scan') || appCan('scan-qr')
 
 // "ABC123", "abc 123" or "ABC-123" all read as ABC123.
 const clean = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '')

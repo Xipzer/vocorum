@@ -1,0 +1,54 @@
+// Connect (docs/connect.md): friends with a Vocorum of their own. What the hub says of them, and asking it. For the hub's
+// owner alone, and only where his hub offers it.
+
+import { call } from '../api.ts'
+import type { Taken } from '../OneOff.tsx'
+import { store } from '../store.ts'
+
+/** `on`: connected; `off`: he disconnected; `left`: they did. `waiting`: his messages that are not over there yet. */
+export type Friend = { user_id: string; name: string; channel_id: string; state: 'on' | 'off' | 'left'; since: number; waiting: string[] }
+
+/** One he made, as the hub knows it afterwards: without the link itself, of which it keeps only a hash. */
+export type FriendLink = Taken & { id: string }
+
+/** The link in a scanned code. The app hands over whatever the camera read. */
+export const connectLinkOf = (text: string) => /^\s*(vocorum:\/\/connect\/[A-Za-z0-9_-]{90,800})\s*$/.exec(text)?.[1] ?? null
+
+const post = <T>(path: string, json: unknown, signal?: AbortSignal) => call<T>(path, { method: 'POST', json, ...(signal && { signal }) })
+export const connectApi = {
+  /** For so many people, each once. */
+  link: (places: number) => post<FriendLink & { link: string }>('/client/friends/link', { places }),
+  endLink: (id: string) => call<{ links: FriendLink[] }>(`/client/friends/link/${id}`, { method: 'DELETE' }),
+  look: (link: string, signal: AbortSignal) => post<{ name: string; until: number }>('/client/friends/look', { link }, signal),
+  yes: (link: string) => post<Friend>('/client/friends', { link }),
+  end: (id: string) => call<Friend>(`/client/friends/${id}`, { method: 'DELETE' }),
+}
+
+export const mayConnect = () => store.data.state?.hub_owner === true && store.data.state.features?.includes('connect-v1') === true
+
+const NOBODY: Friend[] = []
+export const friendsOf = (friends: Friend[] | undefined) => friends ?? NOBODY
+export const friendIn = (channelId: string) => store.data.friends?.find((f) => f.channel_id === channelId)
+export const friendBy = (userId: string) => store.data.friends?.find((f) => f.user_id === userId)
+/** One friend as the hub has just said them. */
+export const keepFriend = (one: Friend) => store.setFriends([...friendsOf(store.data.friends).filter((f) => f.user_id !== one.user_id), one])
+
+// Read once the hub's state is in, and again when it says that they changed.
+let askedFor: number | undefined, asks = 0
+function read() {
+  const mine = ++asks
+  if (!mayConnect()) { askedFor = undefined; if (store.data.friends) { store.setFriends(undefined); store.setFriendLinks(undefined) } return }
+  askedFor = store.snapshot
+  void call<{ friends: Friend[] }>('/client/friends').then(({ friends }) => { if (mine === asks) store.setFriends(friends) }, () => { if (mine === asks) askedFor = undefined })
+  void call<{ links: FriendLink[] }>('/client/friends/link').then(({ links }) => { if (mine === asks) store.setFriendLinks(links) }, () => {})
+}
+export function watchFriends() {
+  const watch = () => { if (mayConnect() ? askedFor !== store.snapshot : askedFor !== undefined) read() }
+  const ends = [store.subscribe(watch), store.onEvent((type) => { if (type === 'FRIENDS_CHANGED') read() })]
+  watch()
+  return () => ends.forEach((end) => end())
+}
+
+let host: (() => void) | null = null
+export const connectHost = (open: typeof host) => { host = open }
+export const openConnect = () => host?.()

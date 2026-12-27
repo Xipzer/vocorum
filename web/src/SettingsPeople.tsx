@@ -5,11 +5,11 @@
 // be refused and shows the hub's reason when something still is.
 
 import { channelAudience } from '../../src/channel-audience.ts'
-import { qrMatrix } from '../../src/qr.ts'
+import { friendBy } from './friends/connect.ts'
+import { QrCode } from './QrCode.tsx'
 import { copyText, useCopyMark } from './clipboard.tsx'
-import { createContext, type CSSProperties, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { FormError } from './ErrorNote.tsx'
-import { VTile } from './first/Stage.tsx'
 import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
@@ -234,22 +234,6 @@ function memberColor(ctx: GuildCtx, member: GuildMember | undefined, user: User 
   return roleColor(role) ?? (user?.color != null ? hex(user.color) : undefined)
 }
 
-// A pairing link as a QR code: one dark-module path, with the standard 4-module quiet zone, and our V in its middle. The V
-// has a fifth of its width: level Q gives back what that covers and as much again. Each square is a whole number of
-// pixels, however many the link needs.
-function QrCode({ text }: { text: string }) {
-  const rows = qrMatrix(text, { level: 'Q' })
-  const size = rows.length + 8, room = 2 * Math.round(rows.length / 10) + 1, from = (rows.length - room) / 2
-  const taken = (at: number) => at >= from && at < from + room
-  const d = rows.flatMap((row, y) => row.map((on, x) => (on && !(taken(x) && taken(y)) ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('')
-  return (
-    <div className="settings-qr" style={{ '--square': `${Math.ceil(168 / size)}px`, '--squares': size, '--v': room - 1 } as CSSProperties} role="img" aria-label="Pairing QR code">
-      <svg viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges"><path d={d} fill="#000" /></svg>
-      <VTile />
-    </div>
-  )
-}
-
 const ONLY_HERE = 'Only this computer reaches the hub. Others need a private network first, such as Tailscale.'
 const here = (origin: string) => ownComputer(new URL(origin).hostname)
 
@@ -299,7 +283,7 @@ export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: s
   }
   return (
     <div ref={card} className="settings-code" role="status">
-      {link && <QrCode text={link} />}
+      {link && <QrCode text={link} label="Pairing QR code" />}
       <div className="settings-code-row">
         <code aria-label="Pairing code">{code}</code>
         <button className="button" onClick={() => void copy(code)}>
@@ -755,7 +739,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   }, [])
   useLayoutEffect(() => () => { request.current = null; tracking.current?.stop() }, [])
   const members = new Set(ctx.members.map((m) => m.user_id))
-  const candidates = state.users.filter((u) => !u.bot && !u.guest && !members.has(u.id))
+  const candidates = state.users.filter((u) => !u.bot && !u.guest && !members.has(u.id) && !friendBy(u.id))
   const invite = (source: HTMLElement, person?: string) => {
     const visible = () => source.isConnected && !source.closest('[inert], [aria-hidden="true"], [data-leaving]')
     if (request.current || !visible() || !current()) return
@@ -1664,7 +1648,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
       {code?.qr && (
         <div className="settings-add">
-          <QrCode text={code.qr} />
+          <QrCode text={code.qr} label="Pairing QR code" />
           <div className="settings-add-text">
             <p className="settings-add-code">
               <code aria-label="Code">{shown}</code> · {clockLeft(left)} left
@@ -1724,7 +1708,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
       {code?.qr && (
         <div className="settings-add">
-          <QrCode text={code.qr} />
+          <QrCode text={code.qr} label="Pairing QR code" />
           <div className="settings-add-text">
             <p className="settings-add-code">
               <code aria-label="Code">{shown}</code> · {clockLeft(left)} left

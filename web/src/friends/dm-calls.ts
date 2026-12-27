@@ -24,7 +24,7 @@ export function callPeople(state: HubState, channel: Channel): RoomPerson[] {
 /** A person, on a hub that carries such calls. */
 export function canCall(state: HubState, channel: Channel) {
   const other = dmUser(channel, state.me.id)
-  return channel.type === 1 && !channel.machine && Boolean(other) && !other!.bot && !other!.pending && other!.id !== state.me.id && state.features?.includes('dm-call-v1') === true
+  return channel.type === 1 && !channel.machine && Boolean(other) && !other!.bot && !other!.pending && other!.id !== state.me.id && !store.data.friends?.some((f) => f.channel_id === channel.id) && state.features?.includes('dm-call-v1') === true
 }
 
 /** Starts the call, or answers: in a press, so an iPhone plays its sound. The microphone is on, as in any call to a person. */

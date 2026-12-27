@@ -35,6 +35,7 @@ import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
 import { activitySummary } from './activity.ts'
+import type { Friend, FriendLink } from './friends/connect.ts'
 import { displayName, machineLabel, nameWith, plain } from './text.ts'
 import type { OpenList, OpenLists } from '../../src/open-lists.ts'
 import { TIP_TIMES, TIPS_OFF, tipDue, type Tip, type TipCounts } from '../../src/tips.ts'
@@ -220,6 +221,10 @@ type Data = {
   // view open on it goes instead: a thread's parent channel while that is listed, else nowhere.
   // Replaced on each withdrawal, so a view reacts to the newest one (App.tsx).
   withdrawn?: Readonly<Record<string, string | null>>
+  /** Friends with a Vocorum of their own (friends/connect.ts reads them); undefined until read. */
+  friends?: Friend[]
+  /** The links he made that still have their day, and who came in with each. */
+  friendLinks?: FriendLink[]
 }
 
 export const THREAD_TYPES = new Set([10, 11, 12])
@@ -586,6 +591,9 @@ class Store {
     this.scheduleListeners.add(listener)
     return () => this.scheduleListeners.delete(listener)
   }
+
+  setFriends(friends: Friend[] | undefined) { this.set({ friends }) }
+  setFriendLinks(friendLinks: FriendLink[] | undefined) { this.set({ friendLinks }) }
 
   private set(patch: Partial<Data>) {
     this.data = { ...this.data, ...patch }
@@ -4182,6 +4190,10 @@ class Store {
         if (!state) break
         const rest = (state.dm_calls ?? []).filter((c) => c.channel_id !== d.channel_id)
         this.set({ state: { ...state, dm_calls: d.people.length ? [...rest, d] : rest } })
+        break
+      }
+      case 'FRIEND_WAITING': {
+        this.setFriends(this.data.friends?.map((f) => (f.channel_id === d.channel_id ? { ...f, waiting: d.waiting } : f)))
         break
       }
       case 'COMPUTERS': {

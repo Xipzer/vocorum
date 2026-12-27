@@ -76,6 +76,8 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
+import { ConnectHost } from './friends/Connect.tsx'
+import { friendBy, mayConnect, openConnect } from './friends/connect.ts'
 import { stateCount, stateWord } from './state-words.ts'
 import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
 import { digitOf, keyOf, writes } from './shortcut-keys.ts'
@@ -2720,7 +2722,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
 // outside the scroller must not crowd out the people actually on screen.
 const dmVisibility = new WeakMap<Element, (visible: boolean) => void>()
 let dmObserver: IntersectionObserver | undefined
-function DmRowAvatar({ channel, peer, status }: { channel: Channel; peer?: string; status: string }) {
+function DmRowAvatar({ channel, peer, status }: { channel: Channel; peer?: string; status: string | null }) {
   const picture = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(false)
   useEffect(() => {
@@ -2739,7 +2741,7 @@ function DmRowAvatar({ channel, peer, status }: { channel: Channel; peer?: strin
   const live = useTypes(visible ? channel.id : null, peer)
   return <span className="dm-avatar" ref={picture}>
     <DmAvatar channel={channel} size="panel" />
-    <StatusDot status={status} typing={live} />
+    {status && <StatusDot status={status} typing={live} />}
   </span>
 }
 
@@ -2773,6 +2775,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
   const machines = useStore((d) => d.machines)
   const favourites = useStore((d) => d.favourites)
   const closed = useStore((d) => d.closedDms)
+  useStore((d) => d.friends)
   const { listRef, query, setQuery, q, composing, composition } = searchState
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const me = state.me.id
@@ -2810,6 +2813,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
   const [finding, setFinding] = useState(false)
   const searching = finding || query !== ''
   const inviter = invitesHere(state)
+  const connects = useStore(() => mayConnect())
   return (
     <>
       {!touch ? (
@@ -2835,7 +2839,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
             <button className="icon-button side-tool field-box dm-find" onClick={() => setFinding(true)} aria-label="Find a conversation" title="Find a conversation">
               <Icon name="search" full />
             </button>
-            {inviter && <button className="field-box dm-add" onClick={() => sessionActions.settings?.('invite')}>
+            {inviter && <button className="field-box dm-add" {...(connects && { 'aria-haspopup': 'menu' as const })} onClick={(e) => connects ? setSheet({ at: below(e.currentTarget), title: 'Add Friends', groups: waysToFriends(false) }) : sessionActions.settings?.('invite')}>
               <Icon name="addFriend" size={20} />
               Add Friends
             </button>}
@@ -2861,7 +2865,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
             const status = dmStatus(c, user, machines, user ? presences[user.id] : undefined)
             return (
               <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === marked ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
-                <DmRowAvatar channel={c} status={status} peer={shown && canWatch && c.type === 1 && !c.machine && user && !user.bot && user.id !== me ? user.id : undefined} />
+                <DmRowAvatar channel={c} status={status} peer={status && shown && canWatch && c.type === 1 && !c.machine && user && !user.bot && user.id !== me ? user.id : undefined} />
                 {touch ? (
                   // Discord's iPhone row: the name and how long ago, then who said what last.
                   <span className="dm-text">
@@ -2926,17 +2930,24 @@ function dmClosed(id: string, closed: Record<string, number>, lasts: Record<stri
   return closed[id] !== undefined && snowflakeTime(lasts[id]) <= closed[id]!
 }
 
+/** Who is not here yet: one with a Vocorum of their own, and one let into this one. */
+const waysToFriends = (known: boolean): SheetAction[][] => [
+  mayConnect() ? [{ label: 'Connect with Someone', sub: 'In a Vocorum of their own', icon: 'link', leads: true, run: openConnect }] : [],
+  known ? [] : [{ label: W.inviteToServer, sub: 'Into your own Vocorum', icon: 'invite', leads: true, run: () => sessionActions.settings?.('invite') }],
+]
+
 function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void): SheetSpec {
-  const people = state.users.filter((u) => u.id !== state.me.id && !u.bot).sort((a, b) => displayName(a).localeCompare(displayName(b)))
+  const people = state.users.filter((u) => u.id !== state.me.id && !u.bot && (friendBy(u.id)?.state ?? 'on') === 'on').sort((a, b) => displayName(a).localeCompare(displayName(b)))
   const open = (to: { recipient_id: string } | { machine: string }) => void store.openDm(to).then((c) => onOpen(c.id)).catch(() => {})
   return {
     at,
     title: 'New Message',
     groups: [
       people.length
-        ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, art: <Avatar id={u.id} name={displayName(u)} size="panel" version={u.avatar} immediate />, run: () => open({ recipient_id: u.id }) }))
-        : [{ label: W.inviteToServer, sub: 'No one else is on this hub yet', icon: 'invite' as const, leads: true, run: () => sessionActions.settings?.('invite') }],
-    ],
+        ? people.map((u) => ({ label: displayName(u), sub: friendBy(u.id) ? 'In a Vocorum of their own' : `@${u.username}`, art: <Avatar id={u.id} name={displayName(u)} size="panel" version={u.avatar} immediate />, run: () => open({ recipient_id: u.id }) }))
+        : [],
+      ...waysToFriends(people.some((u) => !friendBy(u.id))),
+    ].filter((g) => g.length > 0),
   }
 }
 
@@ -4214,6 +4225,7 @@ function Main() {
       <NameNewHub />
       <OtherCallHost />
       <ShareHost />
+      <ConnectHost />
       <PersonHost />
       <DeleteNotices />
       <OpenHereNotice />
