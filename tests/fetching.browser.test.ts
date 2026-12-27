@@ -162,8 +162,36 @@ test.skipIf(!behaviour)('a page that failed: one quiet line with Retry in its pl
   } finally { await p.context().close() }
 }, 90_000)
 
-// On an iPad the system runs a trackpad's glide, and a position written meanwhile ends it there.
-test.skipIf(!behaviour)('iPad: the hub is back while his wheel moves the list: the note goes, and nothing is written, only once it rests', async () => {
+/** From now on: how far what he reads went from one frame to the next at most, whether the note was seen, and for each position
+ *  written and each time the outlines went, how long his wheel had rested. A slow computer makes breaks in it of its own. */
+type Seen = { went: number; note: boolean; rested: number[] }
+const watch = (p: Page, id: string) => pane(p).evaluate((el, id) => {
+  const seen: Seen = ((window as unknown as { __seen: Seen }).__seen = { went: 0, note: false, rested: [] })
+  const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+  let wheel = -Infinity, was: number | undefined, outlines = Boolean(el.querySelector('.history-skeleton'))
+  el.addEventListener('wheel', () => { wheel = performance.now() }, { capture: true, passive: true })
+  const wrote = () => void seen.rested.push(performance.now() - wheel)
+  Object.defineProperty(el, 'scrollTop', { configurable: true, get() { return own.get!.call(this) }, set(y) { if (y !== own.get!.call(this)) wrote(); own.set!.call(this, y) } })
+  for (const name of ['scrollTo', 'scrollBy', 'scroll'] as const) { const was = el[name].bind(el) as (...a: unknown[]) => void; (el as any)[name] = (...a: unknown[]) => { wrote(); was(...a) } }
+  new MutationObserver(() => {
+    const now = Boolean(el.querySelector('.history-skeleton'))
+    if (outlines && !now) wrote()
+    outlines = now
+    seen.note ||= Boolean(el.querySelector('.not-loaded'))
+  }).observe(el, { childList: true, subtree: true })
+  const look = () => {
+    const at = document.getElementById(`m-${id}`)?.getBoundingClientRect().top
+    seen.went = at === undefined ? Infinity : Math.max(seen.went, was === undefined ? 0 : Math.abs(at - was))
+    was = at
+    requestAnimationFrame(look)
+  }
+  look()
+}, id)
+const seen = (p: Page) => p.evaluate(() => (window as unknown as { __seen: Seen }).__seen)
+
+// On an iPad the system runs a trackpad's glide, and a position written meanwhile ends it there. The outlines are higher
+// than a screen of a phone: gone in the middle of it, they took what he read up out of his sight.
+test.skipIf(!behaviour)('iPad: the hub is back while his wheel moves the list: the outlines stay, nothing is written, and the messages take their place once it rests', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Glide' })
   let last = ''
   for (let i = 0; i < 90; i++) last = (await thread.send(`Reading ${i}: ${(i * 7) % 60} cm over the sill\nWind from the west\nThe outer gate is open`)).id
@@ -175,20 +203,18 @@ test.skipIf(!behaviour)('iPad: the hub is back while his wheel moves the list: t
     await f.go(p, `#/c/${thread.id}`)
     await pane(p).locator(`#m-${last}`).waitFor()
     await hub.away()
-    const box = (await pane(p).boundingBox())!, note = pane(p).locator('.fetching-room .history-edge').getByText("Couldn't load earlier messages.")
+    const box = (await pane(p).boundingBox())!, outlines = pane(p).locator('.history-skeleton'), note = pane(p).locator('.not-loaded')
     await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     for (let i = 0; i < 80 && await pane(p).evaluate((el) => el.scrollTop) > 0; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(40) }
-    await note.waitFor()
-    // Back at the note, a little under the top: the first message he sees is under it.
+    await outlines.waitFor()
+    // Back at the outlines, the first messages in sight under them.
     await p.waitForTimeout(600)
-    await p.mouse.wheel(0, 30)
+    const first = await oldest(p)
+    for (let i = 0; i < 60 && await y(p, first) > box.y + 300; i++) { await p.mouse.wheel(0, 40); await p.waitForTimeout(40) }
     await p.waitForTimeout(600)
-    await pane(p).evaluate((el) => {
-      const w = window as unknown as { __writes: number[] }, own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
-      w.__writes = []
-      Object.defineProperty(el, 'scrollTop', { configurable: true, get() { return own.get!.call(this) }, set(y) { if (y !== own.get!.call(this)) w.__writes.push(performance.now()); own.set!.call(this, y) } })
-      for (const name of ['scrollTo', 'scrollBy', 'scroll'] as const) { const was = el[name].bind(el) as (...a: unknown[]) => void; (el as any)[name] = (...a: unknown[]) => { w.__writes.push(performance.now()); was(...a) } }
-    })
+    expect([await outlines.count(), await note.count()], 'without the hub: its outlines, its notes').toEqual([1, 0])
+    const read = await row(p)
+    await watch(p, read)
     const wheel = async (n: number) => { for (let i = 0; i < n; i++) { await p.mouse.wheel(0, i % 2 ? -4 : 4); await p.waitForTimeout(50) } }
     await wheel(3)
     await p.unroute(BEFORE)
@@ -196,10 +222,45 @@ test.skipIf(!behaviour)('iPad: the hub is back while his wheel moves the list: t
     await wheel(16)
     await back
     await wheel(16)
-    expect(await p.evaluate(() => (window as unknown as { __writes: number[] }).__writes.length), 'positions written while it moved').toBe(0)
-    expect(await note.count(), 'the note, while it moved').toBe(1)
-    const read = await row(p), before = await y(p, read)
-    await note.waitFor({ state: 'detached' })
-    expect(Math.abs(await y(p, read) - before)).toBeLessThanOrEqual(1)
+    await expect.poll(() => oldest(p)).not.toBe(first)
+    await outlines.waitFor({ state: 'detached' })
+    const all = await seen(p)
+    // A page that lands is one position at least: it waited until his wheel had come to rest.
+    expect(all.rested.length).toBeGreaterThan(0)
+    expect(Math.min(...all.rested), 'ms his wheel had rested').toBeGreaterThan(150)
+    expect(all.note, 'a note that it failed, once the hub is back').toBe(false)
+    // His wheel's own 4, and no more in any frame.
+    expect(all.went).toBeLessThanOrEqual(5)
+  } finally { await p.context().close() }
+}, 90_000)
+
+for (const phone of [true, false]) test.skipIf(!behaviour)(`${phone ? 'phone' : 'computer'}: a page the hub refused, and then the hub goes and comes back: note, outlines and messages take each other's place, and what he reads stays`, async () => {
+  const t = await open(`Refused ${phone}`, phone), { p } = t
+  try {
+    const hub = await hubGap(f, p)
+    await p.reload()
+    await pane(p).locator(`#m-${t.ids.at(-1)}`).waitFor()
+    await p.waitForTimeout(500)
+    await up(p)
+    await pane(p).locator('.history-skeleton').first().waitFor()
+    await t.refuse()
+    const note = pane(p).locator('.fetching-room .not-loaded'), outlines = pane(p).locator('.history-skeleton')
+    await note.waitFor()
+    // A little under the top, as he reads.
+    await pane(p).evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: 30, bubbles: true })); el.scrollTop += 30 })
+    await p.waitForTimeout(900)
+    const first = await oldest(p), read = await row(p), before = await y(p, read)
+    await watch(p, read)
+    await hub.away()
+    await outlines.waitFor()
+    expect(await note.count()).toBe(0)
+    await p.waitForTimeout(300)
+    expect(Math.abs(await y(p, read) - before), 'the outlines in place of the note').toBeLessThanOrEqual(1)
+    t.late(0)
+    await hub.back()
+    await expect.poll(() => oldest(p), { timeout: 10_000 }).not.toBe(first)
+    await outlines.waitFor({ state: 'detached' })
+    expect(Math.abs(await y(p, read) - before), 'the messages in place of the outlines').toBeLessThanOrEqual(1)
+    expect((await seen(p)).went, 'in any frame').toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 }, 90_000)

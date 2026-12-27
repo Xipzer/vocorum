@@ -4036,12 +4036,12 @@ export function Chat({
   // The outlines of older messages stand above the list, not only its quiet edge.
   // So they do while the hub is out of reach: the page comes by itself as it is back.
   const loads = history.filling || (history.state === 'loading' && Boolean(entry?.loading))
-  const earlier = loads || (gone && history.state === 'error')
+  const earlier = loads || history.state === 'again' || (history.waits && history.state === 'error')
   // What a gap shows until its messages are in: their outlines, as older history shows while it
   // loads (it loads by itself: useMessageHistory). A page that failed: one quiet line to try again.
   const gapBar = (gap: Gap) => (
     <div key={`gap-${gap.after}`} className="history-gap" data-gap={gap.after}>
-      {history.failed === gap.after && !gone
+      {history.failed === gap.after && !history.waits
         ? <PageFailed what="Couldn't load the messages." retry={history.retry} />
         : <HistoryRoom page={gap.before} label="Loading messages" />}
     </div>

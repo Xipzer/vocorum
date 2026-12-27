@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { hubAway } from './writes.ts'
-import { onBack } from './hub-away.ts'
+import { onBack, useHubGone } from './hub-away.ts'
 import { historyLanded, historyMoved } from './history-record.ts'
 import { isEnd, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { inView, type Held, type ReadingPlace } from './reading-place.ts'
@@ -43,7 +43,8 @@ const AHEAD_AGAIN = 5000
 // `above`: changes as rows the chat has, and did not draw at first, go in above (late-rows.ts).
 export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following, spot: ReadingPlace, paused: () => boolean = () => false, above = 0) {
   const pausing = paused()
-  const [state, setState] = useState<'ready' | 'loading' | 'error'>('ready')
+  // `again`: the page above did not come, and is to be asked for once more by itself. Its outlines stand till then.
+  const [state, setState] = useState<'ready' | 'loading' | 'error' | 'again'>('ready')
   const armed = useRef(0)
   const asked = useRef(0)
   const touchY = useRef(0)
@@ -82,19 +83,25 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // one takes the other's. Held for the messages as they are then: with others, they hold him themselves.
   const noted = useRef<{ held: Held; page?: ChannelMessages } | null>(null)
   const stay = () => { noted.current = scroller.current && { held: spot.rows(scroller.current), page: store.data.messages[channel] } }
-  /** `clear` takes the note away once the hub or he is back, when the list has come to rest: a position written
+  /** `change` puts what is higher or lower in a page's place, when the list has come to rest: a position written
    *  while it glides (a trackpad's glide is the system's own) would end the glide there. */
-  const whenBack = (clear: () => void) => {
+  const atRest = (change: () => void) => {
     let current = true
     const still = () => {
       if (!current) return
       const moving = scroller.current && follow.beforePrepend(scroller.current)
       if (moving) return void moving.then(still)
       stay()
-      clear()
+      change()
     }
-    const off = onBack(still)
-    return () => { current = false; off() }
+    still()
+    return () => { current = false }
+  }
+  /** `clear` takes the note away once the hub or he is back. */
+  const whenBack = (clear: () => void) => {
+    let stop = () => {}
+    const off = onBack(() => { stop(); stop = atRest(clear) })
+    return () => { stop(); off() }
   }
   // A page asked for while the hub was away can be known to have failed only once it is back (its answer waits for the
   // list to rest): nothing would take its note away then. It is asked for again instead.
@@ -107,7 +114,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // It is asked for again by itself when the hub or he is back, and when he taps its line.
   useLayoutEffect(() => (failed ? whenBack(() => setFailed(undefined)) : undefined), [failed])
   // So is an older page: a chat opened without the hub stood at "Could not load history" long after it was back.
-  useLayoutEffect(() => (state === 'error' ? whenBack(() => setState((now) => (now === 'error' ? 'ready' : now))) : undefined), [state])
+  useLayoutEffect(() => (state === 'error' ? whenBack(() => setState((now) => (now === 'error' ? 'again' : now))) : undefined), [state])
+  // At once where he can see that it waits, whichever way he moved last.
+  useEffect(() => { if (state === 'again' && scroller.current && nearTop(scroller.current)) void older() }, [state, entry, pausing])
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -199,7 +208,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     catch (e) {
       // The store ends its load before this runs, and the effect below has let go of the
       // anchor by then: the failure belongs to this request as long as no other was made.
-      if (asked.current === mine) { spot.pageIn(el); stay(); setState(hubAway(e) && backs.current !== met ? 'ready' : 'error') }
+      if (asked.current === mine) { spot.pageIn(el); stay(); setState(hubAway(e) && backs.current !== met ? 'again' : 'error') }
     } finally {
       // In the same render as a failure, so the fill stops at it.
       if (fillRead.current === mine) { fillRead.current = 0; setFillTurn((n) => n + 1) }
@@ -265,6 +274,15 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     noted.current = null
     if (note && el && note.page === entry) spot.put(note.held, el, false, !follow.holding(el))
   })
+  // With the hub out of reach a page has not failed: its outlines wait for it. They stand until it is asked for again, also
+  // while the hub is back and he still moves the list: the note is far less high, and took what he read out of his sight.
+  // After the hold above, which is for what this puts there next.
+  const gone = useHubGone(), [waits, setWaits] = useState(gone), stands = state === 'error' || failed !== undefined
+  useLayoutEffect(() => {
+    if (gone === waits || (stands && !gone)) return
+    if (stands) return atRest(() => setWaits(true))
+    setWaits(gone)
+  }, [gone, waits, stands])
 
   useLayoutEffect(() => {
     if (wanted.current && entry && !entry.loading) void older()
@@ -438,6 +456,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const forget = () => { armed.current = spare.current = 0; wanted.current = rising.current = false }
   return {
     state,
+    // What did not come stands as its outlines, not as a note that it failed.
+    waits,
     // A new destination or Back retires the previous reader's pending retry.
     // Keep compensating for rows and placeholders that land above the new
     // target, including an unread jump's page started outside this hook.
