@@ -4200,6 +4200,10 @@ class Store {
         this.set({ state: { ...state, unattended_guilds: d.attended ? others : [...others, d.guild_id] } })
         break
       }
+      // Talk was set up, or taken away.
+      case 'TALK_BOT':
+        if (this.data.state) this.set({ state: { ...this.data.state, talk: d.user_id } })
+        break
       case 'MACHINES_UPDATE':
         if (this.ownsFleet()) this.setFleet(d as MachineSummary[])
         break
@@ -4786,7 +4790,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['WORKSPACE_FORM', 'LOGIN_NEWS', 'HOME_AGENT', 'GUILD_AGENTS', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
+const REPLAYED = new Set(['WORKSPACE_FORM', 'LOGIN_NEWS', 'HOME_AGENT', 'GUILD_AGENTS', 'TALK_BOT', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.

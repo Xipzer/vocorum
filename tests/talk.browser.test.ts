@@ -982,18 +982,20 @@ test.skipIf(!ready)('what stands on the screen as he touches it counts as read i
   await context.close()
 }, 60_000)
 
-test.skipIf(!ready)('no Talk bot, no Talk', async () => {
-  await hub.store.revokeBot('talk')
-  await hub.reload()
+test.skipIf(!ready)('Talk taken away and set up again: the button of an open app goes and comes with it', async () => {
   const { context, page } = await open('desktop')
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
-  await page.locator('.message').last().waitFor()
+  const button = page.locator('.chat-header .talk-button')
+  await button.waitFor()
+  await hub.store.revokeBot('talk')
+  await hub.reload()
+  await button.waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Pinned Messages' }).waitFor()
-  expect(await page.locator('.chat-header .talk-button').count()).toBe(0)
-  await context.close()
   // The tests after this one talk again.
   talkBot = await hub.store.addBot('talk')
   await hub.reload()
+  await button.waitFor()
+  await context.close()
 }, 90_000)
 
 // What the app says while he talks stands whole: over his chat with the circle beside it, and over the call screen.

@@ -836,3 +836,16 @@ test('overlapping reads preserve every live mention in either order, even when t
     await t.cleanup()
   }
 })
+
+test('Talk set up or taken away while an older state is on its way stays as it was said last', async () => {
+  const s = fresh()
+  await hold({ ...snapshot(), talk: null }, s).land()
+  s.setOnline(true)
+  const older = hold({ ...snapshot(), talk: null }, s)
+  s.apply('TALK_BOT', { user_id: '9' })
+  expect(s.data.state?.talk).toBe('9')
+  await older.land()
+  expect(s.data.state?.talk).toBe('9')
+  s.apply('TALK_BOT', { user_id: null })
+  expect(s.data.state?.talk).toBeNull()
+})

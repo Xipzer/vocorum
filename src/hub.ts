@@ -1135,7 +1135,11 @@ export class Hub {
     this.gone.know(bots)
     this.machineProjects.registrationsChanged()
     // The Talk bot (voice.ts talk rooms): the own user of the machine named "talk", while its bot is live.
-    this.voice.talkBot = bots.some((b) => b.machine === 'talk' && !b.revokedAt) ? ownUsers.get('talk')?.userId ?? null : null
+    const talk = bots.some((b) => b.machine === 'talk' && !b.revokedAt) ? ownUsers.get('talk')?.userId ?? null : null
+    if (talk !== this.voice.talkBot) {
+      this.voice.talkBot = talk
+      this.events.send('TALK_BOT', { user_id: talk })
+    }
   }
 
   // A machine's own bot user: a bot account with its name, a member of exactly the machine's guilds.
