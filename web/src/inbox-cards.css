@@ -13,7 +13,7 @@
   .inbox-panel .inbox-card .cm-group-head { margin: -12px -12px 0; padding: 10px 12px; }
 }
 .inbox-card .cm-row .cm-main { display: grid; grid-template-columns: 36px auto 1fr; gap: 4px 8px; align-items: baseline; width: 100%; padding: 12px 0; cursor: pointer; }
-.inbox-card .cm-main .avatar { width: 34px; height: 34px; grid-row: 1 / span 2; align-self: start; }
+.inbox-card .cm-main .avatar { --face: 34px; grid-row: 1 / span 2; align-self: start; }
 .inbox-card .cm-main .cm-text { grid-area: 2/2/3/-1; white-space: normal; overflow-wrap: anywhere; display: block; overflow: visible; font: 400 var(--body)/var(--body-line) var(--font); color: var(--text); }
 .inbox-card .cm-text p { margin: 0; }
 .inbox-card .inbox-by { grid-column: 2/-1; display: flex; gap: 8px; align-items: baseline; }
@@ -102,7 +102,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-card .cm-group-head .icon-button:not([aria-expanded]) { background: var(--fill-hover); }
   & .inbox-card .cm-row { padding: 0 12px 0 16px; margin: 0; opacity: 1; }
   & .inbox-card .cm-main { grid-template-columns: 40px auto 1fr; column-gap: 16px; row-gap: 0; padding: 12px 0 16px; }
-  & .inbox-card .avatar { width: 40px; height: 40px; }
+  & .inbox-card .avatar { --face: 40px; }
   & .inbox-card .cm-author { font: 600 16px/22px var(--font); }
   & .inbox-card .cm-text { font: 400 16px/22px var(--font); }
   & .inbox-card .inbox-by { align-items: center; gap: 6px; }
@@ -129,7 +129,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
 .notif > .hold-row > .hold-row-content { display: block; }
 .notif > .hold-row[data-pressing] { background: var(--fill-hover); }
 .notif-avatar { grid-row: 1 / span 2; width: 48px; height: 48px; }
-.notif-avatar .avatar.panel { width: 48px; height: 48px; font-size: 20px; }
+.notif-avatar .avatar.panel { --face: 48px; }
 .notif-glyph { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--bg-4); color: var(--text-strong); }
 .notif-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .notif-line { flex: 1; min-width: 0; font: 400 16px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }

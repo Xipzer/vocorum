@@ -389,7 +389,7 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--r-card);
   }
-  .search-message > .avatar { grid-row: 1 / 3; width: 40px; height: 40px; font-size: var(--fs-body); }
+  .search-message > .avatar { --face: 40px; grid-row: 1 / 3; }
   .search-panel .result-head { gap: var(--r-inline); min-width: 0; color: var(--text-muted); }
   .search-panel .result-head > :not(b) { flex: none; white-space: nowrap; }
   .search-panel .snippet {
@@ -422,6 +422,7 @@
 .search-filters.modal { width: min(480px, 100%); }
 .search-filters .modal-body { display: flex; flex-direction: column; gap: 20px; }
 .search-filter-field { display: grid; gap: var(--r-inline); font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font); }
+.search-filter-field > b { font-weight: inherit; }
 .search-filter-field > span { margin-bottom: var(--r-inline); font-weight: var(--fw-regular); color: var(--text-muted); }
 .search-filter-field :is(select, input) {
   width: 100%;

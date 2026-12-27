@@ -43,8 +43,7 @@
 }
 .tip-call > .avatar {
   background: color-mix(in srgb, var(--text) 16%, transparent);
-  width: 24px;
-  height: 24px;
+  --face: 24px;
   margin: 0;
 }
 /* A sentence (a sleep's reason), not a label: as wide as reads well, inside the screen. */

@@ -141,7 +141,7 @@ a.crumb-parent:hover {
   max-width: min(65%, 100% - 7em);
   min-width: 0;
 }
-.thread-card-author .avatar.inline { width: 16px; height: 16px; flex: none; }
+.thread-card-author .avatar.inline { --face: 16px; }
 .thread-card-author > :last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thread-card-last {
   overflow: hidden;

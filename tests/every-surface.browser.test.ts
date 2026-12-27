@@ -1,5 +1,5 @@
 // Rules every surface keeps, read on the surfaces themselves, so a new one cannot bring an old fault back: no button
-// taller than Discord's, no icon too large for its words, and one line for what stands under each other.
+// taller than Discord's, no icon too large for its words, one line for what stands under each other, and one look for one part.
 // SURFACES (a pattern of the names in surfaces-kit.ts) walks only some of them.
 import { afterAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -8,6 +8,7 @@ import { inTurn } from './helpers.ts'
 import { STATES } from './states-kit.ts'
 import { chat, fillSurfaces, SURFACES, walkSurfaces, type Filled } from './surfaces-kit.ts'
 import { largeIcons, rows, sizes } from './rules-kit.ts'
+import { sameParts } from './same-part-kit.ts'
 
 const classic = behaviour && engine === 'chromium'
 // Every surface there is, on each screen (surfaces-kit.ts), as Discord draws it (parity size-table.md, size-phone-discord.md).
@@ -47,7 +48,7 @@ for (const screen of inTurn(['computer', 'iPad', 'phone'] as const, 2)) {
     const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
     const found: Record<string, string[]> = {}
     const missed = await walkSurfaces(f, s, screen, async (p, where) => {
-      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...await rows(p), ...await smallNames(p)]
+      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen)]
       if (wrong.length) found[where] = [...new Set(wrong)]
     })
     expect(found).toEqual({})

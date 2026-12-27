@@ -144,9 +144,6 @@
   .modal-header {
     padding: 14px 12px 4px 16px;
   }
-  .modal-header h2 {
-    font: 600 17px/22px var(--font);
-  }
   .modal-header .icon-button {
     display: none;
   }

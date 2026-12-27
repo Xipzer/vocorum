@@ -156,16 +156,17 @@ html[data-desktop] .sidebar.with-rail::before {
   font-weight: var(--fw-semibold);
   overflow: hidden;
   object-fit: cover;
+  /* Whoever wants another size says --face, and the letter of somebody without a picture goes with it: two fifths of the
+     circle, and more in a small one, so that it can be read. */
+  width: var(--face);
+  height: var(--face);
+  font-size: max(var(--face) * 0.4, var(--face) / 4 + 6px);
 }
 .avatar.panel {
-  width: 32px;
-  height: 32px;
-  font-size: var(--fs-small);
+  --face: 32px;
 }
 .avatar.inline {
-  width: 20px;
-  height: 20px;
-  font-size: 11px;
+  --face: 20px;
 }
 .menu-pop {
   position: absolute;

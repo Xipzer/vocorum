@@ -36,7 +36,6 @@
 /* A due reminder becomes a card while it carries a state, its words on the same left edge as those of the rows around it. */
 .reminder-row.due[data-edge] {
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-control);
   box-shadow: none;
   padding-left: 11px;
 }

@@ -71,7 +71,7 @@ span.service-filter { display: flex; align-items: center; }
 /* One service. */
 .panel-subhead:has(.service-title) { display: flex; align-items: center; }
 .service-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.service-title > b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.service-title > b { min-width: 0; font-weight: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .service-detail > .service-head { margin-top: 20px; margin-bottom: 8px; }
 .service-desc { margin: 8px 0 0; color: var(--text-muted); font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
 .service-detail .status-rows { margin-top: 8px; }

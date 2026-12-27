@@ -81,8 +81,8 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   }
   return (
     <div ref={grows} className="agent-card agent-now">
-      {sleep && (state === 'idle' || state === 'done') ? <Icon name="moon" size={16} className="agent-moon" /> : <i className={`st ${state}`} />}
       <span className="agent-words">
+        {sleep && (state === 'idle' || state === 'done') ? <Icon name="moon" size={16} className="agent-moon" /> : <i className={`st ${state}`} />}
         <b className="num">{title}</b>
         {under && <span className="agent-under">{under}</span>}
       </span>

@@ -1,0 +1,58 @@
+// One look for one part: what is the same thing is drawn the same way on every surface (every-surface.browser.test.ts).
+import type { Page } from 'playwright-core'
+import type { Screen } from './surfaces-kit.ts'
+
+type Look = { part: string; /** Where it stands. */ of: string; css: 'font' | 'borderRadius' | 'textTransform'; look: string; phone?: string }
+/** A part that more than one surface draws, and the one look it has. */
+const PARTS: Look[] = [
+  { part: 'the title of a dialog', of: '.modal-header h2, .ask-title, .give-head h2', css: 'font', look: '20px/600/24px', phone: '17px/600/22px' },
+  { part: 'a card in a list of the Inbox', of: '.inbox-panel .panel-body :is(.request-card, .reminder-row.due, .inbox-card)', css: 'borderRadius', look: '12px' },
+]
+
+/** What looks another way than the same part does elsewhere:
+ *  - a letter in a circle that does not go with the size of the circle;
+ *  - words of weight 900, which no rule asks for: a <b> in a title that is bold already;
+ *  - the dot of a state beside another line of its row than the first;
+ *  - a question whose lines stand as close as the browser sets them. */
+export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evaluate(({ parts, phone }) => {
+  const out: string[] = []
+  const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().width > 0
+  const words = (el: Element) => (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)
+  const name = (el: Element) => `${el.localName}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')}`
+  for (const { part, of, css, look, phone: onPhone } of parts) for (const el of document.querySelectorAll(of)) {
+    if (!shown(el)) continue
+    const style = getComputedStyle(el), is = css === 'font' ? `${style.fontSize}/${style.fontWeight}/${style.lineHeight}` : style[css], want = (phone && onPhone) || look
+    if (is !== want) out.push(`${part}: ${name(el)} "${words(el)}" is ${is}, not ${want}`)
+  }
+  for (const el of document.querySelectorAll<HTMLElement>('.avatar:not(img)')) {
+    const wide = el.offsetWidth, is = parseFloat(getComputedStyle(el).fontSize), want = Math.max(wide * 0.4, wide / 4 + 6)
+    if (el.textContent && shown(el) && !el.closest('[data-leaving], [data-arrives]') && Math.abs(is - want) > 0.6) out.push(`a circle of ${wide} has a letter of ${is}, not ${want}: ${name(el.parentElement!)}`)
+  }
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), read = new Set<Element>()
+  for (let node = texts.nextNode() as Text | null; node; node = texts.nextNode() as Text | null) {
+    const el = node.parentElement!
+    if (!node.data.trim() || read.has(el) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+    read.add(el)
+    if (Number(getComputedStyle(el).fontWeight) > 800) out.push(`${name(el)} "${words(el)}" is bolder than bold`)
+  }
+  for (const el of document.querySelectorAll('.modal p, .confirm-card p')) if (shown(el) && words(el) && getComputedStyle(el).lineHeight === 'normal') out.push(`"${words(el)}" has no line height`)
+  for (const dot of document.querySelectorAll('.st')) {
+    const box = dot.getBoundingClientRect()
+    if (!shown(dot) || box.width > 10) continue
+    let lines: DOMRect[] = []
+    for (let row = dot.parentElement; row && !lines.length && row.getBoundingClientRect().height < 220; row = row.parentElement) {
+      const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT), range = document.createRange()
+      while (walk.nextNode()) {
+        if (!walk.currentNode.textContent!.trim() || !walk.currentNode.parentElement!.checkVisibility({ visibilityProperty: true })) continue
+        range.selectNodeContents(walk.currentNode)
+        lines.push(...[...range.getClientRects()].filter((r) => r.width > 1 && r.height > 4 && r.left >= box.right - 1 && r.left - box.right < 40))
+      }
+      if (lines.length) {
+        const first = lines.reduce((a, b) => (b.top < a.top ? b : a)), off = Math.abs(first.top + first.height / 2 - box.top - box.height / 2)
+        if (off > 2.5) out.push(`the dot of ${name(row)} "${words(row)}" is ${Math.round(off)} beside its first line`)
+      }
+    }
+    lines = []
+  }
+  return [...new Set(out)]
+}, { parts: PARTS, phone: screen === 'phone' })

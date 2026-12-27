@@ -45,9 +45,7 @@
   color: var(--text-muted);
 }
 .threads-popout-row .avatar.inline {
-  flex: none;
-  width: var(--threads-popout-pic);
-  height: var(--threads-popout-pic);
+  --face: var(--threads-popout-pic);
 }
 @media (hover: hover) {
   .threads-popout-row:hover {

@@ -52,9 +52,7 @@
   }
 }
 .notice-avatar .avatar {
-  width: 40px;
-  height: 40px;
-  font-size: 16px;
+  --face: 40px;
 }
 .notice-body {
   flex: 1;
@@ -74,6 +72,7 @@
 }
 .notice-head b {
   flex: none;
+  font-weight: inherit;
   max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;

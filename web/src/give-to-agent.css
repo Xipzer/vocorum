@@ -5,7 +5,7 @@
 .sheet-layer:not(.phone) .give-sheet .drawer-close { display: none; }
 .give-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .give-head { display: grid; gap: 2px; margin-bottom: 4px; }
-.give-head h2 { margin: 0; font: 600 16px/20px var(--font); color: var(--text-strong); }
+.give-head h2 { margin: 0; font: var(--dialog-title-font); color: var(--text-strong); }
 .give-head p { display: flex; align-items: center; gap: 6px; margin: 0; min-width: 0; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .give-head p > svg { flex: none; }
 .give-head p > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -68,10 +68,6 @@
 }
 .voice-tile .avatar {
   --face: calc(80px + var(--past-1920) * 0.073395);
-  width: var(--face);
-  height: var(--face);
-  /* 32px in the 80px face, 48px in a 128px one. */
-  font-size: calc((var(--face) + 16px) / 3);
 }
 .voice-tile-name {
   position: absolute;
@@ -168,11 +164,7 @@
   min-width: 0;
 }
 .voice-person .avatar {
-  width: 22px;
-  height: 22px;
-  font-size: 11px;
-  flex: none;
-  border-radius: 50%;
+  --face: 22px;
   box-shadow: 0 0 0 2px transparent;
   transition: box-shadow var(--t-fast);
 }

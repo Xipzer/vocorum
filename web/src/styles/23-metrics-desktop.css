@@ -128,9 +128,7 @@
 .message-head .avatar.inline {
   position: absolute;
   left: 16px;
-  width: 40px;
-  height: 40px;
-  font-size: var(--fs-body);
+  --face: 40px;
 }
 .message:has(.reply-preview) {
   --avatar-top: calc(var(--row-pad) + 24px);

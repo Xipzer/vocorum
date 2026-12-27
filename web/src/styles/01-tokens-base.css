@@ -692,6 +692,8 @@ html:root[data-accent] {
     --thread-font: 15px;
     --body: 16px;
     --body-line: 24px;
+    /* A sheet from below keeps its own compact title; the centred dialog of a computer and an iPad follows Discord's. */
+    --dialog-title-font: var(--fw-semibold) 17px / 22px var(--font);
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
@@ -829,6 +831,10 @@ textarea,
 select {
   font: inherit;
   color: var(--text);
+}
+/* The browser makes these bolder than what is round them: in a title that is 600 already they came out at 900. */
+:where(b, strong) {
+  font-weight: var(--fw-bold);
 }
 /* Words longer than their field end in "…", not in half a letter; while he is in it, it follows him. */
 input {

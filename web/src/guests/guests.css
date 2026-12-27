@@ -6,7 +6,7 @@
 .share-people { display: flex; flex-wrap: wrap; gap: 8px; }
 .share-person { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: 44px; padding: 0 14px 0 6px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-raised); font: 500 14px/20px var(--font); color: var(--text); cursor: pointer; }
 .share-person > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.share-person .avatar { flex: none; width: 32px; height: 32px; font-size: 14px; }
+.share-person .avatar { --face: 32px; }
 .share-person > svg { flex: none; margin-left: 7px; color: var(--text-muted); }
 .share-person:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent-mark); color: var(--text-strong); }
 :is(.share-person, .share-from .segment, .share-row, .share-row.settings-radio) > input { pointer-events: auto; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; z-index: 1; cursor: pointer; }
@@ -26,7 +26,7 @@
 .share-found > .button { flex: none; }
 /* Who reads this chat: his face among the head's icons, in their square. */
 .readers-mark { position: relative; }
-.readers-mark .avatar { width: 24px; height: 24px; font-size: 11px; }
+.readers-mark .avatar { --face: 24px; }
 .readers-mark .num { position: absolute; right: 0; bottom: 2px; padding: 0 3px; border-radius: 7px; background: var(--bg-3); font: 600 10px/14px var(--font); color: var(--text-strong); }
 /* In Edit Channel, over its permissions; and the word beside a guest's name among the members. */
 .readers-rows { margin-bottom: 24px; }

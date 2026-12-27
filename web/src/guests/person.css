@@ -4,7 +4,7 @@
 .person-page .modal-body p { margin: 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
 .person-page ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .person-head { display: flex; align-items: center; gap: 12px; }
-.person-head > .avatar { flex: none; width: 48px; height: 48px; font-size: 20px; }
+.person-head > .avatar { --face: 48px; }
 .person-head > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .person-head small { display: block; margin-top: 2px; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .person-does { display: flex; flex-wrap: wrap; gap: 8px; }

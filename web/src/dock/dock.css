@@ -25,7 +25,7 @@
 .dock-messages > .message:not(.compact) { margin-top: 16px; }
 .dock-messages > .message.system { gap: 16px; }
 .dock-start { flex: none; padding: 16px; }
-.dock-start > .avatar { width: 80px; height: 80px; font-size: 32px; }
+.dock-start > .avatar { --face: 80px; }
 .dock-start > h1 { margin: 8px 0; font: 700 32px/40px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
 .dock-start > p { margin: 0; color: var(--text-muted); font: 400 16px/20px var(--font); }
 .dock-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--fs-body) / var(--lh-body, 22px) var(--font); color: var(--message-text); user-select: text; }

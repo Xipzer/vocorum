@@ -28,8 +28,7 @@
 .tm-setup > .command-line + ul { margin-top: 16px; }
 .tm-setup > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .tm-machine { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
-.tm-machine > .db-face { width: 36px; height: 36px; }
-.tm-machine > .db-face .avatar.inline { font-size: 14px; }
+.tm-machine > .db-face { --face: 36px; }
 .tm-machine-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tm-machine-words > b { font: 600 15px/20px var(--font); color: var(--text-strong); }
 .tm-machine-words > span { min-height: 18px; font: 400 13px/18px var(--font); color: var(--text-muted); }

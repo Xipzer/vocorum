@@ -25,9 +25,7 @@
   background: var(--sheet);
 }
 .profile-avatar .avatar.panel {
-  width: 80px;
-  height: 80px;
-  font-size: 32px;
+  --face: 80px;
 }
 .profile-avatar {
   --dot: 16px;
@@ -242,9 +240,7 @@
   left: 10px;
 }
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-avatar .avatar.panel {
-  width: 92px;
-  height: 92px;
-  font-size: 36px;
+  --face: 92px;
 }
 .self-sheet .profile-bubble {
   position: absolute;

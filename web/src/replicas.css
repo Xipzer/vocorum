@@ -16,7 +16,7 @@
 .sheet-layer.phone .sheet.ask-sheet { padding-top: 0; }
 /* Beside its button the card has no grab to tap: Cancel and Escape put it away. */
 .sheet-layer:not(.phone) .ask-sheet .drawer-close { display: none; }
-.ask-title { margin-bottom: 12px; font: 600 16px/20px var(--font); color: var(--text-strong); }
+.ask-title { margin-bottom: 12px; font: var(--dialog-title-font); color: var(--text-strong); }
 .ask-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .ask-form .ask-title { margin-bottom: 4px; }
 .ask-to { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: var(--r-field); background: var(--fill-hover); font: 400 13px/18px var(--font); color: var(--text-muted); text-align: left; }

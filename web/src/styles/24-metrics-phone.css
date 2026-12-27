@@ -9,10 +9,6 @@
     padding-left: var(--gutter);
     padding-right: 16px;
   }
-  .message-head .avatar.inline {
-    width: 40px;
-    height: 40px;
-  }
 }
 
 /* Discord's iPad app sets its messages as its iPhone app does (from captures: words 68 in, 21pt lines, 24pt from

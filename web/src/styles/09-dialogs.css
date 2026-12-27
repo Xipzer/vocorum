@@ -99,6 +99,10 @@
   flex-direction: column;
   gap: 16px;
 }
+/* A question and what is said under it, where they have no letters of their own. */
+:where(.modal-body, .confirm-card) > p {
+  line-height: 20px;
+}
 /* On its way to another height (card-grows.ts) the buttons stay at the card's foot. */
 :is(.modal, .popout)[data-grows] > :is(.modal-body, .panel-body) { flex: 1 1 auto; min-height: 0; }
 :is(.modal, .popout)[data-grows=''] > :is(.modal-body, .panel-body) { overflow-y: hidden; --lane: 0px; }

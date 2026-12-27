@@ -9,6 +9,7 @@
   border-radius: 8px;
 }
 .reminder-row.due {
+  border-radius: var(--r-group);
   background: var(--bg-3);
 }
 /* At the head of a phone's or an iPad's page it stands as far from the head's line as from the sides. */

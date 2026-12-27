@@ -20,6 +20,11 @@
 /* With this gap "In the background" stands in one line beside Wake on a computer. */
 .agent-now { width: auto; min-height: 56px; margin-top: 8px; gap: 8px; }
 .agent-words { flex: 1; min-width: 0; display: grid; }
+/* The mark of how it is stands on the line that says so, and what is under that begins where its words do. */
+.agent-now > .agent-words { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; }
+.agent-words > .st { margin-top: 6px; }
+.agent-words > .agent-moon { margin-top: 2px; }
+.agent-words > .agent-under { grid-column: 2; }
 /* Growing (card-grows.ts), what stands in it keeps its place, and the rest comes in at its foot. */
 .agent-now[data-grows] > .agent-words { align-self: flex-start; }
 .agent-words b { font-weight: var(--fw-semibold); color: var(--text-strong); overflow-wrap: anywhere; }

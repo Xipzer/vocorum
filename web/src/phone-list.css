@@ -25,9 +25,7 @@
     border-radius: inherit;
   }
   .sidebar .user-panel-me .avatar.panel {
-    width: var(--you-face);
-    height: var(--you-face);
-    font-size: 24px;
+    --face: var(--you-face);
   }
   /* Cut out of what it lies on: the page's own colour, as a thin ring around the picture and in the gap around
      his status dot, whose centre is on the picture's edge, at the lower right. On the holder: the picture's own

@@ -148,9 +148,7 @@
     margin-right: 5px;
   }
   .reply-line > .reply-avatar .avatar.inline {
-    width: 18px;
-    height: 18px;
-    font-size: 10px;
+    --face: 18px;
   }
   /* Its two lines are for the words: a long name ends in an ellipsis on the first. */
   .message .reply-line > strong {

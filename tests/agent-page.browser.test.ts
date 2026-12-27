@@ -81,7 +81,7 @@ test.skipIf(!behaviour)('an agent that sleeps says until when and why, and Wake 
     await f.go(p, `#/c/${pier}`)
     await p.reload()
     await p.locator('.chat-header .chat-title').tap()
-    await expect.poll(async () => (await shownTexts(p.locator('.agent-now .agent-words > *'))).join(' | ')).toMatch(/^Asleep until .+ \| The paint has to dry$/)
+    await expect.poll(async () => (await shownTexts(p.locator('.agent-now .agent-words > :is(b, .agent-under)'))).join(' | ')).toMatch(/^Asleep until .+ \| The paint has to dry$/)
     await p.getByRole('button', { name: 'Wake' }).tap()
     await expect.poll(async () => (await f.hub.twin.prisma.message.findMany({ where: { channelId: pier } })).filter((m) => m.content === 'Wake up and go on.').length).toBe(1)
   } finally { await p.context().close() }

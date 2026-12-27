@@ -15,9 +15,7 @@
   color: var(--accent-ink);
 }
 .rail-dm .avatar {
-  width: 40px;
-  height: 40px;
-  font-size: 16px;
+  --face: 40px;
 }
 /* Discord's line under Home is its frame's rule (#222225 in Dark), not the chat side's. */
 .rail-line {
@@ -186,9 +184,7 @@
 }
 /* The start of a DM: the person, large, as Discord's (80 avatar, name at 32). */
 .dm-start .avatar {
-  width: 80px;
-  height: 80px;
-  font-size: 32px;
+  --face: 80px;
   margin-bottom: 12px;
 }
 .channel-start.dm-start h2 {
@@ -219,9 +215,7 @@
   margin-right: 4px;
 }
 .title-avatar .avatar {
-  width: 24px;
-  height: 24px;
-  font-size: 12px;
+  --face: 24px;
 }
 /* The person's status on their picture, as on their row in the list (.dm-avatar). */
 .title-avatar {
@@ -236,9 +230,7 @@
     margin-right: 6px;
   }
   .title-avatar .avatar {
-    width: 32px;
-    height: 32px;
-    font-size: 14px;
+    --face: 32px;
   }
   .title-avatar {
     --dot: 10px;

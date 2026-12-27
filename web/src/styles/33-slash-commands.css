@@ -118,8 +118,7 @@
   color: var(--text-strong);
 }
 .commands-tab .avatar.inline {
-  width: 24px;
-  height: 24px;
+  --face: 24px;
 }
 /* A computer and an iPad: the apps in a column on the picker's left, as Discord's desktop picker has
    them (not measured: no capture of it yet; its known layout): 48 wide, the 32 discs 8 apart from the
@@ -207,7 +206,9 @@
 .slash-head > .error-note {
   margin-right: calc(16px - var(--head-end));
 }
-.slash-head-row > .avatar.inline,
+.slash-head-row > .avatar.inline {
+  --face: 24px;
+}
 .slash-head-row > .command-mark {
   flex: none;
   width: 24px;

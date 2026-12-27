@@ -24,6 +24,8 @@
 .run-row .ov-line { margin: 0; overflow-wrap: anywhere; }
 .run-row > :not(.run-pick,.ov-main,.run-model,.ov-age,.run-tools) { grid-column: 2 / -1; }
 .run-pick { display: grid; place-items: center; align-self: stretch; margin-inline: -4px; }
+/* The checkbox stands in the middle of the card; the dot says how the thread is, so it stands beside its name, as in every list. */
+.run-pick > .st { align-self: start; margin-top: 6px; }
 .run-box { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--text-faint); border-radius: var(--r-inline); }
 [aria-checked=true] > .run-box, [aria-checked=mixed] > .run-box { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
 .run-head[data-selecting=false] ~ .run-row:not(:focus-within) .run-box { display: none; }
@@ -95,8 +97,6 @@
 .run-touch .hold-row-content { grid-template-columns: 20px minmax(0, 1fr) auto auto; column-gap: 8px; }
 .run-touch .hold-row-content > :not(.run-pick,.ov-main,.run-model,.ov-age,.run-tools) { grid-column: 2 / -1; }
 .run-touch .run-pick { grid-area: 1/1/3/2; }
-/* The checkbox sits on the card's middle; the working dot stays beside the title. */
-.run-touch .run-pick > .st { align-self: start; margin-top: 6px; }
 .run-touch .ov-age { grid-area: 1/4; align-self: start; }
 .run-touch .run-model { grid-area: 2/2; min-width: 0; margin-left: -6px; }
 .run-touch .run-tools { display: flex; grid-area: 2/3; opacity: 1; pointer-events: auto; }
