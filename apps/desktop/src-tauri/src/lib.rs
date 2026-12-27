@@ -1720,7 +1720,11 @@ pub fn run() {
         use tauri_plugin_deep_link::DeepLinkExt;
         let link_handle = handle.clone();
         app.deep_link().on_open_url(move |event| take_link(&link_handle, event.urls()));
-        if let Ok(Some(urls)) = app.deep_link().get_current() {
+        #[cfg(desktop)]
+        let taken = homes::shell(&handle).resume.lock().is_ok_and(|resume| resume.as_ref().is_some_and(|r| r.repeats_link(&updates::words())));
+        #[cfg(mobile)]
+        let taken = false;
+        if let Some(urls) = app.deep_link().get_current().ok().flatten().filter(|_| !taken) {
           take_link(&handle, urls);
         }
         // Neither a test's own profile nor a preview speaks for the person's app.

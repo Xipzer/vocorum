@@ -162,10 +162,23 @@ pub struct Resume {
   /// The version that was being installed. An older app that reads this is the one from before: it was not.
   #[serde(default)]
   to: Option<String>,
+  /// What the app had been started with, as a hash: a link can be among it. An app from before this did not say.
+  #[serde(default)]
+  words: Option<String>,
 }
 
 fn yes() -> bool {
   true
+}
+
+/// What this app was started with.
+pub fn words() -> Vec<String> {
+  std::env::args_os().skip(1).map(|word| word.to_string_lossy().into_owned()).collect()
+}
+
+fn hashed(words: &[String]) -> String {
+  use sha2::Digest;
+  crate::bundles::hex(&sha2::Sha256::digest(words.join("\0")))
 }
 
 impl Resume {
@@ -178,13 +191,13 @@ impl Resume {
     let is = |f: fn(&tauri::WebviewWindow) -> tauri::Result<bool>| window.is_some_and(|w| f(w).unwrap_or(false));
     let (minimized, maximized) = (is(|w| w.is_minimized()), is(|w| w.is_maximized()));
     let place = window.filter(|_| !minimized && !maximized).and_then(crate::frame::stands);
-    Resume { open: window.is_some(), focus, minimized, maximized, full: false, place, stood: crate::frame::placeable(), shut: false, to: None }
+    Resume { open: window.is_some(), focus, minimized, maximized, full: false, place, stood: crate::frame::placeable(), shut: false, to: None, words: None }
   }
 
   /// `frame`: how the last window was left. After an update it knows what a window that fills the screen does not say.
   pub fn with(resume: Option<Resume>, frame: Option<crate::frame::Frame>) -> Option<Resume> {
     let Some(frame) = frame else { return resume };
-    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, full: false, place: None, stood: false, shut: false, to: None };
+    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, full: false, place: None, stood: false, shut: false, to: None, words: None };
     let resume = resume.unwrap_or(opened);
     let (place, stood) = if resume.place.is_some() { (resume.place, resume.stood) } else { (frame.place, frame.stood) };
     Some(Resume { maximized: resume.maximized || (resume.full || resume.minimized) && frame.maximized, place, stood, ..resume })
@@ -192,7 +205,7 @@ impl Resume {
 
   fn save(app: &AppHandle, focus: bool, to: &str) {
     let main = app.get_webview_window(crate::MAIN);
-    let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), ..Self::of(main.as_ref(), focus) };
+    let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), words: Some(hashed(&words())), ..Self::of(main.as_ref(), focus) };
     let resume = if main.is_some_and(|w| w.is_fullscreen().unwrap_or(false)) { resume.filled() } else { resume };
     if let Ok(bytes) = serde_json::to_vec(&resume) {
       let _ = std::fs::write(Self::file(&shell(app).dir), bytes);
@@ -207,6 +220,12 @@ impl Resume {
   /// The version that was to be installed when this app, still the old one, started again.
   fn failed(&self, running: &str) -> Option<&str> {
     self.to.as_deref().filter(|to| crate::bundles::newer(to, running))
+  }
+
+  /// The update started the app with the words of its first start. A link among them was taken then; one that is
+  /// pressed while the app is away starts it with words of its own, and counts.
+  pub fn repeats_link(&self, words: &[String]) -> bool {
+    words.iter().any(|word| word.starts_with("vocorum:")) && self.words.as_ref().is_none_or(|had| *had == hashed(words))
   }
 
   // Read once, at the start after the update.
@@ -576,7 +595,7 @@ pub fn install_in_background(app: &AppHandle, focus: bool) {
 
 #[cfg(test)]
 mod tests {
-  use super::{overdue, restart_keeps_hub, Resume, DAY};
+  use super::{hashed, overdue, restart_keeps_hub, Resume, DAY};
 
   #[test]
   fn the_old_app_started_again_after_an_install_knows_that_it_failed() {
@@ -587,6 +606,20 @@ mod tests {
     assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.2"), None);
     // Written by a version that did not say it.
     assert_eq!(read("").failed("0.3.0"), None);
+  }
+
+  #[test]
+  fn a_link_that_started_the_app_counts_once_and_one_pressed_during_its_update_counts() {
+    let words = |link: &str| vec!["--hidden".to_string(), link.to_string()];
+    let had = |words: Option<&[String]>| Resume { words: words.map(hashed), ..Resume::with(None, Some(Default::default())).unwrap() };
+    let (first, other) = (words("vocorum://pair?code=AAAA"), words("vocorum://pair?code=BBBB"));
+    assert!(had(Some(&first)).repeats_link(&first));
+    assert!(!had(Some(&first)).repeats_link(&other));
+    assert!(!had(Some(&[])).repeats_link(&first));
+    // Nothing among the words: what comes did not come with the start (a Mac hands links over otherwise).
+    assert!(!had(Some(&[])).repeats_link(&[]));
+    // An app from before this did not say what it was started with.
+    assert!(had(None).repeats_link(&first));
   }
 
   #[test]
