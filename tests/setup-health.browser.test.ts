@@ -359,6 +359,31 @@ test.skipIf(!behaviour)('a press cures its line, which stays with its tick; with
   }
 }, 60_000)
 
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: opened again after a restart, it shows what it found last, and when, until the hub has looked`, async () => {
+  const p = await f.page(size)
+  try {
+    let found = { ...HEALTH, checked_at: Date.now() - 3 * 3_600_000 }, letGo = () => {}
+    let held: Promise<void> | null = null
+    await p.route('**/client/setup/health*', async (r) => { await held; await r.fulfill({ json: found }).catch(() => {}) })
+    const first = await open(p, size)
+    await first.locator('.settings-health-row').first().waitFor()
+    held = new Promise((done) => { letGo = done })
+    found = { checked_at: Date.now(), rows: HEALTH.rows.map((r) => (r.id === 'service' ? { ...r, state: 'done', line: 'All of it comes back by itself.' } : r)) }
+    await p.reload()
+    const content = await open(p, size), row = content.locator('[data-check="service"]'), note = content.locator('.settings-note').first()
+    await row.getByText('The hub does not come back by itself.').waitFor()
+    expect(await note.textContent()).toBe('3 things need you. Checked 3 h ago.')
+    expect(await content.locator('[aria-label="Checking setup and health"]').count()).toBe(0)
+    const at = (await row.boundingBox())!.y
+    letGo()
+    await row.getByText('All of it comes back by itself.').waitFor()
+    expect(await note.textContent()).toBe('2 things need you. Checked just now.')
+    expect(Math.abs((await row.boundingBox())!.y - at)).toBeLessThanOrEqual(1)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('a press whose answer was lost asks for the same again, not for the opposite', async () => {
   const p = await f.page('desktop')
   try {

@@ -17,6 +17,7 @@ import { Outlines } from './Outlines.tsx'
 import { useWhenCut } from './hub-away.ts'
 import { known, useKnown, useWhenBack } from './known.ts'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
+import { lastRead } from './last-read.ts'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
@@ -40,6 +41,8 @@ const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
 ]
 const MARK = { done: 'tick', todo: 'warn', problem: 'error' } as const
 const knownHealth = known<SetupHealth>()
+// The hub takes seconds to look at everything: until then the page says what it found last, and when.
+const lastHealth = lastRead<SetupHealth>('setup-health')
 const ORDER = { problem: 0, todo: 1, done: 2 }
 // After he comes back from Discord's sign-in, read again this long after each read that found nothing new
 // (at 3 and 10 seconds) before saying nothing came back.
@@ -95,7 +98,7 @@ export function takeSetupReturn(): boolean {
 }
 
 export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void }) {
-  const [health, setHealth] = useState<SetupHealth | null>(() => knownHealth.get('') ?? null)
+  const [health, setHealth] = useState<SetupHealth | null>(() => knownHealth.get('') ?? lastHealth.get()?.value ?? null)
   useKnown(knownHealth, '', health)
   const latest = useRef<SetupHealth | null>(health)
   const [checking, setChecking] = useState(true)
@@ -127,6 +130,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       if (!viewer()) return
       latest.current = next
       setHealth(next)
+      lastHealth.set(next, next.checked_at)
       // Check now also refreshes Home and the live list. A late assignment
       // doesn't require a machine that offers project creation.
       if (fresh && store.data.state?.hub_owner) void store.loadState().catch(() => {})
