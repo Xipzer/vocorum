@@ -2,13 +2,13 @@
 // threads it works with and the pages it made.
 // Every part is known already or read once as this opens; what is not known is not shown.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, botAnswered, type Message, type SessionSummary } from './api.ts'
 import { footerRun } from '../../src/thread-model.ts'
 import { shownState } from './background.ts'
 import { openItemInWorkspace, openWorkspace } from './board-route.ts'
 import { sleepOf } from './busy-contract.ts'
-import { useGrows } from './card-grows.ts'
+import { cardGrows } from './card-grows.ts'
 import { E } from './emoji.tsx'
 import { isGuest } from './guests/frames.ts'
 import { Icon } from './icons.tsx'
@@ -17,6 +17,7 @@ import { selectedModel } from './models.ts'
 import { orNotDone } from './writes.ts'
 import { send, unreached } from './outbox.ts'
 import { canSend } from './perms.ts'
+import { useRowsGlide } from './rows-glide.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { STATE_WORDS, stateWord } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
@@ -59,7 +60,9 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   const working = useAgentBusy(id) || session.state === 'busy'
   const sleep = useSleep(id, working)
   const speaks = useStore((d) => { const channel = d.state?.threads.find((t) => t.id === id); return Boolean(channel && canSend(channel) && !isGuest(d.state)) })
-  const grows = useGrows<HTMLDivElement>()
+  const card = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => (card.current ? cardGrows(card.current) : undefined), [])
+  useRowsGlide(card)
   const [, tick] = useState(0)
   useEffect(() => {
     if (!working) return
@@ -81,7 +84,7 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
     sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(e) })
   }
   return (
-    <div ref={grows} className="agent-card agent-now">
+    <div ref={card} className="agent-card agent-now">
       <span className="agent-words">
         {sleep && (state === 'idle' || state === 'done') ? <Icon name="moon" size={16} className="agent-moon" /> : <i className={`st ${state}`} />}
         <b className="num">{title}</b>
