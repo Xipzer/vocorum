@@ -123,9 +123,20 @@ export const ownAgent = async (paths: HubPaths) => (await known(paths)).here
 
 const refuseByHand = (machine: string) => new HttpError(409, `This computer is already connected as ${machine}, with a Kimaki that was set up by hand. Start it the way it was set up.`)
 
+// Whether its agent is connected; null: the hub did not say.
+const connected = (config: HubConfig, paths: HubPaths, machine: string) => fetch(`http://127.0.0.1:${config.port}/admin/machines`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) })
+  .then(async (r) => (r.ok ? ((await r.json()) as { online: string[] }).online.includes(machine) : null)).catch(() => null)
+
 // Its agent answers the hub now: starting it again would make two with one login.
-export const runs = (config: HubConfig, paths: HubPaths, machine: string) => fetch(`http://127.0.0.1:${config.port}/admin/machines`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) })
-  .then(async (r) => ((await r.json()) as { online: string[] }).online.includes(machine), () => false)
+export const runs = async (config: HubConfig, paths: HubPaths, machine: string) => (await connected(config, paths, machine)) === true
+
+/** Whether the hub says twice, some time apart, that this agent is not connected. A hub that does not answer says nothing of
+ *  it, and an agent that only begins its line anew is back by then: ending it would end all it works on. */
+export async function surelyAway(config: HubConfig, paths: HubPaths, machine: string, apartMs = 10_000): Promise<boolean> {
+  if ((await connected(config, paths, machine)) !== false) return false
+  await new Promise((r) => setTimeout(r, apartMs))
+  return (await connected(config, paths, machine)) === false
+}
 
 /** The agent the hub set up on this computer, when it does not answer the hub now. Another computer may just be asleep. */
 export async function awayHere(config: HubConfig, paths: HubPaths, machines: string[]): Promise<string | null> {
@@ -166,11 +177,12 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     say({ stage })
     const logFile = path.join(paths.root, 'kimaki.log')
     logged = logSize(paths)
-    const already = before.here !== null && await runs(config, paths, machine)
+    const hangs = before.here !== null && other?.ran === true && await surelyAway(config, paths, machine)
+    const already = before.here !== null && !hangs && await runs(config, paths, machine)
     // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
     const general = before.first && (config.generalAgent ? config.generalAgent.machine === machine && !already : true)
     // Its process can still be there and hear nothing: what is only started where it is not would leave it so.
-    if (!already && before.here && other?.ran) {
+    if (hangs) {
       const { kimakiService } = await import('./kimaki-setup.ts')
       const { readEnv, stopAgent } = await import('./platform.ts')
       await stopAgent({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(path.join(paths.root, `${machine}.env`))['KIMAKI_LOCK_PORT']) })

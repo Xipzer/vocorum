@@ -455,7 +455,13 @@ export class Sessions {
   // Laptop" category is the machine whose Discord bot is "Laptop"). Other
   // "Kimaki ..." categories are project groups, not machines.
   machineOf(category: string, guildId?: string | null): string | null {
-    const machine = this.registered(machineName(category, this.botMachines, this.aliases)) ?? this.registered(this.learned.get(`${guildId ?? ''} ${category.trim().toLowerCase()}`)?.machine)
+    const machine = this.named(category, guildId) ?? this.registered(this.learned.get(`${guildId ?? ''} ${category.trim().toLowerCase()}`)?.machine)
+    return machine && this.routesTo(machine, guildId) ? machine : null
+  }
+
+  /** By the name alone. Who sees the category may see that computer and write to it, which no more than a name gives. */
+  named(category: string, guildId?: string | null): string | null {
+    const machine = this.registered(machineName(category, this.botMachines, this.aliases))
     return machine && this.routesTo(machine, guildId) ? machine : null
   }
 
@@ -465,14 +471,20 @@ export class Sessions {
   async learnCategories() {
     const channels = await this.hub.twin.channels.all()
     const categories = channels.filter((c) => c.type === 4 && /^\s*kimaki\s/i.test(c.name ?? '') && !this.registered(machineName(c.name!, this.botMachines, this.aliases)))
-    const nodes = this.hub.queues.machineNodes(), next: typeof this.learned = new Map()
+    const nodes = this.hub.queues.machineNodes(), next: typeof this.learned = new Map(), twice = new Set<string>()
     for (const c of categories) {
       const own = plainName((c.name ?? '').trim().replace(/^kimaki\s+/i, ''))
-      const named = nodes.filter((n) => own && plainName(n.hostname) === own).map((n) => n.machine)
-      const working = [...new Set(channels.filter((i) => i.parentId === c.id).flatMap((i) => this.hub.inbox.projectsIn(i.id)))]
+      // What a computer says of a server it has no work in counts for nothing: it could take another's category away.
+      const here = (machines: string[]) => machines.filter((m) => this.routesTo(m, c.guildId))
+      const named = here(nodes.filter((n) => own && plainName(n.hostname) === own).map((n) => n.machine))
+      const working = here([...new Set(channels.filter((i) => i.parentId === c.id).flatMap((i) => this.hub.inbox.projectsIn(i.id)))])
       const of = working.length ? working : named, machine = of.length === 1 ? this.registered(of[0]) : null
-      if (machine) next.set(`${c.guildId ?? ''} ${(c.name ?? '').trim().toLowerCase()}`, { id: c.id, machine })
+      const key = `${c.guildId ?? ''} ${(c.name ?? '').trim().toLowerCase()}`
+      if (machine && next.has(key) && next.get(key)!.machine !== machine) twice.add(key)
+      if (machine) next.set(key, { id: c.id, machine })
     }
+    // Two of one name in a server, each of another computer: the name says neither.
+    for (const key of twice) next.delete(key)
     const said = JSON.stringify([...next])
     if (said === JSON.stringify([...this.learned])) return
     this.learned = next

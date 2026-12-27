@@ -1212,7 +1212,7 @@ export class ClientApi {
     const computers = await this.hub.sessions.computers(machines)
     const dms = await Promise.all(this.hub.dms.of(userId).map((dm) => this.hub.dms.toAPI(dm, userId)))
     const justCounted: string[] = []
-    const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase()))
+    const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.named(c.name ?? '', c.guildId)?.toLowerCase()))
     const state = {
       history: this.hub.events.history((id) => ((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, userId),
       me: { id: userId },

@@ -805,6 +805,7 @@ export class Hub {
 
   async stop() {
     clearTimeout(this.warming)
+    await this.queues.noteHeard().catch((error) => console.error('[hub] when its computers were heard was not noted:', error))
     // The doors first, so a restart drops nothing it had taken in: no new connections, requests in
     // flight get DRAIN_MS to be answered, and devices and bots get a close frame (GRACE_MS to answer
     // it), all before anything a request uses is taken down. With nothing in flight this is a few
@@ -1109,6 +1110,7 @@ export class Hub {
     }
     for (const token of this.activeBotTokens.keys()) if (!active.has(token)) this.twin.revokeGatewayClient({ token })
     this.activeBotTokens = active
+    await this.queues.keepOnly([...active.values()])
     const before = this.attended
     this.attended = attended
     if (before) for (const id of known) if (attended.has(id) !== before.has(id)) this.events.send('GUILD_AGENTS', { guild_id: id, attended: attended.has(id) }, { guildId: id })
@@ -1262,7 +1264,7 @@ export class Hub {
     }
     const visible = await this.access.visibleChannels(userId)
     const categories = await this.twin.prisma.channel.findMany({ where: { id: { in: [...visible] }, type: 4 }, select: { name: true, guildId: true } })
-    return new Set(categories.flatMap((c) => this.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase() ?? []))
+    return new Set(categories.flatMap((c) => this.sessions.named(c.name ?? '', c.guildId)?.toLowerCase() ?? []))
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse) {

@@ -35,6 +35,8 @@ export const overTailscale: LooksOver = async (hosts) => {
 
 // A bot that starts again is back within seconds: asked before, its computer is on and its agent "has stopped".
 const FIRST_MS = 15_000
+// One that keeps coming and going puts the look off no longer than this.
+const LATEST_MS = 60_000
 // While somebody looks at the hub at all. It wakes no computer: a sleeping one does not hear it.
 const EVERY_MS = 60_000
 
@@ -45,6 +47,8 @@ export class ComputerStates {
   private stopped = false
   private looking = false
   private again = false
+  // The first change no look has followed yet.
+  private since: number | null = null
   // This computer's own agent, where its bot never said which computer it runs on.
   private here: string | null = null
 
@@ -59,7 +63,9 @@ export class ComputerStates {
 
   isHere(machine: string) {
     const name = machine.toLowerCase(), node = this.node(name)
-    return node ? node.hostname === os.hostname() : this.here === name
+    // Two computers can bear one name; then only the hub's own folder tells which is this.
+    const alone = node && this.hub.queues.machineNodes().filter((n) => n.hostname === node.hostname).length === 1
+    return alone ? node.hostname === os.hostname() : this.here === name
   }
 
   private node(name: string) {
@@ -75,7 +81,9 @@ export class ComputerStates {
   /** Somebody's agent came or went. */
   changed() {
     this.again = true
-    if (!this.looking) this.lookIn(this.firstMs)
+    const now = performance.now()
+    this.since ??= now
+    if (!this.looking) this.lookIn(Math.max(0, Math.min(this.firstMs, this.since + LATEST_MS - now)))
   }
 
   private lookIn(ms: number) {
@@ -85,6 +93,7 @@ export class ComputerStates {
     this.timer = setTimeout(() => {
       this.looking = true
       this.again = false
+      this.since = null
       void this.look().catch((error) => (console.error('[computers]', error), false)).then((more) => {
         this.looking = false
         if (this.again) this.lookIn(this.firstMs)

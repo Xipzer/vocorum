@@ -7,7 +7,7 @@ import { Client, GatewayIntentBits } from 'discord.js'
 import { WebSocket } from 'ws'
 import type { AwayAs } from '../src/computer-state.ts'
 import { Hub, type HubOptions } from '../src/hub.ts'
-import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { memberDevice, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>> | undefined
 const clients: Client[] = []
@@ -77,6 +77,51 @@ test('a category under another word than the computer’s is known by its projec
   expect(t!.hub.sessions.machineOf('Kimaki Sams-Laptop.local', guildId)).toBe('desk')
 }, 60_000)
 
+test('a member learns no computer from a category that only its projects tell', async () => {
+  await hub()
+  const guildId = t!.config.guildId, owner = await pairedDevice(t!.hub), { userId, device: friend } = await memberDevice(t!.hub, 'sam')
+  const [desk, attic] = [await mint('desk'), await mint('attic')]
+  const copied = await category(owner, 'Kimaki Garden Bot'), own = await category(owner, 'Kimaki attic')
+  await connect(desk, { projects: [copied.inside] })
+  await connect(attic, { projects: [own.inside] })
+  expect(t!.hub.sessions.machineOf('Kimaki Garden Bot', guildId)).toBe('desk')
+  const state = await friend.json('/client/state') as { channels: Array<{ id: string }>; machines: string[]; category_machines: Record<string, string> }
+  expect(state.channels.map((c) => c.id)).toEqual(expect.arrayContaining([copied.parent, own.parent]))
+  expect(state.machines).toEqual(['attic'])
+  expect(state.category_machines).toEqual({})
+  expect([...await t!.hub.visibleMachines(userId)]).toEqual(['attic'])
+}, 60_000)
+
+test('what a computer says of a server it has no work in takes no category away, and two of one name are nobody’s', async () => {
+  await hub()
+  const guildId = t!.config.guildId, owner = await pairedDevice(t!.hub)
+  const copied = await category(owner, 'Kimaki Garden Bot'), one = await category(owner, 'Kimaki Twin'), two = await category(owner, 'Kimaki Twin')
+  const { sessions } = t!.hub, routes = sessions.routesTo.bind(sessions)
+  // As one that is held to a server of its own.
+  sessions.routesTo = (machine, guild) => machine.toLowerCase() !== 'stranger' && routes(machine, guild)
+  const [desk, attic, stranger] = [await mint('desk'), await mint('attic'), await mint('stranger')]
+  await connect(desk, { projects: [copied.inside, one.inside], node: node('desk') })
+  await connect(attic, { projects: [two.inside] })
+  await connect(stranger, { projects: [copied.inside], node: node('Garden Bot') })
+  expect(sessions.machineOf('Kimaki Garden Bot', guildId)).toBe('desk')
+  expect(sessions.machineOf('Kimaki Twin', guildId)).toBe(null)
+}, 60_000)
+
+test('when a computer was here last is known after a hub that ended without a word, and goes with the computer', async () => {
+  await hub()
+  const kept = async () => (await t!.hub.queues['db'].execute('SELECT machine, at FROM machines_heard ORDER BY machine')).rows.map((r) => [r['machine'], Number(r['at'])] as const)
+  for (const name of ['desk', 'attic']) await connect(await mint(name), { node: node(name) })
+  const first = await kept()
+  await new Promise((r) => setTimeout(r, 20))
+  await t!.hub.queues.noteHeard()
+  for (const [at, [name, when]] of (await kept()).entries()) expect([name, when > first[at]![1]]).toEqual([first[at]![0], true])
+  await t!.hub.store.revokeBot('attic')
+  await t!.hub.reload()
+  expect((await kept()).map(([name]) => name)).toEqual(['desk'])
+  expect(t!.hub.queues.lastHeard('attic')).toBe(null)
+  expect(t!.hub.queues.machineNodes().map((n) => n.machine)).toEqual(['desk'])
+}, 60_000)
+
 test('a computer that is away: asleep, or on with an agent that stopped, or not known', async () => {
   const on = new Map([['attic.tail.example.', false], ['shed.tail.example.', true]])
   let running = true
@@ -102,6 +147,13 @@ test('a computer that is away: asleep, or on with an agent that stopped, or not 
   await expect.poll(() => away('attic').then((a) => a?.why)).toBe('stopped')
   running = false
   await expect.poll(() => away('attic').then((a) => a?.why)).toBe(null)
+  // Two of one name: neither is taken for the hub's own.
+  expect(t!.hub.computerStates.isHere('home')).toBe(true)
+  const twin = await connect(await mint('twin'), { node: node(os.hostname(), 'twin.tail.example.') })
+  expect(t!.hub.computerStates.isHere('home')).toBe(false)
+  await twin.destroy()
+  await t!.hub.store.revokeBot('twin')
+  await t!.hub.reload()
   const since = (await away('attic'))!.since
   ws.close()
   await again()

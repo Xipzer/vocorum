@@ -73,6 +73,8 @@ type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null
 type Publication = { order: number; digest: string; answer?: unknown }
 type Hello = { features: Set<string>; connection: symbol; key: string; queueEpoch?: string; lane?: { latest?: Publication } }
 const JOB_CANCEL_HOOK = 'job-cancel-hook'
+// How far behind "last seen" may be after a hub that ended without a word.
+const NOTE_MS = 5 * 60_000
 const SPOKEN_MS = 10_000
 // One thread's report, read from a bot.
 type Report = { seq: number; items: unknown[]; left: unknown[]; sleep: unknown; mergeAuto?: boolean }
@@ -127,6 +129,7 @@ export class AgentQueues {
   // on disk too: of one that is away nothing says it again after a restart.
   private nodes = new Map<string, Omit<MachineNode, 'machine' | 'last_seen'> & { at: string }>()
   private last = new Map<string, number>()
+  private noting: NodeJS.Timeout | null = null
   // Machine (lower case) -> what its bot had said to the hub before this one, and the threads whose list it vouched for
   // (carried.ts). Drawn as it was until it says it again; no feature is used and no action taken by it.
   private drawn = new Map<string, { features: Set<string>; threads: Set<string> }>()
@@ -172,14 +175,33 @@ export class AgentQueues {
       for (const [machine, hello] of this.hellos) if (!connected.has(hello.key)) this.forget(machine)
       this.hub.computerStates.changed()
     })
+    // For a hub that ends without a word, with its computer.
+    this.noting = setInterval(() => void this.noteHeard().catch((error) => console.error('[machines]', error)), NOTE_MS)
+    this.noting.unref()
   }
 
   stop() {
     this.unobserve?.()
     this.unobserve = null
+    if (this.noting) clearInterval(this.noting)
+    this.noting = null
     this.hellos.clear()
     this.drawn.clear()
     this.heard()
+  }
+
+  /** Of every agent connected now, that it was heard now. A hub that starts again finds some of them gone. */
+  async noteHeard() {
+    const now = [...this.hellos.keys()], at = Date.now()
+    for (const machine of now) this.last.set(machine, at)
+    if (now.length) await this.db.execute({ sql: 'UPDATE machines_heard SET at = ? WHERE machine IN (SELECT value FROM json_each(?))', args: [at, JSON.stringify(now)] })
+  }
+
+  /** The computers there are: of one that was removed nothing is kept, and another may take its name. */
+  async keepOnly(machines: string[]) {
+    const known = new Set(machines.map((machine) => machine.toLowerCase())), over = [...this.last.keys()].filter((machine) => !known.has(machine))
+    for (const machine of over) (this.last.delete(machine), this.nodes.delete(machine))
+    if (over.length) await this.db.execute({ sql: 'DELETE FROM machines_heard WHERE machine IN (SELECT value FROM json_each(?))', args: [JSON.stringify(over)] })
   }
 
   leave() {

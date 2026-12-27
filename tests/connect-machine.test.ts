@@ -3,12 +3,13 @@
 // manager is touched, so it runs in the background as on a computer without one.
 
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
-import { cancelConnect, connectAtInstall, connectMachine, localMachine, promised, runsByHand, setsUpHere, startConnect } from '../src/connect-machine.ts'
+import { cancelConnect, connectAtInstall, connectMachine, localMachine, promised, runsByHand, setsUpHere, startConnect, surelyAway } from '../src/connect-machine.ts'
 import { machineName } from '../src/machine-names.ts'
 import { portInTheWay } from '../src/opencode-free-port.ts'
 import { runningPid } from '../src/platform.ts'
@@ -21,6 +22,7 @@ let bin: string
 
 const STAND_IN = `
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -128,6 +130,30 @@ test('one that was set up here and stopped starts from any of the owner\'s devic
     for (const of of [`${name}.env`, 'connect.json', 'connect.log', 'jobs.json']) fs.rmSync(file(of), { force: true })
     fs.rmSync(repo, { recursive: true, force: true })
   }
+})
+
+test('an agent is ended only when the hub says twice that it is not connected, never when the hub says nothing', async () => {
+  const answers: Array<string[] | null> = []
+  let asked = 0
+  const hub = http.createServer((_req, res) => {
+    const online = answers[asked++]
+    if (online === undefined) return void res.destroy()
+    res.writeHead(online ? 200 : 503, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(online ? { online } : { error: 'busy' }))
+  })
+  await new Promise<void>((done) => hub.listen(0, '127.0.0.1', done))
+  const at = { ...config(), port: (hub.address() as net.AddressInfo).port }
+  const sure = async (...said: Array<string[] | null>) => { answers.splice(0, answers.length, ...said); asked = 0; return surelyAway(at, t.paths, 'desk', 20) }
+  try {
+    expect(await sure([], [])).toBe(true)
+    expect(await sure([], ['desk'])).toBe(false)
+    expect(await sure(['desk'])).toBe(false)
+    expect(await sure(null, [])).toBe(false)
+    expect(await sure([], null)).toBe(false)
+    expect(await sure()).toBe(false)
+    expect(await sure([])).toBe(false)
+  } finally { await new Promise((done) => hub.close(done)) }
+  expect(await surelyAway(at, t.paths, 'desk', 20)).toBe(false)
 })
 
 // As on a hub whose first agent was added with `vocorum bots add` and is started his own way.
