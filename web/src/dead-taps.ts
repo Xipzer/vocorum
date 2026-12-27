@@ -24,8 +24,9 @@ const controlOf = (from: Element | null) => {
 }
 // As the app's own gestures know a tap (telemetry.ts).
 const SLOP = 10, HOLD_MS = 500
-// A click comes within a frame or two of the finger's lift. One that comes later still belongs to it, until CLICK_LATE_MS.
-const CLICK_MS = 150, CLICK_LATE_MS = 700
+// A click comes within a frame or two of the finger's lift, on a busy phone in 80 ms. One that comes later still belongs to
+// it, until CLICK_LATE_MS, and presses nothing again.
+const CLICK_MS = 100, CLICK_LATE_MS = 700
 // A list that scrolled this short before the finger came down was gliding.
 const GLIDE_MS = 120
 // The spring at a list's end goes on longer than that, with no scroll told for its last px.
