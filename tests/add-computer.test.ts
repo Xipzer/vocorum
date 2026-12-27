@@ -130,6 +130,21 @@ test('run again, an agent without Node.js is started anew with the one that runs
   }
 })
 
+test('on Windows its agent has an npm that PowerShell runs, also when the line is run again', async () => {
+  const paths = home(), local = path.join(paths.root, '..', 'local'), node = path.join(local, 'vocorum-node')
+  vi.stubEnv('LOCALAPPDATA', local)
+  const brought = () => { fs.mkdirSync(node, { recursive: true }); for (const name of ['npm.cmd', 'npm.ps1']) fs.writeFileSync(path.join(node, name), '') }
+  try {
+    brought()
+    const l = await line()
+    await joins(paths, l, 'npm-pc', l.code)
+    expect(fs.readdirSync(node)).toEqual(['npm.cmd'])
+    brought()
+    await joins(paths, null, 'npm-pc')
+    expect(fs.readdirSync(node)).toEqual(['npm.cmd'])
+  } finally { vi.unstubAllEnvs() }
+})
+
 test('run again it needs no code; removed on the hub it does, and it is told', async () => {
   const paths = home(), l = await line()
   await joins(paths, l, 'again', l.code)

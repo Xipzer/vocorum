@@ -12,6 +12,7 @@
 //
 // The same start gives an agent the hub's Node.js, where the computer has none that it finds (platform.ts nodeAfter): at the
 // end of the PATH in what starts it. An agent that runs since before that is in `older`, and one start again serves both.
+// On Windows it also sees to it that this Node.js has an npm that runs there (dropScripts), which needs no start again.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -21,7 +22,7 @@ import { envLine, hubCertificate, isHere, mendedEnv, quotedPaths, TRUSTED, trust
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
-import { agentRuns, agentServiceName, definedFor, defineMore, heldAsItWas, nodeAfter, readEnv, restartAgent } from './platform.ts'
+import { agentRuns, agentServiceName, definedFor, defineMore, dropScripts, heldAsItWas, nodeAfter, readEnv, restartAgent } from './platform.ts'
 import { writeWhole } from './whole-file.ts'
 
 /** `starting`: these are being started again, and by which process. One that is stopped now, and whose process is gone, is
@@ -213,6 +214,7 @@ export class AgentCertificates {
 
   async start(): Promise<void> {
     const { paths, config } = this.hub.options
+    dropScripts()
     for (const machine of machinesIn(paths)) {
       // One it may not read, or a full disk, does not keep the hub from starting.
       const failed = mendFile(paths, config, machine)

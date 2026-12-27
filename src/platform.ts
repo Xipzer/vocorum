@@ -60,6 +60,20 @@ export function agentPath(PATH = process.env['PATH'] ?? '/usr/local/bin:/usr/bin
   return withNode(/[\\/]\.?vocorum-node([\\/]|$)/.test(dir) ? PATH.split(mark).filter((at) => at !== dir).join(mark) : PATH, node, windows)
 }
 
+/** Takes npm.ps1 and npx.ps1 out of the Node.js that scripts/install.ps1 fetched. An agent's shell on Windows is PowerShell, which
+ *  takes them before npm.cmd and npx.cmd beside them, and Windows as it comes lets no script run. npm writes such a pair there for
+ *  each program it installs with -g, too. The .cmd of the same name does the same, and needs nothing allowed. */
+export function dropScripts(local = process.env['LOCALAPPDATA']): void {
+  const dir = local && path.join(local, 'vocorum-node')
+  if (!dir || !fs.existsSync(dir)) return
+  try {
+    const names = new Set(fs.readdirSync(dir))
+    for (const name of names) if (name.endsWith('.ps1') && names.has(`${name.slice(0, -4)}.cmd`)) fs.rmSync(path.join(dir, name), { force: true })
+  } catch (error) {
+    console.error(`npm may not run for an agent here: ${(error as Error).message}`)
+  }
+}
+
 const found = new Map<string, string>()
 // Where a tool is: its name on PATH, or a known install location.
 function whereIs(name: 'openssl' | 'tailscale'): string {

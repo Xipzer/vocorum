@@ -504,6 +504,23 @@ test('the PATH of an agent ends with the hub\'s Node.js where it has none', () =
   expect(agentPath([win, git, hisWin].join(';'), `${win}/node.exe`, true)).toBe([git, hisWin].join(';'))
 })
 
+test('on Windows npm runs in an agent\'s PowerShell with the Node.js the install script brought, also for a hub that has it already', async () => {
+  // Two that npm writes for an installed program, one that stands alone, and a person's own Node.js, which stays as it is.
+  const win = folder('local/vocorum-node', 'node.exe', 'npm', 'npm.cmd', 'npm.ps1', 'npx', 'npx.cmd', 'npx.ps1', 'tsx.cmd', 'tsx.ps1', 'mine.ps1')
+  const his = folder('p/nodejs', 'node.exe', 'npm.cmd', 'npm.ps1', 'npx.cmd', 'npx.ps1'), git = folder('p/git', 'git')
+  // As Windows PowerShell looks for a command: folder by folder, a script first.
+  const takes = (command: string, PATH: string) => PATH.split(';').flatMap((dir) => ['.ps1', '.exe', '.cmd'].map((end) => path.join(dir, command + end))).find((file) => fs.existsSync(file))
+  const given = (...dirs: string[]) => agentPath(dirs.join(';'), `${win}/node.exe`, true)
+  expect(takes('npm', given(win, git))).toBe(path.join(win, 'npm.ps1'))
+  vi.stubEnv('LOCALAPPDATA', at('local'))
+  try { await hubStarts() } finally { vi.unstubAllEnvs() }
+  for (const name of ['npm', 'npx', 'tsx']) expect(takes(name, given(win, git))).toBe(path.join(win, `${name}.cmd`))
+  expect(fs.readdirSync(win).sort()).toEqual(['mine.ps1', 'node.exe', 'npm', 'npm.cmd', 'npx', 'npx.cmd', 'tsx.cmd'])
+  // With one of his own, before the install script's or after it, the agent has his, whole.
+  for (const dirs of [[his, win, git], [win, git, his]]) expect([takes('node', given(...dirs)), given(...dirs).includes(win)]).toEqual([path.join(his, 'node.exe'), false])
+  expect(fs.readdirSync(his)).toHaveLength(5)
+})
+
 test('what starts an agent is given more at the end of its PATH, and the rest of it stays as somebody wrote it', () => {
   const more = (said: string[]) => (value: string) => { said.push(value); return ':/n' }
   const systemd = (line: string, add = ':/n') => { const said: string[] = []; return [withMore('systemd', `A\n${line}\nB`, 'PATH', (value) => { said.push(value); return add })?.split('\n')[1], ...said] }
