@@ -69,7 +69,7 @@ import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './v
 import { CommandLine } from './CommandLine.tsx'
 import { askLogOut } from './LogOut.tsx'
 import { BIO_FEATURE, BIO_MAX, bioText } from '../../src/bio.ts'
-import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
+import { asSeen, motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
@@ -474,7 +474,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           if (going?.off) return false
           // Caught wherever it is on its way, in or back.
           const moving = parts().flatMap((p) => p?.getAnimations() ?? [])
-          const at = moving.length ? new DOMMatrix(getComputedStyle(parts()[0] ?? el).transform).m41 : 0
+          const at = moving.length ? asSeen(parts()[0] ?? el, (style) => new DOMMatrix(style.transform).m41) : 0
           for (const a of moving) a.cancel()
           going = null
           held = true

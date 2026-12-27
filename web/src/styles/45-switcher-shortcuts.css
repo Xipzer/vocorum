@@ -211,6 +211,10 @@
   .switcher-overlay {
     padding-top: max(12px, var(--screen-top));
   }
+  /* It opens on one frame (09-dialogs.css), its dim too. */
+  .switcher-overlay::before {
+    animation: none;
+  }
   .switcher-item {
     height: 36px;
   }

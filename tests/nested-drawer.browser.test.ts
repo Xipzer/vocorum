@@ -26,7 +26,7 @@ beforeAll(async () => {
       b.onResolve({ filter: /.*/ }, args => args.kind === 'url-token' ? { path: args.path, external: true } : undefined)
     } }],
     stdin: { resolveDir, loader: 'tsx', contents: `
-      import './motion.ts'
+      import { byTheClock } from './motion.ts'
       import './stylesheets.ts'
       import { createRoot } from 'react-dom/client'
       import { useState } from 'react'
@@ -36,6 +36,7 @@ beforeAll(async () => {
       import { InboxPanel } from './Panels.tsx'
       import { DashboardPanel } from './Dashboard.tsx'
       window.decline = () => drawerPull(document.querySelector('.notif'), () => null)
+      window.topAt = (el, at) => byTheClock(el.getAnimations(), () => el.getBoundingClientRect().top, at)
       const permissions = '1099511627775', guild = { id: '11', name: 'Example', permissions }
       const channel = { id: '71', guild_id: guild.id, name: 'Notes', type: 0, permissions }
       const me = { id: '31', username: 'Reader' }, author = { id: '32', username: 'Writer' }
@@ -150,13 +151,14 @@ const save = (name: string, data: unknown) => {
   if (proof) fs.writeFileSync(path.join(proof, name + '.json'), JSON.stringify(data, null, 2) + '\n')
 }
 
-// Capture the painted position at contact, before the panel's own capture handler.
+// Where the panel is at contact, before its own capture handler: by the clock, as he sees it, and where it would be a frame on.
 async function panelTouch() {
   const client = await p.context().newCDPSession(p)
   await p.evaluate(() => {
     const panel = document.querySelector('.side-panel')!
     document.addEventListener('touchstart', () => {
-      document.body.dataset.down = String(panel.getBoundingClientRect().top)
+      const now = performance.now(), topAt = Reflect.get(window, 'topAt') as (el: Element, at: number) => number
+      document.body.dataset.down = `${topAt(panel, now)} ${topAt(panel, now + 17)}`
     }, { capture: true, passive: true })
     document.addEventListener('touchmove', e => {
       document.body.dataset.moved = String(Math.round(e.touches[0]!.clientY))
@@ -165,7 +167,7 @@ async function panelTouch() {
   const read = () => p.evaluate(() => {
     const panel = document.querySelector('.side-panel'), rect = panel?.getBoundingClientRect()
     return { top: rect?.top, left: rect?.left, height: rect?.height, scroll: panel?.querySelector('.panel-body')?.scrollTop,
-      down: Number(document.body.dataset.down ?? 0), closes: Reflect.get(window, 'closes') as number, jump: document.body.dataset.jump }
+      down: (document.body.dataset.down ?? '0 0').split(' ').map(Number), closes: Reflect.get(window, 'closes') as number, jump: document.body.dataset.jump }
   })
   let point: { x: number; y: number }
   // `gone`: a panel on its way out has let go of touches too: the point over its body is
@@ -228,7 +230,7 @@ for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum',
     await lift(cancel)
     await down(true)
     await settled() // Keep this finger still beyond the original return's finish.
-    const held = await read(), caught = Math.round(held.down - rest.top!)
+    const held = await read(), caught = Math.round(held.top! - rest.top!)
     const first = await move(38), reversed = await move(-caught - 32)
     await lift()
     await settled()
@@ -236,8 +238,9 @@ for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum',
     save(`panel-${theme}-${kind}-${cancel ? 'cancel' : 'return'}`, { rest, pulled, caught, held, first, reversed, after })
     expect(Math.round(pulled.top! - rest.top!)).toBe(134)
     expect(caught).toBeGreaterThan(0)
-    expect.soft(Math.abs(held.top! - held.down)).toBeLessThanOrEqual(1)
-    expect.soft(Math.abs(first.top! - held.down - 38)).toBeLessThanOrEqual(1)
+    expect.soft(held.top!).toBeLessThanOrEqual(held.down[0]! + 1)
+    expect.soft(held.top!).toBeGreaterThanOrEqual(held.down[1]! - 1)
+    expect.soft(Math.abs(first.top! - held.top! - 38)).toBeLessThanOrEqual(1)
     expect(reversed.top).toBe(rest.top)
     expect(Math.abs(reversed.scroll! - 32)).toBeLessThanOrEqual(1)
     expect(after).toMatchObject({ top: rest.top, scroll: reversed.scroll, closes: 0, jump: undefined })

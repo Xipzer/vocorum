@@ -8,7 +8,7 @@
 import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
 import { listen, setOff } from './perf.ts'
-import { reducedMotion, sheetMotion } from './motion.ts'
+import { asSeen, reducedMotion, sheetMotion } from './motion.ts'
 import { isEnd, moveList, movesAgain, outOfView, readingList, roomTraded, staysLifted } from './follow.ts'
 import { fits } from './window-fits.ts'
 
@@ -239,7 +239,7 @@ export function installKeyboardOverlay() {
   let led: { runs: Animation[]; goes: number } | null = null
   const chats = () => [...document.querySelectorAll<HTMLElement>('.app .chat')]
   const lifted = (el: HTMLElement | null) => {
-    const t = el ? getComputedStyle(el).translate : 'none'
+    const t = el ? asSeen(el, (style) => style.translate) : 'none'
     return t === 'none' ? 0 : Math.max(0, -(parseFloat(t.split(' ')[1] ?? '0') || 0))
   }
   const place = (el: HTMLElement, lift: number, spacer: number) => {
@@ -347,7 +347,7 @@ export function installKeyboardOverlay() {
       return []
     }
     // By its top: the room it keeps for the home bar goes with the keyboard. One still coming in goes on from there.
-    const from = card.getBoundingClientRect().top
+    const from = asSeen(card, () => card.getBoundingClientRect().top)
     for (const a of card.getAnimations()) if (a.id === 'kb-move' || (keyboard && a instanceof CSSAnimation)) a.cancel()
     freeFoot()
     room(false)

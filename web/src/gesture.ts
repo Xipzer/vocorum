@@ -16,6 +16,7 @@
 
 import { fingerSpeed } from './finger-speed.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
+import { asSeen } from './motion.ts'
 import { listen } from './perf.ts'
 
 export type Gesture = 'move' | 'press' | 'layer' | 'select'
@@ -407,7 +408,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
     }
     // Catch the painted position on contact. The previous animation can otherwise
     // mask the next inline transform until it finishes, or jump straight to zero.
-    const caught = pull.returning && !offset ? pull.returnOffset ?? Math.max(0, new DOMMatrix(getComputedStyle(host).transform).m42) : 0
+    const caught = pull.returning && !offset ? pull.returnOffset ?? Math.max(0, asSeen(host, (style) => new DOMMatrix(style.transform).m42)) : 0
     if (caught) {
       pull.returning?.cancel()
       pull.move(caught, e, false)

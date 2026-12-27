@@ -11,9 +11,10 @@ const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
 /** The same as a ref, for a box that comes and goes. */
 export const useGrows = <T extends HTMLElement>(placed?: (box: HTMLElement) => void) => useCallback((box: T | null) => (box ? cardGrows(box, placed) : undefined), [placed])
 
-/** `placed`: each time its content changed, once the box has the height it is drawn with. */
-export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => void): () => void {
-  let stood = card.offsetHeight, run: Animation | null = null, held = 0
+/** `placed`: each time its content changed, once the box has the height it is drawn with. `was`: the height it goes on from,
+ *  where another box stood until now. */
+export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => void, was = card.offsetHeight): () => void {
+  let stood = was, run: Animation | null = null, held = 0
   // The window's size, the keyboard, a field that grows with his words: the card has those at once.
   const sizes = new ResizeObserver(() => { if (!run) stood = card.offsetHeight })
   sizes.observe(card)
@@ -23,7 +24,7 @@ export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => voi
   const over = () => { run = null; delete card.dataset['grows']; stood = card.offsetHeight }
   // What folds or glides in it takes the card along by itself, and its height on the way is not the one it goes to.
   const led = () => card.querySelector('[data-grows]') !== null || card.getAnimations({ subtree: true }).some((a) => a instanceof CSSTransition && /^(grid-template-rows|padding-bottom)$/.test(a.transitionProperty))
-  const changes = new MutationObserver(() => {
+  const changed = () => {
     const from = run ? card.offsetHeight : stood
     // Changed twice before it was drawn: measured without the height it was held at, or it stayed there and leapt a frame later.
     if (run) { run.onfinish = run.oncancel = null; run.cancel(); cancelAnimationFrame(held); card.style.height = ''; over() }
@@ -39,8 +40,10 @@ export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => voi
     run.onfinish = run.oncancel = over
     held = requestAnimationFrame(() => { card.style.height = '' })
     placed?.(card)
-  })
+  }
+  const changes = new MutationObserver(changed)
   changes.observe(card, { childList: true, characterData: true, subtree: true })
+  if (was !== card.offsetHeight) changed()
   return () => {
     changes.disconnect()
     sizes.disconnect()

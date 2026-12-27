@@ -11,7 +11,7 @@
 
 import { followSwipe, scrollsAcross } from './gesture.ts'
 import { REPLY_ARROW } from './icons.tsx'
-import { moved } from './motion.ts'
+import { asSeen, moved } from './motion.ts'
 import { listen } from './perf.ts'
 
 /** How far the row must travel for the lift to reply (Discord's catch point, in px). */
@@ -50,7 +50,7 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
       flick: false,
       take() {
         // Caught on its way back, it is the finger's from where it is.
-        const at = row.hasAttribute('data-reply-return') ? Math.max(0, -parseFloat(getComputedStyle(row).translate) || 0) : 0
+        const at = row.hasAttribute('data-reply-return') ? Math.max(0, -parseFloat(asSeen(row, (style) => style.translate)) || 0) : 0
         delete row.dataset['replyReturn']
         row.dataset['replySwipe'] = ''
         if (!arrow()) {

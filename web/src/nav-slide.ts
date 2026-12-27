@@ -2,6 +2,7 @@
 // finger or a second tap takes it over where it is, and what the hub sends waits until it is over.
 
 import { castEdge } from './edge.ts'
+import { byTheClock } from './motion.ts'
 import { navFrame, navTiming, pageFrame } from './nav-motion.ts'
 import { store } from './store.ts'
 import { takenOff } from './taken-off.ts'
@@ -35,7 +36,7 @@ export function navStop(): number | null {
   const run = navRun
   if (!run) return null
   navRun = null
-  const eased = run.anims[0]?.effect?.getComputedTiming().progress
+  const eased = byTheClock(run.anims.slice(0, 1), () => run.anims[0]?.effect?.getComputedTiming().progress)
   put(run)
   return run.from + (run.to - run.from) * (eased ?? 1)
 }
@@ -150,7 +151,7 @@ const unshow = () => { shown?.remove(); shown = null }
 /** A page is about to be taken away: the one drawn in its place in this moment may be its own, or what it was opened from. */
 export function pageLeaves(page: HTMLElement) {
   const now = leaving = { page, scrolls: [...page.querySelectorAll('.panel-body')].map((el): [Element, number] => [el, el.scrollTop]) }
-  queueMicrotask(() => { if (leaving === now) leaving = null })
+  queueMicrotask(() => { if (leaving === now) leaving = null; pageRests(page) })
 }
 function beneath(page: HTMLElement): HTMLElement[] {
   const parent = parents.get(page)
@@ -204,8 +205,18 @@ export function pageHold(page: HTMLElement) {
 }
 /** Another page is still on its way in over this one: a finger beside that one is not for this. */
 export const pageCovered = (page: Element) => Boolean(navRun?.page && navRun.page !== page && !navRun.to)
-/** Puts a page still on its way in where it goes: something else moves it now. */
-export const pageRest = (page: Element) => { if (navRun?.page === page) navStop() }
+/** A finger draws the page down, off what it was opened from. Still on its way in, it goes on to its place from where it is,
+ *  and what lies beneath with it. */
+export function pageDrawn(page: HTMLElement) {
+  const from = navRun?.page === page ? navStop()! : 0, under = from || parents.has(page) ? beneath(page) : []
+  if (!from) return
+  const timing = pageTiming(from, 0)
+  // (Its transform is the finger's.)
+  page.animate({ translate: [`${from * 100}%`, '0'] }, timing)
+  for (const el of under) el.animate([pageFrame(from).under, pageFrame(1).under], timing)
+}
+/** Drawn down, it is back at its place, or gone: nothing lies beneath it any more. (Taken sideways by now, it does until that is over.) */
+export const pageRests = (page: Element) => { if (shown && shown === parents.get(page)?.page && !('paging' in document.documentElement.dataset)) unshow() }
 let stands = false
 /** A page that `draw` brings is there at once: what lay over it moves instead. */
 export function pageStands(draw: () => void) {
@@ -217,6 +228,11 @@ export function pageStands(draw: () => void) {
  *  place of another. `child`: it was opened from the page in whose place it is drawn. `stays`: taken off, it was not closed. */
 export function pageSlide(page: HTMLElement, out: boolean, child = false, stays?: () => void): Promise<void> | null {
   const was = out ? null : leaving
+  // The page itself again, for what was kept of it: that can still be on its way there, where the one over it was drawn down.
+  if (was && shown && shown === parents.get(was.page)?.page) for (const run of shown.getAnimations()) {
+    const effect = run.effect as KeyframeEffect, on = page.animate(effect.getKeyframes() as Keyframe[], effect.getTiming())
+    if (run.startTime === null) on.currentTime = run.currentTime; else on.startTime = run.startTime
+  }
   if (!out) unshow()
   if (was && child) parents.set(page, was)
   if (!(navMs('--page') > 0) || (was && !child) || (stands && !out)) return null
@@ -227,6 +243,7 @@ export function pageSlide(page: HTMLElement, out: boolean, child = false, stays?
 export function pageGoes(copy: HTMLElement, page: HTMLElement) {
   slidePage(copy, app(page), 0, 1, 0, () => copy.remove())
 }
+const pageTiming = (from: number, to: number, velocity = 0) => navTiming(navMs('--page'), getComputedStyle(document.documentElement).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
 function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void, stays?: () => void) {
   const same = navRun?.page === page, was = navUnder(), at = navStop()
   if (same) {
@@ -250,7 +267,7 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
       slidePage(page, beneath(page), 1, 0, 0)
     })
   }
-  const { duration, easing } = navTiming(navMs('--page'), getComputedStyle(root).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
+  const { duration, easing } = pageTiming(from, to, velocity)
   if (!(duration > 0) || from === to) return settle(), was?.tell?.()
   say('paging')
   const timing = { duration, easing, fill: 'both' as const }

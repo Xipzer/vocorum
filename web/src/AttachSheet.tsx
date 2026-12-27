@@ -19,7 +19,7 @@ import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboard
 import { haptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark } from './perf.ts'
-import { settleAtOnce } from './motion.ts'
+import { asSeen, settleAtOnce } from './motion.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
 import { Fetching } from './LoadingRows.tsx'
@@ -453,7 +453,7 @@ export function AttachSheet({
   }
   // A settling drawer's displayed transform can still be far from the destination in React.
   const displayed = () => (tall && panel.current
-    ? fullAt() - new DOMMatrix(getComputedStyle(panel.current).transform).m42
+    ? fullAt() - asSeen(panel.current, (style) => new DOMMatrix(style.transform).m42)
     : at.current) - (over ? keyboardPulled() : 0)
   const take = (p: number) => {
     const d = drag.current!

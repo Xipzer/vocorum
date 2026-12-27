@@ -7,7 +7,7 @@
 // same, and is gone, or back, at once. A card with more than one height says which it comes to rest at.
 
 import { completesSwipe, drawerPull, goes } from './gesture.ts'
-import type { Clock } from './motion.ts'
+import { asSeen, type Clock } from './motion.ts'
 import { takenOff } from './taken-off.ts'
 import { motion } from './text.ts'
 
@@ -23,7 +23,7 @@ export type Dim = { el: Element; part?: '::before' }
 function entering(el: HTMLElement): number {
   const way = el.getAnimations().filter((a) => a.id !== RETURN && a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some((k) => 'transform' in k))
   if (!way.length) return 0
-  const at = new DOMMatrix(getComputedStyle(el).transform).m42
+  const at = asSeen(el, (style) => new DOMMatrix(style.transform).m42)
   for (const a of way) a.cancel()
   return Math.max(0, at)
 }
@@ -51,6 +51,8 @@ export type Card = {
   rests?: (dy: number, velocity: number) => Clock | undefined
   /** Let go, and going. */
   goes?: (clock: Clock) => void
+  /** At rest again, and the finger has let go. */
+  rested?: () => void
   /** Out of sight. */
   gone: () => void
   /** Not closed after all: it comes back up. */
@@ -93,6 +95,7 @@ export function cardMove(el: HTMLElement, card: Card) {
       shade = undefined
       if (!dy || !el.isConnected) {
         delete root.dataset['pulled']
+        card.rested?.()
         return card.along?.(null)
       }
       const h = height(), away = Math.max(0, Math.min(1, dy / h))
@@ -111,7 +114,7 @@ export function cardMove(el: HTMLElement, card: Card) {
       const rest = () => { run.cancel(); light?.cancel() }
       void run.finished.then(() => {
         delete root.dataset['pulled']
-        if (!going) return rest()
+        if (!going) return rest(), card.rested?.()
         card.gone()
         takenOff(() => !el.isConnected, () => {
           going = false

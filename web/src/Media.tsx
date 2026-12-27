@@ -31,7 +31,7 @@ import { watchFilm } from './film-watch.ts'
 import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useMobile, useReducedMotion } from './viewport.ts'
-import { motionAt, reducedMotion } from './motion.ts'
+import { asSeen, motionAt, reducedMotion } from './motion.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
@@ -486,7 +486,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     // A finger that comes down on a strip on its way takes it up where it is. The turn is done: what it went to is this
     // picture now, and the one before stands beside it until the strip rests.
     const caught = ({ run, by }: { run: Animation; by: number }) => {
-      const x = new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 + way(by)
+      const x = asSeen(el, (style) => new DOMMatrixReadOnly(style.transform).m41) + way(by)
       turn = undefined
       if (by) now.current.move(by, [-by])
       run.cancel()

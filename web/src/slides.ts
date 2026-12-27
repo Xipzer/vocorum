@@ -1,7 +1,7 @@
 // A strip whose pieces make room for each other (a message's reactions, the buttons over it): one comes or goes and the
 // others go to their new place, in the next line too, where they stood there at once.
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { motionAt } from './motion.ts'
+import { asSeen, motionAt } from './motion.ts'
 
 type Place = { x: number; y: number; out: boolean }
 type Stood = { strip: HTMLElement; wide: number; at: Map<HTMLElement, Place> }
@@ -39,7 +39,7 @@ export function useSlides<T extends HTMLElement>(of: unknown, room = (strip: T):
       // The one after it wipes it off as it comes, and uncovers it as it goes.
       if (old.out !== now.out) { e.animate(now.out ? [HERE, GONE] : [GONE, HERE], clock); continue }
       if (Math.abs(old.x - now.x) < 1 && Math.abs(old.y - now.y) < 1) continue
-      const [x, y] = getComputedStyle(e).translate.split(' ').map((v) => parseFloat(v) || 0)
+      const [x, y] = asSeen(e, (style) => style.translate).split(' ').map((v) => parseFloat(v) || 0)
       runs.current.get(e)?.cancel()
       runs.current.set(e, e.animate([{ translate: `${old.x - now.x + (x ?? 0)}px ${old.y - now.y + (y ?? 0)}px` }, { translate: '0 0' }], clock))
     }

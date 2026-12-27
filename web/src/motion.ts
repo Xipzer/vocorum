@@ -68,6 +68,25 @@ export function motionAt(el: Element, length: string, curve: string): Clock {
   return { ms: reducedMotion() ? 0 : ms(style.getPropertyValue(length).trim(), 0), ease: style.getPropertyValue(curve).trim() || 'ease' }
 }
 
+/** What `read` finds with `runs` at their places by the clock. He sees a move go on without the page, which on a busy phone
+ *  draws its next frame late, and what the page can say of it until then is old: where it was in the last frame, and once its
+ *  time is up WebKit even tells how the thing stood long before, up to its whole way off. That it is late cannot be asked:
+ *  WebKit's own clock is on time then, and what it says of a move is not. So each is held at its place for as long as `read`
+ *  looks. `at`: the moment to look at, the same for two places that are compared. */
+export function byTheClock<T>(runs: Animation[], read: () => T, at = performance.now()): T {
+  const held = runs.flatMap((run) => {
+    const began = run.startTime, { endTime, progress } = run.effect!.getComputedTiming()
+    // (Over, and holding its last frame: that is where it is.)
+    if (began === null || !Number.isFinite(endTime) || (run.playState === 'finished' && progress !== null)) return []
+    run.startTime = null
+    run.currentTime = (at - Number(began)) * run.playbackRate
+    return [() => { run.startTime = began }]
+  })
+  try { return read() } finally { for (const back of held) back() }
+}
+/** `el` as he sees it at this moment, for what goes on from there. */
+export const asSeen = <T>(el: Element, read: (style: CSSStyleDeclaration) => T): T => byTheClock(el.getAnimations(), () => read(getComputedStyle(el)))
+
 /** Once what now moves `el`, or anything in it, has come to its end, however late a busy page let it begin. Never a timer
  *  of about its length, which on such a page cuts it short. `only` the moves asked for; the endless ones are never waited for. */
 export function moved(el: Element, only: (a: Animation) => boolean = () => true): Promise<unknown> {

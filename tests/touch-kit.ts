@@ -55,7 +55,7 @@ export type Finger = Awaited<ReturnType<typeof finger>>
 
 // The page's side of the waits below, typed here as far as they use it: this file is also checked
 // without the DOM's types. (Functions, not source text: the hub's page allows no eval.)
-type Anim = { playState: string; effect: { getComputedTiming(): { endTime?: number | null } } | null; transitionProperty?: string; currentTime: number | null; pause(): void; play(): void }
+type Anim = { playState: string; effect: { getComputedTiming(): { endTime?: number | null; progress?: number | null } } | null; transitionProperty?: string; currentTime: number | null; pause(): void; play(): void }
 type PageWindow = {
   requestAnimationFrame(f: () => void): number
   document: { getAnimations(): Anim[]; querySelector(s: string): { getAnimations(o?: { subtree: boolean }): Anim[] } | null; addEventListener(t: string, f: () => void, o: object): void }
@@ -68,14 +68,19 @@ export const frames = (p: Page) => p.evaluate(() => {
 })
 
 /** Resolves once nothing under `selector` (the whole document without one) is still running a
- *  finite animation or transition: a sheet has reached its stop, a spring has settled. */
+ *  finite animation or transition: a sheet has reached its stop, a spring has settled. WebKit lists
+ *  one that is over and holds nothing until it draws the next frame, and tells the place of an
+ *  earlier one until then: on a busy machine, half way still. That frame is waited for too. */
 export const settle = (p: Page, selector?: string) =>
   p.waitForFunction((s) => {
     const d = (globalThis as unknown as PageWindow).document
     const root = s ? d.querySelector(s) : null
     if (s && !root) return true
     const all = root ? root.getAnimations({ subtree: true }) : d.getAnimations()
-    return all.every((a) => a.playState !== 'running' || !Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+    return all.every((a) => {
+      const { endTime, progress } = a.effect?.getComputedTiming() ?? {}
+      return !Number.isFinite(endTime ?? Infinity) || (a.playState === 'finished' ? progress !== null : a.playState !== 'running')
+    })
   }, selector ?? null, { polling: 'raf' })
 
 /** Resolves once `selector`'s scroll position has held for five painted frames and nothing in the
@@ -149,11 +154,14 @@ export const FLICK: ReadonlyArray<readonly [number, number]> = [[10, 8], [20, 16
 
 /** One finger's whole stroke from `from`, its events carrying the times given and not the machine's,
  *  the same in Chromium and WebKit (dispatched in the page: WebKit takes no raw touches). `way`: the
- *  direction the distances go. `held`: the finger stays down where it ends, until liftOff(). */
-export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'down' | 'left' | 'right', moves: ReadonlyArray<readonly [number, number]>, held = false) =>
-  p.evaluate(({ from, way, moves, held }) => {
+ *  direction the distances go. `held`: the finger stays down where it ends, until liftOff(). `busy`: the page is, for so many
+ *  ms, and hears of the finger before it has drawn another frame. Says when it came down, on the page's clock, and when the page
+ *  was through with it. */
+export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'down' | 'left' | 'right', moves: ReadonlyArray<readonly [number, number]>, held = false, busy = 0): Promise<readonly [number, number]> =>
+  p.evaluate(({ from, way, moves, held, busy }) => {
     // Loosely typed: this file is checked without the DOM's types too.
     const w = globalThis as any, doc = w.document
+    for (const until = w.performance.now() + busy; w.performance.now() < until;);
     const target = doc.elementFromPoint(from.x, from.y)
     const old = (() => { try { new w.Touch({ identifier: 1, target, clientX: 0, clientY: 0 }); return false } catch { return true } })()
     const touch = (x: number, y: number) => old ? doc.createTouch(w, target, 1, x, y, x, y) : new w.Touch({ identifier: 1, target, clientX: x, clientY: y })
@@ -172,6 +180,7 @@ export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'dow
     const lift = () => send('touchend', ...at(d), t + 5)
     if (held) w.__liftOff = lift
     else lift()
-  }, { from, way, moves, held })
+    return [start, w.performance.now()] as const
+  }, { from, way, moves, held, busy })
 /** The lift of a `held` stroke, 5 ms after its last move on the finger's own clock. */
 export const liftOff = (p: Page) => p.evaluate(() => (globalThis as any).__liftOff())

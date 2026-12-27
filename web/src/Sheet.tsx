@@ -4,7 +4,7 @@
 import { Outlines } from './Outlines.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
@@ -22,7 +22,7 @@ import { handling, listen, mark, released } from './perf.ts'
 import { fingerSpeed } from './finger-speed.ts'
 import { dragging, longPress, SLOP, swallowRelease } from './gesture.ts'
 import { cardMove, pullsAway } from './sheet-move.ts'
-import { motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
+import { byTheClock, motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { store, useGrant } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
 import { fits } from './window-fits.ts'
@@ -106,8 +106,10 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   // A phone: the menu one of its rows leads to, in the same sheet.
   const [step, setStep] = useState<{ of: object; spec: SheetSpec } | null>(null)
   const now = step?.of === opening ? step.spec : spec
+  // A sheet that fills in later takes what came in place, while it is still the one shown.
+  const [filled, setFilled] = useState<{ from: SheetSpec; to: SheetSpec } | null>(null)
   const latest = useRef({ spec: now, picker, opening })
-  latest.current = { spec: now, picker, opening }
+  latest.current = { spec: filled?.from === now ? filled.to : now, picker, opening }
   const closed = useRef(onClose)
   closed.current = onClose
   const grant = useGrant(spec.of)
@@ -117,8 +119,8 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
     stood.current = { opening, of: spec.of, grant }
     if (spec.of && was.opening === opening && was.of === spec.of && was.grant !== grant) closed.current()
   }, [opening, spec.of, grant])
-  // A live row redraws its actions while its sheet is leaving. Only a new
-  // opening can take the old one's place. Static sheets use the spec itself.
+  // A live row redraws its actions while its sheet is leaving, and rows it waited for can come: it goes as he left it.
+  // Only a new opening can take the old one's place. Static sheets use the spec itself.
   const leaving = useRef<typeof latest.current | null>(null)
   useLayoutEffect(() => {
     const was = leaving.current
@@ -132,10 +134,15 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
     leaving.current = null
     closed.current()
   }
-  const leavingOf = (k: number) => (leaves: boolean) => { if (k === current.current) leaving.current = leaves ? latest.current : null }
-  // A sheet that fills in later takes what came in place, while it is still the one shown.
-  const [filled, setFilled] = useState<{ from: SheetSpec; to: SheetSpec } | null>(null)
   const fills = useRef<(() => void) | null>(null)
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const drawn = useRef(now)
+  const leavingOf = (k: number) => (leaves: boolean) => {
+    if (k !== current.current) return
+    leaving.current = leaves ? latest.current : null
+    // Not gone after all: it takes what came meanwhile.
+    if (!leaves && drawn.current !== latest.current.spec) { fills.current?.(); redraw() }
+  }
   useEffect(() => {
     let live = true
     void now.later?.then((to) => { if (!live) return; fills.current?.(); setFilled({ from: now, to: { ...now, ...to, later: undefined } }) })
@@ -148,9 +155,8 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
     put(next)
     void next.later?.then(put)
   }
-  const fill = (s: SheetSpec) => (filled?.from === s ? filled.to : s)
-  const open = leaving.current ?? { spec: now, picker }
-  const shown = { ...open, spec: fill(open.spec) }
+  const shown = leaving.current ?? latest.current
+  drawn.current = shown.spec
   // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
   const stepTo = (to: SheetSpec) => setStep({ of: opening, spec: { ...to, at: spec.at, of: spec.of, tablet: spec.tablet, ...(spec.signal && { signal: spec.signal }) } })
   const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} onStep={stepTo} fills={s.key === key ? fills : undefined} />)
@@ -419,24 +425,27 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   }, [atHalf, shown, spec])
 
   // The next menu in this same sheet: its top goes from where it stood to where it stands now, its foot stays at the
-  // screen's (of a lower one, the sheet's own colour is under it until it is down).
-  const stood = useRef<{ top: number; filled?: boolean } | null>(null)
+  // screen's (of a lower one, the sheet's own colour is under it until it is down). What else moves the sheet just then goes
+  // on under it (a row pressed while its menu still comes in), so both places are read as of one and the same moment.
+  const stood = useRef<{ top: number; at: number; filled: boolean } | null>(null)
   const slid = useRef<Animation | null>(null)
+  const topAt = (at: number) => byTheClock(panel.current!.getAnimations(), () => panel.current!.getBoundingClientRect().top, at)
+  const stands = (filled: boolean, at = performance.now()) => { stood.current = { top: topAt(at), at, filled } }
   const steps = (action: SheetAction) => {
     const to = isPhone && !picker && typeof action.more === 'function' ? action.more() : null
     if (!to || to instanceof Promise || to.card || to.form || to.confirm || to.popover || to.half) return false
     if (closing.current || ended.current || spec.signal?.aborted) return true
-    stood.current = { top: panel.current!.getBoundingClientRect().top }
+    stands(false)
     focused.current = false
     // One that stood whole for want of rows stands at half again if this one has more; one he drew up stays up.
     if (resting && !room.current) setHalf(true)
     onStep(to)
     return true
   }
-  // What it waited for goes in place, and its top goes there the same way, on top of what else moves the sheet just then.
+  // What it waited for goes in place, and its top goes there the same way.
   useLayoutEffect(() => {
     if (!fills || !isPhone) return
-    const note = () => { if (panel.current && !closing.current) stood.current = { top: panel.current.getBoundingClientRect().top, filled: true } }
+    const note = () => { if (panel.current && !closing.current) stands(true) }
     fills.current = note
     return () => { if (fills.current === note) fills.current = null }
   }, [fills, isPhone])
@@ -448,14 +457,14 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     if (!from.filled) el.scrollTop = 0
     slid.current?.cancel()
     settleAtOnce(el, () => {})
-    const by = from.top - el.getBoundingClientRect().top, clock = motionAt(el, '--sheet-move', '--sheet-ease')
+    const by = from.top - topAt(from.at), clock = motionAt(el, '--sheet-move', '--sheet-ease')
     if (!clock.ms) return
     for (const part of el.children) if (from.filled ? part.matches('.sheet-group') : !part.matches('.grab')) part.animate({ opacity: [0, 1] }, { duration: motionAt(el, '--fast', '--ease-out').ms, easing: 'ease-out' })
     if (!by) return
     // Of a lower one: laid again and again from its middle, so that no rounded corner of the shade shows, however far it goes.
     const half = el.offsetHeight / 2, color = getComputedStyle(el).backgroundColor
     const under = by < 0 && half ? { boxShadow: Array.from({ length: Math.ceil(-by / half) }, (_, i) => `0 ${Math.min(-by, (i + 1) * half)}px 0 0 ${color}`).join(', ') } : {}
-    slid.current = el.animate([{ transform: `translateY(${by}px)`, ...under }, { transform: from.filled ? 'translateY(0)' : 'none', ...under }], { duration: clock.ms, easing: clock.ease, composite: from.filled ? 'add' : 'replace' })
+    slid.current = el.animate([{ transform: `translateY(${by}px)`, ...under }, { transform: 'translateY(0)', ...under }], { duration: clock.ms, easing: clock.ease, composite: 'add' })
   }, [atHalf, spec])
 
   // Start on the current choice. On an action menu only move focus for keyboard input.

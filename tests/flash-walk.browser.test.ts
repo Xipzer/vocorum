@@ -1,7 +1,9 @@
 // Whatever is pushed or laid over the app and goes again (a page of Settings, a sheet, a panel, a dialog, the picture viewer)
 // is drawn on no frame after the move that took it off, and stands in its place on no frame before the move that brings it: on
 // the phone, the iPad and the computer, by every way out it has, with an app that answers late (flash-kit.ts): once from rest,
-// and once again while it is still on its way in, from where it is.
+// and once again while it is still on its way in, from where it is. And on a phone it is opaque from the first frame it is drawn
+// in: what comes over the app slides in whole, only the dark behind it fades. What a design has come up by a fade says so
+// (`fades`).
 // All of it takes many minutes: a run by itself takes the few that stand for the rest, a round before a release six of those in
 // turn, FLASH=all every one, FLASH=<words> those whose name has them.
 import fs from 'node:fs'
@@ -9,7 +11,7 @@ import path from 'node:path'
 import type { Interaction } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { answersLate, flashedSoFar, flashes, slower, watchFlashes, type Flash } from './flash-kit.ts'
+import { answersLate, flashedSoFar, flashes, slower, thinSoFar, watchFlashes, type Flash, type Thin } from './flash-kit.ts'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { inTurn } from './helpers.ts'
 import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
@@ -58,6 +60,8 @@ type Over = {
   ways?: Way[]
   /** What of it he takes hold of and presses beside, where that is not its card. */
   card?: string
+  /** It comes up by a fade on a phone too, and is meant to: what it is that does. */
+  fades?: string
 }
 const TOUCH: Screen[] = ['phone', 'iPad'], WIDE: Screen[] = ['computer', 'iPad']
 
@@ -98,6 +102,11 @@ const workspace = ({ p }: At) => p.locator('.chat-header .fold, .chat-header [da
 const picture = ({ p }: At) => p.locator('.app > .chat img[alt="The harbour at dawn"]').first()
 /** Brought into view by his own hand: what a script scrolls the chat takes back. */
 const scrolled = (on: Locator) => on.evaluate((el) => { el.closest('.messages')!.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); el.scrollIntoView({ block: 'center' }) })
+/** One he is about to send, in the message box. */
+const photo = async (at: At) => {
+  await chat(website)(at)
+  await at.p.locator('input[type=file]').first().setInputFiles([{ name: 'harbour.png', mimeType: 'image/png', buffer: fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png')) }])
+}
 const press = (label: string) => (at: At) => at.p.getByRole('button', { name: label, exact: true }).filter({ visible: true }).first()
 const said = async (at: At) => { await chat(website)(at); await hold(at, message(at, 'Track the importer rollout').locator('.markdown').first()); await allOfIt(at.p); await settle(at.p) }
 
@@ -152,11 +161,10 @@ const OVERS: Over[] = [
   { name: 'the + menu', is: '.sheet-layer', on: ['computer'], from: chat(website), by: ({ p }) => p.locator('.app > .chat .composer .attach') },
   { name: 'emoji', few: true, is: '.sheet-layer:has(.emoji-picker), .attach-sheet', from: chat(website), by: ({ p }) => p.locator('.app > .chat .composer .emoji-button').first() },
   { name: 'what waits for the agent', is: '.wait-panel', from: chat(() => s.queue.id), by: ({ p }) => p.locator('.send-strip .strip-count'), out: ({ p }) => p.locator('.send-strip .strip-count'), ways: ['its button', 'Escape', 'beside'] },
+  { name: 'a photo he is about to send', is: '.sheet-layer:has(.attachment-preview)', on: TOUCH, from: photo, by: ({ p }) => p.locator('.upload-thumb-open').last(), fades: 'the photo grows out of its small picture' },
   { name: 'the picture editor', is: '.image-editor-layer', from: async (at) => {
-    const { p, touch } = at
-    await chat(website)(at)
-    await p.locator('input[type=file]').first().setInputFiles([{ name: 'harbour.png', mimeType: 'image/png', buffer: fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png')) }])
-    if (touch) await at.press(p.locator('.upload-thumb-open').last()); else await at.press(p.locator('.upload-tile').last().getByRole('button', { name: 'Modify Attachment' }))
+    await photo(at)
+    await at.press(at.touch ? at.p.locator('.upload-thumb-open').last() : at.p.locator('.upload-tile').last().getByRole('button', { name: 'Modify Attachment' }))
   }, by: (at) => at.touch ? item(at, 'Edit Image') : at.p.getByRole('button', { name: 'Edit image' }), ways: ['its button', 'Escape'] },
   // --- sheets and what they lead to
   { name: 'a thread’s menu', few: true, is: '.sheet-layer', from: list(kimaki), by: (at) => row(at, footer()), held: true },
@@ -171,7 +179,12 @@ const OVERS: Over[] = [
   { name: 'a message’s menu', few: true, is: '.sheet-layer', from: chat(website), by: (at) => message(at, 'Track the importer rollout').locator('.markdown').first(), held: true },
   { name: 'Create Reminder in a message’s menu', is: '.sheet[aria-label*="emind"]', from: said, by: (at) => item(at, /^Create Reminder$/) },
   { name: 'the server’s menu', is: '.sheet-layer', from: list(website), by: ({ p }) => p.locator('.side-title') },
-  { name: 'a server’s icon held', is: '.sheet-layer', from: list(website), by: ({ p }) => p.locator('.rail button[data-press]').first(), held: true },
+  // (Drawn beside their row in a list that moves by itself what changes in it.)
+  { name: 'an account’s menu in Machines', few: true, is: '.sheet-layer', from: dash('machines', 'Usage'), by: ({ p }) => p.locator('.machines-panel .db-account').first(), hub: (at) => fleet(at) },
+  { name: 'the menu of a thread that waits, in Agents', is: '.sheet-layer', on: TOUCH, from: dash('agents', 'Waiting'), by: ({ p }) => p.locator('.agents-panel .hold-row').first(), held: true, hub: (at) => fleet(at) },
+  { name: 'a row’s menu in Notifications', is: '.sheet-layer', on: TOUCH, from: async (at) => { await list(website)(at); await at.press(at.p.locator('.inbox-button').first()) }, by: ({ p }) => p.locator('.inbox-panel .hold-row').first(), held: true, hub: (at) => kept(at) },
+  { name: 'a member on a chat’s page', is: '.sheet-layer:has(.profile-sheet)', on: TOUCH, from: page(website), by: ({ p }) => p.locator('.channel-panel .member').first() },
+  { name: 'a server’s icon held', is: '.sheet-layer', from: list(website), by: ({ p }) => p.locator('.rail button[data-press]').first(), held: true, fades: 'a small menu grows out of the icon' },
   { name: 'a bot’s profile', is: '.sheet-layer', from: chat(footer), by: ({ p }) => p.locator('.app > .chat .message .author').last() },
   { name: 'a choice of several', is: '.sheet-layer:has(.choice-sheet)', from: chat(() => s.cards.id), by: (at) => message(at, 'Which parts go out?').locator('.select-trigger') },
   // --- pictures and dialogs
@@ -186,7 +199,7 @@ const OVERS: Over[] = [
   { name: 'Share with', is: '.overlay', from: menuOf(footer, footer), by: (at) => item(at, 'Share with…'), hub: (at) => people(at) },
   { name: 'Share with, what is in it', is: '.overlay:has([aria-label^="What is in"])', from: async (at) => { await menuOf(footer, footer)(at); await at.press(item(at, 'Share with…')); await at.p.getByRole('radio', { name: 'Everything so far' }).dispatchEvent('click') }, by: ({ p }) => p.getByRole('dialog', { name: /^Share/ }).getByRole('button', { name: 'Look' }), hub: (at) => people(at) },
   { name: 'Add a computer', is: '.overlay', from: dash('machines', 'Stats'), by: ({ p }) => p.locator('.machines-panel').getByRole('button', { name: 'Add a computer' }), hub: (at) => people(at) },
-  { name: 'Connect this computer, in first steps', is: '.overlay', from: async ({ p }) => { await f.go(p, `#/c/${s.quiet.id}`); await p.locator('.welcome-connect').waitFor() }, by: ({ p }) => p.locator('.welcome-connect').getByRole('button', { name: 'Connect this computer' }), hub: (at) => noAgent(at) },
+  { name: 'Connect this computer, in first steps', is: '.overlay', from: async ({ p }) => { await f.go(p, `#/c/${s.quiet.id}`); await p.locator('.welcome-connect').waitFor() }, by: ({ p }) => p.locator('.welcome-connect').getByRole('button', { name: 'Connect this computer' }), hub: (at) => noAgent(at), fades: 'a question in the middle, as on a computer' },
   { name: 'Quick switcher', is: '.overlay', on: ['computer'], from: async (at) => { await list(website)(at); await at.press(at.p.getByRole('button', { name: 'Direct messages' }).first()) }, by: ({ p }) => p.getByRole('button', { name: 'Find or start a conversation' }).first() },
 ]
 
@@ -248,7 +261,7 @@ async function leaves(at: At, one: Over, how: Way, box: Box | undefined): Promis
   return true
 }
 
-type Row = { screen: Screen; name: string; way: string; closed: boolean | null; flashes: Flash[] }
+type Row = { screen: Screen; name: string; way: string; closed: boolean | null; flashes: Flash[]; thin?: Thin[] }
 const table: Row[] = [], unwalked: string[] = []
 async function walk(one: Over, screen: Screen, tell: (row: Row) => void) {
   const touch = screen !== 'computer', p = await f.page(SCREENS[screen], { theme: 'dark' }, { touch, ios: touch, motion: true })
@@ -288,8 +301,8 @@ async function walk(one: Over, screen: Screen, tell: (row: Row) => void) {
         await p.locator(one.is).first().waitFor()
         if (!slow) await rest()
         else if (!(await midway(p, one.is))) return void (await flashes(p))
-        const opened = await flashedSoFar(p)
-        if (opened.length) tell({ screen, name: one.name, way: 'opened', closed: null, flashes: opened })
+        const thin = slow ? [] : await thinSoFar(p, one.is), opened = await flashedSoFar(p)
+        if (opened.length || thin.length) tell({ screen, name: one.name, way: 'opened', closed: null, flashes: opened, thin })
         const box = slow ? boxes.get(how) : await boxOf(p, one)
         // (Of a computer's panel Back is no way out: it would leave the app.)
         if ((how === 'Back' && (await p.evaluate(() => history.length)) === steps) || !(await leaves(at, one, how, box))) continue
@@ -303,6 +316,65 @@ async function walk(one: Over, screen: Screen, tell: (row: Row) => void) {
     await flashes(p)
   } catch (error) { throw new Error(`${trying} (${p.url().replace(/^https?:\/\/[^/]*/, '')}): ${String(error).split('\n').slice(0, 3).join(' ')}`) } finally { await p.context().close() }
 }
+
+test.skipIf(!behaviour)('the eye: what a move brought while the page was too busy to draw it has not flashed, what was gone for a moment has', async () => {
+  const p = await f.page(SCREENS.phone, { theme: 'dark' }, { touch: true, ios: true, motion: true }), told: Record<string, string[]> = {}
+  try {
+    await p.goto('about:blank')
+    await p.setContent('<style>@keyframes back { from { transform: translateX(-60%) } } i { position: fixed; width: 300px; height: 300px } .gone { visibility: hidden } .back { animation: back 90ms }</style><i>A page</i>')
+    await watchFlashes(p)
+    for (const how of ['by the stylesheet, on no frame', 'by a script, on no frame', 'on one frame, looked at late', 'by nothing']) {
+      await p.evaluate(async (how) => {
+        const it = document.querySelector('i')!, frames = async (n: number) => { while (n--) await new Promise(requestAnimationFrame) }
+        it.className = ''
+        await frames(20)
+        it.className = 'gone'
+        await frames(3)
+        // Between two frames, as a press is.
+        await new Promise((done) => setTimeout(done))
+        it.className = /stylesheet|late/.test(how) ? 'back' : ''
+        if (/script/.test(how)) it.animate([{ transform: 'translateX(-60%)' }, {}], 90)
+        // (An engine gives it its start in a task of its own, before the next frame or after it.)
+        for (const run of it.getAnimations()) run.startTime = document.timeline.currentTime
+        if (/late/.test(how)) await frames(1)
+        for (const until = performance.now() + 150; performance.now() < until;);
+        await frames(4)
+      }, how)
+      told[how] = (await flashedSoFar(p)).map((x) => x.how)
+    }
+  } finally { await p.context().close() }
+  expect(told).toEqual({ 'by the stylesheet, on no frame': [], 'by a script, on no frame': [], 'on one frame, looked at late': [], 'by nothing': ['out'] })
+})
+
+test.skipIf(!behaviour)('the eye: what has just come and leaves with the thing it hangs on has not flashed, what has just come and then sets out to come has', async () => {
+  const p = await f.page(SCREENS.phone, { theme: 'dark' }, { touch: true, ios: true, motion: true }), told: Record<string, string[]> = {}
+  try {
+    await p.goto('about:blank')
+    // As the message box does, with a drawer under it: up over it, and down to the foot of the screen, which has no room for the drawer.
+    await p.setContent('<style>b { position: fixed; top: 100% } b.up { transform: translateY(-300px) } i { position: absolute; width: 300px; height: 300px }</style><b><i hidden>What it holds</i></b>')
+    await watchFlashes(p)
+    for (const how of ['goes', 'comes']) {
+      await p.evaluate(async (how) => {
+        const foot = document.querySelector('b')!, it = document.querySelector('i')!, frames = async (n: number) => { while (n--) await new Promise(requestAnimationFrame) }, up = { transform: 'translateY(-300px)' }, down = { transform: 'none' }
+        foot.className = 'up'
+        await frames(20)
+        it.hidden = false
+        await frames(4)
+        // Between two frames, as a press is. The next one comes late: half of the move is over in it.
+        await new Promise((done) => setTimeout(done))
+        if (how === 'goes') foot.className = ''
+        const run = foot.animate(how === 'goes' ? [up, down] : [down, {}], 4000)
+        run.startTime = Number(document.timeline.currentTime) - 2000
+        await frames(3)
+        run.finish()
+        await frames(4)
+        it.hidden = true
+      }, how)
+      told[how] = (await flashedSoFar(p)).map((x) => x.how)
+    }
+  } finally { await p.context().close() }
+  expect(told).toEqual({ goes: [], comes: ['early'] })
+})
 
 const chosen = OVERS.filter((one) => (ASKED === 'all' ? true : ASKED ? new RegExp(ASKED).test(one.name) : one.few))
 const all = (['phone', 'iPad', 'computer'] as const).flatMap((screen) => chosen.filter((one) => !one.on || one.on.includes(screen)).map((one) => ({ screen, one })))
@@ -324,5 +396,7 @@ for (const screen of new Set(due.map((c) => c.screen))) test.skipIf(!behaviour)(
   table.push(...rows)
   if (process.env['FLASHES_OUT']) fs.writeFileSync(process.env['FLASHES_OUT'], JSON.stringify({ rows: table, missed: unwalked }, null, 1))
   expect(rows.flatMap((r) => r.flashes.map((x) => `${r.name}, ${r.way}: ${x.how} ${x.what}`)), 'it flashed').toEqual([])
+  const meant = new Set(OVERS.filter((one) => one.fades).map((one) => one.name))
+  expect([...new Set(rows.filter((r) => screen === 'phone' && !meant.has(r.name)).flatMap((r) => (r.thin ?? []).filter((x) => x.itself).map((x) => `${r.name}: ${x.what}`)))], 'he saw through it as it came').toEqual([])
   expect(unwalked.filter((m) => m.startsWith(screen)), 'could not be walked').toEqual([])
 }, 1_800_000)

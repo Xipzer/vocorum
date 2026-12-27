@@ -105,6 +105,32 @@ for (const pad of [false, true]) test.skipIf(!behaviour)(`${pad ? 'iPad' : 'phon
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('phone: a row pressed while its menu still comes in: the next one goes on from where the menu is', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${ids[0]!}`)
+    await p.locator('.chat-header .menu').tap()
+    const row = p.locator(`.channel-list [data-nav="${ids[1]!}"]`)
+    await row.waitFor()
+    await row.dispatchEvent('contextmenu')
+    const [was, now] = await p.evaluate(async () => {
+      const run = () => document.getAnimations().find((a) => (a as CSSAnimation).animationName === 'sheet-in')
+      while (!run()) await new Promise(requestAnimationFrame)
+      const comes = run()!, el = (comes.effect as KeyframeEffect).target!, top = () => Math.round(el.getBoundingClientRect().top)
+      comes.pause()
+      comes.currentTime = 0.15 * Number(comes.effect!.getComputedTiming().endTime)
+      const was = top(), next = new Promise((done) => { new MutationObserver(done).observe(el, { childList: true, subtree: true }) })
+      ;[...el.querySelectorAll<HTMLElement>('[role=menuitem]')].find((b) => b.textContent!.startsWith('Mute'))!.click()
+      await next
+      return [was, top()] as const
+    })
+    await sheet(p).getByRole('menuitem', { name: /15 Minutes/i }).waitFor()
+    expect(Math.abs(now - was), `it stood at ${was}, then at ${now}`).toBeLessThanOrEqual(2)
+    await p.evaluate(() => { for (const a of document.getAnimations()) if (Number.isFinite(a.effect!.getComputedTiming().endTime)) a.finish() })
+    expect(was - (await sheet(p).boundingBox())!.y, 'it was on its way').toBeGreaterThan(100)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('phone: a message\u2019s menu and Create Reminder are one sheet, and the reminder is set', async () => {
   const p = await f.page('phone', {}, { touch: true })
   try {

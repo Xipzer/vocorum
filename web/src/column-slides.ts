@@ -2,7 +2,7 @@
 // chat, in the time a new message glides in. The chat has its new width at once, one time: a chat that is wrapped anew on
 // every frame of the way cannot be followed. One column in the place of another stands there at once, and so does one that
 // comes or goes with another view. Closed while it still comes, or opened while it still goes, it goes on from where it is.
-import { reducedMotion } from './motion.ts'
+import { asSeen, reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
 import { goesFromHere } from './taken-off.ts'
 import { TAP_GLIDE } from './text.ts'
@@ -40,7 +40,7 @@ export function columnSlides(app: HTMLElement | null): (() => void) | undefined 
     seen = view()
     if (!same) clear()
     if (!added.length && !removed.length) return
-    const edge = ghost?.getBoundingClientRect().left
+    const edge = ghost ? asSeen(ghost, () => ghost!.getBoundingClientRect().left) : undefined
     clear()
     if (!same || (added.length && removed.length) || document.hidden || reducedMotion()) return
     const came = added.at(-1), went = removed.at(-1), at = went && stood.get(went)

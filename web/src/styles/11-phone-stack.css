@@ -106,14 +106,17 @@
     place-items: end stretch;
     --overlay-pad: 0px;
     background: none;
+    animation: none;
   }
-  /* Its dim by itself: it clears as the card is drawn down, and the card stays as it is. */
+  /* Its dim by itself: it alone fades in, and it clears as the card is drawn down. The card stays as it is, opaque from its
+     first frame as every sheet. */
   .overlay::before {
     content: '';
     position: absolute;
     inset: 0;
     z-index: -1;
     background: var(--sheet-scrim);
+    animation: fade var(--backdrop-in) var(--pop-ease);
   }
   /* Closed by a button, a tap above it or Back it goes down as every sheet does (styles/13-sheets-menus.css). */
   .overlay[data-leaving] {

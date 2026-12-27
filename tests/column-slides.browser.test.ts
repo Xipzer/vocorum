@@ -121,6 +121,42 @@ test.skipIf(!behaviour)('closed while it still comes, and opened again while it 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('opened again on a busy page while it still goes, a column comes from where he sees it', async () => {
+  const p = await f.page('desktop', {}, { motion: true })
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await p.getByText(/^Message 39\./).waitFor()
+    await opens.Search(p)
+    await p.locator('.search-panel').waitFor()
+    await expect.poll(() => p.locator('.search-panel').evaluate((el) => el.getAnimations().length)).toBe(0)
+    // It goes at a fifth of the speed. The page is busy until half of that is over, and hears of the key right after, before
+    // it has drawn another frame.
+    const at = p.evaluate(async () => {
+      const column = () => document.querySelector<HTMLElement>('.app > .search-panel'), run = () => column()?.getAnimations()[0], frame = () => new Promise(requestAnimationFrame)
+      while (!run()?.startTime) await frame()
+      const goes = run()!, left = () => column()!.getBoundingClientRect().left
+      goes.playbackRate = 0.2
+      const began = Number(goes.startTime), whole = Number(goes.effect!.getComputedTiming().endTime) / goes.playbackRate, held = (time: number) => { goes.currentTime = time * goes.playbackRate; return left() }
+      goes.pause()
+      const [before, then] = [held(whole / 2 - 20), held(whole / 2 + 60)]
+      goes.startTime = began
+      await new Promise((done) => setTimeout(done, began + whole / 2 - 200 - performance.now()))
+      while (performance.now() < began + whole / 2) { /* busy */ }
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, bubbles: true, cancelable: true }))
+      for (let i = 0; !run() || run() === goes; i++) await (i < 500 ? null : frame())
+      const comes = run()!
+      comes.pause()
+      comes.currentTime = 0
+      return { before, then, from: left() }
+    })
+    await p.keyboard.press('Escape')
+    const { before, then, from } = await at
+    expect(then - before, 'it was on its way').toBeGreaterThan(5)
+    expect(from, `it was at ${before}, then at ${then}`).toBeGreaterThanOrEqual(before - 2)
+    expect(from, `it was at ${before}, then at ${then}`).toBeLessThanOrEqual(then + 2)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a column that goes out no longer counts as open: Search opens again at once', async () => {
   const p = await f.page('desktop', {}, { motion: true })
   try {

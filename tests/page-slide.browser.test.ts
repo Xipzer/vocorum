@@ -182,6 +182,120 @@ for (const child of children) {
   }, 60_000)
 }
 
+// Notifications and what is opened from it are pages that a pull down puts away too (nested-drawer.browser.test.ts): off what
+// they were opened from, as sideways.
+const bookmarks = async (p: Page) => {
+  await pages[0].open(p)
+  await p.locator('.inbox-panel').waitFor()
+  await settle(p)
+  return p.locator('.inbox-panel').getByRole('button', { name: 'Bookmarks', exact: true })
+}
+const drawn = (p: Page, far: number) => stroke(p, { x: 215, y: 90 }, 'down', [0.2, 0.6, 1, 1].map((k, i) => [far * k, 80 * (i + 1) + (i === 3 ? 200 : 0)] as const), true)
+/** The panels there, the lowest first: which it is, where it stands, and whether it only lies there. */
+const panels = (p: Page) => p.locator('.app > .side-panel').evaluateAll((all) => all.map((el) => {
+  const { left, top } = el.getBoundingClientRect()
+  return [el.querySelector('.panel-title')!.textContent!.trim(), Math.round(left), Math.round(top), (el as HTMLElement).inert] as const
+}))
+
+test.skipIf(!ready)('a phone, Bookmarks drawn down: Notifications lies beneath it the whole way, and only then', async () => {
+  const p = await start(pages[0])
+  try {
+    await (await bookmarks(p)).tap()
+    await p.locator('.inbox-panel.pushed').waitFor()
+    await settle(p)
+    const alone = [['Bookmarks', 0, 0, false]]
+    expect(await panels(p)).toEqual(alone)
+    await drawn(p, 60)
+    expect(await panels(p)).toEqual([['Notifications', 0, 0, true], ['Bookmarks', 0, 60, false]])
+    await liftOff(p)
+    await settle(p)
+    await expect.poll(() => panels(p), { message: 'let go early, it is back' }).toEqual(alone)
+    await drawn(p, 500)
+    await p.evaluate(() => {
+      const w = window as unknown as { bare: number }
+      w.bare = 0
+      const tick = () => { if (![...document.querySelectorAll('.app > .side-panel')].some((el) => el.getBoundingClientRect().top < 1)) w.bare++; requestAnimationFrame(tick) }
+      tick()
+    })
+    await liftOff(p)
+    await expect.poll(() => panels(p)).toEqual([['Notifications', 0, 0, false]])
+    expect(await p.evaluate(() => (window as unknown as { bare: number }).bare), 'frames with the app itself beneath it').toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a phone, Bookmarks flung down as it sets out: Notifications goes on to its place from where it was seen beneath', async () => {
+  const p = await start(pages[0])
+  try {
+    const button = await bookmarks(p)
+    await caught(p, () => button.tap())
+    await p.evaluate(() => { for (const a of document.getAnimations()) if (a.id === 'page-move') a.currentTime = Number(a.effect!.getComputedTiming().endTime) * 0.2 })
+    await drawn(p, 500)
+    // Held on its way back, as if the finger had been that much quicker.
+    const under = await p.evaluate(() => {
+      const w = window as unknown as { back: number[] }, copy = document.querySelector('.app > .side-panel[inert]')!
+      for (const a of copy.getAnimations()) { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().endTime) * 0.1 }
+      w.back = []
+      const tick = () => { const page = document.querySelector('.app > .side-panel:not(.pushed):not([inert])'); if (page) w.back.push(Math.round(page.getBoundingClientRect().left)); requestAnimationFrame(tick) }
+      tick()
+      return copy.getBoundingClientRect().left
+    })
+    expect(under).toBeLessThan(-40)
+    await liftOff(p)
+    await expect.poll(() => panels(p)).toEqual([['Notifications', 0, 0, false]])
+    const back = await p.evaluate(() => (window as unknown as { back: number[] }).back)
+    expect(Math.abs(back[0]! - under), `beneath at ${under}, itself at ${back.slice(0, 8)}`).toBeLessThan(20)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a phone, Bookmarks drawn down a little and then to the side: Notifications lies beneath it until that is over', async () => {
+  const p = await start(pages[0])
+  try {
+    await (await bookmarks(p)).tap()
+    await p.locator('.inbox-panel.pushed').waitFor()
+    await settle(p)
+    await drawn(p, 60)
+    await liftOff(p)
+    // (On its way back up it is caught, and goes on up while it is taken to the side.)
+    await swipe(p, 0.4)
+    await expect.poll(() => p.evaluate(() => document.getAnimations().filter((a) => a.id === 'sheet-return').length)).toBe(0)
+    const all = await panels(p)
+    expect(all.map(([title]) => title)).toEqual(['Notifications', 'Bookmarks'])
+    expect(all[1]![1], 'it is held at the side').toBeGreaterThan(100)
+    await liftOff(p)
+    await expect.poll(() => panels(p)).toEqual([['Notifications', 0, 0, false]])
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const { name, open, beneath } of [
+  { name: 'Notifications', open: async (p: Page) => () => pages[0].open(p), beneath: '.sidebar.open' },
+  { name: 'Bookmarks', open: async (p: Page) => { const b = await bookmarks(p); return () => b.tap() }, beneath: '.app > .side-panel[inert]' },
+]) test.skipIf(!ready)(`a phone, ${name} drawn down on its way in: it goes on to its place from where it is, and what lies beneath with it`, async () => {
+  const p = await start(pages[0])
+  const at = (share: number) => p.evaluate(({ beneath, share }) => {
+    for (const a of document.getAnimations()) if (Number.isFinite(a.effect!.getComputedTiming().endTime)) { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().endTime) * share }
+    const [page, under] = ['.app > .side-panel:not([inert])', beneath].map((s) => document.querySelector(s)!)
+    return { left: page!.getBoundingClientRect().left, top: page!.getBoundingClientRect().top, under: under!.getBoundingClientRect().left, light: Number(/brightness\(([\d.]+)\)/.exec(getComputedStyle(under!).filter)?.[1] ?? 1) }
+  }, { beneath, share })
+  try {
+    await caught(p, await open(p))
+    const was = await at(0.3)
+    expect(was.left, 'it was on its way').toBeGreaterThan(40)
+    await drawn(p, 100)
+    const now = await at(0)
+    expect(Math.abs(now.left - was.left), `at ${was.left}, then at ${now.left}`).toBeLessThan(2)
+    expect(Math.abs(now.under - was.under), `beneath at ${was.under}, then at ${now.under}`).toBeLessThan(2)
+    expect(Math.abs(now.light - was.light)).toBeLessThan(0.01)
+    expect(Math.round(now.top)).toBe(100)
+    await play(p)
+    await settle(p)
+    expect(await at(1)).toEqual({ left: 0, top: 100, under: 0, light: 1 })
+    await liftOff(p)
+    await play(p)
+    await settle(p)
+    await expect.poll(async () => (await panels(p)).map(([title, ...place]) => [title.split(' ')[0], ...place])).toEqual([[name, 0, 0, false]])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)("an iPad, Search from a chat's page: a finger beside it on its way in moves neither", async () => {
   const p = await start(pages[2])
   try {

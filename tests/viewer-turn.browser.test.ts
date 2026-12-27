@@ -137,6 +137,8 @@ const stageOf = async (p: Page) => (await p.locator('.lightbox-stage').boundingB
 async function painted(p: Page, order: Name[], turn: () => Promise<unknown>, after?: () => void) {
   const film = await paintedFrames(p), stage = await stageOf(p)
   await more(film, 2)
+  // From the last frame before the turn on: the picture he has just come to may not have been painted yet in the first.
+  film.all.splice(0, film.all.length - 1)
   await turn()
   await Promise.all([more(film, 8), p.waitForTimeout(500)])
   after?.()

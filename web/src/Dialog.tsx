@@ -25,6 +25,27 @@ const contain = (e: SyntheticEvent) => e.stopPropagation()
 const containKey = (e: React.KeyboardEvent) => { pressOnce(e); if (!(e.ctrlKey || e.metaKey)) e.stopPropagation() }
 const contained = { onKeyDown: containKey, onWheel: contain, onTouchStart: contain, onTouchMove: contain, onPointerDown: contain, onClick: contain, onContextMenu: contain }
 
+// One dialog in the place of another, in the same moment (what a list brought, what a form led to): to him it is one whose
+// words change. Made anew, the first went in one frame and the next came in again, the dark behind it too. So the next goes on
+// from where that stands, also on its way in, and from its height.
+let stood: { way: string; height: number; /** When what still brought it in began. */ began: Map<string, Animation['startTime']> } | null = null
+const waysIn = (card: HTMLElement) => card.parentElement!.getAnimations({ subtree: true }).filter((run): run is CSSAnimation => 'animationName' in run && [card, card.parentElement].includes((run.effect as KeyframeEffect).target as HTMLElement))
+function makesWay(card: HTMLElement) {
+  if (card.closest('[data-leaving]')) return
+  stood = { way: getComputedStyle(card).animationName, height: card.offsetHeight, began: new Map(waysIn(card).map((run) => [run.animationName, run.startTime])) }
+  queueMicrotask(() => { stood = null })
+}
+/** In another one's place: the height that had. */
+function goesOn(card: HTMLElement) {
+  if (!stood || stood.way !== getComputedStyle(card).animationName) return
+  for (const run of waysIn(card)) {
+    const began = stood.began.get(run.animationName)
+    if (began === undefined) run.finish()
+    else if (began !== null) run.startTime = began
+  }
+  return stood.height
+}
+
 type Part = ReactNode | ((close: () => void) => ReactNode)
 const part = (p: Part, close: () => void) => (typeof p === 'function' ? p(close) : p)
 
@@ -81,7 +102,12 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pulls])
-  useLayoutEffect(() => (bare || !card.current ? undefined : cardGrows(card.current)), [bare])
+  useLayoutEffect(() => {
+    const el = card.current
+    if (!el) return
+    const from = goesOn(el), still = bare ? undefined : cardGrows(el, undefined, from)
+    return () => { makesWay(el); still?.() }
+  }, [bare])
   // Focus starts inside: a field that asked for it, else the first control (a phone gets the
   // card itself, so the keyboard stays down until a field is tapped).
   useLayoutEffect(() => {

@@ -1,16 +1,16 @@
-// What is pushed or laid over the app and goes again (web/src/taken-off.ts): closed while it still comes, or on its way back
-// from a finger, it goes from where he sees it; taken off, and not let go after all (its owner asks first, a step back is never
-// answered), it comes back in one move and can be closed again; and what he leaves is, on its way out, as he left it. The
-// app's own parts and stylesheets, with an owner who can say no. That it stands there on no frame more once it has gone is
-// looked at in the app itself (flash-walk, swiped-off).
+// What is pushed or laid over the app and goes again (web/src/taken-off.ts): closed while it still comes, in the moment it has
+// come, or on its way back from a finger, it goes from where he sees it; taken off, and not let go after all (its owner asks
+// first, a step back is never answered), it comes back in one move and can be closed again; and what he leaves is, on its way
+// out, as he left it. The app's own parts and stylesheets, with an owner who can say no. That it stands there on no frame more
+// once it has gone is looked at in the app itself (flash-walk, swiped-off).
 import fs from 'node:fs'
 import path from 'node:path'
 import { build } from 'esbuild'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { slower } from './flash-kit.ts'
+import { slower, thinSoFar, watchFlashes } from './flash-kit.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { settle, stroke } from './touch-kit.ts'
+import { liftOff, settle, stroke } from './touch-kit.ts'
 
 let f: Fold, script: string, css: string
 beforeAll(async () => {
@@ -24,8 +24,9 @@ beforeAll(async () => {
       b.onResolve({ filter: /.*/ }, (a) => a.kind === 'url-token' ? { path: a.path, external: true } : undefined)
     } }],
     stdin: { resolveDir: path.resolve(import.meta.dirname, '../web/src'), loader: 'tsx', contents: `
-      import './motion.ts'
+      import { asSeen } from './motion.ts'
       import './stylesheets.ts'
+      import { goesFromHere } from './taken-off.ts'
       import { useState } from 'react'
       import { createRoot } from 'react-dom/client'
       import { Dialog } from './Dialog.tsx'
@@ -33,9 +34,19 @@ beforeAll(async () => {
       import { Shell } from './Settings.tsx'
       import { Sheet } from './Sheet.tsx'
       const w = window, groups = [{ items: ['Colours', 'Sounds'].map((label) => ({ id: label, label })) }]
-      Object.assign(w, { no: false, asked: 0, pressed: 0 })
+      Object.assign(w, { no: false, asked: 0, pressed: 0, asSeen, goesFromHere })
       const body = <><button className="button" onClick={() => w.pressed++}>Press</button><input aria-label="Name" /><div style={{ height: 1800 }} /></>
-      const menu = { title: 'A menu', groups: [['One', 'Two', 'Three', 'Four', 'Five'].map((label) => ({ label, toggle: true, run: () => {} }))] }
+      const rows = (...labels) => [labels.map((label) => ({ label, toggle: true, run: () => {} }))]
+      const menu = { title: 'A menu', groups: rows('One', 'Two', 'Three', 'Four', 'Five') }
+      // One that opens before it has its rows.
+      const late = { title: 'A menu', groups: rows('Loading'), later: new Promise((done) => { w.come = () => done({ groups: rows('One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven') }) }) }
+      // What it brings, or leads to, is a dialog of its own.
+      function First({ onClose }) {
+        const [there, come] = useState(false)
+        w.come = () => come(true)
+        return there ? <Second onClose={onClose} /> : <Dialog title="On its way" onClose={onClose}><div style={{ height: 40 }} /></Dialog>
+      }
+      const Second = ({ onClose }) => <Dialog title="There" onClose={onClose}><div style={{ height: 300 }} /></Dialog>
       function Host() {
         const [open, set] = useState(null), [section, pick] = useState(null)
         w.show = set
@@ -44,7 +55,9 @@ beforeAll(async () => {
         const settings = { label: 'Settings', title: 'Settings', groups, section, onSection: (id) => id === null ? unless(() => pick(null)) : pick(id), onClose: close, children: body }
         return <div className="app"><section className="chat"><p>The chat</p></section>
           {open === 'menu' && <Sheet spec={menu} onClose={close} />}
+          {open === 'late' && <Sheet spec={late} onClose={close} />}
           {open === 'dialog' && <Dialog title="A dialog" onClose={close}><button className="button" onClick={() => w.pressed++}>Press</button><div style={{ height: 300 }} /></Dialog>}
+          {open === 'first' && <First onClose={close} />}
           {open === 'settings' && <Shell {...settings} />}
           {open === 'pushed' && <Shell {...settings} sheet from={() => {}} />}
           {open === 'page' && <PanelFrame title="A page" kind="search" onClose={close}><div className="panel-body">{body}</div></PanelFrame>}
@@ -71,8 +84,8 @@ const PARTS: Record<string, Part> = {
   'a panel': { show: 'panel', el: '.side-panel', along: 'y', ways: ['Escape', 'by a finger'] },
 }
 
-async function app() {
-  const p = await f.page({ width: 393, height: 852 }, { theme: 'dark' }, { touch: true, ios: true, motion: true, scale: 1 })
+async function app(phone = true) {
+  const p = await f.page(phone ? { width: 393, height: 852 } : { width: 1280, height: 800 }, { theme: 'dark' }, { touch: phone, ios: phone, motion: true, scale: 1 })
   await p.route('**/*', (r) => r.request().url().endsWith('/part') ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><html data-theme="dark"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div></body></html>' }) : r.abort())
   await p.goto(`${f.origin}/part`)
   await p.addStyleTag({ content: css })
@@ -101,22 +114,28 @@ const leave = async (p: Page, { el, along }: Part, way: Way) => {
 }
 
 /** From now on, frame by frame: how far from its place it is, in px along its way (null: it is not in the page). `slow`: what
- *  moves once it is off does so at a quarter of the speed, so that a busy machine draws enough of the way back. */
+ *  sets off once it is off the screen does so at a quarter of the speed, so that a busy machine draws enough of the way back. */
 const film = (p: Page, { el, along }: Part, place: number, slow = false) => p.evaluate(([el, along, place, slow]) => {
-  const w = window as unknown as { film: Array<number | null>; on?: () => void }, all: Array<number | null> = w.film = []
-  let on = true
+  const w = window as unknown as { film: Array<number | null>; moves: Set<Animation>; on?: () => void }, all: Array<number | null> = w.film = [], moves = w.moves = new Set()
+  let on = true, were: Set<Animation> | undefined
   w.on?.()
-  w.on = () => { on = false }
+  const slows = () => { if (were) for (const a of document.getAnimations()) if (!were.has(a) && a.playbackRate === 1) a.playbackRate = 0.25 }
+  const timer = slow ? setInterval(slows, 5) : 0
+  w.on = () => { on = false; clearInterval(timer) }
   const look = () => {
-    const at = [...document.querySelectorAll(el)].at(-1)?.getBoundingClientRect()
+    const it = [...document.querySelectorAll(el)].at(-1), at = it?.getBoundingClientRect()
     all.push(at ? Math.round(at[along] - place) : null)
-    if (slow && all.at(-1)! > 300) for (const a of document.getAnimations()) if (a.playbackRate === 1) a.playbackRate = 0.25
+    for (const a of it?.getAnimations() ?? []) if (Number.isFinite(a.effect!.getComputedTiming().endTime)) moves.add(a)
+    if (slow && all.at(-1)! >= (along === 'x' ? innerWidth : innerHeight - place) - 1) were ??= new Set(document.getAnimations())
+    slows()
   }
   const next = () => requestAnimationFrame(() => { const last = new ResizeObserver(() => { last.disconnect(); if (on) { look(); next() } }); last.observe(document.documentElement) })
   look()
   next()
 }, [el, along, place, slow] as const)
 const filmed = (p: Page) => p.evaluate(() => (window as unknown as { film: Array<number | null> }).film)
+/** How many moves of it the film has seen. */
+const moves = (p: Page) => p.evaluate(() => (window as unknown as { moves: Set<Animation> }).moves.size)
 /** Every place it was at, in turn. */
 const steps = (all: Array<number | null>) => all.filter((at, i) => i === 0 || at !== all[i - 1])
 const place = (p: Page, { el, along }: Part) => p.locator(el).last().evaluate((e, along) => e.getBoundingClientRect()[along], along)
@@ -176,6 +195,241 @@ for (const [what, part] of Object.entries(PARTS)) test.skipIf(!behaviour)(`${wha
     const all = (await filmed(p)).filter((at): at is number => at !== null), turn = all.indexOf(Math.min(...all))
     expect(Math.min(...all), `it never stood in its place: ${steps(all)}`).toBeGreaterThan(5)
     expect(all.slice(turn).every((at, i, those) => i === 0 || at >= those[i - 1]! - 1), `then only off: ${steps(all)}`).toBe(true)
+    expect(await moves(p), `its way in, and a slide off, not a cut: ${steps(all)}`).toBeGreaterThan(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('each of them is all there from the first frame he sees of it: he does not look through it', async () => {
+  const p = await app(), seen: Record<string, string[]> = {}
+  try {
+    await slower(p)
+    // The eye is tried on each: one that does come up by a fade is told.
+    await p.addStyleTag({ content: '@keyframes fades { from { opacity: 0 } } [data-fades] :is(.sheet-layer, .overlay, .settings-layer, .settings-push, .side-panel) { animation: fades 900ms !important }' })
+    for (const [what, part] of Object.entries(PARTS)) for (const fades of [false, true]) {
+      if (part.then) { await show(p, part.show); await settle(p) }
+      await p.evaluate((fades) => document.documentElement.toggleAttribute('data-fades', fades), fades)
+      await watchFlashes(p)
+      if (part.then) await part.then(p); else await show(p, part.show)
+      await p.locator(part.el).last().waitFor()
+      await settle(p)
+      seen[`${what}${fades ? ', made to fade' : ''}`] = (await thinSoFar(p, part.el)).filter((x) => x.itself).map((x) => x.what)
+      for (let i = 0; i < 3 && (await p.locator('.sheet-layer, .overlay, .settings-layer, .side-panel').count()); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(300); await settle(p) }
+    }
+    for (const what of Object.keys(PARTS)) {
+      expect(seen[what], what).toEqual([])
+      expect(seen[`${what}, made to fade`], `the eye, on ${what}`).toHaveLength(1)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+/** The dark behind it, where that fades by itself. */
+const DARK: Record<string, [el: string, part?: '::before']> = { 'a menu': ['.sheet-layer', '::before'], 'a dialog': ['.overlay', '::before'], 'Settings': ['.settings-dim'], 'a panel': ['.panel-shield'] }
+for (const [what, dark] of Object.entries(DARK)) test.skipIf(!behaviour)(`the dark behind ${what}, closed while it still comes, only clears from then on`, async () => {
+  const p = await app()
+  try {
+    await slower(p, 6)
+    await show(p, PARTS[what]!.show)
+    const { all, most } = await p.evaluate(async ([el, part]) => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done)), it = () => document.querySelector(el), dark = () => Number(getComputedStyle(it()!, part).opacity), all: number[] = [], way: number[] = []
+      const moves = () => it()?.getAnimations({ subtree: true }).filter(({ effect }) => { const { target, pseudoElement } = effect as KeyframeEffect; return target === it() && pseudoElement === (part ?? null) }) ?? []
+      while (!moves().length) await frame()
+      const run = moves()[0]!, end = Number(run.effect!.getComputedTiming().endTime)
+      for (let at = 0; at < end; at += 10) { run.currentTime = at; way.push(dark()) }
+      // Not yet half as dark as it gets, and the key in the same moment. Until the app has heard that, it goes on coming.
+      const from = way.findIndex((at) => at >= 0.3), began = Number(document.timeline.currentTime)
+      run.currentTime = from * 10
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      while (it() && !document.querySelector('[data-leaving]') && moves().every((a) => a === run)) await frame()
+      const most = way[from + Math.ceil((performance.now() - began) / 10) + 1] ?? 1
+      for (; it(); await frame()) all.push(dark())
+      return { all, most }
+    }, dark)
+    const said = `as dark as ${most.toFixed(2)} by then, ${all.map((at) => at.toFixed(2)).join(' ')}`
+    expect(all[0], `from where he sees it: ${said}`).toBeLessThanOrEqual(most + 0.001)
+    expect(all.every((at, i) => i === 0 || at <= all[i - 1]! + 0.001), `one way: ${said}`).toBe(true)
+    expect(all.at(-1), `clear before it is gone: ${said}`).toBeLessThan(0.1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+type Edge = 'x' | 'y' | 'bottom'
+/** The way in of `el`, as he sees it: how far from its place it is, each 10 ms of the page's clock from `first` on. Looked up as it
+ *  begins, held at each of them for that. */
+const wayIn = (p: Page, el: string, along: Edge) => p.evaluate(async ([el, along]) => {
+  const it = () => [...document.querySelectorAll(el)].at(-1), started = () => (it()?.getAnimations() ?? []).filter((a) => a.startTime !== null && Number.isFinite(a.effect!.getComputedTiming().endTime))
+  for (let i = 0; !started().length; i++) { if (i > 200) throw new Error(`${el} does not move`); await new Promise((done) => requestAnimationFrame(done)) }
+  const runs = started(), began = runs.map((a) => Number(a.startTime)), first = Math.min(...began), end = Math.max(...runs.map((a, i) => began[i]! + Number(a.effect!.getComputedTiming().endTime)))
+  for (const a of runs) a.pause()
+  const held = (at: number) => { for (const [i, a] of runs.entries()) a.currentTime = Math.min(at, end - 0.01) - began[i]!; return it()!.getBoundingClientRect()[along] }
+  const home = held(end), way = Array.from({ length: Math.ceil((end - first) / 10) + 1 }, (_, i) => Math.round(held(first + i * 10) - home))
+  for (const [i, a] of runs.entries()) a.startTime = began[i]!
+  return { first, end, home, way }
+}, [el, along] as const)
+type Comes = Awaited<ReturnType<typeof wayIn>>
+const saw = ({ first, way }: Comes, at: number) => way[Math.max(0, Math.min(way.length - 1, Math.round((at - first) / 10)))]!
+/** It goes on from where he saw it between those two times (the first less a frame): never from where it was before, nor from
+ *  where he has not seen it yet. */
+const goesOn = (way: Comes, from: number, since: number, until: number) => {
+  const [before, then] = [saw(way, since - 20), saw(way, until + 10)], said = `it was ${before} px from its place, then ${then}, and goes on from ${from}`
+  expect(from, said).toBeLessThanOrEqual(before + 2)
+  expect(from, said).toBeGreaterThanOrEqual(then - 2)
+}
+/** The page is busy until `at`, and hears of the key right after, before it has drawn another frame: where `el` sets off again,
+ *  when the key was, and by when it had set off, which on a busy computer is a while later. `asked`: for the time, before all
+ *  that. WebKit's clock then stands still until the page is through; else it is on time, and only what it says of a move is not. */
+const keyOnBusyPage = (p: Page, el: string, along: Edge, { home }: Comes, at: number, asked: boolean) => p.evaluate(async ([el, along, home, at, asked]) => {
+  const runs = () => [...document.querySelectorAll(el)].at(-1)!.getAnimations().filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime))
+  const came = runs()
+  await new Promise((done) => setTimeout(done, at - 200 - performance.now()))
+  if (asked) void document.timeline.currentTime
+  while (performance.now() < at) { /* busy */ }
+  const key = performance.now()
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  const goes = () => runs().filter((a) => !came.includes(a))
+  for (let i = 0; !goes().length; i++) { if (i > 200) throw new Error(`${el} does not go`); await new Promise((done) => requestAnimationFrame(done)) }
+  const off = goes(), until = performance.now()
+  for (const a of off) { a.pause(); a.currentTime = 0 }
+  const from = Math.round([...document.querySelectorAll(el)].at(-1)!.getBoundingClientRect()[along] - home)
+  for (const a of off) a.play()
+  return { from, key, until }
+}, [el, along, home, at, asked] as const)
+
+for (const [when, share] of [['on its way in', 0.3], ['in the moment it has come', 1]] as const) {
+  for (const [what, part] of Object.entries(PARTS)) test.skipIf(!behaviour)(`${what}, closed on a busy page ${when}, goes from where he sees it`, async () => {
+    const p = await app()
+    try {
+      await open(p, part)
+      await settle(p)
+      await p.keyboard.press('Escape')
+      await p.locator(part.el).last().waitFor({ state: 'detached' })
+      await slower(p)
+      for (const asked of [true, false]) {
+        if (part.then) await part.then(p); else await show(p, part.show)
+        await p.locator(part.el).last().waitFor()
+        const way = await wayIn(p, part.el, part.along), { from, key, until } = await keyOnBusyPage(p, part.el, part.along, way, way.first + share * (way.end - way.first) + (share < 1 ? 0 : 5), asked)
+        goesOn(way, from, key, until)
+        await p.locator(part.el).last().waitFor({ state: 'detached', timeout: 10_000 })
+      }
+    } finally { await p.context().close() }
+  }, 60_000)
+
+  test.skipIf(!behaviour)(`the message box over the emoji drawer, closed on a busy page ${when}, goes from where he sees it`, async () => {
+    const p = await f.page({ width: 393, height: 852 }, { theme: 'dark' }, { touch: true, ios: true, motion: true, scale: 1 }), box = '.app > .chat .chat-foot'
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      const emoji = p.locator('.app > .chat .composer .emoji-button').first()
+      await emoji.tap()
+      await p.locator('.attach-sheet').waitFor()
+      await settle(p)
+      await p.keyboard.press('Escape')
+      await p.locator('.attach-sheet').waitFor({ state: 'detached' })
+      await settle(p)
+      await slower(p)
+      for (const asked of [true, false]) {
+        await emoji.tap()
+        // (By its foot: a line that comes in over the box just then makes it higher.)
+        const way = await wayIn(p, box, 'bottom'), { from, key, until } = await keyOnBusyPage(p, box, 'bottom', way, way.first + share * (way.end - way.first) + (share < 1 ? 0 : 5), asked)
+        goesOn(way, from, key, until)
+        await p.locator('.attach-sheet').waitFor({ state: 'detached', timeout: 10_000 })
+        await settle(p)
+      }
+    } finally { await p.context().close() }
+  }, 60_000)
+}
+
+for (const what of ['a menu', 'a dialog', 'a panel', 'Settings']) test.skipIf(!behaviour)(`${what}, taken by a finger on a busy page on its way in, is in his hand where he sees it`, async () => {
+  const p = await app(), part = PARTS[what]!
+  try {
+    await slower(p, 6)
+    await show(p, part.show)
+    const way = await wayIn(p, part.el, part.along)
+    // (The card is under the finger by then, also where it was before the page was busy.)
+    await p.waitForFunction((at) => performance.now() > at, way.first + 0.3 * (way.end - way.first) - 200, { polling: 10 })
+    const [down, through] = await stroke(p, { x: 196, y: 838 }, 'down', [[15, 40], [30, 90], [40, 140]], true, 200)
+    const at = await place(p, part) - way.home
+    expect(saw(way, down), 'it was on its way').toBeGreaterThan(20)
+    goesOn(way, Math.round(at - 40), down, through)
+    await liftOff(p)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('where he sees a thing is asked by the clock: on its way, and once its move is over, before the page has drawn a frame since', async () => {
+  const p = await app()
+  try {
+    const off = await p.evaluate(async () => {
+      const { asSeen } = window as unknown as { asSeen: <T>(el: Element, read: (style: CSSStyleDeclaration) => T) => T }, all: Record<string, number> = {}, frame = () => new Promise((done) => requestAnimationFrame(done))
+      // A px for each ms: 600 px below its place, or as many above it, and there.
+      document.head.append(Object.assign(document.createElement('style'), { textContent: '@keyframes comes { from { translate: 0 600px } } .comes { animation: comes 600ms linear } .slides { transition: translate 600ms linear }' }))
+      for (const [when, key] of [['on its way', 300], ['over', 605]] as const) for (const asked of [true, false]) {
+        const those = ['a script', 'a script, added to it', 'the stylesheet', 'a transition'].flatMap((by) => [0, -600].map((home) => {
+          const el = document.body.appendChild(document.createElement('div'))
+          el.style.cssText = `position: fixed; top: 700px; width: 200px; height: 60px; translate: 0 ${by === 'a transition' ? 600 : home}px`
+          return { by, home, el }
+        }))
+        await frame(); await frame()
+        const runs = those.map(({ by, home, el }) => {
+          if (by.startsWith('a script')) el.animate([{ translate: `0 ${by === 'a script' ? 600 : 600 - home}px` }, by === 'a script' ? {} : { translate: '0 0' }], { duration: 600, easing: 'linear', composite: by === 'a script' ? 'replace' : 'add' })
+          else if (by === 'the stylesheet') el.className = 'comes'
+          else { el.className = 'slides'; void el.offsetHeight; el.style.translate = `0 ${home}px` }
+          return el.getAnimations()[0]!
+        })
+        await Promise.all(runs.map((run) => run.ready))
+        const last = Math.max(...runs.map((run) => Number(run.startTime))), began = runs.map((run) => Number(run.startTime))
+        await new Promise((done) => setTimeout(done, last + key - 100 - performance.now()))
+        // (Asked now, WebKit's clock stands still until the page is through; else it is on time, and what it says of a move is not.)
+        if (asked) void document.timeline.currentTime
+        while (performance.now() < last + key) { /* busy */ }
+        for (const [i, { by, home, el }] of those.entries()) {
+          const what = `${by}, to ${home}, ${when}${asked ? ', its clock standing still' : ''}`, right = () => 600 + (home - 600) * Math.min(1, (performance.now() - began[i]!) / 600)
+          // (A busy computer can take a while over it: it was somewhere between there and there.)
+          const far = (read: () => number) => { const from = right(), at = read(); return Math.max(0, at - from, right() - at) }
+          all[`${what}: its style`] = far(() => asSeen(el, (style) => parseFloat(style.translate.split(' ')[1] ?? '0')))
+          all[`${what}: its place`] = far(() => asSeen(el, () => el.getBoundingClientRect().top) - 700)
+          all[`${what}: its move goes on as before`] = when === 'over' ? 0 : Math.abs(Number(runs[i]!.startTime) - began[i]!)
+        }
+        for (const { el } of those) el.remove()
+      }
+      return all
+    })
+    expect(Object.keys(off)).toHaveLength(96)
+    for (const [what, far] of Object.entries(off)) expect(far, what).toBeLessThan(4)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('what sets off in the moment its last move is over has its whole way, from its place', async () => {
+  const p = await app()
+  try {
+    const from = await p.evaluate(async () => {
+      const { goesFromHere } = window as unknown as { goesFromHere: (go: () => void) => void }, all: Record<string, number | null> = {}, frame = () => new Promise((done) => requestAnimationFrame(done))
+      document.head.append(Object.assign(document.createElement('style'), { textContent: '@keyframes comes { from { translate: 0 600px } } @keyframes goes { to { translate: 0 700px } } .comes { animation: comes 600ms linear } .goes { animation: goes 400ms linear forwards } .slides { translate: 0 700px; transition: translate 400ms linear }' }))
+      for (const asked of [true, false]) {
+        const those = ['a script', 'a script, added to it', 'the stylesheet'].flatMap((by) => ['goes', 'slides'].map((off) => {
+          const el = document.body.appendChild(document.createElement('div'))
+          el.style.cssText = 'position: fixed; top: 100px; width: 200px; height: 60px'
+          return { by, off, el }
+        }))
+        await frame(); await frame()
+        const runs = those.map(({ by, el }) => {
+          if (by === 'the stylesheet') el.className = 'comes'
+          else el.animate([{ translate: '0 600px' }, { translate: '0 0' }], { duration: 600, easing: 'linear', composite: by === 'a script' ? 'replace' : 'add' })
+          return el.getAnimations()[0]!
+        })
+        await Promise.all(runs.map((run) => run.ready))
+        const over = Math.max(...runs.map((run) => Number(run.startTime))) + 605
+        await new Promise((done) => setTimeout(done, over - 150 - performance.now()))
+        if (asked) void document.timeline.currentTime
+        while (performance.now() < over) { /* busy */ }
+        goesFromHere(() => { for (const { off, el } of those) el.className = off })
+        for (const [i, { by, off, el }] of those.entries()) {
+          const way = el.getAnimations().find((a) => a !== runs[i])
+          if (way) { way.pause(); way.currentTime = 0 }
+          all[`${by}, and it ${off}${asked ? ', its clock standing still' : ''}`] = way ? Math.round(el.getBoundingClientRect().top - 100) : null
+        }
+        for (const { el } of those) el.remove()
+      }
+      return all
+    })
+    expect(from).toEqual(Object.fromEntries(Object.keys(from).map((what) => [what, 0])))
+    expect(Object.keys(from)).toHaveLength(12)
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -207,6 +461,82 @@ test.skipIf(!behaviour)('a menu on its way back from a finger, closed at once, g
     // (WebKit's clock goes on within the frame: a px or two of the way back still.)
     expect(all.every((at, i) => i === 0 || at >= all[i - 1]! - (i === 1 ? NEAR : 1)), `only off: ${steps(all)}`).toBe(true)
     expect(steps(all).length, `a slide: ${steps(all)}`).toBeGreaterThan(3)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const screen of ['phone', 'computer'] as const) for (const when of ['on its way in', 'at rest'] as const) test.skipIf(!behaviour)(`${screen}: a dialog that comes in another one's place, ${when}, goes on from where that stands`, async () => {
+  const p = await app(screen === 'phone')
+  try {
+    await slower(p, 6)
+    await show(p, 'first')
+    await p.locator('.overlay > .modal').waitFor()
+    if (when === 'at rest') await settle(p)
+    else await p.waitForFunction(() => document.getAnimations().some((a) => a.effect!.getComputedTiming().progress! > 0.3), null, { polling: 'raf' })
+    // Its top edge, how much of it he sees, and how dark it is behind it, frame by frame.
+    await p.evaluate(() => {
+      const w = window as unknown as { film: Array<[string, number, number, number] | null>; come: () => void }, all: typeof w.film = w.film = []
+      const look = () => {
+        const layer = document.querySelector('.overlay'), card = layer?.firstElementChild
+        all.push(card ? [card.getAttribute('aria-label')!, Math.round(card.getBoundingClientRect().top), Number(getComputedStyle(card).opacity), Number(getComputedStyle(layer!).opacity) * Number(getComputedStyle(layer!, '::before').opacity)] : null)
+        requestAnimationFrame(look)
+      }
+      look()
+      requestAnimationFrame(() => requestAnimationFrame(w.come))
+    })
+    await p.getByRole('dialog', { name: 'There' }).waitFor()
+    await settle(p)
+    const all = await p.evaluate(() => (window as unknown as { film: Array<[string, number, number, number] | null> }).film), said = JSON.stringify(all.filter((at, i) => i === 0 || JSON.stringify(at) !== JSON.stringify(all[i - 1])))
+    expect(all.every((at) => at !== null), `on every frame: ${said}`).toBe(true)
+    // It comes up, or grows from its middle, and is never more seen through, nor the dark behind it less.
+    expect(all.every((at, i) => i === 0 || (at![1] <= all[i - 1]![1] + 1 && at![2] >= all[i - 1]![2] - 0.01 && at![3] >= all[i - 1]![3] - 0.01)), said).toBe(true)
+    expect(new Set(all.filter((at) => at![0] === 'There').map((at) => at![1])).size, `a move, not a leap: ${said}`).toBeGreaterThan(2)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const [when, first] of [['once it goes', false], ['in the moment before', true]] as const) for (const way of ['Escape', 'Back'] as const) test.skipIf(!behaviour)(`a menu whose rows come ${when}, closed with ${way}, goes off as he left it`, async () => {
+  const p = await app(), part = PARTS['a menu']!
+  try {
+    await slower(p, 4)
+    await show(p, 'late')
+    await p.locator(part.el).waitFor()
+    await settle(p)
+    const home = await place(p, part), far = 852 - home
+    await film(p, part, home)
+    const said = await p.evaluate(async ([el, way, first]) => {
+      const w = window as unknown as { come: () => void }, frame = () => new Promise((done) => requestAnimationFrame(done)), sheet = () => document.querySelector(el), goes = () => document.querySelector('.sheet-layer')?.hasAttribute('data-leaving')
+      // (Heard in the same task: the rows are on their way to it, and it has not been drawn with them.)
+      const back = new Promise((done) => window.addEventListener('popstate', () => { if (first) w.come(); done(0) }, { once: true, capture: true }))
+      if (way === 'Back') { history.back(); await back } else {
+        if (first) { w.come(); for (let i = 0; i < 3; i++) await null }
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      }
+      while (!goes()) await frame()
+      if (!first) { await frame(); await frame(); w.come() }
+      let said = ''
+      for (; sheet(); await frame()) said = sheet()!.textContent!
+      return said
+    }, [part.el, way, first] as const)
+    // (Come a moment before, they can be there as he closes it.)
+    if (!first) expect(said).toContain('Loading')
+    const all = (await filmed(p)).filter((at): at is number => at !== null)
+    expect(all.every((at, i) => i === 0 || at >= all[i - 1]! - 1), `only off: ${steps(all)}`).toBe(true)
+    expect(all.at(-1), `out of sight before it is gone: ${steps(all)}`).toBeGreaterThan(far * 0.92)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a menu whose rows come as it goes, and it is not let go: it has them when it is back', async () => {
+  const p = await app(), part = PARTS['a menu']!
+  try {
+    await show(p, 'late')
+    await p.locator(part.el).waitFor()
+    await settle(p)
+    await says(p, 'its owner says no')
+    await p.keyboard.press('Escape')
+    await p.locator('.sheet-layer[data-leaving]').waitFor()
+    await p.evaluate(() => (window as unknown as { come: () => void }).come())
+    await p.getByText('Seven').waitFor()
+    await settle(p)
+    expect(Math.round(await p.locator(part.el).evaluate((el) => el.getBoundingClientRect().bottom))).toBe(852)
   } finally { await p.context().close() }
 }, 60_000)
 

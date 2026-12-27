@@ -62,7 +62,7 @@ import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
-import { pageLeaves, pageRest, pageSlide } from './nav-slide.ts'
+import { pageDrawn, pageLeaves, pageRests, pageSlide } from './nav-slide.ts'
 import { readFleetAgain, useFleetFailed } from './fleet.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
@@ -617,7 +617,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     if (!pulls || !el) return
     return pullsAway(el, {
       may: () => isPhone() && !leaving.current,
-      takes: () => pageRest(el),
+      takes: () => pageDrawn(el),
+      rested: () => pageRests(el),
       dim: () => shield.current && { el: shield.current },
       goes() {
         leaving.current = true
