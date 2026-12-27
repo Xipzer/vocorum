@@ -18,7 +18,7 @@ import { addStored, restore, type Manifest } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { stillRuns } from '../src/folder-owner.ts'
 import { Hub } from '../src/hub.ts'
-import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, offerPlace, readChoice, readOffer, readState, sayThere, unpack, writeState } from '../src/night-copy.ts'
+import { asKey, choose, chooseFolder, clearUnpacked, due, keyFile, NightCopies, offerPlace, readChoice, readOffer, readState, sayThere, unpack, writeState } from '../src/night-copy.ts'
 import { offerOf } from '../src/night-copy-types.ts'
 import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
 import { RESTIC } from './global-setup.ts'
@@ -303,9 +303,20 @@ test('an offer can say a computer, who signs in there and a path, and nothing el
       expect(offerPlace(paths, good), good).toBe(true)
       expect(readOffer(paths)?.path).toBe(good)
     }
+    expect(offerPlace(paths, ' sftp:attic:/x \n')).toBe(true)
+    expect(readOffer(paths)?.path).toBe('sftp:attic:/x')
+    fs.writeFileSync(path.join(root, 'backup-offer.json'), JSON.stringify({ folder: 'sftp:attic:/x ' }))
+    expect(readOffer(paths)).toBe(null)
+    for (const to of ['here', 'off'] as const) {
+      offerPlace(paths, 'sftp:attic:/x')
+      choose(paths, to)
+      expect(readOffer(paths), to).toBe(null)
+    }
+    choose(paths, 'here')
+    offerPlace(paths, 'sftp:sam@203.0.113.7:/srv/my backups')
     const last = readOffer(paths)
     expect(last).toEqual({ name: '203.0.113.7', path: 'sftp:sam@203.0.113.7:/srv/my backups' })
-    for (const bad of ['/media/sam/drive', 'sftp:-oProxyCommand=x:/x', 'sftp:-x@attic:/x', 'sftp://attic/x', 'sftp:attic:x', 'sftp:attic:/x\nPress Use', 'sftp:attic:/x\n', 'sftp:Attic (yours):/x', 'sftp:\u0430ttic:/x', 'sftp:attic:/\u202eevil', `sftp:attic:/${'x'.repeat(400)}`]) {
+    for (const bad of ['/media/sam/drive', 'sftp:-oProxyCommand=x:/x', 'sftp:-x@attic:/x', 'sftp://attic/x', 'sftp:attic:x', 'sftp:attic:/x\nPress Use', 'sftp:Attic (yours):/x', 'sftp:\u0430ttic:/x', 'sftp:attic:/\u202eevil', `sftp:attic:/${'x'.repeat(400)}`]) {
       expect(offerPlace(paths, bad), bad).toBe(false)
       expect(readOffer(paths), bad).toEqual(last)
       fs.writeFileSync(path.join(root, 'backup-offer.json'), JSON.stringify({ folder: bad, name: 'Attic' }))

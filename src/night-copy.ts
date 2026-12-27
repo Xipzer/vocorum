@@ -194,13 +194,17 @@ export async function chooseFolder(paths: HubPaths, wanted: string, name?: strin
   fs.rmSync(offerFile(paths), { force: true })
   return fs.readFileSync(file, 'utf8').trim()
 }
-export const choose = (paths: Root, to: 'here' | 'off') => writeWhole(choiceFile(paths), JSON.stringify((to === 'off' ? { off: true } : {}) satisfies Choice))
+/** Without a folder of his. What was offered goes with it: he has said what he wants. */
+export function choose(paths: Root, to: 'here' | 'off') {
+  writeWhole(choiceFile(paths), JSON.stringify((to === 'off' ? { off: true } : {}) satisfies Choice))
+  fs.rmSync(offerFile(paths), { force: true })
+}
 
 // --- another computer an agent made ready
 
 // All that an offer can say: a computer's name or address, who signs in there, and a path. No word beside them, no letter
-// that looks like another, and nothing that ssh takes for an option (a name that begins with a hyphen).
-const OFFER = /^sftp:(?:[a-z0-9_][a-z0-9_.-]{0,63}@)?([a-z0-9][a-z0-9.-]{0,252}):(\/[a-z0-9_.+/ -]{0,300})$/i
+// that looks like another, and nothing that ssh takes for an option (a name that begins with a hyphen). No blank at its end: nobody sees one.
+const OFFER = /^sftp:(?:[a-z0-9_][a-z0-9_.-]{0,63}@)?([a-z0-9][a-z0-9.-]{0,252}):(?:\/(?:[a-z0-9_.+/ -]{0,299}[a-z0-9_.+/-])?)$/i
 
 /** The one place that waits for the owner's press; nothing is ever copied to it before. Read as it is checked: any
  *  program of this computer can write the file. */
@@ -211,7 +215,8 @@ export function readOffer(paths: Root): Place | null {
 }
 
 /** Whether it is one that can be offered. It takes the place of the one before. */
-export function offerPlace(paths: Root, folder: string): boolean {
+export function offerPlace(paths: Root, wanted: string): boolean {
+  const folder = wanted.trim()
   if (!OFFER.test(folder)) return false
   if (readChoice(paths).folder !== folder) writeWhole(offerFile(paths), JSON.stringify({ folder }))
   return true
