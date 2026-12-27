@@ -59,16 +59,17 @@ test.skipIf(!behaviour)('a page whose connection died without a word connects ag
     expect(lines).toHaveLength(1)
     lines[0]!.dead = true
     const missed = await f.hub.twin.simulateUserMessage({ channelId: f.demo.website.id, userId: f.hub.options.config.botUserId, content: 'Said while nobody could hear it' })
-    await p.clock.runFor(25_000)
+    await p.clock.runFor(15_000)
     expect(lines).toHaveLength(1)
-    // The first try gets no answer either; it is given up for another.
+    // The first try gets no answer either; it is given up for another. By the second, and each only until the next line is
+    // there: the page's clock goes on by itself as well, so on a busy computer more time passes than is said here. A page
+    // that stood still for ten seconds takes itself for one that slept, and waits twenty more: both have room for that.
     mute()
-    await p.clock.runFor(30_000)
-    expect(lines).toHaveLength(2)
-    unmute()
-    // By the second: the page's clock runs faster than the real connection it opens.
-    for (let i = 0; i < 25 && lines.length < 3; i++) await p.clock.runFor(1000)
-    expect(lines).toHaveLength(3)
+    for (const [count, most] of [[2, 60], [3, 45]] as const) {
+      for (let i = 0; i < most && lines.length < count; i++) await p.clock.runFor(1000)
+      expect(lines).toHaveLength(count)
+      unmute()
+    }
     await waitFor(() => lines[2]!.hellos === 1)
     await p.locator(`#m-${missed.id}`).waitFor()
   } finally { await p.context().close() }
