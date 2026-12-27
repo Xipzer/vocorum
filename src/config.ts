@@ -98,6 +98,8 @@ export type HubConfig = {
   // answers: the model that may answer a friend's agent by itself (pass-answers.ts). Absent: each question waits for the owner.
   // model: the owner's model that may be lent to a friend (pass-model.ts). Absent: none is.
   passes?: { relays: string[]; answers?: AnswersFrom | null; model?: ModelLent | null } | null
+  // Connect (connect.ts): the relay two Vocorums meet over. `from`: where road.wasm is fetched, for trials. Absent: it is not offered.
+  connect?: { relays: string[]; from?: string | null } | null
   // Services on this computer that machines use through the hub (shared-services.ts), by name.
   // kind whisper: an OpenAI speech-to-text server (speaches, whisper.cpp), url its /v1.
   sharedServices?: Record<string, SharedService> | null

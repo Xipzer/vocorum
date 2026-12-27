@@ -236,6 +236,8 @@ export class LinkPreviews {
       const m = data as { id?: string; channel_id?: string; content?: string; embeds?: unknown[]; flags?: number }
       if (!m.id || !m.channel_id || typeof m.content !== 'string' || (m.embeds?.length ?? 0) > 0 || (m.flags ?? 0) & MessageFlags.SuppressEmbeds) return
       if (!this.on || !HAS_URL.test(m.content)) return
+      // A page a friend names would learn this hub's address, which he does not have (connect.ts).
+      if (this.hub.friends.is((data as { author?: { id?: string } }).author?.id ?? '')) return
       void this.preview(m.id).catch((error) => console.error('[previews]', error instanceof Error ? error.message : error))
     })
   }

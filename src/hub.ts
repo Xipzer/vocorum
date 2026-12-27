@@ -61,6 +61,7 @@ import { NightCopies } from './night-copy.ts'
 import { Notifications } from './notifications.ts'
 import { Settings } from './settings.ts'
 import { Access, botMayPermit, decidesAgents, P } from './access.ts'
+import { Friends } from './connect.ts'
 import { Guests } from './guests.ts'
 import { Shares } from './shares.ts'
 import { GuestViews, onlyReads } from './guest-view.ts'
@@ -249,6 +250,7 @@ export class Hub {
   readonly settings: Settings
   readonly access: Access
   readonly guests: Guests
+  readonly friends: Friends
   readonly shares: Shares
   readonly views: GuestViews
   readonly members: Members
@@ -507,6 +509,7 @@ export class Hub {
     this.settings = new Settings(this)
     this.access = new Access(this)
     this.guests = new Guests(this)
+    this.friends = new Friends(this)
     this.shares = new Shares(this)
     this.views = new GuestViews(this)
     this.members = new Members(this)
@@ -678,6 +681,7 @@ export class Hub {
       await this.store.migrate()
       await this.store.migrateOwnerData(this.options.config.ownerUserId)
       await this.guests.load()
+      await this.friends.load()
       await this.boards.init()
       await this.queues.init()
       await this.inbox.init()
@@ -782,6 +786,7 @@ export class Hub {
     await timed('secret asks', () => this.secretAsks.start())
     await timed('questions', () => this.questions.start())
     // Beside the rest: trying the lock takes a moment.
+    void this.friends.start().catch((error) => console.error('[connect]', error))
     void this.passes.start().then(() => Promise.all([...this.gone.names].map((name) => this.passes.computerGone(name)))).catch((error) => console.error('[passes]', error))
     await timed('discord copy', () => this.discordCopy.start())
     await timed('jobs', () => this.jobs.start())
@@ -860,6 +865,7 @@ export class Hub {
     this.liveRuns.stop()
     this.jobs.stop()
     this.questions.stop()
+    await this.friends.stop()
     await this.passes.stop()
     this.workspace.mail.stop()
     this.copyAlarm.stop()
@@ -1169,6 +1175,7 @@ export class Hub {
 
   /** Whose device sent this file up; null for what came from elsewhere (a bot, a mirror, the Workspace). */
   async uploaderOf(row: { uploadedBy: string }) {
+    if (row.uploadedBy.startsWith('friend:')) return row.uploadedBy.split(':')[1]!
     const device = row.uploadedBy.startsWith('device:') ? await this.store.getDevice(row.uploadedBy.slice('device:'.length)) : null
     return device && this.userOf(device)
   }
@@ -1624,7 +1631,8 @@ export class Hub {
     const users = await this.twin.prisma.user.findMany({ where: { bot: false }, include: { members: true } })
     const devices = (await this.store.listDevices()).filter((d) => !d.revokedAt)
     const profiles = await this.store.profiles()
-    return users.map((u) => ({
+    // A friend in another Vocorum is nobody of this one (connect.ts).
+    return users.filter((u) => !this.friends.is(u.id)).map((u) => ({
       id: u.id,
       username: u.username,
       global_name: u.globalName,
@@ -1638,7 +1646,7 @@ export class Hub {
   // CLI: what one person can see and do, worked out by the same rules the app uses.
   private async personAccess(name: string) {
     const user = await this.twin.prisma.user.findFirst({ where: { username: name.toLowerCase(), bot: false } })
-    if (!user) throw new HttpError(404, `No person "${name}"`)
+    if (!user || this.friends.is(user.id)) throw new HttpError(404, `No person "${name}"`)
     const view = await this.access.view(user.id)
     const channels = await this.twin.prisma.channel.findMany({ where: { id: { in: [...view.listed.keys()] }, type: { in: [0, 2, 4, 5, 15] } }, select: { id: true, name: true, type: true, guildId: true, parentId: true } })
     const roles = await this.twin.prisma.role.findMany({ where: { guildId: { in: [...view.guilds.keys()] } } })
@@ -1737,7 +1745,7 @@ export class Hub {
     const name = typeof body['device'] === 'string' ? body['device'].trim().slice(0, 64) : '', ttlMs = Number(body['ttl_ms'])
     if (name && !(ttlMs > 0)) throw new HttpError(400, 'ttl_ms: how long the code works')
     const user = await this.twin.prisma.user.findFirst({ where: { username, bot: false } })
-    if (!user) throw new HttpError(404, `No one called "${username}" on the hub. Someone from an imported Discord server: check the username (vocorum people list), or import the server first. Your own Discord account is you here (vocorum pair <device name>). Someone new: vocorum invite ${username}`)
+    if (!user || this.friends.is(user.id)) throw new HttpError(404, `No one called "${username}" on the hub. Someone from an imported Discord server: check the username (vocorum people list), or import the server first. Your own Discord account is you here (vocorum pair <device name>). Someone new: vocorum invite ${username}`)
     if (user.id === this.options.config.ownerUserId) throw new HttpError(409, `${username} is you, the hub's owner: pair your own device with vocorum pair <device name>.`)
     const made = await this.community.welcome(this.byHand, user.id, body['again'] === true, name ? { name, ttlMs } : undefined).catch((error: unknown) => {
       if (!(error instanceof StillSignedIn)) throw error

@@ -169,6 +169,7 @@ export class FullAccess {
     if (!user) throw new HttpError(404, `No person "${idOrName}"`)
     const id = user.id
     if (id === config.ownerUserId) throw new HttpError(400, 'The owner cannot be removed')
+    if (this.hub.friends.is(id)) throw new HttpError(400, 'They have a Vocorum of their own. Use Disconnect on their profile.')
     if (this.hub.guests.is(id)) return this.endGuest(id, user.globalName ?? user.username)
     const [row] = (await this.db.execute({ sql: 'SELECT at FROM full_access_since WHERE user_id = ?', args: [id] })).rows
     // Pressed again: since when is as the first answer said.

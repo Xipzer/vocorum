@@ -102,20 +102,25 @@ export class DirectMessages {
     } else if (typeof (body['recipient_id'] ?? body['user_id']) === 'string' && /^\d{1,20}$/.test(String(body['recipient_id'] ?? body['user_id']))) {
       other = String(body['recipient_id'] ?? body['user_id'])
       const user = await this.hub.twin.prisma.user.findUnique({ where: { id: other } })
-      if (!user || user.bot || other === v.userId || !(await this.hub.access.peers(v.userId)).has(other)) throw new HttpError(404, 'You can only message people you share a server with')
+      if (!user || user.bot || other === v.userId || !((await this.hub.access.peers(v.userId)).has(other) || this.hub.friends.of(v.userId).some((f) => f.id === other))) throw new HttpError(404, 'You can only message people you share a server with')
     } else {
       throw new HttpError(400, 'recipient_id or machine is required')
     }
-    const users = [v.userId, other].sort() as [string, string]
+    return this.toAPI(await this.between(v.userId, other, machine), v.userId)
+  }
+
+  /** The one chat of two, made at the first word between them. Whether they may have one is the caller's to know. */
+  async between(a: string, b: string, machine: string | null = null): Promise<DirectChannel> {
+    const users = [a, b].sort() as [string, string]
     const existing = [...this.channels.values()].find((dm) => dm.users[0] === users[0] && dm.users[1] === users[1] && dm.machine === machine)
-    if (existing) return this.toAPI(existing, v.userId)
+    if (existing) return existing
     const dm: DirectChannel = { id: generateSnowflake(), users, machine, createdAt: Date.now() }
     await this.hub.store.db.execute({ sql: 'INSERT INTO dm_channels (channel_id, user_a, user_b, machine, created_at) VALUES (?, ?, ?, ?, ?)', args: [dm.id, users[0], users[1], machine, dm.createdAt] })
     this.channels.set(dm.id, dm)
     this.hub.access.invalidate()
     // CHANNEL_CREATE reaches both people's devices and, for a machine DM, only that machine's bot.
     await this.hub.twin.createDirectChannel({ id: dm.id, recipientIds: users, extra: machine ? { machine, note: this.closedNote(dm.id) } : {} })
-    return this.toAPI(dm, v.userId)
+    return dm
   }
 
   // /client/dms

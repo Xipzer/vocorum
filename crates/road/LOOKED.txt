@@ -1,0 +1,17 @@
+noq is made from quinn and has its own version numbers, so quinn's notices are read by hand against the noq that is in here. An id in
+this list means that it was read, not that it says nothing to us. Last read on 2026-12-26, for:
+noq 1.7.0
+
+GHSA-53rm-773f-4q8c  2026-09-30  MAX_STREAM_DATA frame opens streams over the stream limit
+GHSA-wppq-2f6r-wfvm  2026-09-30  Retry packet with a long token panics or exhausts client memory
+GHSA-6pp4-4cxf-xf88  2026-09-30  recv_single() can spin after a truncated datagram
+GHSA-3g6h-r5qx-f6hq  2026-09-14  Peer minimum ACK delay can panic when ACK_FREQUENCY transmission is enabled
+GHSA-ppcp-v39w-8jq2  2026-09-14  Datagrams::send double-subtracts `payload_bytes` on the drop-oldest path, panicking the sender
+GHSA-465w-v9q3-7j98  2026-09-14  Remote peer can panic quinn-proto with five small STREAM frames
+GHSA-2hv7-gw8g-gpq5  2026-08-17  Zero-length DATAGRAM frames bypass `datagram_receive_buffer_size` (quinn-proto)
+GHSA-hmxj-32vh-65vr  2026-08-17  quinn-proto: unbounded pending.retire_cids growth via already-retired NEW_CONNECTION_ID frames (remote memory-exhaustion DoS)
+GHSA-qfwj-vfxf-92j2  2026-08-17  Stream reassembly memory-exhaustion guard (fix for GHSA-4w2j-m93h-cj5j) can be bypassed
+GHSA-4w2j-m93h-cj5j  2026-06-22  Remote memory exhaustion in quinn-proto from unbounded out-of-order stream reassembly
+GHSA-6xvm-j4wr-6v98  2026-03-09  Unauthenticated remote DoS via panic in QUIC transport parameter parsing (UnexpectedEnd on malformed varint)
+GHSA-vr26-jcq5-fjj8  2024-09-02  Denial of service in quinn-proto when using `Endpoint::retry()`
+GHSA-q8wc-j5m9-27w3  2023-09-21  Denial of Service issue in quinn-proto

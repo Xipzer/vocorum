@@ -54,6 +54,7 @@ you start it with `--disable-prompt critique-diffs --disable-skills kimaki-tunne
 | Ask for a page of your changes, or for a public link to an app on your computer (from the source) | `critique.work`, `opentunnel.xyz` | Anyone with the address can open it | Do not ask for one |
 | Turn on notifications | Apple's, Google's, Microsoft's or Mozilla's service, by the device (from the source) | It passes the notification to your device, encrypted | Turn notifications off on that device |
 | Use a desktop or phone app | `github.com` (from the source) | When an app asks its hub for an update, the hub looks for one, once an hour at most | `vocorum config set updates off` |
+| [Connect](connect.md) with somebody for the first time | `github.com` (from the source) | The hub fetches one program of 2 MB. After that the two hubs meet over the relay of your settings, which sees both addresses, never what is said | Do not connect |
 | Bring Discord over | `discord.com`, `cdn.discordapp.com` (from the source) | Your bot reads your servers | Do not connect Discord |
 
 Your agents also contact whatever their work needs: a package registry, a site they read, your git

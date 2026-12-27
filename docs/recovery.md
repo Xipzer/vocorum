@@ -50,7 +50,7 @@ On another computer:
    remove the old computer, rename the new one to its name, and set its IPv4 to the old one's (Machines, the computer's
    menu, Edit machine IPv4).
 3. **Stop the old hub,** if it still runs: `vocorum uninstall --yes` there keeps its data. Two hubs with the same agent
-   would run each routine twice.
+   would run each routine twice, and messages of [friends](connect.md) would reach now one, now the other.
 4. **Restore,** from the drive or the cloud folder: `vocorum restore /media/sam/drive --replace`
 5. **Bring what is in no backup:** your project folders, to the same place in your home folder (`vocorum doctor` names
    the missing ones), and your AI plans: sign in again with `/login`. An old chat goes on with a new session, as

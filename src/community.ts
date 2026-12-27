@@ -373,7 +373,7 @@ export class Community {
   async pending(): Promise<Set<string>> {
     const joined = new Set((await this.hub.store.listDevices()).map((d) => this.hub.userOf(d)))
     const users = await this.prisma.user.findMany({ where: { bot: false }, select: { id: true } })
-    return new Set(users.map((u) => u.id).filter((id) => !joined.has(id) && id !== this.hub.options.config.ownerUserId))
+    return new Set(users.map((u) => u.id).filter((id) => !joined.has(id) && id !== this.hub.options.config.ownerUserId && !this.hub.friends.is(id)))
   }
 
   /** Their first device has come: whoever sees them is told, or a list that stands open says "not yet" on. The code is
@@ -436,7 +436,7 @@ export class Community {
   async welcome(v: Viewer, userId: string, again = false, device?: { name: string; ttlMs: number }) {
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner can welcome people')
     const user = await this.prisma.user.findUnique({ where: { id: userId } })
-    if (!user || user.bot) throw new HttpError(404, 'Unknown person')
+    if (!user || user.bot || this.hub.friends.is(userId)) throw new HttpError(404, 'Unknown person')
     if (userId === this.hub.options.config.ownerUserId) throw new HttpError(409, 'A device of your own is added with Add a device')
     const guest = this.hub.guests.is(userId)
     if (guest && !(this.hub.guests.on && this.hub.guests.here(userId))) throw new HttpError(404, 'Unknown person')

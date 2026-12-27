@@ -24,10 +24,12 @@ const listen = (server: net.Server, port = 0) => new Promise<number>((r, no) => 
 
 // What a client sends is masked, as every WebSocket's is; what the relay hands on to the other one is not, so all of it is seen here.
 async function realRelay(port: number) {
-  const free = net.createServer(), inner = await listen(free)
-  await new Promise((r) => free.close(r))
+  const free = async () => { const s = net.createServer(), at = await listen(s); await new Promise((r) => s.close(r)); return at }
+  // What a client signs counts at one address, so the relay is told those it is reached by: the tap's, and one for a test's own.
+  const inner = await free(), aside = await free()
+  port ||= await free()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-relay-')), file = path.join(root, 'relay.toml')
-  fs.writeFileSync(file, `http_bind_addr = "127.0.0.1:${inner}"\nenable_metrics = false\nenable_quic_addr_discovery = false\n`)
+  fs.writeFileSync(file, `http_bind_addr = "127.0.0.1:${inner}"\nenable_metrics = false\nenable_quic_addr_discovery = false\nmin_protocol_version = "iroh-relay-v3"\nrelay_urls = [${[port, aside].map((p) => `"http://127.0.0.1:${p}/"`).join(', ')}]\n`)
   const program = spawn(REAL.relay!, ['--dev', '--config-path', file], { env: { PATH: '/usr/bin', HOME: root, RUST_LOG: 'debug' }, stdio: ['ignore', 'pipe', 'pipe'] })
   let log = ''
   for (const s of [program.stdout, program.stderr]) s.on('data', (c) => (log += c))
@@ -42,7 +44,7 @@ async function realRelay(port: number) {
   })
   const at = await listen(tap, port)
   return {
-    url: `http://127.0.0.1:${at}`, port: at, paths, here: () => [...open].map((_, i) => String(i)), log: () => log,
+    url: `http://127.0.0.1:${at}`, port: at, aside, paths, here: () => [...open].map((_, i) => String(i)), log: () => log,
     carried: () => Buffer.concat(passed).toString('latin1'), saw: (id: string) => Buffer.concat(passed).includes(Buffer.from(id, 'hex')),
     async stop() { program.kill('SIGKILL'); for (const c of open) c.destroy(); await new Promise((r) => tap.close(r)); fs.rmSync(root, { recursive: true, force: true }) },
   }
@@ -67,7 +69,7 @@ export async function fakeRelay(port = 0) {
     })
   })
   const at = (server.address() as net.AddressInfo).port
-  return { url: `http://127.0.0.1:${at}`, port: at, paths, carried: () => carried, saw: (id: string) => carried.includes(id), here: () => [...who.keys()], async stop() { for (const ws of all) ws.terminate(); await new Promise((r) => server.close(r)) } }
+  return { url: `http://127.0.0.1:${at}`, port: at, aside: 0, paths, carried: () => carried, saw: (id: string) => carried.includes(id), here: () => [...who.keys()], async stop() { for (const ws of all) ws.terminate(); await new Promise((r) => server.close(r)) } }
 }
 
 /** A made-up model: keeps every request it was sent, and says what `say` returns. */
