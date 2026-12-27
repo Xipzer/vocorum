@@ -282,7 +282,7 @@ test.skipIf(!behaviour)('a wheel on the way takes the list as it is: no place is
 }, 60_000)
 
 // A real finger, which only Chromium lets a test put down.
-for (const pulls of [true, false]) test.skipIf(!behaviour || engine === 'webkit')(pulls ? 'a finger that comes down on the way and pulls up at once stays where it goes' : 'a message that lands under a resting finger moves nothing, and is gone to as he lifts', async () => {
+for (const pulls of [true, false]) test.skipIf(!behaviour || engine !== 'chromium')(pulls ? 'a finger that comes down on the way and pulls up at once stays where it goes' : 'a message that lands under a resting finger moves nothing, and is gone to as he lifts', async () => {
   const { thread, last } = await talk(pulls ? 'Pulled at once' : 'Under a resting finger')
   const p = await look(thread.id, last)
   try {

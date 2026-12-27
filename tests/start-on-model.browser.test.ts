@@ -242,7 +242,7 @@ for (const known of [true, false]) test.skipIf(!runnable)(`scheduled, it ${known
     await box(p).fill(`For later ${known}`)
     await p.getByRole('button', { name: 'Add to message' }).click()
     await p.getByRole('menuitem', { name: 'Schedule message' }).click()
-    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByRole('menuitem', { name: /^In 1 Hour/ }).click()
     await p.getByText(/^Message scheduled for /).waitFor()
     const [row] = await f.hub.schedules['rows']('content = ?', [`For later ${known}`])
     expect(row!.start).toEqual(known ? PICKED : undefined)
