@@ -293,8 +293,10 @@ export function AttachSheet({
     if (!el || !chat || !tall) return (top.current = 0)
     const header = chat.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? 0
     const available = chat.getBoundingClientRect().bottom - header
-    // A phone's box, or the card that is the box of a wider window.
-    const box = chat.querySelector(fits(media('(--phone)')) ? '.composer-box' : '.footer')?.getBoundingClientRect().height ?? 58
+    // The card the drawer stands after in a wider window, or a phone's box in the bar it stands in itself. Asked of where it
+    // stands, not of the window: as that turns wide the drawer is still in the bar, and would be measured with itself.
+    const card = chat.querySelector('.footer')
+    const box = (card?.contains(el) ? card.querySelector('.composer-box') : card)?.getBoundingClientRect().height ?? 58
     // Leave the gap below the box and the chat's minimum 32px above it.
     const space = Math.max(116, Math.floor(available - box - 42))
     setRoom(space)
