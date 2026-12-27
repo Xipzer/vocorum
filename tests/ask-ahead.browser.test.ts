@@ -31,6 +31,10 @@ async function kept() {
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.getByText('The reducer skipped turns with').waitFor()
   await expect.poll(() => next(p), { timeout: 15_000 }).not.toBe(null)
+  // The first page here did not know yet what this person has: from its second start on it asks as the ones after it.
+  await start(p)
+  await p.getByText('The reducer skipped turns with').waitFor()
+  await p.waitForTimeout(1500)
   return p
 }
 const start = async (p: Page) => {
@@ -83,6 +87,7 @@ test.skipIf(!behaviour)('a page that asks for its chat in other words teaches th
   const p = await kept()
   try {
     // As after an update whose page adds something to that question, or no longer does.
+    const more = JSON.parse((await next(p))!).more
     await p.evaluate(() => localStorage.setItem('askAhead', JSON.stringify({ ...JSON.parse(localStorage.getItem('askAhead')!), more: '&nobody=1' })))
     await p.goto('about:blank')
     const ended: string[] = [], began = Date.now()
@@ -90,7 +95,7 @@ test.skipIf(!behaviour)('a page that asks for its chat in other words teaches th
     await p.route(/&nobody=1/, () => {})
     await start(p)
     await p.getByText('The reducer skipped turns with').waitFor()
-    await expect.poll(async () => JSON.parse((await next(p))!).more, { timeout: 5000 }).toBe('')
+    await expect.poll(async () => JSON.parse((await next(p))!).more, { timeout: 5000 }).toBe(more)
     await expect.poll(() => ended.length, { timeout: 15_000 }).toBe(1)
     expect(Date.now() - began).toBeGreaterThan(9000)
     await p.goto('about:blank')
