@@ -11,6 +11,7 @@ use std::time::Instant;
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
+use crate::device_key::Why;
 use crate::hub::{Hub, HubConfig};
 use crate::hubs::Stays;
 use crate::{elsewhere, secrets, State, MAIN};
@@ -334,6 +335,33 @@ impl Home {
       }
     }
     self.renew().await
+  }
+
+  /// The device was unlocked or woken, or he came to the app: a hub whose key could not be read is signed in to at once, and
+  /// its page asks again. Where he sees the page, the system may ask him for the key.
+  pub fn key_may_be_there(app: &AppHandle) {
+    for home in shell(app).all() {
+      tauri::async_runtime::spawn(async move {
+        // Again a little later: the system says that it is open as its key store begins to be.
+        for wait in [0, 2, 8] {
+          tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+          let Some(hub) = home.signed_in().filter(|hub| hub.key_missing()) else { return };
+          if hub.signing_key(if home.before_him() { Why::Here } else { Why::Open }).await.is_ok() {
+            home.events.hurry().await;
+            return home.eval("window.dispatchEvent(new Event('vocorum:hub-fresh'))");
+          }
+        }
+      });
+    }
+  }
+
+  /// Whether he is at this hub's page: it is in front, on a screen that is not locked.
+  fn before_him(&self) -> bool {
+    #[cfg(desktop)]
+    if !crate::screen::open(&self.app) || !self.frame().is_some_and(|w| w.is_focused().unwrap_or(false)) {
+      return false;
+    }
+    self.on_screen()
   }
 
   /// `renew`, for the event stream on `old` itself, which that ends. `dead`: nothing came over the line any more, so what is

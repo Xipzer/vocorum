@@ -17,6 +17,7 @@ mod enclave;
 mod e2e;
 #[cfg(target_os = "linux")]
 mod desk_alerts;
+mod device_key;
 mod difference;
 mod elsewhere;
 mod events;
@@ -778,8 +779,8 @@ async fn sign_in(home: Home) -> Result<(), String> {
   let hub = home.hub().ok_or("This app is not paired with a hub yet.")?;
   home.set_signed_out(false).await;
   let hub = home.hub().unwrap_or(hub);
-  // A person's press: a key store that refused is asked now, not when its minute is over.
-  hub.ask_key_again();
+  // A person's press: a key store that refused is asked now, and may ask him.
+  hub.signing_key(device_key::Why::Press).await.map_err(|e| e.message())?;
   hub.token().await.map(|_| ()).map_err(|e| e.message())
 }
 
@@ -1828,11 +1829,9 @@ pub fn run() {
       #[cfg(any(target_os = "macos", windows))]
       RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == lock::COVER => lock::in_front(app),
       // He is back at the app: a page that was left after it kept losing its process gets another try.
-      // The key store, if it refused the device key (a locked Mac), is asked again at once.
+      // The key store, if it gave no device key (a locked Mac), is asked again at once.
       RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if shell(app).of(&label).is_some() => {
-        for hub in shell(app).all().iter().filter_map(|home| home.hub()) {
-          hub.ask_key_again();
-        }
+        Home::key_may_be_there(app);
         page::front(&shell(app).front())
       }
       #[cfg(windows)]

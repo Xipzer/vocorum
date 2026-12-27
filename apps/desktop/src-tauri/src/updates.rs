@@ -428,8 +428,8 @@ const WAITS_FOR_KEY: &str = "The update waits until this device is unlocked.";
 /// cut off until someone unlocked it. So an install nobody asked for waits while the store refuses
 /// (not for a key that is absent or damaged: Hub::key_refused), and this process stays connected.
 /// One the person asked for goes ahead: they are at the device, and the key store is not asked.
-fn restart_keeps_hub(asked: bool, key_refused: impl FnOnce() -> bool) -> bool {
-  asked || !key_refused()
+async fn restart_keeps_hub(asked: bool, key_refused: impl std::future::Future<Output = bool>) -> bool {
+  asked || !key_refused.await
 }
 
 const DAY: i64 = 24 * 3_600_000;
@@ -476,7 +476,9 @@ const KEYCHAIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 // asked for it, so the window comes back to the front. It returns only when the install
 // failed or waits for the device key, and then the update keeps waiting, to try again.
 pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
-  if !restart_keeps_hub(focus, || own(app).hub().is_some_and(|hub| hub.key_refused())) {
+  let hub = own(app).hub();
+  let key_refused = async { match &hub { Some(hub) => hub.key_refused().await, None => false } };
+  if !restart_keeps_hub(focus, key_refused).await {
     held_back(app);
     return Err(WAITS_FOR_KEY.into());
   }
@@ -632,14 +634,14 @@ mod tests {
     assert_eq!(overdue(since, None, since - DAY), None);
   }
 
-  #[test]
-  fn an_install_nobody_asked_for_waits_while_the_key_store_refuses() {
-    assert!(!restart_keeps_hub(false, || true));
-    assert!(restart_keeps_hub(false, || false));
+  #[tokio::test]
+  async fn an_install_nobody_asked_for_waits_while_the_key_store_refuses() {
+    assert!(!restart_keeps_hub(false, async { true }).await);
+    assert!(restart_keeps_hub(false, async { false }).await);
   }
 
-  #[test]
-  fn an_install_the_person_asked_for_goes_ahead_and_does_not_ask_the_key_store() {
-    assert!(restart_keeps_hub(true, || panic!("the key store was asked")));
+  #[tokio::test]
+  async fn an_install_the_person_asked_for_goes_ahead_and_does_not_ask_the_key_store() {
+    assert!(restart_keeps_hub(true, async { panic!("the key store was asked") }).await);
   }
 }

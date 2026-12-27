@@ -7,6 +7,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use crate::device_key::keys;
+
 const SERVICE: &str = "dev.xipz.vocorum";
 
 static STORE: OnceLock<Result<(), String>> = OnceLock::new();
@@ -385,6 +387,12 @@ fn fallback_file(dir: &Path, account: &str) -> PathBuf {
 }
 
 pub fn put(dir: &Path, account: &str, secret: &[u8]) -> Result<(), String> {
+  let done = write(dir, account, secret);
+  keys().changed(dir, account);
+  done
+}
+
+fn write(dir: &Path, account: &str, secret: &[u8]) -> Result<(), String> {
   if in_own_folder() {
     return write_private(&fallback_file(dir, account), secret);
   }
@@ -409,9 +417,12 @@ pub fn put(dir: &Path, account: &str, secret: &[u8]) -> Result<(), String> {
 /// Why the device key could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreadable {
-  /// The store is there and does not give the key now (locked, a Mac in dark wake, no prompt possible).
-  /// Nothing is wrong with the key: the store gives it once that has passed.
+  /// The store is there and cannot ask anybody now (locked, a Mac in dark wake, no prompt possible).
+  /// Nothing is wrong with the key: the store gives it once that has passed. Asking again shows nothing.
   Refused(String),
+  /// The store is there and did not give the key: its window was closed or answered with No, or it does not know this
+  /// app as the one that made the entry. It is the person's to give, and asking again may put a window before him.
+  Withheld(String),
   /// The store is there and fails in a way that does not pass by itself: access denied, a keychain
   /// it cannot open, any other error of the system. Waiting cures nothing.
   Faulty(String),
@@ -422,7 +433,7 @@ pub enum Unreadable {
 impl Unreadable {
   pub fn message(&self) -> String {
     match self {
-      Unreadable::Refused(why) => format!("The system key store does not give the device key now: {why}"),
+      Unreadable::Refused(why) | Unreadable::Withheld(why) => format!("The system key store does not give the device key now: {why}"),
       Unreadable::Faulty(why) => format!("The system key store cannot give the device key: {why}"),
       Unreadable::Gone(why) => format!("The device key is missing from the system keychain: {why}"),
     }
@@ -430,10 +441,9 @@ impl Unreadable {
 }
 
 /// The keychain's answers that mean "not now": it may not ask the person (the device is locked, or
-/// nobody can be shown a prompt), or the Mac is in dark wake. Every other status is a fault that
-/// stays: the passphrase refused or Deny chosen (-25293), a keychain file that is not valid (-25295)
-/// or not there (-25294), and whatever else. Counting every error of every store as "not now" made
-/// an update nobody asked for wait for a cure that never comes.
+/// nobody can be shown a prompt), or the Mac is in dark wake. Every other status does not pass by
+/// itself: the passphrase refused, Deny chosen or no leave for this app (-25293), its window closed
+/// (-128), a keychain file that is not valid (-25295) or not there (-25294), and whatever else.
 fn keychain_says_not_now(status: i32) -> bool {
   // errSecInteractionNotAllowed, errSecInteractionRequired, errSecInDarkWake, CSSMERR_CSP_IN_DARK_WAKE
   matches!(status, -25308 | -25315 | -25320 | -2147415834)
@@ -447,21 +457,20 @@ fn keychain_status(_cause: &(dyn std::error::Error + Send + Sync + 'static)) -> 
   None
 }
 
-/// Whether what the store failed with passes by itself, by system (std::env::consts::OS).
-/// macOS: every error of the keychain, for now. The status a Mac that is locked with its lid closed
-/// gives the app has not been read yet, and a Mac taken for faulty there updates itself and comes
-/// back cut off from its hub, which is the worse of the two mistakes; the log line carries the
-/// status, and once it has been read this becomes the line below it.
+/// What kind of failure it is that a store does not give the key, by system (std::env::consts::OS).
+/// macOS: none is a fault. A Mac taken for faulty updates itself, and the new build, which the keychain
+/// may refuse as well, comes back cut off from its hub: the worse of the two mistakes.
 /// iOS: the keychain's status. Linux: the Secret Service's store sorts the locked collection and the
-/// unlock prompt nobody answered under "no access" (`no_access`), and every other error of the
-/// service is a fault. Windows keeps credentials open for as long as the person is signed in:
-/// nothing there is "for now".
-fn passes(system: &str, no_access: bool, status: Option<i32>) -> bool {
+/// unlock prompt nobody answered under "no access" (`no_access`; it asks him each time), and every other
+/// error of the service is a fault. Windows keeps credentials open for as long as the person is signed
+/// in: nothing there is "for now".
+fn kind(system: &str, no_access: bool, status: Option<i32>) -> fn(String) -> Unreadable {
+  let not_now = status.is_some_and(keychain_says_not_now);
   match system {
-    "macos" => true,
-    "ios" => status.is_some_and(keychain_says_not_now),
-    "linux" => no_access,
-    _ => false,
+    "macos" | "ios" if not_now => Unreadable::Refused,
+    "macos" => Unreadable::Withheld,
+    "linux" if no_access => Unreadable::Withheld,
+    _ => Unreadable::Faulty,
   }
 }
 
@@ -478,10 +487,21 @@ fn unreadable(error: &keyring_core::Error) -> Unreadable {
     Some(status) => format!("{error} (keychain status {status})"),
     None => error.to_string(),
   };
-  if passes(std::env::consts::OS, no_access, status) { Unreadable::Refused(why) } else { Unreadable::Faulty(why) }
+  kind(std::env::consts::OS, no_access, status)(why)
 }
 
-pub fn get(dir: &Path, account: &str) -> Result<Vec<u8>, Unreadable> {
+/// The device key, for `Keys` alone, which makes one read at a time. `may_ask`: the keychain may put a window before him.
+/// Without that it answers at once: locked, or that it wants to ask (-25293). Linux has no such switch, its keyring asks.
+pub fn read(dir: &Path, account: &str, _may_ask: bool) -> Result<Vec<u8>, Unreadable> {
+  #[cfg(target_os = "macos")]
+  let _quiet = match _may_ask || in_own_folder() {
+    true => None,
+    false => Some(security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().map_err(|e| Unreadable::Withheld(e.to_string()))?),
+  };
+  get(dir, account)
+}
+
+fn get(dir: &Path, account: &str) -> Result<Vec<u8>, Unreadable> {
   if in_own_folder() {
     return std::fs::read(fallback_file(dir, account)).map_err(|_| Unreadable::Gone("this profile's device key file is not there. Pair it again.".into()));
   }
@@ -533,6 +553,7 @@ pub fn delete(dir: &Path, account: &str) {
   }
   let _ = std::fs::remove_file(rules_file(dir, account));
   let _ = std::fs::remove_file(fallback_file(dir, account));
+  keys().changed(dir, account);
 }
 
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -632,6 +653,56 @@ mod tests {
     println!("handed over: {given:?} in {} ms", from.elapsed().as_millis());
     assert!(from.elapsed() < std::time::Duration::from_secs(12));
     assert_eq!(given.is_ok(), std::env::var("VOCORUM_TAKES").unwrap() == "yes");
+  }
+
+  // On a Mac, by hand, as the one above. This test's binary is the running app. VOCORUM_STEP: make (the entry, by another
+  // build), first (this one reads an entry it did not make, quietly, and then what a read that may ask would do is left to a
+  // person: no window comes up here), or replace: it reads its own entry, its bundle is replaced under it in the way
+  // VOCORUM_REPLACE says, and it reads again. What the keychain says is printed; that the run still has its key must hold.
+  #[cfg(target_os = "macos")]
+  #[test]
+  #[ignore = "needs signed bundles and a login session"]
+  fn a_run_that_the_keychain_no_longer_knows() {
+    use super::{native_store, Native, Slots};
+    use crate::device_key::{keys, Why};
+    use security_framework::os::macos::keychain::SecKeychain;
+    native_store().unwrap();
+    let (dir, name) = (folder("mac"), "device-key-mac-test");
+    let read = |why| {
+      let of = dir.clone();
+      // Whatever `why` allows, no window: nobody may be before the Mac.
+      tauri::async_runtime::block_on(keys().key(&dir, name, why, move |_| super::read(&of, name, false))).map(|key| key.to_bytes() == [5; 32])
+    };
+    let allowed = || SecKeychain::user_interaction_allowed();
+    match std::env::var("VOCORUM_STEP").unwrap().as_str() {
+      "make" => Native.set(name, &[5; 32]).unwrap(),
+      "first" => {
+        for why in [Why::Clock, Why::Open, Why::Press] {
+          println!("an entry of another build, {why:?}: {:?}; windows allowed again: {:?}", read(why), allowed());
+        }
+        println!("missing: {}, cleared: {:?}", keys().missing(&dir, name), Native.delete(name));
+      }
+      _ => {
+        let new = std::path::PathBuf::from(std::env::var("VOCORUM_NEW_BUNDLE").unwrap());
+        let own = std::env::current_exe().unwrap().ancestors().nth(3).unwrap().to_path_buf();
+        Native.set(name, &[5; 32]).unwrap();
+        assert_eq!(read(Why::Clock), Ok(true));
+        let aside = own.with_extension("aside");
+        std::fs::rename(&own, &aside).unwrap();
+        std::fs::rename(&new, &own).unwrap();
+        if std::env::var("VOCORUM_REPLACE").unwrap() == "deleted" {
+          std::fs::remove_dir_all(&aside).unwrap();
+        }
+        println!("the keychain, after the files were replaced: {:?}", super::read(&dir, name, false).map(|secret| secret == [5; 32]));
+        println!("the signature: {:?}; windows allowed again: {:?}", super::own_requirement().map(|_| "answered"), allowed());
+        let again = read(Why::Clock);
+        println!("cleared: {:?}", Native.delete(name));
+        assert_eq!(again, Ok(true));
+        println!("the run still has its key");
+      }
+    }
+    println!("the log: {:?}", std::fs::read_to_string(dir.join("shell.log")).unwrap_or_default());
+    std::fs::remove_dir_all(dir).unwrap();
   }
 
   #[test]
@@ -839,19 +910,19 @@ mod tests {
 
   #[test]
   fn a_store_that_refuses_now_is_told_from_a_key_that_is_gone() {
-    use super::Unreadable::{Faulty, Gone, Refused};
+    use super::Unreadable::{Faulty, Gone, Refused, Withheld};
     let cause = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("the service said so")) };
-    // "No access" (the Secret Service's locked collection) is for now where `passes` says so for the
-    // system these tests run on (Linux, macOS), and a fault elsewhere (Windows).
+    // "No access" (the Secret Service's locked collection) is his to end on Linux and macOS, and a fault elsewhere.
     let no_access = super::unreadable(&keyring_core::Error::NoStorageAccess(cause()));
-    if super::passes(std::env::consts::OS, true, None) {
-      assert!(matches!(no_access, Refused(_)));
+    if matches!(std::env::consts::OS, "linux" | "macos") {
+      assert!(matches!(no_access, Withheld(_)));
     } else {
       assert!(matches!(no_access, Faulty(_)));
     }
     assert!(matches!(super::unreadable(&keyring_core::Error::NoEntry), Gone(_)));
     assert!(matches!(super::unreadable(&keyring_core::Error::BadEncoding(vec![1, 2])), Gone(_)));
     assert!(Refused("x".into()).message().contains("does not give the device key now"));
+    assert!(Withheld("x".into()).message().contains("does not give the device key now"));
     assert!(Faulty("x".into()).message().contains("cannot give the device key"));
     assert!(Gone("x".into()).message().contains("missing"));
   }
@@ -859,11 +930,10 @@ mod tests {
   #[test]
   fn a_fault_of_the_key_store_that_does_not_pass_by_itself_is_not_a_refusal_for_now() {
     let cause = || -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other("the service failed")) };
-    // Any other error of the store: nothing to wait for, except on macOS, where every keychain error
-    // still counts as for now (`passes`); the test runs on the system it is built for.
+    // Any other error of the store: nothing to wait for, except on macOS (`kind`).
     let other = super::unreadable(&keyring_core::Error::PlatformFailure(cause()));
     if std::env::consts::OS == "macos" {
-      assert!(matches!(other, super::Unreadable::Refused(_)));
+      assert!(matches!(other, super::Unreadable::Withheld(_)));
     } else {
       assert!(matches!(other, super::Unreadable::Faulty(_)));
     }
@@ -876,20 +946,25 @@ mod tests {
     for stays in [-25293, -25295, -25294, -25291, -128, -34018, -61] {
       assert!(!super::keychain_says_not_now(stays), "{stays}");
     }
+    use super::Unreadable::{Faulty, Refused, Withheld};
+    let kind = |system, no_access, status| super::kind(system, no_access, status)("x".into());
+    let (refused, withheld, faulty) = (Refused("x".into()), Withheld("x".into()), Faulty("x".into()));
     // By system. iOS: the keychain's status decides, however the store sorted the error.
-    assert!(super::passes("ios", false, Some(-25308)));
-    assert!(!super::passes("ios", true, Some(-25295)));
-    assert!(!super::passes("ios", true, None));
-    // macOS: every error of the keychain still counts as for now (see `passes`).
-    assert!(super::passes("macos", false, Some(-25320)));
-    assert!(super::passes("macos", false, Some(-25293)));
-    assert!(super::passes("macos", true, None));
+    assert_eq!(kind("ios", false, Some(-25308)), refused);
+    assert_eq!(kind("ios", true, Some(-25295)), faulty);
+    assert_eq!(kind("ios", true, None), faulty);
+    // macOS: locked or in dark wake; a window closed, no leave for this app and all else are his to end. None is a fault.
+    assert_eq!(kind("macos", false, Some(-25320)), refused);
+    assert_eq!(kind("macos", true, Some(-25308)), refused);
+    for his in [Some(-25293), Some(-128), Some(-25295), None] {
+      assert_eq!(kind("macos", false, his), withheld, "{his:?}");
+    }
     // The Secret Service: its locked collection, and nothing else.
-    assert!(super::passes("linux", true, None));
-    assert!(!super::passes("linux", false, None));
+    assert_eq!(kind("linux", true, None), withheld);
+    assert_eq!(kind("linux", false, None), faulty);
     // Windows: nothing.
-    assert!(!super::passes("windows", true, None));
-    assert!(!super::passes("windows", false, None));
+    assert_eq!(kind("windows", true, None), faulty);
+    assert_eq!(kind("windows", false, None), faulty);
   }
 
   #[test]

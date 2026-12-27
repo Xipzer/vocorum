@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Mutex;
 
+use crate::device_key::{keys, Why};
 use crate::homes::Home;
 use crate::line::{Carried, Heard, Line};
 use crate::secrets::{self, Unreadable};
@@ -142,19 +143,10 @@ pub struct Hub {
   pub transfers: reqwest::Client,
   dir: PathBuf,
   token: Mutex<Option<Session>>,
-  /// The key store's refusal of the device key, while it lasts (read_key).
-  key_refusal: std::sync::Mutex<Option<Refusal>>,
   /// The line these connections went over is known to be dead: nothing on them is answered any more.
   dead: tokio::sync::watch::Sender<bool>,
   /// When others took the place of these connections.
   passed: tokio::sync::watch::Sender<Option<std::time::Instant>>,
-}
-
-#[derive(Clone)]
-struct Refusal {
-  error: Unreadable,
-  /// The store is not asked before this.
-  again: std::time::Instant,
 }
 
 /// The session the hub gave this app, and when to ask for the next one: a time of day on this
@@ -217,8 +209,10 @@ pub enum HubError {
   /// The hub answered with this HTTP status and refused. The status is kept beside the words, so
   /// whoever passes the refusal on can say it as a number and nobody has to read it out of them.
   Answered(u16, String),
-  /// The system's key store keeps the sign-in key back for now: the person has to unlock it or allow it.
+  /// The system's key store cannot give the sign-in key now: the device is locked, or nobody can be asked.
   KeyLocked(String),
+  /// It did not give it: the person has to allow it.
+  KeyWithheld(String),
   /// What answers does not hold the certificate this app was paired with: the hub was moved or set up anew, or it is not the hub.
   Certificate(String),
   Other(String),
@@ -240,7 +234,7 @@ pub const KEY_HEADER: &str = "x-vocorum-key";
 impl HubError {
   pub fn message(&self) -> String {
     match self {
-      HubError::Unreachable(m) | HubError::Removed(m) | HubError::NotAMember(m) | HubError::Answered(_, m) | HubError::KeyLocked(m) | HubError::Certificate(m) | HubError::Other(m) => m.clone(),
+      HubError::Unreachable(m) | HubError::Removed(m) | HubError::NotAMember(m) | HubError::Answered(_, m) | HubError::KeyLocked(m) | HubError::KeyWithheld(m) | HubError::Certificate(m) | HubError::Other(m) => m.clone(),
     }
   }
 
@@ -248,6 +242,7 @@ impl HubError {
   pub fn reason(&self) -> Option<&'static str> {
     match self {
       HubError::KeyLocked(_) => Some("key-locked"),
+      HubError::KeyWithheld(_) => Some("key-withheld"),
       HubError::NotAMember(_) => Some(NOT_A_MEMBER),
       HubError::Certificate(_) => Some("certificate"),
       HubError::Unreachable(_) => Some(NO_CONNECTION),
@@ -333,7 +328,7 @@ impl Hub {
     // One line to the hub, whichever connection brings something.
     behind.heard = line.heard.clone();
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0, passed: tokio::sync::watch::channel(None).0 })
+    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), dead: tokio::sync::watch::channel(false).0, passed: tokio::sync::watch::channel(None).0 })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -375,7 +370,6 @@ impl Hub {
     if let Ok(held) = self.token.try_lock() {
       *hub.token.get_mut() = held.clone();
     }
-    *hub.key_refusal.lock().unwrap_or_else(|e| e.into_inner()) = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(hub)
   }
 
@@ -419,55 +413,34 @@ impl Hub {
     format!("{}{}", self.config.origin(), path_and_query)
   }
 
-  // The device key from its store. While the store refuses or fails, it is asked once in KEY_RETRY and
-  // not at every try (the event socket alone tries every 15 s: 240 askings an hour on a locked Mac,
-  // and each one may raise a prompt: the keyring's unlock on Linux, the keychain's Allow or Deny); in
-  // between the answer comes from memory. Said in the app's log once when it begins, when it changes
-  // and when it ends: from the hub such a device is only silent, and that line says why.
-  fn read_key(&self) -> Result<Vec<u8>, Unreadable> {
-    let mut refusal = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner());
-    let now = std::time::Instant::now();
-    if let Some(held) = refusal.as_ref().filter(|r| !key_asked(Some(r.again), now)) {
-      return Err(held.error.clone());
-    }
-    let read = secrets::get(&self.dir, self.config.key_entry());
-    let failed = match &read {
-      Err(error @ (Unreadable::Refused(_) | Unreadable::Faulty(_))) => Some(error.clone()),
-      _ => None,
-    };
-    if let Some(line) = key_note(refusal.as_ref().map(|r| &r.error), failed.as_ref()) {
-      note(&self.dir, &line);
-    }
-    *refusal = failed.map(|error| Refusal { error, again: now + KEY_RETRY });
-    read
+  fn stored_key(&self) -> impl FnOnce(bool) -> Result<Vec<u8>, Unreadable> + Send + 'static {
+    let (dir, entry) = (self.dir.clone(), self.config.key_entry().to_string());
+    move |may_ask| secrets::read(&dir, &entry, may_ask)
   }
 
-  /// He is back at the app: the key store is asked at the next try, not up to a minute later.
-  pub fn ask_key_again(&self) {
-    if let Some(held) = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-      held.again = std::time::Instant::now();
-    }
-  }
-
-  fn signing_key(&self) -> Result<SigningKey, HubError> {
-    let secret = self.read_key().map_err(|e| match e {
+  /// This device's key (device_key.rs).
+  pub async fn signing_key(&self, why: Why) -> Result<Arc<SigningKey>, HubError> {
+    keys().key(&self.dir, self.config.key_entry(), why, self.stored_key()).await.map_err(|e| match e {
       Unreadable::Refused(_) => HubError::KeyLocked(e.message()),
+      Unreadable::Withheld(_) => HubError::KeyWithheld(e.message()),
       _ => HubError::Other(e.message()),
-    })?;
-    let bytes: [u8; 32] = secret.as_slice().try_into().map_err(|_| HubError::Other("The saved device key is damaged.".into()))?;
-    Ok(SigningKey::from_bytes(&bytes))
+    })
+  }
+
+  pub fn key_missing(&self) -> bool {
+    keys().missing(&self.dir, self.config.key_entry())
   }
 
   /// Whether the key store refuses the device key now: a new process could not sign in.
-  pub fn key_refused(&self) -> bool {
-    holds_update(&self.read_key())
+  pub async fn key_refused(&self) -> bool {
+    keys().refused(&self.dir, self.config.key_entry(), self.stored_key()).await
   }
 
   /// The first step of handing the device key to the build an update brings (secrets::HandOver). It asks the
-  /// key store itself, not through read_key: an install that then fails leaves no refusal behind.
+  /// key store itself, not `Keys`: an install that then fails leaves no refusal behind.
   #[cfg(target_os = "macos")]
   pub fn before_update(&self) -> Option<secrets::HandOver> {
-    secrets::HandOver::before(&self.dir, self.config.key_entry()).unwrap_or_else(|error| {
+    keys().hand_over(|| secrets::HandOver::before(&self.dir, self.config.key_entry())).unwrap_or_else(|error| {
       note(&self.dir, &format!("the update will not get the device key from this version, so macOS may ask for the password: {error}"));
       None
     })
@@ -660,8 +633,8 @@ impl Hub {
   }
 
   async fn sign_in(&self) -> Result<Session, HubError> {
-    // Read once: the key store may ask him.
-    let key = self.signing_key()?;
+    // Read once, for all the tries.
+    let key = self.signing_key(Why::Clock).await?;
     // Everything the app asks waits behind this, so one that hangs is not waited out.
     let another = |standing, begun| tokio::time::sleep_until(begun + tries::stands(standing));
     let last_word = |error: &HubError| !matches!(error, HubError::Unreachable(_));
@@ -866,8 +839,6 @@ pub async fn greeted(request: tokio_tungstenite::tungstenite::handshake::client:
   Ok(tokio::time::timeout(within, greeting).await.map_err(|_| "greeting timed out")?.map(|(socket, _)| socket))
 }
 
-const KEY_RETRY: Duration = Duration::from_secs(60);
-
 // How long every other request of the app waits behind a renewal, at most.
 const RENEWAL_LIMIT: Duration = Duration::from_secs(10);
 
@@ -878,30 +849,6 @@ const RENEWAL_LIMIT: Duration = Duration::from_secs(10);
 /// time was up); the caller goes on with the token it holds.
 async fn renewed(sign_in: impl std::future::Future<Output = Result<Session, HubError>>, limit: Duration) -> Option<Session> {
   tokio::time::timeout(limit, sign_in).await.ok()?.ok()
-}
-
-/// Whether the key store is asked at this try: always, unless it refused and its minute is not over.
-fn key_asked(not_before: Option<std::time::Instant>, now: std::time::Instant) -> bool {
-  not_before.is_none_or(|at| now >= at)
-}
-
-/// Whether what the key store answered holds back an update nobody asked for: only a refusal for
-/// now. A key that is absent or damaged does not, and nor does a store that fails in a way that does
-/// not pass by itself: that app cannot sign in whatever it does, waiting would keep every later
-/// update from it, and an update may be its only cure.
-fn holds_update(read: &Result<Vec<u8>, Unreadable>) -> bool {
-  matches!(read, Err(Unreadable::Refused(_)))
-}
-
-/// What the app's log says when the key store changes its answer; nothing while it stays the same.
-fn key_note(before: Option<&Unreadable>, now: Option<&Unreadable>) -> Option<String> {
-  use Unreadable::{Faulty, Refused};
-  match (before, now) {
-    (None | Some(Faulty(_)), Some(Refused(why))) => Some(format!("the device key cannot be read ({why}): signing in and unattended updates wait until it can")),
-    (None | Some(Refused(_)), Some(Faulty(why))) => Some(format!("the device key cannot be read ({why}): this does not pass by itself, so updates are not held back for it")),
-    (Some(_), None) => Some("the device key can be read again".into()),
-    _ => None,
-  }
 }
 
 const LOG_LIMIT: u64 = 64 * 1024;
@@ -1070,43 +1017,8 @@ mod session_tests {
 }
 
 #[cfg(test)]
-mod key_note_tests {
-  use super::{holds_update, key_asked, key_note, note, utc, Unreadable, KEY_RETRY};
-
-  #[test]
-  fn only_a_store_that_refuses_now_holds_an_update_nobody_asked_for() {
-    assert!(holds_update(&Err(Unreadable::Refused("In dark wake, no UI possible".into()))));
-    assert!(!holds_update(&Err(Unreadable::Gone("no matching entry".into()))));
-    // Deny chosen, a keychain that is not valid: waiting cures nothing, so nothing waits.
-    assert!(!holds_update(&Err(Unreadable::Faulty("The user name or passphrase you entered is not correct.".into()))));
-    assert!(!holds_update(&Ok(vec![0; 32])));
-  }
-
-  #[test]
-  fn a_refusing_store_is_asked_once_a_minute_not_at_every_try() {
-    let refused = std::time::Instant::now();
-    let again = Some(refused + KEY_RETRY);
-    assert!(!key_asked(again, refused + std::time::Duration::from_secs(15)));
-    assert!(!key_asked(again, refused + std::time::Duration::from_secs(45)));
-    assert!(key_asked(again, refused + std::time::Duration::from_secs(60)));
-    assert!(key_asked(None, refused));
-  }
-
-  #[test]
-  fn a_refusing_key_store_is_said_once_and_its_return_once() {
-    let refused = Unreadable::Refused("In dark wake, no UI possible".into());
-    assert!(key_note(None, Some(&refused)).unwrap().contains("In dark wake"));
-    assert_eq!(key_note(Some(&refused), Some(&refused)), None);
-    assert_eq!(key_note(Some(&refused), None).as_deref(), Some("the device key can be read again"));
-    assert_eq!(key_note(None, None), None);
-    // A fault that stays is said too, in its own words, and a change from one to the other is said.
-    let faulty = Unreadable::Faulty("The specified keychain is not a valid keychain file.".into());
-    assert!(key_note(None, Some(&faulty)).unwrap().contains("updates are not held back"));
-    assert_eq!(key_note(Some(&faulty), Some(&faulty)), None);
-    assert!(key_note(Some(&refused), Some(&faulty)).unwrap().contains("not a valid keychain"));
-    assert!(key_note(Some(&faulty), Some(&refused)).unwrap().contains("wait until it can"));
-    assert_eq!(key_note(Some(&faulty), None).as_deref(), Some("the device key can be read again"));
-  }
+mod log_tests {
+  use super::{note, utc};
 
   #[test]
   fn the_log_keeps_lines_with_their_time_and_stays_small() {

@@ -30,10 +30,18 @@ export function RetryRing({ state, left, whole }: { state: RetryState; left: num
   )
 }
 
-/** What the card says when the system keeps the app's sign-in key back (a locked Mac, a password window
- *  nobody answered): the hub is not the trouble, and the person can end it. */
-export function keyLockedWords(platform: string | undefined): { title: string; note: string } {
-  if (platform === 'macos') return { title: 'Unlock your Mac', note: 'Enter your password if macOS asks, and choose Always Allow: Vocorum needs its sign-in key.' }
+/** Why the app has no sign-in key, in its own word (`reason` in hub.rs). `key-locked`: the system could not ask anybody (a
+ *  locked Mac, one in dark wake). `key-withheld`: it did not give it (its window was closed, or it does not know this app
+ *  as the one that saved the key, as after the app's files were replaced under it). Apps up to 0.2.111 say the first for both. */
+export type KeyKept = 'key-locked' | 'key-withheld'
+export const isKeyKept = (reason: string | undefined): reason is KeyKept => reason === 'key-locked' || reason === 'key-withheld'
+
+/** What the card says then: the hub is not the trouble, and the person can end it. */
+export function keyKeptWords(kept: KeyKept, platform: string | undefined): { title: string; note: string } {
+  if (platform === 'macos')
+    return kept === 'key-locked'
+      ? { title: 'Unlock your Mac', note: 'Vocorum then goes on by itself. If it’s already unlocked, try again and enter your password if macOS asks.' }
+      : { title: 'Vocorum needs its sign-in key', note: 'Try again, and if macOS asks, enter your password and choose Always Allow. If it doesn’t ask, quit Vocorum and open it again.' }
   if (platform === 'linux') return { title: 'Unlock your keyring', note: 'Enter your keyring’s password if a window asks: Vocorum needs its sign-in key.' }
   return { title: 'Unlock this device', note: 'Vocorum can read its sign-in key once this device is unlocked.' }
 }

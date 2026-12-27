@@ -37,8 +37,16 @@ pub fn screen_locked(screen: tauri::State<'_, Screen>) -> bool {
   screen.0.lock().unwrap_or_else(|e| e.into_inner()).shut()
 }
 
+/// Whether somebody could read it, as far as is known.
+pub fn open(app: &AppHandle) -> bool {
+  !app.state::<Screen>().0.lock().unwrap_or_else(|e| e.into_inner()).shut()
+}
+
 fn note(app: &AppHandle, change: impl FnOnce(&mut Signs)) {
   let news = app.state::<Screen>().0.lock().unwrap_or_else(|e| e.into_inner()).change(change);
+  if open(app) {
+    crate::homes::Home::key_may_be_there(app);
+  }
   if news {
     for home in crate::homes::shell(app).all() {
       home.eval("window.dispatchEvent(new Event('vocorum-screen'))");

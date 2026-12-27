@@ -79,7 +79,7 @@ import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, g
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
-import { HubUnreachable, keyLockedWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
+import { HubUnreachable, isKeyKept, type KeyKept, keyKeptWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { PasteField } from './PasteField.tsx'
@@ -4282,7 +4282,7 @@ export function App() {
   useAppBadge(phase === 'login' || (phase === 'ready' && noServer) ? 0 : null)
   const [error, setError] = useState('')
   // The hub is not the trouble: the system keeps the app's sign-in key back.
-  const [keyLocked, setKeyLocked] = useState(false)
+  const [keyKept, setKeyKept] = useState<KeyKept | null>(null)
   // Nor is it with a certificate this app does not know: he adds the device again, or finds out what answers.
   const [newCert, setNewCert] = useState(false)
   // The hub's first answer can take long (a phone off home Wi-Fi, a dead kept connection, a hub
@@ -4350,12 +4350,12 @@ export function App() {
       setPhase('ready')
     } catch (e) {
       if (adding.current || loggingOut()) return
-      const locked = e instanceof ApiError && e.reason === 'key-locked'
-      // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a locked key is
-      // his to unlock: the card says so, which what was kept would hide.
-      if (!locked && !strange(e) && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
+      const key = e instanceof ApiError && isKeyKept(e.reason) ? e.reason : null
+      // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a key that is
+      // kept back is his to free: the card says so, which what was kept would hide.
+      if (!key && !strange(e) && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
       setError(failureText(e))
-      setKeyLocked(locked)
+      setKeyKept(key)
       setNewCert(strange(e))
       setPhase('error')
     } finally {
@@ -4441,9 +4441,9 @@ export function App() {
     setBack(shown.current && !unreachable && !(newCert && phase === 'login'))
     shown.current = unreachable
   }, [unreachable])
-  const locked = keyLocked ? keyLockedWords(appPlatform()) : phase === 'error' ? accountRefused(error) : null
+  const locked = keyKept ? keyKeptWords(keyKept, appPlatform()) : phase === 'error' ? accountRefused(error) : null
   // The press has the app ask the system for its key at once; the tries by the clock wait for its minute.
-  const press = () => void (keyLocked ? signInApp().catch(() => {}) : Promise.resolve()).then(check)
+  const press = () => void (keyKept ? signInApp().catch(() => {}) : Promise.resolve()).then(check)
   const card = (unreachable || back) && (
     <HubUnreachable
       state={!unreachable ? 'back' : trying ? 'trying' : 'waiting'}

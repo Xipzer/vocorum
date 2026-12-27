@@ -652,7 +652,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
     match tokio::time::timeout(Duration::from_secs(5), &mut first).await {
       Ok(Ok(response)) => Ok((hub.clone(), Some(response))),
       // New connections change nothing about these two.
-      Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
+      Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::KeyWithheld(_) | HubError::Certificate(_)))) => Err(error),
       Err(_) if matches!(home.refresh(false).await, Ok(false)) => hub.line.heard.unless_silent(Duration::from_secs(20), first).await.unwrap_or_else(|| Err(late())).map(|response| (hub.clone(), Some(response))),
       waited => {
         if waited.is_ok() {
