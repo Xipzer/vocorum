@@ -152,6 +152,18 @@ test('who was removed, or never used the code, comes back by the same command, o
   expect((await phone.fetch('/client/state')).status).toBe(200)
   expect(await typed('welcome', 'lee', '--again')).toMatchObject({ code: 0 })
   expect((await phone.fetch('/client/state')).status).not.toBe(200)
+  // A device by name is for whoever has none: the codes before it end too, and it works for as long as was said.
+  expect(await typed('pair', 'lee', 'tablet', '--ttl', '10m', '--person', 'lee')).toMatchObject({ code: 0 })
+  const [waiting] = (await t.hub.store.db.execute({ sql: 'SELECT device_name, expires_at - created_at AS ms FROM pairings WHERE user_id = ? AND used_at IS NULL AND expires_at > ?', args: [first.json.user.id, Date.now()] })).rows
+  expect([waiting!['device_name'], Math.round(Number(waiting!['ms']) / 60_000), await codes()]).toEqual(['lee tablet', 10, 1])
+  const tablet = new TestDevice(t.hub, { 'tailscale-user-login': 'lee@example.org' })
+  await tablet.pair((await admin('POST', '/admin/people/lee/code', { device: 'tablet', ttl_ms: 60_000 })).json.code)
+  const second = await typed('pair', 'lee', 'watch', '--person', 'lee')
+  expect(second.code).toBe(1)
+  expect(second.said).toContain('A further device is added in their own app')
+  expect((await tablet.fetch('/client/state')).status).toBe(200)
+  // The owner's own are added as ever.
+  expect(await typed('pair', 'my', 'laptop')).toMatchObject({ code: 0 })
   expect((await typed('welcome', 'nobody-here')).said).toContain('No one called "nobody-here"')
 }, 90_000)
 

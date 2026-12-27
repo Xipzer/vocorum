@@ -113,7 +113,8 @@ the hub's setup page by address, which works before the device trusts anything; 
 shows what to install for that device and then opens the app with the code filled in.
 
   --ttl 30m          how long the code works (at most 24h; default 30m)
-  --person USERNAME  a device for someone you invited (default: you)
+  --person USERNAME  the first device of someone you invited (default: you). Whoever is
+                     signed in adds the next one in their own app. The hub must be running
   --app              QR for the Vocorum app instead of the browser (the app checks the
                      hub's certificate itself: no profile, DNS step or passkey needed)
   --here             the Vocorum app on the hub's own computer (also the Windows side of
@@ -828,20 +829,14 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     await store.migrate()
     let code: string
     try {
-      let userId: string | null = null
-      const person = str(flags['person'])
-      if (person) {
-        const { openTwin } = await import('./discord/local.ts')
-        const twin = openTwin(paths)
-        try {
-          const row = (await twin.execute({ sql: 'SELECT id FROM User WHERE username = ? AND bot = 0', args: [person.toLowerCase()] })).rows[0]
-          if (!row) throw new Error(`No person "${person}". Invite them first: vocorum people invite ${person}`)
-          userId = String(row['id']) === config.ownerUserId ? null : String(row['id'])
-        } finally {
-          twin.close()
-        }
-      }
-      code = await store.createPairing(name, { ttlMs, userId })
+      const person = str(flags['person'])?.toLowerCase()
+      const { HubAdmin, HubRefused, openTwin } = await import('./discord/local.ts')
+      const twin = person ? openTwin(paths) : null
+      const himself = !twin || (await twin.execute({ sql: 'SELECT 1 FROM User WHERE username = ? AND id = ?', args: [person!, config.ownerUserId] }).finally(() => twin.close())).rows.length > 0
+      // Somebody else's: as a new code for them in the app, never beside a device they have.
+      if (himself) code = await store.createPairing(name, { ttlMs })
+      else code = (await new HubAdmin(config, paths).call<{ code: string }>('POST', `/admin/people/${encodeURIComponent(person!)}/code`, { device: name, ttl_ms: ttlMs }, { tries: 1 })
+        .catch((error: unknown) => { throw error instanceof HubRefused && error.said ? new Error(error.said) : error })).code
     } finally {
       store.close()
     }

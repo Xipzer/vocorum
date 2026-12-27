@@ -428,10 +428,11 @@ export class Community {
   }
 
   // A code for someone's next device, from the owner's own device or typed by him on the hub's computer (vocorum welcome,
-  // vocorum invite --again; the admin agent may run neither, admin.ts): not joined yet, signed out everywhere, or the only phone is lost. Earlier unused codes of theirs stop working,
-  // and `again`, asked of him where they are still signed in, signs those devices out: a code never makes a second hand on
-  // an account that its owner does not see.
-  async welcome(v: Viewer, userId: string, again = false) {
+  // vocorum invite --again, vocorum pair --person; the admin agent may run none of them, admin.ts): not joined yet, signed
+  // out everywhere, or the only phone is lost. Earlier unused codes of theirs stop working, and `again`, asked of him where
+  // they are still signed in, signs those devices out: a code never makes a second hand on an account that its owner does
+  // not see. `device`: its name, and for how long the code works.
+  async welcome(v: Viewer, userId: string, again = false, device?: { name: string; ttlMs: number }) {
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner can welcome people')
     const user = await this.prisma.user.findUnique({ where: { id: userId } })
     if (!user || user.bot) throw new HttpError(404, 'Unknown person')
@@ -444,8 +445,8 @@ export class Community {
     if (signedIn && !again) throw new StillSignedIn(signedIn)
     if (signedIn) await this.hub.fullAccess.signOut(userId)
     await this.db.execute({ sql: 'DELETE FROM pairings WHERE user_id = ? AND used_at IS NULL', args: [userId] })
-    const ttlMs = guest ? GUEST_TTL_MS : WELCOME_TTL_MS
-    const code = await this.hub.store.createPairing(`${user.username}'s first device`, { userId, ttlMs, madeBy: v.device.id })
+    const ttlMs = Math.min(device?.ttlMs ?? Infinity, guest ? GUEST_TTL_MS : WELCOME_TTL_MS)
+    const code = await this.hub.store.createPairing(device?.name ?? `${user.username}'s first device`, { userId, ttlMs, madeBy: v.device.id })
     return { code, expires_at: Date.now() + ttlMs, ways: this.hub.codeWays(code) }
   }
 

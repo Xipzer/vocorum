@@ -1607,7 +1607,7 @@ export class Hub {
     const access = /^\/admin\/people\/([^/]+)\/access$/.exec(pathname)
     if (access && req.method === 'GET') return sendJson(res, 200, await this.personAccess(decodeURIComponent(access[1]!)))
     const code = /^\/admin\/people\/([^/]+)\/code$/.exec(pathname)
-    if (code && req.method === 'POST') return sendJson(res, 200, await this.welcomePerson(decodeURIComponent(code[1]!), (await readJson(req))['again'] === true))
+    if (code && req.method === 'POST') return sendJson(res, 200, await this.welcomePerson(decodeURIComponent(code[1]!), await readJson(req)))
     const remove = /^\/admin\/people\/([^/]+)$/.exec(pathname)
     if (remove && req.method === 'DELETE') return sendJson(res, 200, await this.removePerson(decodeURIComponent(remove[1]!)))
     throw new HttpError(404, 'Not found')
@@ -1727,12 +1727,15 @@ export class Hub {
   }
 
   // CLI: the same as a new code from the owner's app.
-  private async welcomePerson(username: string, again: boolean) {
+  private async welcomePerson(username: string, body: Record<string, unknown>) {
+    const name = typeof body['device'] === 'string' ? body['device'].trim().slice(0, 64) : '', ttlMs = Number(body['ttl_ms'])
+    if (name && !(ttlMs > 0)) throw new HttpError(400, 'ttl_ms: how long the code works')
     const user = await this.twin.prisma.user.findFirst({ where: { username, bot: false } })
     if (!user) throw new HttpError(404, `No one called "${username}" on the hub. Someone from an imported Discord server: check the username (vocorum people list), or import the server first. Your own Discord account is you here (vocorum pair <device name>). Someone new: vocorum invite ${username}`)
     if (user.id === this.options.config.ownerUserId) throw new HttpError(409, `${username} is you, the hub's owner: pair your own device with vocorum pair <device name>.`)
-    const made = await this.community.welcome(this.byHand, user.id, again).catch((error: unknown) => {
+    const made = await this.community.welcome(this.byHand, user.id, body['again'] === true, name ? { name, ttlMs } : undefined).catch((error: unknown) => {
       if (!(error instanceof StillSignedIn)) throw error
+      if (name) throw new HttpError(409, `${user.globalName || username} is signed in. A further device is added in their own app, with Add a device. Is the old one gone: vocorum welcome ${username} --again`)
       throw new HttpError(409, `${user.globalName || username} is signed in on ${error.devices === 1 ? 'a device' : `${error.devices} devices`}. A new code signs that out: add --again.`)
     })
     const servers = await this.twin.prisma.guildMember.findMany({ where: { userId: user.id }, select: { guild: { select: { name: true } } } })
