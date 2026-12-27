@@ -24,6 +24,7 @@ use crate::homes::Home;
 use crate::line::{Carried, Heard, Line};
 use crate::secrets::{self, Unreadable};
 use crate::tries;
+use crate::why;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL_SAFE_NO_PAD;
 const STD64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
@@ -147,6 +148,8 @@ pub struct Hub {
   dead: tokio::sync::watch::Sender<bool>,
   /// When others took the place of these connections.
   passed: tokio::sync::watch::Sender<Option<std::time::Instant>>,
+  /// What the last try for a connection told of the hub's computer.
+  tries: Arc<why::Tries>,
 }
 
 /// The session the hub gave this app, and when to ask for the next one: a time of day on this
@@ -328,7 +331,7 @@ impl Hub {
     // One line to the hub, whichever connection brings something.
     behind.heard = line.heard.clone();
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), dead: tokio::sync::watch::channel(false).0, passed: tokio::sync::watch::channel(None).0 })
+    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), dead: tokio::sync::watch::channel(false).0, passed: tokio::sync::watch::channel(None).0, tries: Default::default() })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -367,6 +370,7 @@ impl Hub {
     // What still comes over the old connections comes over the same line.
     hub.line.heard = self.line.heard.clone();
     hub.behind.heard = self.line.heard.clone();
+    hub.tries = self.tries.clone();
     if let Ok(held) = self.token.try_lock() {
       *hub.token.get_mut() = held.clone();
     }
@@ -690,6 +694,40 @@ impl Hub {
     asked.await.map(|answer| answer.status())
   }
 
+  /// `there` for the page, which takes four seconds without a word for a hub that is silent: it always hears something before
+  /// that. The question itself goes on: a late answer still tells that the line is there.
+  pub async fn looked(self: &Arc<Self>) -> Result<reqwest::StatusCode, HubError> {
+    self.looks(Duration::from_millis(250), Duration::from_secs(3), why::IN_TIME, || self.why_here()).await
+  }
+
+  async fn looks(self: &Arc<Self>, soon: Duration, late: Duration, in_time: Duration, here: impl Fn() -> Option<&'static str>) -> Result<reqwest::StatusCode, HubError> {
+    let (hub, to) = (self.clone(), self.config.socket().map_err(HubError::Other)?);
+    let began = std::time::Instant::now();
+    let mut asked = tokio::spawn(async move { hub.there().await });
+    let mut said = tokio::time::timeout(soon, &mut asked).await;
+    // An answer goes before what this device believes of itself: another way may lead there.
+    if said.is_err() && here().is_none() {
+      self.tries.knock(to, in_time);
+      said = tokio::time::timeout(late - soon, &mut asked).await;
+      if said.is_err() {
+        self.tries.hangs(began);
+      }
+    }
+    said.ok().and_then(Result::ok).unwrap_or_else(|| Err(no_way()))
+  }
+
+  fn why_here(&self) -> Option<&'static str> {
+    let to = self.config.socket().ok()?;
+    why::here(to.ip(), &crate::pairing::paths(to), crate::pairing::network().0)
+  }
+
+  /// Why the hub is not reached, where that is known (why.rs).
+  pub fn why(&self) -> Option<&'static str> {
+    let to = self.config.socket().ok()?;
+    let paths = crate::pairing::paths(to);
+    why::why(to.ip(), self.tries.last(&self.line.heard, &paths), &paths, crate::pairing::network().0)
+  }
+
   /// `cut`: what is said of a question that had gone out.
   async fn over_line(&self, line: &Line, cut: fn() -> HubError, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
     loop {
@@ -712,6 +750,11 @@ impl Hub {
         Err(error) if error.is_connect() && error.is_timeout() && line.heard.since(began) => continue,
         Err(error) => {
           let out = !error.is_connect();
+          // Whether a connection that did not come in time was taken, the client does not say.
+          if let (false, Ok(to)) = (error.is_timeout(), self.config.socket()) {
+            let told = if why::refused(&error) { why::Told::Refused } else { why::Told::Nothing };
+            self.tries.told(why::Try::new(began, crate::pairing::paths(to)), told);
+          }
           return Err(match unreachable(error) {
             HubError::Unreachable(_) if out => cut(),
             other => other,
@@ -1438,6 +1481,100 @@ mod tests {
     assert_eq!(hub.fresh().unwrap().forget_token().await.as_deref(), Some("held"));
     let _signing_in = hub.token.lock().await;
     assert!(hub.fresh().unwrap().forget_token().await.is_none(), "it signs in for itself");
+  }
+
+  /// What the page hears as it looks at a hub that does not answer.
+  async fn looks_at(hub: &Arc<Hub>) -> Option<&'static str> {
+    let [soon, late, in_time] = [50, 600, 400].map(Duration::from_millis);
+    assert!(hub.looks(soon, late, in_time, || None).await.is_err());
+    hub.why()
+  }
+
+  fn hub_at(port: u16) -> Arc<Hub> {
+    Arc::new(Hub::new(HubConfig { port, ..a_hub() }, std::path::Path::new("/nonexistent")).unwrap())
+  }
+
+  #[tokio::test]
+  async fn a_computer_that_answers_without_a_hub_refuses_until_something_listens() {
+    let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+    let hub = hub_at(port);
+    assert_eq!(hub.why(), None, "nothing was tried yet");
+    assert_eq!(looks_at(&hub).await, Some("refused"));
+    // The connections that take the place of these know it too.
+    assert_eq!(hub.fresh().unwrap().why(), Some("refused"));
+    hub.line.heard.now();
+    assert_eq!(hub.why(), None, "the hub has answered since");
+    assert_eq!(looks_at(&hub).await, Some("refused"));
+    // It takes the connection and says nothing: a hub that stands still, on a computer that is on.
+    let taken = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    assert_eq!(looks_at(&hub).await, None);
+    drop(taken);
+    assert_eq!(looks_at(&hub).await, Some("refused"));
+  }
+
+  #[tokio::test]
+  async fn a_connection_that_is_cut_is_no_refusal() {
+    let cuts = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hub = hub_at(cuts.local_addr().unwrap().port());
+    hub.tries.told(why::Try::new(std::time::Instant::now(), crate::pairing::paths(hub.config.socket().unwrap())), why::Told::Refused);
+    assert_eq!(hub.why(), Some("refused"));
+    let cutting = tokio::spawn(async move {
+      while let Ok((tcp, _)) = cuts.accept().await {
+        let _ = socket2::SockRef::from(&tcp).set_linger(Some(Duration::ZERO));
+      }
+    });
+    assert_eq!(looks_at(&hub).await, None);
+    cutting.abort();
+  }
+
+  /// An address where nobody says a word, for as long as this is held. Only Linux leaves a caller so once as many wait as may.
+  #[cfg(target_os = "linux")]
+  async fn nobody() -> (u16, (socket2::Socket, Vec<tokio::net::TcpStream>)) {
+    let full = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    full.bind(&"127.0.0.1:0".parse::<SocketAddr>().unwrap().into()).unwrap();
+    full.listen(0).unwrap();
+    let to = full.local_addr().unwrap().as_socket().unwrap();
+    let mut waiting = Vec::new();
+    while let Ok(Ok(one)) = tokio::time::timeout(Duration::from_millis(200), tokio::net::TcpStream::connect(to)).await {
+      waiting.push(one);
+    }
+    (to.port(), (full, waiting))
+  }
+
+  #[cfg(target_os = "linux")]
+  #[tokio::test]
+  async fn a_computer_that_says_nothing_is_silent() {
+    let (port, held) = nobody().await;
+    let hub = hub_at(port);
+    // Many questions, one try beside them.
+    let said = futures_util::future::join_all((0..8).map(|_| looks_at(&hub))).await;
+    assert_eq!(said, [Some("silent"); 8]);
+    drop(held);
+    assert_eq!(looks_at(&hub).await, Some("refused"));
+  }
+
+  #[cfg(target_os = "linux")]
+  #[tokio::test]
+  async fn the_page_hears_something_before_it_gives_up() {
+    let (port, _held) = nobody().await;
+    let hub = hub_at(port);
+    let asked = |hub: Arc<Hub>| async move {
+      let began = std::time::Instant::now();
+      assert!(hub.looked().await.is_err());
+      (began.elapsed(), hub.why())
+    };
+    let (took, why) = asked(hub.clone()).await;
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    assert_eq!(why, None, "nobody is called silent so soon");
+    let by = why::Try::new(std::time::Instant::now(), crate::pairing::paths(hub.config.socket().unwrap()));
+    hub.tries.told(by, why::Told::Silent);
+    let (took, why) = asked(hub.clone()).await;
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    assert_eq!(why, Some("silent"));
+    // What this device knows of itself waits for no try.
+    let began = std::time::Instant::now();
+    assert!(hub.looks(Duration::from_millis(250), Duration::from_secs(3), why::IN_TIME, || Some("off-tailnet")).await.is_err());
+    assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
   }
 
   #[tokio::test]

@@ -1082,7 +1082,7 @@ pub fn set_alerts(dir: &std::path::Path, on: bool) -> Result<(), String> {
 type Paths<const N: usize> = [Option<std::net::IpAddr>; N];
 
 /// Whether anything sent now leaves this device. A tailnet keeps its address without a network under it.
-fn way_out(paths: &Paths<4>) -> bool {
+pub fn way_out(paths: &Paths<4>) -> bool {
   let [hub, _, internet @ ..] = paths;
   hub.is_some_and(|ip| !crate::pairing::in_tailnet(ip)) || internet.iter().any(Option::is_some)
 }

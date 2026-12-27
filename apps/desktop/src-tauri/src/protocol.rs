@@ -13,6 +13,7 @@ use tauri::{AppHandle, UriSchemeResponder};
 use crate::hub::{Hub, HubError, APP_SAYS, NO_CONNECTION};
 use crate::homes::{shell, Home};
 use crate::line::{Carried, Heard};
+use crate::why::WHY;
 
 /// The page's policy. One source: tauri.conf.json, which Tauri sends with the page built into the app;
 /// this file sends the same with a page from a UI bundle. (They were two texts before, and the
@@ -594,7 +595,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
     return json_error(StatusCode::UNAUTHORIZED, "Not signed in");
   }
   if looks(&request) {
-    return match hub.there().await {
+    return match hub.looked().await {
       Ok(status) => Response::builder().status(status).header(header::CACHE_CONTROL, "no-store").body(Cow::Borrowed(&b""[..])).unwrap(),
       Err(error) => unreached(home, error),
     };
@@ -714,11 +715,18 @@ fn unreached(home: &Home, error: HubError) -> Response<Cow<'static, [u8]>> {
   if matches!(error, HubError::Certificate(_)) {
     home.other_cert.store(true, std::sync::atomic::Ordering::Relaxed);
   }
+  not_reached(error, || home.hub().and_then(|hub| hub.why()))
+}
+
+fn not_reached(error: HubError, why: impl FnOnce() -> Option<&'static str>) -> Response<Cow<'static, [u8]>> {
   let body = serde_json::json!({ "error": error.message(), "reason": error.reason() });
   let status = if matches!(error, HubError::NotAMember(_)) { StatusCode::FORBIDDEN } else { StatusCode::BAD_GATEWAY };
   let mut answer = reply(status, "application/json", body.to_string().into_bytes());
   if matches!(error, HubError::Unreachable(_)) {
     not_the_hubs(&mut answer);
+    if let Some(why) = why() {
+      answer.headers_mut().insert(WHY, HeaderValue::from_static(why));
+    }
   }
   answer
 }
@@ -733,7 +741,7 @@ fn upload_key(path_and_query: &str, headers: &reqwest::header::HeaderMap) -> Opt
 #[cfg(test)]
 mod tests {
   use super::{capped_range, csp, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
-  use super::{got, looks, twice, Heard, Request, STOOD};
+  use super::{got, looks, not_reached, passed, twice, Heard, HubError, Request, APP_SAYS, STOOD, WHY};
   use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
 
@@ -913,6 +921,20 @@ mod tests {
     assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Ok(7)])).await, Ok(7));
     assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Err("cut")])).await, Err("cut"));
     assert_eq!(got(0, STOOD, next, cut, ask([Err("refused"), Ok(7)])).await, Err("refused"));
+  }
+
+  #[test]
+  fn only_the_app_says_why_and_only_of_a_hub_it_did_not_reach() {
+    let away = not_reached(HubError::Unreachable("Can't reach the hub.".into()), || Some("silent"));
+    assert_eq!((away.status(), &away.headers()[APP_SAYS], &away.headers()[WHY]), (StatusCode::BAD_GATEWAY, &HeaderValue::from_static("no-connection"), &HeaderValue::from_static("silent")));
+    assert!(!not_reached(HubError::Unreachable(String::new()), || None).headers().contains_key(WHY));
+    for other in [HubError::Certificate(String::new()), HubError::KeyLocked(String::new()), HubError::NotAMember(String::new()), HubError::Other(String::new())] {
+      assert!(!not_reached(other, || Some("silent")).headers().contains_key(WHY));
+    }
+    // What a hub sends under these names stays here.
+    let sent = HeaderMap::from_iter([WHY, APP_SAYS, "etag"].map(|name| (HeaderName::from_static(name), HeaderValue::from_static("refused"))));
+    let answer = passed(StatusCode::BAD_GATEWAY, &sent).body(()).unwrap();
+    assert_eq!(answer.headers().keys().map(|name| name.as_str()).collect::<Vec<_>>(), ["etag"]);
   }
 
   #[test]
