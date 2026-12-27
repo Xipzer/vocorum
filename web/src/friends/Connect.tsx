@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { Message } from '../api.ts'
-import { ApiError } from '../api.ts'
+import { api, ApiError } from '../api.ts'
 import { Avatar } from '../Avatar.tsx'
 import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
@@ -15,7 +15,7 @@ import { OneOff, OneOffRow } from '../OneOff.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { remindSaid } from '../remind.ts'
 import { SendMark } from '../SendMark.tsx'
-import { store, useStore } from '../store.ts'
+import { store, unnamed, useStore } from '../store.ts'
 import { connectApi, connectHost, connectLinkOf, friendBy, friendIn, keepFriend, mayConnect, openConnect, watchFriends, type FriendLink } from './connect.ts'
 import { inSentence } from '../direction.ts'
 
@@ -36,6 +36,22 @@ function Connect({ onClose }: { onClose: () => void }) {
   return from ? <Yes {...from} onClose={onClose} /> : <Links onSent={setFrom} onClose={onClose} />
 }
 
+/** Setup asks nobody's name, and here it goes to somebody who knows him: who has none gives it first. It is asked for until
+ *  what it is for is done, so the field does not go before the rest of the window changes. */
+function useNameFirst() {
+  const [asks, setAsks] = useState(() => !!store.data.state && unnamed(store.data.state))
+  const [name, setName] = useState('')
+  return {
+    ready: !asks || Boolean(name.trim()),
+    save: async () => { if (asks) { await api.patchMe({ global_name: name.trim() }); void store.loadState() } },
+    done: () => setAsks(false),
+    field: asks && <label className="field connect-name">
+      <span className="field-label">Your name, as they see it</span>
+      <input value={name} maxLength={32} autoComplete="name" dir="auto" onChange={(e) => setName(e.target.value)} />
+    </label>,
+  }
+}
+
 /** The one made last, for as long as this window is open: the hub keeps only its hash, so it can be shown nowhere else. */
 let kept: { id: string; link: string } | null = null
 const ends = (until: number) => `Ends ${remindSaid(until)}`
@@ -45,14 +61,17 @@ function Links({ onSent, onClose }: { onSent: (sent: Sent) => void; onClose: () 
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
+  const named = useNameFirst()
   const here = links.find((l) => l.id === kept?.id)
   // Made on another device, or before this page was read anew: who came can be seen, and its end.
   const others = links.filter((l) => l !== here && l.taken.length < l.places)
   const make = async (places: number) => {
     setError(null)
     try {
+      await named.save()
       const { link, ...made } = await connectApi.link(places)
       kept = { id: made.id, link }
+      named.done()
       store.setFriendLinks([made, ...links])
       return true
     } catch (e) { setError(why(e)); return false }
@@ -78,7 +97,8 @@ function Links({ onSent, onClose }: { onSent: (sent: Sent) => void; onClose: () 
   return (
     <Dialog title="Connect with someone" className="connect" onClose={onClose}>
       <p>Write to someone who has a Vocorum of their own.</p>
-      <OneOff of="person" way={here && kept ? { ...here, link: kept.link } : null} scan="Scan it inside Vocorum, or send the link." words={(link) => `Paste this in Vocorum under Messages, +, “Connect with Someone”:\n${link}`} until={here && ends(here.until)} onMake={make} onEnd={() => end(here!.id)} error={error} />
+      {!here && named.field}
+      <OneOff of="person" ready={named.ready} way={here && kept ? { ...here, link: kept.link } : null} scan="Scan it inside Vocorum, or send the link." words={(link) => `Paste this in Vocorum under Messages, +, “Connect with Someone”:\n${link}`} until={here && ends(here.until)} onMake={make} onEnd={() => end(here!.id)} error={error} />
       {others.map((l) => <OneOffRow key={l.id} of="person" way={l} until={ends(l.until)} onEnd={() => end(l.id)} />)}
       <label className="field">
         <span className="field-label">Got a link?</span>
@@ -92,9 +112,11 @@ function Links({ onSent, onClose }: { onSent: (sent: Sent) => void; onClose: () 
 
 function Yes({ link, name, onClose }: Sent & { onClose: () => void }) {
   const [error, setError] = useState<{ words: string; over: boolean } | null>(null)
+  const named = useNameFirst()
   const yes = async () => {
     setError(null)
     try {
+      await named.save()
       const friend = await connectApi.yes(link)
       keepFriend(friend)
       onClose()
@@ -108,10 +130,11 @@ function Yes({ link, name, onClose }: Sent & { onClose: () => void }) {
   return (
     <Dialog title={`Connect with ${inSentence(name)}?`} className="connect" onClose={onClose} footer={(close) => error?.over ? <button type="button" className="button" onClick={close}>Close</button> : <>
       <button type="button" className="button" onClick={close}>Cancel</button>
-      <PressButton className="button success" onPress={yes}>Yes, connect</PressButton>
+      <PressButton className="button success" disabled={!named.ready} onPress={yes}>Yes, connect</PressButton>
     </>}>
       <div className="connect-who"><Avatar id={name} name={name} size="panel" immediate /><b dir="auto">{name}</b></div>
       {error?.over ? <p role="alert">{error.words}</p> : <p>You can write to each other. Neither of you gets into the other’s Vocorum.</p>}
+      {!error?.over && named.field}
       <FormError>{error?.over ? null : error?.words}</FormError>
     </Dialog>
   )

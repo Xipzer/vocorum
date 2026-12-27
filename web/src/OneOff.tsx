@@ -52,8 +52,8 @@ export function OneOffRow({ of, way, to, until, onEnd }: { of: Kind; way: Taken;
 }
 
 /** `scan`: with what the code is read. `words`: what is sent with the link. `until`: when it ends, in words. `code`: what can be typed instead.
- *  `send`: in place of its own Share or Copy. Without `onMake` it is made elsewhere. */
-export function OneOff({ of, way, to, scan, words, until, code, send: sends, onMake, onEnd, error }: { of: Kind; way: Way | null; to?: string; scan: string; words?: (link: string) => string; send?: (link: string, shares: boolean) => Promise<unknown>; until?: ReactNode; code?: ReactNode; onMake?: (places: number) => Promise<unknown>; /** Closes the places that are left. */ onEnd?: () => unknown; error?: string | null }) {
+ *  `send`: in place of its own Share or Copy. `ready`: false while something is still to be said before one is made. Without `onMake` it is made elsewhere. */
+export function OneOff({ of, way, to, scan, words, until, code, send: sends, ready = true, onMake, onEnd, error }: { of: Kind; way: Way | null; to?: string; scan: string; words?: (link: string) => string; send?: (link: string, shares: boolean) => Promise<unknown>; until?: ReactNode; code?: ReactNode; ready?: boolean; onMake?: (places: number) => Promise<unknown>; /** Closes the places that are left. */ onEnd?: () => unknown; error?: string | null }) {
   const [places, setPlaces] = useState(1)
   const shares = isMobile() && typeof navigator.share === 'function'
   const link = way?.link ?? null, text = link && (words?.(link) ?? link)
@@ -74,7 +74,7 @@ export function OneOff({ of, way, to, scan, words, until, code, send: sends, onM
         {of === 'person' && link && <PressButton className="button success" icon={shares ? 'share' : 'copy'} onPress={send}>{shares ? 'Share Link' : 'Copy Link'}</PressButton>}
       </> : onMake && <>
         <Places of={of} value={places} onChange={setPlaces} />
-        <PressButton className="button success" onPress={() => onMake(places)}>Make {of === 'person' ? 'a link' : 'a code'}</PressButton>
+        <PressButton className="button success" disabled={!ready} onPress={() => onMake(places)}>Make {of === 'person' ? 'a link' : 'a code'}</PressButton>
       </>}
       {way && <OneOffRow of={of} way={way} to={to} until={until} onEnd={onEnd} />}
       <FormError>{error}</FormError>

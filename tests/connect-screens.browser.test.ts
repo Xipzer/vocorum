@@ -211,3 +211,43 @@ test.skipIf(!ready)('a hub that does not offer it shows nothing of it', async ()
     expect(await p.getByText('Connect with someone').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready).each([['phone', 'link'], ['desktop', 'yes']] as const)('on a %s: who has no name yet gives it before a %s, and that is what they read', async (size, what) => {
+  const phone = size === 'phone', friend = await side(`Kim ${size}`, relay.url, folders.dir), users = f.hub.twin.prisma.user
+  friends.push(friend)
+  const had = await users.findUniqueOrThrow({ where: { id: f.owner } })
+  await users.update({ where: { id: f.owner }, data: { username: 'owner', globalName: null } })
+  const p = await f.page(size, { theme: process.env['CONNECT_THEME'] ?? 'dark' }, phone ? { ios: true, touch: true } : {})
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    if (phone) await p.locator('.chat-header button').first().tap()
+    await p.getByRole('button', { name: 'Direct Messages' }).click()
+    await p.getByRole('button', { name: 'New Message', exact: true }).last().click()
+    await p.locator('.sheet-item, .menu-item, [role=menuitem]').filter({ hasText: 'Connect with someone' }).last().click()
+    const name = p.getByLabel('Your name, as they see it')
+    await name.waitFor()
+    if (what === 'yes') {
+      await p.getByLabel('Got a link?').fill(((await friend.device.json('/client/friends/link', { method: 'POST', json: { places: 1 } })) as { link: string }).link)
+      await p.getByRole('dialog', { name: `Connect with ${friend.name}?` }).waitFor()
+    }
+    const go = p.getByRole('button', { name: what === 'yes' ? 'Yes, connect' : 'Make a link', exact: true })
+    await name.waitFor()
+    expect(await go.isDisabled()).toBe(true)
+    await atRest(p); await still(p, `${size}-7-name`)
+    await name.fill('  Alex P ')
+    await go.click()
+    if (what === 'yes') {
+      await p.getByRole('dialog').waitFor({ state: 'detached' })
+      await expect.poll(() => friend.hub.friends.all().map((x) => x.name)).toEqual(['Alex P'])
+    } else {
+      await p.getByRole('img', { name: 'QR code of the link' }).waitFor()
+      expect(await name.count()).toBe(0)
+      const { links: [mine] } = await p.evaluate(async () => (await fetch('/client/friends/link')).json())
+      expect(mine).toMatchObject({ taken: [] })
+    }
+    expect(await users.findUnique({ where: { id: f.owner }, select: { globalName: true } })).toEqual({ globalName: 'Alex P' })
+  } finally {
+    await users.update({ where: { id: f.owner }, data: { username: had.username, globalName: had.globalName } })
+    await p.context().close()
+  }
+}, 90_000)
