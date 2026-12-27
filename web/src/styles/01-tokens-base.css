@@ -219,7 +219,8 @@
   --emoji-font: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', Twemoji;
   --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, var(--emoji-font), sans-serif;
   --font-glyph: 'Inter Glyph', var(--font);
-  --mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, var(--emoji-font), monospace;
+  /* monospace before the emoji fonts: Noto Color Emoji has digits of its own, and Linux has none of the fonts named here. */
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, monospace, var(--emoji-font);
   /* One radius scale: inline bits 4, controls and cards 8, floating surfaces 12
      (so an 8px item sits concentric in a 12px menu with 4px padding), sheets 20. */
   --r-inline: 4px;
