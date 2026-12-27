@@ -454,6 +454,8 @@ fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, Ap
     .initialization_script("if (window === window.top) window.vocorumShell = Object.freeze({ place: 1 })")
     .title(app_name(&home.app))
     .use_https_scheme(true)
+    // On an iPhone too: without it the web view starts on the system's ground, white on a light one, until our Swift part paints it.
+    .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
     .on_navigation(move |url| {
       // Apple's and Linux's web views ask here for frames too: a Workspace item's frame loads from
       // the app's second scheme (workspace.rs). Its pages are sandboxed and cannot navigate the window.
@@ -493,7 +495,6 @@ fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, Ap
   let builder = builder.initialization_script(zoom::SCRIPT).initialization_script(closing::SCRIPT);
   #[cfg(desktop)]
   let builder = builder
-    .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
     // Windows: its Ctrl and wheel; the keys are the app's own everywhere (zoom.rs).
     .zoom_hotkeys_enabled(cfg!(windows))
     .disable_drag_drop_handler()

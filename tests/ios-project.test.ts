@@ -54,3 +54,11 @@ test.skipIf(process.platform === 'win32')("an iPhone opens on the page's first c
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("the web view starts on the app's ground on every system, an iPhone among them", () => {
+  const lib = fs.readFileSync(path.join(app, 'src/lib.rs'), 'utf8').split('\n')
+  const at = lib.findIndex((line) => line.includes('.background_color(tauri::window::Color(ground::GROUND[0]'))
+  const start = lib.slice(0, at).findLastIndex((line) => /^  let builder = /.test(line))
+  expect(at).toBeGreaterThan(0)
+  expect(lib[start - 1]).not.toMatch(/#\[cfg/)
+})
