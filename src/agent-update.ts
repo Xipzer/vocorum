@@ -276,8 +276,9 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     const first = opencodeRun()
     await new Promise((resolve) => setTimeout(resolve, steadyMs))
     if (!(await online())) throw new Error('It did not stay online with the new versions.')
-    if (ownOne() && opencodeRun() !== first) throw new Error('OpenCode ended by itself with the new versions.')
     if (!(await works())) throw new Error('OpenCode did not go on working with the new versions.')
+    // After the look, which starts one that is not there: so one that ended before it or in it is seen too.
+    if (first && ownOne() && opencodeRun() !== first) throw new Error('OpenCode ended by itself with the new versions.')
   } catch (error) {
     log(`${(error as Error).message} Going back to the versions it had.`)
     // Said first: a computer turned off now goes on with the old ones, and does not try these again.
