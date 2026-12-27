@@ -99,7 +99,7 @@ describe('on a hub’s folder', () => {
       expect(await check()).toBeNull()
       const line = `# kimaki: ${process.execPath} /opt/kimaki/cli.js\n`
       fs.writeFileSync(env, line)
-      expect(await filesCheck(config, paths)).toMatchObject({ status: 'fail', detail: 'It cannot open the files and voice notes you send it.', fix: expect.stringMatching(/CERT|SIGNED/) })
+      expect(await filesCheck(config, paths)).toMatchObject({ status: 'fail', detail: 'It cannot open the files and voice notes you send it.', said: { cure: 'Repair' }, fix: expect.stringMatching(/CERT|SIGNED/) })
       fs.writeFileSync(env, `NODE_EXTRA_CA_CERTS=${at('ca.crt')}\n${line}`)
       expect(await check()).toBe('ok')
       fs.writeFileSync(env, line)
@@ -108,9 +108,6 @@ describe('on a hub’s folder', () => {
       fs.mkdirSync(path.dirname(unit), { recursive: true })
       fs.writeFileSync(unit, `[Service]\nEnvironmentFile=${env}\nEnvironment=NODE_EXTRA_CA_CERTS=${at('ca.crt')}\n`)
       expect(await check()).toBe('ok')
-      fs.writeFileSync(at('other.crt'), '')
-      fs.writeFileSync(env, `NODE_EXTRA_CA_CERTS=${at('other.crt')}\n${line}`)
-      expect((await filesCheck(config, paths))?.detail).toBe('It cannot open the files and voice notes you send it: it was given another certificate.')
       expect(await filesCheck({ ...config, publicUrl: null }, paths)).toBeNull()
     } finally { server.closeAllConnections(); server.close() }
   })

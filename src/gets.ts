@@ -7,9 +7,10 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { mendAgentTrust } from './agent-cert.ts'
 import type { AgentUpdateState } from './agent-update.ts'
 import { HttpError } from './auth.ts'
-import { hubCertificate, TRUSTED, type HubConfig, type HubPaths } from './config.ts'
+import { TRUSTED, type HubConfig, type HubPaths } from './config.ts'
 import type { Check } from './doctor.ts'
 import type { Hub } from './hub.ts'
 import { keptCommand } from './kimaki-setup.ts'
@@ -109,11 +110,15 @@ export async function filesCheck(config: HubConfig, paths: HubPaths): Promise<Ch
   // Any answer will do: what fails is the way there.
   const ask = `fetch(${JSON.stringify(`${config.publicUrl}/icon-192.png`)}, { signal: AbortSignal.timeout(8000) }).then((r) => r.arrayBuffer()).then(() => process.exit(0), (e) => { console.error(e.cause?.code ?? e.name); process.exit(1) })`
   const failed = await run(kept.length > 1 ? kept[0]! : process.execPath, ['-e', ask], { env: { ...env, ...(trusts && { [TRUSTED]: trusts }) }, timeout: 12_000, windowsHide: true }).then(() => null, (e: { stderr?: string }) => /^[A-Z_]{3,60}$/m.exec(e.stderr ?? '')?.[0] ?? 'no answer')
-  const said = { title: 'Files for your agent', group: 'machines' as const }
+  // The hub mends that by itself once the agent rests (agent-cert.ts); a press does not wait for it.
+  const said = { title: 'Files for your agent', group: 'machines' as const, ...(failed !== null && { cure: 'Repair' }) }
   if (failed === null) return row('agent-files', 'ok', 'It can open what you send it.', said)
-  // The hub keeps its own certificate there by itself (agent-cert.ts), but not over one that somebody named.
-  const his = trusts && trusts !== hubCertificate(config, paths)
-  return row('agent-files', 'fail', `It cannot open the files and voice notes you send it${his ? ': it was given another certificate' : ''}.`, said, his ? `Put ${path.join(paths.ca, 'ca.crt')} into ${trusts} as well` : `Its Kimaki does not get through to ${config.publicUrl} (${failed})`)
+  return row('agent-files', 'fail', 'It cannot open the files and voice notes you send it.', said, `Its Kimaki does not get through to ${config.publicUrl} (${failed}). Settings, Setup and health: Repair`)
+}
+
+async function opensFiles(config: HubConfig, paths: HubPaths) {
+  const refused = (await mendAgentTrust(paths, config)).find((one) => !one.started && one.machine !== ADMIN_MACHINE)
+  if (refused) throw new HttpError(409, refused.why ?? 'It could not be started again.')
 }
 
 type Missing = { what: 'login' | 'hub' | 'agent'; /** `off`: its service is there and does not start with the computer. */ how: 'off' | 'none' }
@@ -170,6 +175,7 @@ const ARRIVES_MS = 8000
 /** The press beside a line. */
 export async function cure(hub: Hub, id: string): Promise<void> {
   if (id === 'agent') return hub.agentUpdate.now()
+  if (id === 'agent-files') return opensFiles(hub.options.config, hub.options.paths)
   if (id === 'comes-back') return comesBackFromNow(hub.options.paths)
   const device = /^alerts (.+)$/.exec(id) && (await hub.store.getDevice(id.slice(7)))
   if (!device || device.revokedAt || hub.userOf(device) !== hub.options.config.ownerUserId) throw new HttpError(404, 'Nothing to do for that')
