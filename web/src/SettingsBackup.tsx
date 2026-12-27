@@ -8,7 +8,7 @@ import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { couldNotRead } from './failure.ts'
 import { knownBackup, useKnown } from './known.ts'
-import { PageWaits } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { useWhenCut } from './hub-away.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { PasteField } from './PasteField.tsx'
@@ -54,7 +54,7 @@ export function BackupPage() {
     document.addEventListener('visibilitychange', cover)
     return () => document.removeEventListener('visibilitychange', cover)
   }, [key])
-  if (!now) return <Page title="Backup" stacked>{unread ? <Group title="Last backup"><NotLoaded line reads={load}>{unread}</NotLoaded></Group> : <PageWaits label="Loading your backup" />}</Page>
+  if (!now) return <Page title="Backup" stacked><Group title="Last backup">{unread ? <NotLoaded line reads={load}>{unread}</NotLoaded> : <Outlines of="setting" label="Loading your backup" />}</Group></Page>
 
   // One made ready for him stands there without being looked for; the rest once he wants a folder.
   const places = picking ? found : found.filter((f) => f.offered)

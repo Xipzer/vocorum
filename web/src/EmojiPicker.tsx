@@ -8,7 +8,7 @@
 import { createContext, memo, type KeyboardEvent, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { copyText } from './clipboard.tsx'
-import { PageWaits } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { emojiData } from './emoji-data.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import type { Guild } from './api.ts'
@@ -589,7 +589,7 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
           onKeyDown={arrow}
         >
           {!groups && (
-            lost ? <NotLoaded reads={read} meanwhile={<PageWaits label="Loading the emoji" />}>Couldn't load the emoji.</NotLoaded> : <PageWaits label="Loading the emoji" />
+            lost ? <NotLoaded reads={read} meanwhile={<Outlines of="emoji" label="Loading the emoji" />}>Couldn't load the emoji.</NotLoaded> : <Outlines of="emoji" label="Loading the emoji" />
           )}
           <CellActions.Provider value={cellActions}>
             {!none && shown.map((g, i) => (

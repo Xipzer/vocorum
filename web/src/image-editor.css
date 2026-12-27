@@ -224,3 +224,6 @@
 .image-editor-tool.redo > svg {
   scale: -1 1;
 }
+.image-editor-loading {
+  color: var(--text-muted);
+}

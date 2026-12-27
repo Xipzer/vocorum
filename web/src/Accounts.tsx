@@ -17,6 +17,7 @@ import { ProviderMark } from './providers.tsx'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useStore } from './store.ts'
 import { UsageBar } from './UsageBar.tsx'
+import { Outline, Unread } from './LoadingRows.tsx'
 import { inSentence } from './direction.ts'
 
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 || !Number.isInteger(n) ? 2 : 0 })}` : `${n} ${unit}`)
@@ -163,6 +164,30 @@ export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | 
 export function NoPlan({ children }: { children?: ReactNode }) {
   const connect = useSignInAt()
   return <Empty icon="key" title="No AI plan connected" action={connect && <button type="button" className="button success" onClick={connect}>Connect a plan</button>}>Until then your agents use a free model, which soon reaches its limit.{children}</Empty>
+}
+
+/** The accounts on their way, each line where it will be. */
+export function AccountsUnread() {
+  return (
+    <Outline label="Loading accounts" className="db-accounts">
+      <h3 className="db-list-head" aria-hidden="true"><Unread of="Accounts 12" /></h3>
+      <div className="db-card" aria-hidden="true">
+        {[['Claude Max', 'ChatGPT Pro'], ['Claude Max 20x', 'API key']].map((names) => (
+          <div key={names[0]} className="db-runs"><span className="db-face"><span className="avatar inline shape-to-come" /></span><ul>
+            {names.map((name) => (
+              <li key={name} className="db-account-row"><div className="db-account">
+                <span className="db-account-mark"><i className="shape-to-come" style={{ width: 16, height: 16 }} /></span>
+                <span className="db-account-name"><Unread of={name} /></span>
+                <UsageBar value={null} tone="ok" className="db-account-track" />
+                <span className="db-account-num num"><Unread of="62%" /></span>
+                <span className="db-account-when num"><Unread of="in 4 h" /></span>
+              </div></li>
+            ))}
+          </ul></div>
+        ))}
+      </div>
+    </Outline>
+  )
 }
 
 function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: number; onOpen: (id: string) => void }) {

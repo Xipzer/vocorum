@@ -40,47 +40,13 @@ export const Unread = ({ of }: { of: string }) => <i className="to-come" data-of
 // size, for a whole page, it has the theme's colour; smaller, inside a menu or a panel, and in a list (Fetching) it is grey.
 export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; label?: string }) {
   return (
-    <span className={`loading-mark${size < 56 ? ' quiet' : ''}`} {...(label ? { role: 'status', 'aria-label': label } : {})} style={{ width: size, height: size }}>
-      {label && <span className="visually-hidden">{label}</span>}
+    <span className={`loading-mark${size < 56 ? ' quiet' : ''}`} role="status" aria-label={label} style={{ width: size, height: size }}>
+      <span className="visually-hidden">{label}</span>
       <V />
     </span>
   )
 }
 const V = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><path className="mark-v" d="M12 14 24 34 36 14" /></svg>
-
-/** A page, a panel, a tab or a dialog in which nothing stands yet: the V in the middle of the room it will fill, whatever that is.
- *  The one way to say so (tests/waiting.test.ts): no word, no ring, and no outline of a list nobody has seen. Those stand where
- *  others of the list stand already, or its frame (Outlines.tsx). `label` is only heard. */
-export function PageWaits({ label }: { label: string }) {
-  const box = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => fillsRoom(box.current!), [])
-  return <div ref={box} className="page-waits"><LoadingMark label={label} /></div>
-}
-/** As high as what is left of the box it scrolls in, or of the window it stands in, from where it begins to the very foot. */
-function fillsRoom(el: HTMLElement) {
-  // Laid over what comes: that has the room already.
-  if (getComputedStyle(el).position === 'absolute') return
-  let room = el.parentElement!
-  while (room !== document.body && !/auto|scroll|hidden|clip/.test(getComputedStyle(room).overflowY) && !room.matches('[role="dialog"], .side-panel, .workspace-pop, .app > *')) room = room.parentElement!
-  // The air under the last row of what comes is part of it. More than that is kept for something that lies over the foot, as the
-  // emoji's row of groups does, or is out of the window.
-  const under = (up: HTMLElement): number => { const s = getComputedStyle(up), own = parseFloat(s.paddingBottom) + parseFloat(s.borderBottomWidth); return up === room ? own : own + under(up.parentElement!) }
-  const fit = () => {
-    el.style.height = el.style.marginBottom = ''
-    const least = el.offsetHeight, foot = under(el.parentElement!), air = foot > 96 ? 0 : foot, of = room.getBoundingClientRect(), scale = of.height / room.offsetHeight || 1
-    const left = Math.floor(room.clientHeight + room.clientTop - (el.getBoundingClientRect().top - of.top) / scale - room.scrollTop) - foot + air
-    if (left <= least) return
-    el.style.height = `${left}px`
-    el.style.marginBottom = `${-air}px`
-    // What stands under it keeps its place.
-    const over = room.scrollHeight - room.clientHeight
-    if (over > 0) el.style.height = `${Math.max(least, left - over)}px`
-  }
-  fit()
-  const seen = new ResizeObserver(fit)
-  seen.observe(room)
-  return () => seen.disconnect()
-}
 
 /** The V of a start. The page has one before any script runs (index.html), and this one takes its place while that still
  *  draws or turns: it goes on where that one was, or the V went and was drawn anew. */
@@ -124,13 +90,12 @@ export function useWait<T extends HTMLElement>(page?: string) {
   return box
 }
 
-/** Over what is still on its way, at its foot: how much of it is here. `what`: of what stands there in part. Where the mark
- *  still stands alone the number is enough. */
-export function Coming({ what, share, away }: { what?: string; share: number; away: boolean }) {
+/** Over what is still on its way, at its foot: how much of it is here. */
+export function Coming({ what, share, away }: { what: string; share: number; away: boolean }) {
   return (
     <div className="wsp-coming" role="status">
       <WaitLine part={share || undefined}>
-        <span className="num">{[away ? 'Waiting for connection' : what && `Loading the ${what}`, share > 0 && `${Math.floor(share * 100)}%`].filter(Boolean).join(', ')}</span>
+        <span className="num">{away ? 'Waiting for connection' : `Loading the ${what}`}{share ? `, ${Math.floor(share * 100)}%` : ''}</span>
       </WaitLine>
     </div>
   )

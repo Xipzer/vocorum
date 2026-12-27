@@ -84,7 +84,7 @@ import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
-import { Outline, Unread, PageWaits } from './LoadingRows.tsx'
+import { Outline, Unread } from './LoadingRows.tsx'
 import { HeadUnread, Outlines, type OutlineOf } from './Outlines.tsx'
 import { known, refused } from './known.ts'
 import { readItem, W } from './menu-words.ts'
@@ -699,8 +699,8 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   return (
     <Panel title={W.pinnedMessages} icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor={`.chat-header [aria-label='${W.pinnedMessages}']`}>
       <div ref={body} className="panel-body" {...liveRows}>
-        {error && <NotLoaded line={Boolean(pins?.length)} retry={retry} meanwhile={pins?.length ? null : <PageWaits label="Loading pinned messages" />}>{error}</NotLoaded>}
-        {!error && !pins && <PageWaits label="Loading pinned messages" />}
+        {error && <NotLoaded line={Boolean(pins?.length)} retry={retry} meanwhile={pins?.length ? null : <Outlines of="pin" label="Loading pinned messages" />}>{error}</NotLoaded>}
+        {!error && !pins && <Outlines of="pin" label="Loading pinned messages" />}
         {pins?.length === 0 && !error && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
@@ -1051,7 +1051,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread, retry } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error && <NotLoaded line={Boolean(list?.length)} reads={retry} meanwhile={list?.length ? null : <PageWaits label="Loading mentions" />}>{error}</NotLoaded>}{!list ? !error && <PageWaits label="Loading mentions" /> : !list.length ? !error && <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error && <NotLoaded line={Boolean(list?.length)} reads={retry} meanwhile={list?.length ? null : <Outlines of="mention" label="Loading mentions" />}>{error}</NotLoaded>}{!list ? !error && <Outlines of="mention" label="Loading mentions" /> : !list.length ? !error && <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -1557,7 +1557,7 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 }
 
 /** A list in a panel that is still read, or could not be. */
-export function InboxRead({ error, retry, line, wait = <PageWaits label="Loading inbox" /> }: { error: string | null; retry: () => void; /** Others stand beside it (NotLoaded.tsx). */ line?: boolean; of?: OutlineOf; /** What stands here while it is read, where that is no list of the Inbox. */ wait?: ReactNode }) {
+export function InboxRead({ error, retry, line, of = 'inbox', wait = <Outlines of={of} label="Loading inbox" /> }: { error: string | null; retry: () => void; /** Others stand beside it (NotLoaded.tsx). */ line?: boolean; of?: OutlineOf; /** What stands here while it is read, where that is no list of the Inbox. */ wait?: ReactNode }) {
   return error ? <NotLoaded line={line} reads={retry} meanwhile={line ? null : wait}>{error}</NotLoaded> : wait
 }
 
@@ -1619,7 +1619,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const listStatus = (key: typeof lists[number], line = false) => {
     const status = reads?.[key]
     if (!status || status === 'ready') return null
-    return <InboxRead line={line} error={status === 'failed' ? `Couldn't load ${key}.` : null} retry={() => void store.loadInboxList(key).catch(() => {})} />
+    return <InboxRead line={line} of="saved" error={status === 'failed' ? `Couldn't load ${key}.` : null} retry={() => void store.loadInboxList(key).catch(() => {})} />
   }
   const failed = lists.find(key => reads?.[key] === 'failed')
   const pending = lists.some(key => reads?.[key] === 'loading')
@@ -1936,7 +1936,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   // Nothing is known of what waits for him: the middle of the panel says it, once for all that failed.
   const blank = !requests.length && !needs.length && !more && !due.length && !list?.length && (page ? !activity.length : !reminders.length && !bookmarks.length)
   const allFailed = blank && agentsFailed && Boolean(error || failed)
-  const agentsNote = agentsFailed && !allFailed && <NotLoaded line={!blank} reads={readFleetAgain} meanwhile={blank ? <PageWaits label="Loading agents" /> : null}>Couldn't load the agents that wait for you.</NotLoaded>
+  const agentsNote = agentsFailed && !allFailed && <NotLoaded line={!blank} reads={readFleetAgain} meanwhile={blank ? <Outlines of="card" label="Loading agents" /> : null}>Couldn't load the agents that wait for you.</NotLoaded>
   const readNote = allFailed ? <InboxRead error="Couldn't load your Inbox." retry={() => { retryAll(); readFleetAgain() }} />
     : error ? <InboxRead line={!blank} error={error} retry={retryAll} /> : null
   const phoneBody = (
@@ -1951,14 +1951,14 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       {activity.slice(0, rows).map(a => a.node)}
       {drawn.mentions && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
       {held ? null : reading ? <>
-        {activity.length > 0 ? <Outlines of="notice" bare label="Loading inbox" /> : <PageWaits label="Loading inbox" />}
+        <Outlines of="notice" bare={activity.length > 0} label="Loading inbox" />
       </> : <>
         {readNote}
         {agentsNote}
         {!readNote && failed && listStatus(failed, !blank)}
       </>}
       {!reading && !failed && !error && !agentsNote && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
-        !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <PageWaits label="Loading inbox" />
+        !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <Outlines of="notice" label="Loading inbox" />
       )}
     </StillRows>
   )
@@ -2074,7 +2074,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         </Fragment>)}
           {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
         </>}
-        {reading ? blank ? <InboxRead error={null} retry={source.retry} /> : <Outlines of="card" label="Loading inbox" /> : <>
+        {reading ? <InboxRead of="inbox mentions" error={null} retry={source.retry} /> : <>
           {notifications && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
           {(visible?.length ?? 0) > 0 && (
             <div className="panel-section">
@@ -2093,7 +2093,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         ))}
         {!readNote && failed && listStatus(failed, !blank)}
         {!failed && !error && !agentsNote && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
-          !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+          !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <InboxRead of="inbox mentions" error={null} retry={source.retry} />
         )}
         </>}
       </StillRows>
@@ -2284,11 +2284,11 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
     <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
       <div ref={body} className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
-        {status === 'failed' ? <InboxRead line={cached || routineCount > 0} wait={<PageWaits label="Loading scheduled messages and reminders" />}
+        {status === 'failed' ? <InboxRead line={cached || routineCount > 0} wait={<Outlines of="scheduled" label="Loading scheduled messages and reminders" />}
           error={`Couldn't load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
         /> : status !== 'ready' && (first || !cached && !routineCount
-          ? <PageWaits label="Loading scheduled messages and reminders" />
+          ? <Outlines of="scheduled" label="Loading scheduled messages and reminders" />
           // Read again under what stands: heard, and it takes no room that the rows would then give back.
           : <span role="status" className="visually-hidden">{cached ? 'Updating' : 'Loading'} scheduled messages and reminders</span>)}
         {list.length > 0 && (
@@ -2601,8 +2601,8 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   return (
     <Panel title="Linked sessions" icon="linked" count={links?.length} onClose={onClose}>
       <div className="panel-body links-body">
-        {error && <NotLoaded line={Boolean(links?.length)} reads={load} meanwhile={links?.length ? null : <PageWaits label="Loading linked sessions" />}>{error}</NotLoaded>}
-        {!links && !error && <PageWaits label="Loading linked sessions" />}
+        {error && <NotLoaded line={Boolean(links?.length)} reads={load} meanwhile={links?.length ? null : <Outlines of="linked" label="Loading linked sessions" />}>{error}</NotLoaded>}
+        {!links && !error && <Outlines of="linked" label="Loading linked sessions" />}
         {links?.length === 0 && !error && <Empty icon="linked" title="No linked sessions">Sessions that name this one show here.</Empty>}
         {LINK_GROUPS.map(({ id, title }) => {
           const group = items.filter((i) => i.status.group === id).sort(order)

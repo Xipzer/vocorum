@@ -7,13 +7,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { PageWaits } from './LoadingRows.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { handling } from './perf.ts'
 import { readyPictures } from './ready-pictures.ts'
-import { Waits } from './WaitRing.tsx'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 type Rect = { x: number; y: number; w: number; h: number }
 type Stroke = { color: string; width: number; points: Array<[number, number]> }
@@ -319,7 +318,7 @@ export function ImageEditor({ file, seen, natural, load, start = 'crop', onDone,
         {saveFailed && <FormError retry={() => void done()}>Couldn’t save the picture.</FormError>}
         <div ref={stage} className="image-editor-stage" inert={saving}>
           {failed && <p className="image-editor-failed" role="alert">This picture could not be opened here.</p>}
-          {!failed && !shown && <PageWaits label="Opening the picture" />}
+          {!failed && !shown && <p className="image-editor-loading" role="status"><WaitLine>Opening the picture</WaitLine></p>}
           {shown && size.w > 0 && (
             <div className={`image-editor-picture ${mode}`} style={{ width: size.w, height: size.h }}>
               {!img && <img src={seen} alt="" decoding="sync" draggable={false} style={{ width: turned ? size.h : size.w, height: turned ? size.w : size.h, rotate: `${shape.turn * 90}deg` }} />}

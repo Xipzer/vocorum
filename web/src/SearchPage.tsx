@@ -62,7 +62,7 @@ const SORT = { newest: 'Newest', oldest: 'Oldest', relevance: 'Most Relevant' } 
 import { navigationViewer } from './navigation-viewer.ts'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
-import { PageWaits } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { WaitLine } from './WaitRing.tsx'
 const recentKey = () => {
   const state = store.data.state
@@ -306,8 +306,6 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   }, [found.results])
   const results = unique.filter(destination)
   const total = legacy === null && searching ? 0 : found.total === null ? null : Math.max(0, found.total - (unique.length - results.length))
-  // Nothing of it stands yet: the one mark in the middle says so, and none beside the words.
-  const waits = searching && busy && total === null && !error
   const numbered = desktop && found.numbered
   const shape = tab === 'media' ? 'tile' : tab === 'links' || tab === 'files' ? 'find' : 'found'
   const resultPlace = useRef<ResultPlace | null>(null)
@@ -659,7 +657,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     <label className={`search search-page-field${q ? '' : ' blank'}`}>
       <span className={`search-mark${busy ? ' busy' : ''}`}>
         <Icon name="search" size={18} />
-        {busy && !waits && <span role="status" aria-label="Searching"><WaitLine /></span>}
+        {busy && <span role="status" aria-label="Searching"><WaitLine /></span>}
       </span>
       <span className="search-line" ref={line}><span className="search-words">
         {chip && (
@@ -924,7 +922,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             ) : (
               results.map(result)
             )}
-            {waits && <PageWaits label="Loading results" />}
+            {busy && total === null && !error && <Outlines of={shape} label="Loading results" />}
             {!numbered && <SearchPaging found={pager} of={shape} />}
             {total === 0 && !busy && !error && (
               // With no words typed the list is simply empty: there are none here.

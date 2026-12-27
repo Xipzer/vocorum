@@ -9,7 +9,6 @@ import { couldNotRead } from '../failure.ts'
 import { Icon } from '../icons.tsx'
 import { known, refused, useHubGone, useWhenBack } from '../known.ts'
 import { lastRead } from '../last-read.ts'
-import { PageWaits } from '../LoadingRows.tsx'
 import { Outlines } from '../Outlines.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { sessionActions } from '../session-actions.ts'
@@ -205,7 +204,7 @@ export function Timeline() {
     return () => { live = false; for (const stop of off) stop() }
   }, [since, until, today, again])
   useWhenBack(error !== null, () => setAgain((n) => n + 1))
-  const failed = error && <NotLoaded line={Boolean(days)} retry={() => setAgain((n) => n + 1)} meanwhile={days ? null : <PageWaits label="Loading the timeline" />}>{error}</NotLoaded>
+  const failed = error && <NotLoaded line={Boolean(days)} retry={() => setAgain((n) => n + 1)} meanwhile={days ? null : <Outlines of="days" label="Loading the timeline" />}>{error}</NotLoaded>
   const gone = useHubGone()
   const pick = (to: number) => setPicked(to === today ? null : to)
   const shown = days && all.slice(0, DAYS).map((s) => days.find((d) => d.since === s) ?? { since: s, devices: [] })
@@ -214,7 +213,7 @@ export function Timeline() {
     <div className="tl">
       {!recording && <p className="us-note tl-off">Recording is off. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('privacy')}>Open Settings</button></p>}
       {failed}
-      {!shown ? !error && <PageWaits label="Loading the timeline" /> : (
+      {!shown ? !error && <Outlines of="days" label="Loading the timeline" /> : (
         <>
           <Strip days={shown} picked={since} onPick={pick} />
           <div className="tl-head">

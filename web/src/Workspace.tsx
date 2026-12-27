@@ -11,7 +11,8 @@ import { Lightbox, PlainVideo, posterOf, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { useArrival } from './arrival.ts'
 import { NotLoaded } from './NotLoaded.tsx'
-import { Coming, PageWaits } from './LoadingRows.tsx'
+import { Coming } from './LoadingRows.tsx'
+import { PageOutline } from './Outlines.tsx'
 import { frameOf } from './sent-files.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
@@ -111,11 +112,11 @@ export function useText(url: string | null): FileText {
 export function TextWait({ problem, retry, away = false, share = 0 }: Pick<FileText, 'problem' | 'retry'> & { away?: boolean; share?: number }) {
   if (!problem) return (
     <>
-      <PageWaits label="Opening the document" />
-      {(away || share > 0) && <Coming share={share} away={away} />}
+      <PageOutline label="Opening the document" />
+      {(away || share > 0) && <Coming what="document" share={share} away={away} />}
     </>
   )
-  return <NotLoaded retry={retry} meanwhile={<PageWaits label="Opening the document" />}>{problem}</NotLoaded>
+  return <NotLoaded retry={retry} meanwhile={<PageOutline label="Opening the document" />}>{problem}</NotLoaded>
 }
 
 /** One picture, in its room from the start. */

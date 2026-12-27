@@ -11,21 +11,24 @@
    holds them only hands on how the list itself lays out its rows. Here is what is drawn in those boxes. */
 .outlines, .outline-rows { display: inherit; grid-column: 1 / -1; flex-flow: inherit; flex: 1 0 auto; align-items: inherit; gap: inherit; grid-template-columns: inherit; min-width: 0; }
 .outline-rows { pointer-events: none; }
+/* As a row that stands there itself (settings.css). */
+.settings-layer.phone .settings-heading + .outlines[data-of='setting'] { margin-top: 8px; }
 /* The words in them breathe with their list, not each for itself. */
 .outlines.outlines :is(.to-come, .shape-to-come) { animation: none; }
 .outlines .to-come { max-width: 100%; background: var(--skeleton); clip-path: inset(max(2px, 50% - 6px) 0 round 6px); }
 .outlines .to-come.name { background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 8.8%); }
 /* Words that may wrap: a bar for each line they take, however many those are on this width. */
 .outlines .to-come.said { display: inline; font-size: 0.72em; line-height: 0; white-space: normal; clip-path: none; vertical-align: baseline; border-radius: 6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-/* Choices on their way: the small V in the middle of the room they will take. */
-.outlines[data-menu] { position: relative; }
-.outlines[data-menu] > .outline-rows { visibility: hidden; }
-.outlines[data-menu] > .loading-mark { position: absolute; inset: 0; margin: auto; }
 /* A long list's outline fades towards its foot: how many there are is not known yet. */
 .outlines[data-long] { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
 
+.page-outline { flex: 1; display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 24px 20px; }
+.page-outline > div { display: flex; flex-direction: column; gap: 8px; }
+.page-outline .skeleton-bar { height: 10px; margin: 0; border-radius: 5px; }
+.page-outline .skeleton-bar.name { height: 16px; border-radius: 8px; }
+
 /* What is there within a moment shows no sign that it was waited for; its room is kept from the start.
    A screen has the sign for itself, so a whole page's mark (LoadingMark) does not wait. */
-.outlines, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
-:where(html:not([data-motion='reduce'])) .outlines:not([data-menu]) { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
+.outlines, .page-outline, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
+:where(html:not([data-motion='reduce'])) :is(.outlines, .page-outline) { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
 @keyframes loading-wait { from { visibility: hidden; } }

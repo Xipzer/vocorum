@@ -1,4 +1,4 @@
-// The settings and windows that ask the hub first: the mark, or a row in outline where the page stands already, and what was there last
+// The settings and windows that ask the hub first: the outline of what comes, in its place, and what was there last
 // at once when the page is opened again (loading-states.browser.test.ts has the rule).
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page, Route } from 'playwright-core'
@@ -27,7 +27,7 @@ for (const [name, url, label, there] of [
   ['Secrets', /\/client\/secrets$/, 'Loading your secrets', 'text=No secrets yet.'],
   ['Setup and health', /\/client\/setup\/health/, 'Checking setup and health', '.settings-health-row:not(.outlines *)'],
   ['Updates', /\/client\/devices$/, 'Loading your devices', null],
-] as const) test.skipIf(!behaviour)(`computer: ${name} waits and is there at once the second time`, async () => {
+] as const) test.skipIf(!behaviour)(`computer: ${name} waits as an outline and is there at once the second time`, async () => {
   const p = await f.page('desktop')
   try {
     const read = await held(p, url)

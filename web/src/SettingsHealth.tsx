@@ -13,7 +13,7 @@ import { EveryBrowser } from './EveryBrowser.tsx'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
-import { PageWaits } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { useWhenCut } from './hub-away.ts'
 import { known, useKnown, useWhenBack } from './known.ts'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
@@ -269,9 +269,9 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         }
       />
       {failed && (failed.unread && !health
-        ? <NotLoaded line retry={failed.retry} meanwhile={<PageWaits label="Checking setup and health" />}>{failed.text}</NotLoaded>
+        ? <NotLoaded line retry={failed.retry} meanwhile={<Outlines of="health" label="Checking setup and health" />}>{failed.text}</NotLoaded>
         : <FormError retry={failed.retry}>{failed.text}</FormError>)}
-      {!health && checking && <PageWaits label="Checking setup and health" />}
+      {!health && checking && <Outlines of="health" label="Checking setup and health" />}
       {health && groups((r) => !r.ignored && needed.has(r.id), true)}
       <ExtrasGroup shown={!!health} />
       {health && fine + hidden > 0 && (

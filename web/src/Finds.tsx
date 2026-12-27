@@ -18,7 +18,6 @@ import { when } from './Panels.tsx'
 import { authorName, grantGuard, machineOf, store, useGrant, useStore } from './store.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
-import { PageWaits } from './LoadingRows.tsx'
 import { Outlines, type OutlineOf } from './Outlines.tsx'
 import { keepFrom, usePlaceBack } from './list-place.ts'
 import { scrollerOf } from './scroller.ts'
@@ -185,8 +184,8 @@ export function SearchPaging({ found, of }: { found: ReturnType<typeof useFinds>
     near.observe(el)
     return () => near.disconnect()
   }, [rest, busy, results])
-  const wait = <Outlines of={of} label="Loading more" />
-  if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more} meanwhile={results.length ? wait : <PageWaits label="Searching" />}>{error}</NotLoaded>
+  const wait = <Outlines of={of} rows={of === 'tile' ? 6 : 3} label="Loading more" />
+  if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more} meanwhile={results.length ? wait : <Outlines of={of} label="Searching" />}>{error}</NotLoaded>
   return rest ? <div ref={edge}>{wait}</div> : null
 }
 
@@ -350,7 +349,7 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   }
   return (
     <div ref={body} className="panel-body finds">
-      {busy && total === null && <PageWaits label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
+      {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
       {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={all && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
       <SearchPaging found={found} of={kind === 'media' ? 'tile' : 'find'} />
       {none && !error && (

@@ -120,7 +120,7 @@ test.skipIf(!behaviour)('the mark of a page that loads stands in the middle of i
   try {
     // No answer comes for the docked chats here: the page stays as it is while it asks.
     await f.go(p, '#/x/docked')
-    const mark = p.locator('.dock-page > .page-waits .loading-mark')
+    const mark = p.locator('.dock-page > .loading-mark')
     await mark.waitFor()
     const [m, page, head] = [await box(mark), await box(p.locator('.dock-page')), await box(p.locator('.dock-page > .chat-header'))]
     expect(Math.abs((m.left + m.right) / 2 - (page.left + page.right) / 2)).toBeLessThanOrEqual(1)

@@ -25,7 +25,8 @@ import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { timeZone } from './time-format.ts'
 import { isPhone } from './viewport.ts'
-import { Coming, PageWaits } from './LoadingRows.tsx'
+import { Coming } from './LoadingRows.tsx'
+import { PageOutline } from './Outlines.tsx'
 import { usePageArrival } from './page-arrival.ts'
 import { TextWait, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
@@ -428,8 +429,8 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           {arrival.problem ? <TextWait problem={arrival.problem} retry={arrival.retry} /> : (
             <>
               <Frame key={identity} ref={frame} className="wsp-frame" src={arrival.src!} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} onLoad={arrival.onLoad} />
-              {!arrival.here && <PageWaits label="Loading the page" />}
-              {arrival.coming && <Coming {...arrival.coming} what={arrival.here ? arrival.coming.what : undefined} />}
+              {!arrival.here && <PageOutline label="Loading the page" />}
+              {arrival.coming && <Coming {...arrival.coming} />}
             </>
           )}
         </div>

@@ -149,9 +149,10 @@ export const UNSEEN: Unseen[] = [
   [/orientation: landscape/, 'a phone on its side (phone-attach-sheet)'],
   [/html\[data-kb-overlay\]/, 'a phone with the keyboard over the list'],
   // --- there for a moment
+  [/\.outlines\[data-of=/, 'a page whose rows are on their way'],
   [/\.wait-pending/, 'what goes on, before its list is there'],
-  [/\.page-waits/, 'a room in which nothing stands yet (loading-shape)'],
-  [/\.outlines\[data-menu\]/, 'the choices of a menu on their way (loading-shape)'],
+  [/\.modal-body > \.loading-mark/, 'a dialog whose content is on its way'],
+  [/\.page-outline/, 'a page of the Workspace on its way (workspace-loading)'],
   [/\.wsl-look > i/, 'a row of the Workspace, its picture on its way'],
   [/\.search-mark\.busy/, 'a search on its way'],
   [/^\[data-back\] \.splash/, 'the app that comes back from an update (update-way)'],

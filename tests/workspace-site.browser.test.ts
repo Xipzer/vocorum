@@ -112,7 +112,7 @@ test.skipIf(!behaviour)('a site on its way has the outline of a page until it an
   await pop(p).getByRole('status', { name: 'Opening the site' }).waitFor()
   expect(await pop(p).locator('.wss-frame').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
   answer()
-  await expect.poll(() => pop(p).locator('.wss-stage').evaluate((el) => [el.hasAttribute('data-waiting'), el.querySelectorAll('.page-waits').length])).toEqual([false, 0])
+  await expect.poll(() => pop(p).locator('.wss-stage').evaluate((el) => [el.hasAttribute('data-waiting'), el.querySelectorAll('.outlines').length])).toEqual([false, 0])
   await p.context().close()
 }, 60_000)
 

@@ -178,7 +178,7 @@ test.skipIf(!behaviour)('a chat this device has not, opened without the hub: its
     await p.getByRole('tab', { name: 'Media' }).click()
     await p.waitForTimeout(3000)
     expect(await failed(), 'errors on its page').toBe(0)
-    expect(await p.getByRole('status', { name: 'Searching' }).count()).toBe(1)
+    expect(await p.locator('.outlines[data-of=tile]').locator('visible=true').count()).toBe(1)
     await p.evaluate(() => history.back())
     // The hub answers, its events are not there yet.
     await hub.near()
