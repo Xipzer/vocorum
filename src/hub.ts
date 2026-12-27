@@ -68,6 +68,7 @@ import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
 import { Updates, versionDate } from './updates.ts'
 import { AddComputer } from './add-computer.ts'
+import { AgentCertificates } from './agent-cert.ts'
 import { AgentUpdate } from './agent-update.ts'
 import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
@@ -266,6 +267,7 @@ export class Hub {
   readonly community: Community
   readonly updates: Updates
   readonly agentUpdate: AgentUpdate
+  private readonly agentCertificates: AgentCertificates
   readonly voiceNotes: VoiceNotes
   readonly nightCopies: NightCopies
   private portWatch: NodeJS.Timeout | null = null
@@ -516,6 +518,7 @@ export class Hub {
     this.updates = new Updates(this)
     this.friendApps = new FriendReleases(this.apps, paths.apps, this.updates.publisher)
     this.agentUpdate = new AgentUpdate(this)
+    this.agentCertificates = new AgentCertificates(this)
     this.voiceNotes = new VoiceNotes(this)
     this.nightCopies = new NightCopies(this)
     this.liveRuns = new LiveRuns(this)
@@ -732,6 +735,8 @@ export class Hub {
     // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
     void rebuildOldWaveforms(this).catch((error) => console.error('[voice]', error))
     await timed('private listener', () => this.privateListener?.start())
+    // After it: it may have made a new certificate.
+    void this.agentCertificates.start().catch((error) => console.error('[agents]', error))
     await timed('workspace sites', () => this.workspace.sites.start())
     closeOthers()
     await timed('workspace pages', () => this.workspace.pages.start())
@@ -831,6 +836,7 @@ export class Hub {
     this.linkPreviews.stop()
     this.updates.close()
     this.agentUpdate.close()
+    this.agentCertificates.close()
     this.voiceNotes.close()
     await this.nightCopies.stop()
     if (this.portWatch) clearInterval(this.portWatch)

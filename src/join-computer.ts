@@ -15,7 +15,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { typed } from './ask.ts'
-import { botEnv, notCounted, websiteLine, type HubPaths } from './config.ts'
+import { botEnv, notCounted, trusting, websiteLine, type HubPaths } from './config.ts'
 import { firstStart } from './first-start.ts'
 import { agentEnv, findKimaki, hasPrograms, installPrograms, kimakiArgs, kimakiCommand, kimakiService, ownPrograms, PROGRAMS, PROGRAMS_SIZE, runBy, startKimaki, tooLittleRoom } from './kimaki-setup.ts'
 import { NAME } from './machine-names.ts'
@@ -160,7 +160,7 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
       if (answer.status === 200 && NAME.test(machine ?? '') && /^[\w-]{1,64}$/.test(clientId ?? '') && /^[0-9a-f]{64}$/.test(secret ?? '') && /^\d{1,20}$/.test(botUserId ?? '')) {
         state.machine = machine!
         const { text } = await agentEnv(paths, { command: await kimaki(paths) })
-        writeWhole(envFile(), `${botEnv({ publicUrl: at(state), botUserId: botUserId! }, { clientId: clientId!, secret: secret! }, { local: false })}${text}`)
+        writeWhole(envFile(), trusting(`${botEnv({ publicUrl: at(state), botUserId: botUserId! }, { clientId: clientId!, secret: secret! }, { local: false })}${text}`, caFile(paths)))
         keep()
         break
       }
@@ -170,7 +170,7 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
     }
   } else {
     const text = await runBy(paths, fs.readFileSync(envFile(), 'utf8'), await kimaki(paths))
-    writeWhole(envFile(), notCounted(text.replace(/^KIMAKI_GATEWAY_PROXY_URL=.*$/m, () => `KIMAKI_GATEWAY_PROXY_URL=${at(state).replace(/^http/, 'ws')}`).replace(/^KIMAKI_WEBSITE_URL=.*$/m, () => websiteLine(at(state)))))
+    writeWhole(envFile(), trusting(notCounted(text.replace(/^KIMAKI_GATEWAY_PROXY_URL=.*$/m, () => `KIMAKI_GATEWAY_PROXY_URL=${at(state).replace(/^http/, 'ws')}`).replace(/^KIMAKI_WEBSITE_URL=.*$/m, () => websiteLine(at(state)))), caFile(paths)))
   }
   fs.mkdirSync(paths.ca, { recursive: true, mode: 0o700 })
   writeWhole(caFile(paths), pem)
@@ -180,9 +180,9 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   if (key) await stopHere(paths, machine)
   // A hub from before this does not name its server: the agent then greets as it always did.
   const { guild } = (await call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']).catch(() => ({ body: {} as Record<string, unknown> }))).body
-  if (typeof guild === 'string') await firstStart(paths, { machine, command: await kimaki(paths), ca: caFile(paths), guild })
+  if (typeof guild === 'string') await firstStart(paths, { machine, command: await kimaki(paths), guild })
   const logged = logSize(paths)
-  await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths, machine), ca: caFile(paths), keep: false })
+  await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths, machine), keep: false })
   log('Waiting for its first start (this can take a few minutes)...')
   return { machine, online: await comesOnline(paths, () => call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']), log, logged) }
 }

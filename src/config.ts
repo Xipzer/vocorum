@@ -257,5 +257,23 @@ const NOT_COUNTED = 'KIMAKI_STRADA_ENABLED=0'
 export const notCounted = (env: string) => (/^KIMAKI_STRADA_ENABLED=/m.test(env) ? env : env.replace(/^KIMAKI_BOT_TOKEN=.*$/m, (line) => `${line}\n${NOT_COUNTED}`))
 /** An agent set up before the hub did: its line named a port where nothing answers. Read when it next starts. */
 const askingTheHub = (env: string, port: number) => env.replace(/^KIMAKI_WEBSITE_URL=http:\/\/127\.0\.0\.1:9$/m, () => websiteLine(`http://127.0.0.1:${port}`))
-/** The env file of an agent on the hub's computer, as an earlier version wrote it, with what is written today. */
-export const mendedEnv = (env: string, port: number) => notCounted(askingTheHub(env, port))
+
+/** The certificate that signs for the hub's own address, which its files have once devices come in. Null: none do. */
+export const hubCertificate = (config: Pick<HubConfig, 'privateListener'>, paths: Pick<HubPaths, 'ca'>) => (config.privateListener ? path.join(paths.ca, 'ca.crt') : null)
+/** By this Node trusts one more certificate, in an agent's env file: every way of starting it reads that. */
+export const TRUSTED = 'NODE_EXTRA_CA_CERTS'
+const TRUST_LINE = new RegExp(`^${TRUSTED}=(.*)$`, 'm')
+/** The person's own choice, or another tool's. A hub's that is gone is none: that hub was put back in another place. */
+export const trustsAnother = (file: string, ca: string) => file !== ca && !(/[\\/]ca[\\/]ca\.crt$/.test(file) && !fs.existsSync(file))
+/** An agent's env file, so that it trusts this certificate. */
+export function trusting(env: string, ca: string | null): string {
+  if (!ca) return env
+  const named = TRUST_LINE.exec(env)?.[1], line = `${TRUSTED}=${ca}`
+  if (named === undefined) return env.replace(/^KIMAKI_BOT_TOKEN=.*$/m, (login) => `${login}\n${line}`)
+  return trustsAnother(named, ca) ? env : env.replace(TRUST_LINE, () => line)
+}
+
+/** The env file of an agent on the hub's computer, as an earlier version wrote it, with what is written today. One with
+ *  another address of the hub is on its way to another computer, where this certificate has another place. */
+export const mendedEnv = (env: string, port: number, ca: string | null = null) =>
+  notCounted(askingTheHub(/^KIMAKI_GATEWAY_PROXY_URL=ws:\/\/127\.0\.0\.1:/m.test(env) ? trusting(env, ca) : env, port))

@@ -173,7 +173,8 @@ address.
 - **A Kimaki of the person's own on the hub machine, instead of that one:**
   `vocorum kimaki setup <machine> --kimaki <path>` mints the bot token into `~/.vocorum/<machine>.env`, makes the data folder
   `~/.vocorum/kimaki-data`, picks a free `KIMAKI_LOCK_PORT`, writes the
-  `kimaki-hub` service (with `KillMode=mixed` and the CA) and starts it. It refuses
+  `kimaki-hub` service (with `KillMode=mixed`) and starts it. The hub's CA goes into that `.env` file,
+  also when the devices are added later. It refuses
   if the machine already has a hub bot or the service exists. On its first start Kimaki opens an
   onboarding thread and starts a model run on a free model with a low limit:
   set the person's usual model with `/model` in the app. A plain Kimaki from npm is replaced by the hub's

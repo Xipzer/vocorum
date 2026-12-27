@@ -113,6 +113,7 @@ test('a line and its code add a computer, whose agent is online with a key of it
   for (const file of fs.readdirSync(paths.root).filter((f) => fs.statSync(path.join(paths.root, f)).isFile())) expect(fs.readFileSync(path.join(paths.root, file), 'utf8')).not.toContain(l.code)
   expect(said.join('\n')).not.toMatch(new RegExp(`${l.code}|${readEnv(env)['KIMAKI_BOT_TOKEN']!.split(':')[1]}`))
   expect(readEnv(env)['KIMAKI_GATEWAY_PROXY_URL']).toBe(`wss://127.0.0.1:${hub.privateListener!.port}`)
+  expect(readEnv(env)['NODE_EXTRA_CA_CERTS']).toBe(path.join(paths.ca, 'ca.crt'))
   await owner.json('/client/computers/seen', { method: 'POST', json: { name: 'desk-pc' } })
   expect((await list()).added[0]!.news).toBe(false)
   ws.close()

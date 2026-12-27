@@ -285,6 +285,9 @@ export function serviceName(paths: HubPaths) {
   const base = path.basename(paths.root).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'hub'
   return `vocorum-${base}`
 }
+/** The service of its agent, or of its admin agent. */
+export const agentServiceName = (paths: HubPaths, admin = false) =>
+  admin ? `kimaki-${serviceName(paths)}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin') : `kimaki-${serviceName(paths)}`.replace(/^kimaki-vocorum$/, 'kimaki-hub')
 
 /** Linux: whether this account's services start with the computer and go on when nobody is logged in. */
 export const lingers = async () => (await out('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger']))?.includes('yes') ?? false
@@ -308,6 +311,7 @@ export async function serviceManager(): Promise<'systemd' | 'launchd' | 'task' |
 
 export type AgentService = { name: string; description: string; command: string[]; envFile: string; env: Record<string, string>; cwd: string; log: string; after?: string; pid: string }
 
+const taskFile = (root: string, service: string) => path.join(root, `${service}.vbs`)
 export const systemdFile = (service: string) => path.join(os.homedir(), `.config/systemd/user/${service}.service`)
 
 export function readEnv(file: string): Record<string, string> {
@@ -416,19 +420,74 @@ export async function stopAgent(service: { name: string; pid: string; port: numb
     const pid = await pidOnPort(service.port)
     if (pid) await out('taskkill', ['/PID', String(pid), '/T', '/F'])
   }
-  const gone = async (is: () => Promise<boolean>, ms: number) => {
-    const until = performance.now() + ms
-    while (!(await is()) && performance.now() < until) await new Promise((r) => setTimeout(r, 250))
-    return is()
-  }
   if (manager === 'launchd') await gone(async () => (await launchdState(service.name)) === null, 20_000)
   if (manager === 'task') await gone(async () => (await pidOnPort(service.port)) === null, 10_000)
   fs.rmSync(startFile(service.pid), { force: true })
-  const pid = runningPid(service.pid)
+  await endBackground(service.pid)
+}
+
+const gone = async (is: () => Promise<boolean>, ms: number) => {
+  const until = performance.now() + ms
+  while (!(await is()) && performance.now() < until) await new Promise((r) => setTimeout(r, 250))
+  return is()
+}
+
+async function endBackground(file: string) {
+  const pid = runningPid(file)
   if (!pid) return
   process.kill(pid)
-  if (!(await gone(async () => runningPid(service.pid) === null, 20_000))) process.kill(pid, 'SIGKILL')
-  fs.rmSync(service.pid, { force: true })
+  if (!(await gone(async () => runningPid(file) === null, 20_000))) process.kill(pid, 'SIGKILL')
+  fs.rmSync(file, { force: true })
+}
+
+/** What starts the agent with this env file here, by itself: the value it gives a variable, and when it was written. Null: nothing the hub knows of. */
+export function definedFor(service: Pick<AgentService, 'name' | 'pid' | 'envFile'>, variable: string): { value: string | null; at: number } | null {
+  const begun = startFile(service.pid), background = fs.existsSync(begun)
+  const file = background ? begun : process.platform === 'darwin' ? launchdFile(service.name) : WINDOWS ? taskFile(path.dirname(service.pid), service.name) : systemdFile(service.name)
+  if (!fs.existsSync(file)) return null
+  const at = fs.statSync(file).mtimeMs, text = fs.readFileSync(file, WINDOWS && !background ? 'utf16le' : 'utf8')
+  if (background) {
+    // One that cannot be read starts nothing.
+    try {
+      const { envFile, env } = JSON.parse(text) as AgentService
+      return envFile === service.envFile ? { value: env[variable] ?? null, at } : null
+    } catch {
+      return null
+    }
+  }
+  if (!text.includes(process.platform === 'darwin' ? xml(service.envFile) : service.envFile)) return null
+  if (process.platform === 'darwin') return { value: new RegExp(`<key>${variable}</key>\\s*<string>([^<]*)</string>`).exec(text)?.[1] ?? null, at }
+  if (WINDOWS) return { value: new RegExp(`^env\\("${variable}"\\) = "(.*?)"\\r?$`, 'm').exec(text)?.[1] ?? null, at }
+  // What `systemctl edit` adds stands beside it.
+  const beside = fs.existsSync(`${file}.d`) ? fs.readdirSync(`${file}.d`).filter((name) => name.endsWith('.conf')).sort().map((name) => fs.readFileSync(path.join(`${file}.d`, name), 'utf8')) : []
+  return { value: [...[text, ...beside].join('\n').matchAll(new RegExp(`^Environment=.*?\\b${variable}=([^"'\\s]+)`, 'gm'))].at(-1)?.[1] ?? null, at }
+}
+
+/** Whether an agent runs; null where its service manager does not say. */
+export async function agentRuns(service: Pick<AgentService, 'name' | 'pid'>): Promise<boolean | null> {
+  if (runningPid(service.pid)) return true
+  if (fs.existsSync(startFile(service.pid))) return false
+  if (process.platform !== 'linux') return (await agentServiceState(service.name)) === 'running'
+  if (!fs.existsSync(systemdFile(service.name))) return false
+  // It ends with an error for one that is off, and says so all the same.
+  const said = await run('systemctl', ['--user', 'is-active', service.name], { timeout: 8000 }).then((r) => r.stdout, (e: { stdout?: string }) => e.stdout ?? '')
+  return said.trim() ? /^(active|reloading)$/.test(said.trim()) : null
+}
+
+/** Stops an agent and starts it as it was started before, with what its env file says now. */
+export async function restartAgent(service: { name: string; pid: string; port: number }): Promise<void> {
+  const begun = startFile(service.pid)
+  if (fs.existsSync(begun)) {
+    const before = JSON.parse(fs.readFileSync(begun, 'utf8')) as AgentService
+    await endBackground(service.pid)
+    await startAgent(before, path.dirname(service.pid), { service: false })
+    return
+  }
+  // systemd goes on with it also when the hub ends meanwhile.
+  if (process.platform === 'linux') return void (await run('systemctl', ['--user', 'restart', '--no-block', service.name], { timeout: 30_000 }))
+  await stopAgent(service)
+  if (process.platform === 'darwin') await loadLaunchd(service.name)
+  else if ((await out('schtasks', ['/Run', '/TN', taskName(service.name)])) === null) throw new Error(`schtasks could not start ${taskName(service.name)}`)
 }
 
 async function installAgentService(service: AgentService, root: string, keep: boolean): Promise<string> {
@@ -455,7 +514,7 @@ async function installAgentService(service: AgentService, root: string, keep: bo
     return `launchd agent ${launchdLabel(service.name)}`
   }
   if (WINDOWS) {
-    const file = path.join(root, `${service.name}.vbs`)
+    const file = taskFile(root, service.name)
     fs.writeFileSync(file, agentLauncher(service))
     await registerTask(service.name, file, service.description)
     await out('schtasks', ['/End', '/TN', taskName(service.name)])

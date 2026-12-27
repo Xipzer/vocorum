@@ -1,0 +1,282 @@
+// The agents on the hub's computer trust the certificate the hub makes for the person's devices, also where the devices
+// came after the agent. Made-up agents, a stand-in systemctl and a hub in a folder of its own: nothing here touches this
+// computer's services.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { AgentCertificates } from '../src/agent-cert.ts'
+import { mendedEnv, trusting } from '../src/config.ts'
+import { kimakiSetup } from '../src/kimaki-setup.ts'
+import { agentLauncher, readEnv, runningPid, startAgent, systemdFile } from '../src/platform.ts'
+import { startTestHub, waitFor } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'] }
+const linux = process.platform === 'linux'
+const at = (...name: string[]) => path.join(t.paths.root, ...name)
+const ca = () => at('ca', 'ca.crt')
+const lines = (file: string) => (fs.existsSync(at(file)) ? fs.readFileSync(at(file), 'utf8').trim().split('\n') : [])
+const pid = () => runningPid(at('kimaki.pid'))
+const trusts = (machine = 'desk') => readEnv(at(`${machine}.env`))['NODE_EXTRA_CA_CERTS']
+const config = () => t.hub.options.config
+const setup = () => kimakiSetup(config(), t.paths, { machine: 'desk', guilds: [], kimaki: at('bin', 'kimaki'), service: true, extraArgs: [] })
+const devices = (on: boolean) => { config().privateListener = on ? { address: '127.0.0.1', port: 0, httpPort: null, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } : null }
+const certificate = (text: string) => { fs.mkdirSync(at('ca'), { recursive: true }); fs.writeFileSync(ca(), text) }
+
+// systemctl notes what it is asked; `state` is what it says of a service, null where there is none on this computer.
+const systemctl = (state: string | null) => fs.writeFileSync(at('bin', 'systemctl'), `#!/bin/sh
+${state === null ? 'exit 1' : `echo "$*" >> "${at('asked')}"
+case "$*" in *is-active*) echo ${state}; [ ${state} = active ] || exit 3 ;; esac`}
+`, { mode: 0o755 })
+const restarts = () => lines('asked').filter((line) => / restart /.test(line))
+
+/** A start of the hub, and its looks after that. */
+async function hubStarts(looks = 2) {
+  const agents = new AgentCertificates(t.hub, 3_600_000)
+  await agents.start()
+  const watched = agents.waiting
+  for (let i = 0; i < looks; i++) await agents.tick()
+  const after = agents.waiting
+  agents.close()
+  return { watched, after }
+}
+
+beforeAll(async () => {
+  t = await startTestHub()
+  fs.mkdirSync(at('bin'))
+  // It notes with what it was started.
+  fs.writeFileSync(at('bin', 'kimaki'), `#!/bin/sh\necho "$$ $NODE_EXTRA_CA_CERTS" >> "${at('ran')}"\nexec sleep 600\n`, { mode: 0o755 })
+  systemctl(null)
+  Object.assign(process.env, { PATH: `${at('bin')}${path.delimiter}${saved.PATH}`, HOME: t.paths.root })
+  delete process.env['NODE_EXTRA_CA_CERTS']
+}, 60_000)
+const end = async (file: string) => {
+  const running = runningPid(at(file))
+  if (running) process.kill(running)
+  await waitFor(() => runningPid(at(file)) === null)
+}
+beforeEach(async () => {
+  await end('kimaki.pid')
+  for (const file of fs.readdirSync(t.paths.root).filter((name) => /\.env$|^(kimaki|admin-kimaki)\.|^agent-cert|^ran$|^asked$|^\.config$|^Library$|^loaded$/.test(name))) fs.rmSync(at(file), { recursive: true })
+  for (const bot of (await t.hub.store.listBots()).filter((b) => !b.revokedAt)) await t.hub.store.revokeBot(bot.machine)
+  systemctl(null)
+  devices(false)
+  certificate('one')
+})
+afterAll(async () => {
+  await end('kimaki.pid')
+  Object.assign(process.env, saved)
+  await t?.cleanup()
+})
+
+test.skipIf(!linux)('agent first, devices later: it gets the certificate and is started again once, when it has nothing to do', async () => {
+  await setup()
+  const first = pid()
+  expect(trusts()).toBeUndefined()
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect([trusts(), pid()]).toEqual([undefined, first])
+
+  devices(true)
+  const list = vi.spyOn(t.hub.sessions, 'list')
+  try {
+    for (const session of [{ state: 'busy' }, { state: 'waiting' }, { state: 'done', activity: { workers: true } }]) {
+      list.mockReturnValue([{ machine: 'Desk', ...session }] as never)
+      expect(await hubStarts()).toEqual({ watched: true, after: true })
+      expect([trusts(), pid()]).toEqual([ca(), first])
+    }
+    list.mockReturnValue([{ machine: 'laptop', state: 'busy' }] as never)
+    expect(await hubStarts()).toEqual({ watched: true, after: false })
+  } finally { list.mockRestore() }
+  const second = pid()
+  expect(second).not.toBeNull()
+  expect(second).not.toBe(first)
+  await expect.poll(() => lines('ran')).toEqual([`${first} `, `${second} ${ca()}`])
+
+  for (let i = 0; i < 2; i++) expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect(pid()).toBe(second)
+
+  // The hub made another one, for a new name: the file has its old name, and who runs still trusts the old one.
+  certificate('two')
+  expect(await hubStarts()).toEqual({ watched: true, after: false })
+  expect(pid()).not.toBe(second)
+  const third = pid()
+  await hubStarts()
+  expect(pid()).toBe(third)
+})
+
+test.skipIf(!linux)('devices first: the agent has it from its first start, and is not started again', async () => {
+  devices(true)
+  const { command } = await setup()
+  const first = pid()
+  await expect.poll(() => lines('ran')).toEqual([`${first} ${ca()}`])
+  // Typed by hand it comes from the same file.
+  expect(command).toContain(at('desk.env'))
+  expect(command).not.toContain('NODE_EXTRA_CA_CERTS')
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect(pid()).toBe(first)
+})
+
+test.skipIf(!linux)('one that is stopped gets it for its next start, and stays stopped', async () => {
+  await setup()
+  await end('kimaki.pid')
+  devices(true)
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect([trusts(), pid()]).toEqual([ca(), null])
+  await setup()
+  const first = pid()
+  await expect.poll(() => lines('ran').at(-1)).toBe(`${first} ${ca()}`)
+  await hubStarts()
+  expect(pid()).toBe(first)
+})
+
+test.skipIf(!linux)('as a service: started again by its service manager, once; one set up with the certificate not at all', async () => {
+  systemctl('active')
+  await setup()
+  devices(true)
+  expect(await hubStarts()).toEqual({ watched: true, after: false })
+  const name = path.basename(fs.readdirSync(at('.config/systemd/user')).find((file) => file.endsWith('.service'))!, '.service')
+  expect(restarts()).toEqual([`--user restart --no-block ${name}`])
+  await hubStarts()
+  expect(restarts()).toHaveLength(1)
+
+  // As an earlier version set it up, after the devices: in its service, not in its file.
+  const unit = systemdFile(name), env = fs.readFileSync(at('desk.env'), 'utf8')
+  const earlier = () => {
+    fs.rmSync(at('agent-cert.json'))
+    fs.rmSync(at('asked'))
+    fs.writeFileSync(at('desk.env'), env.replace(/^NODE_EXTRA_CA_CERTS=.*\n/m, ''))
+    fs.writeFileSync(unit, fs.readFileSync(unit, 'utf8').replace(/^(Environment=NODE_EXTRA_CA_CERTS=.*\n)?ExecStart/m, `Environment=NODE_EXTRA_CA_CERTS=${ca()}\nExecStart`))
+  }
+  const old = new Date(Date.now() - 60_000)
+  earlier()
+  fs.utimesSync(ca(), old, old)
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect([trusts(), restarts()]).toEqual([ca(), []])
+  // The certificate is a newer one than its service.
+  earlier()
+  fs.utimesSync(unit, old, old)
+  fs.utimesSync(ca(), new Date(), new Date())
+  expect(await hubStarts()).toEqual({ watched: true, after: false })
+  expect(restarts()).toHaveLength(1)
+})
+
+test.skipIf(!linux)('a service manager that says nothing is asked again; a service that is off is left off', async () => {
+  systemctl('active')
+  await setup()
+  devices(true)
+  systemctl('')
+  expect(await hubStarts()).toEqual({ watched: true, after: true })
+  systemctl('inactive')
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect(restarts()).toEqual([])
+})
+
+// A stand-in launchctl: an agent is loaded from bootstrap to bootout, and runs all that time.
+test.skipIf(!linux)('on a Mac: agent first, devices later, then a new certificate', async () => {
+  const system = Object.getOwnPropertyDescriptor(process, 'platform')!
+  fs.writeFileSync(at('bin', 'plutil'), '#!/bin/sh\n', { mode: 0o755 })
+  fs.writeFileSync(at('bin', 'launchctl'), `#!/bin/sh
+case "$1" in
+  print) [ -f "${at('loaded')}" ] || exit 113; echo "	state = running" ;;
+  bootstrap) echo "$1" >> "${at('asked')}"; touch "${at('loaded')}" ;;
+  bootout) echo "$1" >> "${at('asked')}"; rm -f "${at('loaded')}" ;;
+esac
+`, { mode: 0o755 })
+  Object.defineProperty(process, 'platform', { ...system, value: 'darwin' })
+  try {
+    await setup()
+    expect(lines('asked')).toEqual(['bootstrap'])
+    devices(true)
+    expect(await hubStarts()).toEqual({ watched: true, after: false })
+    expect([trusts(), lines('asked')]).toEqual([ca(), ['bootstrap', 'bootout', 'bootstrap']])
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    // Set up by an earlier version, which had it in the plist alone.
+    const dir = at('Library/LaunchAgents'), plist = path.join(dir, fs.readdirSync(dir)[0]!)
+    fs.writeFileSync(plist, fs.readFileSync(plist, 'utf8').replace('<key>PATH</key>', `<key>NODE_EXTRA_CA_CERTS</key><string>${ca()}</string><key>PATH</key>`))
+    fs.rmSync(at('agent-cert.json'))
+    const old = new Date(Date.now() - 60_000)
+    fs.utimesSync(ca(), old, old)
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    certificate('two')
+    expect(await hubStarts()).toEqual({ watched: true, after: false })
+    expect(lines('asked')).toHaveLength(5)
+    fs.writeFileSync(plist, fs.readFileSync(plist, 'utf8').replace(ca(), at('his.pem')))
+    fs.writeFileSync(at('desk.env'), fs.readFileSync(at('desk.env'), 'utf8').replace(/^NODE_EXTRA_CA_CERTS=.*\n/m, ''))
+    expect(await hubStarts()).toEqual({ watched: false, after: false })
+    expect(trusts()).toBeUndefined()
+  } finally {
+    Object.defineProperty(process, 'platform', system)
+    for (const name of ['launchctl', 'plutil']) fs.rmSync(at('bin', name))
+  }
+}, 20_000)
+
+test.skipIf(!linux)('a hub that ended while it started an agent again starts it at its next start', async () => {
+  await setup()
+  devices(true)
+  await hubStarts(0)
+  const note = JSON.parse(fs.existsSync(at('agent-cert.json')) ? fs.readFileSync(at('agent-cert.json'), 'utf8') : '{}')
+  fs.writeFileSync(at('agent-cert.json'), JSON.stringify({ ...note, starting: 'desk' }))
+  await end('kimaki.pid')
+  expect(await hubStarts()).toEqual({ watched: true, after: false })
+  expect(pid()).not.toBeNull()
+  const running = pid()
+  await hubStarts()
+  expect(pid()).toBe(running)
+})
+
+test.skipIf(!linux)('the admin agent gets it too', async () => {
+  const service = { name: 'admin-try', description: 'Admin', command: [at('bin', 'kimaki')], envFile: at('admin.env'), env: {}, cwd: t.paths.root, log: at('admin-kimaki.log'), pid: at('admin-kimaki.pid') }
+  fs.writeFileSync(service.envFile, `KIMAKI_BOT_TOKEN=a:b\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:1\nKIMAKI_LOCK_PORT=29971\n`)
+  await startAgent(service, t.paths.root, { service: false })
+  const first = runningPid(service.pid)
+  try {
+    devices(true)
+    await hubStarts()
+    expect(runningPid(service.pid)).not.toBe(first)
+    await expect.poll(() => lines('ran').at(-1)).toBe(`${runningPid(service.pid)} ${ca()}`)
+  } finally { await end('admin-kimaki.pid') }
+})
+
+test.skipIf(!linux)('what the person wrote himself stays, in the file or in the service, and nothing is started for it', async () => {
+  systemctl('active')
+  await setup()
+  const his = at('bundle.pem'), before = fs.readFileSync(at('desk.env'), 'utf8')
+  fs.writeFileSync(at('desk.env'), `${before}NODE_EXTRA_CA_CERTS=${his}\n`)
+  devices(true)
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  await setup()
+  expect(trusts()).toBe(his)
+  // systemd lets the file win over the service, so ours would take the place of his.
+  fs.writeFileSync(at('desk.env'), before)
+  const unit = systemdFile(path.basename(fs.readdirSync(at('.config/systemd/user')).find((file) => file.endsWith('.service'))!, '.service'))
+  fs.mkdirSync(`${unit}.d`)
+  fs.writeFileSync(path.join(`${unit}.d`, 'override.conf'), `[Service]\nEnvironment="NODE_EXTRA_CA_CERTS=${his}"\n`)
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  await setup()
+  expect(trusts()).toBeUndefined()
+  expect(restarts()).toEqual([])
+})
+
+test('the line in an env file: ours is written and mended, another one is kept, and a login for another computer has none', () => {
+  const his = at('his.pem'), env = 'KIMAKI_BOT_TOKEN=a:b\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:1\n'
+  const line = (file: string) => env.replace('a:b\n', `a:b\nNODE_EXTRA_CA_CERTS=${file}\n`)
+  expect(trusting(env, null)).toBe(env)
+  expect(trusting(env, ca())).toBe(line(ca()))
+  expect(trusting(line(ca()), ca())).toBe(line(ca()))
+  expect(trusting(line(his), ca())).toBe(line(his))
+  for (const gone of ['/people/nobody-here/.vocorum/ca/ca.crt', 'C:\\Users\\nobody-here\\.vocorum\\ca\\ca.crt']) expect(trusting(line(gone), ca())).toBe(line(ca()))
+  // Another hub's, which is there.
+  const other = at('other', 'ca', 'ca.crt')
+  fs.mkdirSync(path.dirname(other), { recursive: true })
+  fs.writeFileSync(other, '')
+  expect(trusting(line(other), ca())).toBe(line(other))
+  expect(mendedEnv(env, 1, ca())).toContain(ca())
+  expect(mendedEnv(env.replace('ws://127.0.0.1:1', 'wss://hub.example'), 1, ca())).not.toContain('NODE_EXTRA')
+})
+
+test('on Windows, where the starter wins over the file, it does not name one', () => {
+  const file = agentLauncher({ command: ['node.exe'], cwd: 'C:\\x', description: 'Kimaki', env: { PATH: 'C:\\bin' }, envFile: 'C:\\x\\desk.env', log: 'C:\\x\\kimaki.log' }).toString('utf16le')
+  expect(file.indexOf('desk.env')).toBeLessThan(file.indexOf('env("PATH")'))
+  expect(file).not.toContain('NODE_EXTRA_CA_CERTS')
+})

@@ -9,10 +9,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { botEnv, mendedEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { mendedFor, needsStart } from './agent-cert.ts'
+import { botEnv, hubCertificate, readSecret, trusting, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
 import { firstStart } from './first-start.ts'
-import { launchdFile, readEnv, serviceName, startAgent, systemdFile, WINDOWS, xml } from './platform.ts'
+import { agentServiceName, launchdFile, readEnv, serviceName, startAgent, systemdFile, WINDOWS, xml } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { ADMIN_MACHINE, kimakiName, TALK_MACHINE } from './machine-names.ts'
 import { flushNames, flushTree, writeWhole } from './whole-file.ts'
@@ -24,23 +25,19 @@ const run = promisify(execFile)
 const DEFAULT_ARGS = ['--coordinator', 'false']
 const COORDINATOR = /^--coordinator(=|$)/
 
-const unitName = (paths: HubPaths) => {
-  const hubUnit = serviceName(paths)
-  return hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`
-}
 export async function kimakiService(paths: HubPaths) {
-  return unitName(paths)
+  return agentServiceName(paths)
 }
 // How its service begins to run it, whatever somebody gave it after that.
 const startLine = (paths: HubPaths, platform: NodeJS.Platform): { file: string; line: RegExp; said: (command: string[]) => string } =>
   platform === 'darwin'
-    ? { file: launchdFile(unitName(paths)), line: /(<string>-c<\/string><string>[^<]*<\/string>).*?(<string>--data-dir<\/string>)/s, said: (command) => command.map((part) => `<string>${xml(part)}</string>`).join('') }
-    : { file: systemdFile(unitName(paths)), line: /^(ExecStart=).*?( --data-dir )/m, said: (command) => command.join(' ') }
+    ? { file: launchdFile(agentServiceName(paths)), line: /(<string>-c<\/string><string>[^<]*<\/string>).*?(<string>--data-dir<\/string>)/s, said: (command) => command.map((part) => `<string>${xml(part)}</string>`).join('') }
+    : { file: systemdFile(agentServiceName(paths)), line: /^(ExecStart=).*?( --data-dir )/m, said: (command) => command.join(' ') }
 const read = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')
 
 /** The hub starts and stops its Kimaki; one whose service somebody wrote is his. */
 export function startsKimaki(paths: HubPaths, platform = process.platform): boolean {
-  if ([`${unitName(paths)}.vbs`, 'kimaki.pid'].some((name) => fs.existsSync(path.join(paths.root, name)))) return true
+  if ([`${agentServiceName(paths)}.vbs`, 'kimaki.pid'].some((name) => fs.existsSync(path.join(paths.root, name)))) return true
   const { file, line } = startLine(paths, platform)
   return line.test(read(file))
 }
@@ -298,7 +295,7 @@ export async function mendPaths(envFile: string, command: string[], paths: HubPa
   if (projects && !fs.existsSync(path.dirname(projects))) {
     next = next.replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, () => `KIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}`)
   }
-  next = mendedEnv(next, config.port)
+  next = mendedFor(paths, config, path.basename(envFile, '.env'), next)
   if (next !== text) writeWhole(envFile, next)
 }
 
@@ -311,8 +308,8 @@ export async function agentEnv(paths: HubPaths, { command, lockPort, projectsRoo
 }
 
 /** Starts the Kimaki of this folder as the person's own service. */
-export async function startKimaki(paths: HubPaths, { machine, command, args, ca, keep }: { machine: string; command: string[]; args: string[]; ca: string | null; keep: boolean }) {
-  return startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${machine})`, after: serviceName(paths), command: [...command, ...args], envFile: path.join(paths.root, `${machine}.env`), env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(ca && { NODE_EXTRA_CA_CERTS: ca }) }, cwd: os.homedir(), log: path.join(paths.root, 'kimaki.log'), pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep })
+export async function startKimaki(paths: HubPaths, { machine, command, args, keep }: { machine: string; command: string[]; args: string[]; keep: boolean }) {
+  return startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${machine})`, after: serviceName(paths), command: [...command, ...args], envFile: path.join(paths.root, `${machine}.env`), env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin' }, cwd: os.homedir(), log: path.join(paths.root, 'kimaki.log'), pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep })
 }
 
 // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
@@ -352,7 +349,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
       lockPort = port
       // Last, so its login is written down right after it is made.
       const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
-      writeWhole(envFile, `${botEnv(config, minted, { local: true })}${text}`)
+      writeWhole(envFile, trusting(`${botEnv(config, minted, { local: true })}${text}`, hubCertificate(config, paths)))
     }
   } finally {
     store.close()
@@ -361,13 +358,13 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
 
   const args = kimakiArgs(paths, options.machine, options.extraArgs, options.peerDataDir)
   const log = path.join(paths.root, 'kimaki.log')
-  const ca = config.privateListener ? path.join(paths.ca, 'ca.crt') : null
-  await firstStart(paths, { machine: options.machine, command, ca, guild: config.guildId, general: options.general ? async () => (await import('./kimaki-general.ts')).generalFor(config, paths, options.machine) : undefined })
+  await firstStart(paths, { machine: options.machine, command, guild: config.guildId, general: options.general ? async () => (await import('./kimaki-general.ts')).generalFor(config, paths, options.machine) : undefined })
+  await needsStart(paths, config, options.machine)
   const unit = options.service
-    ? await startKimaki(paths, { machine: options.machine, command, args, ca, keep: resumed })
+    ? await startKimaki(paths, { machine: options.machine, command, args, keep: resumed })
     : null
   const manual = WINDOWS
-    ? `Get-Content ${envFile} | ? { $_ -match '^[A-Z_]+=' } | % { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }; ${ca ? `$env:NODE_EXTRA_CA_CERTS='${ca}'; ` : ''}${command.join(' ')} ${args.join(' ')}`
-    : `set -a; . ${envFile}; set +a; ${ca ? `NODE_EXTRA_CA_CERTS=${ca} ` : ''}${command.join(' ')} ${args.join(' ')}`
+    ? `Get-Content ${envFile} | ? { $_ -match '^[A-Z_]+=' } | % { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }; ${command.join(' ')} ${args.join(' ')}`
+    : `set -a; . ${envFile}; set +a; ${command.join(' ')} ${args.join(' ')}`
   return { machine: options.machine, envFile, dataDir, lockPort, unit, resumed, command: manual, log }
 }

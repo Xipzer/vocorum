@@ -27,10 +27,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
+import { needsStart } from './agent-cert.ts'
 import { botEnv, readSecret, saveConfig, type HubConfig, type HubPaths } from './config.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
-import { readEnv, runningPid } from './platform.ts'
+import { agentServiceName, readEnv, runningPid } from './platform.ts'
 
 const run = promisify(execFile)
 
@@ -236,7 +237,7 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
 
   // 4. Kimaki: the #admin channel for that folder, then the bot itself
   fs.mkdirSync(p.dataDir, { recursive: true, mode: 0o700 })
-  const env: Record<string, string | undefined> = { ...process.env, ...readEnv(p.envFile), ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }
+  const env: Record<string, string | undefined> = { ...process.env, ...readEnv(p.envFile) }
   delete env['KIMAKI_DATA_DIR']
   const [bin, ...pre] = command
   const botArgs = botArgsOf(paths)
@@ -292,8 +293,7 @@ const botArgsOf = (paths: HubPaths) => ['--data-dir', adminPaths(paths).dataDir,
 
 /** Its service. */
 export async function adminService(paths: HubPaths) {
-  const { serviceName } = await import('./setup.ts')
-  return `kimaki-${serviceName(paths)}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')
+  return agentServiceName(paths, true)
 }
 
 /** Its service runs. One without a service has adminPid. */
@@ -308,9 +308,10 @@ export async function startAdmin(config: HubConfig, paths: HubPaths, command: st
   const p = adminPaths(paths)
   const { mendPaths } = await import('./kimaki-setup.ts')
   await mendPaths(p.envFile, command, paths, config)
+  await needsStart(paths, config, ADMIN_MACHINE)
   const { serviceName } = await import('./setup.ts')
   const { startAgent } = await import('./platform.ts')
-  return startAgent({ name: await adminService(paths), description: 'Vocorum admin agent (Kimaki)', after: serviceName(paths), command: [...command, ...botArgsOf(paths)], envFile: p.envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }, cwd: p.workspace, log: p.log, pid: p.pid }, paths.root, { service })
+  return startAgent({ name: await adminService(paths), description: 'Vocorum admin agent (Kimaki)', after: serviceName(paths), command: [...command, ...botArgsOf(paths)], envFile: p.envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin' }, cwd: p.workspace, log: p.log, pid: p.pid }, paths.root, { service })
 }
 
 export const adminPid = (paths: HubPaths) => runningPid(adminPaths(paths).pid)
@@ -378,7 +379,7 @@ export async function projects(config: HubConfig, paths: HubPaths, options: { ad
   const [bin, ...pre] = keptCommand(fs.readFileSync(envFile, 'utf8')) ?? resolveKimaki(await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => '')).split(' ')
   if (!bin) throw new Error('No kimaki command found on PATH')
   const dataDir = path.join(paths.root, 'kimaki-data')
-  const env: Record<string, string | undefined> = { ...process.env, ...readEnv(envFile), ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }
+  const env: Record<string, string | undefined> = { ...process.env, ...readEnv(envFile) }
   delete env['KIMAKI_DATA_DIR']
   const list = async () => {
     const raw = await run(bin!, [...pre, 'project', 'list', '--data-dir', dataDir, '--json'], { env, timeout: 30_000 }).then((r) => r.stdout, () => '[]')

@@ -79,13 +79,13 @@ test('the first agent stands in Home #general with its greeting before it has st
   const { kimakiGeneral } = await import('../src/kimaki-general.ts')
   expect(await kimakiGeneral(loadConfig(t.paths)!, t.paths, { machine: 'desk', waitMs: 1000, hubUrl: t.hub.localUrl })).toEqual({ channelId: home.id, created: false, removed: [], kept: [] })
   // One that has started before is left as it is.
-  expect(await firstStart(t.paths, { machine: 'desk', command: [process.execPath, command], ca: null, guild: t.config.guildId })).toBe(false)
+  expect(await firstStart(t.paths, { machine: 'desk', command: [process.execPath, command], guild: t.config.guildId })).toBe(false)
 })
 
 test('where somebody wrote already there is no greeting; a later computer greets in a channel of its own', async () => {
   const home = rows()[0]!.channel_id
   again()
-  const give = { machine: 'desk', command: [process.execPath, command], ca: null, guild: t.config.guildId }
+  const give = { machine: 'desk', command: [process.execPath, command], guild: t.config.guildId }
   expect(await firstStart(t.paths, { ...give, general: async () => home })).toBe(true)
   expect(await messages(home)).toHaveLength(1)
   again()
@@ -108,7 +108,7 @@ test('Kimaki is told a name only where the hub has another than the computer its
 
 test('a Kimaki it does not fit starts as it always did', async () => {
   again()
-  const give = { machine: 'desk', ca: null, guild: t.config.guildId }
+  const give = { machine: 'desk', guild: t.config.guildId }
   expect(await firstStart(t.paths, { ...give, command: ['/usr/bin/true'] })).toBe(false)
   const other = path.join(t.paths.root, 'other')
   fs.mkdirSync(path.join(other, 'dist'), { recursive: true })

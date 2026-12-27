@@ -9,7 +9,7 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { HubPaths } from './config.ts'
+import { TRUSTED, type HubPaths } from './config.ts'
 import { kimakiName } from './machine-names.ts'
 import { readEnv } from './platform.ts'
 
@@ -50,14 +50,14 @@ function distOf(command: string[]): string | null {
 }
 
 /** Before the first start of the Kimaki in this folder. `general`: finds the channel it answers in; without, it gets one of its own. */
-export async function firstStart(paths: HubPaths, { machine, command, ca, guild, general }: { machine: string; command: string[]; ca: string | null; guild: string; general?: (() => Promise<string>) | undefined }): Promise<boolean> {
+export async function firstStart(paths: HubPaths, { machine, command, guild, general }: { machine: string; command: string[]; guild: string; general?: (() => Promise<string>) | undefined }): Promise<boolean> {
   const dataDir = path.join(paths.root, 'kimaki-data'), dist = distOf(command)
   if (!dist || fs.existsSync(path.join(dataDir, 'kimaki.db'))) return false
   try {
     const channel = await general?.()
-    const { KIMAKI_BOT_TOKEN, KIMAKI_GATEWAY_PROXY_URL } = readEnv(path.join(paths.root, `${machine}.env`))
+    const { KIMAKI_BOT_TOKEN, KIMAKI_GATEWAY_PROXY_URL, [TRUSTED]: ca } = readEnv(path.join(paths.root, `${machine}.env`))
     const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../src/first-start/make.mjs')], {
-      env: { ...process.env, KIMAKI_BOT_TOKEN, KIMAKI_GATEWAY_PROXY_URL, ...(ca && { NODE_EXTRA_CA_CERTS: ca }) },
+      env: { ...process.env, KIMAKI_BOT_TOKEN, KIMAKI_GATEWAY_PROXY_URL, ...(ca && { [TRUSTED]: ca }) },
       stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true, timeout: 60_000,
     })
     let said = ''
