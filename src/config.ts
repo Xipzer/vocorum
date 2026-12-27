@@ -260,6 +260,18 @@ const askingTheHub = (env: string, port: number) => env.replace(/^KIMAKI_WEBSITE
 
 /** The certificate that signs for the hub's own address, which its files have once devices come in. Null: none do. */
 export const hubCertificate = (config: Pick<HubConfig, 'privateListener'>, paths: Pick<HubPaths, 'ca'>) => (config.privateListener ? path.join(paths.ca, 'ca.crt') : null)
+/** A line of an env file. macOS has sh read it, where a space ends the value: quoted where it needs that, as sh and systemd
+ *  both take it. Windows needs it nowhere. */
+export function envLine(name: string, value: string): string {
+  if (process.platform === 'win32' || !/[\s"'`$\\&;|<>()#]/.test(value)) return `${name}=${value}`
+  return `${name}=${value.includes("'") ? `"${value.replace(/["$`\\]/g, '\\$&')}"` : `'${value}'`}`
+}
+/** What such a line says. */
+export const envValue = (text: string) =>
+  /^'[^']*'$/.test(text) ? text.slice(1, -1) : /^".*"$/.test(text) ? text.slice(1, -1).replace(/\\(["$`\\])/g, '$1') : text
+/** An earlier version wrote them bare. */
+export const quotedPaths = (env: string) => env.replace(/^(OPENCODE_PATH|KIMAKI_PROJECTS_ROOT)=(.+)$/gm, (_, name: string, value: string) => envLine(name, envValue(value)))
+
 /** By this Node trusts one more certificate, in an agent's env file: every way of starting it reads that. */
 export const TRUSTED = 'NODE_EXTRA_CA_CERTS'
 const TRUST_LINE = new RegExp(`^${TRUSTED}=(.*)$`, 'm')
@@ -268,12 +280,14 @@ export const trustsAnother = (file: string, ca: string) => file !== ca && !(/[\\
 /** An agent's env file, so that it trusts this certificate. */
 export function trusting(env: string, ca: string | null): string {
   if (!ca) return env
-  const named = TRUST_LINE.exec(env)?.[1], line = `${TRUSTED}=${ca}`
+  const named = TRUST_LINE.exec(env)?.[1], line = envLine(TRUSTED, ca)
   if (named === undefined) return env.replace(/^KIMAKI_BOT_TOKEN=.*$/m, (login) => `${login}\n${line}`)
-  return trustsAnother(named, ca) ? env : env.replace(TRUST_LINE, () => line)
+  return trustsAnother(envValue(named), ca) ? env : env.replace(TRUST_LINE, () => line)
 }
 
+/** The env file of an agent that is on the hub's computer. */
+export const isHere = (env: string) => /^KIMAKI_BOT_TOKEN=/m.test(env) && /^KIMAKI_GATEWAY_PROXY_URL=ws:\/\/127\.0\.0\.1:/m.test(env)
 /** The env file of an agent on the hub's computer, as an earlier version wrote it, with what is written today. One with
  *  another address of the hub is on its way to another computer, where this certificate has another place. */
 export const mendedEnv = (env: string, port: number, ca: string | null = null) =>
-  notCounted(askingTheHub(/^KIMAKI_GATEWAY_PROXY_URL=ws:\/\/127\.0\.0\.1:/m.test(env) ? trusting(env, ca) : env, port))
+  notCounted(askingTheHub(isHere(env) ? trusting(env, ca) : env, port))

@@ -13,20 +13,29 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { hubCertificate, mendedEnv, TRUSTED, trustsAnother, type HubConfig, type HubPaths } from './config.ts'
+import { envLine, hubCertificate, isHere, mendedEnv, quotedPaths, TRUSTED, trustsAnother, type HubConfig, type HubPaths } from './config.ts'
+import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
 import { agentRuns, agentServiceName, definedFor, readEnv, restartAgent } from './platform.ts'
 import { writeWhole } from './whole-file.ts'
 
-/** `starting`: the hub is starting this one again, so one that is stopped now is not one the person stopped. */
-type Noted = { reads: Record<string, string>; starting?: string }
+/** `starting`: these are being started again, and by which process. One that is stopped now, and whose process is gone, is
+ *  not one the person stopped. */
+type Noted = { reads: Record<string, string>; starting?: Record<string, ReturnType<typeof thisProcess> | null> }
 const file = (paths: HubPaths) => path.join(paths.root, 'agent-cert.json')
 const noted = (paths: HubPaths): Noted => {
   try { return { reads: {}, ...(JSON.parse(fs.readFileSync(file(paths), 'utf8')) as Partial<Noted>) } } catch { return { reads: {} } }
 }
 const note = (paths: HubPaths, now: Noted) => writeWhole(file(paths), JSON.stringify(now))
 
+/** Null: nobody is starting it again. */
+const startedBy = (now: Noted, machine: string): 'somebody' | 'nobody any more' | null => {
+  const by = now.starting?.[machine]
+  return by === undefined ? null : by && stillRuns(by) ? 'somebody' : 'nobody any more'
+}
+
+const machinesIn = (paths: HubPaths) => fs.readdirSync(paths.root).filter((name) => name.endsWith('.env')).map((name) => name.slice(0, -4))
 const agentOf = (paths: HubPaths, machine: string) => {
   const admin = machine === ADMIN_MACHINE
   return { name: agentServiceName(paths, admin), pid: path.join(paths.root, admin ? 'admin-kimaki.pid' : 'kimaki.pid'), envFile: path.join(paths.root, `${machine}.env`) }
@@ -38,7 +47,20 @@ export function mendedFor(paths: HubPaths, config: HubConfig, machine: string, e
   // The file wins over the service, so one the person named there would be lost. What he starts in a way of his own, with
   // this file, the hub cannot look into: he may name one there.
   const his = how ? Boolean(ca && how.value && trustsAnother(how.value, ca)) : !starts
-  return mendedEnv(env, config.port, his ? null : ca)
+  return mendedEnv(how || starts ? quotedPaths(env) : env, config.port, his ? null : ca)
+}
+
+/** Brings its env file up to date; what kept it from that, else null. */
+function mendFile(paths: HubPaths, config: HubConfig, machine: string): string | null {
+  const { envFile } = agentOf(paths, machine)
+  try {
+    const env = fs.readFileSync(envFile, 'utf8')
+    const next = mendedFor(paths, config, machine, env, false)
+    if (next !== env) writeWhole(envFile, next)
+    return null
+  } catch (error) {
+    return `${envFile} could not be brought up to date: ${(error as Error).message}`
+  }
 }
 
 /** Whether this agent runs with less than it would read at a start now; null: nobody can say yet. One that does not run
@@ -50,7 +72,8 @@ export async function needsStart(paths: HubPaths, config: HubConfig, machine: st
   if (!fs.existsSync(ca)) return null
   const now = noted(paths), reads = read(ca)
   if (now.reads[machine] === reads) return false
-  if (now.starting === machine) return true
+  const by = startedBy(now, machine)
+  if (by) return by === 'somebody' ? null : true
   const how = definedFor(service, TRUSTED), runs = await agentRuns(service)
   if (runs === null) return null
   // An earlier version wrote it into the service alone: what that started has the certificate that was there by then.
@@ -65,6 +88,79 @@ const read = (ca: string) => crypto.createHash('sha256').update(ca).update(fs.re
 export function atWork(hub: Hub, machines: string[]): boolean {
   const names = machines.map((name) => name.toLowerCase())
   return hub.sessions.list().some((s) => s.machine && names.includes(s.machine.toLowerCase()) && (s.state === 'busy' || s.state === 'waiting' || s.activity?.workers))
+}
+
+/** Whoever does one of these starts the agent himself, or ends the hub in the middle of it. */
+async function underWay(paths: HubPaths): Promise<string | null> {
+  const [{ agentUpdating }, { connecting }, { updating }] = await Promise.all([import('./agent-update.ts'), import('./connect-machine.ts'), import('./updates.ts')])
+  if (updating(paths)) return 'Vocorum is being updated. Try again when that is done.'
+  if (agentUpdating(paths)) return 'The agent is being updated. Try again when that is done.'
+  return connecting(paths) ? 'This computer is being connected. Try again when that is done.' : null
+}
+
+/** Starts it again; why it could not, else null. What it is noted for keeps every other process from doing the same. */
+async function startAgain(paths: HubPaths, config: HubConfig, machine: string): Promise<string | null> {
+  const service = agentOf(paths, machine), reads = read(hubCertificate(config, paths)!)
+  const starting = (by: ReturnType<typeof thisProcess> | null) => {
+    const now = noted(paths)
+    note(paths, { ...now, starting: { ...now.starting, [machine]: by } })
+  }
+  starting(thisProcess())
+  try {
+    await restartAgent({ ...service, port: Number(readEnv(service.envFile)['KIMAKI_LOCK_PORT']) })
+  } catch (error) {
+    starting(null)
+    return `It could not be started again: ${(error as Error).message}`
+  }
+  const now = noted(paths), { [machine]: _, ...others } = now.starting ?? {}
+  note(paths, { reads: { ...now.reads, [machine]: reads }, starting: others })
+  return null
+}
+
+/** A bundle of his own may have the hub's among its certificates. */
+const holds = (file: string, ca: string) => {
+  const bare = (at: string) => fs.readFileSync(at, 'utf8').replace(/\s/g, '')
+  try { return bare(file).includes(bare(ca)) } catch { return false }
+}
+
+export type Mended = { machine: string; started: boolean; why?: string }
+
+/** The person pressed Repair, as an agent of this computer did not get a file: the env files are mended, and each agent that
+ *  runs is started again at once. Its Kimaki alone is, so what it works on goes on. In the hub, or in a command beside it. */
+export async function mendAgentTrust(paths: HubPaths, config: HubConfig): Promise<Mended[]> {
+  // One this person may not read is no agent of his.
+  const here = machinesIn(paths).filter((machine) => { try { return isHere(fs.readFileSync(agentOf(paths, machine).envFile, 'utf8')) } catch { return false } })
+  const busy = await underWay(paths), mended: Mended[] = []
+  for (const machine of here) {
+    const why = busy ?? await mendNow(paths, config, machine).catch((error: Error) => error.message)
+    mended.push({ machine, started: why === null, ...(why !== null && { why }) })
+  }
+  return mended
+}
+
+/** Why it was not started again, else null. */
+async function mendNow(paths: HubPaths, config: HubConfig, machine: string): Promise<string | null> {
+  const service = agentOf(paths, machine), ca = hubCertificate(config, paths)
+  if (!ca) return 'The hub lets no other device in, so its files need no certificate.'
+  if (!fs.existsSync(ca)) return 'The hub has not made its certificate yet. Restart the hub, then try again.'
+  const how = definedFor(service, TRUSTED)
+  // What he starts in a way of his own is his to change, this file too.
+  const failed = how && mendFile(paths, config, machine)
+  if (failed) return failed
+  const named = readEnv(service.envFile)[TRUSTED] ?? how?.value
+  if (named && named !== ca && !holds(named, ca)) return `It uses a certificate file of your own, ${named}, and the hub's certificate is not in it. Add what is in ${ca} to that file, then try again.`
+  if (!how && named) return 'The hub did not start this agent. Stop it and start it again yourself: it then trusts the hub\'s certificate.'
+  if (!how) return `The hub did not start this agent, so it changes nothing there. Have it start with ${envLine(TRUSTED, ca)}. If it names a certificate file of its own already, add what is in ${ca} to that file instead. Then start it again.`
+  const runs = await agentRuns(service)
+  // From here to the note that it is being started nothing else has a turn.
+  const now = noted(paths), by = startedBy(now, machine)
+  if (by === 'somebody') return 'It is being started again already.'
+  if (by === null && runs === null) return 'This computer does not say whether the agent runs. Try again in a moment.'
+  if (by === null && !runs) {
+    note(paths, { ...now, reads: { ...now.reads, [machine]: read(ca) } })
+    return 'It is not running. It trusts the hub\'s certificate from its next start.'
+  }
+  return startAgain(paths, config, machine)
 }
 
 export class AgentCertificates {
@@ -85,22 +181,12 @@ export class AgentCertificates {
     return this.timer !== null
   }
 
-  private machines() {
-    return fs.readdirSync(this.hub.options.paths.root).filter((name) => name.endsWith('.env')).map((name) => name.slice(0, -4))
-  }
-
   async start(): Promise<void> {
     const { paths, config } = this.hub.options
-    for (const machine of this.machines()) {
-      const at = path.join(paths.root, `${machine}.env`)
+    for (const machine of machinesIn(paths)) {
       // One it may not read, or a full disk, does not keep the hub from starting.
-      try {
-        const env = fs.readFileSync(at, 'utf8')
-        const next = mendedFor(paths, config, machine, env, false)
-        if (next !== env) writeWhole(at, next)
-      } catch (error) {
-        console.error(`[agents] ${at} could not be brought up to date: ${(error as Error).message}`)
-      }
+      const failed = mendFile(paths, config, machine)
+      if (failed) console.error(`[agents] ${failed}`)
     }
     // Which of them work is known once they are back on the hub that has just started: started again at a later look.
     if ((await this.behind()).length && !this.closed) this.timer = setInterval(() => void this.tick(), this.everyMs).unref()
@@ -114,7 +200,7 @@ export class AgentCertificates {
 
   private async behind(): Promise<Array<{ machine: string; known: boolean }>> {
     const { paths, config } = this.hub.options, found = []
-    for (const machine of this.machines()) {
+    for (const machine of machinesIn(paths)) {
       const needs = await needsStart(paths, config, machine).catch((error: Error) => {
         console.error(`[agents] ${machine}: ${error.message}`)
         return false
@@ -143,21 +229,15 @@ export class AgentCertificates {
   }
 
   private async again(machine: string): Promise<boolean> {
-    const { paths, config } = this.hub.options, service = agentOf(paths, machine)
-    const [{ agentUpdating }, { connecting }, { updating }] = await Promise.all([import('./agent-update.ts'), import('./connect-machine.ts'), import('./updates.ts')])
-    // Whoever is at it starts the agent himself, or ends the hub in the middle of this.
-    if (this.closed || agentUpdating(paths) || connecting(paths) || updating(paths) || atWork(this.hub, [machine])) return false
-    const reads = read(hubCertificate(config, paths)!)
-    note(paths, { ...noted(paths), starting: machine })
-    try {
-      await restartAgent({ ...service, port: Number(readEnv(service.envFile)['KIMAKI_LOCK_PORT']) })
-    } catch (error) {
-      console.error(`[agents] ${machine} could not be started again, and is tried again: ${(error as Error).message}`)
-      return false
-    }
-    const { starting: _, ...now } = noted(paths)
-    note(paths, { ...now, reads: { ...now.reads, [machine]: reads } })
-    console.log(`[agents] ${machine} was started again: it trusts the certificate the hub has for your devices`)
-    return true
+    const { paths, config } = this.hub.options
+    if (await underWay(paths) || this.closed || atWork(this.hub, [machine])) return false
+    // He may have pressed Repair since this look began.
+    const now = noted(paths)
+    if (now.reads[machine] === read(hubCertificate(config, paths)!)) return true
+    if (startedBy(now, machine) === 'somebody') return false
+    const failed = await startAgain(paths, config, machine)
+    if (failed) console.error(`[agents] ${machine}: ${failed}`)
+    else console.log(`[agents] ${machine} was started again: it trusts the certificate the hub has for your devices`)
+    return failed === null
   }
 }

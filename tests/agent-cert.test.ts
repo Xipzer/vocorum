@@ -2,12 +2,14 @@
 // came after the agent. Made-up agents, a stand-in systemctl and a hub in a folder of its own: nothing here touches this
 // computer's services.
 
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { AgentCertificates } from '../src/agent-cert.ts'
-import { mendedEnv, trusting } from '../src/config.ts'
-import { kimakiSetup } from '../src/kimaki-setup.ts'
+import { AgentCertificates, mendAgentTrust } from '../src/agent-cert.ts'
+import { envLine, mendedEnv, trusting } from '../src/config.ts'
+import { thisProcess } from '../src/folder-owner.ts'
+import { kimakiSetup, runBy } from '../src/kimaki-setup.ts'
 import { agentLauncher, readEnv, runningPid, startAgent, systemdFile } from '../src/platform.ts'
 import { startTestHub, waitFor } from './helpers.ts'
 
@@ -136,7 +138,7 @@ test.skipIf(!linux)('as a service: started again by its service manager, once; o
   devices(true)
   expect(await hubStarts()).toEqual({ watched: true, after: false })
   const name = path.basename(fs.readdirSync(at('.config/systemd/user')).find((file) => file.endsWith('.service'))!, '.service')
-  expect(restarts()).toEqual([`--user restart --no-block ${name}`])
+  expect(restarts()).toEqual([`--user restart ${name}`])
   await hubStarts()
   expect(restarts()).toHaveLength(1)
 
@@ -216,7 +218,7 @@ test.skipIf(!linux)('a hub that ended while it started an agent again starts it 
   devices(true)
   await hubStarts(0)
   const note = JSON.parse(fs.existsSync(at('agent-cert.json')) ? fs.readFileSync(at('agent-cert.json'), 'utf8') : '{}')
-  fs.writeFileSync(at('agent-cert.json'), JSON.stringify({ ...note, starting: 'desk' }))
+  fs.writeFileSync(at('agent-cert.json'), JSON.stringify({ ...note, starting: { desk: { pid: 0, started: null } } }))
   await end('kimaki.pid')
   expect(await hubStarts()).toEqual({ watched: true, after: false })
   expect(pid()).not.toBeNull()
@@ -268,6 +270,117 @@ test.skipIf(!linux)('an agent he starts in a service of his own, with this file,
   expect(await hubStarts()).toEqual({ watched: false, after: false })
   expect(fs.readFileSync(at('desk.env'), 'utf8')).toBe(env)
   expect(restarts()).toEqual([])
+})
+
+const repair = () => mendAgentTrust(t.paths, config())
+
+test.skipIf(!linux)('Repair: the agent is started again at once, also at work and where the hub took it for fine, and the hub leaves it alone after', async () => {
+  devices(true)
+  await setup()
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  const first = pid(), list = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([{ machine: 'desk', state: 'busy' }] as never)
+  try { expect(await repair()).toEqual([{ machine: 'desk', started: true }]) } finally { list.mockRestore() }
+  const second = pid()
+  expect([second === null, second === first]).toEqual([false, false])
+  expect(await hubStarts()).toEqual({ watched: false, after: false })
+  expect(pid()).toBe(second)
+
+  // Pressed while the hub waits to do the same, or is about to.
+  for (const both of [async (agents: AgentCertificates) => { await repair(); await agents.tick() }, (agents: AgentCertificates) => Promise.all([repair(), agents.tick()]), (agents: AgentCertificates) => Promise.all([agents.tick(), repair()])]) {
+    fs.writeFileSync(at('desk.env'), fs.readFileSync(at('desk.env'), 'utf8').replace(/^NODE_EXTRA_CA_CERTS=.*\n/m, ''))
+    fs.rmSync(at('agent-cert.json'))
+    fs.rmSync(at('ran'))
+    const agents = new AgentCertificates(t.hub, 3_600_000)
+    await agents.start()
+    expect(agents.waiting).toBe(true)
+    await both(agents)
+    await agents.tick()
+    expect(agents.waiting).toBe(false)
+    await expect.poll(() => lines('ran')).toEqual([`${pid()} ${ca()}`])
+  }
+})
+
+test.skipIf(!linux)('Repair says why it does not start one', async () => {
+  await setup()
+  expect(await repair()).toEqual([{ machine: 'desk', started: false, why: expect.stringContaining('no other device') }])
+  devices(true)
+  const first = pid(), before = fs.readFileSync(at('desk.env'), 'utf8')
+  // Somebody else is at it, and starts it himself.
+  const self = thisProcess()
+  for (const [file, what, why] of [['agent-update.json', { version: 'x', at: '', step: 'switch', by: self }, 'being updated'], ['connect.json', { machine: 'desk', stage: 'start', at: new Date().toISOString(), pid: process.pid }, 'being connected']] as const) {
+    fs.writeFileSync(at(file), JSON.stringify(what))
+    try { expect(await repair()).toEqual([{ machine: 'desk', started: false, why: expect.stringContaining(why) }]) } finally { fs.rmSync(at(file)) }
+  }
+  expect([fs.readFileSync(at('desk.env'), 'utf8'), pid()]).toEqual([before, first])
+  // The hub, seen from a command beside it; one that has ended is no reason.
+  const other = spawn('sleep', ['600'], { stdio: 'ignore' })
+  fs.writeFileSync(at('agent-cert.json'), JSON.stringify({ reads: {}, starting: { desk: { pid: other.pid, started: null } } }))
+  expect(await repair()).toEqual([{ machine: 'desk', started: false, why: expect.stringContaining('already') }])
+  // Nor does the hub take it for left behind while that goes on.
+  expect(await hubStarts()).toEqual({ watched: true, after: true })
+  expect(pid()).toBe(first)
+  other.kill()
+  await waitFor(() => other.signalCode !== null)
+  await end('kimaki.pid')
+  expect(await repair()).toEqual([{ machine: 'desk', started: true }])
+  await end('kimaki.pid')
+  expect(await repair()).toEqual([{ machine: 'desk', started: false, why: expect.stringContaining('not running') }])
+  expect([trusts(), pid()]).toEqual([ca(), null])
+  fs.rmSync(at('kimaki.start.json'))
+  expect(await repair()).toEqual([{ machine: 'desk', started: false, why: expect.stringContaining('yourself') }])
+})
+
+test.skipIf(!linux)('Repair leaves a certificate file of his own as it is, and starts the agent again where the hub\'s is in it', async () => {
+  devices(true)
+  certificate('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n')
+  await setup()
+  const his = at('bundle.pem'), first = pid()
+  fs.writeFileSync(his, 'another')
+  const env = fs.readFileSync(at('desk.env'), 'utf8').replace(ca(), his)
+  fs.writeFileSync(at('desk.env'), env)
+  const [said] = await repair()
+  expect(said).toEqual({ machine: 'desk', started: false, why: expect.stringContaining(his) })
+  expect(said!.why).toContain(ca())
+  expect(pid()).toBe(first)
+  fs.appendFileSync(his, `\n${fs.readFileSync(ca(), 'utf8')}`)
+  expect(await repair()).toEqual([{ machine: 'desk', started: true }])
+  expect(fs.readFileSync(at('desk.env'), 'utf8')).toBe(env)
+})
+
+test.skipIf(!linux)('a folder with a space, or worse, in its name reaches the agent whole, by sh and by the hub', async () => {
+  for (const folder of ['Sam Smith', "Sam's $HOME `x` \"y\""]) {
+    const dir = at(folder), file = path.join(dir, 'desk.env'), opencode = path.join(dir, 'opencode'), cert = path.join(dir, 'ca', 'ca.crt')
+    fs.mkdirSync(dir)
+    fs.writeFileSync(opencode, '')
+    const login = 'KIMAKI_BOT_TOKEN=a:b\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:1\n'
+    // The second as earlier versions wrote it.
+    for (const line of [envLine('OPENCODE_PATH', opencode), `OPENCODE_PATH=${opencode}`]) {
+      const env = mendedEnv(await runBy(t.paths, `${login}${line}\nKIMAKI_PROJECTS_ROOT=${dir}\n`, ['kimaki']), 1, cert)
+      fs.writeFileSync(file, env)
+      expect(readEnv(file)).toMatchObject({ OPENCODE_PATH: opencode, KIMAKI_PROJECTS_ROOT: dir, NODE_EXTRA_CA_CERTS: cert })
+      expect(execFileSync('/bin/sh', ['-c', 'set -a; . "$0"; set +a; printf "%s\\n" "$OPENCODE_PATH" "$KIMAKI_PROJECTS_ROOT" "$NODE_EXTRA_CA_CERTS"', file], { encoding: 'utf8' })).toBe(`${opencode}\n${dir}\n${cert}\n`)
+      expect(mendedEnv(env, 1, cert)).toBe(env)
+      expect(mendedEnv(`${login}${line}\nNODE_EXTRA_CA_CERTS=${cert}\n`, 1, cert)).toContain(envLine('NODE_EXTRA_CA_CERTS', cert))
+    }
+  }
+  expect(envLine('OPENCODE_PATH', '/opt/zoë/a-b_c.d/opencode')).toBe('OPENCODE_PATH=/opt/zoë/a-b_c.d/opencode')
+})
+
+test.skipIf(!linux)('Repair writes nothing for an agent he starts in a service of his own, and says what he can do', async () => {
+  systemctl('active')
+  devices(true)
+  const env = 'KIMAKI_BOT_TOKEN=a:b\nKIMAKI_GATEWAY_PROXY_URL=ws://127.0.0.1:1\nKIMAKI_WEBSITE_URL=http://127.0.0.1:9\nOPENCODE_PATH=/opt/my tools/opencode\n'
+  const unit = at('.config/systemd/user/my-agent.service'), his = `[Service]\nEnvironment=NODE_EXTRA_CA_CERTS=${at('bundle.pem')}\nEnvironmentFile=${at('desk.env')}\nExecStart=/usr/bin/kimaki\n`
+  fs.mkdirSync(path.dirname(unit), { recursive: true })
+  fs.writeFileSync(unit, his)
+  fs.writeFileSync(at('desk.env'), env)
+  const [said, ...others] = await repair()
+  expect([said, others]).toEqual([{ machine: 'desk', started: false, why: expect.stringContaining(`NODE_EXTRA_CA_CERTS=${ca()}`) }, []])
+  expect(said!.why).toContain('add what is in')
+  expect([fs.readFileSync(at('desk.env'), 'utf8'), fs.readFileSync(unit, 'utf8'), restarts()]).toEqual([env, his, []])
+  // Nor does a start of the hub quote a path there: what reads the file in his way may take the quotes for a part of it.
+  await hubStarts()
+  expect(fs.readFileSync(at('desk.env'), 'utf8')).toContain('\nOPENCODE_PATH=/opt/my tools/opencode\n')
 })
 
 test('the line in an env file: ours is written and mended, another one is kept, and a login for another computer has none', () => {

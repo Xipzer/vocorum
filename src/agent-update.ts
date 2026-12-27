@@ -28,7 +28,7 @@ import path from 'node:path'
 import { ADMIN_MACHINE, adminActive, adminPaths, adminPid, adminService, startAdmin } from './admin.ts'
 import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
-import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
+import { envLine, loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { connecting, runs } from './connect-machine.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
@@ -208,10 +208,10 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     // Its file may have another name in another version.
     const now = ownOpencode(paths)
     const env = fs.readFileSync(envFile, 'utf8')
-    if (now && !fs.existsSync(readEnv(envFile)['OPENCODE_PATH'] ?? now)) writeWhole(envFile, env.replace(/^OPENCODE_PATH=.*$/m, () => `OPENCODE_PATH=${now}`))
+    if (now && !fs.existsSync(readEnv(envFile)['OPENCODE_PATH'] ?? now)) writeWhole(envFile, env.replace(/^OPENCODE_PATH=.*$/m, () => envLine('OPENCODE_PATH', now)))
     // An admin agent on a Kimaki of its own is left alone, but it may have this OpenCode.
     const its = adminPaths(paths).envFile, has = fs.existsSync(its) ? readEnv(its)['OPENCODE_PATH'] : undefined
-    if (now && inside(paths, has) && !fs.existsSync(has!)) writeWhole(its, fs.readFileSync(its, 'utf8').replace(/^OPENCODE_PATH=.*$/m, () => `OPENCODE_PATH=${now}`))
+    if (now && inside(paths, has) && !fs.existsSync(has!)) writeWhole(its, fs.readFileSync(its, 'utf8').replace(/^OPENCODE_PATH=.*$/m, () => envLine('OPENCODE_PATH', now)))
     await kimakiSetup(config, paths, { machine, guilds: [], kimaki: !from ? kimaki : back ? from : ownKimaki(paths), service: true, extraArgs: [] })
     // Whether the new versions work is seen at the first one.
     if (admin) await startAdmin(config, paths, !back && isPlain(paths, admin.command) ? kimakiCommand(ownKimaki(paths)) : admin.command, admin.service).catch((error: Error) => log(`The admin agent did not start: ${error.message}`))

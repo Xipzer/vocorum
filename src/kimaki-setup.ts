@@ -10,7 +10,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mendedFor, needsStart } from './agent-cert.ts'
-import { botEnv, hubCertificate, readSecret, trusting, type HubConfig, type HubPaths } from './config.ts'
+import { botEnv, envLine, envValue, hubCertificate, quotedPaths, readSecret, trusting, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
 import { firstStart } from './first-start.ts'
 import { agentServiceName, launchdFile, readEnv, serviceName, startAgent, systemdFile, WINDOWS, xml } from './platform.ts'
@@ -281,8 +281,8 @@ export function keptCommand(env: string): string[] | null {
 export async function runBy(paths: HubPaths, text: string, command: string[]): Promise<string> {
   const next = /^# kimaki: /m.test(text) ? text.replace(/^# kimaki: .*$/m, () => keptLine(command)) : `${text.trimEnd()}\n${keptLine(command)}\n`
   const opencode = /^OPENCODE_PATH=(.+)$/m.exec(text)?.[1]
-  if (opencode && fs.existsSync(opencode)) return next
-  const own = (await findOpencode(paths))?.own, line = own ? `OPENCODE_PATH=${own}\n` : ''
+  if (opencode && fs.existsSync(envValue(opencode))) return quotedPaths(next)
+  const own = (await findOpencode(paths))?.own, line = own ? `${envLine('OPENCODE_PATH', own)}\n` : ''
   return opencode ? next.replace(/^OPENCODE_PATH=.*\n?/m, () => line) : next.replace(/^# kimaki: /m, (kept) => line + kept)
 }
 
@@ -293,7 +293,7 @@ export async function mendPaths(envFile: string, command: string[], paths: HubPa
   let next = await runBy(paths, text, command)
   // The folder itself is made with the first project; the one it stands in is there on its own computer.
   if (projects && !fs.existsSync(path.dirname(projects))) {
-    next = next.replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, () => `KIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}`)
+    next = next.replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, () => envLine('KIMAKI_PROJECTS_ROOT', config.projectsRoot ?? projectsRootFor()))
   }
   next = mendedFor(paths, config, path.basename(envFile, '.env'), next)
   if (next !== text) writeWhole(envFile, next)
@@ -304,7 +304,7 @@ export async function agentEnv(paths: HubPaths, { command, lockPort, projectsRoo
   let port = lockPort ?? 29990
   if (!lockPort) while (!(await portFree(port))) port++
   const opencode = (await findOpencode(paths))?.own
-  return { lockPort: port, text: `\nKIMAKI_LOCK_PORT=${port}\nKIMAKI_PROJECTS_ROOT=${projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}${keptLine(command)}\n` }
+  return { lockPort: port, text: `\nKIMAKI_LOCK_PORT=${port}\n${envLine('KIMAKI_PROJECTS_ROOT', projectsRoot ?? projectsRootFor())}\n${opencode ? `${envLine('OPENCODE_PATH', opencode)}\n` : ''}${keptLine(command)}\n` }
 }
 
 /** Starts the Kimaki of this folder as the person's own service. */

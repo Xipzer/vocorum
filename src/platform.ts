@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { HUB_NODE_FLAGS, type HubPaths } from './config.ts'
+import { envValue, HUB_NODE_FLAGS, type HubPaths } from './config.ts'
 import { runningPid, writePid } from './folder-owner.ts'
 import { writeWhole } from './whole-file.ts'
 
@@ -319,7 +319,7 @@ export function readEnv(file: string): Record<string, string> {
   if (!fs.existsSync(file)) return env
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(line)
-    if (m) env[m[1]!] = m[2]!
+    if (m) env[m[1]!] = envValue(m[2]!)
   }
   return env
 }
@@ -484,7 +484,7 @@ export async function restartAgent(service: { name: string; pid: string; port: n
     return
   }
   // systemd goes on with it also when the hub ends meanwhile.
-  if (process.platform === 'linux') return void (await run('systemctl', ['--user', 'restart', '--no-block', service.name], { timeout: 30_000 }))
+  if (process.platform === 'linux') return void (await run('systemctl', ['--user', 'restart', service.name], { timeout: 120_000 }))
   await stopAgent(service)
   if (process.platform === 'darwin') await loadLaunchd(service.name)
   else if ((await out('schtasks', ['/Run', '/TN', taskName(service.name)])) === null) throw new Error(`schtasks could not start ${taskName(service.name)}`)
@@ -538,7 +538,12 @@ file.LoadFromFile "${vbs(service.envFile)}"
 For Each text In Split(file.ReadText, vbLf)
   line = Replace(text, vbCr, "")
   i = InStr(line, "=")
-  If i > 1 And Left(line, 1) <> "#" Then env(Left(line, i - 1)) = Mid(line, i + 1)
+  If i > 1 And Left(line, 1) <> "#" Then
+    value = Mid(line, i + 1)
+    mark = Left(value, 1)
+    If Len(value) > 1 And (mark = "'" Or mark = Chr(34)) And Right(value, 1) = mark Then value = Mid(value, 2, Len(value) - 2)
+    env(Left(line, i - 1)) = value
+  End If
 Next
 file.Close
 ${Object.entries(service.env).map(([k, v]) => `env("${vbs(k)}") = "${vbs(v)}"`).join('\n')}
