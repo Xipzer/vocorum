@@ -5,7 +5,6 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { deflateRawSync } from 'node:zlib'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { fetchBest, lacksOfBest } from '../src/talk-best.ts'
 import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice, readyCardVoice, startCardVoice } from '../src/talk-card.ts'
@@ -14,6 +13,7 @@ import { cardFirst } from '../src/talk/card-first.ts'
 import { NO_TELEMETRY } from '../src/talk/libs.ts'
 import { voicePort, type Voice } from '../src/talk/mouth.ts'
 import { waitFor } from './helpers.ts'
+import { zip } from './zip.ts'
 
 const dirs: string[] = []
 const folder = () => (dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'talk-card-'))), dirs.at(-1)!)
@@ -85,22 +85,6 @@ test('he speaks over it: the card is not given up for that, and nothing is said 
   expect([ended, asked]).toEqual([0, 0])
 })
 
-/** A zip archive, as small as it can be. */
-function zip(files: Record<string, string>): Buffer {
-  const parts: Buffer[] = [], list: Buffer[] = []
-  let at = 0
-  for (const [name, text] of Object.entries(files)) {
-    const packed = deflateRawSync(text), head = Buffer.alloc(30), entry = Buffer.alloc(46)
-    head.write('PK\x03\x04', 'latin1'); head.writeUInt16LE(name.length, 26); head.writeUInt16LE(3, 28)
-    entry.write('PK\x01\x02', 'latin1'); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(packed.length, 20); entry.writeUInt32LE(text.length, 24); entry.writeUInt16LE(name.length, 28); entry.writeUInt32LE(at, 42)
-    parts.push(head, Buffer.from(name), Buffer.from('xtr'), packed)
-    list.push(entry, Buffer.from(name))
-    at += 33 + name.length + packed.length
-  }
-  const all = Buffer.concat(list), end = Buffer.alloc(22)
-  end.write('PK\x05\x06', 'latin1'); end.writeUInt32LE(all.length, 12); end.writeUInt32LE(at, 16)
-  return Buffer.concat([...parts, all, end])
-}
 const LIBRARY = 'libonnxruntime_providers_cuda.so'
 const INSIDE: Record<string, string> = { [`runtimes/linux-x64/native/${LIBRARY}`]: 'cuda '.repeat(500), 'runtimes/linux-x64/native/libonnxruntime_providers_tensorrt.so': 'x', 'nvidia/cu13/lib/libcublas.so.13': 'blas', 'nvidia/cu13/lib/libnvblas.so.13': 'x', 'nvidia/cu13/lib/libcudart_static.a': 'x', 'nvidia/cudnn/lib/libcudnn_ops.so.9': 'ops', 'x.dist-info/licenses/LICENSE': 'terms', '../../out.so': 'x' }
 

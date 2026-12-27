@@ -40,7 +40,7 @@ const surroundings = (dir: string) => ({ PATH: process.env['PATH'] ?? '', HOME: 
 const whole = (dir: string) => path.join(dir, `whole-${VERSION}`)
 export const hasBest = (dir: string) => fs.existsSync(whole(dir))
 
-type Fetch = typeof import('./talk-setup.ts').fetchFile
+type Fetch = typeof import('./fetch-file.ts').fetchFile
 /** Bytes of BEST_BYTES that are still to come. An installation from before its voice ran on the card has the
  *  hearing. `own`: a voice server of his own speaks, so the card needs nothing for one. */
 export const lacksOfBest = (dir: string, own = false) => (hasBest(dir) ? 0 : HEARS_BYTES) + (own || hasCardVoice(dir) ? 0 : CARD_VOICE_BYTES)

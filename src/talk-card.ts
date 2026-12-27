@@ -38,7 +38,7 @@ function taken(archive: string) {
 export const cardVoiceIn = (best: string) => path.join(best, `voice-${RUNTIME}`)
 export const hasCardVoice = (best: string) => fs.existsSync(cardVoiceIn(best))
 
-type Fetch = typeof import('./talk-setup.ts').fetchFile
+type Fetch = typeof import('./fetch-file.ts').fetchFile
 /** `got`: bytes of CARD_VOICE_BYTES that are here. Broken off, it goes on where it stopped. */
 export async function fetchCardVoice(best: string, fetchFile: Fetch, got: (bytes: number) => void = () => {}): Promise<void> {
   if (hasCardVoice(best)) return

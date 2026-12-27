@@ -25,9 +25,8 @@ test.skipIf(process.platform === 'win32')('fetched once, whole or not at all, an
     res.end(packed)
   })
   await new Promise<void>((done) => maker.listen(0, '127.0.0.1', done))
-  const setup = await import('../src/talk-setup.ts')
-  const real = setup.fetchFile
-  vi.doMock('../src/talk-setup.ts', () => ({ ...setup, fetchFile: (file: { name: string; url: string }, to: string, got: (n: number) => void, _: unknown, taken?: AbortSignal) =>
+  const { fetchFile: real } = await import('../src/fetch-file.ts')
+  vi.doMock('../src/fetch-file.ts', () => ({ fetchFile: (file: { name: string; url: string }, to: string, got: (n: number) => void, _: unknown, taken?: AbortSignal) =>
     real({ name: file.name, url: `http://127.0.0.1:${(maker.address() as AddressInfo).port}/${path.basename(file.url)}`, bytes: packed.length, sha256: crypto.createHash('sha256').update(packed).digest('hex') }, to, got, 1, taken) }))
   vi.resetModules()
   const { cancelFfmpeg, ffmpegBytes, ffmpegGoesOn, ffmpegStands, fetchFfmpeg, findsFfmpeg, getFfmpeg, hasFfmpeg, soundNow } = await import('../src/ffmpeg.ts')

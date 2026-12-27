@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { fetchFile } from './talk-setup.ts'
+import { fetchFile } from './fetch-file.ts'
 
 const run = promisify(execFile)
 

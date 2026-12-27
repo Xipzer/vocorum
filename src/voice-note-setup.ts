@@ -12,7 +12,7 @@ import type { HubPaths } from './config.ts'
 import { whyNot } from './fetch-words.ts'
 import { fetchFfmpeg, ffmpegBytes, hasFfmpeg } from './ffmpeg.ts'
 import { thisProcess, stillRuns } from './folder-owner.ts'
-import { fetchFile } from './talk-setup.ts'
+import { fetchFile } from './fetch-file.ts'
 import { startRecogniser } from './voice-note-writer.ts'
 import { writeWhole } from './whole-file.ts'
 

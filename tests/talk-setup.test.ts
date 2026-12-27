@@ -12,11 +12,12 @@ import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { whyNot } from '../src/fetch-words.ts'
 import { bestObstacle } from '../src/talk-best.ts'
 import { readEnv } from '../src/platform.ts'
-import { chosenVoice, fetchFile, files, makeBot, talkKilled, talkObstacles, talkPaths, talkReadiness, talkSlow, talkRemove, talkSetup, talkTerms, voiceNow } from '../src/talk-setup.ts'
+import { chosenVoice, files, makeBot, talkKilled, talkObstacles, talkPaths, talkReadiness, talkSlow, talkRemove, talkSetup, talkTerms, voiceNow } from '../src/talk-setup.ts'
 import { chooseTalk, chooseTalkVoice, talkChoice } from '../src/talk-choice.ts'
 import { talkVersion } from '../src/talk-run.ts'
 import { thisProcess, writePid } from '../src/folder-owner.ts'
 import { hubPaths, initHub } from '../src/config.ts'
+import { fetchFile } from '../src/fetch-file.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 const GOOD = { platform: 'linux', arch: 'x64', trustsCerts: true, glibc: '2.39', cpu: 'sse2 avx avx2', memory: 16 * 1024 ** 3, free: 50e9 }

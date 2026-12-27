@@ -11,7 +11,7 @@ import zlib from 'node:zlib'
 import type { HubPaths } from './config.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { keptOn, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
-import { fetchFile } from './talk-setup.ts'
+import { fetchFile } from './fetch-file.ts'
 import { readJson, writeJson } from './whole-file.ts'
 
 const run = promisify(execFile)
