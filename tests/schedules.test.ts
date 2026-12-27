@@ -221,6 +221,7 @@ test('the hub stops after a scheduled message was posted and before its schedule
   // The next time is its own message.
   await t.hub.schedules.runDue(first + 3_600_000)
   expect(await posted()).toBe(2)
+  await expect.poll(() => seen.filter((m) => m.content === 'hourly beat').length, { timeout: 5_000 }).toBeGreaterThan(1)
   await new Promise((resolve) => setTimeout(resolve, 200))
   expect(seen.filter((m) => m.content === 'hourly beat')).toHaveLength(2)
   await owner.json(`/client/schedules/${s.id}`, { method: 'DELETE' })
