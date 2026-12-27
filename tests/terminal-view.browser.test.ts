@@ -145,6 +145,9 @@ test.skipIf(!ready)('each machine says its one next step, and a session opens wi
   expect(await card(page, /attic/i).getByRole('button').count()).toBe(0)
   const desk = card(page, /desk/i)
   await expect.poll(() => words(desk)).toMatch(/Off Turn on$/)
+  // The passkey is what turns it on: this signed-in page itself gets nothing without one.
+  expect(await page.evaluate((url) => fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"on":true}' }).then((r) => r.status), `/client/machines/${MACHINE}/terminal`)).toBe(400)
+  expect((await hub.store.db.execute('SELECT * FROM terminal_switches')).rows).toEqual([])
   await desk.getByRole('button', { name: /^Turn on/ }).click()
   // On in the hub: the machine's own switch is left, and the page sees it turned on there.
   await expect.poll(() => words(desk)).toMatch(/On in the hub\. Run this on Desk too · Turn off kimaki terminal on$/)

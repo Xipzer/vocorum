@@ -135,6 +135,18 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
+test('a hub has no terminal until he turns it on with a confirm, also for a machine whose own switch is on', async () => {
+  const state = async () => (await priv(url)).json()
+  await botCall('/hub/hello', 'POST', { features: ['terminal'] })
+  expect(await state()).toMatchObject({ hub_on: false, machine_on: true })
+  expect((await openWith(await confirm('open'))).json()).toMatchObject({ reason: 'hub_off' })
+  expect((await priv(url, { method: 'PUT', json: { on: true } })).status).toBe(400)
+  const forged = { ...(await confirm('switch')), signature: (await confirm('switch')).signature }
+  expect((await priv(url, { method: 'PUT', json: { on: true, ...forged } })).status).toBeGreaterThanOrEqual(400)
+  expect(await state()).toMatchObject({ hub_on: false, session: null })
+  await botCall('/hub/hello', 'POST', { features: [] })
+})
+
 test('both switches, the level and the private network decide; a confirm turns the hub switch on', async () => {
   expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ hub_on: false, machine_on: false, level_ok: true, session: null })
   // Not over the private listener: refused.
@@ -557,6 +569,18 @@ test('two hours in all, a lower level, a switch that went off, or an app that ne
   expect((await openWith(await confirm('open'))).status).toBe(200)
   await hub.terminal.sweep(performance.now() + 61_000)
   expect((await priv(url)).json().session).toBeNull()
+})
+
+test('who comes back is asked first: a shell that is over by then is not given back, though nobody has looked since', async () => {
+  await ready()
+  for (const over of [{ leftAt: AWAY_MS }, { lastInput: IDLE_MS }, { openedTick: TOTAL_MS }]) {
+    const s = await shell(), held = hub.terminal['sessions'].get(s.session)!
+    s.ws.terminate()
+    await waitFor(() => held.leftAt !== null)
+    const [[what, ms]] = Object.entries(over) as [['leftAt' | 'lastInput' | 'openedTick', number]]
+    held[what]! -= ms + 1000
+    expect([what, (await priv(`${url}/back`, { method: 'POST', json: {} })).status]).toEqual([what, 404])
+  }
 })
 
 test('every open is told to his other devices, and not to the one it was opened on', async () => {
