@@ -5,7 +5,8 @@ import { afterAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { inTurn } from './helpers.ts'
-import { fillSurfaces, walkSurfaces, type Filled } from './surfaces-kit.ts'
+import { STATES } from './states-kit.ts'
+import { chat, fillSurfaces, SURFACES, walkSurfaces, type Filled } from './surfaces-kit.ts'
 import { largeIcons, rows, sizes } from './rules-kit.ts'
 
 const classic = behaviour && engine === 'chromium'
@@ -80,15 +81,34 @@ test.skipIf(!classic).concurrent('a phone: one inset on a page and in a list, an
     const sides = (of: string) => p.locator(of).filter({ visible: true }).first().evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, innerWidth - r.right].map(Math.round) })
     if (where === 'Page of a channel, Threads') read[where] = [await sides('.create-thread'), (await sides('.panel-search .search'))[0]]
     if (where === 'Workspace, its list') read[where] = [await sides('.wsl-tools .search'), await sides('.wsl-item[aria-checked=true]'), await p.locator('.wsl-item[aria-checked=true]').evaluate((el) => getComputedStyle(el).borderRadius), await p.locator('.wsl-scroll').evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom))]
-    if (/^Inbox(, Reminders)?$/.test(where)) read[where] = await p.locator('.reminder-row.due').first().evaluate((el) => { const r = el.getBoundingClientRect(), body = el.closest('.panel-body')!.getBoundingClientRect(); return Math.round(r.top - body.top) === Math.round(r.left - body.left) })
+    if (/^Inbox(, Reminders|, an agent that asks)?$/.test(where)) read[where] = await p.locator('.reminder-row.due, .request-card').first().evaluate((el) => { const r = el.getBoundingClientRect(), body = el.closest('.panel-body')!.getBoundingClientRect(); return [r.left, innerWidth - r.right, r.top - body.top].map(Math.round) })
     if (where === 'In a call, its chat') read[where] = await p.locator('.voice-chat .channel-start h2').innerText()
-  }, /^(inbox|page of a thread|workspace|voice)$/)
+  }, /^(inbox|page of a thread|workspace|voice|an agent that asks for something)$/, undefined, [...SURFACES, ...STATES])
   expect(read).toEqual({
     'Page of a channel, Threads': [[16, 16], 16],
     'Workspace, its list': [[16, 16], [16, 16], '8px', 0],
-    Inbox: true, 'Inbox, Reminders': true,
+    Inbox: [16, 16, 16], 'Inbox, Reminders': [16, 16, 16], 'Inbox, an agent that asks': [16, 16, 16],
     'In a call, its chat': 'Welcome to lounge!',
   })
+}, 300_000)
+
+// On a computer pictures, links, files and what is suggested began 8 further in than the tabs over them and than a message found.
+for (const screen of ['computer', 'phone'] as const) test.skipIf(!classic).concurrent(`Search: whatever it lists begins on the line of its tabs: ${screen}`, async () => {
+  const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
+  const beside: Record<string, number> = {}
+  const missed = await walkSurfaces(f, s, screen, async (p, where) => {
+    if (where !== 'Search, its filters') beside[where] = await p.locator('.search-body').evaluate((body) => {
+      const left = (all: Iterable<Element>) => Math.min(...[...all].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft)))
+      return Math.round(left(body.querySelectorAll('.search-head, .member-card, .search-place > *, .search-media-tile, .find-row > *, .result > *')) - left(document.querySelectorAll('.search-tab')))
+    })
+  }, null, undefined, [...SURFACES.filter((one) => one.name === 'search'), { name: 'pictures, links and files', walk: async (at) => {
+    const { p, press, look } = at
+    await chat(at, s.cards.id)
+    if (screen === 'computer') await p.keyboard.press('Control+f'); else await press(p.locator('.chat-header [aria-label="Search messages"]:visible').first())
+    for (const [name, of] of [['Media', '.search-media-tile'], ['Links', '.find-row'], ['Files', '.find-row']] as const) { await press(p.getByRole('tab', { name })); await p.locator(`.search-body ${of}:not(.outlines *)`).first().waitFor(); await look(name) }
+  } }])
+  expect(missed, 'not reached, so not read').toEqual([])
+  expect(beside).toEqual({ Search: 0, 'Search, what it found': 0, Media: 0, Links: 0, Files: 0 })
 }, 300_000)
 
 // The head of the runs is his while he picks: it stays under the tabs as they scroll, and it went down by its own margin as

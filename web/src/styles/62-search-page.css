@@ -346,9 +346,10 @@
   }
   .search-pages button:enabled:hover { background: var(--fill-control-hover); }
   .search-toolbar .reverse { transform: rotate(180deg); }
-  .search-panel .search-body { padding: var(--r-control) calc(16px - var(--lane)) 16px 16px; }
+  /* Its sides are those of every drawer, and a row brings the rest: words, pictures and cards stand on the line of the tabs. */
+  .search-panel .search-body { padding-top: var(--r-control); }
   .search-panel .result {
-    padding: var(--control-pad) 0 var(--r-control);
+    padding: var(--control-pad) var(--r-control) var(--r-control);
     gap: var(--r-control);
     box-shadow: none;
     cursor: pointer;

@@ -114,7 +114,10 @@ html[data-desktop] .side-panel.inbox-panel.popout {
    how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
    lines, 30 between rows. Recent Activity heads the list in the muted 15. */
 .panel-body.notifications { --lane-y: auto; padding: 0; }
-.notifications .reminder-row { margin-inline: 12px; }
+/* Its rows light from edge to edge, so the page has no room at its sides: what is no row stands a page's inset in by itself,
+   where it does on the page of Reminders. A request went from one edge of the glass to the other. */
+.notifications > :is(.reminder-row, .request-card, .not-loaded.line) { margin-inline: var(--page-inset); }
+.notifications > :is(.reminder-row, .request-card):first-child { margin-top: var(--page-inset); }
 /* Its title is a screen's, Discord's 20 bold (size-phone-discord.md: "Messages", "Notifications"), as the
    Inbox's on an iPad already is (26-review-pass.css). */
 .inbox-panel .panel-head .panel-title { font: 700 20px/24px var(--font); }
