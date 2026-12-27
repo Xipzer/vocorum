@@ -37,8 +37,8 @@ const WEEK = 7 * DAY
 const PARTS = 10
 
 type Root = Pick<HubPaths, 'root'>
-/** Neither: on this computer alone. */
-export type Choice = { off?: true; folder?: string }
+/** Neither: on this computer alone. since: when the folder was chosen. */
+export type Choice = { off?: true; folder?: string; name?: string; since?: number }
 /** How the last one went into a store. at, bytes: the last that worked. */
 export type Went = { at?: number; bytes?: number; why?: Why; tidied?: number; part?: number }
 /** failing: since when no store has one that worked. said: he was told. */
@@ -133,14 +133,16 @@ export async function tonight(paths: HubPaths, signal: AbortSignal): Promise<voi
       await restic(program, here, ['init', '--quiet'], { signal })
     })
     if (folder) {
-      const at = placeIn(folder)
-      state.there = { folder, ...(await into({ at, key: keyFile(paths) }, state.there?.folder === folder ? state.there : {}, () => {
+      const at = placeIn(folder), was = state.there?.folder === folder ? state.there : {}
+      const { why: _, ...before }: Went = was
+      // What kept the hub from making one at all is said once, of its own computer, and is no fault of that place.
+      state.there = { folder, ...(failed ? before : await into({ at, key: keyFile(paths) }, was, () => {
         if (!storeIn(at)) throw new StoreError('away', 'It is not there')
         addStored(paths, cwd)
       })) }
     } else delete state.there
     state.tried = Date.now()
-    if ([state.here, state.there].some((went) => went && !went.why)) for (const over of ['failing', 'said'] as const) delete state[over]
+    if (!failed && [state.here, state.there].some((went) => went && !went.why)) for (const over of ['failing', 'said'] as const) delete state[over]
     else state.failing ??= state.tried
   } finally {
     delete state.run
@@ -160,10 +162,12 @@ const grouped = (letters: string) => letters.match(/.{1,5}/g)?.join('-') ?? ''
 export const asKey = (typed: string) => grouped(typed.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1'))
 
 /** Makes the store in it and gives its key. `sftp:` is taken as it is. */
-export async function chooseFolder(paths: HubPaths, wanted: string): Promise<string> {
+export async function chooseFolder(paths: HubPaths, wanted: string, name?: string): Promise<string> {
   const folder = remote(wanted) ? wanted : wanted.replace(/^~(?=$|[\\/])/, os.homedir())
   if (!remote(folder)) {
-    if (!path.isAbsolute(folder) || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error('There is no such folder on the hub’s computer. Give its full path.')
+    const there = path.isAbsolute(folder) && await isFolder(folder)
+    if (there === null) throw new Error('That folder does not answer. Plug its drive in, or start its program, then try again.')
+    if (!there) throw new Error('There is no such folder on the hub’s computer. Give its full path.')
     const inHub = path.relative(paths.root, folder)
     if (!inHub.startsWith('..') && !path.isAbsolute(inHub)) throw new Error('That folder is the hub’s own. Choose one outside it.')
   }
@@ -183,7 +187,7 @@ export async function chooseFolder(paths: HubPaths, wanted: string): Promise<str
     console.error(`[backup] ${(error as Error).message}`)
     throw new Error(sayThere(why(error), folder))
   }
-  writeWhole(choiceFile(paths), JSON.stringify({ folder } satisfies Choice))
+  writeWhole(choiceFile(paths), JSON.stringify({ folder, ...(name && { name }), since: Date.now() } satisfies Choice))
   return fs.readFileSync(file, 'utf8').trim()
 }
 export const choose = (paths: Root, to: 'here' | 'off') => writeWhole(choiceFile(paths), JSON.stringify((to === 'off' ? { off: true } : {}) satisfies Choice))
@@ -235,22 +239,43 @@ export function due(choice: Choice, state: State, now: Date): boolean {
   return failed && +now - tried >= RETRY_MS
 }
 
+type Place = { name: string; path: string }
+
+// A drive on the network that is gone holds the one who asks for it for 20 seconds and more, and with it one of the four
+// threads that every file of the hub goes through. So never two are asked at once, and nobody waits longer than this.
+const ANSWER_MS = 3000
+let asked: Promise<unknown> = Promise.resolve()
+/** null: it does not answer. */
+async function isFolder(at: string): Promise<boolean | null> {
+  const answer = asked.then(() => fs.promises.stat(at)).then((s) => s.isDirectory(), () => false)
+  asked = answer
+  let timer: NodeJS.Timeout
+  return Promise.race([answer, new Promise<null>((resolve) => { timer = setTimeout(resolve, ANSWER_MS, null) })]).finally(() => clearTimeout(timer))
+}
+
 /** Where a folder of his can be: the clouds that keep a folder on this computer, and the drives that are in it. */
-async function foundFolders(): Promise<Array<{ name: string; path: string }>> {
+async function places(): Promise<Place[]> {
   const home = os.homedir()
   const names = async (dir: string) => (await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
   const mac = (await names(path.join(home, 'Library/CloudStorage'))).map(({ name, path: at }) => (name.startsWith('GoogleDrive') ? { name: 'Google Drive', path: path.join(at, 'My Drive') } : { name: name.replace(/-.*/, ''), path: at }))
   const drives = process.platform === 'darwin' ? await names('/Volumes')
     : process.platform === 'win32' ? [...'DEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => ({ name: `Drive ${letter}`, path: `${letter}:\\` }))
-    : (await Promise.all([`/media/${os.userInfo().username}`, `/run/media/${os.userInfo().username}`].map(names))).flat()
-  const all = [
+    : [...await names(`/media/${os.userInfo().username}`), ...await names(`/run/media/${os.userInfo().username}`)]
+  return [
     { name: 'iCloud Drive', path: path.join(home, 'Library/Mobile Documents/com~apple~CloudDocs') },
     { name: 'iCloud Drive', path: path.join(home, 'iCloudDrive') },
     ...['Dropbox', 'OneDrive', 'Google Drive'].map((name) => ({ name, path: path.join(home, name) })),
     ...mac, ...drives,
   ]
-  const there = await Promise.all(all.map(({ path: at }) => fs.promises.stat(at).then((s) => s.isDirectory(), () => false)))
-  return all.filter((_, i) => there[i])
+}
+
+const LONG = 14
+/** For how many days the chosen place has had none, once it is long; counted from the last one there, or from the choice.
+ *  One that nothing was said of since is not counted: the computer was off, and its next night comes first. */
+export function daysWithout({ folder, since }: Choice, { here, there }: State, now = Date.now()): number | undefined {
+  if (!folder || there?.folder !== folder || !(there.why ?? here?.why)) return undefined
+  const days = Math.floor((now - Math.max(there.at ?? 0, since ?? 0)) / DAY)
+  return days >= LONG ? days : undefined
 }
 
 const SECRET = '/client/secrets/backup-key'
@@ -262,6 +287,8 @@ export class NightCopies {
   private stopping = false
   private starting: Promise<void> | null = null
   private cleared: Promise<unknown> = Promise.resolve()
+  private found: Place[] = []
+  private looking = false
 
   /** `command`: the program this hub itself runs. */
   constructor(private readonly hub: Hub, private readonly command: string[] = [process.execPath, ...process.execArgv, process.argv[1]!]) {}
@@ -347,13 +374,30 @@ export class NightCopies {
     if (sent) writeState(this.paths, { ...readState(this.paths), said: true })
   }
 
+  /** Looks for them behind an answer, never before one: view() has what was found so far. */
+  findPlaces() {
+    if (this.looking) return
+    this.looking = true
+    void (async () => {
+      const there: Place[] = []
+      for (const place of await places()) {
+        await asked
+        if (!await isFolder(place.path)) continue
+        there.push(place)
+        if (!this.found.some((f) => f.path === place.path)) this.found = [...this.found, place]
+      }
+      this.found = there
+    })().catch((error: Error) => console.error('[backup]', error.message)).finally(() => { this.looking = false })
+  }
+
   async view(): Promise<BackupView> {
-    const { off, folder } = readChoice(this.paths)
-    const { here, there } = readState(this.paths)
+    const choice = readChoice(this.paths), state = readState(this.paths)
+    const { off, folder, name } = choice, { here, there } = state
+    const days = daysWithout(choice, state)
     const told = (went: Went | undefined, say: (why: Why) => string) => went && { at: went.at, bytes: went.bytes, ...(went.why && { why: say(went.why) }), ...(went.why === 'away' && { away: true as const }) }
     return {
-      choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: await foundFolders(),
-      ...(folder && { folder, there: told(there?.folder === folder ? there : undefined, (why) => sayThere(why, folder)) }),
+      choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: this.found, looking: this.looking,
+      ...(folder && { folder, ...(name && { name }), there: there?.folder === folder ? { ...told(there, (why) => sayThere(why, folder)), ...(days && { days }) } : undefined }),
     }
   }
 
@@ -363,7 +407,10 @@ export class NightCopies {
     const method = req.method ?? 'GET'
     if (pathname !== '/client/backup' && pathname !== SECRET && !pathname.startsWith(`${SECRET}/`)) return undefined
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees to its backups')
-    if (pathname === '/client/backup' && method === 'GET') return this.view()
+    if (pathname === '/client/backup' && method === 'GET') {
+      if (new URL(req.url ?? '/', 'http://hub').searchParams.has('places')) this.findPlaces()
+      return this.view()
+    }
     const body = await readJson(req)
     if (pathname === '/client/backup' && method === 'PUT') {
       const to = body['choice']
@@ -385,7 +432,8 @@ export class NightCopies {
       await this.hub.stepUp.confirmed(v, 'vault-change:backup-key', body, origin)
       const folder = typeof body['folder'] === 'string' ? body['folder'].trim() : ''
       if (remote(folder)) throw new HttpError(400, 'Another computer is chosen in the terminal: vocorum backup --nightly sftp:user@computer:/folder')
-      const value = await chooseFolder(this.paths, folder).catch((error: Error) => { throw new HttpError(409, error.message) })
+      const name = this.found.find((f) => folder === f.path || folder.startsWith(path.join(f.path, path.sep)))?.name
+      const value = await chooseFolder(this.paths, folder, name).catch((error: Error) => { throw new HttpError(409, error.message) })
       await this.run()
       return { value, ...(await this.view()) }
     }

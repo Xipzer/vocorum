@@ -20,19 +20,22 @@ const good = { at: AT, bytes: 84e6 }
 const FULL = 'The disk of the hub’s computer is full. Free some space there: it tries again by itself.'
 // The pictures may show another name than the tests.
 const OTHER = process.env['BACKUP_OTHER'] ?? 'attic'
+const GONE = 'The folder was not there. Plug its drive in, or start its program: the next night catches up.'
+const LATE = 'attic has had no backup for 16 days.'
 const STATES = {
   never: { choice: 'here' },
   making: { choice: 'here', running: true },
-  normal: { choice: 'folder', folder: found[0]!.path, here: good, there: { at: AT, bytes: 6.8e9 } },
+  normal: { choice: 'folder', folder: found[0]!.path, name: 'Dropbox', here: good, there: { at: AT, bytes: 6.8e9 } },
   failed: { choice: 'here', here: { at: AT - 3 * 86_400_000, bytes: 84e6, why: FULL } },
-  away: { choice: 'folder', folder: found[1]!.path, here: good, there: { at: AT - 86_400_000, bytes: 6.8e9, away: true, why: 'The folder was not there. Plug its drive in, or start its program: the next night catches up.' } },
+  away: { choice: 'folder', folder: found[1]!.path, name: 'attic', here: good, there: { at: AT - 86_400_000, bytes: 6.8e9, away: true, why: GONE } },
   other: { choice: 'folder', folder: `sftp:sam@${OTHER}:/backups/vocorum`, here: good, there: { at: AT, bytes: 6.8e9 } },
+  late: { choice: 'folder', folder: found[1]!.path, name: 'attic', here: good, there: { at: AT - 16 * 86_400_000, bytes: 6.8e9, away: true, days: 16, why: GONE } },
   off: { choice: 'off', here: good },
 } satisfies Record<string, Partial<BackupView>>
 
 async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true, machine = false } = {}) {
   const p = await f.page(size, { theme })
-  const hub = { now: { running: false, found, ...first } as BackupView, asked: [] as unknown[] }
+  const hub = { now: { running: false, looking: false, found, ...first } as BackupView, asked: [] as unknown[] }
   await p.addInitScript(() => {
     const bytes = new Uint8Array([1]).buffer
     Object.assign(window, { PublicKeyCredential: class {} })
@@ -40,7 +43,7 @@ async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', co
   })
   await rewriteState(p, (s) => ({ ...s, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }],
     ...(machine && { machines: [...s.machines, 'loft'], machine_bots: { ...s.machine_bots, loft: { ...Object.values(s.machine_bots ?? {})[0], name: 'Loft PC' } } }) }))
-  await p.route('**/client/backup', (r) => {
+  await p.route(ROUTE, (r) => {
     if (r.request().method() === 'POST') { hub.asked.push('now'); hub.now = { ...hub.now, running: true } }
     if (r.request().method() === 'PUT') { hub.asked.push(r.request().postDataJSON()); hub.now = { ...hub.now, choice: r.request().postDataJSON().choice, folder: undefined } }
     return r.fulfill({ json: hub.now })
@@ -56,12 +59,13 @@ async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', co
   await p.evaluate(() => { location.hash = '#/settings/backup' })
   await p.locator('.settings-group').first().waitFor()
   await p.getByRole('radiogroup', { name: 'Every night' }).waitFor()
-  if (first.here?.why) {
+  if (first.here?.why ?? first.there?.days) {
     await pill(p).waitFor()
     await pill(p).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   }
   return { p, hub, page: p.locator('.settings-content').first() }
 }
+const ROUTE = /\/client\/backup(\?places)?$/
 const pill = (p: Page) => p.locator('.error-pill:not([data-gone])')
 const wide = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
 
@@ -71,7 +75,7 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
     await still(p, `backup-${name}-${typeof size === 'string' ? size : 'tablet'}-${theme}`)
     if (behaviour) {
       const said = await page.innerText()
-      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: 'The folder was not there.', other: 'With the files. A drive, a cloud folder or another computer.', off: 'The last one is from' }[name]!
+      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: GONE, late: GONE, other: 'With the files. A drive, a cloud folder or another computer.', off: 'The last one is from' }[name]!
       expect(said).toContain(expected)
       // He reads it on a phone as well, which is not the hub's.
       expect(said).not.toMatch(/this computer/i)
@@ -81,7 +85,8 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
       if (name === 'other') expect(said).toMatch(new RegExp(`^${OTHER[0]!.toUpperCase()}${OTHER.slice(1)}$`, 'm'))
       if (name === 'failed') expect(said).toContain('84 MB')
       // Red is for what went wrong; a drive that is away is none.
-      expect(await pill(p).count()).toBe(name === 'failed' ? 1 : 0)
+      expect(await pill(p).count()).toBe(name === 'failed' || name === 'late' ? 1 : 0)
+      if (name === 'late') expect(await pill(p).locator('[data-words]').getAttribute('data-words')).toBe(LATE)
       expect(await page.locator('.error-note').count()).toBe(0)
       expect(await wide(p)).toBeLessThanOrEqual(0)
       for (const row of await page.locator('.settings-item:has(.button)').all()) {
@@ -118,6 +123,17 @@ test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put aw
   await page.getByRole('radio', { name: /^On the hub’s computer/ }).click({ force: true })
   await expect.poll(() => hub.asked.at(-1)).toEqual({ choice: 'here' })
   await expect.poll(() => page.getByText(KEY).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('the page waits for no drive: what is found later comes in by itself', async () => {
+  const { p, hub, page } = await open('desktop', { choice: 'here', here: good, found: [], looking: true })
+  await page.getByText('84 MB').waitFor()
+  await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
+  await page.getByRole('textbox').waitFor()
+  expect(await page.getByRole('button', { name: 'Use Dropbox' }).count()).toBe(0)
+  hub.now = { ...hub.now, found, looking: false }
+  await page.getByRole('button', { name: 'Use Dropbox' }).waitFor()
   await p.context().close()
 }, 60_000)
 
@@ -169,7 +185,7 @@ test.skipIf(!behaviour)('a device that cannot confirm asks the one that can', as
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Machines says it only when it failed, with the way to its page: ${size}`, async () => {
   const p = await f.page(size, { theme: 'dark' })
   let now: Partial<BackupView> = STATES.failed
-  await p.route('**/client/backup', (r) => r.fulfill({ json: { running: false, found, ...now } }))
+  await p.route(ROUTE, (r) => r.fulfill({ json: { running: false, looking: false, found, ...now } }))
   await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'Studio', online: true, running: 2, waiting: 0, failed: 0 }], sessions: [] } }))
   const machines = async () => {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -187,6 +203,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Machines 
     expect(await wide(p)).toBeLessThanOrEqual(0)
     await line.getByRole('button', { name: 'Open Settings, Backup' }).click()
     await p.locator('.settings-layer').getByText(FULL).waitFor()
+    now = STATES.late
+    await p.reload()
+    await machines()
+    await line.waitFor()
+    expect((await line.innerText()).replace(/\s+/g, ' ')).toBe(`${LATE} ${GONE} Open`)
     for (now of [STATES.normal, STATES.away, STATES.off]) {
       const read = p.waitForResponse('**/client/backup')
       await p.reload()

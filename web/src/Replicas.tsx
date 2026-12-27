@@ -1,10 +1,11 @@
 // The live copies of the hub on other machines (src/replica-status.ts). Each is one line on the card of the machine that
 // holds it, and counts on the Machines button while it is old or failed its test restore. One that works needs no page.
-// "Backup" is the nightly one alone (SettingsBackup.tsx), which is said here only when it failed.
+// "Backup" is the nightly one alone (SettingsBackup.tsx), which is said here only when he must see to it.
 
 import { useEffect, useReducer, useState } from 'react'
 import { api } from './api.ts'
 import { AskAgent, type Ask } from './AskAgent.tsx'
+import { useBackupWords } from './backup-words.ts'
 import { knownBackup, useKnown } from './known.ts'
 import { lastRead } from './last-read.ts'
 import { goTo } from './layers.ts'
@@ -12,7 +13,6 @@ import { Unread } from './LoadingRows.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { dateTime } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
-import { failedBackup } from '../../src/night-copy-types.ts'
 import { copyTrouble, replicaAge, type ReplicaSamples, type Stopped } from '../../src/replica-health.ts'
 
 type Copy = ReplicaSamples[string]
@@ -114,18 +114,18 @@ export function HubCopies({ machine }: { machine?: string }) {
   return <>{names.map((name) => <CopyLine key={name} name={name} copy={replicas[name]!} online={machineOf(machines, name)?.online !== false} away={away} named={!machine} />)}</>
 }
 
-/** The hub's own backup, once it failed: why, and the way to its page. */
+/** The hub's own backup, once it failed or the chosen place has long had none: why, and the way to its page. */
 export function FailedBackup() {
   const offered = useStore((d) => d.state?.hub_owner !== false && d.state?.features?.includes('backup') === true)
   const [now, setNow] = useState(() => knownBackup.get('') ?? null)
   useKnown(knownBackup, '', now)
   useEffect(() => offered ? whileSeen(() => void api.backup().then(setNow, () => {}), 600_000) : undefined, [offered])
-  const why = offered && now ? failedBackup(now) : undefined
-  return why ? (
-    <div className="db-copy bad">
+  const { trouble } = useBackupWords(offered ? now : null)
+  return <>{trouble.map(({ said, why }) => (
+    <div key={said} className="db-copy bad">
       <i className="st failed" aria-hidden="true" />
-      <span><b>The last backup failed.</b> {why}</span>
+      <span><b>{said}</b> {why}</span>
       <button type="button" className="button to-backup" aria-label="Open Settings, Backup" onClick={() => goTo('#/settings/backup')}>Open</button>
     </div>
-  ) : null
+  ))}</>
 }

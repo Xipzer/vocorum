@@ -1088,7 +1088,8 @@ export const api = {
   channelConversation: (id: string, on?: boolean) => call<ChannelConversation>(`/client/channels/${id}/coordinator`, on === undefined ? {} : { method: 'PUT', body: JSON.stringify({ on }) }),
   /** Talking aloud on this hub (src/talk-setup.ts): what runs, what could, and the choice. The owner's alone. */
   talkSetup: (strength?: TalkStrength | 'none') => call<TalkSetup>('/client/talk/setup', strength === undefined ? {} : { method: 'PUT', body: JSON.stringify({ strength }) }),
-  backup: () => call<BackupView>('/client/backup'),
+  /** places: it looks for them too, and has them once `looking` is over. */
+  backup: (places = false) => call<BackupView>(`/client/backup${places ? '?places' : ''}`),
   backUpNow: () => call<BackupView>('/client/backup', { method: 'POST' }),
   chooseBackup: (choice: 'here' | 'off') => call<BackupView>('/client/backup', { method: 'PUT', body: JSON.stringify({ choice }) }),
   talkVoice: (voice: string) => call<TalkSetup>('/client/talk/setup', { method: 'PUT', body: JSON.stringify({ voice }) }),

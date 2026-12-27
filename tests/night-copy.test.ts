@@ -210,6 +210,21 @@ test.skipIf(!ready)('also in a folder of his: locked with a key, with the stored
   expect(away.there).toMatchObject({ why: 'away', at: before.there!.at })
   expect(away.here!.at).toBeGreaterThan(before.here!.at!)
   expect(away.failing).toBeUndefined()
+  // Each place for itself: counted from the last one there, or from the day it was chosen.
+  const days = async (at: number | undefined, since: number, there = away.there!) => {
+    const DAY = 86_400_000, now = Date.now()
+    writeState(t.paths, { ...away, there: { ...there, at: at === undefined ? undefined : now - at * DAY } })
+    fs.writeFileSync(path.join(t.paths.root, 'backup.json'), JSON.stringify({ folder: drive, since: now - since * DAY }))
+    return (await new NightCopies(t.hub).view()).there!.days
+  }
+  expect(await days(13.9, 60)).toBeUndefined()
+  expect(await days(16.5, 60)).toBe(16)
+  expect(await days(undefined, 13)).toBeUndefined()
+  expect(await days(undefined, 14)).toBe(14)
+  expect(await days(40, 2)).toBeUndefined()
+  // Not one that has not been tried since: the computer was off.
+  expect(await days(40, 60, { folder: drive })).toBeUndefined()
+  writeState(t.paths, away)
   expect(fs.readdirSync(drive)).toEqual([])
   fs.rmdirSync(drive)
   fs.renameSync(at('unplugged'), drive)
@@ -228,7 +243,9 @@ test.skipIf(!ready)('a full disk and a store that cannot be read are said, and w
   const before = readState(t.paths)
   await go("import fs from 'node:fs'; const statfs = fs.statfsSync; fs.statfsSync = (dir) => ({ ...statfs(dir), bavail: 1000, bsize: 4096 })")
   const now = readState(t.paths)
-  expect(now).toMatchObject({ here: { why: 'full', at: before.here!.at }, there: { why: 'full' }, failing: expect.any(Number) })
+  expect(now).toMatchObject({ here: { why: 'full', at: before.here!.at }, failing: expect.any(Number) })
+  // What the hub's own disk kept from it is no fault of that folder.
+  expect(now.there!.why).toBeUndefined()
   writeState(t.paths, { ...now, failing: 5, said: true })
   await go()
   expect(readState(t.paths).failing ?? readState(t.paths).said ?? readState(t.paths).here!.why).toBeUndefined()
@@ -409,6 +426,45 @@ test.skipIf(!ready)('a job that dies where nothing can be written any more does 
     expect(said.mock.calls.flat().join(' ')).toContain('[backup]')
   } finally { said.mockRestore() }
 }, 60_000)
+
+test.skipIf(process.platform === 'win32')('a drive that does not answer holds nothing up: the places are asked one after the other, and an answer waits for none', async () => {
+  const home = at('home')
+  for (const name of ['Dropbox', 'OneDrive', 'Google Drive']) fs.mkdirSync(path.join(home, name), { recursive: true })
+  const homedir = vi.spyOn(os, 'homedir').mockReturnValue(home)
+  const stat = fs.promises.stat
+  let free = () => {}
+  const stuck = new Promise<void>((resolve) => { free = resolve })
+  let now = 0, most = 0
+  const asked: string[] = []
+  const slow = vi.spyOn(fs.promises, 'stat').mockImplementation((async (file: string) => {
+    asked.push(path.basename(file))
+    most = Math.max(most, ++now)
+    try {
+      if (path.basename(file) === 'OneDrive') await stuck
+      return await stat(file)
+    } finally { now-- }
+  }) as never)
+  try {
+    const copies = new NightCopies({ options: { paths: { root: at('places') } } } as unknown as Hub)
+    copies.findPlaces()
+    copies.findPlaces()
+    expect((await copies.view()).looking).toBe(true)
+    await vi.waitFor(async () => expect((await copies.view()).found.map((f) => f.name)).toEqual(['Dropbox']))
+    await vi.waitFor(() => expect(asked.at(-1)).toBe('OneDrive'))
+    // Chosen by hand meanwhile: it is not asked beside the one that hangs, and he is told.
+    await expect(chooseFolder({ ...t.paths, root: at('places') }, path.join(home, 'Dropbox'))).rejects.toThrow('does not answer')
+    expect(asked.at(-1)).toBe('OneDrive')
+    free()
+    await vi.waitFor(async () => expect((await copies.view()).looking).toBe(false), { timeout: 5000 })
+    // Too late to be offered; the others are.
+    expect((await copies.view()).found.map((f) => f.name)).toEqual(['Dropbox', 'Google Drive'])
+    expect(most).toBe(1)
+  } finally {
+    free()
+    slow.mockRestore()
+    homedir.mockRestore()
+  }
+}, 30_000)
 
 test.skipIf(process.platform === 'win32')('a stop of the hub ends the job and what it runs at once, also one that hears nothing', async () => {
   fs.mkdirSync(at('deaf'), { recursive: true })

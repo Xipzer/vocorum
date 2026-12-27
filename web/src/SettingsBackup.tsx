@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { api, type BackupView } from './api.ts'
+import { useBackupWords } from './backup-words.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { couldNotRead } from './failure.ts'
@@ -14,48 +15,36 @@ import { PressButton } from './PressButton.tsx'
 import { confirmSecret } from './secret-confirm.ts'
 import { room } from './service-words.ts'
 import { Feedback, Group, Item, Page, Radios, useFeedback } from './SettingsKit.tsx'
-import { store, useMachineName, useStore } from './store.ts'
+import { store } from './store.ts'
 import { dateTime } from './text.ts'
 import { WaitLine } from './WaitRing.tsx'
-import { failedBackup } from '../../src/night-copy-types.ts'
 
 const KEY = 'backup-key'
-const folderName = (path: string, found: BackupView['found']) => found.find((f) => path === f.path || path.startsWith(`${f.path}/`))?.name ?? path
-
-/** The computer a store is on, as SSH calls it: sftp:sam@attic:/folder, sftp://sam@attic:22/folder. */
-const computerOf = (folder: string) => /^sftp:(?:\/\/)?(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)/.exec(folder)?.[1]
-/** By the name the hub has for it, where it is one of its machines. */
-function useComputerName() {
-  const machines = useStore((d) => d.state?.machines), named = useMachineName()
-  return (host: string) => {
-    const short = host.split('.')[0]!
-    return short === host || machines?.some((m) => m.toLowerCase() === short.toLowerCase()) ? named(short) : host
-  }
-}
 
 export function BackupPage() {
-  const computerName = useComputerName()
   const [now, setNow] = useState<BackupView | null>(() => knownBackup.get('') ?? null)
   useKnown(knownBackup, '', now)
   const [unread, setUnread] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
   const [typed, setTyped] = useState('')
   const [key, setKey] = useState<string | null>(null)
+  const { place, elsewhere, trouble } = useBackupWords(now)
   const { here: confirms } = useConfirmers()
   const choice = useFeedback({ latestOnly: true, target: 'backup' })
   const folder = useFeedback()
-  const load = () => {
+  const load = (places?: boolean) => {
     const viewer = store.viewerGuard()
     setUnread(null)
-    void api.backup().then((said) => { if (viewer()) setNow(said) }, (e) => { if (viewer()) setUnread(couldNotRead("Couldn't load your backup.", e)) })
+    void api.backup(places).then((said) => { if (viewer()) setNow(said) }, (e) => { if (viewer()) setUnread(couldNotRead("Couldn't load your backup.", e)) })
   }
-  const running = now?.running
+  const running = now?.running, looking = now?.looking
   useEffect(() => {
-    load()
-    const timer = running ? setInterval(load, 2000) : undefined
+    const timer = running || looking ? setInterval(load, 2000) : undefined
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running])
+  }, [running, looking])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => load(true), [])
   // As a secret's value: the app put away takes it off the screen, and off the system's picture of it.
   useEffect(() => {
     if (key === null) return
@@ -72,30 +61,30 @@ export function BackupPage() {
     setPicking(false)
     setTyped('')
   })
-  const computer = computerOf(now.folder ?? '')
   const last = (went: BackupView['there']) => running ? <WaitLine>Making one now</WaitLine> : went?.at ? `${dateTime(went.at)} · ${room(went.bytes ?? 0)}` : went?.why ? 'None yet' : 'None yet. The first comes by itself soon.'
-  const place = (label: string, went: BackupView['there'], control?: React.ReactNode) => (
+  const row = (label: string, went: BackupView['there'], control?: React.ReactNode) => (
     <Item label={label} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
   )
   return (
     <Page title="Backup" stacked>
       {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
       <Group title="Last backup">
-        {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : place('On the hub’s computer', now.here)}
-        {now.folder && place(computer ? computerName(computer) : folderName(now.folder, now.found), now.there, confirms && !picking && <button className="button" onClick={() => setPicking(true)}>Change</button>)}
+        {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : row('On the hub’s computer', now.here)}
+        {now.folder && row(place, now.there, confirms && !picking && <button className="button" onClick={() => { setPicking(true); load(true) }}>Change</button>)}
         {now.folder && (
-          <Item label="Its key" note={key === null ? `Opens the backup ${computer ? 'there' : 'in your folder'}. Keep it somewhere else.` : <span className="settings-secret-value"><code>{key}</code></span>}>
+          <Item label="Its key" note={key === null ? `Opens the backup ${elsewhere ? 'there' : 'in your folder'}. Keep it somewhere else.` : <span className="settings-secret-value"><code>{key}</code></span>}>
             {confirms ? <PressButton className="button" onPress={() => (key !== null ? setKey(null) : folder.run(async () => setKey((await confirmSecret<{ value: string }>(KEY, 'reveal')).value)))}>{key !== null ? 'Hide' : 'Show'}</PressButton>
               : <ConfirmElsewhere url="#/settings/backup" verb="Show or change" className="button" />}
           </Item>
         )}
         {!picking && <Feedback text={folder.text} />}
-        {failedBackup(now) && <FormError busy={running} retry={() => void choice.run(async () => setNow(await api.backUpNow()))}>The last backup failed.</FormError>}
+        {trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void choice.run(async () => setNow(await api.backUpNow()))}>{said}</FormError>)}
       </Group>
       <Group title="Every night">
         <Radios name="backup" label="Every night" value={picking ? 'folder' : now.choice} onChange={(to) => {
           setPicking(to === 'folder')
-          if (to === 'folder') return
+          // A drive may have been put in since.
+          if (to === 'folder') return load(true)
           setKey(null)
           return choice.run(async () => setNow(await api.chooseBackup(to)))
         }} options={[
