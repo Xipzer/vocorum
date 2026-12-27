@@ -2369,7 +2369,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'eye', leads: true, run: () => there(() => sessionActions.settings?.('server-privacy')) }]
     const read: SheetAction = { label: W.markAsRead, icon: 'mail', run: () => store.markAllSeen(ids) }
     const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', leads: true, run: () => setMany({ guildId: gid }) }] : []
-    const collapse: SheetAction = { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }
+    const collapse: SheetAction[] = cats.length ? [{ label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }] : []
     const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
     const it = guilds.find((x) => x.id === gid)
     const leave: SheetAction[] = !isGuest(state) && it?.owner_id && it.owner_id !== state.me.id ? [{ label: W.leaveServer, icon: 'signout', red: true, leads: true, run: () => setLeaving(it) }] : []
@@ -2380,8 +2380,8 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
       title: it?.name ?? state.guild.name,
       // Discord has the two in orders of their own: its icon's begins with what one does to a server from outside.
       groups: from === 'list' ? [[hide], create, invite] : from === 'icon'
-        ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, ...privacy], [...create, ...many, collapse], leave, copyId]
-        : [[...invite, ...settings, ...create], [alerts, ...privacy, read, ...many], ...(byFinger() ? [[collapse, hide, ...copyId]] : [[collapse, ...copyId], [hide]]), leave],
+        ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, ...privacy], [...create, ...many, ...collapse], leave, copyId]
+        : [[...invite, ...settings, ...create], [alerts, ...privacy, read, ...many], ...(byFinger() ? [[...collapse, hide, ...copyId]] : [[...collapse, ...copyId], [hide]]), leave],
     }
   }
   // A long press on a server's icon (phone or tablet): its name over Mark As Read,

@@ -189,7 +189,7 @@ check('nothing is offered that the hub refuses him: the window, a message, a thr
   for (const key of ['r', '+', 'p']) await p.keyboard.press(key)
   expect(await p.locator('.emoji-picker, .replying-to, .reply-bar').count()).toBe(0)
   expect(await menu(() => list(p).getByText('Fix footer on short turns').click({ button: 'right' }))).toEqual(['Mark Unread', 'Mute Thread', 'Notification Settings', 'Copy Link'])
-  expect(await menu(() => p.locator('.side-title').click())).toEqual(['Notification Settings', 'Mark As Read', 'Collapse All Categories', 'Hide Muted Channels'])
+  expect(await menu(() => p.locator('.side-title').click())).toEqual(['Notification Settings', 'Mark As Read', 'Hide Muted Channels'])
   await p.keyboard.press('Control+f')
   await p.waitForTimeout(300)
   expect(await p.locator('.search-panel').count()).toBe(0)
