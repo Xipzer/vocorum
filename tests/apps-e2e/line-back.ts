@@ -2,7 +2,7 @@
 // through a relay on the hub's own ports of another address; while the line is gone it takes every connection and carries
 // nothing, and those made then stay without an answer for good, as after lost packets.
 //
-//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press|change|message] [hidden] [seconds gone]
+//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press|change|message|why] [hidden] [seconds gone]
 //
 // asks: the page puts small questions meanwhile, as it does while the line is down: one every 0.5 s, every 3 s after 3 minutes,
 // each given up after 4 s. refused: the hub no longer
@@ -15,11 +15,16 @@
 // it is: stands, works, tunnel, dies, or wakes: as works, and the hub stands still for two seconds again once it woke.
 // message: he sends one on a line that died. press takes dies too, and works: the hub is at work on it for fifteen
 // seconds and stands still from the second to the eleventh; `joined`: how many more came for it meanwhile.
+// why: what the page hears of the hub, asked every half second, as nothing listens there, as nobody there says a word, as the
+// hub stands still and as it is there again; each change of the answer with its time.
 
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import net from 'node:net'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Events, type AnyThreadChannel } from 'discord.js'
 import { throwawayHub } from './hub.ts'
 import { launchLinux } from './linux.ts'
+import { nobodyAt, WATCHES } from './why.ts'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const [app, times = '10', page = 'asks', seen = '', away = ''] = process.argv.slice(2)
@@ -56,8 +61,12 @@ async function relay(port: number) {
     open.add(from)
     from.on('close', () => open.delete(from))
   })
-  await new Promise<void>((resolve) => server.listen(port, ELSEWHERE, resolve))
+  const opens = () => new Promise<void>((resolve) => server.listen(port, ELSEWHERE, resolve))
+  await opens()
   return {
+    opens,
+    /** Nothing listens there any more. */
+    async shuts() { const shut = once(server, 'close'); server.close(); for (const s of open) s.resetAndDestroy(); await shut },
     count: () => ({ came, bytes, up }),
     /** At most so many bytes a second go up; 0: as fast as it goes. */
     slow(to: number) { rate = to },
@@ -290,6 +299,28 @@ try {
       was = came
     }
     console.log(`refused; new connections: ${at.join(', ')}`)
+  } else if (page === 'why') {
+    const phase = async (what: string, ms: number) => {
+      const from = await run.eval<number>('performance.now()')
+      await sleep(ms)
+      const heard = await run.eval<[number, string][]>(`window.heard.filter(([at]) => at >= ${from})`)
+      const news = heard.filter(([, said], n) => said !== heard[n - 1]?.[1]).map(([at, said]) => `${((at - from) / 1000).toFixed(1)} s: ${said}`)
+      console.log(JSON.stringify({ page, what, answers: heard.length, news }))
+    }
+    await run.eval(WATCHES)
+    await phase('there', 3_000)
+    await line.shuts()
+    await phase('nothing listens', 8_000)
+    const nobody = spawn('python3', ['-c', nobodyAt(ELSEWHERE, port, 25)], { stdio: ['ignore', 'pipe', 'inherit'] })
+    await once(nobody.stdout, 'data')
+    await phase('nobody says a word', 25_000)
+    if (nobody.exitCode === null) await once(nobody, 'exit')
+    await phase('nothing listens again', 6_000)
+    await line.opens()
+    const still = line.stands(12_000)
+    await phase('it stands still', 11_000)
+    await still
+    await phase('there again', 8_000)
   } else if (page === 'dies') {
     const rows: number[][] = []
     for (let i = 0; i < Number(times); i++) {
