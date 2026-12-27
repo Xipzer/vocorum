@@ -11,6 +11,7 @@ import WebSocket from 'ws'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { PrivateListener } from '../src/private-listener.ts'
+import { WIDE, WIDE_UPLOADS } from '../src/upload-window.ts'
 import { SoftAuthenticator } from './authenticator.ts'
 import { startTestHub, waitFor } from './helpers.ts'
 
@@ -197,5 +198,47 @@ test('the pace of a line can be left out with a setting read as the hub starts',
     expect(await pings(make())).toBe(0)
   } finally {
     vi.unstubAllEnvs()
+  }
+})
+
+test('a far sender is not stopped after each 64 KB, and the hub holds no more than so much of what it cannot write yet', async () => {
+  const open: http2.ServerHttp2Stream[] = []
+  const listener = new PrivateListener({ address: '127.0.0.1', port: 0, httpPort: null, names: [NAME], allowedCidrs: ['127.0.0.0/8'] }, t.paths.ca, {
+    // A disk that takes nothing: what the hub was sent stays in memory.
+    attach: (server) => void server.on('request', (req) => open.push((req as unknown as http2.Http2ServerRequest).stream)),
+    tailscaleLogins: () => new Map(),
+  })
+  await listener.start()
+  const s = http2.connect(`https://127.0.0.1:${listener.port}`, { ca, servername: NAME })
+  s.on('error', () => {}).setMaxListeners(0)
+  const held = () => open.reduce((sum, stream) => sum + stream.readableLength, 0)
+  const upload = () => void s.request({ ':method': 'POST', ':path': '/' }).on('error', () => {}).end(Buffer.alloc(2 * WIDE))
+  // What arrives has ended when it is the same for a while.
+  const settled = async (n: number) => {
+    for (let was = -1, same = 0; same < 5; await new Promise((resolve) => setTimeout(resolve, 50))) {
+      same = open.length === n && was === held() ? same + 1 : 0
+      was = held()
+    }
+    return held()
+  }
+  try {
+    upload()
+    const one = await settled(1)
+    expect(one).toBeGreaterThan(WIDE / 2)
+    expect(one).toBeLessThanOrEqual(WIDE + 64 * 1024)
+    for (let i = 1; i <= WIDE_UPLOADS; i++) upload()
+    await settled(WIDE_UPLOADS + 1)
+    // From here on each more adds little.
+    const before = held()
+    for (let i = 0; i < 20; i++) upload()
+    expect((await settled(WIDE_UPLOADS + 21)) - before).toBeLessThan(20 * 128 * 1024)
+    // Room again when they are done: a new one is taken wide.
+    for (const stream of open.splice(0)) stream.close()
+    await vi.waitFor(() => expect(s.remoteSettings.initialWindowSize).toBe(WIDE), 5000)
+    upload()
+    expect(await settled(1)).toBeGreaterThan(WIDE / 2)
+  } finally {
+    s.destroy()
+    await listener.stop()
   }
 })
