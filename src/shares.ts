@@ -10,6 +10,7 @@ import type { Viewer } from './client-api.ts'
 import type { NewShare, Share, ShareKind } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
+import { asTyped, SAME_WORD } from './letters.ts'
 import { REDACTED, maskSecrets } from './mask-secrets.ts'
 import { cutTo } from './signs.ts'
 
@@ -33,6 +34,9 @@ const PHONE = /(?<![\w./-])(?:\+\d{1,3}[ .-]?|0)(?:\(?\d{1,5}\)?[ .-]?){2,5}\d{2
 const ADDRESS = /\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b|\b\d{1,4}[a-z]? (?:[A-Z][\w'-]+ ){1,3}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Court|Close|Square|Terrace|Gardens|Place|Way)\b/g
 const count = (text: string, what: RegExp) => [...text.matchAll(what)].length
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Names as they stand in words made by asTyped. In Chinese and Korean two signs are a whole name, in Latin a part of many words. */
+const spoken = (names: string[]) => new RegExp(`(?<!${SAME_WORD})(?:${names.map((name) => escaped(asTyped(name))).join('|')})(?!${SAME_WORD})`, 'gu')
+const isName = (name: string | null) => !!name && name.length > (/[\p{scx=Han}\p{Script=Hangul}]/u.test(name) ? 1 : 2)
 
 export class Shares {
   private undos = new Map<string, { until: number; was: Share; gone: string[] }>()
@@ -131,7 +135,7 @@ export class Shares {
     const owner = this.hub.access.owner
     const pending = await this.hub.community.pending()
     const friends = await this.prisma.user.findMany({ where: { bot: false, id: { notIn: [owner, ...pending] } }, select: { username: true, globalName: true } })
-    const names = friends.flatMap((u) => { const said = [...new Set([u.globalName, u.username])].filter((n): n is string => !!n && n.length > 2); return said.length ? [{ name: said[0]!, at: new RegExp(`(?<![\\w])(?:${said.map(escaped).join('|')})(?![\\w])`, 'gi') }] : [] })
+    const names = friends.flatMap((u) => { const said = [...new Set([u.globalName, u.username])].filter((n): n is string => isName(n)); return said.length ? [{ name: said[0]!, at: spoken(said) }] : [] })
     const out = []
     for (const item of items) {
       const sum = { id: item.id, keys: 0, places: 0, friends: 0, names: [] as string[] }
@@ -143,8 +147,9 @@ export class Shares {
             if (!text) continue
             sum.keys += maskSecrets(text).split(REDACTED).length - text.split(REDACTED).length
             sum.places += count(content, EMAIL) + count(content, PHONE) + count(content, ADDRESS)
+            const words = asTyped(content)
             for (const { name, at } of names) {
-              const n = count(content, at)
+              const n = count(words, at)
               if (n && !sum.names.includes(name)) sum.names.push(name)
               sum.friends += n
             }

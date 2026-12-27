@@ -251,3 +251,13 @@ test('his app was off when it was taken away: at its next connection it is told 
   expect(state.history.instance).not.toBe(first)
   s.terminate()
 })
+
+test('the names of others are found in every script, and not inside other words', async () => {
+  const abroad = await make('abroad', 0)
+  for (const [username, globalName] of [['lin', '小林'], ['minsu', '민수'], ['zoe', 'Zoë'], ['ali', 'علي'], ['li', 'Li'], ['anya', 'Аня']] as const) await t.hub.twin.prisma.user.update({ where: { id: (await memberDevice(t.hub, username)).userId }, data: { globalName } })
+  await post(abroad, '请问小林明天来吗？민수님도 와요. Zoe, zoë and علي too, Аня!')
+  await post(abroad, 'تعليم, Таня, the lineup, a zoetrope and a list')
+  const { items: [found] } = await c('/client/shares/found', 'POST', { kind: 'channel', ids: [abroad] })
+  expect(found).toMatchObject({ friends: 6, names: expect.arrayContaining(['小林', '민수', 'Zoë', 'علي', 'Аня']) })
+  expect(found.names).toHaveLength(5)
+})
