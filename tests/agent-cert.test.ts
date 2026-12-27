@@ -46,6 +46,8 @@ async function hubStarts(looks = 2) {
 
 beforeAll(async () => {
   t = await startTestHub()
+  // Until then the hub takes nobody for idle, and starts none again.
+  await waitFor(() => t.hub.sessions.warmed)
   fs.mkdirSync(at('bin'))
   // It notes with what it was started.
   fs.writeFileSync(at('bin', 'kimaki'), `#!/bin/sh\necho "$$ $NODE_EXTRA_CA_CERTS" >> "${at('ran')}"\nexec sleep 600\n`, { mode: 0o755 })
@@ -343,6 +345,8 @@ test.skipIf(!linux)('Repair: the agent is started again at once, also at work an
   expect([second === null, second === first]).toEqual([false, false])
   expect(await hubStarts()).toEqual({ watched: false, after: false })
   expect(pid()).toBe(second)
+  // Its line may come late on a busy computer, and would count for the next one.
+  await expect.poll(() => lines('ran').some((line) => line.startsWith(`${second} `))).toBe(true)
 
   // Pressed while the hub waits to do the same, or is about to.
   for (const both of [async (agents: AgentCertificates) => { await repair(); await agents.tick() }, (agents: AgentCertificates) => Promise.all([repair(), agents.tick()]), (agents: AgentCertificates) => Promise.all([agents.tick(), repair()])]) {
