@@ -240,7 +240,7 @@ function Usage({ onOpen }: { onOpen: Open }) {
   const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = useFrom(usePlansEarlier())
   const [now, setNow] = useState(Date.now())
   useEffect(() => every(30_000, () => setNow(Date.now())), [])
-  if (!accounts && failed) return <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />
+  if (!accounts && failed) return <InboxRead wait={<AccountsUnread />} error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
   if (!accounts?.length) return <NoPlan><UsageLink onOpen={onOpen} /></NoPlan>
   return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead line error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>

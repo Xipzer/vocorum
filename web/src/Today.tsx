@@ -153,7 +153,7 @@ const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unrea
       more={t.runs > 1 ? { open, toggle: () => { if (open) { asked.current?.abort(); setRuns(null) } else void ask() } } : undefined} />
     {open && <div className="today-earlier" role="group" aria-label={`Earlier today in ${go.names(t.title)}`}>
       {runs === 'asked' && <Outlines of="earlier" rows={Math.max(1, t.runs - 1)} label="Loading" />}
-      {runs === 'failed' && <NotLoaded line retry={() => void ask()}>Couldn&apos;t load the rest.</NotLoaded>}
+      {runs === 'failed' && <NotLoaded line reads={() => void ask()} meanwhile={<Outlines of="earlier" rows={Math.max(1, t.runs - 1)} label="Loading" />}>Couldn&apos;t load the rest.</NotLoaded>}
       {Array.isArray(runs) && !earlier.length && <p className="today-none">Nothing more to show</p>}
       {earlier.map((r) => <button key={`${r.at}${r.message_id ?? ''}`} className="today-main" onClick={() => jump(r)}>
         <span className="today-text">{r.state && <span className={`today-tag ${r.state}`}>{r.state}</span>}{go.names(r.text)}</span><span className="today-time num">{clock(r.at)}</span>

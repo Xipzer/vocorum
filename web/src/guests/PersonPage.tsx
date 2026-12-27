@@ -91,7 +91,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
   if (ended) return <Ended {...ended} guest={ended.who.guest} busy={ending} onAgain={() => void end(ended.who)} onClose={onClose} />
   if (!person || person === 'gone') return (
     <Dialog title="Shared" className="person-page" onClose={onClose} footer={(close) => person !== null && <button type="button" className="button" onClick={close}>Close</button>}>
-      {person === null ? <LoadingMark /> : person === false ? <NotLoaded retry={again}>Couldn’t load what is shared.</NotLoaded> : <p>This person is no longer here.</p>}
+      {person === null ? <LoadingMark /> : person === false ? <NotLoaded retry={again} meanwhile={<LoadingMark />}>Couldn’t load what is shared.</NotLoaded> : <p>This person is no longer here.</p>}
     </Dialog>
   )
   const { name, guest, devices, last_seen, code } = person

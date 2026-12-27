@@ -421,7 +421,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         </div>
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
-        {error && <NotLoaded line={!nothing} reads={load}>{error}</NotLoaded>}
+        {error && <NotLoaded line={!nothing} reads={load} meanwhile={nothing ? <ServicesUnread /> : null}>{error}</NotLoaded>}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {(unread || list.length + started.length + away.length > 0) && (
           <div className="service-find">
@@ -636,7 +636,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
               <AskButton onAsk={(from) => asking.ask(askOf(service, all, status!), from)} />
             </div>
             <FormError>{refused}</FormError>
-            {error && !refused && <NotLoaded line reads={() => setReads((n) => n + 1)}>{error}</NotLoaded>}
+            {error && !refused && <NotLoaded line reads={() => setReads((n) => n + 1)} meanwhile={null}>{error}</NotLoaded>}
             <dl className="service-facts num" data-count={facts.filter(Boolean).length}>
               {facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>

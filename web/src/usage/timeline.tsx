@@ -7,7 +7,7 @@ import type { Span, TimelineCount, TimelineDay, TimelineDays, TimelineLane, Time
 import { call } from '../api.ts'
 import { couldNotRead } from '../failure.ts'
 import { Icon } from '../icons.tsx'
-import { known, refused, useWhenBack } from '../known.ts'
+import { known, refused, useHubGone, useWhenBack } from '../known.ts'
 import { lastRead } from '../last-read.ts'
 import { Outlines } from '../Outlines.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
@@ -142,7 +142,7 @@ function Did({ open }: { open: Open }) {
       {!told && !error && <Outlines of="moment" label="Loading what happened" />}
       {told && !alone && <ol className="tl-lines">{told.lines.map((l, i) => <li key={i} data-tone={l.tone}><time className="num" data-same={(i > 0 && time(told.lines[i - 1]!.at) === time(l.at)) || undefined}>{time(l.at)}</time><span>{l.text}</span></li>)}</ol>}
       {told?.total === 0 && <p className="us-note">Nothing to tell of it.</p>}
-      {error ? <NotLoaded line retry={() => more(told?.lines.length ?? 0)}>{error}</NotLoaded>
+      {error ? <NotLoaded line reads={() => more(told?.lines.length ?? 0)} meanwhile={told ? null : <Outlines of="moment" label="Loading what happened" />}>{error}</NotLoaded>
         : told && told.lines.length < told.total && <button type="button" className="link-button tl-more" onClick={() => more(told.lines.length)}>Show more</button>}
     </section>
   )
@@ -204,7 +204,8 @@ export function Timeline() {
     return () => { live = false; for (const stop of off) stop() }
   }, [since, until, today, again])
   useWhenBack(error !== null, () => setAgain((n) => n + 1))
-  const failed = error && <NotLoaded line={Boolean(days)} retry={() => setAgain((n) => n + 1)}>{error}</NotLoaded>
+  const failed = error && <NotLoaded line={Boolean(days)} retry={() => setAgain((n) => n + 1)} meanwhile={days ? null : <Outlines of="days" label="Loading the timeline" />}>{error}</NotLoaded>
+  const gone = useHubGone()
   const pick = (to: number) => setPicked(to === today ? null : to)
   const shown = days && all.slice(0, DAYS).map((s) => days.find((d) => d.since === s) ?? { since: s, devices: [] })
   const sum = shown?.[at]?.devices.reduce((n, d) => n + d.minutes, 0)
@@ -220,7 +221,7 @@ export function Timeline() {
             <button type="button" className="icon-button" aria-label="Day after" disabled={at === DAYS - 1} onClick={() => pick(all[at + 1]!)}><Icon name="chevron" /></button>
             <h3 aria-live="polite">{since === today ? 'Today' : dayName(since)} {shown[at]!.devices.length > 0 && <span key={since} className="num">{long(sum!)}</span>}</h3>
           </div>
-          {day ? <Day key={since} day={day} until={until} /> : !error && <Outlines of="lane" label="Loading the day" />}
+          {day ? <Day key={since} day={day} until={until} /> : (!error || gone) && <Outlines of="lane" label="Loading the day" />}
         </>
       )}
     </div>

@@ -14,6 +14,7 @@ import { useFades, useKept } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { useHubGone } from './hub-away.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { RunTime, Tally, Wakes } from './Tally.tsx'
 import type { Ends } from '../../src/ends.ts'
@@ -390,6 +391,7 @@ function WaitLists({ channelId, jobs, waiting, phone, onTotal, onSections, onJum
   const sections = known + Number(pending)
   const alone = sections === 1
   useEffect(() => { if (work.told) onTotal(work.total) }, [work.told, work.total, onTotal])
+  const gone = useHubGone()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(onSections, [sections])
   return (
@@ -400,7 +402,7 @@ function WaitLists({ channelId, jobs, waiting, phone, onTotal, onSections, onJum
           trouble={work.stalled ? { text: `${work.stalled} stalled`, tone: 'warn' } : undefined}><div className="queue-rows">{work.jobs}</div></WaitSection>}
         {work.subagents.length > 0 && <WaitSection list="subagents" title="Subagents" total={work.subagents.length} alone={alone} className="waiting-subagents"><div className="queue-rows">{work.subagents}</div></WaitSection>}
         {work.shells.length > 0 && <WaitSection list="shells" title="Background Shells" total={work.shells.length} alone={alone} className="waiting-shells"><div className="queue-rows">{work.shells}</div></WaitSection>}
-        {pending && (work.failed ? <div className="wait-section wait-pending wait-failed"><NotLoaded line retry={work.again}>The machine did not say what runs.</NotLoaded></div>
+        {pending && (work.failed && !gone ? <div className="wait-section wait-pending wait-failed"><NotLoaded line retry={work.again}>The machine did not say what runs.</NotLoaded></div>
           : <WaitUnread label="Loading what runs">{alone && <WorkUnread rows={Math.min(8, Math.max(1, work.unknown))} />}</WaitUnread>)}
       </div>
     </div>

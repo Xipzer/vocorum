@@ -220,7 +220,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   }, [again])
   useWhenBack(error !== null, () => setAgain((n) => n + 1))
   // What was read stays while a later look fails: only the line above it says so.
-  const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)}>{error}</NotLoaded>
+  const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)} meanwhile={accounts ? null : <Outlines of="plan" label="Loading the limits" />}>{error}</NotLoaded>
   if (!accounts) return error ? failed : <Outlines of="plan" label="Loading the limits" />
   if (accounts.length === 0)
     return <NoPlan />

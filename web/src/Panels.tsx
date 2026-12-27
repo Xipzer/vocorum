@@ -1520,8 +1520,7 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 }
 
 /** A list in a panel that is still read, or could not be. */
-export function InboxRead({ error, retry, line, of = 'inbox' }: { error: string | null; retry: () => void; /** Others stand beside it (NotLoaded.tsx). */ line?: boolean; of?: OutlineOf }) {
-  const wait = <Outlines of={of} label="Loading inbox" />
+export function InboxRead({ error, retry, line, of = 'inbox', wait = <Outlines of={of} label="Loading inbox" /> }: { error: string | null; retry: () => void; /** Others stand beside it (NotLoaded.tsx). */ line?: boolean; of?: OutlineOf; /** What stands here while it is read, where that is no list of the Inbox. */ wait?: ReactNode }) {
   return error ? <NotLoaded line={line} reads={retry} meanwhile={line ? null : wait}>{error}</NotLoaded> : wait
 }
 
@@ -1874,7 +1873,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     : error ? <InboxRead line={!blank} error={error} retry={retryAll} /> : null
   const phoneBody = (
     <StillRows className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
-      {alerts.failed && <NotLoaded line>Couldn't check dismissed alerts.</NotLoaded>}
+      {alerts.failed && <NotLoaded line meanwhile={null}>Couldn't check dismissed alerts.</NotLoaded>}
       {drawn.requests && <>
         {requests.map((r) => <RequestCard key={r.id} request={r} />)}
         {due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}
@@ -1960,7 +1959,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         </StillRows>
       ) : page ? phoneBody : (
         <StillRows className="panel-body" ref={notificationsBody} {...inboxRows}>
-          {alerts.failed && <NotLoaded line>Couldn't check dismissed alerts.</NotLoaded>}
+          {alerts.failed && <NotLoaded line meanwhile={null}>Couldn't check dismissed alerts.</NotLoaded>}
         {drawn.reminders && reminders.length > 0 && (
           <div className="panel-section">
             Reminders {due.length > 0 && <span className="num">{due.length}</span>}
@@ -2217,7 +2216,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
     <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
       <div ref={body} className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
-        {status === 'failed' ? <InboxRead line={cached || routineCount > 0}
+        {status === 'failed' ? <InboxRead line={cached || routineCount > 0} wait={<Outlines of="scheduled" label="Loading scheduled messages and reminders" />}
           error={`Couldn't load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
         /> : status !== 'ready' && (first || !cached && !routineCount

@@ -640,7 +640,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   const item = (action: SheetAction, depth: number, lined: boolean) => {
     // Rows on their way, or that could not be read: neither is a choice.
     if (action.loading) return <Outlines key={action.label} of="choice" rows={3} label={action.label} />
-    if (action.failed) return <NotLoaded line key={action.label} reads={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</NotLoaded>
+    if (action.failed) return <NotLoaded line key={action.label} reads={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))} meanwhile={<Outlines of="choice" rows={3} label="Loading" />}>{action.label}</NotLoaded>
     const toggle = Boolean(action.toggle || action.check)
     const box = action.check || (action.toggle && !isPhone)
     const more = Boolean(action.more && !isPhone && !picker)

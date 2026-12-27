@@ -862,7 +862,7 @@ export function useSlashCommand({
           <div className="palette slash-choices" data-asking={asking} onMouseDown={(e) => e.preventDefault()}>
             {asking === 'waiting'
               ? <Outlines of="option" label="Loading options" />
-              : <NotLoaded line reads={askAgain}>Couldn’t load the options.</NotLoaded>}
+              : <NotLoaded line reads={askAgain} meanwhile={<Outlines of="option" label="Loading options" />}>Couldn’t load the options.</NotLoaded>}
           </div>
         ) : null
       }

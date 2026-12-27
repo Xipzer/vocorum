@@ -163,7 +163,7 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           )
         })}
         {failed ? (
-          <li><NotLoaded line reads={() => current && load(current.emoji)}>{failed}</NotLoaded></li>
+          <li><NotLoaded line reads={() => current && load(current.emoji)} meanwhile={list || !current ? null : <Outlines of="reactor" rows={Math.min(current.count, 8)} label="Loading reactions" />}>{failed}</NotLoaded></li>
         ) : (
           current && !list && (
             <Outlines of="reactor" rows={Math.min(current.count, 8)} label="Loading reactions" />

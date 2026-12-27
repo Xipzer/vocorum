@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { ApiError, type DeviceInfo, type SecretInfo } from './api.ts'
 import { store } from './store.ts'
 
-export { useWhenBack } from './hub-away.ts'
+export { useHubGone, useWhenBack } from './hub-away.ts'
 
 type Entry<T> = { value: T; access?: number; viewer?: number; chats?: readonly string[]; allowed?: ReadonlyArray<string | undefined> }
 

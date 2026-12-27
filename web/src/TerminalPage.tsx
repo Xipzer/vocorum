@@ -20,6 +20,7 @@ import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellT
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
+import { useHubGone } from './hub-away.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { UnderHeader } from './panes.tsx'
 import { Unread } from './LoadingRows.tsx'
@@ -79,6 +80,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const unheard = useUnheard().includes(machine)
   const { status, problem, setProblem, read } = useStatus(machine, unheard)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false) && status?.online === true
+  const gone = useHubGone()
   const [doing, setDoing] = useState<'off' | 'on' | null>(null)
   const busy = doing !== null
   const level = status && status !== ABSENT ? (status.level_ok ? '' : (status.level_commands ?? []).join('\n') || ' ') : undefined
@@ -104,12 +106,12 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
       <MachineFace machine={machine} named />
       <span className="tm-machine-words">
         <b>{name}</b>
-        <span>{status || problem ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}><WaitsLink on={doing === 'off'} failed={!!problem}>Turn off</WaitsLink></button></>}</span>
+        <span>{status || (problem && !(problem.unread && gone)) ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}><WaitsLink on={doing === 'off'} failed={!!problem}>Turn off</WaitsLink></button></>}</span>
       </span>
       {ready && <button type="button" className="button primary" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={doing === 'on'} failed={!!problem}>Open</Waits></button>}
       {online && off && <button type="button" className="button" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={doing === 'on'} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
-      {problem?.unread ? <NotLoaded line className="tm-problem" reads={() => void read()}>{problem.words}</NotLoaded> : <FormError>{problem?.words}</FormError>}
+      {problem?.unread ? <NotLoaded line className="tm-problem" reads={() => void read()} meanwhile={null}>{problem.words}</NotLoaded> : <FormError>{problem?.words}</FormError>}
     </li>
   )
 }

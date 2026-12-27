@@ -122,7 +122,7 @@ export function TextWait({ problem, retry, away = false, share = 0 }: Pick<FileT
       {(away || share > 0) && <Coming what="document" share={share} away={away} />}
     </>
   )
-  return <NotLoaded retry={retry}>{problem}</NotLoaded>
+  return <NotLoaded retry={retry} meanwhile={<PageOutline label="Opening the document" />}>{problem}</NotLoaded>
 }
 
 /** One picture, in its room from the start. */

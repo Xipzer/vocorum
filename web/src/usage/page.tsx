@@ -236,7 +236,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
                   </button>
                 ))}
               </div>
-              {error && unread ? <NotLoaded line={Boolean(report)} retry={() => setAgain((n) => n + 1)}>{error}</NotLoaded> : <FormError>{error}</FormError>}
+              {error && unread ? <NotLoaded line={Boolean(report)} retry={() => setAgain((n) => n + 1)} meanwhile={report ? null : <Outlines of="counted" label="Loading the counts" />}>{error}</NotLoaded> : <FormError>{error}</FormError>}
               {!report && !error && <Outlines of="counted" label="Loading the counts" />}
               {report && report.total.rows === 0 && (
                 <p className="ov-empty" role="status">

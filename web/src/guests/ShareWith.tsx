@@ -60,7 +60,7 @@ function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: 
   if (look && look.items.length) return <Choices key={target.ids.join()} target={target} title={title} look={look} userId={userId} onClose={onClose} />
   return (
     <Dialog title={title} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button" onClick={close}>Close</button>}>
-      {look === null ? <LoadingMark /> : look === false ? <NotLoaded retry={again}>Couldn’t load who can read it.</NotLoaded>
+      {look === null ? <LoadingMark /> : look === false ? <NotLoaded retry={again} meanwhile={<LoadingMark />}>Couldn’t load who can read it.</NotLoaded>
         : <p>{look.refused.length ? `${look.refused.length > 1 ? 'Private threads' : 'A private thread'} cannot be shared.` : 'There is nothing in it to share.'}</p>}
     </Dialog>
   )
