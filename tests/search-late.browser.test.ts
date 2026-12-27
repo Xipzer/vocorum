@@ -255,3 +255,27 @@ for (const [kind, app] of layouts) test.skipIf(!ready)(`${kind}: what the last w
     await expect.poll(() => p.locator('[data-result]').count()).toBe(0)
   } finally { release(); await p.context().close() }
 }, 60_000)
+
+// Each find is masked, read for tags and lit as it is drawn: twenty-five of them at every letter kept a slow computer busy.
+test.skipIf(!ready)('desktop: a letter typed over the finds draws none of them again', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Harbour' })
+  for (let i = 0; i < 6; i++) await thread.send(`The lanterns of pier ${i} are lit.`)
+  const p = await open('desktop', {})
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    const field = await search(p, 'lanterns')
+    await expect.poll(() => p.locator('[data-result]').count()).toBe(6)
+    // What React holds for a row is another object each time the row is made anew.
+    const same = await field.evaluate(async (input: HTMLInputElement) => {
+      const held = () => [...document.querySelectorAll('[data-result]')].map((row) => (row as unknown as Record<string, unknown>)[Object.keys(row).find((k) => k.startsWith('__reactProps'))!])
+      const was = held()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'lanterns o')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((r) => requestAnimationFrame(r))
+      const now = held()
+      return { typed: input.value, rows: now.length, same: now.filter((props, i) => props === was[i]).length }
+    })
+    expect(same).toEqual({ typed: 'lanterns o', rows: 6, same: 6 })
+    await expect.poll(() => p.locator('[data-result] mark, [data-result] .snippet').count()).toBeGreaterThan(5)
+  } finally { await p.context().close() }
+}, 60_000)

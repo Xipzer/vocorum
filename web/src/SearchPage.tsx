@@ -8,7 +8,7 @@
 // Media. Members and Channels narrow as he types and pick a from: or in: filter; a thread among the channels opens.
 // Media, Pins, Links and Files are the hub's has: searches.
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { ApiError, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { can, channelIcon, P } from './perms.ts'
@@ -601,9 +601,14 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const placeholder = dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${inSentence(guildName)}` : 'Search messages'
   const chip = Boolean(inChannel && !dm)
   const bare = text ? undefined : tab === 'pins' ? { icon: 'pin' as const, title: 'No pinned messages', line: 'Pin a message to keep it here.' } : tab === 'media' || tab === 'links' || tab === 'files' ? EMPTY[tab] : undefined
-  const fit = () => {
+  // The letter and the caret behind it are told apart: the second finds all as it is.
+  const fitted = useRef('')
+  const fit = (anew = true) => {
     const el = input.current, row = line.current
     if (!el || !row) return
+    const now = `${el.selectionStart} ${el.value}`
+    if (!anew && now === fitted.current) return
+    fitted.current = now
     const style = getComputedStyle(el)
     const ctx = (measure.current ??= document.createElement('canvas').getContext('2d'))
     if (!ctx) return
@@ -622,10 +627,10 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     else if (caret - 2 < row.scrollLeft) row.scrollLeft = Math.max(0, caret - 2)
     row.toggleAttribute('data-scrolled', row.scrollLeft > 0)
   }
-  useLayoutEffect(fit, [q, placeholder, chip])
+  useLayoutEffect(() => fit(), [q, placeholder, chip])
   useEffect(() => {
     const row = line.current
-    void document.fonts?.ready.then(fit)
+    void document.fonts?.ready.then(() => fit())
     const resized = new ResizeObserver(() => fit())
     if (row) resized.observe(row)
     const off = row ? listen(row, 'scroll', () => row.toggleAttribute('data-scrolled', row.scrollLeft > 0)) : undefined
@@ -664,7 +669,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           onCompositionStart={claimField}
           onInput={claimField}
           onChange={(e) => setQ(e.target.value)}
-          onSelect={fit}
+          onSelect={() => fit(false)}
           onKeyDown={(e) => {
             claimField()
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) remember()
@@ -700,7 +705,15 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     )
   }
   const count = total !== null ? `${numberText(total)}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : null
+  // A find is drawn once, not again with each letter typed over it: its words are masked, read for tags and lit.
+  const drawn = useMemo(() => new Map<SearchResult, ReactNode>(), [state, cards, opening])
+  const press = useRef(open)
+  press.current = open
   const result = (r: SearchResult) => {
+    if (!drawn.has(r)) drawn.set(r, find(r))
+    return drawn.get(r)
+  }
+  const find = (r: SearchResult) => {
     const { message: m } = r
     // Search may have started before a rename. The current directory owns
     // the title both when the response arrives and on subsequent updates.
@@ -718,7 +731,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
       : <span className="snippet" dir="auto">{cutTo(plain(messageWords(m), nameOfUser, channelName), cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
-    return <TextRow as="button" key={m.id} says={() => wordsOf(m)} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => open(r)}>
+    return <TextRow as="button" key={m.id} says={() => wordsOf(m)} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => press.current(r)}>
       <span className="result-where" title={context}>{cards ? <>
         <Icon name={thread ? 'thread' : channelIcon(latest)} size={16} />
         <b dir="auto">{plain(place.name ?? '') || 'Conversation'}</b>
