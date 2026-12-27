@@ -1152,7 +1152,9 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
 }
 /* A footer keeps its own line breaks. */
 .embed-footer > span {
+  min-width: 0;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .embed-footer img {
   width: 20px;

@@ -87,7 +87,9 @@
   padding: var(--dialog-pad-head);
 }
 .modal-header h2 {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   font: var(--dialog-title-font);
   color: var(--text-strong);
 }

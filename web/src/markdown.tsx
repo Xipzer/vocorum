@@ -196,7 +196,11 @@ const PLAIN: MarkdownContext = { userName: () => null, channelName: () => null }
 /** Words of somebody after the app's own on one line: what they end with stays with them. */
 const apart = (text: string, words: ReactNode) => directionOf(text) ? <bdi>{words}</bdi> : words
 
-const firstWord = (text: string) => text.match(/^\S*/)![0]
+// As wide as two letters: Chinese, Japanese, Korean, emoji.
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f000}-\u{3ffff}]/u
+// Its first word, or the first letters of one too long for a narrow line (Chinese and Thai have no spaces), and its last
+// letters, enough to hold the rest of it: a name of one endless word must still be able to break.
+const firstWord = (text: string) => { const word = text.match(/^\S*/)![0], signs = signsOf(word); return signs.reduce((n, sign) => n + (WIDE.test(sign) ? 2 : 1), 0) > 24 ? signs.slice(0, 6).join('') : word }
 const restWords = (text: string) => text.slice(firstWord(text).length)
 const lastWord = (text: string) => signsOf(text.match(/\S*$/)![0]).slice(-12).join('')
 

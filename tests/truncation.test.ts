@@ -126,10 +126,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     "styles/41-tables-block-rhythm.css: .md-table-wrap[data-cards='nothing'][data-fits] thead th, .md-table-wrap[data-fits]:is([data-cards='nothing'], [data-cards='headers']) tbody :is(th, td)",
     'usage/usage.css: .us-table th, .us-table td',
   ]],
-  // Not yet right: a channel name whose first word is wider than the line runs past the message. The
-  // glyph and the word can only be kept together and the word still broken with the word in an element
-  // of its own (markdown.tsx ChannelChip), which then takes white-space: normal and overflow-wrap: anywhere.
-  ['a channel chip\'s glyph glued to the first word of the name (see above)', [
+  ['a channel chip\'s glyph glued to the first word of the name, or to the first letters of a word too long for a line (ChannelChip)', [
     'styles/37-agent-markdown.css: .markdown .channel-chip .chip-lead',
   ]],
   ['out of the flow (absolute or fixed) and the app\'s own short words or a time: no row is sized by it', [
