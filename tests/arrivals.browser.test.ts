@@ -43,6 +43,8 @@ const look = async (hash: string, reduced = false) => {
 }
 const question = (content: string) => ({ content, components: [{ type: 1, components: [{ type: 2, style: 3, custom_id: 'a', label: 'Ship' }] }] }) as never
 
+// Without the way of an answered question's words into the room its light leaves.
+const noted = async (p: Page) => (await seen(p)).filter((s) => !s.what.includes('(6px)'))
 for (const reduced of [false, true]) test.skipIf(!behaviour)(`a message that waits for him is lit once, with its row in the list, in one colour${reduced ? '; not with motion reduced' : ''}`, async () => {
   const thread = await talk(reduced ? 'Quiet notes' : 'Release notes')
   await thread.send(question('Opened with this?'))
@@ -57,16 +59,16 @@ for (const reduced of [false, true]) test.skipIf(!behaviour)(`a message that wai
     await thread.send(`-# » **kimaki-cli:** ask <@${f.owner}> about it`)
     await p.getByText('may want to read this').last().waitFor()
     await p.waitForTimeout(400)
-    expect(await seen(p)).toEqual([])
+    expect(await noted(p)).toEqual([])
     const asked = await thread.send(question('Ship it now?'))
     await p.locator(`#m-${asked.id}.needs`).waitFor()
     if (reduced) {
       await p.waitForTimeout(400)
-      expect(await seen(p)).toEqual([])
+      expect(await noted(p)).toEqual([])
       return
     }
-    await expect.poll(async () => (await seen(p)).length).toBe(3)
-    const [up, ...lights] = (await seen(p)).sort((a, b) => a.what.localeCompare(b.what))
+    await expect.poll(async () => (await noted(p)).length).toBe(3)
+    const [up, ...lights] = (await noted(p)).sort((a, b) => a.what.localeCompare(b.what))
     expect(up).toEqual({ what: 'from translateY(8px) in 200', on: `m-${asked.id}` })
     expect(lights.map((l) => l.on).sort()).toEqual([thread.id, `m-${asked.id}`].sort())
     expect(lights[0]!.colour).toBe(lights[1]!.colour)
@@ -76,7 +78,7 @@ for (const reduced of [false, true]) test.skipIf(!behaviour)(`a message that wai
     await asked.edit(question('Ship it now, or on Monday?'))
     await p.getByText('or on Monday?').last().waitFor()
     await p.waitForTimeout(300)
-    expect(await seen(p)).toHaveLength(3)
+    expect(await noted(p)).toHaveLength(3)
   } finally { await p.context().close() }
 }, 60_000)
 

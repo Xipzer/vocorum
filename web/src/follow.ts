@@ -540,9 +540,11 @@ export class Following {
   private hung = new Set<HTMLElement>()
   /** How far below their place the rows are drawn now. */
   get lowered() {
-    // A row that left the page on the way has given up its effect (let-go.ts): the others go on by the same clock.
-    const r = this.rising, on = r?.runs.find((run) => run.effect)
-    return on ? r!.by * (1 - (on.effect!.getComputedTiming().progress ?? 1)) : 0
+    // A row that left the page on the way has given up its effect (let-go.ts): the others go on by the same clock. Read as it
+    // is drawn, for the list is placed by that: in WebKit the clock is ahead of it, most as the way ends.
+    const on = this.rising?.runs.find((run) => run.effect)?.effect
+    const row = on && (on as KeyframeEffect).target
+    return row ? parseFloat(getComputedStyle(row).translate.split(' ')[1] ?? '') || 0 : 0
   }
   /** Whether what comes at the end glides in now: not under his hand, nor where nobody sees it. */
   rises(el: HTMLElement) {

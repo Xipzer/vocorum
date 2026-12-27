@@ -12,7 +12,8 @@ type Inside = { h: number; w: number; parts: Map<Element, Part> }
 type Note = { rows: Array<{ row: HTMLElement; y: number; h: number }>; tall: number; scroll: number; width: number; height: number }
 /** `by`: how far off its place it starts; `opens`: how much of its foot is still covered then. */
 type Move = { el: Element; by: number; opens: number; row?: true }
-type Way = { el: Element; from: number; run: Animation }
+/** `row`: a row's own; else that of a part in one. */
+type Way = { el: Element; run: Animation; row?: true }
 
 // What is inside the rows is read once the chat has been still for this long.
 const STILL = 200
@@ -26,6 +27,8 @@ export class RowsGo {
   private inside = new WeakMap<Element, Inside>()
   private running?: { ways: Way[]; runs: Animation[] }
   private timer = 0
+  // What is on a way of its own to another height, and how tall it was when last seen.
+  private growing = new Map<HTMLElement, number>()
 
   constructor(private pane: HTMLElement, private rows: HTMLElement) {}
 
@@ -49,6 +52,15 @@ export class RowsGo {
       seen.push({ row, y, h: row.offsetHeight })
     }
     this.note = { rows: seen, tall: rows.offsetHeight, scroll: pane.scrollTop, width: pane.clientWidth, height: pane.clientHeight }
+    // A row that has only just come and already changes by itself: what else changes in it meanwhile needs to know it.
+    for (const part of this.growing.keys()) {
+      const row = seen.find((one) => one.row.contains(part))?.row
+      if (!row) continue
+      const inside = this.inside.get(row), more = inside ? row.offsetHeight - inside.h : 0
+      if (!inside) this.look(row)
+      // What goes with the part besides its height: its margin, a piece of a pixel.
+      else if (more && Math.abs(more) <= 2) this.shift(inside, part, more)
+    }
     this.later()
   }
   /** He has scrolled, or the list was sent somewhere. Not where it was put for a change that is still to be seen to: a
@@ -73,7 +85,8 @@ export class RowsGo {
   // Where everything in the row stands, from its top.
   private look(row: HTMLElement) {
     const known = this.inside.get(row), h = row.offsetHeight, w = row.offsetWidth
-    if (known && known.h === h && known.w === w) return
+    // As high as before, and yet of other parts: a job's card made anew as the hub tells of the job.
+    if (known && known.h === h && known.w === w && [...known.parts.keys()].every((el) => row.contains(el))) return
     const top = row.getBoundingClientRect().top, parts = new Map<Element, Part>()
     for (const el of row.querySelectorAll(':not(svg *)')) {
       const box = el.getBoundingClientRect()
@@ -83,7 +96,7 @@ export class RowsGo {
   }
   /** How far from its place the row that holds `el` is drawn now. */
   off(el: Element) {
-    const way = this.running?.ways.find((w) => w.el === el || w.el.contains(el))
+    const way = this.running?.ways.find((w) => w.row && (w.el === el || w.el.contains(el)))
     return way ? left(way) : 0
   }
   // His finger is down: what is under it stays there, and goes on as he lifts.
@@ -101,22 +114,60 @@ export class RowsGo {
     this.stop()
   }
 
+  /** These parts are on their way to another height by themselves (`from`: where one of them set out), and what stands under
+   *  them goes with that, frame by frame: it is no change to be shown here. False: that cannot be told from the rest. */
+  grows(parts: HTMLElement[], from: (part: HTMLElement) => number | undefined) {
+    const were = this.growing
+    this.growing = new Map(parts.map((part) => [part, part.offsetHeight]))
+    for (const part of parts) if (!were.has(part)) {
+      const height = from(part)
+      if (height === undefined) return false
+      were.set(part, height)
+    }
+    // One that has gone out of the list on its last frame had nothing left to give, or that is a change like any other.
+    for (const [part, height] of were) if (part.isConnected) this.grew(part, part.offsetHeight - height)
+    return true
+  }
+  private grew(part: HTMLElement, by: number) {
+    const { note } = this, at = note?.rows.findIndex(({ row }) => row.contains(part)) ?? -1
+    if (!note || !by) return
+    note.tall += by
+    // Above all that is noted: the rows all go with it.
+    if (at < 0) {
+      if (note.rows[0] && part.compareDocumentPosition(note.rows[0].row) & Node.DOCUMENT_POSITION_FOLLOWING) for (const row of note.rows) row.y += by
+      return
+    }
+    note.rows[at]!.h += by
+    for (const row of note.rows.slice(at + 1)) row.y += by
+    const inside = this.inside.get(note.rows[at]!.row)
+    if (inside) this.shift(inside, part, by)
+  }
+  private shift(inside: Inside, part: HTMLElement, by: number) {
+    inside.h += by
+    for (const [el, was] of inside.parts) {
+      if (el.contains(part)) was.h += by
+      else if (part.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !part.contains(el)) was.y += by
+    }
+  }
+
   /** The list has just been laid out anew and stands at its place. `rose`: how far its last rows go up by a way of their
    *  own (rise), kept at the end; null: he is not at the end, and the way is what the screen shows. `turned`: all of it went
    *  into another state, its foot too (reading-place.ts): the way is what the screen shows, wherever he is. */
   go(rose: number | null, turned = false) {
     const was = this.note, { pane } = this
     if (!was || was.width !== pane.clientWidth || (rose === null && !turned && was.height !== pane.clientHeight)) return this.stands()
+    // Two heights rounded to a pixel each.
+    const least = this.growing.size ? 2 : 1
     const kept = was.rows.filter(({ row }) => row.isConnected && row.parentElement === this.rows)
     const last = kept.at(-1)
     if (!last || reducedMotion() || document.visibilityState !== 'visible') return this.stands()
     const base = rose === null ? was.scroll - pane.scrollTop : last.y - last.row.offsetTop
     const ways = new Map<HTMLElement, number>()
     for (const { row, y } of kept) ways.set(row, y - row.offsetTop - base)
-    const grown = kept.filter(({ row, h }) => Math.abs(row.offsetHeight - h) >= 1 && (row !== last.row || rose === null || Math.abs(row.offsetHeight - h - rose) < 2))
+    const grown = kept.filter(({ row, h }) => Math.abs(row.offsetHeight - h) >= least && (row !== last.row || rose === null || Math.abs(row.offsetHeight - h - rose) < 2 || row.offsetHeight < h))
     const before = this.running
-    if (!grown.length && ![...ways.values()].some((way) => Math.abs(way) >= 1)) {
-      return before ? this.scrolled() : this.stands()
+    if (!grown.length && ![...ways.values()].some((way) => Math.abs(way) >= least)) {
+      return before && !this.growing.size ? this.scrolled() : this.stands()
     }
     // On its way already: from where it is drawn now.
     const drawn = new Map<Element, number>(before?.ways.map((w) => [w.el, left(w)]))
@@ -142,6 +193,14 @@ export class RowsGo {
       moves.push({ el: row, by: Math.max(-most, Math.min(way, most)), opens: Math.max(more, 0), row: true })
       if (more) this.within(row, more, moves)
     }
+    // So do the parts of a row, whether it has changed again or not.
+    for (const { el, row } of before?.ways ?? []) {
+      const by = drawn.get(el)!
+      if (row || !el.isConnected || Math.abs(by) < 0.5) continue
+      const known = moves.find((m) => m.el === el)
+      if (known) known.by += by
+      else moves.push({ el, by, opens: 0 })
+    }
     this.stands()
     const next = { ways: [] as Way[], runs: [] as Animation[] }
     for (const { el, by, opens, row } of moves) {
@@ -151,7 +210,7 @@ export class RowsGo {
       if (!Object.keys(from).length) continue
       const run = el.animate([from, to], clock)
       next.runs.push(run)
-      if (row) next.ways.push({ el, from: by, run })
+      next.ways.push({ el, run, row })
     }
     if (!next.runs.length) return
     // A row drawn past the list's end would make the list longer.
@@ -181,6 +240,9 @@ export class RowsGo {
       }
     }
     walk(row, 0)
+    // It may change again before the chat has been still.
+    this.look(row)
   }
 }
-const left = ({ from, run }: Way) => run.effect ? from * (1 - (run.effect.getComputedTiming().progress ?? 1)) : 0
+// As it is drawn, which is what the rows are measured by: in WebKit its clock is ahead of that, most as it ends.
+const left = ({ el, run }: Way) => run.effect ? new DOMMatrix(getComputedStyle(el).transform).m42 : 0

@@ -4,6 +4,9 @@
 @supports not (-webkit-touch-callout: none) {
   .chat-history { --scroll-thumb: transparent; }
   .chat-history:is([data-scrolling], :focus-visible) { --scroll-thumb: var(--scrollbar-active); }
+  /* WebKit, which alone knows this property, keeps no room (scrollbar-gutter) for a bar that is styled: the chat was 10px
+     narrower from its first scroll on. */
+  @supports (hanging-punctuation: first) { .chat-history { overflow-y: scroll; } }
 }
 .chat-history:is([data-prepending], [data-held]) { overflow-anchor: none; }
 /* Bottom-anchored, as in Discord: a history shorter than the pane stacks up from the message

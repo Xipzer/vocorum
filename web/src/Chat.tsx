@@ -3303,10 +3303,10 @@ export function Chat({
   // under what he sent, a job's card, a thought as it is written), and how tall it was drawn last: the chat goes with that
   // as it is, frame by frame, its last one too.
   const ways = useRef(new Map<HTMLElement, number>())
-  const growing = (el: HTMLElement, row: Element) => {
+  const growing = (el: HTMLElement, row?: Element) => {
     const parts = new Set<HTMLElement>()
     for (const { effect } of el.getAnimations({ subtree: true })) if (effect instanceof KeyframeEffect && effect.target instanceof HTMLElement
-      && !(effect.target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && !(row && effect.target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
       && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k)) parts.add(effect.target)
     return [...parts].filter((part) => { for (let e = part.parentElement; e && e !== el; e = e.parentElement) if (parts.has(e)) return false; return true })
   }
@@ -3317,8 +3317,6 @@ export function Chat({
     }
     return undefined
   }
-  // Something among the rows, wherever, is on its way to another height by itself.
-  const heights = (rows: HTMLElement) => rows.getAnimations({ subtree: true }).some(({ effect }) => effect instanceof KeyframeEffect && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k))
   // The end of the chat has moved, by something that came or went whole, an agent's next step too: the rows go there. What
   // is on a way of its own is taken off, and what the foot takes or gives is the foot's own way (foot-grows.ts).
   const goes = (el: HTMLElement) => {
@@ -3814,8 +3812,9 @@ export function Chat({
       const words = [...written.current], risen = rose.current
       written.current.clear()
       rose.current = 0
+      const apart = going.grows(growing(inner), startOf)
       const own = performance.now() - openedAt.current <= OPENING_MS || typed || typeof follow.state === 'object' || follow.moves || el.dataset['prepending'] || travellingList(el)
-        || words.some((id) => el.querySelector(`#m-${CSS.escape(id)}`)) || heights(inner)
+        || words.some((id) => el.querySelector(`#m-${CSS.escape(id)}`)) || !apart
       if (own) {
         going.stop()
         going.stands()

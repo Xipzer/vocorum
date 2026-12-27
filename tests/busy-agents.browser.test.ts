@@ -655,7 +655,8 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           expect([atEnd.under, atEnd.opacity, atEnd.fill], name).toEqual(['0', '0', 'rgba(0, 0, 0, 0)'])
           expect(atEnd.lastClear, name).toBeGreaterThanOrEqual(-1)
         }
-        await page.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop -= 160 })
+        // By his hand: without one, what is drawn before the scroll event takes the list back to its end.
+        await page.locator('.app > .chat .messages').evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -160, bubbles: true })); el.scrollTop -= 160 })
         await page.waitForTimeout(150)
         await page.mouse.move(0, 0)
         await still(page, `row-${name}-under-${view}`)
