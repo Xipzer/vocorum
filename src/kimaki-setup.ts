@@ -214,7 +214,7 @@ export function npmCommand(): [string, string[]] {
 /** The same, up to a whole folder beside its place, which it returns. */
 export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<string> {
   const short = tooLittleRoom(paths)
-  if (short) throw new Error(`There is not enough space in ${paths.root}: Kimaki and OpenCode need ${short.needMb} MB, and ${short.freeMb} MB are free.`)
+  if (short) throw new Error(`There is not enough space in ${paths.root}: Kimaki and OpenCode need ${short.needMb} MB, and ${short.freeMb} MB are free.`, { cause: Object.assign(new Error('no room'), { code: 'ENOSPC' }) })
   // Beside its place until it is whole: a computer turned off half-way leaves no Kimaki that cannot run.
   const dir = `${ownPrograms(paths)}.part`
   const cache = path.join(dir, 'download')

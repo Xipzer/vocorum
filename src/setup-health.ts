@@ -7,6 +7,7 @@
 
 import os from 'node:os'
 import path from 'node:path'
+import { FETCHED } from './ffmpeg.ts'
 import type { AppleKeyState } from './apple-push.ts'
 import { HttpError } from './auth.ts'
 import type { HubPaths } from './config.ts'
@@ -108,6 +109,8 @@ export function healthRows(checks: Check[]): HealthRow[] {
   const seen = new Map<string, number>()
   for (const c of checks) {
     if (c.status === 'skip') continue
+    // One press away, it stands with what is not on yet (extras.ts).
+    if (c.id === 'ffmpeg' && c.status !== 'ok' && FETCHED) continue
     if (c.said) {
       const { title, group, open, cure, of, commands, ignorable } = c.said
       rows.push({ id: c.id, group, state: STATE[c.status], title: plain(title), line: c.detail, ...(open && { open }), ...(cure && { run: { id: 'cure', label: cure, ...(of && { of }) } }), ...(commands && { commands }), ...(ignorable && { ignorable }) })

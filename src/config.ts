@@ -66,6 +66,8 @@ export type HubConfig = {
   // Hub updates (updates.ts). Absent: check every six hours and tell the owner. 'auto': also
   // install when no agent is working. 'off': never contact the place this hub was cloned from.
   updates?: 'off' | 'auto' | null
+  // What the owner turned off himself: not offered again (extras.ts).
+  notWanted?: string[] | null
   // With updates 'auto': install as soon as a version is ready, also while agents are working
   // (updates.ts installsNow). Absent: wait until none is.
   updatesWhileBusy?: true | null

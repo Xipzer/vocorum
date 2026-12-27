@@ -113,6 +113,7 @@ export function useConnectComputer(): Connecting | null {
       : working && local.ran && local.stage !== 'install' ? 'Your agent is starting again.'
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
       : local.short && !stopped && (!again || local.failed === 'install') ? `There is not enough space on ${named}: your agent needs ${local.short.needMb} MB, and ${local.short.freeMb} MB are free.`
+      : again && local.waits === 'net' ? 'Waits for the internet, then goes on by itself.'
       : again && local.old ? oldOpencodeWords(local.old, named)
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
       : `${stopped ? `The agent on ${named} is not running.` : 'No agent is connected yet.'}${there}`
@@ -129,7 +130,7 @@ export function useConnectComputer(): Connecting | null {
     // The line above it says the same in words.
     bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.saved ?? (local.gotMb ?? 0) / local.ofMb)}%` }} /></span>,
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
-    button: working && local.here && local.stage === 'install' ? (
+    button: local.here && (working ? local.stage === 'install' : again && local.waits) ? (
       <PressButton className="button" onPress={() => tell(api.cancelConnect)}>Cancel</PressButton>
     ) : working || !mayPress || theirs ? null : (
       <button type="button" className="button success" onClick={() => setAsking(true)}>

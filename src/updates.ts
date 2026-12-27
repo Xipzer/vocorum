@@ -24,6 +24,7 @@ import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { diskFull, freeMb, FULL, LEAST_MB } from './disk-room.ts'
 import { updateSources } from './extensions.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
+import { wants } from './not-wanted.ts'
 import { backstage, fetchFor, git, history, run, type Release, listed } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
@@ -1064,6 +1065,18 @@ export class Updates {
     tick()
   }
 
+  choose(mode?: UpdateMode, whileBusy?: boolean) {
+    // config.json may have been changed by the CLI since start: only these keys are written.
+    initHub(this.paths, { ...(mode !== undefined && { updates: mode === 'notify' ? null : mode }), ...(whileBusy !== undefined && { updatesWhileBusy: whileBusy || null }) })
+    if (mode !== undefined) wants(this.paths, 'updates', mode === 'auto')
+    const saved = loadConfig(this.paths)
+    this.hub.options.config.updates = saved?.updates ?? null
+    this.hub.options.config.updatesWhileBusy = saved?.updatesWhileBusy ?? null
+    this.stop()
+    this.start()
+    this.installWhenQuiet()
+  }
+
   // GET /client/hub/update, POST …/check, POST (install), PUT { mode }. The hub's owner only.
   async handleClient(req: http.IncomingMessage, pathname: string, userId: string): Promise<unknown | undefined> {
     if (!pathname.startsWith('/client/hub/update')) return undefined
@@ -1102,14 +1115,7 @@ export class Updates {
       if (mode !== undefined && mode !== 'off' && mode !== 'notify' && mode !== 'auto') throw new HttpError(400, 'mode is off, notify or auto')
       if (whileBusy !== undefined && typeof whileBusy !== 'boolean') throw new HttpError(400, 'whileBusy is true or false')
       if (mode === undefined && whileBusy === undefined) throw new HttpError(400, 'mode is off, notify or auto')
-      // config.json may have been changed by the CLI since start: only these keys are written.
-      initHub(this.paths, { ...(mode !== undefined && { updates: mode === 'notify' ? null : mode }), ...(whileBusy !== undefined && { updatesWhileBusy: whileBusy || null }) })
-      const saved = loadConfig(this.paths)
-      this.hub.options.config.updates = saved?.updates ?? null
-      this.hub.options.config.updatesWhileBusy = saved?.updatesWhileBusy ?? null
-      this.stop()
-      this.start()
-      this.installWhenQuiet()
+      this.choose(mode, whileBusy)
       return this.summary()
     }
     throw new HttpError(404, 'Not found')

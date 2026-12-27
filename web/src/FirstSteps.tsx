@@ -9,6 +9,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { useGrows } from './card-grows.ts'
+import { ExtrasCard } from './Extras.tsx'
 import { AwakeStep } from './KeepAwake.tsx'
 import { endKept } from './follow.ts'
 import { onlineHome } from './home-machine.ts'
@@ -16,9 +17,6 @@ import { useMove } from './MoveFromDiscord.tsx'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
 import { store, unnamed, userById, useStore } from './store.ts'
-import { TalkChoice, useTalkSetup } from './TalkSetup.tsx'
-import { Dialog } from './Dialog.tsx'
-import { Fold } from './Fold.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -127,38 +125,12 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
             <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
           </button>
           {/* The app or a phone comes first, then a voice for it. */}
-          {at === 0 && connected && owner && <TalkStep />}
+          {at === 0 && connected && owner && <ExtrasCard />}
           {at === 0 && <AwakeStep />}
         </Fragment>
       ))}
       {move?.question}
       <SkipTips />
     </div>
-  )
-}
-
-// The download goes on by itself with the dialog shut. Not where this computer can run neither strength, or Talk was set up by hand.
-function TalkStep() {
-  const setup = useTalkSetup()
-  const [open, setOpen] = useState(false)
-  const can = !!setup?.possible && !setup.now.by_hand
-  // The hub's answer comes after the steps: they make room for it in one move, and the chat stays at its end.
-  return (
-    <>
-      <Fold open={can} onGrows={endKept}>{can && (
-        <button className="welcome-step" onClick={() => setOpen(true)}>
-          <span className="welcome-icon">
-            <Icon name="headphones" size={20} />
-          </span>
-          <span className="welcome-text">
-            <b>Talk</b>
-            <span role="status">{setup.now.state === 'none' ? 'Speak to a thread, and hear its answers' : setup.line}</span>
-            {setup.percent !== null && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${setup.percent}%` }} /></span>}
-          </span>
-          <Icon name="chevron" size={16} />
-        </button>
-      )}</Fold>
-      {open && setup && <Dialog title="Talk" onClose={() => setOpen(false)}><TalkChoice setup={setup} /></Dialog>}
-    </>
   )
 }

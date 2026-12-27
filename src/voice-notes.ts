@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { HttpError } from './auth.ts'
+import { keptOn, worthIt, type Kept, type Waits } from './goes-on.ts'
 import type { Hub } from './hub.ts'
 import { readBody, sendJson } from './http.ts'
 import { serviceManager } from './platform.ts'
@@ -33,6 +34,8 @@ export type VoiceNotesHere = {
   state: 'none' | 'loading' | 'on' | 'failed'
   percent?: number
   why?: string
+  /** It goes on by itself (goes-on.ts), and what for it waits. */
+  waits?: Waits
   /** Why it cannot run there; null where it can. */
   off: string | null
   download_gb: number
@@ -157,14 +160,25 @@ export class VoiceNotes {
     const lacking = hasRecogniser(this.paths) ? 0 : lackingBytes(this.paths)
     const { bavail, bsize } = fs.statfsSync(this.paths.root)
     const about = { off: voiceNoteObstacle(lacking ? { free: bavail * bsize } : {}), download_gb: Math.round(lacking / 1e8) / 10, ...(note && { asked: !!state?.notes?.some((n) => n.message === note.message) }) }
-    if (state?.failed) return { state: 'failed', why: state.failed, ...about }
+    if (state?.failed) return { state: 'failed', why: state.failed, ...(state.waits && { waits: state.waits, percent: state.percent ?? 0 }), ...about }
     if (hasRecogniser(this.paths)) return { state: 'on', ...about }
     if (!state) return { state: 'none', ...about }
     if (!atWork(state)) return { state: 'failed', why: 'It was broken off. Try again: it goes on where it stopped.', ...about }
     return { state: 'loading', percent: state.percent ?? 0, ...about }
   }
 
-  async choose(on: boolean, note?: Note): Promise<VoiceNotesHere> {
+  /** For goes-on.ts. */
+  stands(): Waits | 'cut' | false {
+    const state = readState(this.paths)
+    return state !== null && !state.done && !hasRecogniser(this.paths) && !atWork(state) && worthIt(state) && (state.waits ?? (state.failed ? false : 'cut'))
+  }
+
+  async goesOn(): Promise<unknown> {
+    const last = readState(this.paths)
+    return last && this.stands() ? this.choose(true, undefined, keptOn(last, last.percent ?? 0)) : null
+  }
+
+  async choose(on: boolean, note?: Note, before: Kept = {}): Promise<VoiceNotesHere> {
     const now = this.state(note)
     if (!on) {
       this.writer?.kill()
@@ -179,7 +193,7 @@ export class VoiceNotes {
     else {
       const id = crypto.randomUUID()
       const here = now.state === 'on'
-      writeState(this.paths, { id, at: new Date().toISOString(), percent: 0, notes, ...(here && { done: true }) })
+      writeState(this.paths, { ...before, id, at: new Date().toISOString(), percent: now.percent ?? 0, notes, ...(here && { done: true }) })
       if (!here) {
         const { detach } = await import('./discord/local.ts')
         await detach(this.paths, 'voice-notes', ['voice-notes', 'setup', '--for-app', id], { cli, unit: (await serviceManager()) !== null })

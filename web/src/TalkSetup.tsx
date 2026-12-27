@@ -11,7 +11,7 @@ import { Icon } from './icons.tsx'
 import { Confirm, Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { SendMark } from './SendMark.tsx'
 import { useSoundWaits } from './sound-waits.ts'
-import { store } from './store.ts'
+import { store, useStore } from './store.ts'
 import { playingFile } from './VoiceMini.tsx'
 import { hubAway } from './writes.ts'
 
@@ -58,9 +58,13 @@ export function useTalkSetup() {
   }
 }
 
+/** Never on, and it can be, or only the room for it is missing: it stands among what is not on yet (Extras.tsx). */
+const offered = (now: Setup) => now.state === 'none' && !now.unwanted && now.options.some((o) => o.off === null || /GB are free\.$/.test(o.off))
+
 export function TalkSetup() {
   const setup = useTalkSetup()
-  return setup && (
+  const listed = useStore((d) => d.state?.features?.includes('extras') === true)
+  return setup && !(listed && offered(setup.now)) && (
     <>
       <Group title="Talk" note={setup.line}>{!setup.now.by_hand && <TalkChoice setup={setup} />}</Group>
       {setup.now.voice && <Group title="Talk voice"><VoiceChoice now={setup.now.voice} choose={setup.chooseVoice} /></Group>}
@@ -136,6 +140,8 @@ function VoiceChoice({ now, choose }: { now: string; choose: (id: string) => Pro
   )
 }
 
+export const TalkTerms = () => <small>By going on you accept the <a href="https://github.com/Xipzer/vocorum/blob/main/docs/talk.md#whose-work-it-runs-on" target="_blank" rel="noreferrer noopener">licences of its makers</a>.</small>
+
 /** The two strengths and Off, with the question before a download. */
 export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<ReturnType<typeof useTalkSetup>> }) {
   const [asked, setAsked] = useState<TalkStrength | null>(null)
@@ -174,7 +180,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
           <button className="button" onClick={() => ask(again)}>{of(again).download_gb ? 'Download' : 'Try again'}</button>
         </Item>
       )}
-      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" harmless onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><small>By going on you accept the <a href="https://github.com/Xipzer/vocorum/blob/main/docs/talk.md#whose-work-it-runs-on" target="_blank" rel="noreferrer noopener">licences of its makers</a>.</small></Confirm>}
+      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" harmless onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><TalkTerms /></Confirm>}
       <Feedback text={feedback.text} />
     </>
   )

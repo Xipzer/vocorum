@@ -278,7 +278,7 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
       }
       return fs.renameSync(part, to)
     } catch (error) {
-      if (left <= 1) throw new Error(`${file.name} could not be downloaded: ${(error as Error).message}. Run this again: it goes on where it stopped.`)
+      if (left <= 1) throw new Error(`${file.name} could not be downloaded: ${(error as Error).message}. Run this again: it goes on where it stopped.`, { cause: error })
       await new Promise((resolve) => setTimeout(resolve, 1500))
     }
   }
@@ -451,6 +451,8 @@ export async function talkStop(paths: HubPaths): Promise<string[]> {
 
 export async function talkRemove(config: HubConfig | null, paths: HubPaths): Promise<string[]> {
   const at = talkPaths(paths)
+  // One that waits to be fetched goes too, or it would come by itself.
+  fs.rmSync(path.join(paths.root, 'talk-setup.json'), { force: true })
   // Only what this command set up: a Talk bot from elsewhere is left alone.
   if (!fs.existsSync(at.root)) return []
   const done = await talkStop(paths)

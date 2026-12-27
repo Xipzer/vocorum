@@ -21,6 +21,7 @@ import { native } from './native.ts'
 import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { ago, Group, message, Page } from './SettingsKit.tsx'
+import { ExtrasGroup } from './Extras.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Fold } from './Fold.tsx'
 import { MoveRows, useMove } from './MoveFromDiscord.tsx'
@@ -264,6 +265,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         : <FormError retry={failed.retry}>{failed.text}</FormError>)}
       {!health && checking && <Outlines of="health" label="Checking setup and health" />}
       {health && groups((r) => !r.ignored && needed.has(r.id), true)}
+      <ExtrasGroup shown={!!health} />
       {health && fine + hidden > 0 && (
         <Group>
           <button type="button" className="settings-health-rest" aria-expanded={showAll} aria-controls="settings-health-rest" onClick={() => setShowAll(!showAll)}>

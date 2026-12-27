@@ -18,6 +18,7 @@ import { freeMb, LEAST_MB, LOW_MB } from './disk-room.ts'
 import { drivers } from './full-access.ts'
 import { gets } from './gets.ts'
 import type { HealthGroup } from './setup-health.ts'
+import { findsFfmpeg } from './ffmpeg.ts'
 import { folderOwner } from './folder-owner.ts'
 import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tailscale, tool, WINDOWS } from './platform.ts'
 
@@ -156,12 +157,13 @@ export async function clockBehind(paths: HubPaths, now = Date.now()): Promise<{ 
 
 export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.dirname, '..') }: { repo?: string } = {}): Promise<Check[]> {
   const checks: Check[] = []
+  findsFfmpeg(paths)
   // A fix only goes with a problem: on an ok line it reads as if something were wrong.
   const add = (id: string, status: Check['status'], detail: string, fix?: string) => checks.push({ id, status, detail, ...(fix && status !== 'ok' && status !== 'skip' && { fix }) })
 
   add('node', nodeSupported() ? 'ok' : 'fail', `Node ${process.versions.node}`, nodeSupported() ? undefined : `Install Node.js ${NODE_MIN} or newer (the current LTS is fine)`)
   add('openssl', (await quiet(tool('openssl'), ['version'])) ? 'ok' : 'warn', 'openssl makes the hub\'s own certificates', 'Install openssl (needed for the private listener)')
-  add('ffmpeg', (await quiet('ffmpeg', ['-version'])) ? 'ok' : 'warn', 'ffmpeg converts voice notes', 'Optional: install ffmpeg so voice notes from phones play everywhere')
+  add('ffmpeg', (await quiet('ffmpeg', ['-version'])) ? 'ok' : 'warn', 'ffmpeg converts voice notes', 'Some voice notes from phones do not play without it. Turn on Voice notes in Setup and health, or install ffmpeg')
   const built = fs.existsSync(path.join(repo, 'dist/hub.mjs')) && fs.existsSync(path.join(repo, 'web/dist/index.html'))
   const { failedUpdate, modeOf, publisherSilent, staleBuild } = await import('./updates.ts')
   const stale = built && (await staleBuild(repo))

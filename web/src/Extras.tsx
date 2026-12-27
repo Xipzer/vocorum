@@ -1,0 +1,157 @@
+// What is possible on this hub beside the agent that answers: each on, or one press with its size, and one press for
+// all of it (src/extras.ts). Among the first steps once the first agent has answered, and in Setup and health.
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, type Extra } from './api.ts'
+import { useGrows } from './card-grows.ts'
+import { Confirm } from './Confirm.tsx'
+import { Dialog } from './Dialog.tsx'
+import { Fold } from './Fold.tsx'
+import { endKept } from './follow.ts'
+import { Icon, type IconName } from './icons.tsx'
+import { useSignInAt } from './login.tsx'
+import { navigationViewer } from './navigation-viewer.ts'
+import { alertsUnwanted, enablePush, pushSupported } from './notify.ts'
+import { PressButton } from './PressButton.tsx'
+import { Feedback, Group, useFeedback } from './SettingsKit.tsx'
+import { store, useStore } from './store.ts'
+import { TalkChoice, TalkTerms, useTalkSetup } from './TalkSetup.tsx'
+
+const LOOKS: Record<Extra['id'], { icon: IconName; title: string; press?: string }> = {
+  talk: { icon: 'headphones', title: 'Talk' },
+  'voice-notes': { icon: 'mic', title: 'Voice notes' },
+  alerts: { icon: 'bell', title: 'Alerts' },
+  usage: { icon: 'poll', title: 'Usage', press: 'Sign in' },
+  backup: { icon: 'archive', title: 'Backup' },
+  updates: { icon: 'download', title: 'Updates' },
+}
+const SPOKEN = new Set(['talk', 'voice-notes'])
+const size = (gb: number) => `${gb.toFixed(1)} GB`
+
+// What this hub said last: where it stood before it stands from the first frame, and is asked again.
+const heard = new Map<string, Extra[]>()
+
+function useExtras() {
+  const offered = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('extras') === true)
+  const online = useStore((d) => d.online)
+  const alerts = useStore((d) => d.state?.notifications?.push_subscribed === true)
+  // Why the system does not let them through here.
+  const [refused, setRefused] = useState<string | null>(null)
+  const signIn = useSignInAt()
+  const talk = useTalkSetup()
+  const viewerIs = navigationViewer(store.data.state)
+  const [rows, set] = useState<Extra[] | null>(() => heard.get(viewerIs) ?? null)
+  const setRows = useCallback((said: Extra[]) => { heard.set(viewerIs, said); set(said) }, [viewerIs])
+  const [asking, setAsking] = useState<'talk' | 'all' | null>(null)
+  const feedback = useFeedback({ latestOnly: true, target: 'extras' })
+  const read = useCallback(() => {
+    const viewer = store.viewerGuard()
+    return api.extras().then((next) => { if (viewer()) setRows(next) }, () => {})
+  }, [setRows])
+  const loading = rows?.some((r) => r.state === 'loading') === true, waiting = rows?.some((r) => r.state === 'waiting') === true, talkIs = talk?.now.state
+  useEffect(() => {
+    if (!offered || !online) return
+    void read()
+    const timer = loading || waiting ? setInterval(read, loading ? 2000 : 15_000) : undefined
+    return () => clearInterval(timer)
+  }, [offered, online, loading, waiting, talkIs, read])
+  if (!offered || !rows) return null
+  // This device's own: the hub knows nothing of what it allows.
+  const here: Extra[] = alerts || (pushSupported() && !alertsUnwanted()) ? [{ id: 'alerts', state: alerts ? 'on' : refused ? 'failed' : 'off', line: !alerts && refused ? refused : 'When an agent is done or asks you' }] : []
+  const all = [...rows.filter((r) => SPOKEN.has(r.id)), ...here, ...rows.filter((r) => !SPOKEN.has(r.id) && (r.id !== 'usage' || r.state === 'on' || signIn))]
+  const missing = all.filter((r) => r.state === 'off' || r.state === 'failed'), one = missing.filter((r) => r.id !== 'usage')
+  const gb = one.reduce((sum, r) => sum + (r.gb ?? 0), 0)
+  const turnOn = (which: Extra[]) => feedback.run(async () => {
+    // A phone asks for its permission only in answer to a tap, so that one goes first.
+    if (which.some((r) => r.id === 'alerts')) {
+      const said = await enablePush().catch((error: Error) => error.message)
+      setRefused(store.data.state?.notifications?.push_subscribed ? null : said)
+    }
+    const ids = which.filter((r) => r.id !== 'alerts').map((r) => r.id)
+    if (ids.length) setRows(await api.turnOn(ids))
+  })
+  return {
+    all, missing, gb,
+    cancel: (row: Extra) => feedback.run(async () => {
+      await (row.id === 'talk' ? api.talkSetup('none') : api.setVoiceNotes(false))
+      await read()
+    }),
+    press: (row: Extra) => (row.id === 'usage' ? signIn?.() : row.id === 'talk' && talk ? setAsking('talk') : turnOn([row])),
+    // Talk brings programs of others: their licences are agreed to first.
+    pressAll: one.length < 2 ? null : () => (one.some((r) => r.id === 'talk') ? setAsking('all') : turnOn(one)),
+    under: <>
+      <Feedback text={feedback.text} />
+      {asking === 'talk' && talk && <Dialog title="Talk" onClose={() => setAsking(null)}><TalkChoice setup={talk} /></Dialog>}
+      {asking === 'all' && (
+        <Confirm title="Turn on all" action={gb ? 'Download' : 'Turn on'} onCancel={() => setAsking(null)} onConfirm={() => turnOn(one).then(() => setAsking(null))}>
+          <p>{gb ? `${size(gb)} go to the hub's computer. You can go on meanwhile.` : 'You can go on meanwhile.'}</p>
+          <TalkTerms />
+        </Confirm>
+      )}
+    </>,
+  }
+}
+
+function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unknown; onCancel: () => unknown }) {
+  const { icon, title, press = 'Turn on' } = LOOKS[row.id]
+  return (
+    <div className="extra-row" data-extra={row.id}>
+      <Icon name={icon} size={20} />
+      <span className="welcome-text">
+        <b>{title}</b>
+        <span role="status">{row.line}{row.gb && row.state !== 'on' ? <span className="extra-size"> · {size(row.gb)}</span> : null}</span>
+        {(row.state === 'loading' || row.percent !== undefined) && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${row.percent ?? 0}%` }} /></span>}
+      </span>
+      {row.state === 'on' ? <><Icon name="tick" size={20} className="extra-on" /><span className="visually-hidden">On</span></>
+        : row.percent !== undefined && !row.sound ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await onCancel() }}>Cancel</PressButton>
+        : row.state === 'waiting' ? <Icon name="clock" size={20} />
+        : row.state !== 'loading' && <PressButton className="button" aria-label={`${title}: ${press}`} onPress={async () => { await onPress() }}>{row.state === 'failed' ? 'Try again' : press}</PressButton>}
+    </div>
+  )
+}
+
+/** Among the first steps: all of it while something is missing, and until he goes, as what he turned on is seen here. Then one line. */
+export function ExtrasCard() {
+  const extras = useExtras()
+  const grows = useGrows<HTMLDivElement>(endKept)
+  const shown = useRef(false)
+  shown.current ||= extras?.all.some((r) => r.state !== 'on') === true
+  const open = !!extras
+  return (
+    <Fold open={open} onGrows={endKept}>{open && (!shown.current ? (
+      <div className="welcome-step welcome-all-on">
+        <span className="welcome-icon"><Icon name="tick" size={20} /></span>
+        <span className="welcome-text"><b>Everything is on</b></span>
+      </div>
+    ) : (
+      <div ref={grows} className="welcome-step welcome-extras">
+        <div className="extras-head">
+          <span className="welcome-text">
+            <b>Everything it can do</b>
+            <span role="status">{extras.missing.length ? [`${extras.missing.length} of ${extras.all.length} not on yet`, extras.gb && size(extras.gb)].filter(Boolean).join(' · ') : extras.all.some((r) => r.state !== 'on') ? 'Getting ready' : 'All on'}</span>
+          </span>
+          {extras.pressAll && <PressButton className="button success" onPress={async () => { await extras.pressAll?.() }}>Turn on all</PressButton>}
+        </div>
+        {extras.all.map((row) => <ExtraRow key={row.id} row={row} onPress={() => extras.press(row)} onCancel={() => extras.cancel(row)} />)}
+        {extras.under}
+      </div>
+    ))}</Fold>
+  )
+}
+
+/** Setup and health: what is not on yet. It asks with the checks and comes with them, or makes its room in one move. */
+export function ExtrasGroup({ shown }: { shown: boolean }) {
+  const extras = useExtras()
+  const kept = useRef(new Set<string>()).current
+  for (const r of extras?.all ?? []) if (r.state !== 'on') kept.add(r.id)
+  const rows = extras?.all.filter((r) => kept.has(r.id)) ?? []
+  const open = shown && !!extras && rows.length > 0
+  return (
+    <Fold open={open}>{open && (<Group title="Not on yet" action={extras.pressAll && <PressButton className="button success" onPress={async () => { await extras.pressAll?.() }}>Turn on all{extras.gb ? `, ${size(extras.gb)}` : ''}</PressButton>}>
+      <div className="settings-list">
+        {rows.map((row) => <ExtraRow key={row.id} row={row} onPress={() => extras.press(row)} onCancel={() => extras.cancel(row)} />)}
+      </div>
+      {extras.under}
+    </Group>)}</Fold>
+  )
+}

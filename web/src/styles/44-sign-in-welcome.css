@@ -154,7 +154,7 @@
   cursor: pointer;
 }
 @media (hover: hover) {
-  .welcome-step:hover:not(.welcome-awake) {
+  .welcome-step:hover:not(.welcome-awake, .welcome-extras, .welcome-all-on) {
     background: var(--bg-4);
     color: var(--text);
   }
@@ -221,6 +221,37 @@
 .welcome-awake > .button {
   flex: none;
   min-width: 88px;
+}
+/* What else is possible here: one card, a row for each. */
+.welcome-extras {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 4px 16px;
+  cursor: default;
+}
+.welcome-all-on { cursor: default; }
+.extras-head,
+.extra-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+}
+.extra-row {
+  border-top: 1px solid var(--line-card);
+}
+.extra-size {
+  flex: none;
+  white-space: nowrap;
+}
+.extra-row > .extra-on {
+  color: var(--ok-text);
+}
+.extras-head > .button,
+.extra-row > .button {
+  flex: none;
 }
 /* Under a first message nobody can answer yet. */
 .nobody-answers {

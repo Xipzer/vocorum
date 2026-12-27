@@ -10,6 +10,8 @@ import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { type HubConfig, hubPaths, type HubPaths } from './config.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
+import { carried, keptOn, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
+import { notWanted } from './not-wanted.ts'
 import { BEST_COST, bestObstacle, card } from './talk-best.ts'
 import { chooseVoice, COST, hasOwnBot, lacking, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
 import { VOICES } from './talk/voices.ts'
@@ -22,8 +24,12 @@ export type TalkSetupState = {
   strength: TalkStrength | null
   percent?: number
   why?: string
+  /** It goes on by itself (goes-on.ts), and what for it waits. */
+  waits?: Waits
   /** Its Talk was set up by hand: its strength is not chosen here. */
   by_hand?: true
+  /** He turned it off himself: not among what is not on yet (extras.ts). */
+  unwanted?: true
   /** The voice he hears (talk/voices.ts), where one can be chosen. */
   voice?: string
   options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number; card_gb?: number }>
@@ -32,7 +38,7 @@ export type TalkSetupState = {
 const run = promisify(execFile)
 const cli = path.resolve(import.meta.dirname, '../bin/vocorum.js')
 /** `id`: this one choice. The job that carries it out has it too, and ends once it is not the one here any more. */
-type Progress = { id: string; strength: TalkStrength; at: string; pid?: number; started?: string | null; percent?: number; failed?: string }
+type Progress = { id: string; strength: TalkStrength; at: string; pid?: number; started?: string | null; percent?: number; failed?: string; waits?: Waits } & Kept
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'talk-setup.json')
 const readProgress = (paths: HubPaths): Progress | null => {
   try { return JSON.parse(fs.readFileSync(progressFile(paths), 'utf8')) as Progress } catch { return null }
@@ -52,12 +58,13 @@ export const settingUp = (paths: HubPaths) => going(readProgress(paths))
 export async function talkSetupJob(config: HubConfig, paths: HubPaths, strength: TalkStrength, id: string): Promise<void> {
   const say = (next: Partial<Progress>) => {
     // Chosen anew or turned off meanwhile. What this one still runs (npm, a download) ends with it.
-    if (readProgress(paths)?.id !== id) {
+    const now = readProgress(paths)
+    if (now?.id !== id) {
       console.log('Another choice was made: this one ends.')
       endGroup(process.pid)
       process.exit(0)
     }
-    writeWhole(progressFile(paths), JSON.stringify({ id, strength, at: new Date().toISOString(), ...thisProcess(), ...next } satisfies Progress))
+    writeWhole(progressFile(paths), JSON.stringify({ ...carried(now), id, strength, at: new Date().toISOString(), ...thisProcess(), ...next } satisfies Progress))
   }
   let percent = 0
   say({ percent })
@@ -75,7 +82,8 @@ export async function talkSetupJob(config: HubConfig, paths: HubPaths, strength:
     fs.rmSync(progressFile(paths), { force: true })
   } catch (error) {
     clearInterval(alive)
-    say({ failed: (error as Error).message })
+    const waits = whyWaits(error)
+    say({ percent, failed: (error as Error).message, ...(waits && { waits }) })
     throw error
   }
 }
@@ -112,10 +120,11 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   if (loading) return { state: 'loading', strength: progress!.strength, percent: progress!.percent ?? 0, ...known }
   if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, ...known }
   const strength = status.set_up ? (standsIn(at) ? 'light' : status.strength) : null
+  if (progress?.waits) return { state: 'failed', strength: progress.strength, percent: progress.percent ?? 0, why: progress.failed, waits: progress.waits, ...known }
   if (progress) return { state: 'failed', strength, why: progress.failed ?? 'It was broken off. Choose it again: it goes on where it stopped.', ...known }
   // Its key is here: an update wants other parts than were fetched.
   if (!status.set_up && status.has_key) return { state: 'failed', strength: status.strength, why: 'An update needs new parts for Talk. Choose it again to get them.', ...known }
-  if (!status.set_up) return { state: 'none', strength: null, ...known }
+  if (!status.set_up) return { state: 'none', strength: null, ...(notWanted(paths).has('talk') && { unwanted: true as const }), ...known }
   if (!status.running) return { state: 'failed', strength, why: status.problem ?? 'It stopped. Choose it again to start it.', ...known }
   return { state: 'on', strength, ...(status.ready ? status.slow && { why: status.slow } : { why: 'On, and starting.' }), ...known }
 }
@@ -133,12 +142,30 @@ async function stop(paths: HubPaths) {
   }
 }
 
+/** For goes-on.ts. */
+export function talkStands(paths: HubPaths): Waits | 'cut' | false {
+  const progress = readProgress(paths)
+  // A computer that slept wakes with its job: old by its last word, and there.
+  const runs = progress?.pid && !progress.failed && stillRuns(progress as { pid: number; started: string | null })
+  return progress !== null && !runs && !going(progress) && worthIt(progress) && (progress.waits ?? (progress.failed ? false : 'cut'))
+}
+
 // One after the other: two of his devices may choose at once.
 let line: Promise<unknown> = Promise.resolve()
 export function chooseTalk(paths: HubPaths, bots: Bots, to: TalkStrength | 'none'): Promise<TalkSetupState> {
   const chosen = line.then(() => choose(paths, bots, to))
   line = chosen.catch(() => {})
   return chosen
+}
+
+/** For goes-on.ts. Looked at once more in the line: it may have been turned off meanwhile. */
+export function talkGoesOn(paths: HubPaths, bots: Bots): Promise<unknown> {
+  const goes = line.then(() => {
+    const last = readProgress(paths)
+    return last && talkStands(paths) ? choose(paths, bots, last.strength, keptOn(last, last.percent ?? 0)) : null
+  })
+  line = goes.catch(() => {})
+  return goes
 }
 
 /** From his next sentence on; what is not here of it comes first. */
@@ -158,7 +185,7 @@ export function chooseTalkVoice(paths: HubPaths, bots: Bots, id: unknown): Promi
   return chosen
 }
 
-async function choose(paths: HubPaths, bots: Bots, to: TalkStrength | 'none'): Promise<TalkSetupState> {
+async function choose(paths: HubPaths, bots: Bots, to: TalkStrength | 'none', before: Kept = {}): Promise<TalkSetupState> {
   const now = await talkChoice(paths, bots)
   if (now.by_hand) throw new HttpError(409, BY_HAND)
   if (to === 'none') {
@@ -172,7 +199,7 @@ async function choose(paths: HubPaths, bots: Bots, to: TalkStrength | 'none'): P
   await stop(paths)
   // The page shows it at once.
   const id = crypto.randomUUID()
-  writeWhole(progressFile(paths), JSON.stringify({ id, strength: to, at: new Date().toISOString(), percent: 0 } satisfies Progress))
+  writeWhole(progressFile(paths), JSON.stringify({ ...before, id, strength: to, at: new Date().toISOString(), percent: now.percent ?? 0 } satisfies Progress))
   const { detach } = await import('./discord/local.ts')
   const { serviceManager } = await import('./platform.ts')
   // Without a service manager the job starts Talk itself, so it must not be a unit that ends with it.

@@ -876,7 +876,7 @@ export type Reach = { state: 'here' | 'opening' | 'open'; network: 'tailscale' |
 export type LocalAccess = { state: 'open' | 'closing' | 'closed'; here: boolean; confirm: boolean; restarts: boolean; needs: 'address' | 'network' | 'device' | null; device: { id: string; name: string } | null; opens_at: string | null }
 /** Whether the hub's computer can be, and is, kept awake while it is plugged in (the hub's keep-awake.ts). */
 export type Awake = { can: boolean; on: boolean; sleeps: boolean }
-export type LocalMachine = { computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts?: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; old?: OldOpencode | null; failed: 'install' | 'setup' | 'start' | null }
+export type LocalMachine = { /** Its download goes on by itself, and what for it waits. */ waits?: 'net' | 'room'; computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts?: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; old?: OldOpencode | null; failed: 'install' | 'setup' | 'start' | null }
 /** Moving from Discord (src/discord/move.ts). */
 export type Move = { here: boolean; computer: string; found: { bot: string; you: string | null; threads: number; keys?: string[]; without?: boolean; servers: Array<{ id: string; name: string; icon: string | null }> } | null; stage: 'look' | 'switch' | 'history' | 'ready' | 'back' | 'failed' | null; failed: string | null; on: boolean; servers: Array<{ id: string; name: string; state: 'step' | 'off' | 'reading' | 'behind' | 'unknown'; read?: number; of?: number; left?: number }> }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
@@ -1127,6 +1127,8 @@ export const api = {
   talkVoice: (voice: string) => call<TalkSetup>('/client/talk/setup', { method: 'PUT', body: JSON.stringify({ voice }) }),
   /** Voice notes written out on the hub's own computer (src/voice-notes.ts). `note`: the agent's message that one could not be turned into text. The owner's alone. */
   voiceNotes: (note?: { channel: string; message: string }) => call<VoiceNotesHere>(`/client/voice-notes/setup${note ? `?${new URLSearchParams(note)}` : ''}`),
+  extras: () => call<Extra[]>('/client/setup/extras'),
+  turnOn: (ids: string[]) => call<Extra[]>('/client/setup/extras', { method: 'POST', body: JSON.stringify({ ids }) }),
   setVoiceNotes: (on: boolean, note?: { channel: string; message: string }) => call<VoiceNotesHere>('/client/voice-notes/setup', { method: 'PUT', body: JSON.stringify({ on, ...note }) }),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
@@ -1429,6 +1431,8 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
   }
 }
 
+/** One thing this hub can do (src/extras.ts). `gb`: what is still to be fetched for it. */
+export type Extra = { id: 'talk' | 'voice-notes' | 'alerts' | 'usage' | 'backup' | 'updates'; state: 'on' | 'loading' | 'waiting' | 'off' | 'failed'; line: string; sound?: true; gb?: number; percent?: number }
 export type VoiceNotesHere = {
   state: 'none' | 'loading' | 'on' | 'failed'
   percent?: number
@@ -1446,6 +1450,8 @@ export type TalkSetup = {
   percent?: number
   /** What failed, or that Light stands in for Best. */
   why?: string
+  /** He turned it off himself: it is not among what is not on yet. */
+  unwanted?: true
   /** It was set up by hand there: nothing can be chosen here. */
   by_hand?: true
   /** The voice he hears (src/talk/voices.ts), where one can be chosen. */

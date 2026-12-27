@@ -554,11 +554,8 @@ let ffmpegPath: Promise<string | null> | null = null
 function findFfmpeg(): Promise<string | null> {
   ffmpegPath ??= promisify(execFile)('ffmpeg', ['-version'], { timeout: 5000 })
     .then(() => 'ffmpeg')
-    .catch((error: { code?: unknown }) => {
-      // Not there: that stays. One that did not answer in time is asked again.
-      if (error.code !== 'ENOENT') ffmpegPath = null
-      return null
-    })
+    // It can come at any moment (ffmpeg.ts).
+    .catch(() => (ffmpegPath = null))
   return ffmpegPath
 }
 

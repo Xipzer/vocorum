@@ -96,6 +96,7 @@ export const NOT_DONE: readonly Named[] = [
   named('POST', 'requests/:id/approve(/options)?', 'It was not approved.'),
   named('POST', 'requests/:id/deny', 'It was not denied.'),
   named('POST', 'requests/:id/undo', 'It was not undone.'),
+  named('POST', 'setup/extras', 'It was not turned on.'),
   named('POST', 'setup/machine', 'The agent was not connected.'),
   named('DELETE', 'setup/machine', 'It was not cancelled.'),
   named('POST', 'setup/discord', 'The move did not start.'),

@@ -82,6 +82,8 @@ import { ASKS_FEATURE } from './asks.ts'
 import { cure } from './gets.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
+import { extras, EXTRAS_FEATURE, turnOn } from './extras.ts'
+import { wants } from './not-wanted.ts'
 import { begin, DISCORD_MOVE_FEATURE, mend, moveNow } from './discord/move.ts'
 import { cancelConnect, localMachine, localMachineAtOnce, hears, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
@@ -834,7 +836,16 @@ export class ClientApi {
       const { strength, voice } = await readJson<{ strength?: unknown; voice?: unknown }>(req)
       if (voice !== undefined) return send(200, await chooseTalkVoice(this.hub.options.paths, this.hub.store, voice))
       if (strength !== 'best' && strength !== 'light' && strength !== 'none') throw new HttpError(400, 'strength: best, light or none')
-      return send(200, await chooseTalk(this.hub.options.paths, this.hub.store, strength))
+      const was = strength === 'none' && (await talkChoice(this.hub.options.paths, this.hub.store)).state === 'on'
+      const made = await chooseTalk(this.hub.options.paths, this.hub.store, strength)
+      // A download taken back is no Talk he did not want: it is offered as before.
+      if (strength !== 'none' || was) wants(this.hub.options.paths, 'talk', !was)
+      return send(200, made)
+    }
+    // All that is possible beside the agent, with one press for what is not on (extras.ts): the owner's alone.
+    if (pathname === '/client/setup/extras' && (method === 'GET' || method === 'POST')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sets this up')
+      return send(200, method === 'GET' ? await extras(this.hub) : await turnOn(this.hub, (await readJson<{ ids?: unknown }>(req)).ids))
     }
     // Voice notes written out on the hub's computer (voice-notes.ts): the owner's alone, from any of his devices.
     if (pathname === '/client/voice-notes/setup' && (method === 'GET' || method === 'PUT')) {
@@ -844,7 +855,10 @@ export class ClientApi {
       if (method === 'GET') return send(200, await this.hub.voiceNotes.state(noteOf(asked.get('channel'), asked.get('message'))))
       const body = await readJson<{ on?: unknown; channel?: unknown; message?: unknown }>(req)
       if (typeof body.on !== 'boolean') throw new HttpError(400, 'on: true or false')
-      return send(200, await this.hub.voiceNotes.choose(body.on, noteOf(body.channel, body.message)))
+      const was = !body.on && this.hub.voiceNotes.state().state === 'on'
+      const made = await this.hub.voiceNotes.choose(body.on, noteOf(body.channel, body.message))
+      if (body.on || was) wants(this.hub.options.paths, 'voice-notes', !was)
+      return send(200, made)
     }
     // Before the app says under his message in Home #general that an agent will answer it.
     if (method === 'PUT' && pathname === '/client/setup/machine/promised') {

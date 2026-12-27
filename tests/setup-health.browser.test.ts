@@ -60,7 +60,8 @@ for (const size of ['desktop', 'phone'] as const)
       const asked = await answer(p, fail)
       const content = await open(p, size)
       await content.locator('.settings-health-row').first().waitFor()
-      await expect.poll(() => shownTexts(content.locator('.settings-heading'))).toEqual(['Discord', 'Security', 'Hub', 'Talk'])
+      // Where the computer of the test cannot run Talk, its reason stands there too.
+      await expect.poll(async () => (await shownTexts(content.locator('.settings-heading'))).filter((name) => name !== 'Talk')).toEqual(['Discord', 'Security', 'Hub', 'Not on yet'])
       const checks = () => content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))
       // Those that are fine are one line, until he wants them.
       expect(await checks()).toEqual(['discord-import', 'devices', 'service'])

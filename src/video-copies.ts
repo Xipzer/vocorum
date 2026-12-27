@@ -61,7 +61,7 @@ export class VideoCopies {
       return { state: 'making', done: running.done }
     }
     if (this.failed.has(row.id)) return { state: 'none', why: 'failed' }
-    if (!(await (this.tools ??= findTools()))) return { state: 'none', why: 'no_ffmpeg' }
+    if (!(await (this.tools ??= findTools().then((found) => { if (!found) this.tools = null; return found })))) return { state: 'none', why: 'no_ffmpeg' }
     if (!this.room()) return { state: 'none', why: 'no_room' }
     if (this.jobs.size >= MAX_WAITING) return { state: 'none', why: 'busy' }
     // Asked for twice while the tools were looked for.

@@ -210,15 +210,21 @@ const keyBytes = (b64: string) => {
   return Uint8Array.from(raw, (ch) => ch.charCodeAt(0))
 }
 
+// He turned them off here himself: they are not offered again (Extras.tsx).
+const UNWANTED = 'alertsOff'
+export const alertsUnwanted = () => { try { return localStorage.getItem(UNWANTED) !== null } catch { return false } }
+const unwanted = (off: boolean) => { try { if (off) localStorage.setItem(UNWANTED, 'on'); else localStorage.removeItem(UNWANTED) } catch { /* Then it is offered. */ } }
+
 // Must run from a tap: iPhone only asks for permission in response to one.
 export async function enablePush(): Promise<string> {
+  unwanted(false)
   if (native) return nativeAlerts(true)
   const key = store.data.state?.notifications?.vapid_public_key
   if (!pushSupported() || !key) return 'This browser can’t receive notifications. On iPhone, add Vocorum to the Home Screen first.'
   const check = pushGuard()
   const permission = await Notification.requestPermission()
   check()
-  if (permission !== 'granted') return 'Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.'
+  if (permission !== 'granted') return 'Blocked. Allow them in the browser’s site settings, then try again.'
   const reg = await navigator.serviceWorker.ready
   const existing = await reg.pushManager.getSubscription()
   check()
@@ -231,6 +237,7 @@ export async function enablePush(): Promise<string> {
 }
 
 export async function disablePush(): Promise<string> {
+  unwanted(true)
   if (native) return nativeAlerts(false)
   const check = pushGuard()
   if (pushSupported()) {

@@ -48,8 +48,9 @@ minutes. AMD and Intel cards are not used yet, and there is no Best on a Mac yet
 
 ## Turn it on
 
-In the app: **Settings, Setup and health, Talk**. It has looked at your hub's computer, suggests a strength,
-and says why one cannot run there. You can change it there at any time. Or on the hub's computer, `--best` for Best:
+In the app: **Turn on** beside Talk, among the first steps or in **Settings, Setup and health**. It has looked at your
+hub's computer, suggests a strength, and says why one cannot run there. You can change it there at any time. Or on the
+hub's computer, `--best` for Best:
 
 ```
 vocorum talk setup

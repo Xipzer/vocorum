@@ -3,8 +3,6 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, ready, startFold, still, type Fold } from './fold-kit.ts'
-import { initHub } from '../src/config.ts'
-import { rewriteState } from './helpers.ts'
 
 let f: Fold
 // Playwright's WebKit ends at any sound on Linux.
@@ -31,7 +29,8 @@ async function health(p: Page, size: 'desktop' | 'phone') {
 async function page(size: 'desktop' | 'phone', first: object, before: (p: Page) => Promise<unknown> = async () => {}) {
   const p = await f.page(size)
   await before(p)
-  let now = { state: 'none', strength: null as string | null, options: [best, light], ...first } as Record<string, unknown>
+  // Turned off by himself once: never on, it stands among what is not on yet (tests/extras.browser.test.ts).
+  let now = { state: 'none', strength: null as string | null, unwanted: true, options: [best, light], ...first } as Record<string, unknown>
   const chosen: string[] = []
   await p.route('**/client/talk/setup', (r) => {
     if (r.request().method() === 'PUT') {
@@ -226,48 +225,10 @@ test.skipIf(!ready || !behaviour)('set up by hand: it says so once, and offers n
   await voiced.p.close()
 })
 
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`among the first steps, once the agent is there: ${size}`, async () => {
-  const { paths, config } = f.hub.options
-  const home = await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: config.guildId, name: 'general', type: 0 } })
-  initHub(paths, { generalAgent: { channelId: home.id, machine: 'workstation' } })
-  await f.hub.reload()
-  const p = await f.page(size)
-  await rewriteState(p, (state) => ({ ...state, first_steps: true }))
-  let now: Record<string, unknown> = { state: 'none', strength: null, options: [best, light] }
-  await p.route('**/client/talk/setup', (r) => {
-    if (r.request().method() === 'PUT') now = { ...now, state: 'loading', percent: 34, strength: (r.request().postDataJSON() as { strength: string }).strength }
-    return r.fulfill({ json: now })
-  })
-  await f.go(p, `#/c/${home.id}`)
-  const row = p.locator('.welcome-step', { hasText: 'Talk' })
-  await row.waitFor()
-  await still(p, `talk-step-${size}`)
-  expect((await p.locator('.start-steps .welcome-step b').allInnerTexts()).slice(0, 2)).toEqual(['Get the Vocorum app', 'Talk'])
-  await row.click()
-  const dialog = p.getByRole('dialog', { name: 'Talk' })
-  await dialog.getByText('Best (recommended)').click()
-  await dialog.getByRole('button', { name: 'Download' }).waitFor()
-  await still(p, `talk-step-asked-${size}`)
-  await dialog.getByRole('button', { name: 'Download' }).click()
-  await p.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'detached' })
-  await expect.poll(() => row.innerText()).toContain('34%')
-  await still(p, `talk-step-loading-${size}`)
-  // Neither strength can run there, or he set Talk up himself: no row.
-  for (const other of [{ options: [{ ...best, off: NO_CARD }, { ...light, off: 'No.' }], state: 'none', strength: null }, { state: 'on', strength: null, by_hand: true }]) {
-    now = { ...now, ...other }
-    await p.reload()
-    await p.locator('.welcome-step').first().waitFor()
-    await p.waitForTimeout(500)
-    expect(await row.count()).toBe(0)
-  }
-  await p.context().close()
-}, 60_000)
-
 test.skipIf(!behaviour)('no answer as the page opens: Talk comes by itself once the hub is back', async () => {
   const p = await f.page('desktop')
   let away = true
-  await p.route('**/client/talk/setup', (r) => (away ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.fulfill({ json: { state: 'none', strength: null, options: [best, light] } })))
+  await p.route('**/client/talk/setup', (r) => (away ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.fulfill({ json: { state: 'none', strength: null, unwanted: true, options: [best, light] } })))
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await health(p, 'desktop')
   await p.locator('.settings-health-row').last().waitFor()
@@ -286,7 +247,7 @@ test.skipIf(!ready || !behaviour)('Talk comes with the checks it stands under, i
   const held = new Promise<void>((r) => { go = r })
   const p = await f.page('desktop')
   try {
-    await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'none', strength: null, options: [best, light] } }))
+    await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'none', strength: null, unwanted: true, options: [best, light] } }))
     await p.route('**/client/setup/health*', async (r) => { await held; await r.fallback().catch(() => {}) })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.evaluate(() => {

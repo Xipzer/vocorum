@@ -35,7 +35,7 @@ import { ClientEvents, type Audience } from './events.ts'
 import { GoneComputers } from './computer-gone.ts'
 import { RESUME, Sessions, withoutWords, type SessionSummary } from './sessions.ts'
 import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
-import { promised, promisesKept } from './connect-machine.ts'
+import { connectStands, promised, promisesKept, startConnect } from './connect-machine.ts'
 import { generalOf } from './kimaki-general.ts'
 import { machineGuilds, machineTrust } from './machine-trust.ts'
 import { handleShared } from './shared-services.ts'
@@ -68,6 +68,9 @@ import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
 import { CatchUp } from './discord/move.ts'
+import { findsFfmpeg } from './ffmpeg.ts'
+import { GoesOn } from './goes-on.ts'
+import { talkGoesOn, talkStands } from './talk-choice.ts'
 import { DiscordServers } from './discord-servers.ts'
 import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
@@ -272,6 +275,7 @@ export class Hub {
   readonly machineIcons: MachineIconStore
   readonly discordServers: DiscordServers
   private readonly catchUp: CatchUp
+  private readonly goesOn: GoesOn
   readonly modelCatalogues: ModelCatalogues
   readonly mirror: Mirror
   readonly community: Community
@@ -527,6 +531,13 @@ export class Hub {
     this.machineIcons = new MachineIconStore(this)
     this.discordServers = new DiscordServers(this)
     this.catchUp = new CatchUp(this.options.paths)
+    findsFfmpeg(this.options.paths)
+    this.goesOn = new GoesOn([
+      { name: 'agent', look: () => connectStands(this.options.paths), go: () => startConnect(this.options.paths, path.resolve(import.meta.dirname, '..'), { again: true }) },
+      { name: 'talk', look: () => talkStands(this.options.paths), go: () => talkGoesOn(this.options.paths, this.store) },
+      // Only where it is not part of the one below.
+      { name: 'voice notes', look: () => this.voiceNotes.stands(), go: () => this.voiceNotes.goesOn() },
+    ])
     this.modelCatalogues = new ModelCatalogues(this)
     this.mirror = new Mirror(this)
     this.community = new Community(this)
@@ -761,6 +772,7 @@ export class Hub {
     await timed('workspace pages', () => this.workspace.pages.start())
     await timed('schedules', () => this.schedules.start())
     this.catchUp.start()
+    this.goesOn.start()
     await timed('vault', () => this.vault.start())
     await timed('secret asks', () => this.secretAsks.start())
     await timed('questions', () => this.questions.start())
@@ -836,6 +848,7 @@ export class Hub {
     }
     this.carried.stop()
     this.catchUp.stop()
+    this.goesOn.stop()
     this.schedules.stop()
     this.waitingSends.stop()
     this.uiBundles.close()

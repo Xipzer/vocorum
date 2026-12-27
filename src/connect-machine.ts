@@ -11,6 +11,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { going as moving, readSide } from './discord/side.ts'
 import { HttpError } from './auth.ts'
+import { stillRuns, thisProcess } from './folder-owner.ts'
+import { carried, keptOn, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
 import { restoredFile } from './backup.ts'
 import type { AgentState, Computers } from './computers.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
@@ -25,9 +27,9 @@ const WORKED: NodeJS.Platform[] = ['linux', 'win32', 'darwin']
 export const setsUpHere = (platform = process.platform) => WORKED.includes(platform)
 export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
-type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; old?: OldOpencode | null; at: string; /** When this try was started. */ began?: string; pid?: number; /** It ran before this try: a press starts it anew. */ ran?: true }
+type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; old?: OldOpencode | null; at: string; /** When this try was started. */ began?: string; pid?: number; /** It ran before this try: a press starts it anew. */ ran?: true; /** It goes on by itself (goes-on.ts), and what for it waits. */ waits?: Waits; /** Begun with a press in the app: only that goes on by itself. */ app?: true; started?: string | null } & Kept
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; /** Its disk has not the room for that. */ short: { freeMb: number; needMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; /** It failed because of this OpenCode, which runs here already. */ old: OldOpencode | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; /** Its disk has not the room for that. */ short: { freeMb: number; needMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; /** It goes on by itself, and what for it waits. */ waits?: Waits; /** It failed because of this OpenCode, which runs here already. */ old: OldOpencode | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -55,6 +57,15 @@ const readProgress = (paths: HubPaths): Progress | null => {
 
 /** This computer is being connected now. */
 export const connecting = (paths: HubPaths): boolean => going(readProgress(paths)) || moving(readSide(paths))
+
+/** For goes-on.ts: its download stands still. What comes after that has its button. */
+export function connectStands(paths: HubPaths): Waits | 'cut' | false {
+  const progress = readProgress(paths)
+  // A computer that slept wakes with its job: old by its last word, and there.
+  const runs = progress?.pid && busy(progress.stage) && stillRuns({ pid: progress.pid, started: progress.started ?? null })
+  if (!progress?.app || runs || going(progress) || !worthIt(progress) || fs.existsSync(cancelFile(paths))) return false
+  return progress.stage === 'install' ? 'cut' : (progress.stage === 'failed' && progress.waits) || false
+}
 
 /** The machine this computer becomes, while a try is going on or stopped half-way. Null: none, or it answers in Home since. */
 export function unfinished(paths: HubPaths, general: { machine: string } | null | undefined): string | null {
@@ -166,8 +177,9 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install', logged = 0
   const other = readJson<Progress | null>(progressFile(paths), null)
   const say = (next: Partial<Progress> & { stage: ConnectStage }) => {
-    writeJson(progressFile(paths), { machine, at: new Date().toISOString(), began, pid: process.pid, ...(other?.ran && { ran: true }), ...next } satisfies Progress)
+    writeJson(progressFile(paths), { ...pressed, machine, at: new Date().toISOString(), began, ...thisProcess(), ...(other?.ran && { ran: true }), ...next } satisfies Progress)
   }
+  const pressed: Partial<Progress> = other?.app && going(other) ? { app: true, ...carried(other) } : {}
   const began = (going(other) && other?.began) || new Date().toISOString()
   if (other?.pid && other.pid !== process.pid && going(other)) throw new Error('This computer is being connected already.')
   // One from an earlier try; the hub's own job may have been cancelled before it got here.
@@ -225,7 +237,8 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
       throw new Error('Cancelled. What was downloaded is removed.')
     }
     const old = stage === 'start' ? oldOpencode(paths, logged) : null
-    say({ stage: 'failed', failed: stage, old })
+    const waits = stage === 'install' ? whyWaits(error) : null
+    say({ stage: 'failed', failed: stage, old, ...(waits && { waits }) })
     throw old ? new Error(oldOpencodeWords(old)) : error
   } finally {
     fs.rmSync(cancelFile(paths), { force: true })
@@ -261,6 +274,7 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     byHand,
     general,
     stage: byHand ? null : stopped ? 'failed' : (progress?.stage ?? null),
+    ...(!byHand && progress?.waits && { waits: progress.waits }),
     old: (!byHand && progress?.stage === 'failed' && progress.old) || null,
     failed: byHand ? null : stopped ? (progress.stage as Exclude<ConnectStage, 'ready' | 'failed'>) : (progress?.failed ?? null),
   }
@@ -277,7 +291,13 @@ export async function localMachineAtOnce(...of: Parameters<typeof localMachine>)
 export async function cancelConnect(paths: HubPaths): Promise<boolean> {
   const { readJson } = await import('./discord/local.ts')
   const progress = () => readJson<Progress | null>(progressFile(paths), null)
-  if (progress()?.stage !== 'install') return false
+  const now = progress()
+  // It waits, and nobody is at it.
+  if (now?.waits && !going(now)) {
+    fs.rmSync(progressFile(paths), { force: true })
+    return true
+  }
+  if (now?.stage !== 'install') return false
   fs.writeFileSync(cancelFile(paths), '', { mode: 0o600 })
   // Its own job does it, so nothing is removed under a download that still writes.
   const until = Date.now() + 20_000
@@ -308,7 +328,8 @@ export async function connectAtInstall(paths: HubPaths, repo: string, platform =
 }
 
 /** Starts the job, once: a second press while it runs changes nothing. */
-export async function startConnect(paths: HubPaths, repo: string): Promise<void> {
+/** `again`: the hub goes on with it by itself. */
+export async function startConnect(paths: HubPaths, repo: string, { again = false } = {}): Promise<void> {
   const { detach, readJson, writeJson } = await import('./discord/local.ts')
   if (!loadConfig(paths)) throw new Error('No hub is set up here')
   const { agentUpdating } = await import('./agent-update.ts')
@@ -318,10 +339,10 @@ export async function startConnect(paths: HubPaths, repo: string): Promise<void>
   const machine = here ?? free
   // Looked at and taken in one step, so two presses at once start one job; the page shows it at once.
   const last = readJson<Progress | null>(progressFile(paths), null)
-  if (going(last)) return
+  if (going(last) || (again && !connectStands(paths))) return
   const ran = here !== null && (last ? last.stage === 'ready' || last.ran === true : !unfinished(paths, loadConfig(paths)?.generalAgent))
   fs.rmSync(cancelFile(paths), { force: true })
-  writeJson(progressFile(paths), { machine, stage: 'install', at: new Date().toISOString(), began: new Date().toISOString(), ...(ran && { ran }) } satisfies Progress)
+  writeJson(progressFile(paths), { ...(again && keptOn(last!, last!.gotMb ?? 0)), app: true, machine, stage: 'install', at: new Date().toISOString(), began: new Date().toISOString(), ...(ran && { ran }) } satisfies Progress)
   // Without a service manager the job starts Kimaki itself, so it must not be a unit that ends with it.
   const { serviceManager } = await import('./platform.ts')
   await detach(paths, JOB, ['kimaki', JOB], { cli: path.join(repo, 'bin', 'vocorum.js'), unit: (await serviceManager()) !== null })

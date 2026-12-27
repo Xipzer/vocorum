@@ -7,7 +7,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { whyWaits, type Kept, type Waits } from './goes-on.ts'
 import type { HubPaths } from './config.ts'
+import { fetchFfmpeg, ffmpegBytes, hasFfmpeg } from './ffmpeg.ts'
 import { thisProcess, stillRuns } from './folder-owner.ts'
 import { fetchFile } from './talk-setup.ts'
 import { startRecogniser } from './voice-note-writer.ts'
@@ -70,7 +72,7 @@ export function voiceNoteObstacle({ system = `${process.platform}-${process.arch
 
 /** The agent's message that a note could not be turned into text. */
 export type Note = { channel: string; message: string }
-export type VoiceNoteState = {
+export type VoiceNoteState = Kept & {
   /** This one press: a job that finds another here ends. */
   id: string
   at: string
@@ -78,6 +80,7 @@ export type VoiceNoteState = {
   started?: string | null
   percent?: number
   failed?: string
+  waits?: Waits
   done?: true
   /** The notes he pressed at: done by themselves once it is there. Taken off before they are pressed, so never twice. */
   notes?: Note[]
@@ -100,12 +103,15 @@ export async function fetchRecogniser(paths: Pick<HubPaths, 'root'>, got: (share
   fs.mkdirSync(at.root, { recursive: true, mode: 0o700 })
   // An earlier version's.
   for (const name of fs.readdirSync(at.root)) if (![path.basename(at.folder), `${file.name}.part`, MODEL.name, `${MODEL.name}.part`].includes(name)) fs.rmSync(path.join(at.root, name), { recursive: true, force: true })
-  const all = file.bytes + MODEL.bytes
+  // It reads what phones record, for this and for playing it.
+  const sound = (await hasFfmpeg()) ? 0 : (ffmpegBytes(paths) ?? 0)
+  const all = sound + file.bytes + MODEL.bytes
+  await fetchFfmpeg(paths, (bytes) => got(bytes / all))
   if (!fs.existsSync(at.program)) {
     const archive = path.join(at.root, file.name)
     const part = path.join(at.root, 'unpacked')
     // Only what is the file named here is ever unpacked.
-    await fetchFile(file, archive, (bytes) => got(bytes / all))
+    await fetchFile(file, archive, (bytes) => got((sound + bytes) / all))
     fs.mkdirSync(part)
     // Windows has a tar of its own that reads zip; one of Git's, first in the PATH, does not.
     const tar = process.platform === 'win32' ? path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32\\tar.exe') : 'tar'
@@ -113,7 +119,7 @@ export async function fetchRecogniser(paths: Pick<HubPaths, 'root'>, got: (share
     fs.renameSync(path.join(part, fs.readdirSync(part)[0]!), at.folder)
     for (const gone of [part, archive]) fs.rmSync(gone, { recursive: true, force: true })
   }
-  if (!fs.existsSync(at.model)) await fetchFile(MODEL, at.model, (bytes) => got((file.bytes + bytes) / all))
+  if (!fs.existsSync(at.model)) await fetchFile(MODEL, at.model, (bytes) => got((sound + file.bytes + bytes) / all))
   const trial = await startRecogniser({ program: at.program, model: at.model, dir: at.root })
   trial.stop()
   fs.writeFileSync(at.works, '')
@@ -128,7 +134,7 @@ export async function setupJob(paths: HubPaths, id: string): Promise<void> {
       console.log('Another choice was made: this one ends.')
       process.exit(0)
     }
-    const { pid: _, started: __, failed: ___, ...rest } = state
+    const { pid: _, started: __, failed: ___, waits: ____, ...rest } = state
     writeState(paths, { ...rest, at: new Date().toISOString(), percent, ...next })
   }
   say(thisProcess())
@@ -140,7 +146,8 @@ export async function setupJob(paths: HubPaths, id: string): Promise<void> {
     })
     say({ done: true })
   } catch (error) {
-    say({ failed: (error as Error).message })
+    const waits = whyWaits(error)
+    say({ failed: (error as Error).message, ...(waits && { waits }) })
     throw error
   }
 }
