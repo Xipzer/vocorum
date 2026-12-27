@@ -73,6 +73,8 @@
   --sheet: #0f0f13;
   --group: #17171c;
   --group-line: #24242b;
+  /* The cards of the first screens (first/first.css), one step off what they lie on. */
+  --first-card: var(--group);
   /* A voice message's pill, its edge and its speed key: the group's own in this theme. */
   --voice-pill: var(--group);
   --voice-pill-line: var(--group-line);

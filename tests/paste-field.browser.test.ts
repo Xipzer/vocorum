@@ -228,16 +228,18 @@ check('the first screen: a code goes in as the field writes it, a whole link as 
   const code = p.locator('#pairing-code')
   await its(code).tap()
   await p.getByRole('status').filter({ hasText: /^Nothing to paste$/ }).waitFor()
-  await copied(p, { 'text/plain': 'abc-123\n' })
+  // A whole one would go by itself.
+  await copied(p, { 'text/plain': 'abc-12\n' })
   await its(code).tap()
-  await expect.poll(() => code.inputValue()).toBe('ABC 123')
-  expect(await caret(code)).toEqual([7, 7])
+  await expect.poll(() => code.inputValue()).toBe('ABC 12')
+  expect(await caret(code)).toEqual([6, 6])
   await code.fill('')
   await copied(p, { 'text/plain': 'vocorum://pair?c=ABC123\n' })
   await its(code).tap()
   await expect.poll(() => code.inputValue()).toBe('vocorum://pair?c=ABC123')
 
   // Every detail by hand: the code, the address and the fingerprint, not the ports nor the device's name.
+  await p.getByRole('button', { name: 'Back', exact: true }).tap()
   await p.getByRole('button', { name: 'Advanced setup' }).tap()
   await p.locator('#adv-code').fill('')
   await expect.poll(() => paste(p).count()).toBe(3)

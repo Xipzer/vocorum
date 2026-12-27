@@ -126,9 +126,6 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     "styles/41-tables-block-rhythm.css: .md-table-wrap[data-cards='nothing'][data-fits] thead th, .md-table-wrap[data-fits]:is([data-cards='nothing'], [data-cards='headers']) tbody :is(th, td)",
     'usage/usage.css: .us-table th, .us-table td',
   ]],
-  ['a word inside text that wraps: it stays whole and the paragraph breaks around it', [
-    'styles/44-sign-in-welcome.css: .login-help code',
-  ]],
   // Not yet right: a channel name whose first word is wider than the line runs past the message. The
   // glyph and the word can only be kept together and the word still broken with the word in an element
   // of its own (markdown.tsx ChannelChip), which then takes white-space: normal and overflow-wrap: anywhere.

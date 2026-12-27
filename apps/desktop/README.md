@@ -55,9 +55,12 @@ On the hub machine:
 vocorum pair laptop --app
 ```
 
-It prints a `vocorum://pair?...` link and a QR code. Open the link on the device
-(or paste it into the app's sign in card, or scan the QR with the iPhone camera)
-and choose **Pair this device**. The app never pairs without that click.
+It prints a `vocorum://pair?...` link and a QR code. Scan the code in the app and
+the device is added. Or open the link on the device, for example with the
+iPhone's camera: an app with no hub yet adds the device at once, and one that has
+a hub asks first. A link pasted into the app waits for **Add this device**. A
+code of six letters typed there goes with its last letter, once; after that it
+waits for the button too.
 
 For the app on the hub's own computer, including the Windows side of a PC whose
 hub runs in WSL, add `--here`:

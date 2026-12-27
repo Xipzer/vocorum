@@ -14,6 +14,7 @@
   --sheet: #ffffff;
   --group: #fbfbfb;
   --group-line: #ceced2;
+  --first-card: var(--bg-1);
   /* A voice message's pill as Discord draws it: #efeff0 with a #d6d6d9 edge, the speed key #e4e4e6. */
   --voice-pill: #efeff0;
   --voice-pill-line: #d6d6d9;
@@ -220,5 +221,11 @@
     --sheet: #ffffff;
     --group: #f2f2f3;
     --group-line: #d9d9db;
+  }
+}
+/* And white on a phone's first screens: those have the frame's grey under them, not a sheet. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  :root[data-theme='light'] {
+    --first-card: var(--bg-4);
   }
 }

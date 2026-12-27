@@ -157,7 +157,7 @@ for (const phone of [false, true]) test.skipIf(!behaviour)(`/invite: local hando
     else await box.press('Enter')
     await action.waitFor()
     expect(await card.innerText()).toContain('Studio')
-    expect(await card.locator('code,svg.settings-qr').count()).toBe(0)
+    expect(await card.locator('code,.settings-qr').count()).toBe(0)
     expect(await box.inputValue()).toBe('')
     expect(writes).toEqual([])
     if (phone) await action.tap()

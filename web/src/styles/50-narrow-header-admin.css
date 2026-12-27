@@ -22,12 +22,7 @@
     height: 20px;
   }
 }
-/* No uppercase micro-labels (ledger): field labels and list heads are sentence case. */
-.login-label {
-  font: 600 13px/18px var(--font);
-  letter-spacing: 0;
-  text-transform: none;
-}
+/* No uppercase micro-labels (ledger): list heads are sentence case. */
 .switcher-head {
   color: var(--text-muted);
   letter-spacing: 0;

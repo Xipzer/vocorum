@@ -176,6 +176,7 @@ test('a motion takes one of the shared speeds', () => {
     'styles/36-loading.css: 4s': 'how long a picture may stay, not a move',
     'styles/53-offline-skeleton-gaps.css: history-edge-pull 360ms ease-out': 'one bounce that says more is coming',
     'styles/53-offline-skeleton-gaps.css: retry-drain 1s linear both': 'a countdown: it is a second',
+    'first/first.css: stage-left 1s linear both': 'a countdown: it is a second',
   }
   const loose: string[] = []
   const used = new Set<string>()
@@ -207,6 +208,7 @@ test('a motion a script runs takes a shared speed too', () => {
     'TabPages.tsx: speed.ms && Math.max(120, speed.ms * Math.abs(goal - from))': 'Page, over the way that is left',
     'Media.tsx: 160': "a picture let go of: Discord's is not filmed yet",
     "keyboard.ts: px('--kb-duration') || 250": "the keyboard's own time, told by iOS",
+    'first/moves.ts: Math.max(120, TURNS * (rest - v.turn) / 180)': "the loading mark's own turn, over the way that is left",
     'edge.ts: 1000': 'a scale a finger moves along, never played',
     'AttachSheet.tsx: 450': 'how long a photo is held, no motion',
     'CallBubble.tsx: (path.length - 1) * STEP * 1000': 'a spring worked out from how it was thrown',
@@ -569,7 +571,7 @@ test('figures of one width are for numbers, never for words that run on', () => 
   // A Mac draws every space of such a line a sixth of a pixel wider than it measures it. After twenty words the last space
   // is gone and what follows, a name or a number of its own look, stands over the last letter.
   const known = ['.num', '.sem-num', '.timestamp-mention', '.md-table .num', '.channel .meta', '.voice-time, .voice-speed', '.pdf-pager .num', '.retry-ring .num', '.recording-label .num',
-    '.login-card .login-head p.retry-status', '.search-tab-room > span', '.attach-length', '.cm-time', '.cm-count', '.upload-retry-in', '.command-receipt small', '.wait-badge', '.colour-hex input']
+    '.login-head > .retry-status', '.login-card .login-head p.retry-status', '.search-tab-room > span', '.attach-length', '.cm-time', '.cm-count', '.upload-retry-in', '.command-receipt small', '.wait-badge', '.colour-hex input']
   const uses = listed.flatMap((file) => [...fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*tabular-nums/g)].map((m) => m[1]!.trim().replace(/\s+/g, ' ')))
   expect(uses.filter((rule) => !known.includes(rule) && !rule.endsWith('> .row-time'))).toEqual([])
 })

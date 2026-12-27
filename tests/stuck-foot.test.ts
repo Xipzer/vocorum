@@ -8,7 +8,9 @@ import path from 'node:path'
 import { expect, test } from 'vitest'
 
 const src = path.resolve(import.meta.dirname, '../web/src')
-const NEVER_SCALED: Record<string, string> = {}
+const NEVER_SCALED: Record<string, string> = {
+  'first/first.css: .first[data-page] .first-foot': 'a page that is the window: nothing it steps back under',
+}
 
 test('no bar is stuck to the foot of something that can be scaled', () => {
   const stuck = fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css')).flatMap((file) =>

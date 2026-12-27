@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CountBadge } from '../CountBadge.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
-import { Icon } from '../icons.tsx'
+import { Row, Rows } from '../first/First.tsx'
+import { Icon, type IconName } from '../icons.tsx'
 import { appCan, appInfo } from '../native.ts'
 import { beside, Sheet, usePress, type SheetSpec } from '../Sheet.tsx'
 import { initials } from '../ServerRail.tsx'
@@ -82,38 +83,36 @@ function RemoveHub({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** A way out on a page with no rail, where no notice is drawn either: what failed stands under it. */
-function Way({ link, disabled, go, failed, children }: { link?: boolean; disabled?: boolean; go: () => Promise<unknown>; failed: string; children: ReactNode }) {
+/** A way out on a page with no rail, where no notice is drawn either: what failed is said here. A row of a card, or a button of its own. */
+function Way({ icon, disabled, go, failed, children }: { icon?: IconName; disabled?: boolean; go: () => Promise<unknown>; failed: string; children: ReactNode }) {
   const { busy, error, run } = useAsk(failed)
+  const press = { disabled: disabled || busy, onClick: () => void run(go, () => {}) }
   return (
     <>
-      <button type="button" className={link ? 'link-button login-help' : 'button wide'} disabled={disabled || busy} onClick={() => void run(go, () => {})}>{children}</button>
+      {icon ? <Row icon={icon} {...press}>{children}</Row> : <button type="button" className="button wide" {...press}>{children}</button>}
       <FormError>{error}</FormError>
     </>
   )
 }
 
-/** The ways out of a page that has no rail to show: the first screen, no servers, a hub out of reach. */
-export function OtherHubs({ link }: { /** Among links, not as buttons of their own. */ link?: boolean }) {
-  const ways = useOtherHubs().map((h) => <Way key={h.id} link={link} go={() => showHub(h.id)} failed="That hub could not be opened.">Go to {h.name}</Way>)
-  return link || !ways.length ? <>{ways}</> : <div className="other-hubs">{ways}</div>
+/** The ways out of a page that has no rail to show, as rows of its card: the first screen, no servers, a hub out of reach. */
+export function OtherHubs({ disabled }: { disabled?: boolean }) {
+  return <>{useOtherHubs().map((h) => <Way key={h.id} icon="join" disabled={disabled} go={() => showHub(h.id)} failed="That hub could not be opened.">Go to {h.name}</Way>)}</>
 }
 
-/** The first screen's ways out: back from adding a hub, or on from one this device is no longer signed in to, which takes no other hub's code. */
-export function LeaveFirstScreen({ busy }: { busy: boolean }) {
+/** The first screen's ways out: back from adding a hub (`fresh`: nothing is added in this place yet), or on from one this device is no longer signed in to, which takes no other hub's code. */
+export function LeaveFirstScreen({ fresh, busy }: { fresh: boolean; busy: boolean }) {
   const others = useOtherHubs(), here = useHubs().find((h) => h.here)
-  const [place, setPlace] = useState<{ fresh: boolean } | null>(null)
   const [removing, setRemoving] = useState(false)
-  useEffect(() => void appInfo().then((i) => setPlace(i.place ? { fresh: i.place.new } : null)).catch(() => {}), [])
-  if (!place || !appCan('two-hubs')) return null
-  if (place.fresh) return !others.length ? null : <Way link disabled={busy} go={dropNewHub} failed="The other hub could not be opened.">Cancel</Way>
+  if (!appCan('two-hubs')) return null
+  if (fresh) return !others.length ? null : <Way disabled={busy} go={dropNewHub} failed="The other hub could not be opened.">Cancel</Way>
   return (
-    <>
-      <OtherHubs link />
-      <Way link disabled={busy} go={addHub} failed="Another Vocorum could not be added.">{ADD_HUB}</Way>
-      {others.length > 0 && <button type="button" className="link-button login-help" disabled={busy} onClick={() => setRemoving(true)}>Remove {here?.name} from this app</button>}
+    <Rows>
+      <OtherHubs disabled={busy} />
+      <Way icon="plus" disabled={busy} go={addHub} failed="Another Vocorum could not be added.">{ADD_HUB}</Way>
+      {others.length > 0 && <Row icon="signout" red disabled={busy} onClick={() => setRemoving(true)}>Remove {here?.name} from this app</Row>}
       {removing && <RemoveHub onClose={() => setRemoving(false)} />}
-    </>
+    </Rows>
   )
 }
 
@@ -188,7 +187,11 @@ export function HubLink({ link, beside: here, add, mine, onClose }: { link: stri
         <button type="submit" className="button success" disabled={!ready}><Waits on={busy} failed={!!error}>Add</Waits></button>
       </>}>
       <p className="hub-address">{[there, part(link, 'a')].filter(Boolean).join(', ')}</p>
-      {known && <p>{known.name} has this address too, but another certificate. If it was set up again, <button type="button" className="link-button" onClick={() => { onClose(); goTo(known.id) }}>go to {known.name}</button> and add this device again there.</p>}
+      {known && <>
+        <p>{known.name} has this address too, but another certificate.</p>
+        <p>If it was set up again, add this device again there.</p>
+        <Rows><Row icon="join" onClick={() => { onClose(); goTo(known.id) }}>Go to {known.name}</Row></Rows>
+      </>}
       <HubName value={name} onChange={setName} />
       <FormError>{error}</FormError>
     </Dialog>

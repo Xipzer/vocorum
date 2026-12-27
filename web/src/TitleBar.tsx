@@ -23,13 +23,22 @@ function ServerMark({ image, initials }: { image: string | null; initials: strin
 }
 // Where you are (the server, Direct messages, a page), set by the app as you move, with its
 // mark beside it as Discord shows the server's icon: a glyph, the server's image or its initials.
+// None before the app is there: nor is there a way back or on. That is also while a first screen lies over it.
 export type PlaceMark = { glyph: IconName } | { image: string | null; initials: string }
-let place: { text: string; mark: PlaceMark | null } = { text: '', mark: null }
+type Place = { text: string; mark: PlaceMark | null }
+let place: Place | null = null, covered = 0
 const listeners = new Set<() => void>()
-export function setPlace(text: string, mark: PlaceMark | null = null) {
-  if (text === place.text && JSON.stringify(mark) === JSON.stringify(place.mark)) return
-  place = { text, mark }
-  for (const f of listeners) f()
+const tell = () => { for (const f of listeners) f() }
+export function setPlace(next: Place | null) {
+  if (JSON.stringify(next) === JSON.stringify(place)) return
+  place = next
+  tell()
+}
+/** A first screen lies over the app. Returns the way to say that it goes. */
+export function coverPlace() {
+  covered++
+  tell()
+  return () => { covered--; tell() }
 }
 const subscribe = (f: () => void) => {
   listeners.add(f)
@@ -70,16 +79,16 @@ export function useAlertsTarget() {
 }
 
 export function TitleBar() {
-  const { text, mark } = useSyncExternalStore(subscribe, () => place)
+  const at = useSyncExternalStore(subscribe, () => (covered ? null : place))
   if (!chrome) return null
   return (
     <WindowFrame className="titlebar">
-      <HistoryButtons mac={chrome === 'mac'} />
-      <span className="titlebar-place">
-        {mark && ('glyph' in mark ? <Icon name={mark.glyph} size={16} /> : <ServerMark {...mark} />)}
-        <span>{text}</span>
-      </span>
-      <div className="window-tools"><UpdateReadyButton /><div id="desktop-alerts" ref={setAlertsTarget} /></div>
+      <HistoryButtons mac={chrome === 'mac'} shown={at !== null} />
+      {at && <span className="titlebar-place">
+        {at.mark && ('glyph' in at.mark ? <Icon name={at.mark.glyph} size={16} /> : <ServerMark {...at.mark} />)}
+        <span>{at.text}</span>
+      </span>}
+      <div className="window-tools"><UpdateReadyButton /><div id="desktop-alerts" ref={setAlertsTarget} hidden={!at} /></div>
     </WindowFrame>
   )
 }

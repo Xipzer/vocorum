@@ -29,7 +29,7 @@ test.skipIf(!ready)('phone app: only a created invite can be shared, and the lin
     await card.getByRole('img', { name: 'Pairing QR code' }).waitFor()
     if (stage) for (const theme of ['vocorum', 'dark']) {
       await p.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
-      await card.screenshot({ path: `${shots}/invite-${stage}-${theme}.png`, mask: [card.locator('code, svg.settings-qr')], maskColor: '#444', animations: 'disabled' })
+      await card.screenshot({ path: `${shots}/invite-${stage}-${theme}.png`, mask: [card.locator('code, .settings-qr')], maskColor: '#444', animations: 'disabled' })
     }
     expect(await share.count()).toBe(1)
     expect(await card.innerText()).toMatch(/For testguest, until .*\. Hub: desk\./)

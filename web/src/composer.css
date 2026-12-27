@@ -1058,8 +1058,9 @@ html[data-kb-overlay] .sheet-layer.phone {
 html[data-kb-overlay] [data-kb-room] {
   margin-bottom: var(--kb-up, 0px);
 }
-/* A dialog's layer keeps its size, and its dimming what lies behind the keyboard: it was bright there as the card rose. */
-html[data-kb-overlay] .overlay[data-kb-room] {
+/* A dialog's layer keeps its size, and its dimming what lies behind the keyboard: it was bright there as the card rose.
+   So does a first screen: what rises with the keyboard was cut off where the page would end. */
+html[data-kb-overlay] :is(.overlay, .login)[data-kb-room] {
   margin-bottom: 0;
   padding-bottom: calc(var(--overlay-pad) + var(--kb-up, 0px));
 }

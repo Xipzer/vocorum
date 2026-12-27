@@ -1,10 +1,18 @@
 // QR codes for pairing links, printed in the terminal so a phone can scan
-// them. Byte mode, error correction level M, versions 1 to 10 (up to 213
-// bytes), written from ISO/IEC 18004. No dependency.
+// them, and drawn by the page. Byte mode, error correction level M (versions
+// 1 to 10, up to 213 bytes) or Q (1 to 13, up to 241), written from ISO/IEC
+// 18004. No dependency.
 
-const ECC_M: Array<[number, number]> = [[10, 1], [16, 1], [26, 1], [18, 2], [24, 2], [16, 4], [18, 4], [22, 4], [22, 5], [26, 5]]
-const TOTAL = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346]
-const ALIGN = [[], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]]
+/** M restores about 15% of a code. Q, which restores about 25%, is for one that has a picture in its middle. */
+export type QrLevel = 'M' | 'Q'
+// For each version: error correction words in a block, and blocks.
+const ECC: Record<QrLevel, Array<[number, number]>> = {
+  M: [[10, 1], [16, 1], [26, 1], [18, 2], [24, 2], [16, 4], [18, 4], [22, 4], [22, 5], [26, 5]],
+  Q: [[13, 1], [22, 1], [18, 2], [26, 2], [18, 4], [24, 4], [18, 6], [22, 6], [20, 8], [24, 8], [28, 8], [26, 10], [24, 12]],
+}
+const FORMAT: Record<QrLevel, number> = { M: 0b00, Q: 0b11 }
+const TOTAL = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346, 404, 466, 532]
+const ALIGN = [[], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50], [6, 30, 54], [6, 32, 58], [6, 34, 62]]
 
 // GF(256) with the QR polynomial 0x11D.
 const EXP = new Uint8Array(512)
@@ -38,8 +46,8 @@ function reedSolomon(data: number[], degree: number): number[] {
   return rem
 }
 
-function codewords(bytes: Uint8Array, version: number): number[] {
-  const [ecc, blocks] = ECC_M[version - 1]!
+function codewords(bytes: Uint8Array, version: number, level: QrLevel): number[] {
+  const [ecc, blocks] = ECC[level][version - 1]!
   const dataLength = TOTAL[version - 1]! - ecc * blocks
   const bits: number[] = []
   const put = (value: number, length: number) => {
@@ -93,9 +101,9 @@ function bch(value: number, poly: number, bits: number) {
 export type QrMatrix = boolean[][]
 
 // Returns rows of modules (true = dark), without the quiet zone.
-export function qrMatrix(text: string, { mask: forcedMask }: { mask?: number } = {}): QrMatrix {
+export function qrMatrix(text: string, { mask: forcedMask, level = 'M' }: { mask?: number; level?: QrLevel } = {}): QrMatrix {
   const bytes = new TextEncoder().encode(text)
-  const version = TOTAL.findIndex((total, i) => (total - ECC_M[i]![0] * ECC_M[i]![1]) * 8 >= 4 + (i < 9 ? 8 : 16) + bytes.length * 8) + 1
+  const version = ECC[level].findIndex(([ecc, blocks], i) => (TOTAL[i]! - ecc * blocks) * 8 >= 4 + (i < 9 ? 8 : 16) + bytes.length * 8) + 1
   if (version === 0) throw new Error('Text too long for a QR code here')
   const size = version * 4 + 17
   const dark: boolean[][] = Array.from({ length: size }, () => new Array(size).fill(false))
@@ -125,7 +133,7 @@ export function qrMatrix(text: string, { mask: forcedMask }: { mask?: number } =
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1)
     }
   const formatBits = (mask: number) => {
-    const data = (0b00 << 3) | mask // level M
+    const data = (FORMAT[level] << 3) | mask
     const bits = ((data << 10) | bch(data, 0x537, 5)) ^ 0x5412
     const bit = (i: number) => ((bits >>> i) & 1) === 1
     for (let i = 0; i <= 5; i++) set(8, i, bit(i))
@@ -149,7 +157,7 @@ export function qrMatrix(text: string, { mask: forcedMask }: { mask?: number } =
     }
   }
   // Data, in two-column zigzags from the bottom right, skipping the timing column.
-  const words = codewords(bytes, version)
+  const words = codewords(bytes, version, level)
   let index = 0
   for (let right = size - 1; right >= 1; right -= 2) {
     if (right === 6) right = 5

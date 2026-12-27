@@ -107,7 +107,7 @@ test.skipIf(!ready)('when the whole window fails, it says where under Details, a
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, threads['Marks']!)
     await whole(p).waitFor()
     await still(p, 'failsafe-whole')
-    const why = p.locator('.login-why')
+    const why = p.locator('.first-why')
     await why.locator('summary').click()
     const told = await why.locator('pre').innerText()
     expect(told).toMatch(/^RangeError\nthread\n[\w-]+\.js:\d+:\d+/)

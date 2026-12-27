@@ -5,7 +5,9 @@
 // app appears beneath.
 
 import type { CSSProperties } from 'react'
+import { Row, Rows } from './first/First.tsx'
 import { OtherHubs } from './hubs/Hubs.tsx'
+import { useOtherHubs } from './hubs/hubs.ts'
 
 /** `waiting`: counting down to the next try. `trying`: a try is out. `back`: the hub answered. */
 export type RetryState = 'waiting' | 'trying' | 'back'
@@ -51,7 +53,7 @@ export const NEW_CERTIFICATE = { title: 'Your hub’s certificate has changed', 
 
 /** `onAdd`: the app can be paired again from here. */
 export function HubUnreachable({ state, left, whole, title = "Can't reach the hub", note, onTry, onAdd, onGone }: { state: RetryState; left: number; whole: number; title?: string; note: string; onTry: () => void; onAdd?: () => void; onGone: () => void }) {
-  const back = state === 'back'
+  const back = state === 'back', others = useOtherHubs().length > 0
   return (
     // The layer's own fade ends it (the words' and the ring's animations bubble here too).
     <div className={`login hub-unreachable${back ? ' back' : ''}`} onAnimationEnd={(e) => back && e.target === e.currentTarget && onGone()}>
@@ -68,11 +70,11 @@ export function HubUnreachable({ state, left, whole, title = "Can't reach the hu
         <button className="button wide" tabIndex={back ? -1 : undefined} onClick={onTry}>
           Try again
         </button>
-        {!back && <OtherHubs />}
-        {onAdd && !back && (
-          <button className="link-button login-help" onClick={onAdd}>
-            Add this device again
-          </button>
+        {!back && (others || onAdd) && (
+          <Rows>
+            {onAdd && <Row icon="retry" onClick={onAdd}>Add this device again</Row>}
+            <OtherHubs />
+          </Rows>
         )}
       </div>
     </div>

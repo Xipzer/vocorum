@@ -2,7 +2,7 @@
 // otherwise a finger holds the field and looks for Paste in the menu that comes. A computer has its keys for it.
 // None of what it takes is a word of a language, so its spelling is not checked.
 
-import { useRef, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useRef, type InputHTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { copiedText } from './clipboard.tsx'
 import { Icon } from './icons.tsx'
 import { typeAtCaret } from './message-box.ts'
@@ -11,23 +11,31 @@ import { keepCaret, useMediaQuery } from './viewport.ts'
 /** An input and its attributes. `children`: what has that end of the field whenever Paste is not there. */
 export function PasteField({ children, ...field }: InputHTMLAttributes<HTMLInputElement> & { value: string; children?: ReactNode }) {
   const box = useRef<HTMLInputElement>(null)
-  const touch = useMediaQuery('(pointer: coarse)')
-  const pastes = touch && !field.value && Boolean(navigator.clipboard?.readText)
+  const pastes = useCanPaste() && !field.value
   return (
     <span className={`paste-field${pastes ? ' pastes' : ''}`}>
       <input ref={box} spellCheck={false} {...field} />
-      {pastes ? (
-        <button type="button" className="icon-button" aria-label="Paste" disabled={field.disabled} onMouseDown={keepCaret} onClick={() => void copiedText().then((text) => text && box.current && pasteInto(box.current, text))}>
-          <Icon name="paste" />
-        </button>
-      ) : children}
+      {pastes ? <PasteButton into={box} disabled={field.disabled} /> : children}
     </span>
+  )
+}
+
+const useCanPaste = () => useMediaQuery('(pointer: coarse)') && Boolean(navigator.clipboard?.readText)
+
+/** Paste, for a finger: what is on the clipboard takes the place of what stands in the field. */
+export function PasteButton({ into, disabled }: { into: RefObject<HTMLInputElement | null>; disabled?: boolean | undefined }) {
+  if (!useCanPaste()) return null
+  return (
+    <button type="button" className="icon-button" aria-label="Paste" disabled={disabled} onMouseDown={keepCaret} onClick={() => void copiedText().then((text) => text && into.current && pasteInto(into.current, text))}>
+      <Icon name="paste" />
+    </button>
   )
 }
 
 // The field's own rule for a paste comes first, as with one by hand (several keys at once, SecretAsk.tsx).
 function pasteInto(field: HTMLInputElement, text: string) {
   field.focus()
+  field.select()
   const clipboardData = new DataTransfer()
   clipboardData.setData('text/plain', text)
   if (!field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) return

@@ -528,13 +528,19 @@ test.skipIf(!ready)('pairing link: #pair=CODE opens on Create passkey, signs the
   await cdp.send('WebAuthn.enable')
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
   const code = await hub.store.createPairing('tablet')
+  const sent: string[] = []
+  p.on('request', (r) => { const { pathname, search } = new URL(r.url()); if (`${pathname}${search} ${r.postData() ?? ''}`.includes(code)) sent.push(pathname) })
   await visit(p, `${origin}/#pair=${code}`)
   await p.getByRole('button', { name: 'Create passkey' }).waitFor()
   expect(await p.evaluate(() => location.hash)).toBe('')
   await expect(p.getByLabel('Pairing code').inputValue()).resolves.toBe(code)
   await expect(p.getByText('Sign in with passkey').count()).resolves.toBe(0)
+  // It is the link's: nothing of it goes out before his press.
+  await p.waitForTimeout(1000)
+  expect(sent).toEqual([])
   await p.getByRole('button', { name: 'Create passkey' }).click()
   await p.locator('.sidebar .channel.older[aria-label*="#kimaki"]').waitFor()
+  expect(sent.length).toBeGreaterThan(0)
   await context.close()
 }, 60_000)
 
@@ -763,7 +769,7 @@ test.skipIf(!ready)('sign-in: a bad pairing code shows in the field label, in pl
   await p.goto(`${origin}/`)
   await p.getByLabel('Pairing code').fill('ZZZZZZZZZZ')
   await p.getByRole('button', { name: 'Pair this device' }).click()
-  const label = p.locator('.login-label.bad')
+  const label = p.locator('.first-field > label[data-bad]')
   await label.waitFor()
   expect(await label.textContent()).toBe('Pairing code · That code is not right. Check it against the other screen.')
   await ctx.close()

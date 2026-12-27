@@ -7,7 +7,8 @@ import { reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
 import { TAP_GLIDE } from './text.ts'
 
-const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
+/** The time and the curve of it, for what is no row and goes along. */
+export const GLIDE = { duration: TAP_GLIDE.ms, easing: 'cubic-bezier(0.42, 0, 0.58, 1)' }
 /** How many boxes deep a row may stand in its list. */
 const DEEP = 5
 
@@ -22,7 +23,10 @@ export function restTop(el: Element): number {
   return top
 }
 const drawnOff = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).m42
-const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !el.matches('button, a, svg')
+/** So far a rule of its own has it drawn off that place: a heading that makes room, a row that rises as its page comes. */
+const drawnBy = (translate: string) => parseFloat(/ (-?[\d.]+)px/.exec(translate)?.[1] ?? '0')
+/** What is only drawn, a picture and its parts, is one thing: they move as it has them move. */
+const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !el.matches('button, a, svg, [aria-hidden=true]')
 
 export function rowsGlide(list: HTMLElement): () => void {
   lists.add(list)
@@ -39,8 +43,9 @@ export function rowsGlide(list: HTMLElement): () => void {
     const off = new Map([...gliding].map((el) => [el, drawnOff(el)]))
     const each = (box: Element, deep: number, drawn: number) => {
       for (const el of box.children) {
-        if (getComputedStyle(el).position === 'fixed') { over.add(el); continue }
-        const by = drawn + (off.get(el) ?? 0)
+        const { position, translate } = getComputedStyle(el)
+        if (position === 'fixed') { over.add(el); continue }
+        const by = drawn + (off.get(el) ?? 0) + drawnBy(translate)
         // A box that is only its rows (display: contents) has no place of its own; one without a height has, with all that hangs
         // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
         // which the glide would take from it.
@@ -64,7 +69,7 @@ export function rowsGlide(list: HTMLElement): () => void {
   const types = () => { typed = true; setTimeout(() => { typed = false }) }
   document.addEventListener('input', types, true)
   const run = (el: Element, frames: Keyframe[]) => {
-    const a = el.animate(frames, { duration: TAP_GLIDE.ms, easing: EASE })
+    const a = el.animate(frames, GLIDE)
     runs.set(el, a)
     gliding.add(el)
     a.onfinish = a.oncancel = () => { if (runs.get(el) === a) { runs.delete(el); gliding.delete(el) } }

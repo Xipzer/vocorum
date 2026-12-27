@@ -6,7 +6,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -16,7 +16,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 const STATUS = '**/client/auth/status'
 // A page whose hub does not answer: every status check fails at once, and each is counted.
-async function unreachable(size: 'desktop' | 'phone' = 'desktop', storage: Record<string, string> = {}) {
+async function unreachable(size: Size = 'desktop', storage: Record<string, string> = {}) {
   const p = await f.page(size, storage)
   const tries: number[] = []
   await p.route(STATUS, (r) => { tries.push(Date.now()); return r.abort() })
@@ -36,7 +36,7 @@ const status = (p: Page) => p.locator('.retry-status').textContent()
 const seconds = async (p: Page) => Number(/in (\d) s/.exec((await status(p)) ?? '')?.[1] ?? NaN)
 
 test.skipIf(!behaviour)('on a phone the words wrap in even lines, not with one word alone on the last', async () => {
-  const { p } = await unreachable('phone')
+  const { p } = await unreachable({ width: 320, height: 568 })
   const lines = await p.locator('.hub-unreachable .login-head > p').first().evaluate((words) => {
     const range = document.createRange()
     range.selectNodeContents(words)
@@ -107,13 +107,14 @@ test.skipIf(!behaviour)('a try that is out turns the ring; when the hub answers 
   await p.locator('.retry-ring.trying .turn').waitFor()
   expect(await status(p)).toBe('Trying now')
   expect(await p.locator('.retry-ring .num').count()).toBe(0)
-  // What the page shows from the answer on: the card's layer with its tick over the app, then nothing of it.
-  type Seen = { at: number; back: boolean; tick: boolean; app: boolean; words: string | null }
+  // What the page shows from the answer on: the card's layer with its tick over the app, then nothing of it. How long it takes
+  // is read from its own move.
+  type Seen = { back: boolean; tick: boolean; app: boolean; words: string | null; takes: number }
   await p.evaluate(() => {
-    const seen: Array<{ at: number; back: boolean; tick: boolean; app: boolean; words: string | null }> = ((window as unknown as { seen: unknown }).seen = [])
+    const seen: Seen[] = ((window as unknown as { seen: unknown }).seen = [])
     const note = () => {
       const layer = document.querySelector('.hub-unreachable')
-      seen.push({ at: performance.now(), back: Boolean(layer?.classList.contains('back')), tick: Boolean(layer?.querySelector('.retry-ring.back .tick')), app: Boolean(document.querySelector('.sidebar')), words: layer?.querySelector('.retry-status')?.textContent ?? null })
+      seen.push({ back: Boolean(layer?.classList.contains('back')), tick: Boolean(layer?.querySelector('.retry-ring.back .tick')), app: Boolean(document.querySelector('.sidebar')), words: layer?.querySelector('.retry-status')?.textContent ?? null, takes: Number(layer?.getAnimations()[0]?.effect!.getComputedTiming().endTime ?? 0) })
     }
     new MutationObserver(note).observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
   })
@@ -125,9 +126,9 @@ test.skipIf(!behaviour)('a try that is out turns the ring; when the hub answers 
   expect(withTick.length).toBeGreaterThan(0)
   expect(withTick[0]!.words).toBe('Connected')
   // From the tick to the card gone: well under a second, and long enough to be seen.
-  const gone = seen.find((s) => s.at > withTick[0]!.at && !s.back && s.words === null)!
-  expect(gone.at - withTick[0]!.at).toBeLessThan(900)
-  expect(gone.at - withTick[0]!.at).toBeGreaterThan(300)
+  expect(withTick[0]!.takes).toBeLessThan(900)
+  expect(withTick[0]!.takes).toBeGreaterThan(300)
+  expect(seen.at(-1)!.words).toBe(null)
   await p.context().close()
 }, 60_000)
 

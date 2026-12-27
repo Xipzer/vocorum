@@ -1980,13 +1980,20 @@ select.settings-input {
   }
 }
 
-/* Pairing QR: white quiet zone included, so it scans on the dark theme. */
+/* Pairing QR: white quiet zone included, so it scans on the dark theme. No shade falls on its squares. */
 .settings-qr {
-  display: block;
-  width: 168px;
-  height: 168px;
+  --u: calc(var(--square) * var(--v) / 76);
+  --shade: 0;
+  display: grid;
+  place-items: center;
+  width: calc(var(--square) * var(--squares));
+  aspect-ratio: 1;
   margin-bottom: 12px;
   border-radius: 8px;
+  background: #fff;
+}
+.settings-qr > * {
+  grid-area: 1 / 1;
 }
 
 /* White on red keeps 4.5:1 (see --danger-fill). */

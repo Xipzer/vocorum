@@ -41,7 +41,7 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = {
   p.setDefaultTimeout(10_000)
   await p.goto(`http://localhost:${t.hub.port}/`)
   await p.getByRole('button', { name: by === 'code' ? 'Enter code' : 'Advanced setup' }).click()
-  await p.getByLabel('Code').fill('ABC123')
+  await p.getByLabel('Code').fill(by === 'code' ? 'ABC12' : 'ABC123')
   if (by === 'advanced') await p.getByLabel('Hub address').fill('192.0.2.7')
   if (keyboard) {
     await overlayOn(p)
@@ -49,7 +49,9 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = {
     await appKeyboard(p, keyboard)
     await p.waitForTimeout(300)
   }
-  await p.getByRole('button', { name: 'Add this device' }).click()
+  // A code goes by itself with its last letter.
+  if (by === 'code') await p.getByLabel('Code').pressSequentially('3')
+  else await p.getByRole('button', { name: 'Add this device' }).click()
   const alert = p.getByRole('alert')
   await alert.waitFor()
   await p.locator('.error-pill').waitFor()
@@ -60,9 +62,10 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = {
   })
   if (process.env['PILL_SHOTS']) await p.screenshot({ path: `${process.env['PILL_SHOTS']}/${said.split(':')[0]}-${size.width}${keyboard ? '-keys' : ''}.png` })
   const act = p.locator('.error-pill').getByRole('button', { name: 'Open Advanced setup' })
-  const out = { text: await alert.innerText(), advanced: await act.count(), drawn, head: '' }
+  const out = { text: await alert.innerText(), advanced: await act.count(), drawn, says: '' }
   if (out.advanced) await act.click()
-  out.head = await p.locator('.login-head').innerText()
+  // The one that leaves is still in sight while a phone pushes the next over it.
+  out.says = await p.locator('.first:not([data-left]) > .login-card').innerText()
   await ctx.close()
   return out
 }
@@ -103,8 +106,8 @@ for (const [size, keyboard] of [[{ width: 402, height: 874 }, 336], [{ width: 37
   })
 
 check('a certificate that is not the right one says on Advanced setup what that can mean, and nothing else does', async () => {
-  for (const by of ['code', 'advanced'] as const) expect((await typeCode('CERT_MISMATCH: x', by)).head, by).toContain('Someone may be in between.')
-  for (const said of ['HUB_UNREACHABLE: x', 'x']) expect((await typeCode(said)).head, said).not.toContain('in between')
+  for (const by of ['code', 'advanced'] as const) expect((await typeCode('CERT_MISMATCH: x', by)).says, by).toContain('Someone may be in between.')
+  for (const said of ['HUB_UNREACHABLE: x', 'x']) expect((await typeCode(said)).says, said).toMatch(/^Advanced setup(?![^]*in between)/)
 }, 60_000)
 
 check('a hub that does not answer offers Advanced setup', async () => {
@@ -132,7 +135,7 @@ check('a hub that breaks off while it adds the device says to try again, not a n
 
 // Advanced setup or the code step, with each command's words kept for the test.
 async function screen(step: 'Enter code' | 'Advanced setup', said = 'HUB_UNREACHABLE: nothing answered.') {
-  const ctx = await browser.newContext({ viewport: { width: 1180, height: 780 }, serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 780 }, reducedMotion: 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
   await ctx.addInitScript(`window.asked = []; window.said = ${JSON.stringify(said)}; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') { window.asked.push(said); throw window.said } return null } }`)
   await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'linux', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['pair-code', 'pair-advanced'] } }))
   await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
@@ -147,12 +150,12 @@ async function screen(step: 'Enter code' | 'Advanced setup', said = 'HUB_UNREACH
       clipboardData.setData('text/plain', text)
       if (field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, text)
     }, text)
-  const add = async () => {
-    await p.getByRole('button', { name: 'Add this device' }).click()
+  const sent = async () => {
     await p.getByRole('alert').waitFor()
     return JSON.stringify(await p.evaluate(`window.asked.at(-1) ?? null`))
   }
-  return { p, paste, add, close: () => ctx.close() }
+  const add = () => p.getByRole('button', { name: 'Add this device' }).click().then(sent)
+  return { p, paste, add, /** What went out by itself. */ goes: sent, close: () => ctx.close() }
 }
 
 check('Advanced setup takes the port typed into the address, and a pasted web address', async () => {
@@ -207,7 +210,7 @@ check('after a code no hub knows he can name his hub, and need not', async () =>
   const s = await screen('Enter code', 'BAD_CODE: Unknown pairing code')
   await s.p.locator('#pairing-code').fill('ABC123')
   expect(await s.p.locator('#pairing-hub').count()).toBe(0)
-  expect(await s.add()).toContain('"hub":null')
+  expect(await s.goes()).toContain('"hub":null')
   expect(await s.p.getByRole('alert').innerText()).toContain('That code is not right. Check it against the other screen. If you have more than one hub, type its name.')
   // One hub and a slip of the finger: the code alone is enough again.
   await s.p.locator('#pairing-code').fill('ABC124')
@@ -219,18 +222,18 @@ check('after a code no hub knows he can name his hub, and need not', async () =>
   // A hub that knows the code is the right one.
   const used = await screen('Enter code', 'BAD_CODE: Pairing code already used')
   await used.p.locator('#pairing-code').fill('ABC123')
-  await used.add()
+  await used.goes()
   expect(await used.p.locator('#pairing-hub').count()).toBe(0)
   await used.close()
 })
 
 check('the setup port given in quick setup is the setup port in Advanced setup, and the other way', async () => {
-  const s = await screen('Enter code'), of = (id: string) => s.p.locator(id).inputValue(), to = (name: string) => s.p.getByRole('button', { name }).click()
+  const s = await screen('Enter code'), of = (id: string) => s.p.locator(id).inputValue()
+  const to = async (name: string) => { await s.p.getByRole('button', { name: 'Back', exact: true }).click(); await s.p.getByRole('button', { name }).click() }
   const all = async () => [await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]
   await s.paste('#pairing-code', 'http://box:48080/')
   await to('Advanced setup')
   expect(await all()).toEqual(['box', '', '48080'])
-  await to('Quick setup')
   await to('Enter code')
   expect(await of('#pairing-hub')).toBe('box:48080')
   // Typed there it means the same; the port his browser shows is the app's own.
@@ -246,6 +249,7 @@ check('a usual port goes to its own field, whichever hub it is from', async () =
       const s = await screen('Enter code'), of = (id: string) => s.p.locator(id).inputValue()
       await s.paste('#pairing-code', `${typed === `box:${app}` ? 'https' : 'http'}://${typed}/`)
       expect(await of('#pairing-hub')).toBe(typed)
+      await s.p.getByRole('button', { name: 'Back', exact: true }).click()
       await s.p.getByRole('button', { name: 'Advanced setup' }).click()
       expect([await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]).toEqual(['box', port, httpPort])
       await s.close()
@@ -264,7 +268,7 @@ check('with two hubs he is asked which one, and one press sends the code there',
     const s = await screen(step, said), last = () => s.p.evaluate(`JSON.stringify(window.asked.at(-1))`)
     if (step === 'Advanced setup') await s.p.locator('#adv-hub').fill('box')
     await s.p.locator(step === 'Enter code' ? '#pairing-code' : '#adv-code').fill('ABC123')
-    await s.p.getByRole('button', { name: 'Add this device' }).click()
+    if (step === 'Advanced setup') await s.p.getByRole('button', { name: 'Add this device' }).click()
     await s.p.getByText('Which one is your code from?').waitFor()
     expect(await s.p.getByRole('alert').count()).toBe(0)
     // The hub he presses does not know the code: he has said which hub, so nobody asks him for it again.

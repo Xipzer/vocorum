@@ -14,6 +14,7 @@
   --sheet: #28282d;
   --group: #202024;
   --group-line: #2c2c30;
+  --first-card: var(--group);
   /* A voice message's pill as Discord draws it: #29292d with a #36363b edge, the speed key #36363b. */
   --voice-pill: #29292d;
   --voice-pill-line: #36363b;

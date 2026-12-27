@@ -15,12 +15,12 @@ for (const theme of ['vocorum', 'light', 'ash', 'dark', 'onyx'])
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       const [form, ...others] = await p.evaluate(() => {
         const host = document.createElement('div')
-        host.innerHTML = '<div class="field"><input></div><div class="login"><input class="code-input"></div><input class="forward-search">'
+        host.innerHTML = '<div class="field"><input></div><span class="code-place"></span><div class="code-field" data-plain="link"><input></div><input class="forward-search">'
         document.body.append(host)
-        const looks = ['.field input', '.code-input', '.forward-search'].map((s) => { const c = getComputedStyle(host.querySelector(s)!); return [c.backgroundColor, c.boxShadow] })
+        const looks = ['.field input', '.code-place', '.code-field input', '.forward-search'].map((s) => { const c = getComputedStyle(host.querySelector(s)!); return [c.backgroundColor, c.boxShadow] })
         host.remove()
         return looks
       })
-      expect(others).toEqual([form, form])
+      expect(others).toEqual([form, form, form])
     } finally { await p.context().close() }
   }, 60_000)

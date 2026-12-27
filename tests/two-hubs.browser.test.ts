@@ -165,8 +165,8 @@ check('the first screen of a place just made has a way back; one signed out lead
       expect(await p.getByRole('button', { name: /^Remove/ }).count()).toBe(0)
     } else {
       await p.getByRole('heading', { name: 'Studio' }).waitFor()
-      // The ways on are links below, none of them among the buttons that add this device again.
-      expect(await p.locator('.login-card .link-button').allInnerTexts()).toEqual(['Go to Attic', 'Add another Vocorum', 'Remove Studio from this app'])
+      // The ways on are a card of their own, none of them among the ways to add this device again.
+      expect((await p.locator('.first-group').last().getByRole('button').allInnerTexts()).map((words) => words.trim())).toEqual(['Go to Attic', 'Add another Vocorum', 'Remove Studio from this app'])
       await p.getByRole('button', { name: 'Go to Attic' }).click()
       expect(await asked(p, 'hub_show')).toEqual([{ id: 'b2' }])
       let out = 0

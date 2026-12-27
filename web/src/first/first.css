@@ -1,0 +1,1091 @@
+/* The first screens: adding a device, signing in, no server, a hub that does not answer. One picture (Stage.tsx) and one
+   set of parts (First.tsx). */
+
+/* A phone: the picture has all the room there is, and what is pressed stands at the foot, in reach of a thumb. */
+.first {
+  --foot: max(24px, env(safe-area-inset-bottom));
+  --under: 0px;
+  position: relative;
+  display: flex;
+  container: first / size;
+}
+/* Over a keyboard there is no home bar to keep clear of. */
+.first[data-kb-room] {
+  --foot: 12px;
+  --under: var(--kb-up);
+  scroll-padding-bottom: calc(var(--under) + 12px);
+}
+.login-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  height: max-content;
+  /* It goes on behind the keyboard, and what rises with that is drawn all the way. */
+  min-height: calc(100% + var(--under, 0px));
+  margin-bottom: calc(-1 * var(--under, 0px));
+  padding: var(--screen-top) max(var(--page-inset), env(safe-area-inset-right)) calc(var(--foot, 24px) + var(--under, 0px)) max(var(--page-inset), env(safe-area-inset-left));
+  /* The glow ends with the page: it is nothing to scroll to. */
+  overflow: clip;
+}
+/* Words alone (main.tsx): in the middle. */
+.login:not(.first) > .login-card {
+  justify-content: center;
+  max-width: 440px;
+  margin: auto;
+}
+.first-top {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 120px;
+}
+/* The name has room of its own on the smallest: there the picture gives way. */
+.first[data-named] .first-top {
+  min-height: 96px;
+}
+.first-side {
+  flex: none;
+}
+.first:not([data-named]) .first-name {
+  display: none;
+}
+/* Nothing but the picture and what is under way: both in the middle. */
+.first[data-alone] > .login-card {
+  justify-content: center;
+}
+.first[data-alone] .first-top {
+  flex: 0 1 396px;
+}
+
+/* The picture. --u is one px of its own drawing, 268 wide and 270 high. */
+.stage {
+  flex: 0 1 376px;
+  min-height: 0;
+  container: stage / size;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.stage-in {
+  --u: min(1.35px, 100cqh / 278, 100cqw / 276);
+  position: relative;
+  width: calc(268 * var(--u));
+  height: calc(270 * var(--u));
+  transform-origin: 50% calc(118 * var(--u));
+}
+/* On the smallest phones there is no room for one over a keyboard. */
+@container stage (max-height: 64px) {
+  .stage-in {
+    visibility: hidden;
+  }
+}
+/* Everything is placed from the middle of the V. It stands over the picture's own middle: more is below it. */
+.stage-glow,
+.stage-way,
+.stage .v-tile {
+  position: absolute;
+  left: 50%;
+  top: calc(118 * var(--u));
+}
+.stage-glow {
+  width: calc(440 * var(--u));
+  height: calc(440 * var(--u));
+  margin: calc(-220 * var(--u));
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(var(--accent-rgb) / 0.36), rgb(var(--accent-rgb) / 0.2) 28%, rgb(var(--accent-rgb) / 0.08) 56%, rgb(var(--accent-rgb) / 0.02) 82%, transparent);
+}
+.v-tile {
+  position: relative;
+  width: calc(76 * var(--u));
+  aspect-ratio: 1;
+}
+.stage .v-tile {
+  margin: calc(-38 * var(--u));
+}
+.v-ground {
+  position: absolute;
+  inset: 0;
+  border-radius: 21%;
+  background:
+    radial-gradient(circle at 29% 6%, rgb(255 255 255 / 0.26), transparent 72%),
+    linear-gradient(153deg, color-mix(in srgb, var(--accent), #fff 12%), var(--accent) 50%, color-mix(in srgb, var(--accent), #000 18%));
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
+    inset 0 1px 0.5px rgb(255 255 255 / 0.36),
+    0 calc(10 * var(--u)) calc(28 * var(--u)) rgb(0 0 0 / calc(0.36 * var(--shade)));
+}
+/* Over it while nothing runs there: its light is out. */
+.v-ground::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--group);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+  opacity: 0;
+  transition: opacity var(--move);
+}
+.stage[data-off] {
+  & .v-ground::after {
+    opacity: 1;
+  }
+  & .v-line {
+    stroke: var(--text-faint);
+  }
+}
+.v-tile > svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.v-tile path {
+  fill: none;
+  stroke: var(--accent-glyph);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--move);
+}
+.v-under {
+  stroke: #000;
+  stroke-width: 6;
+  opacity: 0.13;
+  translate: 0 0.9px;
+}
+/* A way from the V to a device: the line begins at the tile's edge and ends at the device's. */
+.stage-way {
+  width: 0;
+  height: 0;
+  rotate: var(--at);
+  --from: 36;
+  --far: 112;
+  --size: 40;
+}
+.stage-line {
+  position: absolute;
+  top: -1px;
+  left: calc(var(--from) * var(--u));
+  height: 2px;
+  width: calc((var(--far) - var(--size) / 2 - var(--from)) * var(--u));
+  overflow: clip;
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 0.8), rgb(var(--accent-rgb) / 0.3));
+}
+.stage-line > i {
+  position: absolute;
+  inset: 0;
+}
+.stage-light {
+  background: linear-gradient(90deg, transparent 55%, #fff);
+  opacity: 0;
+}
+.stage-device {
+  position: absolute;
+  left: calc((var(--far) - var(--size) / 2) * var(--u));
+  top: calc(var(--size) / -2 * var(--u));
+  width: calc(var(--size) * var(--u));
+  height: calc(var(--size) * var(--u));
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--group);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+  color: var(--text-muted);
+  rotate: calc(-1 * var(--at));
+}
+.stage-device > svg {
+  grid-area: 1 / 1;
+  width: 48%;
+  height: 48%;
+}
+
+/* This device, in the colour of how it stands. */
+.stage-way.own {
+  --from: 38;
+  --far: 120;
+  --size: 52;
+  --tint: var(--accent-mark);
+}
+.stage[data-state='added'] .own {
+  --tint: var(--ok);
+}
+.stage[data-state='failed'] .own {
+  --tint: var(--danger);
+}
+.own > .stage-device {
+  background: none;
+  box-shadow: none;
+  color: var(--text-strong);
+}
+.own > .stage-line {
+  background: none;
+}
+.stage:is([data-state='adding'], [data-state='added']) .own > .stage-line {
+  background: rgb(var(--accent-rgb) / 0.35);
+}
+/* Five dashes, with the same gap before the first and after the last. */
+.stage-dashes {
+  background: repeating-linear-gradient(90deg, var(--tint) 0 calc(5.6 * var(--u)), transparent 0 calc(10.2 * var(--u))) calc(4.7 * var(--u)) 0 / calc(46.4 * var(--u)) 100% no-repeat;
+}
+.stage-whole {
+  background: var(--tint);
+  opacity: 0;
+  transform-origin: 0 50%;
+}
+.stage-device > :is(.stage-ring, .stage-mark) {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.stage-ring circle {
+  fill: none;
+  stroke: var(--tint);
+  stroke-width: 1.8;
+}
+.stage-ring .ground {
+  fill: color-mix(in srgb, var(--tint) 12%, transparent);
+  stroke-opacity: 0;
+}
+.stage-ring .dashes {
+  stroke-dasharray: 1.15 0.85;
+}
+/* Both begin at the top, where the line comes in. */
+.stage-ring :is(.arc, .left) {
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 24px 24px;
+}
+.stage-ring .arc {
+  stroke-dasharray: 30 70;
+  opacity: 0;
+}
+.stage-ring .left {
+  stroke-dasharray: 100;
+  stroke-dashoffset: var(--of);
+}
+.stage-mark path {
+  fill: none;
+  stroke: var(--tint);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+:is(.stage[data-state='adding'], .stage[data-tries]) .stage-ring .ground {
+  stroke-opacity: 0.28;
+}
+.stage:is(:not([data-state='open'], [data-state='failed'], [data-state='broken']), [data-tries]) .stage-ring .dashes,
+.stage:not([data-state='open'], [data-state='failed'], [data-state='broken']) .stage-dashes {
+  opacity: 0;
+}
+:is(.stage[data-state='adding'], .stage[data-tries='now']) .stage-ring .arc {
+  opacity: 1;
+}
+/* The rest is out of sight from here. */
+.stage[data-state='broken'] {
+  & .stage-way:not(.own) {
+    opacity: 0.3;
+  }
+  & .stage-glow {
+    opacity: 0.6;
+  }
+}
+.stage[data-off] .stage-glow {
+  opacity: 0;
+}
+/* The end of it, one way or the other: the ring closes from where it turned, and its mark is drawn in place of the device. */
+.stage:is([data-state='added'], [data-state='failed']) {
+  & .stage-ring .dashes {
+    opacity: 0;
+  }
+  & .stage-ring .arc {
+    stroke-dasharray: 100 0;
+    opacity: 1;
+  }
+  & .stage-sign {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.stage[data-state='added'] .stage-whole {
+  opacity: 1;
+}
+.stage[data-state='added'] .tick,
+.stage[data-state='failed'] .cross {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.stage[data-state='joined'] {
+  & .stage-whole {
+    background: linear-gradient(90deg, rgb(var(--accent-rgb) / 0.8), rgb(var(--accent-rgb) / 0.3));
+    opacity: 1;
+  }
+  & .stage-ring .ground {
+    fill: var(--group);
+    stroke-opacity: 0.6;
+  }
+}
+
+/* What changes in it. */
+.stage-ring .ground {
+  transition: fill var(--move), stroke var(--move), stroke-opacity var(--move);
+}
+.stage-way,
+.stage-glow,
+.stage-ring .dashes,
+.stage-dashes {
+  transition: opacity var(--move);
+}
+.stage-sign {
+  transition: opacity var(--fast), scale var(--move) var(--ease-out);
+}
+.stage:is([data-state='added'], [data-state='failed']) .arc {
+  transition: stroke var(--move), stroke-dasharray var(--move) var(--ease-out) var(--fast);
+}
+.stage[data-state='added'] .stage-whole {
+  animation: stage-closes var(--move) var(--ease-out) both;
+}
+.stage[data-state='added'] .tick,
+.stage[data-state='failed'] .cross {
+  transition: stroke-dashoffset var(--move) var(--ease-out) calc(var(--fast) * 2);
+}
+@keyframes stage-closes {
+  from { transform: scaleX(0); }
+}
+/* A light goes along a line now and then, each in its turn; along this device's all the while it is being added. It never
+   leaves the line whole: out of sight it would be held (still.ts), and stay there. None before the picture stands: one that
+   began on a line still on its way Chromium has the page draw, 60 times a second, for as long as it goes. */
+:where(html:not([data-motion='reduce']) .first:not([data-arrives])) .stage-light {
+  animation: stage-light 10s linear calc(var(--nth) * 2.5s + 1.5s) infinite;
+  animation-play-state: var(--ambient, running);
+}
+:where(html:not([data-motion='reduce']) .first:not([data-arrives])) .stage:not([data-state='joined']) .own .stage-light {
+  animation: none;
+}
+:where(html:not([data-motion='reduce']) .first:not([data-arrives])) .stage[data-state='adding'] .own .stage-light {
+  animation: stage-send 900ms linear infinite;
+  animation-play-state: var(--ambient, running);
+}
+@keyframes stage-light {
+  0% { transform: translateX(-96%); opacity: 0.9; }
+  8% { transform: translateX(96%); opacity: 0.9; }
+  8.1%, 100% { transform: translateX(96%); opacity: 0; }
+}
+@keyframes stage-send {
+  from { transform: translateX(-96%); opacity: 1; }
+  to { transform: translateX(96%); opacity: 1; }
+}
+/* The ring turns while something is under way, and stands where it was as it closes. */
+:where(html:not([data-motion='reduce'])) .stage:is([data-state='adding'], [data-state='added'], [data-state='failed'], [data-tries='now']) .stage-ring {
+  animation: send-turn 900ms linear infinite;
+  animation-play-state: var(--ambient, running);
+}
+:where(html:not([data-motion='reduce'])) .stage:is([data-state='added'], [data-state='failed']) .stage-ring {
+  animation-play-state: paused;
+}
+[data-lowfps] :is(.stage-light, .stage-ring) {
+  animation-timing-function: steps(10);
+}
+/* The seconds to the next try. While the window is not the one in use it steps once a second, as with motion reduced. */
+:where(html:not([data-motion='reduce'])) .stage-ring .left {
+  animation: stage-left 1s linear both;
+}
+html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
+  animation: none;
+}
+@keyframes stage-left {
+  from { stroke-dashoffset: var(--of); }
+  to { stroke-dashoffset: var(--to); }
+}
+
+/* The start: the V that was drawn in the middle of the window goes from there to its place, its tile round it, and what
+   else there is comes after it (moves.ts, which measures --from, --from-scale and --wait). */
+.first[data-arrives] {
+  & .stage-in {
+    animation: stage-comes calc(var(--page) * 1.5) var(--page-ease) var(--wait) both;
+  }
+  & .v-ground {
+    animation: tile-comes var(--page) var(--ease-out) var(--wait) both;
+  }
+  & .v-line {
+    animation: v-comes var(--move) linear var(--wait) both;
+  }
+  & :is(.stage-glow, .v-under) {
+    animation: first-comes var(--page) linear var(--wait) backwards;
+  }
+  & .stage-line {
+    animation: stage-closes var(--page) var(--ease-out) calc(var(--wait) + var(--move) + var(--nth) * 60ms) both;
+    transform-origin: 0 50%;
+  }
+  & .stage-device {
+    animation: device-comes var(--page) var(--page-ease) calc(var(--wait) + var(--move) + var(--nth) * 60ms) both;
+  }
+  & [data-rises] {
+    animation: first-rises var(--page) var(--page-ease) calc(var(--wait) + var(--move) + var(--i) * 40ms) both;
+    transition: none;
+  }
+}
+@keyframes stage-comes {
+  from { translate: var(--from); scale: var(--from-scale); }
+}
+@keyframes tile-comes {
+  from { opacity: 0; scale: 0.5; }
+}
+@keyframes v-comes {
+  from { stroke: var(--accent-mark); }
+}
+@keyframes device-comes {
+  from { opacity: 0; translate: calc(-70 * var(--u)) 0; scale: 0.4; }
+}
+@keyframes card-comes {
+  from { background-color: transparent; border-color: transparent; box-shadow: none; }
+}
+@keyframes panel-comes {
+  from { clip-path: inset(0 -52px 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes first-comes {
+  from { opacity: 0; }
+}
+@keyframes first-rises {
+  from { opacity: 0; translate: 0 20px; }
+}
+/* What comes next is drawn under it (App.tsx), and it goes: one layer over the window, so that nothing moves. */
+.first[data-gone] {
+  position: fixed;
+  inset: var(--window-top, 0px) 0 0;
+  z-index: var(--z-unreachable);
+  height: auto;
+  pointer-events: none;
+  animation: first-goes var(--move) var(--ease-out) var(--after, 0ms) both;
+}
+@keyframes first-goes {
+  to { opacity: 0; }
+}
+
+/* The name under the mark, and what this step is. */
+.first-name {
+  flex: none;
+  padding-top: 12px;
+  text-align: center;
+}
+.first-name > :is(b, h1) {
+  display: block;
+  margin: 0;
+  font: 700 30px/38px var(--font);
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.first-name > p {
+  margin: 2px 0 0;
+  font: 400 15px/20px var(--font);
+  color: var(--text-muted);
+}
+.login-head {
+  margin-bottom: 16px;
+  text-align: center;
+}
+.login-head > h1 {
+  margin: 0;
+  font: 600 20px/24px var(--font);
+  color: var(--text-strong);
+  text-wrap: balance;
+}
+.login-head > p {
+  margin: 4px 0 0;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  text-wrap: balance;
+}
+.login-head > .retry-status {
+  font-variant-numeric: tabular-nums;
+}
+/* A command is typed as it stands: it goes to the next line whole, not broken at one of its hyphens. */
+.login-head code {
+  display: inline-block;
+  font: 13px/18px var(--mono);
+}
+/* Under the app's own name it is the name of what is pressed, not a second title. */
+.first[data-named] .login-head > h1 {
+  font: 600 17px/22px var(--font);
+}
+.first[data-page] .login-head {
+  text-align: left;
+}
+/* Something may be wrong here, and he is the one to tell. */
+.login-head > .first-doubt {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--r-group);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--text);
+  text-wrap: pretty;
+}
+.first-doubt > svg {
+  flex: none;
+  color: var(--warn-text);
+}
+
+/* While something is under way the picture says so. What cannot be pressed then goes and keeps its room, and what stays
+   comes to the middle of it in one short move. */
+.first :is(.login-head > h1, .code-places) {
+  transition: translate var(--move) var(--ease-out);
+}
+.first :is(.sheet-dismiss, .first-name, .login-head, .login-head > p, .first-choices, form, form > :not(.code-field), .code-field > .icon-button) {
+  transition: opacity var(--move) var(--ease-out), visibility var(--move);
+}
+/* What a step brings comes up in its place. A page that slides in is whole. */
+@starting-style {
+  .first:not([data-turn]) :is(.sheet-dismiss, .first-name, .login-head, .first-choices, form) {
+    opacity: 0;
+  }
+}
+.first[data-busy] :is(.sheet-dismiss, .login-head > p, .first-choices, form > :not(.code-field), .code-field > .icon-button) {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* The ways on: rows of a card, as in Settings on a phone. */
+.first-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.first-group > h2 {
+  margin: 12px 0 8px;
+  font: 400 16px/20px var(--font);
+  color: var(--text-muted);
+}
+.first-rows {
+  overflow: hidden;
+  border-radius: var(--r-group);
+  background: var(--first-card);
+}
+.first-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--sheet-row-h);
+  padding: 8px 12px;
+  font: 500 16px/22px var(--font);
+  color: var(--text);
+  text-align: left;
+}
+@media (hover: hover) {
+  .first-row:hover {
+    background: var(--fill-hover);
+  }
+}
+.first-row:active {
+  background: var(--fill-press);
+}
+.first-row ~ .first-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 56px;
+  height: 1px;
+  background: var(--group-line);
+}
+.first-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.first-row > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.first-sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-control);
+  background: rgb(var(--accent-rgb) / 0.18);
+  color: color-mix(in srgb, var(--accent-text) 75%, var(--text-strong));
+}
+.first-row[data-red] {
+  color: var(--danger-text);
+  & > .first-sign {
+    background: color-mix(in srgb, var(--danger) 16%, transparent);
+    color: inherit;
+  }
+}
+.first-row:disabled {
+  cursor: not-allowed;
+}
+.first-help {
+  margin: 0;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* The code: six places, three and three, over one field that takes it. */
+.code-field {
+  --gap: 6px;
+  --middle: 10px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.code-places {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: var(--gap);
+}
+.code-place {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-field);
+  background: var(--field-bg, var(--bg-0));
+  box-shadow: inset 0 0 0 1px var(--field-line, var(--line-raised));
+  font: 600 26px/32px var(--mono);
+  color: var(--text-strong);
+  transition: box-shadow var(--fast);
+}
+.code-place:nth-child(4) {
+  margin-left: var(--middle);
+}
+.code-place > b {
+  font: inherit;
+}
+:where(html:not([data-motion='reduce'])) .code-place > b {
+  animation: letter-comes var(--move) var(--ease-out) calc(var(--nth) * 40ms) both;
+}
+@keyframes letter-comes {
+  from { opacity: 0; translate: 0 8px; scale: 0.7; }
+}
+/* The open place. It goes from one to the next as he types. */
+.code-ring {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc((100% - 5 * var(--gap) - var(--middle)) / 6);
+  border-radius: var(--r-field);
+  box-shadow: inset 0 0 0 2px var(--accent-mark);
+  opacity: 0;
+  translate: calc(var(--at) * (100% + var(--gap)) + var(--half) * var(--middle)) 0;
+  transition: translate var(--fast) var(--ease-out), opacity var(--fast);
+}
+.first:not([data-busy]) .code-field:focus-within .code-ring {
+  opacity: 1;
+}
+.code-ring::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 2px;
+  height: 26px;
+  margin: auto;
+  border-radius: 1px;
+  background: var(--accent-mark);
+}
+.code-field[data-full] .code-ring::after {
+  opacity: 0;
+}
+:where(html:not([data-motion='reduce'])) .code-field:not([data-full]):focus-within .code-ring::after {
+  animation: caret-blinks 1.1s steps(1) infinite;
+  animation-play-state: var(--ambient, running);
+}
+@keyframes caret-blinks {
+  50%, 100% { opacity: 0; }
+}
+.code-field[data-bad] .code-place {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+.code-field > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-field);
+  outline: none;
+  background: none;
+  color: transparent;
+  caret-color: transparent;
+  font: 500 16px/20px var(--mono);
+}
+.code-field > input::placeholder {
+  color: transparent;
+}
+.code-field > input::selection {
+  background: transparent;
+}
+.code-field > .icon-button {
+  position: relative;
+  background: var(--button-fill, var(--fill-control-hover));
+}
+/* A link or a longer code has no places: it stands in one field, as it is. */
+.code-field[data-plain] {
+  & > .code-places {
+    position: absolute;
+    visibility: hidden;
+  }
+  & > input {
+    position: static;
+    flex: 1;
+    min-width: 0;
+    height: 56px;
+    background: var(--field-bg, var(--bg-0));
+    box-shadow: inset 0 0 0 1px var(--field-line, var(--line-raised));
+    color: var(--text);
+    caret-color: auto;
+    text-overflow: ellipsis;
+  }
+  & > input:focus {
+    box-shadow: inset 0 0 0 2px var(--accent-mark);
+  }
+  & > input::selection {
+    background: highlight;
+  }
+}
+.code-field[data-plain='code'] > input {
+  font: 600 22px/28px var(--mono);
+}
+/* Paste goes as it is being added: the places come under the V. */
+.first[data-busy] .code-places:has(~ .icon-button) {
+  translate: calc((var(--hit) + 8px) / 2) 0;
+}
+.first[data-busy]:not([data-alone]) .login-head > h1 {
+  translate: 0 14px;
+}
+
+/* A page of the kind Settings has: its head, its cards, and the button at the foot. */
+.first-head {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  height: var(--header);
+  margin-inline: -12px;
+}
+.first-head > .sheet-dismiss {
+  justify-self: center;
+}
+.first-head > h1 {
+  margin: 0;
+  text-align: center;
+  font: 600 17px/22px var(--font);
+  color: var(--text-strong);
+}
+.first form p {
+  text-wrap: balance;
+}
+form:not(.first-choices) > .first-group:not(:last-child) {
+  margin-bottom: 24px;
+}
+form:not(.first-choices) > .first-group > h2 {
+  margin-top: 0;
+}
+form > .code-field + .first-group:not(:last-child) {
+  margin-bottom: 16px;
+}
+.first-field {
+  position: relative;
+  padding: 9px 16px 8px;
+}
+.first-field > label {
+  display: block;
+  font: 500 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.first-field > label[data-bad] {
+  color: var(--danger-text);
+}
+.first-field input {
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font: 400 16px/22px var(--font);
+  color: var(--text);
+}
+.first-field input::placeholder {
+  color: color-mix(in srgb, var(--text-faint), var(--text-muted));
+}
+.first-field > .paste-field {
+  position: static;
+  margin: 0;
+}
+.first-field > .paste-field.pastes > .icon-button {
+  inset: 0 10px 0 auto;
+  margin: auto 0;
+}
+.first-rows > :not(:first-child).first-field::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 16px;
+  height: 1px;
+  background: var(--group-line);
+}
+.first-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.first-two > .first-field + .first-field {
+  box-shadow: inset 1px 0 0 var(--group-line);
+}
+/* What the app knows of what went wrong, to read or copy. */
+.first-why {
+  margin-top: 12px;
+  & > summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  & > summary::-webkit-details-marker {
+    display: none;
+  }
+  & > summary > svg {
+    transition: rotate var(--move) var(--ease-out);
+  }
+  &[open] > summary > svg {
+    rotate: 90deg;
+  }
+  & > pre {
+    margin: 0;
+    padding: 0 12px 12px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    -webkit-user-select: text;
+    user-select: text;
+    font: 400 12px/18px var(--mono);
+    color: var(--text-muted);
+  }
+}
+@keyframes first-page-in {
+  from { transform: translateX(100%); }
+}
+@keyframes first-page-out {
+  to { transform: translateX(100%); }
+}
+@keyframes first-page-under {
+  to { transform: translateX(-30%); filter: brightness(0.9); }
+}
+@keyframes first-page-back {
+  from { transform: translateX(-30%); filter: brightness(0.9); }
+}
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .first[data-named] .first-top {
+    padding-bottom: 12px;
+  }
+  .first:not([data-named]) .first-top {
+    padding-bottom: 20px;
+  }
+  .first[data-page] .first-top {
+    display: none;
+  }
+  .first[data-page] .first-side {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .first[data-page] form {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Its button is always in sight, also over a keyboard: the fields go by under it. */
+  .first[data-page] {
+    scroll-padding-bottom: calc(var(--under) + 64px + var(--foot));
+  }
+  .first[data-page] .first-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin: auto 0 calc(-1 * var(--foot));
+    padding: 12px 0 var(--foot);
+    background: var(--bg-1);
+  }
+  .first[data-page] form > .first-group:has(+ .first-foot) {
+    margin-bottom: 12px;
+  }
+  /* Such a page is pushed over what was there and Back takes it off again, as in Settings (settings.css). Where he pressed Add
+     this device the fields give way to the picture where they stand. */
+  .first[data-left] {
+    position: fixed;
+    inset: var(--window-top, 0px) 0 0;
+    height: auto;
+    pointer-events: none;
+  }
+  .first:is([data-turn='on'], [data-left='off'], [data-left='fades']) {
+    z-index: 1;
+  }
+  .first[data-turn='on'] {
+    animation: first-page-in var(--page) var(--page-ease);
+  }
+  .first[data-left='on'] {
+    animation: first-page-under var(--page) var(--page-ease) forwards;
+  }
+  .first[data-turn='off'] {
+    animation: first-page-back var(--page) var(--page-ease);
+  }
+  .first[data-left='off'] {
+    animation: first-page-out var(--page) var(--page-ease) forwards;
+  }
+  .first[data-left='fades'] {
+    animation: first-goes var(--move) linear forwards;
+  }
+  /* A keyboard over it: the picture takes the row of the way back too, which has only an arrow at its left. */
+  @container first (max-height: 460px) {
+    .first .first-top {
+      min-height: 0;
+    }
+    .first-head + .first-top {
+      margin-top: calc(-1 * var(--header));
+    }
+  }
+  /* A phone on its side: the picture beside what is pressed. */
+  @container first (min-width: 560px) and (max-height: 500px) {
+    .first:not([data-page]) {
+      & > .login-card {
+        display: grid;
+        grid-template: var(--header) 1fr / minmax(0, 5fr) minmax(0, 6fr);
+        column-gap: 24px;
+      }
+      & .first-head {
+        grid-area: 1 / 1;
+      }
+      & .first-top {
+        grid-area: 1 / 1 / -1 / 2;
+        contain: size;
+        margin: 0;
+        padding-bottom: 0;
+      }
+      & .first-side {
+        grid-area: 1 / 2 / -1 / 3;
+        align-self: center;
+        padding-top: 12px;
+      }
+    }
+  }
+  /* And a keyboard over the smallest, or over that: what is written and what is pressed. */
+  @container first (max-height: 330px) {
+    .login-head > p {
+      display: none;
+    }
+  }
+  @container first (max-height: 220px) {
+    .login-head {
+      display: none;
+    }
+    .first .first-side {
+      padding-top: 0;
+    }
+    .code-place {
+      height: 48px;
+    }
+    .code-field,
+    form > .code-field + .first-group:not(:last-child) {
+      margin-bottom: 8px;
+    }
+  }
+}
+
+/* A computer and an iPad: a wide card, the picture in a panel of its own at the left. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .first {
+    display: grid;
+    place-items: safe center;
+    --overlay-pad: 24px;
+  }
+  .first > .login-card {
+    display: grid;
+    grid-template: 52px 1fr / 1fr 1fr;
+    width: min(100%, 856px);
+    height: auto;
+    min-height: min(576px, 100cqh);
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--bg-2);
+    border: 1px solid var(--line-raised);
+    border-radius: var(--r-float);
+    box-shadow: var(--shadow-float);
+  }
+  /* It comes round the V, which sets off in the middle of it and is seen whole on its way out of there. */
+  .first[data-arrives] > .login-card {
+    animation: card-comes var(--page) linear backwards;
+  }
+  .first[data-arrives] .first-top {
+    overflow: visible;
+    animation: card-comes var(--page) linear backwards, panel-comes calc(var(--page) * 1.5) var(--page-ease) var(--wait) both;
+  }
+  /* It takes the height the other side has. */
+  .first-top {
+    grid-area: 1 / 1 / -1 / 2;
+    contain: size;
+    overflow: hidden;
+    background: var(--bg-1);
+    border-right: 1px solid var(--line-raised);
+  }
+  @container first (max-height: 460px) {
+    .first-top {
+      padding-bottom: 12px;
+    }
+  }
+  .first:not([data-named]) .first-name {
+    display: block;
+  }
+  /* Its row is kept on every step, so the words under it stand at one height. */
+  .first-head {
+    grid-area: 1 / 2;
+    margin: 0;
+    padding: 4px 16px 0 26px;
+  }
+  .first-head > h1 {
+    text-align: left;
+    font: var(--settings-title-font);
+  }
+  .first-side {
+    grid-area: 2 / 2;
+    align-self: center;
+    padding: 8px 40px 48px;
+  }
+  .login-head {
+    margin-bottom: 20px;
+    text-align: left;
+  }
+  .first[data-named] .login-head > h1 {
+    font: 600 20px/24px var(--font);
+  }
+  .login-head[data-over] {
+    height: 0;
+    margin: 0;
+  }
+  .first[data-busy] .login-head[data-over] > h1 {
+    translate: 0 8px;
+  }
+  .first-help {
+    text-align: left;
+  }
+  /* The heading stands at the left here, and the places with it. */
+  .first[data-busy] .code-places:has(~ .icon-button) {
+    translate: none;
+  }
+}

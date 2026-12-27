@@ -7,8 +7,9 @@
 import { channelAudience } from '../../src/channel-audience.ts'
 import { qrMatrix } from '../../src/qr.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, type CSSProperties, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { FormError } from './ErrorNote.tsx'
+import { VTile } from './first/Stage.tsx'
 import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
@@ -231,16 +232,19 @@ function memberColor(ctx: GuildCtx, member: GuildMember | undefined, user: User 
   return roleColor(role) ?? (user?.color != null ? hex(user.color) : undefined)
 }
 
-// A pairing link as a QR code: one dark-module path, with the standard 4-module quiet zone.
+// A pairing link as a QR code: one dark-module path, with the standard 4-module quiet zone, and our V in its middle. The V
+// has a fifth of its width: level Q gives back what that covers and as much again. Each square is a whole number of
+// pixels, however many the link needs.
 function QrCode({ text }: { text: string }) {
-  const rows = qrMatrix(text)
-  const size = rows.length + 8
-  const d = rows.flatMap((row, y) => row.map((on, x) => (on ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('')
+  const rows = qrMatrix(text, { level: 'Q' })
+  const size = rows.length + 8, room = 2 * Math.round(rows.length / 10) + 1, from = (rows.length - room) / 2
+  const taken = (at: number) => at >= from && at < from + room
+  const d = rows.flatMap((row, y) => row.map((on, x) => (on && !(taken(x) && taken(y)) ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('')
   return (
-    <svg className="settings-qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="Pairing QR code">
-      <rect width={size} height={size} fill="#fff" />
-      <path d={d} fill="#000" />
-    </svg>
+    <div className="settings-qr" style={{ '--square': `${Math.ceil(168 / size)}px`, '--squares': size, '--v': room - 1 } as CSSProperties} role="img" aria-label="Pairing QR code">
+      <svg viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges"><path d={d} fill="#000" /></svg>
+      <VTile />
+    </div>
   )
 }
 

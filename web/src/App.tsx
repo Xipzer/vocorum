@@ -88,6 +88,7 @@ import { seenTime } from './time-format.ts'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { PasteField } from './PasteField.tsx'
+import { Field, First, Head, Row, Rows } from './first/First.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
 import { accountRefused, checkFirst, deviceName, loginError } from './login.ts'
 import { explain, Tooltips } from './Tooltip.tsx'
@@ -181,101 +182,96 @@ const PAIR_CODE = (() => {
   return code
 })()
 
-function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void; onDone: () => void }) {
+type SignIn = Pick<Parameters<typeof NativeLogin>[0], 'again' | 'onBack' | 'onDone' | 'gone' | 'onGone'>
+const Login = (way: SignIn) => (native ? <NativeLogin {...way} /> : <BrowserLogin {...way} />)
+
+function BrowserLogin({ onDone, gone, onGone }: SignIn) {
   const [code, setCode] = useState(PAIR_CODE ?? '')
   const [pairing, setPairing] = useState(PAIR_CODE !== null)
   // Advanced: a name for this device instead of the one it gives itself (iPad (Safari)).
   const [named, setNamed] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ on: 'signin' | 'pair'; text: string } | null>(null)
   const [doing, setDoing] = useState<'signin' | 'pair' | null>(null)
+  const [added, setAdded] = useState(false)
+  const phone = useMediaQuery(PHONE)
   const run = async (on: 'signin' | 'pair', fn: () => Promise<void>) => {
-    setBusy(true)
     setDoing(on)
     setError(null)
     try {
       await fn()
-      onDone()
+      setAdded(true)
     } catch (e) {
       setError({ on, text: loginError(e) })
-    } finally {
-      setBusy(false)
+      setDoing(null)
     }
   }
-  // Another way in has other fields: what stays goes to its place in one short move.
-  const page = useRef<HTMLDivElement>(null)
-  useRowsGlide(page)
-  if (native) return <NativeLogin again={again} onBack={onBack} onDone={onDone} />
-  const pairError = error?.on === 'pair' ? error.text : null
+  const enter = async (seen: Promise<unknown>) => {
+    haptic('success')
+    if (await onDone(seen)) return
+    setAdded(false)
+    setDoing(null)
+  }
+  const pairError = error?.on === 'pair' ? error.text : undefined
+  const now = added ? 'Connected' : doing === 'pair' ? 'Adding this device' : doing && 'Signing in'
   return (
-    <div className="login" ref={page}>
-      <div className="login-card">
-        <div className="login-head">
-          <h1>{pairing ? 'Pair this device' : 'Vocorum'}</h1>
-          <p>{pairing ? 'Create a passkey on this device to finish.' : whyOut() ?? "Sign in with this device's passkey."}</p>
-        </div>
+    <First
+      state={added ? 'added' : doing ? 'adding' : error ? 'failed' : 'open'}
+      named={!pairing}
+      name={pairing ? undefined : <h1>Vocorum</h1>}
+      line={pairing ? undefined : (phone && now) || (whyOut() ?? "Sign in with this device's passkey.")}
+      onAdded={(seen) => void enter(seen)}
+      gone={gone}
+      onGone={onGone}
+    >
+      {(pairing || (now && !phone)) && <Head title={now ?? 'Pair this device'} over={!pairing}>{pairing && <p>Create a passkey on this device to finish.</p>}</Head>}
+      <form
+        className="first-choices"
+        onChange={() => setError(null)}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void run('pair', async () => {
+            const { challengeId, options } = await api.registerOptions(code, named?.trim() || deviceName())
+            await api.register(challengeId, await startRegistration({ optionsJSON: options }))
+          })
+        }}
+      >
         {!pairing && (
-          <>
-            <button
-              className="button success wide"
-              disabled={busy}
-              onClick={() =>
-                void run('signin', async () => {
-                  const { challengeId, options } = await api.loginOptions()
-                  await api.login(challengeId, await startAuthentication({ optionsJSON: options }))
-                })
-              }
-            >
-              <Waits on={busy && doing === 'signin'} failed={!!error}>Sign in with passkey</Waits>
-            </button>
-            {error?.on === 'signin' && <FormError>{error.text}</FormError>}
-            <div className="login-divider">
-              <span>New device</span>
-            </div>
-          </>
+          <button
+            type="button"
+            className="button success wide"
+            disabled={doing !== null}
+            onClick={() =>
+              void run('signin', async () => {
+                const { challengeId, options } = await api.loginOptions()
+                await api.login(challengeId, await startAuthentication({ optionsJSON: options }))
+              })
+            }
+          >
+            Sign in with passkey
+          </button>
         )}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void run('pair', async () => {
-              const { challengeId, options } = await api.registerOptions(code, named?.trim() || deviceName())
-              await api.register(challengeId, await startRegistration({ optionsJSON: options }))
-            })
-          }}
-        >
-          <label className={`login-label${pairError ? ' bad' : ''}`} htmlFor="pairing-code">
-            Pairing code
-            {pairError && <span role="alert"> · {pairError}</span>}
-          </label>
-          <PasteField id="pairing-code" className="code-input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
+        {error?.on === 'signin' && <FormError>{error.text}</FormError>}
+        <Rows title={pairing ? undefined : 'New device'}>
+          <Field label="Pairing code" htmlFor="pairing-code" bad={pairError}>
+            <PasteField id="pairing-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoComplete="one-time-code" autoCapitalize="characters" />
+          </Field>
           {named !== null && (
-            <>
-              <label className="login-label" htmlFor="device-name">
-                This device's name
-              </label>
-              <input id="device-name" className="code-input link" value={named} maxLength={64} placeholder={deviceName()} onChange={(e) => setNamed(e.target.value)} autoComplete="off" />
-            </>
+            <Field label="This device's name" htmlFor="device-name">
+              <input id="device-name" value={named} maxLength={64} placeholder={deviceName()} onChange={(e) => setNamed(e.target.value)} autoComplete="off" />
+            </Field>
           )}
-          <button className={`button wide${pairing ? ' success' : ''}`} disabled={busy || code.trim().length < 6} autoFocus={pairing}>
-            <Waits on={busy && doing === 'pair'} failed={!!error}>{pairing ? 'Create passkey' : 'Pair this device'}</Waits>
-          </button>
-        </form>
-        {pairing ? (
-          <button className="link-button login-help" onClick={() => setPairing(false)}>
-            This device already has a passkey? Sign in
-          </button>
-        ) : (
-          <>
-            <p className="login-help">No code? Ask who invited you. Where you’re signed in: Settings, Devices, Add a device.</p>
-            {named === null && (
-              <button className="link-button login-help" onClick={() => setNamed('')}>
-                Advanced setup
-              </button>
-            )}
-          </>
+        </Rows>
+        <button className={`button wide${pairing ? ' success' : ''}`} disabled={doing !== null || code.trim().length < 6} autoFocus={pairing}>
+          {pairing ? 'Create passkey' : 'Pair this device'}
+        </button>
+        {!pairing && <p className="first-help">No code? Ask who invited you. Where you’re signed in: Settings, Devices, Add a device.</p>}
+        {(pairing || named === null) && (
+          <Rows>
+            {pairing ? <Row icon="key" onClick={() => setPairing(false)}>This device already has a passkey? Sign in</Row> : <Row icon="filter" onClick={() => setNamed('')}>Advanced setup</Row>}
+          </Rows>
         )}
-      </div>
-    </div>
+      </form>
+    </First>
   )
 }
 
@@ -4095,11 +4091,12 @@ function Main() {
   const placeKey = JSON.stringify(placeMark)
   const hubName = useHubName()
   useEffect(() => {
-    setPlace(placeName, placeMark)
+    setPlace({ text: placeName, mark: placeMark })
     const title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
     const named = hubName ? `${title} | ${hubName}` : title
     document.title = inboxCount ? `(${inboxCount}) ${named}` : named
   }, [placeName, placeKey, here, activeGuild, inboxCount, hubName])
+  useEffect(() => () => setPlace(null), [])
 
   return (
     <div className="app" ref={columnSlides}>
@@ -4308,6 +4305,8 @@ const strange = (e: unknown) => e instanceof ApiError && (e.reason === 'certific
 const AGAIN_MS = 10_000
 // A hub that is near has said its first word by then.
 const SILENT_MS = 900
+// One that has not answered by then has its card.
+const CARD_MS = 3000
 
 export function App() {
   const [phase, setPhase] = useState<'loading' | 'login' | 'ready' | 'error'>('loading')
@@ -4330,7 +4329,7 @@ export function App() {
   // restarting): the first check is not waited on behind the splash for more than 3 s, and checks
   // never pile up behind one that still waits.
   const [slow, setSlow] = useState(false)
-  const checking = useRef(false)
+  const checking = useRef<Promise<void> | null>(null)
   // He left the card to add this device again: no answer or refusal of the hub takes the page he types in away.
   const adding = useRef(false)
   const refusedOnce = useRef(false)
@@ -4344,9 +4343,15 @@ export function App() {
     if (open) setPhase((now) => (now === 'loading' || now === 'error' ? 'ready' : now))
     return open
   }, () => false)
-  const check = async () => {
-    if (checking.current || adding.current || loggingOut()) return
-    checking.current = true
+  // True once he is in. `seen`: he has just signed in, and what comes next waits until he has seen that. A hub slow to
+  // answer then has its card, as at a start.
+  const check = async (seen?: Promise<unknown>) => {
+    const late = seen && window.setTimeout(() => { setPhase((now) => (now === 'login' ? 'loading' : now)); setSlow(true) }, CARD_MS)
+    // One that is out asked before he had.
+    if (seen) await checking.current
+    if (checking.current || adding.current || loggingOut()) return window.clearTimeout(late)
+    let over = () => {}
+    checking.current = new Promise((done) => { over = done })
     setTrying(true)
     try {
       // The state is asked for with the sign-in check, not after its answer: nothing in the request
@@ -4388,7 +4393,9 @@ export function App() {
       setWhyOut(null)
       setNewCert(false)
       await state
+      await seen
       setPhase('ready')
+      return true
     } catch (e) {
       if (adding.current || loggingOut()) return
       const key = e instanceof ApiError && isKeyKept(e.reason) ? e.reason : null
@@ -4400,7 +4407,9 @@ export function App() {
       setNewCert(strange(e))
       setPhase('error')
     } finally {
-      checking.current = false
+      window.clearTimeout(late)
+      checking.current = null
+      over()
       setTrying(false)
     }
   }
@@ -4413,7 +4422,7 @@ export function App() {
     let timer = window.setTimeout(() => {
       if (!answered.current) void openKept()
       timer = window.setTimeout(() => void openKept().then((open) => {
-        if (!open && !over) timer = window.setTimeout(() => setSlow(true), 1000)
+        if (!open && !over) timer = window.setTimeout(() => setSlow(true), CARD_MS - START_SAID_MS)
       }), START_SAID_MS - SILENT_MS)
     }, SILENT_MS)
     return () => { over = true; window.clearTimeout(timer) }
@@ -4473,18 +4482,19 @@ export function App() {
     return () => { window.clearTimeout(timer); close() }
   }, [noServer, phase, kept])
   // The card: the hub did not answer, or has not yet for 3 s. When it answers, the card stays one
-  // moment over what comes next (the app, or sign-in), its ring completing, and fades into it.
-  const unreachable = phase === 'error' || (phase === 'loading' && slow)
-  const [back, setBack] = useState(false)
-  const shown = useRef(false)
-  useLayoutEffect(() => {
+  // moment over what comes next (the app, or sign-in), its ring completing, and fades into it. So does sign-in over the app.
+  const unreachable = phase === 'error' || (phase === 'loading' && slow), signingIn = phase === 'login'
+  const [was, setWas] = useState({ unreachable, signingIn })
+  const [back, setBack] = useState(false), [entered, setEntered] = useState(false)
+  if (was.unreachable !== unreachable || was.signingIn !== signingIn) {
+    setWas({ unreachable, signingIn })
     // He left it to add the device again: nothing is connected.
-    setBack(shown.current && !unreachable && !(newCert && phase === 'login'))
-    shown.current = unreachable
-  }, [unreachable])
+    if (was.unreachable !== unreachable) setBack(!unreachable && !(newCert && signingIn))
+    if (was.signingIn !== signingIn) setEntered(was.signingIn && phase === 'ready')
+  }
   const locked = keyKept ? keyKeptWords(keyKept, appPlatform()) : phase === 'error' ? accountRefused(error) : null
   // The press has the app ask the system for its key at once; the tries by the clock wait for its minute.
-  const press = () => void (keyKept ? signInApp().catch(() => {}) : Promise.resolve()).then(check)
+  const press = () => void (keyKept ? signInApp().catch(() => {}) : Promise.resolve()).then(() => check())
   const card = (unreachable || back) && (
     <HubUnreachable
       state={!unreachable ? 'back' : trying ? 'trying' : 'waiting'}
@@ -4497,44 +4507,42 @@ export function App() {
       onGone={() => setBack(false)}
     />
   )
-  if (phase === 'loading' && !slow)
-    return <Splash />
-  if (unreachable) return card
-  if (noServer)
-    return (
-      <>
-        <div className="login">
-          <div className="login-card" role="status">
-            <div className="login-head">
-              {guest ? <>
-                <h1>Nothing shared now</h1>
-                <p>What is shared with you shows here by itself.</p>
-              </> : <>
-                <h1>No servers yet</h1>
-                <p>Ask the person who runs the hub to add you.</p>
-              </>}
-            </div>
-            <div className="login-choices">
+  // What stands over what comes next keeps its place in here: it goes on from where it is.
+  return (
+    <>
+      {phase === 'loading' && !slow && <Splash />}
+      {phase === 'ready' && (noServer ? (
+        <>
+          <First state="joined" role="status">
+            {guest ? (
+              <Head title="Nothing shared now"><p>What is shared with you shows here by itself.</p></Head>
+            ) : (
+              <Head title="No servers yet"><p>Ask the person who runs the hub to add you.</p></Head>
+            )}
+            <div className="first-choices">
               <button className="button success wide" onClick={() => void check()}>
                 Check again
               </button>
-              {!guest && <button className="button wide" onClick={() => sessionActions.settings?.('add-device')}>
-                Add a device
-              </button>}
-              <OtherHubs />
+              <Rows>
+                {!guest && <Row icon="handset" onClick={() => sessionActions.settings?.('add-device')}>Add a device</Row>}
+                <OtherHubs />
+                <Row icon="signout" red onClick={() => void signOut()}>Log Out</Row>
+              </Rows>
             </div>
-            <SettingsHost />
-            <button className="link-button login-help" onClick={() => void signOut()}>
-              Log Out
-            </button>
-          </div>
-        </div>
-        {card}
-      </>
-    )
-  return (
-    <>
-      {phase === 'login' ? <><Notices /><Login again={newCert} onBack={newCert ? () => location.reload() : undefined} onDone={() => (newCert ? void forgetMessages().finally(() => location.reload()) : void check())} /></> : <Navigation />}
+          </First>
+          <SettingsHost />
+        </>
+      ) : <Navigation />)}
+      {signingIn && <Notices />}
+      {(signingIn || entered) && (
+        <Login
+          again={newCert}
+          onBack={newCert ? () => location.reload() : undefined}
+          onDone={newCert ? (seen) => Promise.allSettled([forgetMessages(), seen]).then(() => { location.reload(); return true }) : check}
+          gone={entered}
+          onGone={() => setEntered(false)}
+        />
+      )}
       {card}
     </>
   )

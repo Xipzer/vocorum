@@ -11,6 +11,8 @@ import { installAppMenu } from './app-menu.ts'
 import { call } from './api.ts'
 import { applyDisplay, savedDisplay } from './display.ts'
 import { installEmojiCopy } from './emoji.tsx'
+import { First, Head } from './first/First.tsx'
+import { Icon } from './icons.tsx'
 import { keepFresh, uiMounted } from './fresh.ts'
 import { forgetLastRead } from './last-read.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
@@ -81,23 +83,31 @@ class AppBoundary extends Component<{ children: ReactNode }> {
   }
   render() {
     if (!this.state.failed) return this.props.children
-    return (
-      <div className="login">
-        <div className="login-card" role="alert">
-          <div className="login-head">
-            <h1>Something went wrong</h1>
-            <p>Reload Vocorum to try opening this view again.</p>
-          </div>
-          <button type="button" className="button success wide" onClick={() => location.reload()}>Reload</button>
-          {this.state.why && (
-            <details className="login-why">
-              <summary>Details</summary>
-              <pre>{this.state.why}</pre>
-            </details>
-          )}
-        </div>
-      </div>
+    const words = (
+      <>
+        <Head title="Something went wrong"><p>Reload Vocorum to try opening this view again.</p></Head>
+        <button type="button" className="button success wide" onClick={() => location.reload()}>Reload</button>
+        {this.state.why && (
+          <details className="first-rows first-why">
+            <summary className="first-row"><i className="first-sign"><Icon name="info" size={18} /></i><span>Details</span><Icon name="chevron" size={18} /></summary>
+            <pre>{this.state.why}</pre>
+          </details>
+        )}
+      </>
     )
+    return (
+      <Without words={words}>
+        <First state="failed" role="alert">{words}</First>
+      </Without>
+    )
+  }
+}
+// What broke the app can break the picture over its words too: they stand without it then.
+class Without extends Component<{ words: ReactNode; children: ReactNode }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    return this.state.failed ? <div className="login"><div className="login-card" role="alert">{this.props.words}</div></div> : this.props.children
   }
 }
 

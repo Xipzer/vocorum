@@ -1,6 +1,7 @@
 import { WaitLine } from './WaitRing.tsx'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { waitSeen } from './history-record.ts'
+import { leaveV } from './first/the-v.ts'
 
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
 // then a picture. A width is in px, or a share of the row where the panel is narrow.
@@ -53,7 +54,10 @@ export function Splash() {
   const [since] = useState(() => document.querySelector('.splash .mark-v')?.getAnimations()[0]?.startTime ?? null)
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (since !== null) for (const a of box.current!.getAnimations({ subtree: true })) a.startTime = since
+    const splash = box.current!
+    if (since !== null) for (const a of splash.getAnimations({ subtree: true })) a.startTime = since
+    // A first screen takes it on.
+    return () => leaveV(splash)
   }, [since])
   return <div className="splash" ref={box}><LoadingMark /></div>
 }

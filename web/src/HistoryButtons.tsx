@@ -4,7 +4,7 @@ import { inShell } from './terminal-live.ts'
 
 // Tag only entries visited by this window. history.length also counts earlier pages and
 // forward entries, so it can't tell either button whether it can go anywhere.
-export function HistoryButtons({ mac }: { mac: boolean }) {
+export function HistoryButtons({ mac, shown }: { mac: boolean; /** There is somewhere to go. */ shown: boolean }) {
   const [ends, setEnds] = useState({ back: false, forward: false })
   useEffect(() => {
     const session = crypto.randomUUID()
@@ -55,6 +55,7 @@ export function HistoryButtons({ mac }: { mac: boolean }) {
       window.removeEventListener('mouseup', side, true)
     }
   }, [mac])
+  if (!shown) return null
   return <nav className="history-buttons" aria-label="Navigation history">
     {(['back', 'forward'] as const).map(direction => {
       const back = direction === 'back'

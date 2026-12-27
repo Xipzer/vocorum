@@ -97,7 +97,6 @@ export const UNSEEN: Unseen[] = [
   [/\.forum-posts > \.empty/, 'a forum with no post (phone-views)'],
   [/\.system-light\.green\.(idle|dnd|invisible)/, 'his status while the hub is back (reconnect-work)'],
   [/\.shell-mark:has\(~ \.voice-strip\)/, 'a terminal that is open during a call'],
-  [/\.login-choices > \.other-hubs/, 'a pairing page that knows other hubs'],
   [/\.user-panel > \.hub-update-badge/, 'an update for the hub (update-way)'],
   // --- the Dashboard: Agents, Machines, the Inbox
   ['cm-toast', 'a mention put away, for as long as it can be undone (panels)'],

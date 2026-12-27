@@ -59,6 +59,26 @@ const withPlans = async (at: Walk) => {
   await at.p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts, read_at: read } }))
 }
 
+/** The hub lets this page in no more, and tells it nothing: said here, since in WebKit the session goes with every request. */
+const signedOut = async ({ p }: Walk) => {
+  await p.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
+  await p.route(/\/client\/state(\?|$)/, (r) => r.fulfill({ status: 401, json: { error: 'Not signed in' } }))
+}
+/** The app before it is let in: with no hub yet or, with `info`, as it says of itself. What it does with a code waits for `answers`. */
+const first = async (at: Walk, info: object = {}) => {
+  const { p, f, touch } = at
+  await signedOut(at)
+  await p.addInitScript(`(() => {
+    const app = (window.__TAURI_INTERNALS__ ??= { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async () => null }), inner = app.invoke
+    const said = { hubs: [{ id: 'a1', name: 'Attic', own: true, here: true, front: true, unread: 0, call: false }, { id: 'b2', name: 'Studio', own: false, here: false, front: false, unread: 3, call: false }], hub_known: { id: 'b2', name: 'Studio', changed: true } }
+    app.invoke = async (cmd, args) => /^pair/.test(cmd) ? new Promise((_, no) => { window.answers = no }) : said[cmd] ?? inner(cmd, args)
+  })()`)
+  await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.97', platform: touch ? 'ios' : 'linux', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['pair-code', 'pair-advanced'], ...info } }))
+  await p.goto(`${f.origin}/`)
+}
+/** Two hubs in the app, this page that of the first. */
+const beside = (place: object) => ({ features: ['pair-code', 'pair-advanced', 'two-hubs'], place: { id: 'a1', name: 'Attic', named: true, others: 1, new: false, ...place } })
+
 export const STATES: Surface[] = [
   { name: 'usage, its views', walk: async (at) => {
     const { p, press, look } = at, view = (name: string) => p.locator('.usage').getByRole('tab', { name })
@@ -500,5 +520,51 @@ export const STATES: Surface[] = [
     await p.route('**/client/setup/awake', (r) => r.fulfill({ json: { can: true, on: false, sleeps: true } }))
     await f.go(p, `#/c/${s.quiet.id}`)
     await p.locator('.welcome-awake').waitFor(); await look('First steps, a computer that sleeps')
+  } },
+  // --- before the app
+  { name: 'sign in, the app, a code', walk: async (at) => {
+    const { p, press, look } = at, answers = (why: string) => p.evaluate((why) => (window as unknown as { answers: (why: string) => void }).answers(why), why)
+    await first(at)
+    await press(p.getByRole('button', { name: 'Enter code' })); await p.locator('#pairing-code').fill('ABC123')
+    await p.locator('.first[data-busy]').waitFor(); await look('Sign in, a code on its way')
+    await answers('WHICH_HUB: more than one hub answered.\nstudio (203.0.113.7:17080)\t203.0.113.7:17080\nstudio (203.0.113.7:47080)\t203.0.113.7:47080')
+    await p.locator('.first-row').first().waitFor(); await look('Sign in, two hubs answered')
+    await press(p.locator('.first-row').first()); await answers('NO_HUB: hub-not-found'); await p.locator('.error-pill').waitFor(); await look('Sign in, no hub answered')
+    await press(p.getByRole('button', { name: 'Add this device' })); await answers('CERT_MISMATCH: no'); await p.getByRole('button', { name: 'Open Advanced setup' }).waitFor(); await look('Sign in, another certificate')
+    await press(p.getByRole('button', { name: 'Open Advanced setup' })); await p.locator('.first-doubt').waitFor(); await look('Sign in, advanced setup, another certificate')
+  } },
+  { name: 'sign in, the app, beside a hub', walk: async (at) => {
+    const { p, f, press, look } = at
+    await first(at, { ...beside({ new: true, named: false }), pendingLink: 'vocorum://pair?h=studio.example.net&a=203.0.113.7&p=47443&fp=ab&c=ABCDEFGHJK' })
+    await dialog(at, /^Add studio/).waitFor(); await look('Dialog, a link to a further hub')
+    await p.unroute('**/app/info')
+    await first(at, { ...beside({}), paired: true, signedOut: true, origin: f.origin })
+    await p.getByRole('button', { name: 'Sign in' }).waitFor(); await look('Sign in, signed out of one of two hubs')
+    await press(p.getByRole('button', { name: 'Remove Attic from this app' })); await dialog(at, 'Remove Attic?').waitFor(); await look('Dialog, a hub taken out of the app')
+  } },
+  { name: 'sign in, the ways of a browser', browser: true, walk: async (at) => {
+    const { p, f, press, look } = at
+    await signedOut(at)
+    await p.goto(`${f.origin}/`)
+    await press(p.getByRole('button', { name: /^Advanced/ })); await p.locator('#device-name').waitFor(); await look('Sign in, with a name for the device')
+    await p.goto(`${f.origin}/#pair=ABCDE12345`); await p.reload()
+    await p.getByRole('button', { name: 'Create passkey' }).waitFor(); await look('Sign in, by a link')
+  } },
+  { name: 'no server', walk: async ({ p, f, look }) => {
+    await rewriteState(p, (state) => ({ ...state, guild: null, guilds: [] }))
+    await p.goto(`${f.origin}/`)
+    await p.getByRole('heading', { name: 'No servers yet' }).waitFor(); await look('No server yet')
+  } },
+  { name: 'something went wrong', walk: async (at) => {
+    const { p, f, look } = at
+    // No part of its own takes this up: not one time of day can be written. Then nor can the picture be drawn.
+    const breaks = [() => { Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new RangeError('The time could not be written') } }) }, () => { window.ResizeObserver = class { constructor() { throw new RangeError('Nothing can be measured') } } as unknown as typeof ResizeObserver }]
+    for (const [i, how] of breaks.entries()) {
+      await p.goto('about:blank')
+      await chat(at, f.demo.website.id)
+      await p.evaluate(how)
+      await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.thread.id)
+      await p.getByRole('heading', { name: 'Something went wrong' }).waitFor(); await look(`Something went wrong${i ? ', with the picture as well' : ''}`)
+    }
   } },
 ]

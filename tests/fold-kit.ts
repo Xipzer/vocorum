@@ -412,7 +412,7 @@ export const atRest = (p: Page, sel = '.sheet, [role="dialog"], .side-panel, .wa
   const since = performance.now(), called = (a) => (a.animationName ?? a.transitionProperty) + ' on ' + (a.effect?.target?.getAttribute('class') ?? '')
   for (let last = '', still = 0; still < 2;) {
     await new Promise(requestAnimationFrame)
-    const all = document.getAnimations().filter((a) => (a.pending || a.playState === 'running') && a.animationName !== 'retry-drain' && Number.isFinite(a.effect?.getComputedTiming().endTime)), moving = all.length > 0
+    const all = document.getAnimations().filter((a) => (a.pending || a.playState === 'running') && a.animationName !== 'retry-drain' && a.animationName !== 'stage-left' && Number.isFinite(a.effect?.getComputedTiming().endTime)), moving = all.length > 0
     if (performance.now() - since > 30_000) throw new Error('Never at rest: ' + (all.map(called).join(', ') || sel))
     const at = JSON.stringify([...document.querySelectorAll(sel)].map((el) => el.getBoundingClientRect()))
     still = !moving && at === last ? still + 1 : 0
