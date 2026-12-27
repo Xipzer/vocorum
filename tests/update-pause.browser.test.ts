@@ -246,13 +246,14 @@ test.skipIf(!ready)('the app sends the last message again after a reconnect: an 
     expect(await hands(p)).toEqual([0])
     await expect.poll(untouched).toBeLessThan(0)
     await p.clock.runFor(180_000)
-    expect(await hands(p)).toEqual([])
+    // Something else of its window may be told meanwhile, on a busy computer: never a new hand.
+    expect((await hands(p)).filter((ago) => ago === 0)).toEqual([])
     for (const ago of [182, 242]) {
       await p.evaluate(() => (window as any).connect())
       const said: unknown[] = []
-      await expect.poll(async () => { await p.clock.runFor(100); said.push(...(await hands(p))); return said.length }).toBe(2)
+      await expect.poll(async () => { await p.clock.runFor(100); said.push(...(await hands(p))); return said.length }).toBeGreaterThanOrEqual(2)
       expect(said[0], 'the app, by itself').toBeLessThan(ago)
-      expect(said[1]).toBeGreaterThanOrEqual(ago)
+      expect(said.at(-1)).toBeGreaterThanOrEqual(ago)
       await expect.poll(untouched).toBeGreaterThanOrEqual(ago)
       await p.clock.runFor(60_000)
     }

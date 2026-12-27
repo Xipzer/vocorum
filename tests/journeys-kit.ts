@@ -199,8 +199,9 @@ export function hand(p: Page) {
       else end()
     }, { steps, from, lift })
   return {
-    /** A tap where the target is drawn. Playwright's own tap (both engines), which iOS's is closest to. */
-    tap: async (target: Locator) => { await target.first().scrollIntoViewIfNeeded(); await target.first().tap() },
+    /** A tap where the target is drawn. Playwright's own tap (both engines), which iOS's is closest to. It brings the target
+     *  into view, and takes the new one where a page still on its way draws it again. */
+    tap: async (target: Locator) => { await target.first().tap() },
     /** A tap, and whether a click reached the target (a touch that ends with no click at all). */
     tapHeard: async (target: Locator) => {
       await target.first().scrollIntoViewIfNeeded()
