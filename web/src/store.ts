@@ -4095,8 +4095,8 @@ class Store {
         break
       case 'SESSION_LINKS': {
         const counts = d as Record<string, number>
-        // Only views that are showing links refetch; the rest read the counts.
-        const stale = Object.keys(this.data.linked)
+        // Only of a chat on screen, or whose own number moved, is the list asked for again; the rest read the counts.
+        const stale = Object.entries(this.data.linked).flatMap(([id, list]) => (this.shown.has(id) || list.length !== (counts[id] ?? 0) ? [id] : []))
         this.set({ links: counts })
         for (const id of stale) void this.loadLinks(id).catch(() => {})
         break
