@@ -4,7 +4,7 @@
 // reconnects by itself. In the app the shell holds the socket: it tells the page CLOSED, and HELLO
 // when it has connected again (events.rs), which is what stands in for it here.
 
-import type { Page } from 'playwright-core'
+import type { Page, Request, Route } from 'playwright-core'
 import WebSocket from 'ws'
 import type { Fold } from './fold-kit.ts'
 import { LOGIN, waitFor } from './helpers.ts'
@@ -13,12 +13,16 @@ import { LOGIN, waitFor } from './helpers.ts'
  * Set up on `p` before it opens the hub (`ios`: as the app, as `f.page` takes it); `hellos` counts the socket's hellos so far.
  * `refuse`: in a browser each try while the hub is away is closed at once, as a hub that is not
  * listening does, and `tries` keeps when each came; otherwise the one try waits for the hub.
+ * `door`: it is restarted with its ports held open (open-door.ts): what is asked meanwhile waits, and the next hub answers.
  * `near` lets requests through again while its events stay away: a line that is back before anyone knows.
  * `away(notice)` is a planned restart: the hub says HUB_RESTARTING with `notice` before it closes.
- * `restart(selector)` is a whole one, until a second after what follows the new greeting was read. It gives what all that
- * `selector` finds said in it (its name, else its words), frame by frame, once for each time that was another: null for none.
+ * `watch(selector)` notes from then on what all that `selector` finds says (how far it is, its name, else its words), frame by
+ * frame, once for each time that is another: null for none. What it gives ends that and tells it.
+ * `restart(selector)` is a whole planned one, from a page that has read what follows its greeting until a second after it has
+ * read that anew, and gives what was said in it. `shut`: a hub that leaves takes nothing new a moment before it says so and its
+ * line goes; this is done then.
  */
-export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false } = {}) {
+export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false, door = false } = {}) {
   let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, rejoin = () => {}, hellos = 0
   let tell = (_frame: string) => {}, down = false
   const tries: number[] = []
@@ -52,41 +56,66 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     rejoin = () => resume()
   }
   const hub = (url: URL) => url.origin === f.origin
+  let opened = Promise.resolve(), open: (() => void) | undefined
+  const asks = (r: Route) => (door ? opened.then(() => r.continue()).catch(() => {}) : r.abort())
+  const close = async () => {
+    if (!open) opened = new Promise<void>((r) => (open = r))
+    await p.route(hub, asks)
+  }
+  const near = async () => {
+    await p.unroute(hub)
+    open?.()
+    open = undefined
+  }
+  // The greeting after which the page has read what the hub knows.
+  let read = 0
+  const asked = new Map<Request, number>()
+  p.on('request', (r) => { if (new URL(r.url()).pathname === '/client/state') asked.set(r, hellos) })
+  p.on('requestfinished', (r) => { read = Math.max(read, asked.get(r) ?? 0) })
   const away = async (notice?: { update: boolean }) => {
     gate = new Promise<void>((r) => (resume = r))
     down = true
-    await p.route(hub, (r) => r.abort())
+    await close()
     if (notice) tell(JSON.stringify({ t: 'HUB_RESTARTING', d: notice }))
     await cut()
   }
   const back = async () => {
     const before = hellos
     down = false
-    await p.unroute(hub)
+    await near()
     rejoin()
     await waitFor(() => hellos > before)
   }
-  const near = () => p.unroute(hub)
-  const restart = async (selector: string): Promise<Array<string | null>> => {
+  const watch = async (selector: string): Promise<() => Promise<Array<string | null>>> => {
     await p.evaluate(`(() => {
       const said = window.said = [], look = () => {
         if (window.said !== said) return
         const all = [...document.querySelectorAll(${JSON.stringify(selector)})]
-        const now = all.length ? all.map((el) => el.getAttribute('aria-label') ?? el.innerText).join(', ') : null
+        const now = all.length ? all.map((el) => el.getAttribute('aria-valuenow') ?? el.getAttribute('aria-label') ?? el.innerText).join(', ') : null
         if (said.at(-1) !== now) said.push(now)
         requestAnimationFrame(look)
       }
       look()
     })()`)
+    return () => p.evaluate('[window.said, window.said = null][0]')
+  }
+  const restart = async (selector: string, shut?: () => unknown): Promise<Array<string | null>> => {
+    await waitFor(() => hellos > 0 && read === hellos, { timeout: 20_000 })
+    await p.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    const said = await watch(selector)
+    if (shut) {
+      await close()
+      await shut()
+      await p.waitForTimeout(700)
+    }
     await away({ update: true })
     await p.waitForTimeout(1000)
-    const read = p.waitForResponse((r) => new URL(r.url()).pathname === '/client/state')
     await back()
-    await read
+    await waitFor(() => read === hellos, { timeout: 20_000 })
     await p.waitForTimeout(1000)
-    return p.evaluate('[window.said, window.said = null][0]')
+    return said()
   }
   // In the app: a try of the shell's that came to nothing.
   const failed = () => tell(JSON.stringify({ t: 'CLOSED' }))
-  return { away, near, back, restart, failed, hellos: () => hellos, tries: () => [...tries] }
+  return { away, near, back, watch, restart, failed, hellos: () => hellos, tries: () => [...tries] }
 }

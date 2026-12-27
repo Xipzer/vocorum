@@ -599,6 +599,21 @@ for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: 
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: opened for the first time as the hub leaves, the list does not say that the machine told nothing`, async () => {
+  items = fresh()
+  at = f.demo.thread.id
+  await report()
+  const touch = mode === 'phone', p = await f.page(mode, {}, { touch, ios: touch })
+  try {
+    const hub = await hubGap(f, p, touch)
+    await f.go(p, `#/c/${at}`)
+    const count = p.locator('.strip-count')
+    await count.waitFor()
+    expect((await hub.restart('.wait-failed', () => (touch ? count.tap() : count.click())))).toEqual([null])
+    await p.locator('.wait-sections').getByRole('button', { name: /^Background Shells 2/ }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const mode of ['phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: in Agents its name, how many go on and where it is stand as in the other rows`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Trip to the bay ${mode}` })
   await thread.send('The first photos are on the map.')

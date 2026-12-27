@@ -200,6 +200,38 @@ function dropped(since: number): Promise<boolean> {
 const ASK_MS = 5000, ASK_EVERY_MS = 2000
 const inReach = () => within(ASK_MS, (signal) => call('/client/auth/status', { signal, once: true })).then(() => true, (error) => !hubAway(error))
 
+let asked: Promise<boolean> | undefined
+/**
+ * Runs `say` once it is time to say that something met no hub, and gives the way to call that off. It is said with the app's
+ * own word that the hub is away, so of a restart that is over by then nothing is said. While the line still stands the hub is
+ * asked: in reach, it was that request alone, and that is said at once. A hub that leaves closes its doors up to two seconds
+ * before its line, and says only then that it restarts: one that does not answer has as long as a line that is gone, counted
+ * from `since`, the first of a row of misses.
+ */
+export function whenMissSaid(say: () => void, since = performance.now()): () => void {
+  const stands = () => store.data.online && !(restart && performance.now() < restart.until)
+  const left = since + AWAY_SAID_MS - performance.now()
+  if (awaySaid || (left <= 0 && stands())) {
+    say()
+    return () => {}
+  }
+  let over = false
+  const end = () => {
+    over = true
+    window.clearTimeout(timer)
+    off()
+  }
+  const now = () => {
+    if (over) return
+    end()
+    say()
+  }
+  const off = onAwaySaid(() => void (awaySaid && now()))
+  const timer = window.setTimeout(() => void (stands() && now()), Math.max(0, left))
+  if (stands()) void (asked ??= inReach().finally(() => { asked = undefined })).then((is) => void (is && stands() && now()))
+  return end
+}
+
 /** For Stop, a few restarts' worth. A run told to stop much later than he asked has done what he wanted
  * stopped, so he is told it did not. */
 export const STOP_WAIT_MS = 10_000

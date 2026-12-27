@@ -141,12 +141,12 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
 /** A file in the message box: a `file` in the page, or a `library` item the app holds. The server
  *  keeps the name a file was uploaded under, so a rename or a spoiler toggle uploads the kept File
  *  again under the new name; a library item is uploaded at Send, under the name it has by then.
- *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
- *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
+ *  `progress`: the part of it sent so far, 0 to 1. `missed`: its upload could not reach the hub; it
+ *  goes again by itself when the hub can be reached, and a send waits for it. `waiting`: and it says so (`told`).
  *  `retryAt`: while it waits, when its timer tries again by itself (performance.now(): a clock corrected meanwhile moves nothing).
  *  `upload`: the hub's name for its upload on its way, where it has one (upload-parts.ts).
  *  `there`: what it is and where the hub has it, for one whose bytes could not be asked for yet, or that goes up again under a new name. */
-export type DraftFile = { key: string; file?: File; /** The same picture made smaller, which goes up in its place (photo-size.ts). */ small?: File; /** The app makes it smaller on its way. */ less?: true; /** Goes up as it is: begun so, or it could not be made smaller. */ whole?: true; there?: { file: NonNullable<KeptFile['file']>; at: Attachment }; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; upload?: string; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean; /** A voice note, which its message sends with its other files. */ note?: Spoken }
+export type DraftFile = { key: string; file?: File; /** The same picture made smaller, which goes up in its place (photo-size.ts). */ small?: File; /** The app makes it smaller on its way. */ less?: true; /** Goes up as it is: begun so, or it could not be made smaller. */ whole?: true; there?: { file: NonNullable<KeptFile['file']>; at: Attachment }; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; upload?: string; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; missed?: boolean; waiting?: boolean; retryAt?: number; unsaved?: boolean; /** A voice note, which its message sends with its other files. */ note?: Spoken }
 /** What a reload finds of it. No bytes: no room to keep them, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; /** The device has its bytes, also while it does not give them. */ ref?: string; attachment?: Attachment; /** The hub has it under the name from before: it goes up again. */ renamed?: true; library?: LibraryItem; less?: true; whole?: true; note?: Spoken }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
@@ -205,6 +205,8 @@ export function createDraftFiles(deps: {
   library?: () => Promise<DraftLibrary | null>
   /** An upload that never reached the hub (no connection, a restart): it waits and goes again. */
   unreached?: (e: unknown) => boolean
+  /** Runs `say` when one that waits since then says so, and gives the way to call it off; absent, it says so at once. */
+  told?: (say: () => void, since: number) => () => void
   /** Files taken out of a draft here, or sent: another window may show them too. */
   gone?: (draft: string, keys: readonly string[]) => void
   /** Whether a library's photo may go up now while it lies in the box; absent, none does. */
@@ -262,11 +264,14 @@ export function createDraftFiles(deps: {
   // of them an answer from the hub may bring ONE try early (`answered`). On the page's own clock:
   // `at`, when the last try ended; `due`, when the timer's own next try is. `hurried`: this wait has
   // had its early try (set, on its way or failed); `early`: the try on its way is that one.
-  const timers = new Map<string, { timer: ReturnType<typeof setTimeout>; tries: number; at: number; due: number; hurried: boolean; early: boolean }>()
+  // `since`: when the first of its tries missed.
+  const timers = new Map<string, { timer: ReturnType<typeof setTimeout>; tries: number; since: number; at: number; due: number; hurried: boolean; early: boolean }>()
+  // Of one that waits and does not say so yet: how to call that off.
+  const untold = new Map<string, () => void>()
   const AGAIN_MS = [3_000, 10_000, 30_000]
   const again = (draft: string, key: string, wait: number) => setTimeout(() => {
     const at = home(draft, key)
-    if (list(at).find((x) => x.key === key)?.waiting) start(at, key)
+    if (list(at).find((x) => x.key === key)?.missed) start(at, key)
   }, wait)
   const settle = (key: string) => {
     later.get(key)?.(Promise.resolve(null))
@@ -347,6 +352,8 @@ export function createDraftFiles(deps: {
   }
   // `gone`: not to go on later either, so the hub need not keep what it has.
   const halt = (key: string, how?: 'gone' | 'rest') => {
+    untold.get(key)?.()
+    untold.delete(key)
     jobs.delete(key)
     ahead.delete(key)
     stops.get(key)?.(how)
@@ -400,7 +407,7 @@ export function createDraftFiles(deps: {
   const next = () => {
     if (ahead.size || !deps.ahead?.()) return
     const mine = [...drafts].flatMap(([draft, files]) => (foreign(draft) ? [] : files.map((u) => ({ draft, u }))))
-    if (mine.some(({ u }) => uploading(u) || u.waiting)) return
+    if (mine.some(({ u }) => uploading(u) || u.missed)) return
     const lying = mine.filter(({ draft, u }) => draft.startsWith('draft:') && awaitsSend(u) && !jobs.has(u.key) && !refused.has(u.key) && !making.has(u.key))
     const one = lying.findLast(({ u }) => u.library!.kind === 'image') ?? lying.at(-1)
     if (one) start(one.draft, one.u.key, true, true)
@@ -419,7 +426,7 @@ export function createDraftFiles(deps: {
     if (lying) return void (lying.part = Math.max(lying.part, Math.min(1, part)))
     const draft = home(from, key), files = list(draft)
     const u = files.find((x) => x.key === key)
-    if (still() && u && !u.attachment && !u.error && !u.waiting && part <= 1 && Math.floor(part * 100) > Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
+    if (still() && u && !u.attachment && !u.error && !u.missed && part <= 1 && Math.floor(part * 100) > Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
   }
   // The hub's name for that upload; not kept either, a next one has the same.
   const namer = (from: string, key: string, still: () => boolean) => (upload: string) => {
@@ -486,7 +493,8 @@ export function createDraftFiles(deps: {
     const small = getsSmall(u), less = Boolean(u.library && !u.small && !u.whole && (u.less || (deps.small?.wants(u) && deps.small.by?.(u))))
     const waited = timers.get(key)
     if (waited) { clearTimeout(waited.timer); waited.early = false }
-    patch(draft, key, { attachment: undefined, upload: undefined, error: undefined, final: undefined, waiting: undefined, retryAt: undefined, progress: u.library && !lying ? 0 : undefined, ...(less ? { less: true as const } : deps.small && !u.small && !small && { whole: true as const }) })
+    // One that missed goes on from as far as it was: what it sends again is not told.
+    patch(draft, key, { attachment: undefined, upload: undefined, error: undefined, final: undefined, missed: undefined, waiting: undefined, retryAt: undefined, progress: (u.missed ? u.progress : undefined) ?? (u.library && !lying ? 0 : undefined), ...(less ? { less: true as const } : deps.small && !u.small && !small && { whole: true as const }) })
     // Nothing is lost with one that lies in the box: it goes on after a restart.
     let release = lying ? undefined : deps.hold?.()
     const mine = { part: 0, sent: () => {
@@ -547,8 +555,11 @@ export function createDraftFiles(deps: {
           // it. Any other miss begins the timer's next wait.
           const tries = was?.early ? was.tries : (was?.tries ?? 0) + 1
           const wait = was?.early ? Math.max(AGAIN_MS[0]!, was.due - now) : AGAIN_MS[Math.min(tries - 1, AGAIN_MS.length - 1)]!
-          patch(home(draft, key), key, { waiting: true, retryAt: performance.now() + wait, progress: undefined })
-          timers.set(key, { tries, at: now, due: now + wait, hurried: Boolean(was?.early), early: false, timer: again(draft, key, wait) })
+          const since = was?.since ?? now, say = () => patch(home(draft, key), key, { waiting: true })
+          patch(home(draft, key), key, { missed: true, retryAt: performance.now() + wait })
+          timers.set(key, { tries, since, at: now, due: now + wait, hurried: Boolean(was?.early), early: false, timer: again(draft, key, wait) })
+          if (deps.told) untold.set(key, deps.told(say, since))
+          else say()
           return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
         }
         const failed = () => {
@@ -817,12 +828,12 @@ export function createDraftFiles(deps: {
         if (!keys.includes(u.key) || !u.library || u.attachment || u.error) continue
         settle(u.key)
         halt(u.key, 'gone')
-        patch(draft, u.key, { progress: undefined, waiting: undefined, retryAt: undefined })
+        patch(draft, u.key, { progress: undefined, missed: undefined, waiting: undefined, retryAt: undefined })
       }
     },
     /** What is on its way of these stops, and goes on once it is `freed`. */
     restart(draft: string, keys: readonly string[]) {
-      for (const u of list(draft)) if (keys.includes(u.key) && uploading(u)) start(draft, u.key, true)
+      for (const u of list(draft)) if (keys.includes(u.key) && uploading(u) && !u.missed) start(draft, u.key, true)
     },
     change(draft: string, key: string, change: Pick<Partial<DraftFile>, 'name' | 'description' | 'spoiler'>) {
       const u = list(draft).find((x) => x.key === key)
@@ -837,7 +848,7 @@ export function createDraftFiles(deps: {
           refused.delete(key)
           drop(u)
         }
-        patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, upload: undefined, error: undefined, final: undefined, progress: undefined, waiting: undefined, retryAt: undefined }) })
+        patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, upload: undefined, error: undefined, final: undefined, progress: undefined, missed: undefined, waiting: undefined, retryAt: undefined }) })
         return
       }
       patch(draft, key, { ...change, ...(renamed && u.file && u.attachment && { there: { file: whatOf(sends(u)!), at: u.attachment } }) })
@@ -852,7 +863,7 @@ export function createDraftFiles(deps: {
     },
     /** The hub can be reached again: every file waiting for it goes now. */
     resume() {
-      for (const [draft, files] of drafts) for (const u of files) if (u.waiting) start(draft, u.key)
+      for (const [draft, files] of drafts) for (const u of files) if (u.missed) start(draft, u.key)
       asked.clear()
       fetchMissing()
       soon()
@@ -865,7 +876,7 @@ export function createDraftFiles(deps: {
     answered() {
       fetchMissing()
       for (const [draft, files] of drafts) for (const u of files) {
-        const wait = u.waiting ? timers.get(u.key) : undefined
+        const wait = u.missed ? timers.get(u.key) : undefined
         if (!wait || wait.hurried) continue
         const now = performance.now(), left = Math.max(0, AGAIN_MS[0]! - (now - wait.at))
         // The timer's own try is no later than that: nothing to bring forward.
@@ -874,7 +885,7 @@ export function createDraftFiles(deps: {
         clearTimeout(wait.timer)
         wait.timer = setTimeout(() => {
           const at = home(draft, u.key)
-          if (!list(at).find((x) => x.key === u.key)?.waiting) return
+          if (!list(at).find((x) => x.key === u.key)?.missed) return
           start(at, u.key)
           const going = timers.get(u.key)
           if (going) going.early = true
@@ -916,7 +927,7 @@ export function createDraftFiles(deps: {
     /** A send the hub refused: its files go back into the box they were sent from, already up. */
     putBack(draft: string, files: DraftFile[]) {
       const here = new Set(list(draft).map((u) => u.key))
-      const back = files.filter((u) => !here.has(u.key)).map((u) => ({ ...u, waiting: undefined, retryAt: undefined, progress: undefined, ...(u.file && visual(u.file.type) && { preview: URL.createObjectURL(u.file) }) }))
+      const back = files.filter((u) => !here.has(u.key)).map((u) => ({ ...u, missed: undefined, waiting: undefined, retryAt: undefined, progress: undefined, ...(u.file && visual(u.file.type) && { preview: URL.createObjectURL(u.file) }) }))
       for (const u of back) if (u.attachment) jobs.set(u.key, Promise.resolve(u.attachment))
       if (back.length) set(draft, [...back, ...list(draft)])
     },

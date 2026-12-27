@@ -2366,7 +2366,7 @@ export function Composer({
     try {
       // Photos ticked in the library go up now, and the message goes when they are all there; so
       // does a file waiting for the connection to come back.
-      if (files.some((u) => (u.library && !u.attachment) || u.waiting)) {
+      if (files.some((u) => (u.library && !u.attachment) || u.missed)) {
         setPosting(new Set(files.filter(u => !u.attachment).map(u => u.key)))
       }
       draftFiles.begin(draftKey)

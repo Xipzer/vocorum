@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
+import { onReconnect, whenMissSaid } from './hub-away.ts'
 import { joinLines, type LogLine } from './log-lines.ts'
 import { store, useStore } from './store.ts'
 import { whileSeen } from './while-seen.ts'
@@ -39,7 +40,7 @@ function read(machine: string) {
   // Each selection owns its requests, even if a machine leaves and returns
   // under the same name. A slow poll cannot overwrite a newer answer either.
   const current = store.viewerGuard()
-  let request: AbortController | undefined
+  let request: AbortController | undefined, unsaid = () => {}
   const say = (log: Omit<MachineLog, 'machine'>) => {
     // The same lines again: nothing to draw.
     if (reading.get(machine) !== mine || (log.lines === mine.log.lines && log.quiet === mine.log.quiet)) return
@@ -49,6 +50,7 @@ function read(machine: string) {
     publish()
   }
   const look = async () => {
+    unsaid()
     request?.abort()
     request = new AbortController()
     const { signal } = request
@@ -63,12 +65,15 @@ function read(machine: string) {
         return say({ lines: null, quiet: 'Log unavailable.' })
       }
       // Offline or a timeout: keep the last lines of this machine only.
-      say(status !== 409 ? { lines: mine.log.lines, quiet: NO_ANSWER, retry: () => void look() } : { lines: mine.log.lines, quiet: store.data.machines.some((m) => m.name === machine && m.online === false) ? (mine.log.lines ? 'Offline.' : 'No log while it is offline.') : 'No log from this computer yet.' })
+      if (status === 409) say({ lines: mine.log.lines, quiet: store.data.machines.some((m) => m.name === machine && m.online === false) ? (mine.log.lines ? 'Offline.' : 'No log while it is offline.') : 'No log from this computer yet.' })
+      else unsaid = whenMissSaid(() => say({ lines: mine.log.lines, quiet: NO_ANSWER, retry: () => void look() }))
     }
   }
-  const mine = { log: { machine, lines: sent.get(machine) ?? null, quiet: null } as MachineLog, stop: () => { unwatch(); request?.abort() } }
+  const mine = { log: { machine, lines: sent.get(machine) ?? null, quiet: null } as MachineLog, stop: () => { unwatch(); back(); unsaid(); request?.abort() } }
   reading.set(machine, mine)
   const unwatch = whileSeen(look, EVERY)
+  // What was asked while the hub was away is not left for the next round.
+  const back = onReconnect(() => void (document.visibilityState === 'visible' && look()))
 }
 
 // While the follow-up read of the machines is in flight the old fleet may still include

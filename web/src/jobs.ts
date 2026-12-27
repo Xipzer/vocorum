@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
+import { STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
 import { lastOwner } from './kept-owner.ts'
 import { lastRead } from './last-read.ts'
 import { grantGuard, store, useGrant, type PageCards } from './store.ts'
@@ -380,7 +381,7 @@ const permitted = () => store.data.state?.hub_owner === true && store.data.state
 export const hasCancelStatus = (j: Job) => !!j.run_id && live(j) && (j.cancellable === true || j.cancel?.state === 'failed')
 export function useJobCancel(j: Job) {
   const allowed = useSyncExternalStore(store.subscribe, permitted)
-  const online = useSyncExternalStore(store.subscribe, () => store.data.online)
+  const online = useSyncExternalStore(store.subscribe, () => store.data.online || store.data.quiet)
   // Bind the action to the rights that displayed the card or list row. After
   // loss and restoration the very same run can be visible again.
   useGrant(j.thread_id)
@@ -398,7 +399,7 @@ async function cancel(j: Job, granted: () => boolean) {
   const key = attempt(j)
   const current = () => lists.get(thread)?.find(job => job.id === id && job.run_id === run_id)
   const active = current()
-  if (!permitted() || !store.data.online || !run_id || !active?.cancellable || !live(active) || active.cancel || requests.get(key)?.state === 'sending') return
+  if (!permitted() || !(store.data.online || store.data.quiet) || !run_id || !active?.cancellable || !live(active) || active.cancel || requests.get(key)?.state === 'sending') return
   // A thread removal can retire a request without changing the viewer. Its
   // reply must never complete or clear a later request under the same key.
   const sending = { state: 'sending' } as const
@@ -406,9 +407,9 @@ async function cancel(j: Job, granted: () => boolean) {
   requests.set(key, sending)
   tell(key)
   try {
-    const { job } = await call<{ job: Job }>(`/client/threads/${thread}/jobs/${encodeURIComponent(id)}/cancel`, {
+    const { job } = await whenHubAnswers(() => call<{ job: Job }>(`/client/threads/${thread}/jobs/${encodeURIComponent(id)}/cancel`, {
       method: 'POST', json: { run_id }, signal: AbortSignal.timeout(15_000),
-    })
+    }), { again: false, within: STOP_WAIT_MS, gone: () => (owns() ? undefined : '') })
     if (!owns()) return
     const now = current()
     if (!now || !live(now) || now.cancel || !now.cancellable) return

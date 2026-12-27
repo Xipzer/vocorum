@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-in-view.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90000)
@@ -90,6 +91,42 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app']) {
     } finally { await p.context().close() }
   }, 45000)
 }
+
+for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: Cancel stands through a restart of the hub, and pressed in it goes once the hub is back`, async () => {
+  const x = await fixture(), touch = mode === 'phone', p = await f.page(mode, {}, { touch, ios: touch })
+  const sent: unknown[] = []
+  try {
+    const hub = await hubGap(f, p, touch)
+    await p.route(`**${x.path}`, (r) => { sent.push(r.request().postDataJSON()); return r.fallback() })
+    await f.go(p, x.hash)
+    const card = p.locator(x.card), stop = card.getByRole('button', { name: 'Cancel Review files' })
+    await stop.waitFor()
+    expect(await hub.restart(`${x.card} .job-stop`)).toEqual(['Cancel Review files'])
+    // On a phone it asks first: the question stands through the next restart, and its answer is as good as the press.
+    if (touch) {
+      await p.locator('.strip-count').tap()
+      const list = p.locator('.waiting-jobs')
+      await list.getByRole('button', { name: 'Cancel Review files' }).tap()
+      const answer = p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Job', exact: true })
+      await answer.waitFor()
+      const said = await hub.watch('.sheet.confirm')
+      await hub.away({ update: true })
+      await p.waitForTimeout(500)
+      expect(await said()).toHaveLength(1)
+      await answer.tap()
+    } else {
+      await hub.away({ update: true })
+      await stop.click()
+    }
+    await card.locator('.job-stop [data-on]').waitFor()
+    await p.waitForTimeout(500)
+    expect(sent).toEqual([])
+    await hub.back()
+    await expect.poll(() => sent).toEqual([{ run_id: x.run }])
+    await expect.poll(() => f.hub.jobs['open'].get(`${x.hash.slice(4)}\nreview`)?.job.cancel?.state).toBe('requested')
+    expect(await card.locator('.job-error').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!ready)('failed POST, explicit retry from the card, machine refusal and ordinary finish', async () => {
   const x = await fixture()

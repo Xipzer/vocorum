@@ -25,6 +25,8 @@ vi.mock('../web/src/store.ts', () => ({ store: {
 // What the device keeps of them has a test of its own; it needs a real window.
 vi.mock('../web/src/last-read.ts', () => ({ lastRead: (_: string, now: () => unknown) => { harness.keeps = now; return { get: () => harness.kept && { value: harness.kept }, set: (kept: typeof harness.kept) => { harness.kept = kept }, drop: () => {} } } }))
 vi.mock('../web/src/api.ts', () => ({ call: harness.call, ApiError: class extends Error {} }))
+// How a press waits for the hub is told in job-cancel.browser.test.ts; here it is in reach.
+vi.mock('../web/src/hub-away.ts', () => ({ STOP_WAIT_MS: 0, whenHubAnswers: (act: () => unknown) => act() }))
 vi.mock('react', () => ({
   useEffect: (start: () => (() => void) | undefined) => { harness.leave = start() ?? (() => {}) }, useCallback: (fn: unknown) => fn,
   useSyncExternalStore: (subscribe: (fn: () => void) => () => void, snapshot: () => unknown) => {

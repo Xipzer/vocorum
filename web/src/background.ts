@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type BackgroundItem, type SessionSummary, type ThreadBackground } from './api.ts'
 import { steadyEnds } from '../../src/ends.ts'
+import { whenMissSaid } from './hub-away.ts'
 import { sameMoment } from './run-clock.ts'
 import { store, useGrant, useStore } from './store.ts'
 
@@ -51,11 +52,12 @@ export function useThreadBackground(thread: string, on: boolean, open: string | 
   const want = on && known && count > 0
   useEffect(() => {
     if (!want) return
-    let live = true, asking = false, timer = 0
+    let live = true, asking = false, timer = 0, missed: number | undefined, unsaid = () => {}
     const ask = async () => {
       window.clearTimeout(timer)
       if (asking || document.hidden) return
       asking = true
+      unsaid()
       try {
         const answer = await api.threadBackground(thread, open)
         if (!live) return
@@ -63,9 +65,10 @@ export function useThreadBackground(thread: string, on: boolean, open: string | 
         keep({ items, of })
         // Another one's output never stands under the one opened now; its own last stays until the next is there.
         setTold((was) => ({ items, opened: answer.opened ?? (was?.of === of && was.opened?.id === open ? was.opened : undefined), of }))
+        missed = undefined
         setFailed(false)
       } catch {
-        if (live) setFailed(true)
+        if (live) unsaid = whenMissSaid(() => setFailed(true), missed ??= performance.now())
       } finally {
         asking = false
         if (live) timer = window.setTimeout(ask, EVERY_MS)
@@ -77,6 +80,7 @@ export function useThreadBackground(thread: string, on: boolean, open: string | 
     document.addEventListener('visibilitychange', back)
     return () => {
       live = false
+      unsaid()
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', back)
     }

@@ -201,6 +201,14 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
   const failed = none && logs.every((l) => l.retry)
   // Why one has no line comes under the machines and goes again: the lines below go along in one move.
   const said = useGrows<HTMLDivElement>()
+  // With that line, or another height of the window, the newest line stays the last one in view.
+  useLayoutEffect(() => {
+    const el = body.current
+    if (!el) return
+    const seen = new ResizeObserver(() => { if (end.current) el.scrollTop = el.scrollHeight })
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [none])
   const where = [...new Set(chosen.map((r) => machineName(r.source)))]
 
   const unread = <Outline label="Loading the log">{UNREAD.map((of, i) => <div key={i} className="log-row"><span className="log-at num"><Unread of="12:41:07" /></span>{several && <span className="log-source"><Unread of="Studio" /></span>}<span className="log-text"><Unread of={of} /></span></div>)}</Outline>

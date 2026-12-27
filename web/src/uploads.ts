@@ -12,6 +12,7 @@ import { onBytesLost } from './device-db.ts'
 import { byName, leaves, leftMoved } from './left-behind.ts'
 import { createDraftFiles, sends, uploadedAs, uploadName, type DraftFile, type Fetched } from './draft.ts'
 import { haptic } from './haptics.ts'
+import { whenMissSaid } from './hub-away.ts'
 import { holdPlace, ended, keepVoice } from './voice-outbox.ts'
 import * as outbox from './outbox.ts'
 import { atRest, goesSmall, isLarge, isPhoto, lineSpeed, LONGEST, onSizeChange, shrunk, WEAK, wentUp } from './photo-size.ts'
@@ -133,6 +134,7 @@ export const draftFiles = createDraftFiles({
   onLost: (draft, name) => { if (draft.startsWith('draft:')) store.fail(`${name} could not be restored to your draft.`) },
   // No connection, or the hub restarting: the file waits and goes again, as a typed message does.
   unreached: outbox.unreached,
+  told: whenMissSaid,
   library: async () => {
     const library = await photoLibrary()
     return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key, begun, less) => library.upload(id, filename, measured(progress), inParts(key, filename), begun, less) }
