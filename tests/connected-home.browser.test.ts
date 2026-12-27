@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { behaviour, startFold } from './fold-kit.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
+import { hubGap } from './hub-gap.ts'
 
 test('the first steps go with the second device, not with the first agent', async () => {
   const t = await startTestHub()
@@ -34,7 +35,7 @@ for (const phone of [false, true]) {
       const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' }, phone ? { ios: true } : { windows: true })
       // What else this computer could do is not asked here (extras.browser.test.ts).
       await p.route('**/client/{talk/setup,setup/extras}', (r) => r.fulfill({ status: 404, json: {} }))
-      const here = `#/c/${home.id}`
+      const here = `#/c/${home.id}`, gap = await hubGap(f, p, true)
       await f.go(p, here)
       const box = p.locator('.composer textarea')
       await box.fill('Still a draft')
@@ -97,6 +98,7 @@ for (const phone of [false, true]) {
       await publish()
       await create.waitFor()
       expect(await help.allTextContents()).toEqual([expect.stringMatching(/one-off.*start a new project/i)])
+      expect(await gap.restart('.start-project'), 'it went or changed as the hub restarted').toHaveLength(1)
       await demo.bot.destroy()
       await expect.poll(() => hub.machineProjects.available('workstation')).toBe(false)
       await publish()

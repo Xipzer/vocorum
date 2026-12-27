@@ -10,8 +10,9 @@ export function visibleHome(state: HubState | null) {
   return state.channels.some(c => c.id === home.channel_id && c.type === 0 && (c.guild_id ?? state.guild.id) === guild) ? home : null
 }
 
+// As long as nothing says that the hub is away (`quiet`), a restart above all, his computers are what they were.
 export function liveFleet(d: typeof store.data) {
-  return d.state?.hub_owner === true && d.online && !d.presencePending && !d.pendingAccess && d.sessionsRead
+  return d.state?.hub_owner === true && (d.quiet || (d.online && !d.presencePending)) && !d.pendingAccess && d.sessionsRead
 }
 
 export function onlineHome(d: typeof store.data) {
