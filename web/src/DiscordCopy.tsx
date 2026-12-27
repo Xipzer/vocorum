@@ -40,7 +40,8 @@ function useCopy(owner: boolean, scope: string) {
   const access = useStore(d => d.viewerVersion)
   const viewer = store.settingsViewer()
   const { copy, saving, unread } = useSyncExternalStore(subscribe, () => current)
-  const nowhere = useStore(d => noAgentYet(d) || d.state?.discord === false)
+  // A machine's bot that joins from Discord is told at once, the rest with the next state.
+  const nowhere = useStore(d => noAgentYet(d) || (d.state?.discord === false && !Object.keys(d.state.machine_bots ?? {}).length))
   // Once shown it stays: turned off here, it does not go from under the finger.
   const shown = useRef(false)
   if (!nowhere || (copy && (copy.hub || Object.values(copy.channels).some(Boolean)))) shown.current = true

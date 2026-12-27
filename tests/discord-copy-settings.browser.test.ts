@@ -80,6 +80,21 @@ for (const [what, without] of Object.entries({ 'no agent': { machines: [], agent
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a machine that joins from Discord while the app is open brings the switch', async () => {
+  const p = await f.page('desktop')
+  try {
+    await rewriteState(p, s => ({ ...s, discord: false, machine_bots: {} }))
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.side-title').click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
+    const sw = p.getByRole('switch', { name: 'Copy conversations to Discord' })
+    await p.getByText('Server icon').first().waitFor()
+    expect(await sw.count()).toBe(0)
+    f.hub.events.send('MACHINE_BOTS_UPDATE', { machine: 'workstation', discord_user_id: '900000000000000077', name: 'Workstation', color: null }, {})
+    await sw.waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('Server settings wait for the hub, and report a failed change', async () => {
   const { p, dialog: steps } = await serverSettings('phone')
   const answer = Promise.withResolvers<void>()
