@@ -96,6 +96,8 @@ What each system needs:
   (no admin needed). WebView2 ships with Windows 10 and 11; the installer fetches it from
   Microsoft where it is missing, and the app says so if it was removed later.
 - **macOS and iPhone:** Xcode. Builds a `.app` and a `.dmg`, and the iPhone app.
+  `bash ios-icons.sh install`, run in `src-tauri` after `cargo tauri ios init`, gives the iPhone
+  app Vocorum's icons and launch screen in place of Tauri's.
   For alerts that arrive while the iPhone app is closed, run
   `python3 alerts/ios/project.py <version> <build number>` between
   `cargo tauri ios init` and `cargo tauri ios build`. It needs `xcodegen` and an Apple
