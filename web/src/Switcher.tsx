@@ -19,6 +19,7 @@ import { native } from './native.ts'
 import { askWords, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { useTip } from './tips.tsx'
+import { asTyped } from '../../src/letters.ts'
 
 type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; of?: Channel; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
 
@@ -34,8 +35,8 @@ export const recentVisits = (): string[] => JSON.parse(localStorage.getItem(rece
 
 // Higher is better: whole-word start, then substring, then near it: the beginnings of words in their order ("voc
 // touch", "vct") or letters left out ("vcrum"), close together. Nearly every long title has any word's letters somewhere.
-export function score(text: string, q: string) {
-  const t = text.toLowerCase()
+export function score(text: string, typed: string) {
+  const t = asTyped(text), q = asTyped(typed)
   if (!q) return 1
   if (t.startsWith(q)) return 100
   const at = t.indexOf(q)

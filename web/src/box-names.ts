@@ -1,5 +1,6 @@
 // A person, a role or a channel put into the message box, or standing in a message that is edited, reads there
 // as its name, as in Discord: "@Sam", never "<@1234>". What is sent, scheduled or saved has the id again.
+import { SAME_WORD } from '../../src/letters.ts'
 import { keepText } from './keep-text.ts'
 import { writer } from './input-owner.ts'
 import { nameOfChannel, nameOfUser, roleById } from './store.ts'

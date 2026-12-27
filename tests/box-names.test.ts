@@ -86,6 +86,17 @@ test('and is by name wherever that can be', () => {
   expect([boxWords('<@1> ', A, 'o', 'n'), boxWords('<@1>', A, ' ', 'n'), boxWords('<@1>', A, '`', '`'), boxWords('<@1>', A, ' ', ',')]).toEqual(['<@1> ', '<@1>', '<@1>', '@Sam'])
 })
 
+test('where a script puts no space between words a name may touch them', () => {
+  show({ 1: 'Sam', 2: '小明', 3: '小明天', 4: 'สมชาย', 5: 'राम' })
+  for (const [text, shown] of [['<@1>你好', '@Sam你好'], ['看<#71>的报告', '看#general的报告'], ['问<@2>，还有<@2>吗', '问@小明，还有@小明吗'], ['ถาม<@4>หน่อย', 'ถาม@สมชายหน่อย'], ['и<@1>', 'и<@1>'], ['<@5>ी', '<@5>ी']] as const) {
+    expect(boxWords(text, A)).toBe(shown)
+    expect(sentWords(shown, A)).toBe(text)
+  }
+  // Two names that would read as one stay who they are.
+  boxWords('<@3>', A)
+  expect(sentWords(boxWords('<@2>天', A), A)).toBe('<@2>天')
+})
+
 test('nobody\'s name takes the place of @everyone, @here or @silent', () => {
   show({ 1: 'everyone', 2: 'Silent', 3: 'here' }, { 4: 'Here', 5: 'Crew' })
   expect(boxWords('<@1> <@2> <@3> <@&4> <@&5>', A)).toBe('<@1> <@2> <@3> <@&4> @Crew')

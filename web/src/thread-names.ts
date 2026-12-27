@@ -3,6 +3,7 @@
 
 import type { Channel } from './api.ts'
 import { plain } from './text.ts'
+import { asTyped } from '../../src/letters.ts'
 
 /** The first title, when the thread has since been renamed; else null. */
 export function wasTitle(thread: Pick<Channel, 'name' | 'original_title'>): string | null {
@@ -25,8 +26,9 @@ export function called(c: Channel, lower: string): boolean {
 }
 
 export function matchesTitle(c: Channel, lower: string, label?: string): boolean {
-  return !lower || (label ?? plain(c.name ?? '')).toLowerCase().includes(lower) ||
-    earlierTitles(c).some(name => plain(name).toLowerCase().includes(lower))
+  const typed = asTyped(lower)
+  return !typed || asTyped(label ?? plain(c.name ?? '')).includes(typed) ||
+    earlierTitles(c).some(name => asTyped(plain(name)).includes(typed))
 }
 
 export const LIFECYCLE_TEXT = { live: 'Live', routine: 'Routine', done: 'Done' } as const

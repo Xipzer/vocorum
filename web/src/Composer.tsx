@@ -79,6 +79,7 @@ import { WaitLine } from './WaitRing.tsx'
 import { Tip } from './tips.tsx'
 import { fits } from './window-fits.ts'
 import { media } from './breakpoints.ts'
+import { TYPED_NAME, asTyped } from '../../src/letters.ts'
 
 const NO_FILES = 'You can’t attach files here'
 
@@ -504,7 +505,7 @@ const toned = () => {
   return (emoji: string) => (tone ? withTone([emoji, ''], tone)[0] : emoji)
 }
 function tokenAt(text: string, caret: number): { trigger: '@' | '#' | ':'; query: string; start: number } | null {
-  const m = /(?:^|[\s(])(?:([@#])([\w.-]{0,32})|:([\w.+-]{2,32}))$/.exec(text.slice(0, caret))
+  const m = TYPED_NAME.exec(text.slice(0, caret))
   if (!m) return null
   const query = m[2] ?? m[3]!
   return { trigger: (m[1] ?? ':') as '@' | '#' | ':', query: query.toLowerCase(), start: caret - query.length - 1 }
@@ -1640,13 +1641,13 @@ export function Composer({
       // The roles this person may mention here, as Discord: a mentionable one, or any with Mention Everyone.
       const any = can(P.MENTION_EVERYONE, channelId)
       const roles = rolesIn(hub, store.channel(channelId))
-        .filter((r) => (r.mentionable || any) && r.name.toLowerCase().includes(q))
+        .filter((r) => (r.mentionable || any) && asTyped(r.name).includes(asTyped(q)))
         .slice(0, 3)
         .map((r) => ({ key: r.id, label: r.name, hint: 'Everyone with this role', insert: `<@&${r.id}> `, glyph: <span style={r.color ? { color: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}>@</span> }))
       // Only who is here, as Discord: this server's people, or the two of a direct message. Ten rows
       // in all, and the roles and @everyone keep theirs.
       const people = peopleIn(hub, store.channel(channelId))
-        .filter((u) => (u.global_name ?? '').toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
+        .filter((u) => asTyped(`${u.global_name ?? ''}\n${u.username}`).includes(asTyped(q)))
         .slice(0, 10 - roles.length - everyone.length)
         .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? u.username : undefined, insert: `<@${u.id}> `, glyph: <Avatar immediate id={u.id} name={u.global_name ?? u.username} size="inline" version={u.avatar} /> }))
       return [...people, ...roles, ...everyone]

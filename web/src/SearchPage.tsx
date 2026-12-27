@@ -36,6 +36,7 @@ import { keepPlace, takePlace } from './list-place.ts'
 import { useLineGlide } from './line-glide.ts'
 import { restTop, useRowsGlide } from './rows-glide.ts'
 import { cutTo } from '../../src/signs.ts'
+import { asTyped } from '../../src/letters.ts'
 
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
@@ -214,7 +215,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   }, [state, inChannel, guildId, guildChannels])
   const threads = useMemo(() => (channel ? (state?.threads ?? []).filter((t) => t.parent_id === channel.id && THREAD_TYPES.has(t.type)) : []), [state?.threads, channel])
   const matchedThreads = tab === 'threads' ? threads.filter(t => matchesTitle(t, text.toLowerCase())) : []
-  const like = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase())
+  const like = (s: string) => !text || asTyped(s).includes(asTyped(text))
   const matchedPlaces = tab !== 'channels' && tab !== 'recent' ? [] : guildPlaces.filter((c) => (text ? matchesTitle(c, text.toLowerCase()) : !c.thread_metadata?.archived))
   // Each person under the name every list gives them: a machine's own bot is that machine (memberName).
   // A pick filters by author (from:), so a bot shared by several machines is one row under its own
@@ -441,7 +442,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     if (!typing) return []
     const [, key, raw] = typing as unknown as [string, string, string]
     const part = raw.replace(/^"|"$/g, '')
-    const like = (s: string) => s.toLowerCase().includes(part.toLowerCase())
+    const like = (s: string) => asTyped(s).includes(asTyped(part))
     switch (key.toLowerCase()) {
       case 'from':
         return people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).slice(0, 8).map((u) => ({ value: u.username, label: u.global_name ?? u.username, hint: u.username, user: u.id }))

@@ -129,6 +129,7 @@ import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill 
 import { LoadingMark, Splash } from './LoadingRows.tsx'
 import { columnSlides } from './column-slides.ts'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
+import { asTyped } from '../../src/letters.ts'
 
 initColumns()
 import { CountBadge } from './CountBadge.tsx'
@@ -2789,7 +2790,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
     .filter(isDm)
     .filter((c) => !shut(c))
     .map((c) => ({ c, user: dmUser(c, me), name: dmName(c, me) }))
-    .filter(({ user, name }) => !q || `${name} ${user?.username ?? ''}`.toLowerCase().includes(q))
+    .filter(({ user, name }) => !q || asTyped(`${name} ${user?.username ?? ''}`).includes(asTyped(q)))
     // Manual order for pinned conversations, newest message for the rest.
     .sort((a, b) => {
       const fa = favourites.indexOf(a.c.id), fb = favourites.indexOf(b.c.id)

@@ -8,6 +8,7 @@ import { mediaType } from './media-type.ts'
 import { MENTIONS_AT_MOST } from './mention-limit.ts'
 import { callOf } from './dm-calls.ts'
 import { componentText } from './message-words.ts'
+import { asIndexed, asTyped, closeWritten, OTHER_GLOB, WORDS } from './letters.ts'
 import { isVoice } from './mirror-voice.ts'
 import { apostrophes } from './apostrophes.ts'
 import { displayText } from './hidden-words.ts'
@@ -152,8 +153,8 @@ export function parseQuery(input: string, zone?: string | null): SearchQuery {
 
 export function ftsExpression(query: SearchQuery): string | null {
   const quote = (s: string) => `"${s.replace(/"/g, '""')}"`
-  const words = query.text.map((word) => word.replace(/[^\p{L}\p{N}_-]+/gu, ' ').trim()).filter((w) => /[\p{L}\p{N}]/u.test(w))
-  const parts = [...words.map((word) => `${quote(word)}*`), ...query.phrases.filter((p) => p.trim()).map(quote)]
+  const words = query.text.map((word) => asIndexed(word).replace(/[^\p{L}\p{N}\p{Co}_-]+/gu, ' ').trim()).filter((w) => /[\p{L}\p{N}]/u.test(w))
+  const parts = [...words.map((word) => `${quote(word)}*`), ...query.phrases.filter((p) => p.trim()).map((p) => quote(asIndexed(p)))]
   return parts.length ? parts.join(' AND ') : null
 }
 
@@ -173,7 +174,7 @@ function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachment
   const attachments = listedFiles({ attachments: JSON.parse(row.attachments) as Array<FileMark & { content_type?: string }>, components })
   const visible = getMessageVisibleText({ content: row.content, components })
   const texts = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? ''])]
-  const body = [...texts, ...attachments.map((a) => a.filename ?? '')].join('\n').trim()
+  const body = asIndexed([...texts, ...attachments.map((a) => a.filename ?? '')].join('\n').trim())
 
   const shown: SnippetPart[] = [modelWords(getMessageVisibleText({ content: withoutLines(row.content), components: coverBoxes(components) })), ...texts.slice(1), ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
   return { components, embeds, attachments, visible, body, shown }
@@ -213,8 +214,10 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
       return code === undefined ? '' : code.replace(/[\\<*_~`]/g, '\\$&')
     },
   )
-  const fold = (s: string) => (/^[\x00-\x7f]*$/.test(s) ? s : s.normalize('NFD').replace(/\p{M}/gu, '')).toLowerCase()
-  const split = (s: string) => [...fold(s).matchAll(/[\p{L}\p{N}_]+/gu)].map((m) => m[0])
+
+  if (closeWritten(body.slice(0, 400))) words *= 3
+  const fold = (s: string) => asTyped(asIndexed(s)).trim()
+  const split = (s: string) => [...fold(s).matchAll(/[\p{L}\p{N}\p{Co}_]+/gu)].map((m) => m[0])
   const typed = query.text.map(split).filter((w) => w.length)
   const phrases = query.phrases.map(split).filter((p) => p.length)
   const longest = Math.max(1, ...typed.map((p) => p.length), ...phrases.map((p) => p.length))
@@ -224,7 +227,7 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
     ?? typed.find((p) => p.every((w, k) => (k < p.length - 1 ? tokens[i + k]?.text === w : tokens[i + k]?.text.startsWith(w))))
 
   let next = 0, found = false
-  for (const m of body.matchAll(/<(?:@[!&]?|#)\d+>|(?:[\p{L}\p{N}_]|\\_)+/gu)) {
+  for (const m of body.matchAll(WORDS)) {
     tokens.push({ start: m.index, end: m.index + m[0].length, text: fold(m[0].replace(/\\_/g, '_')) })
     if (found) {
       if (tokens.length > next + words + longest) break
@@ -374,6 +377,19 @@ export class SearchIndex {
     await this.soundsAsFiles()
     await this.withoutThreadNames()
     await this.cutLinks()
+    await this.otherLetters()
+  }
+
+  private async otherLetters() {
+    let from = String((await this.db.execute("SELECT value FROM search_meta WHERE key = 'letters'")).rows[0]?.['value'] ?? '')
+    while (from !== 'all') {
+      const page = await this.hub.twin.readBeside<{ id: string; other: number }>('SELECT id, content GLOB ?1 OR components GLOB ?1 OR embeds GLOB ?1 OR attachments GLOB ?1 AS other FROM Message WHERE id > ?2 ORDER BY id LIMIT 500', [OTHER_GLOB, from])
+      if (this.stopped) return
+      for (const { id, other } of page) if (other) this.pending.add(id)
+      await this.settle()
+      from = page.at(-1)?.id ?? 'all'
+      await this.db.execute({ sql: "INSERT INTO search_meta (key, value) VALUES ('letters', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [from] })
+    }
   }
 
   private async withoutThreadNames() {

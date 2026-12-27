@@ -33,6 +33,7 @@ import { beforeInvite, hasInvite, inviteOption, reservedInvite } from './invite-
 import { isVocorum } from './vocorum-commands.tsx'
 import { because, failureText } from './failure.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { asTyped } from '../../src/letters.ts'
 
 const VALUE_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11])
 function watchKeyboard(change: () => void) {
@@ -445,28 +446,28 @@ export function useSlashCommand({
   }, [channelId, focused?.name, query, base?.name, catalogue, asked])
 
   // Choices for the focused option: static choices, true/false, channels, people, roles or the bot's autocomplete.
-  const typedText = focusedValue.toLowerCase()
+  const typedText = asTyped(focusedValue)
   const mentionText = typedText.replace(/^@/, '')
   const members = hub?.members?.[guildId] ? new Set(hub.members[guildId]!.map((m) => m.user_id)) : null
   const people = (): Choice[] =>
     (hub?.users ?? [])
-      .filter((u) => (!members || members.has(u.id)) && ((u.global_name ?? '').toLowerCase().includes(mentionText) || u.username.toLowerCase().includes(mentionText)))
+      .filter((u) => (!members || members.has(u.id)) && asTyped(`${u.global_name ?? ''}\n${u.username}`).includes(mentionText))
       .slice(0, 10)
       .map((u) => ({ name: `@${u.global_name ?? u.username}`, value: u.id, hint: u.username, glyph: <Avatar immediate id={u.id} name={u.global_name ?? u.username} size="inline" version={u.avatar} /> }))
   const roles = (): Choice[] =>
     (hub?.roles?.[guildId] ?? [])
-      .filter((r) => r.name.replace(/^@/, '').toLowerCase().includes(mentionText))
+      .filter((r) => asTyped(r.name.replace(/^@/, '')).includes(mentionText))
       .map((r) => ({ name: r.name.startsWith('@') ? r.name : `@${r.name}`, value: r.id, hint: 'Role', glyph: '@' }))
   // A choice already in the box lists them all, so the others can be picked instead.
   const chosenAlready = Boolean(focused && focused.choices?.some((c) => c.name === at?.value))
   const listed: Choice[] = !focused || closed === focused.name
     ? []
     : focused.choices?.length
-      ? focused.choices.filter((c) => chosenAlready || c.name.toLowerCase().includes(typedText))
+      ? focused.choices.filter((c) => chosenAlready || asTyped(c.name).includes(typedText))
       : focused.type === 5
         ? [{ name: 'True', value: 'true' }, { name: 'False', value: 'false' }]
         : focused.type === 7
-          ? channels.filter((c) => c.name.toLowerCase().includes(typedText.replace(/^#/, ''))).map((c) => ({ name: `#${c.name}`, value: c.id }))
+          ? channels.filter((c) => asTyped(c.name).includes(typedText.replace(/^#/, ''))).map((c) => ({ name: `#${c.name}`, value: c.id }))
           : focused.type === 6
             ? people()
             : focused.type === 8

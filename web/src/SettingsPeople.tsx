@@ -33,6 +33,7 @@ import { focusHome } from './live-rows.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { archOf, downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
 import { fits } from './window-fits.ts'
+import { asTyped } from '../../src/letters.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -1047,7 +1048,7 @@ export function MembersPage({ state, invite }: { state: HubState; invite?: Invit
   // Discord's Search Members: by display name or username.
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  const shown = q ? sorted.filter((m) => { const u = user(m.user_id); return [u?.global_name, u?.username, m.nick].some((n) => n?.toLowerCase().includes(q)) }) : sorted
+  const shown = q ? sorted.filter((m) => { const u = user(m.user_id); return [u?.global_name, u?.username, m.nick].some((n) => n && asTyped(n).includes(asTyped(q))) }) : sorted
   return (
     <Page title="Members">
       {mayInvite(state, ctx.guild.id, true) && <InvitePerson key={store.settingsViewer()} ctx={ctx} state={state} first={invite} />}

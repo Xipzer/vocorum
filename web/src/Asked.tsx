@@ -20,6 +20,7 @@ import { STATE_WORDS } from './state-words.ts'
 import { machineName, nameVersion, store, useStore } from './store.ts'
 import { ageIn, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
+import { asTyped } from '../../src/letters.ts'
 
 export const hasAsked = () => store.data.state?.features?.includes('asks') === true
 const EVERY = 30_000, DAYS = 14
@@ -114,7 +115,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
 
   if (!reply) return failed ? <NotLoaded reads={again} meanwhile={<div className="today"><Outlines of="ask" label="Loading what you asked" /></div>}>Couldn&apos;t load what you asked.</NotLoaded> : <div className="today"><Outlines of="ask" label="Loading what you asked" /></div>
   const want = query.trim().toLowerCase()
-  const list = reply.asks.filter((a) => !trivial(a) && (!want || `${names(a.words)} ${a.note ?? ''} ${names(a.title)}`.toLowerCase().includes(want)))
+  const list = reply.asks.filter((a) => !trivial(a) && (!want || asTyped(`${names(a.words)} ${a.note ?? ''} ${names(a.title)}`).includes(asTyped(want))))
   return (
     <div className="today asked">
       {failed && <NotLoaded line reads={again} meanwhile={null}>Couldn&apos;t load what you asked.</NotLoaded>}
