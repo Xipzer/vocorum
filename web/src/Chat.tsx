@@ -1967,7 +1967,7 @@ const MessageItem = memo(function MessageItem({
         ) : null}
         {picker && <EmojiPicker multiple anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => { if (!mineOn(e)) void toggle(e) }} onClose={() => setPicker(null)} />}
         {tapPicker && <EmojiPicker anchor={tapPicker} guildId={store.guildOf(channelId)} onPick={setDoubleTap} onClose={() => setTapPicker(null)} />}
-        {!feed && (message as Message & { thread?: { id: string } }).thread?.id !== channelId && message.id !== channelId && <StarterThread messageId={message.id} threadId={(message as Message & { thread?: { id: string } }).thread?.id} ctx={ctx} />}
+        {!feed && (message as Message & { thread?: { id: string } }).thread?.id !== channelId && message.id !== channelId && <StarterThread message={message} channelId={channelId} ctx={ctx} />}
       </div>
       {/* What a long press opens, for VoiceOver (and the iPhone's other ways in): not shown, out of the Tab order. */}
       {!privateReply && <button className="visually-hidden" tabIndex={-1} aria-label="More actions" onClick={(e) => openMenu(below(e.currentTarget))} />}
@@ -2271,12 +2271,23 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
   )
 }
 
-// A message that seeded a thread (the thread has the message's id) carries its card, as in Discord.
-function StarterThread({ messageId, threadId, ctx }: { messageId: string; threadId?: string; ctx: MarkdownContext }) {
+// A message that seeded a thread (the thread has the message's id) carries its card, as in Discord. So does a command's
+// answer that names the thread the command made ("Created new thread #hi"), where no message of the chat began that one.
+function StarterThread({ message, channelId, ctx }: { message: Message & { thread?: { id: string } }; channelId: string; ctx: MarkdownContext }) {
+  const made = message.thread ? undefined : madeBy(message), id = message.thread?.id ?? made ?? message.id
   // Asked by every message row on every event.
-  const thread = useStore((d) => d.state && byId(d.state.threads, threadId ?? messageId))
+  const thread = useStore((d) => {
+    const thread = d.state && byId(d.state.threads, id)
+    return made && (thread?.parent_id !== channelId || d.messages[channelId]?.list.some((m) => m.id === made)) ? undefined : thread
+  })
   if (!thread) return null
   return <ThreadCard id={thread.id} name={plain(thread.name ?? '', ctx.userName, ctx.channelName)} thread={thread} ctx={ctx} />
+}
+const madeBy = (message: Message) => {
+  const by = message.author.bot ? message.interaction_metadata ?? message.interaction : undefined
+  const [named, more] = by ? [...(message.content ?? '').matchAll(/<#(\d+)>/g)].map((m) => m[1]!) : []
+  const after = by && named && !more ? snowflakeTime(named) - snowflakeTime(by.id) : -1
+  return after >= 0 && after < 60_000 ? named : undefined
 }
 
 function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; thread?: Channel; ctx: MarkdownContext }) {

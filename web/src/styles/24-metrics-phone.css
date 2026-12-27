@@ -275,6 +275,10 @@ html:not([data-desktop]) {
   .message:has(.reply-preview) .thread-spine {
     top: calc(var(--row-pad) + 85px);
   }
+  /* Who used a command is one line. */
+  .message:has(.reply-preview .used-command) .thread-spine {
+    top: calc(var(--row-pad) + 65px);
+  }
   .message.thread-created .thread-spine {
     width: calc(var(--gutter) - 51px);
     top: calc(var(--row-pad) + 24px);
