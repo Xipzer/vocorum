@@ -137,6 +137,27 @@ for (const [kind, touch] of [['finger, phone', true], ['mouse, computer', false]
   })
 }
 
+test.runIf(behaviour)('mouse, computer: a row dragged elsewhere is not pressed by a right click where the drag began', async () => {
+  const p = await f.page('desktop', {}, { motion: 'reduced' })
+  try {
+    await f.go(p, '#/x/terminal')
+    const row = await listedThread(p, 'Tide tables'), before = await open(p), menu = p.getByRole('menuitem').first()
+    await p.waitForTimeout(700)
+    await row.evaluate((el: HTMLElement) => { el.draggable = true })
+    await clicks(p)
+    const { x, y, width, height } = (await row.boundingBox())!
+    await row.dragTo(await listedThread(p, 'Rope store'))
+    await pushDown(row)
+    await p.waitForTimeout(100)
+    await p.mouse.click(x + width / 2, y + height / 2, { button: 'right' })
+    await menu.waitFor()
+    await p.waitForTimeout(500)
+    expect(await heard(p)).toEqual([])
+    expect(await open(p)).toBe(before)
+    expect(await menu.isVisible()).toBe(true)
+  } finally { await p.context().close() }
+})
+
 test.runIf(behaviour && engine === 'chromium')('a finger whose touch the app refused presses nothing, moved or not', async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })
   try {

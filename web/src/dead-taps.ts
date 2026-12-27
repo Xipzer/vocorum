@@ -106,6 +106,8 @@ if (typeof window !== 'undefined') {
   listen(window, 'touchstart', touch, heard)
   listen(window, 'touchend', touch, heard)
   window.addEventListener('pointercancel', () => (press = null), heard)
+  // WebKit never says that a drag took the pointer: the next lift near its start would press what he dragged.
+  window.addEventListener('dragstart', () => (press = null), heard)
   window.addEventListener('pointerup', (e) => {
     const p = press
     if (!p || p.id !== e.pointerId) return
