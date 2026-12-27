@@ -15,6 +15,7 @@ import type { Duplex, Readable } from 'node:stream'
 import { P, readable } from './access.ts'
 import { HttpError } from './auth.ts'
 import { LOCAL_COOKIE, SESSION_COOKIE } from './auth.ts'
+import { REFUSAL_HEADERS, refusalPage } from './first-page.ts'
 import type { Hub } from './hub.ts'
 
 export type SiteStatus = 'running' | 'stopped' | 'unknown'
@@ -276,8 +277,7 @@ export class WorkspaceSites {
 
   private fail(res: http.ServerResponse, status: number, message: string) {
     if (res.headersSent) return void res.destroy()
-    const text = `<!doctype html><meta charset="utf-8"><title>Site</title><body style="font:15px system-ui;margin:2em;color:#555">${message.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</body>`
-    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(text)
+    res.writeHead(status, REFUSAL_HEADERS).end(refusalPage(message, '', res.req.headers['user-agent'], status === 502 ? 'there' : 'here'))
   }
 
   // GET /hub/workspace/sites (a machine's bot): everything it published, every thread, so an

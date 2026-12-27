@@ -13,6 +13,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { P } from './access.ts'
 import { askedRange } from './attachments.ts'
 import { HttpError } from './auth.ts'
+import { overLink } from './first-page.ts'
 import type { Hub } from './hub.ts'
 import type { InStatement } from './sqlite.ts'
 import { encodedRuns, maskSecrets } from './mask-secrets.ts'
@@ -574,7 +575,7 @@ export class WorkspaceItems {
     let filename = ''
     try { filename = decodeURIComponent(rawName) } catch { return plain(404) }
     const row = /^\d{1,20}$/.test(id) ? await this.hub.store.getAttachment(id) : null
-    if (!row || row.filename !== filename || row.contentType !== 'text/html' || !row.uploadedBy.startsWith('workspace:') || !this.hub.attachments.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm'))) return plain(404)
+    if (!row || row.filename !== filename || row.contentType !== 'text/html' || !row.uploadedBy.startsWith('workspace:') || !this.hub.attachments.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm'))) return overLink(req, res) || plain(404)
     if (more.length) return plain(404)
     const pages = this.hub.attachments.pages
     if (of !== undefined && of !== 'frame') {

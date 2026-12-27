@@ -105,6 +105,7 @@ import { Schedules } from './schedules.ts'
 import { SecretAsks } from './secret-asks.ts'
 import { Vault } from './vault.ts'
 import { DiscordCopySwitch } from './discord-copy.ts'
+import { noAccessPage, REFUSAL_HEADERS } from './first-page.ts'
 import { Fixtures } from './fixtures.ts'
 import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
 import { Telemetry } from './telemetry.ts'
@@ -182,8 +183,6 @@ const GRACE_MS = 500
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 
-// For a browser of someone who is nobody here (any more).
-const NO_ACCESS = "<h1>You don't have access here</h1><p>If this is a mistake, ask the person who invited you.</p>"
 // What an unknown Tailscale account may call: the sign-in state and pairing.
 const FIRST_PAIRING = new Set(['/client/auth/status', '/client/auth/register/options', '/client/auth/register/verify', '/client/auth/app/register'])
 
@@ -1449,7 +1448,8 @@ export class Hub {
       return await serveStatic(req, res, pathname, this.api.webDir, pathname.startsWith(VIEW_PAGE) ? viewHeaders(this.allowedOrigins) : securityHeaders(this.workspace.sites.frameOrigins()))
     } catch (error) {
       if (error instanceof NotAMember && !res.headersSent && req.method === 'GET' && /\btext\/html\b/.test(req.headers.accept ?? '') && !(req.url ?? '').startsWith('/client/')) {
-        return sendSmallPage(res, 403, NO_ACCESS)
+        // A browser of someone who is nobody here (any more).
+        return void res.writeHead(403, REFUSAL_HEADERS).end(noAccessPage(req.headers['user-agent']))
       }
       sendError(res, error)
     }

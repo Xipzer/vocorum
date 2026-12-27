@@ -20,6 +20,7 @@ import type { Download } from './app-releases.ts'
 import { HttpError } from './auth.ts'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
+import { firstPage } from './first-page.ts'
 import { listenAt } from './open-door.ts'
 import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
 import { AT_ONCE, HELD_MB, WIDE, wideUploads } from './upload-window.ts'
@@ -194,36 +195,44 @@ function platformOf(userAgent: string): Platform {
   return 'other'
 }
 
-// The app's own look, written out: near-black, one cyan accent, Discord's auth card.
+// What this page has beside the picture (first-page.ts): the ways on as rows of cards, each step with its number, as in the app.
 const ENROL_CSS = `
-:root{color-scheme:dark}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:#121214;color:#efeff1;font:400 16px/22px -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;display:flex;justify-content:center;padding:32px 16px}
-main{width:100%;max-width:480px}
-.card{background:#1a1a1e;border:1px solid #323237;border-radius:8px;padding:32px}
-h1{margin:0;font-weight:700;font-size:24px;line-height:30px;color:#fbfbfb;text-align:center}
-.sub{margin:8px 0 24px;color:#abacb2;text-align:center}
-h2{margin:24px 0 12px;font-weight:600;font-size:14px;line-height:18px;color:#abacb2}
-ol{list-style:none;margin:0;padding:0;counter-reset:step}
-li{counter-increment:step;position:relative;padding:0 0 16px 36px;min-height:40px}
-li::before{content:counter(step);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:#2e2e33;color:#fbfbfb;font-weight:600;font-size:13px;line-height:24px;text-align:center}
-b{color:#fbfbfb;font-weight:600}
-a{color:#4d96ee;text-decoration:none}
-.button{display:block;margin:0;padding:0 16px;height:44px;line-height:44px;border-radius:8px;background:#5865f2;color:#ffffff;font-weight:600;text-align:center}
-.button.second{background:#2e2e33;color:#fbfbfb}
-code{font:13px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:#efeff1;background:#1c1c20;border:1px solid #343439;border-radius:4px;padding:1px 4px;word-break:break-all}
-.check{display:flex;align-items:center;gap:12px;margin:0 0 8px;padding:12px;border-radius:8px;background:#242429;color:#abacb2;font-size:14px;line-height:18px}
-.dot{flex:none;width:20px;height:20px;border-radius:50%;background:#323237;position:relative}
-.dot .ok{position:absolute;inset:0}
-.code{font:600 20px/24px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;color:#fbfbfb;text-align:center;margin:16px 0 0}
-details{margin-top:24px;border-top:1px solid #323237;padding-top:16px}
-summary{cursor:pointer;color:#abacb2;font-size:14px}
-.fine{margin:24px 0 0;color:#81828a;font-size:13px;line-height:18px}
-.cmd{display:block;margin:8px 0 0;padding:8px;font:13px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:#efeff1;background:#1c1c20;border:1px solid #343439;border-radius:4px;white-space:pre-wrap;word-break:break-all;user-select:all}
-li:has(> .button)::before{top:10px}
+:root{--step:#818bf4;--second:rgb(255 255 255/.066)}
+@media (prefers-color-scheme:light){:root{--step:#4550d8;--second:rgb(151 151 159/.2)}}
+h1{margin-bottom:20px}
+.sub{margin:8px 0 0}
+h2{margin:28px 0 8px;font-weight:400;font-size:16px;line-height:20px;color:var(--text-muted)}
+h2+.sub{margin:0 0 12px;text-align:left}
+ol,ul{list-style:none;margin:0;padding:0;border-radius:12px;background:var(--group);overflow:hidden;counter-reset:step}
+li{counter-increment:step;position:relative;min-height:56px;padding:17px 16px 17px 56px}
+li::before{content:counter(step);position:absolute;left:12px;top:12px;width:32px;height:32px;border-radius:8px;background:rgb(88 101 242/.18);color:var(--step);font-weight:600;font-size:14px;line-height:32px;text-align:center}
+li+li::after{content:"";position:absolute;inset:0 0 auto 56px;height:1px;background:var(--group-line)}
+li>.sub{display:block;margin-top:6px;text-align:left}
+b{color:var(--text-strong);font-weight:600}
+a{color:var(--link);text-decoration:none}
+.button{display:block;height:40px;padding:0 16px;border-radius:8px;background:#028449;box-shadow:inset 0 0 0 1px rgb(255 255 255/.08);color:#fff;font-weight:600;font-size:15px;line-height:40px;text-align:center}
+.button.second{background:var(--second);color:var(--text-strong)}
+li>.button{margin:-9px -8px 0 0}
+li>.button:last-child{margin-bottom:-9px}
+code{font:13px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);background:var(--field-bg);border-radius:8px;box-shadow:inset 0 0 0 1px var(--line-raised)}
+.cmd{display:block;margin:8px 0 0;padding:10px 12px;white-space:pre-wrap;word-break:break-all;user-select:all;-webkit-user-select:all}
+.fine{margin:20px 0 0;color:var(--text-muted);font-size:14px;line-height:18px}
 .fine .cmd{margin:8px 0}
-.lead{margin:16px 0 24px;padding-bottom:16px;border-bottom:1px solid #323237}
-@media (max-width:520px){body{padding:24px 16px}.card{border:0;background:none;padding:0}}
+.check{display:flex;align-items:center;gap:12px;min-height:56px;margin:8px 0 0;padding:8px 16px 8px 18px;border-radius:12px;background:var(--group);color:var(--text-muted);font-size:14px;line-height:18px}
+.dot{flex:none;width:20px;height:20px;border-radius:50%;background:var(--group-line);position:relative}
+.dot .ok{position:absolute;inset:0}
+.code{margin:8px 0 0;padding:12px;border-radius:8px;background:var(--field-bg);box-shadow:inset 0 0 0 1px var(--line-raised);font:600 20px/24px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;color:var(--text-strong);text-align:center}
+.lead{margin-bottom:28px;padding-bottom:28px;border-bottom:1px solid var(--line-raised)}
+.lead h2{margin-top:0}
+ul li{padding-left:16px}
+ul li::before{display:none}
+ul li+li::after{left:16px}
+details{margin-top:28px;border-radius:12px;background:var(--group)}
+summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 16px;list-style:none;cursor:pointer;font-weight:500}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";flex:none;width:8px;height:8px;border:solid var(--text-muted);border-width:2px 2px 0 0;transform:rotate(45deg)}
+details[open] summary::after{transform:rotate(135deg)}
+details h2{margin:16px 16px 0}
 `
 
 export type Installer = { platform: string; version: string; file: string; size: number; sha256: string }
@@ -241,7 +250,7 @@ function installersSection(code: string, installers: Installer[]) {
     const kind = bundle ? `, ${BUNDLES[bundle] ?? bundle}` : ''
     return `<li><a href="/app/${code}/${encodeURIComponent(i.file)}">${xml(SYSTEMS[system] ?? system)} (${xml(arch)})${xml(kind)}, version ${xml(i.version)}</a> <span class="sub">${(i.size / 1_048_576).toFixed(1)} MB</span><code class="cmd">SHA-256 ${i.sha256}</code></li>`
   }
-  return `<h2>Or install the app</h2><p class="sub">Downloads work while your pairing code is valid. Check the SHA-256 after downloading if you like.</p><ul>${installers.map(row).join('')}</ul>`
+  return `<h2>Or install the app</h2><p class="sub">Downloads work while your pairing code is valid. Check the SHA&#8209;256 after downloading if you like.</p><ul>${installers.map(row).join('')}</ul>`
 }
 
 // The app for the visitor's own computer, first on the page (Native app first): its system's files,
@@ -262,7 +271,7 @@ function appFirst(code: string, installers: Download[], userAgent: string, appLi
   if (!mine.length) return ''
   const order = (i: Download) => (system === 'darwin' ? MAC_ORDER.indexOf(archOf(i.platform, i.file)) : 0)
   const label = (i: Download) => `Download for ${downloadLabel(i.platform, i.file)}`
-  const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i, n) => `<li><a class="button${n ? ' second' : ''}" href="${xml(i.url ?? `/app/${code}/${encodeURIComponent(i.file)}`)}">${xml(label(i))}</a>${i.version && i.size ? `<span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span>` : ''}</li>`).join('')
+  const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i) => `<li><a class="button" href="${xml(i.url ?? `/app/${code}/${encodeURIComponent(i.file)}`)}">${xml(label(i))}</a>${i.version && i.size ? `<span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span>` : ''}</li>`).join('')
   const which = system === 'darwin' && mine.length > 1 ? '<li>Not sure which? Apple menu, <b>About This Mac</b>: a line called Chip means Apple Silicon, Processor means Intel.</li>' : ''
   const unsigned = system === 'darwin' ? '<li>Open it. If macOS says it cannot check the app, open System Settings, Privacy and Security, and choose <b>Open Anyway</b>.</li>'
     : system === 'windows' ? '<li>Open it. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li>' : '<li>Open it.</li>'
@@ -290,7 +299,7 @@ export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent 
     ios: {
       title: 'iPhone and iPad',
       body: `<ol>
-<li><a class="button second" href="/vocorum.mobileconfig">Download the profile</a></li>
+<li><a class="button" href="/vocorum.mobileconfig">Download the profile</a></li>
 <li>Open Settings, tap <b>Profile Downloaded</b>, then <b>Install</b>.</li>
 <li>Settings, General, About, <b>Certificate Trust Settings</b>: turn on <b>Vocorum CA</b>.</li>
 ${named ? '' : '<li>Settings, General, VPN, DNS and Device Management, <b>DNS</b>: choose <b>Vocorum names</b>.</li>\n'}</ol>${check}`,
@@ -298,7 +307,7 @@ ${named ? '' : '<li>Settings, General, VPN, DNS and Device Management, <b>DNS</b
     mac: {
       title: 'Mac',
       body: `<ol>
-<li><a class="button second" href="/vocorum-mac.mobileconfig">Download the profile</a></li>
+<li><a class="button" href="/vocorum-mac.mobileconfig">Download the profile</a></li>
 <li>Open System Settings, General, <b>Device Management</b>, and install it. If Safari still warns, open Keychain Access, find <b>Vocorum CA</b> and set it to <b>Always Trust</b>.</li>
 ${named ? '' : `<li>In Terminal, map the hub's name:<code class="cmd">echo '${xml(hostsLine)}' | sudo tee -a /etc/hosts</code></li>\n`}</ol>${check}`,
     },
@@ -309,21 +318,24 @@ ${named ? '' : `<li>In Terminal, map the hub's name:<code class="cmd">echo '${xm
 ${named ? '' : `<li>Add this line to the hosts file:<code class="cmd">${xml(hostsLine)}</code></li>\n`}</ol>${check}`,
     },
   }
-  const mine = platformOf(userAgent)
-  const first = code ? appFirst(code, downloads ?? installers, userAgent, appLink, guest) : ''
-  const others = (Object.keys(steps) as Platform[]).filter((p) => p !== mine)
-  const section = (p: Platform) => `<h2>${steps[p].title}</h2>${steps[p].body}`
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Set up Vocorum</title><style>${ENROL_CSS}</style></head><body><main><div class="card">
-<h1>Set up this device</h1>
+  const side = (agent: string) => {
+    const mine = platformOf(agent)
+    const first = code ? appFirst(code, downloads ?? installers, agent, appLink, guest) : ''
+    const others = (Object.keys(steps) as Platform[]).filter((p) => p !== mine)
+    const section = (p: Platform) => `<h2>${steps[p].title}</h2>${steps[p].body}`
+    let buttons = 0
+    return `<h1>Set up this device</h1>
 ${first || (appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">With the app on this device, that is all: it adds this device in one step. ${guest ? OWN_HUB : 'To use a browser instead, follow the steps below.'}</p></div>` : '')}<p class="sub">Once per device. Then you sign in with a passkey.</p>
 <p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>The certificate can only vouch for this hub's own names, never for any other site.</p>
 ${section(mine)}
 <h2>Then</h2>
 ${code ? `<a class="button" href="${xml(openApp)}">Open Vocorum</a><p class="code">${code}</p><p class="sub">Your pairing code is filled in. Create the passkey when asked.</p>` : `<a class="button" href="${xml(appUrl)}">Open Vocorum</a><p class="sub">Choose <b>Pair this device</b>, enter the code from the hub, and create the passkey.</p>`}
 ${code ? installersSection(code, installers) : ''}
-<details><summary>Setting up a different kind of device</summary>${others.map(section).join('')}</details>
-</div></main><script>${TICKS}</script></body></html>`
+<details><summary>Setting up a different kind of device</summary>${others.map(section).join('')}</details>`
+    // One green button, the first to press; what comes after it is grey.
+    .replace(/class="button"/g, (it) => (buttons++ ? 'class="button second"' : it))
+  }
+  return firstPage({ title: 'Set up Vocorum', userAgent, named: true, css: ENROL_CSS, side, end: `<script>${TICKS}</script>` })
 }
 
 // --- the listener

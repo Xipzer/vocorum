@@ -14,6 +14,7 @@ import type http from 'node:http'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { HttpError } from './auth.ts'
+import { overLink } from './first-page.ts'
 import { PACKED } from './http.ts'
 import { takePlaceOut } from './photo-place.ts'
 import { previewSize } from './preview-widths.ts'
@@ -454,7 +455,7 @@ export class AttachmentStore {
     const width = waves ? 'waves' : agent ? 'agent' : url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
     const allowed = byId ? authorized && width !== null : row?.filename === filename && authorized
     if (!row || !allowed) {
-      res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
+      if (!overLink(req, res)) res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
       return
     }
     // Only one that is there: making it is asked for apart (POST …/playable).

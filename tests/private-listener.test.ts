@@ -14,6 +14,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { caFiles, ensureCa, permittedNames } from '../src/ca.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
+import { DARK, LIGHT } from '../src/first-page.ts'
 import { answerDns, assertSpecificAddress, enrolPage, inCidr, PrivateListener, TICKS_CSP } from '../src/private-listener.ts'
 import { SoftAuthenticator } from './authenticator.ts'
 import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
@@ -452,14 +453,13 @@ test.skipIf(!('setDefaultCACertificates' in (await import('node:tls')).default))
   }
 })
 
-test('the enrolment page wears the default theme, Discord Dark: its ground, surfaces, text and accent', () => {
+test('the enrolment page wears the app’s Dark and Light, as the device is: their grounds, surfaces, text and accent', () => {
   const html = enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: null })
   const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'))
-  expect(css).toContain('background:#121214')
-  expect(css).toContain('.card{background:#1a1a1e')
-  expect(css).toContain('background:#5865f2')
+  expect(css).toContain('--bg-1:#121214;--bg-2:#1a1a1e')
+  expect(css).toMatch(/prefers-color-scheme:light\)\{:root\{--bg-1:#f3f3f4;--bg-2:#fbfbfb/)
   const colours = new Set(css.match(/#[0-9a-f]{6}\b/gi)!.map((c) => c.toLowerCase()))
-  // Only the theme's own colours (web/src/theme-discord-dark.css); none of the old near-black ones.
-  const theme = new Set(['#121214', '#1a1a1e', '#242429', '#2e2e33', '#fbfbfb', '#efeff1', '#abacb2', '#81828a', '#4d96ee', '#323237', '#5865f2', '#ffffff', '#1c1c20', '#343439'])
+  // Only the themes' own colours (first-page.browser.test.ts), the button's green, what warns, and the accent as it is read on a tint of itself.
+  const theme = new Set([...Object.values(DARK), ...Object.values(LIGHT), '#028449', '#ffc04e', '#945300', '#818bf4', '#4550d8'])
   expect([...colours].filter((c) => !theme.has(c))).toEqual([])
 })
