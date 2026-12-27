@@ -210,10 +210,16 @@ button.forum-tag:disabled {
   background: var(--bg-3);
   border: 1px solid var(--line-strong);
 }
+/* Heights of their own: what is left of a column that has none, Firefox shares out so that the title is a line high. */
+.forum-new > .settings-input {
+  flex: none;
+}
 .forum-new .forum-new-title {
+  height: 53px;
   font: 600 16px/20px var(--font);
 }
-.forum-new textarea {
+.forum-new > textarea.settings-input {
+  height: 71px;
   resize: vertical;
 }
 .forum-new-actions {

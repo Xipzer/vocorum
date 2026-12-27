@@ -63,6 +63,8 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       await f.go(p, `#/c/${id}`)
       await p.getByRole('button', { name: 'New post' }).click()
       await name.fill(title); await text.fill(body)
+      // The same in each engine: Firefox made the title one line high.
+      expect([(await name.boundingBox())!.height, (await text.boundingBox())!.height]).toEqual([53, 71])
       await tag('Ideas').click(); await tag('Docs').click()
       expect(await selected()).toEqual(['Ideas', 'Docs'])
       await post.click()
