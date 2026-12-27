@@ -96,6 +96,27 @@ pub mod lock {
   }
 }
 
+/// What the phone is connected over (NetworkPath.swift).
+#[cfg(target_os = "ios")]
+pub mod network {
+  use std::ffi::{c_char, CStr};
+  use std::sync::Mutex;
+
+  static NOW: Mutex<Option<String>> = Mutex::new(None);
+
+  /// As the page's event vocorum:network says it, "up cellular"; none until iOS has said it once.
+  pub fn now() -> Option<String> {
+    NOW.lock().unwrap_or_else(|e| e.into_inner()).clone()
+  }
+
+  #[no_mangle]
+  unsafe extern "C" fn vocorum_network(path: *const c_char) {
+    if let Ok(path) = CStr::from_ptr(path).to_str() {
+      *NOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.into());
+    }
+  }
+}
+
 /// Files that go on while the app is away (Away.swift; away.rs).
 #[cfg(target_os = "ios")]
 pub mod away {

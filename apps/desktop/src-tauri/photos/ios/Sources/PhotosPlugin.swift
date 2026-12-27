@@ -852,6 +852,7 @@ class PhotosPlugin: Plugin {
 
 @_cdecl("init_plugin_vocorum_photos")
 func initPlugin() -> Plugin {
+  _ = NetworkPath.shared
   FrameRate.beforeWebViews()
   Glides.beforeWebViews()
   // Before the app has finished starting, so the tap that started it is heard (AlertTaps.swift).

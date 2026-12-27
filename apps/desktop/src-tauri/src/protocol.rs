@@ -392,7 +392,8 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
   let publisher = hub.as_ref().and_then(|h| crate::app_list::Seen::at(&crate::homes::shell(app).dir, &h.config.ca_sha256));
   #[cfg(mobile)]
   let (update, publisher): (Option<String>, Option<String>) = (None, None);
-  let body = serde_json::json!({
+  #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
+  let mut body = serde_json::json!({
     "version": app.package_info().version.to_string(),
     "platform": std::env::consts::OS,
     // The iPhone app's build number (CFBundleVersion, e.g. "2612021546"): one version is built many
@@ -414,6 +415,12 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
     // Of more than one hub (hubs.rs); null in an app that holds one.
     "place": crate::hubs::info(home),
   });
+  // What the phone is connected over just now, as vocorum:network says each change of it; absent where iOS has not said it yet.
+  #[cfg(target_os = "ios")]
+  match vocorum_photos::network::now() {
+    Some(path) => body["network"] = path.into(),
+    None => eprintln!("[vocorum] asked for the network before iOS has said it"),
+  }
   reply(StatusCode::OK, "application/json", body.to_string().into_bytes())
 }
 
