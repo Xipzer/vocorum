@@ -1,7 +1,8 @@
 // The hub's own copy of Kimaki and OpenCode (kimaki-setup.ts, installPrograms) moves with the hub: a
 // version of Vocorum names the versions it was tried with (agent-programs/), so after an update,
 // however it was installed, the copy is brought to them. A Kimaki or OpenCode the person installed
-// is never touched.
+// is never touched: an agent that the hub set up with a plain Kimaki from npm, which lacks what the app
+// offers, gets the hub's copy the same way and leaves that one where it is.
 //
 //   hub ─▶ job `kimaki update --download`  gets them into kimaki.next, beside the running ones
 //       ─▶ waits until no agent on this computer works or asks something: OpenCode ends their turns
@@ -31,7 +32,7 @@ import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { connecting, runs } from './connect-machine.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
-import { fetchPrograms, keptCommand, kimakiService, kimakiSetup, ownOpencode, opencodeIn, ownPrograms, PROGRAMS } from './kimaki-setup.ts'
+import { fetchPrograms, keptCommand, kimakiCommand, kimakiService, kimakiSetup, olderKimaki, ownKimaki, ownOpencode, opencodeIn, ownPrograms, PROGRAMS, runBy, serviceRuns, startsKimaki } from './kimaki-setup.ts'
 import { readEnv, stopAgent } from './platform.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { updating } from './updates.ts'
@@ -41,13 +42,14 @@ const JOB = 'update-agent'
 type Step = 'download' | 'switch'
 /** The admin agent, where it runs from the hub's copy. */
 type Admin = { command: string[]; service: boolean }
-/** `admin`: it ran as the swap began, so a job that goes on after a cut starts it too. */
-type Saved = { version: string; at: string; step?: Step; by?: ReturnType<typeof thisProcess>; failed?: Step; admin?: Admin }
+/** `admin`: it ran as the swap began, so a job that goes on after a cut starts it too. `from`: the plain Kimaki it ran until then. */
+type Saved = { version: string; at: string; step?: Step; by?: ReturnType<typeof thisProcess>; failed?: Step; admin?: Admin; from?: string }
 /** For the owner's Updates page; null: nothing to say. `since`: the new versions are here and wait for the agent (wall time, ms). */
 export type AgentUpdateState = { machine: string; state: 'waiting' | 'working' | 'failed'; since?: number } | null
 
 const file = (paths: HubPaths) => path.join(paths.root, 'agent-update.json')
-const nextTo = (paths: HubPaths, what: 'next' | 'old') => `${ownPrograms(paths)}.${what}`
+// `before`: the databases of an agent that leaves a plain Kimaki.
+const nextTo = (paths: HubPaths, what: 'next' | 'old' | 'before') => `${ownPrograms(paths)}.${what}`
 const read = (paths: HubPaths): Saved | null => {
   try { return JSON.parse(fs.readFileSync(file(paths), 'utf8')) as Saved } catch { return null }
 }
@@ -71,21 +73,24 @@ export const agentUpdating = (paths: HubPaths) => {
 }
 
 const inside = (paths: HubPaths, at: string | undefined) => at?.startsWith(ownPrograms(paths) + path.sep) === true
-// The machine that runs from the hub's own copy, by its Kimaki or its OpenCode.
-function user(paths: HubPaths): { machine: string; envFile: string; kimaki: string } | null {
+// The machine that runs from the hub's own copy, by its Kimaki or its OpenCode, or is to: `plain`, the hub set it up with one from npm.
+function user(paths: HubPaths): { machine: string; envFile: string; kimaki: string; plain: boolean } | null {
   for (const name of fs.readdirSync(paths.root).filter((f) => f.endsWith('.env') && f !== `${ADMIN_MACHINE}.env` && f !== `${TALK_MACHINE}.env`)) {
     const envFile = path.join(paths.root, name)
-    const kimaki = keptCommand(fs.readFileSync(envFile, 'utf8'))?.at(-1)
-    if (kimaki && (inside(paths, kimaki) || inside(paths, readEnv(envFile)['OPENCODE_PATH']))) return { machine: name.slice(0, -4), envFile, kimaki }
+    const command = keptCommand(fs.readFileSync(envFile, 'utf8')), kimaki = command?.at(-1)
+    if (!kimaki) continue
+    const plain = isPlain(paths, command) && startsKimaki(paths)
+    if (plain || inside(paths, kimaki) || inside(paths, readEnv(envFile)['OPENCODE_PATH'])) return { machine: name.slice(0, -4), envFile, kimaki, plain }
   }
   return null
 }
+const isPlain = (paths: HubPaths, command: string[] | null) => !inside(paths, command?.at(-1)) && olderKimaki(command) !== null
 
 // The admin agent, while it runs from the same copy: it stops and starts with the other.
 async function adminToo(paths: HubPaths): Promise<Admin | null> {
   const { envFile } = adminPaths(paths)
   const command = fs.existsSync(envFile) ? keptCommand(fs.readFileSync(envFile, 'utf8')) : null
-  if (!command || !inside(paths, command.at(-1))) return null
+  if (!command || !(inside(paths, command.at(-1)) || isPlain(paths, command))) return null
   const service = await adminActive(paths)
   return service || adminPid(paths) ? { command, service } : null
 }
@@ -103,14 +108,15 @@ function recover(paths: HubPaths) {
 }
 // Turned off after the moves: the new versions are in place, and nobody saw them come online, or
 // they did not and going back had not begun.
-const unseen = (paths: HubPaths) => versionIn(nextTo(paths, 'old')) !== null && versionIn(ownPrograms(paths)) === versionIn(PROGRAMS)
+const unseen = (paths: HubPaths) => current(paths) && (versionIn(nextTo(paths, 'old')) !== null || read(paths)?.from !== undefined) && user(paths)?.plain !== true
+const current = (paths: HubPaths) => versionIn(ownPrograms(paths)) === versionIn(PROGRAMS)
 
-/** The machine whose copy is of another version than this Vocorum names, or not known to run; or null. */
+/** The machine that runs a plain Kimaki, or whose copy is of another version than this Vocorum names or not known to run; or null. */
 export function outdated(paths: HubPaths): string | null {
-  const has = versionIn(ownPrograms(paths))
-  return has !== null && (has !== versionIn(PROGRAMS) || unseen(paths)) ? (user(paths)?.machine ?? null) : null
+  const of = user(paths)
+  return of && (of.plain || (versionIn(ownPrograms(paths)) !== null && (!current(paths) || unseen(paths)))) ? of.machine : null
 }
-const downloaded = (paths: HubPaths) => versionIn(nextTo(paths, 'next')) === versionIn(PROGRAMS)
+const downloaded = (paths: HubPaths) => current(paths) || versionIn(nextTo(paths, 'next')) === versionIn(PROGRAMS)
 
 /** `vocorum kimaki update` as a job of its own. */
 async function updateApart(paths: HubPaths, flags: string[]) {
@@ -140,10 +146,12 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
   const goBack = unseen(paths) && before?.version === version && before.failed === 'switch'
   // After a swap that was cut off it does not run, and nobody else would start it again.
   const left = before?.admin && fs.existsSync(adminPaths(paths).envFile) ? before.admin : null
-  const admin = (download ? null : await adminToo(paths)) ?? left, its = admin && { admin }
+  const admin = (download ? null : await adminToo(paths)) ?? left
+  const of = user(paths)!, from = of.plain ? of.kimaki : before?.from
+  const its = { ...(admin && { admin }), ...(!download && from && { from }) }
   const say = (step: Step) => write(paths, { version, at: new Date().toISOString(), step, by: thisProcess(), ...its })
   const failed = (step: Step, goingBack = false) => write(paths, { version, at: new Date().toISOString(), failed: step, ...(goingBack && { by: thisProcess() }), ...((step === 'download' || goingBack || unseen(paths)) && its) })
-  if (!unseen(paths) && !downloaded(paths)) {
+  if (!downloaded(paths)) {
     say('download')
     log('Getting the new versions of Kimaki and OpenCode...')
     try {
@@ -161,7 +169,7 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
   }
   if (!goBack) say('switch')
   try {
-    await swap(config, paths, { log, waitMs, steadyMs, goBack, admin, failed: () => failed('switch', true) })
+    await swap(config, paths, { log, waitMs, steadyMs, goBack, admin, from, failed: () => failed('switch', true) })
   } catch (error) {
     failed('switch')
     throw error
@@ -170,9 +178,11 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
   return true
 }
 
-async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, admin, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; admin: Admin | null; failed: () => void }) {
+async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, admin, from, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; admin: Admin | null; from: string | undefined; failed: () => void }) {
   const { machine, envFile, kimaki } = user(paths)!
-  const [own, next, old] = [ownPrograms(paths), nextTo(paths, 'next'), nextTo(paths, 'old')]
+  const [own, next, old, before] = [ownPrograms(paths), nextTo(paths, 'next'), nextTo(paths, 'old'), nextTo(paths, 'before')]
+  // Beside the programs that made them. A plain Kimaki has no folder here.
+  const keeps = from ? before : old
   // The hub's OpenCode is only there when the person has none of his own.
   const ownOne = () => {
     const at = readEnv(envFile)['OPENCODE_PATH']
@@ -186,7 +196,13 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     const opencode = ownOne()
     if (opencode) await new Promise<void>((resolve) => execFile(opencode, ['service', 'stop'], { timeout: 30_000, windowsHide: true }, () => resolve()))
   }
-  const start = async () => {
+  const start = async (back = false) => {
+    if (from) {
+      const runs = kimakiCommand(back ? from : ownKimaki(paths))
+      // The hub's own is named before its service starts it, and until that one is the old one's again: `unseen` goes by the name.
+      if (!back) writeWhole(envFile, await runBy(paths, fs.readFileSync(envFile, 'utf8'), runs))
+      serviceRuns(paths, runs)
+    }
     // Its file may have another name in another version.
     const now = ownOpencode(paths)
     const env = fs.readFileSync(envFile, 'utf8')
@@ -194,24 +210,28 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     // An admin agent on a Kimaki of its own is left alone, but it may have this OpenCode.
     const its = adminPaths(paths).envFile, has = fs.existsSync(its) ? readEnv(its)['OPENCODE_PATH'] : undefined
     if (now && inside(paths, has) && !fs.existsSync(has!)) writeWhole(its, fs.readFileSync(its, 'utf8').replace(/^OPENCODE_PATH=.*$/m, () => `OPENCODE_PATH=${now}`))
-    await kimakiSetup(config, paths, { machine, guilds: [], kimaki, service: true, extraArgs: [] })
+    await kimakiSetup(config, paths, { machine, guilds: [], kimaki: !from ? kimaki : back ? from : ownKimaki(paths), service: true, extraArgs: [] })
     // Whether the new versions work is seen at the first one.
-    if (admin) await startAdmin(config, paths, admin.command, admin.service).catch((error: Error) => log(`The admin agent did not start: ${error.message}`))
+    if (admin) await startAdmin(config, paths, !back && isPlain(paths, admin.command) ? kimakiCommand(ownKimaki(paths)) : admin.command, admin.service).catch((error: Error) => log(`The admin agent did not start: ${error.message}`))
   }
   const online = () => runs(config, paths, machine)
   const inPlace = unseen(paths)
   // Asked while they run, and before anything is stopped.
   const kept = inPlace ? [] : await databases(paths.root, ownOne(), admin !== null)
-  if (!inPlace) roomToKeep(own, kept)
+  if (!inPlace) roomToKeep(paths.root, kept)
   if (!goBack) log(`Starting the agent on ${machine} with the new versions...`)
   try {
     if (goBack) throw new Error('It had not come online with the new versions.')
     if (!inPlace) {
       drop(old)
       await stop()
-      await keepData(own, kept)
-      await move(own, old)
-      await move(next, own)
+      if (from) fs.mkdirSync(before, { recursive: true, mode: 0o700 })
+      await keepData(from ? before : own, kept)
+      if (!current(paths)) {
+        if (versionIn(own) === null) drop(own)
+        else await move(own, old)
+        await move(next, own)
+      }
     }
     await start()
     const until = performance.now() + waitMs
@@ -238,18 +258,20 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     // Said first: a computer turned off now goes on with the old ones, and does not try these again.
     failed()
     await stop()
+    // The old versions never run on what the new ones made of their databases: the hub comes here again (`unseen`).
+    await giveBackData(keeps).catch((e: Error) => { throw new Error(`Its databases could not be put back yet: ${e.message}`) })
     if (fs.existsSync(old)) {
-      // The old versions never run on what the new ones made of their databases: the hub comes here again (`unseen`).
-      await giveBackData(old).catch((e: Error) => { throw new Error(`Its databases could not be put back yet: ${e.message}`) })
       drop(own)
       await move(old, own)
     }
-    await start()
+    await start(true)
     dropData(own)
+    drop(before)
     throw error
   }
   if (process.platform === 'win32') (await import('./leave.ts')).dropCopies(opencodeIn(old), ownOne())
   drop(old)
+  drop(before)
 }
 
 const RETRY_DOWNLOAD_MS = 6 * 3_600_000

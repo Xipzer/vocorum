@@ -12,7 +12,7 @@ import { promisify } from 'node:util'
 import { botEnv, mendedEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
 import { firstStart } from './first-start.ts'
-import { readEnv, serviceName, startAgent, WINDOWS } from './platform.ts'
+import { launchdFile, readEnv, serviceName, startAgent, systemdFile, WINDOWS, xml } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { ADMIN_MACHINE, kimakiName, TALK_MACHINE } from './machine-names.ts'
 import { flushNames, flushTree, writeWhole } from './whole-file.ts'
@@ -24,9 +24,32 @@ const run = promisify(execFile)
 const DEFAULT_ARGS = ['--coordinator', 'false']
 const COORDINATOR = /^--coordinator(=|$)/
 
-export async function kimakiService(paths: HubPaths) {
+const unitName = (paths: HubPaths) => {
   const hubUnit = serviceName(paths)
   return hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`
+}
+export async function kimakiService(paths: HubPaths) {
+  return unitName(paths)
+}
+// How its service begins to run it, whatever somebody gave it after that.
+const startLine = (paths: HubPaths, platform: NodeJS.Platform): { file: string; line: RegExp; said: (command: string[]) => string } =>
+  platform === 'darwin'
+    ? { file: launchdFile(unitName(paths)), line: /(<string>-c<\/string><string>[^<]*<\/string>).*?(<string>--data-dir<\/string>)/s, said: (command) => command.map((part) => `<string>${xml(part)}</string>`).join('') }
+    : { file: systemdFile(unitName(paths)), line: /^(ExecStart=).*?( --data-dir )/m, said: (command) => command.join(' ') }
+const read = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')
+
+/** The hub starts and stops its Kimaki; one whose service somebody wrote is his. */
+export function startsKimaki(paths: HubPaths, platform = process.platform): boolean {
+  if ([`${unitName(paths)}.vbs`, 'kimaki.pid'].some((name) => fs.existsSync(path.join(paths.root, name)))) return true
+  const { file, line } = startLine(paths, platform)
+  return line.test(read(file))
+}
+
+/** Its service runs `command` from its next start on, with all that somebody gave it: startAgent leaves one that is there as it is. */
+export function serviceRuns(paths: HubPaths, command: string[], platform = process.platform) {
+  const { file, line, said } = startLine(paths, platform), text = read(file)
+  const next = text.replace(line, (_, before: string, after: string) => `${before}${said(command)}${after}`)
+  if (next !== text) writeWhole(file, next)
 }
 
 // A hub Kimaki that an earlier version set up keeps the arguments it was started with. `vocorum
@@ -115,11 +138,29 @@ export function tooLittleRoom(paths: HubPaths): { freeMb: number; needMb: number
   return free >= needMb || free + sizeOf(`${ownPrograms(paths)}.part`) / 1e6 >= needMb ? null : { freeMb: free, needMb }
 }
 
-const ownKimaki = (paths: HubPaths) => path.join(ownPrograms(paths), 'node_modules/kimaki/dist/cli.js')
+export const ownKimaki = (paths: HubPaths) => path.join(ownPrograms(paths), 'node_modules/kimaki/dist/cli.js')
 /** The Kimaki for this hub: its own, else (set up by hand) the one on PATH. Null: none. */
 export async function findKimaki(paths: HubPaths): Promise<string | null> {
   if (fs.existsSync(ownKimaki(paths))) return ownKimaki(paths)
   return await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => '') || null
+}
+
+// A version as numbers: how much of ours is in it comes last, and a plain one has none.
+const numbers = (version: string) => { const [, ...n] = /^(\d+)\.(\d+)\.(\d+)(?:-vocorum\.(\d+))?/.exec(version) ?? []; return n.map((part) => Number(part ?? 0)) }
+/** A Kimaki installed from npm, older than the one the hub brings, and so without what the app offers beside a message:
+ *  its version. Null: ours, a newer one, or one he built himself. */
+export function olderKimaki(command: string[] | null): string | null {
+  try {
+    const real = fs.realpathSync(command!.at(-1)!)
+    // npm on Windows puts what starts it beside the folder it is in.
+    const dir = /^.*[\\/]node_modules[\\/]kimaki(?=[\\/])/.exec(real)?.[0] ?? path.join(path.dirname(real), 'node_modules', 'kimaki')
+    const { name, version } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { name: string; version: string }
+    const ours = numbers((JSON.parse(fs.readFileSync(path.join(PROGRAMS, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version: string }> }).packages['node_modules/kimaki']!.version), its = numbers(version)
+    const at = ours.findIndex((part, i) => part !== its[i])
+    return name === 'kimaki' && its.length && at >= 0 && its[at]! < ours[at]! ? version : null
+  } catch {
+    return null
+  }
 }
 
 /** The oldest OpenCode our Kimaki starts with (MIN_OPENCODE_VERSION there). */

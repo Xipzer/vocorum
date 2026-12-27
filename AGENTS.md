@@ -176,7 +176,8 @@ address.
   `kimaki-hub` service (with `KillMode=mixed` and the CA) and starts it. It refuses
   if the machine already has a hub bot or the service exists. On its first start Kimaki opens an
   onboarding thread and starts a model run on a free model with a low limit:
-  set the person's usual model with `/model` in the app.
+  set the person's usual model with `/model` in the app. A plain Kimaki from npm is replaced by the hub's
+  own copy after the next update (it lacks Queue and Send); one they built themselves stays.
 - **An agent on another machine of theirs:** **Machines, Add a computer** in the app makes one line to
   run there. By hand, for a Kimaki that is there already: copy the `.env` file and `~/.vocorum/ca/ca.crt`
   over SSH, set `NODE_EXTRA_CA_CERTS` to the CA file, and check the machine

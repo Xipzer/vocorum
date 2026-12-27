@@ -28,11 +28,14 @@ const config = () => ({ ...loadConfig(t.paths)!, port: Number(new URL(t.hub.loca
 const at = (name: string) => path.join(t.paths.root, name)
 const said = (name: string) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8').trim().split('\n') : [])
 const DATA = ['kimaki-data/kimaki.db', 'opencode.db']
-const kept = () => DATA.map((file) => {
+const whole = (file: string) => {
   const db = new DatabaseSync(at(file), { readOnly: true })
   try { return { tables: db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r['name']), said: db.prepare('SELECT words FROM said').all().map((r) => r['words']) } } finally { db.close() }
-})
+}
+const kept = () => DATA.map(whole)
 const saves = () => JSON.parse(fs.readFileSync(at('agent-update.json'), 'utf8'))
+
+const versionOf = (dir: string, version: string) => fs.writeFileSync(path.join(dir, 'node_modules/kimaki/package.json'), JSON.stringify({ name: 'kimaki', version }))
 
 // A Kimaki that connects its bot to the hub and notes its version, or one that ends at once; an
 // OpenCode that says what it is asked, or not. `changes`: both their databases, as new versions do.
@@ -330,6 +333,64 @@ test.skipIf(!linux)('a Kimaki and an OpenCode of his own are left alone', async 
     expect(outdated(t.paths)).toBeNull()
   } finally { fs.writeFileSync(at('desk.env'), env) }
 })
+
+test.skipIf(!linux)('an agent that the hub set up with a plain Kimaki from npm gets the hub\'s own, and is back on that one where it does not run', async () => {
+  const his = at('npm'), cli = (dir: string) => path.join(dir, 'node_modules/kimaki/dist/cli.js')
+  const env = fs.readFileSync(at('desk.env'), 'utf8'), runs = () => /^# kimaki: (.*)$/m.exec(fs.readFileSync(at('desk.env'), 'utf8'))![1]
+  const clear = () => { for (const name of ['agent-update.json', 'kimaki', 'kimaki.next', 'kimaki.old', 'kimaki.before']) fs.rmSync(at(name), { recursive: true, force: true }) }
+  const plain = async () => {
+    clear()
+    programs(his, 'plain')
+    versionOf(his, '1.0.0')
+    process.kill(runningPid(at('kimaki.pid'))!)
+    await vi.waitFor(() => expect(runningPid(at('kimaki.pid'))).toBeNull(), { timeout: 10_000 })
+    fs.writeFileSync(at('desk.env'), env.replace(/^OPENCODE_PATH=.*\n/m, '').replace(/^# kimaki: .*$/m, `# kimaki: ${process.execPath} ${cli(his)}`))
+    await kimakiSetup(config(), t.paths, { machine: 'desk', guilds: [], kimaki: cli(his), service: true, extraArgs: [] })
+  }
+  await plain()
+  expect(outdated(t.paths)).toBe('desk')
+  expect((await look()).begun).toEqual([['--download']])
+  // What it had, as another test left it, is anew here.
+  const db = new DatabaseSync(at('kimaki-data/kimaki.db'))
+  db.exec("DROP TABLE IF EXISTS said; DROP TABLE IF EXISTS said_anew; DROP TABLE IF EXISTS more; CREATE TABLE said (words); INSERT INTO said VALUES ('Hello')")
+  db.close()
+  const had = whole(DATA[0]!)
+
+  // One that changes its database and ends.
+  programs(at('kimaki.next'), 'broken', { lock: shipped(), works: false, changes: true })
+  await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(/did not come online/)
+  await vi.waitFor(() => expect(said('ran').at(-1)).toMatch(/^plain /), { timeout: 10_000 })
+  expect(runs()).toBe(`${process.execPath} ${cli(his)}`)
+  expect(whole(DATA[0]!)).toEqual(had)
+  expect(fs.existsSync(at('kimaki.before'))).toBe(false)
+  expect(saves()).toMatchObject({ failed: 'switch' })
+  expect(saves()).not.toHaveProperty('from')
+  expect(await look()).toEqual({ begun: [], says: { machine: 'desk', state: 'failed' } })
+
+  // Turned off after the hub's own was named, before anybody saw it online: it goes back too, with what it had.
+  await plain()
+  programs(own, 'broken', { lock: shipped(), works: false })
+  fs.mkdirSync(at('kimaki.before'))
+  await keepData(at('kimaki.before'), [at('kimaki-data/kimaki.db')])
+  fs.writeFileSync(at('desk.env'), fs.readFileSync(at('desk.env'), 'utf8').replace(cli(his), cli(own)))
+  fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version: 'cut', at: new Date().toISOString(), step: 'switch', from: cli(his) }))
+  process.kill(runningPid(at('kimaki.pid'))!)
+  expect((await look()).begun).toEqual([[]])
+  await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(/did not come online/)
+  await vi.waitFor(() => expect(said('ran').at(-1)).toMatch(/^plain /), { timeout: 10_000 })
+  expect(runs()).toBe(`${process.execPath} ${cli(his)}`)
+  expect(whole(DATA[0]!)).toEqual(had)
+
+  // And one that runs: his own folder stays as it is.
+  await plain()
+  programs(at('kimaki.next'), 'second', { lock: shipped() })
+  expect(await updateAgent(config(), t.paths, { steadyMs: 200 })).toBe(true)
+  expect(said('ran').at(-1)).toMatch(/^second /)
+  expect(runs()).toBe(`${process.execPath} ${cli(own)}`)
+  expect(fs.existsSync(cli(his))).toBe(true)
+  expect(outdated(t.paths)).toBeNull()
+  expect(fs.readdirSync(t.paths.root).filter((f) => /^(kimaki\.(part|next|old|before)|agent-update)/.test(f))).toEqual([])
+}, 120_000)
 
 test.skipIf(!linux)("the admin agent runs on the hub's own Kimaki, with none on the PATH, and moves with it", async () => {
   fs.rmSync(at('agent-update.json'), { force: true })

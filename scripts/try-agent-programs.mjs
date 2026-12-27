@@ -4,6 +4,7 @@
 //
 //   node scripts/try-agent-programs.mjs --from kimaki@1.12.0,opencode@2.4.6     versions from npm
 //   node scripts/try-agent-programs.mjs --from v0.2.95                          those of a release
+//   ... --plain     the old ones are somebody's own from npm, which the hub was told to use (noted in no file)
 //
 // On a hub of its own, in processes and a network of its own (nothing leaves this computer, no
 // systemd, no other Kimaki or OpenCode in sight), with a model that is a few lines below, so a
@@ -29,11 +30,11 @@ const versions = (dir) => {
   return { kimaki: json.dependencies.kimaki, opencode: json.optionalDependencies['@opencode/cli-linux-x64-baseline'] }
 }
 
-if (process.argv[2] === '--inside') await inside(process.argv[3])
+if (process.argv[2] === '--inside') await inside(process.argv[3], process.argv[4] === '--plain')
 else outside()
 
 function outside() {
-  const from = process.argv[process.argv.indexOf('--from') + 1]
+  const from = process.argv[process.argv.indexOf('--from') + 1], plain = process.argv.includes('--plain')
   if (!process.argv.includes('--from') || !from) throw new Error('usage: node scripts/try-agent-programs.mjs --from <release or commit> | kimaki@<version>,opencode@<version>')
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-agent-programs-'))
   const npm = (dir, ...args) => execFileSync('npm', [...args, '--ignore-scripts', '--no-fund', '--no-audit'], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] })
@@ -56,7 +57,7 @@ function outside() {
     // Only node: a Kimaki or OpenCode of this computer is not to be found.
     fs.mkdirSync(path.join(work, 'bin'))
     fs.symlinkSync(process.execPath, path.join(work, 'bin/node'))
-    const done = spawnSync('unshare', ['-Urnmpf', '--mount-proc', '--kill-child', 'sh', '-c', 'mount -t tmpfs t /run && ip link set lo up && exec "$0" "$@"', process.execPath, import.meta.filename, '--inside', work], {
+    const done = spawnSync('unshare', ['-Urnmpf', '--mount-proc', '--kill-child', 'sh', '-c', 'mount -t tmpfs t /run && ip link set lo up && exec "$0" "$@"', process.execPath, import.meta.filename, '--inside', work, ...(plain ? ['--plain'] : [])], {
       stdio: 'inherit',
       env: { HOME: path.join(work, 'home'), USER: 'trial', LANG: 'C.UTF-8', PATH: `${path.join(work, 'bin')}:/usr/sbin:/usr/bin:/sbin:/bin` },
     })
@@ -64,6 +65,7 @@ function outside() {
       process.exitCode = 1
       return
     }
+    if (plain) return
     const lock = crypto.createHash('sha256').update(fs.readFileSync(path.join(PROGRAMS, 'package-lock.json'))).digest('hex')
     fs.writeFileSync(path.join(PROGRAMS, 'tried.json'), `${JSON.stringify({ lock, from: old, to: now, on: new Date().toISOString().slice(0, 10) }, null, 2)}\n`)
     console.log('Noted in src/agent-programs/tried.json. Commit it with the versions.')
@@ -73,7 +75,7 @@ function outside() {
   }
 }
 
-async function inside(work) {
+async function inside(work, plain) {
   const home = process.env.HOME, hub = path.join(home, '.vocorum'), own = path.join(hub, 'kimaki')
   const port = 47311, url = `http://localhost:${port}`
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -118,7 +120,7 @@ async function inside(work) {
     fs.renameSync(file, `${file}.real`)
     fs.writeFileSync(file, text, { mode: 0o755 })
   }
-  const DATA = [path.join(hub, 'kimaki-data/kimaki.db'), path.join(home, '.local/share/opencode/opencode.db')]
+  const DATA = [path.join(hub, 'kimaki-data/kimaki.db'), ...(plain ? [] : [path.join(home, '.local/share/opencode/opencode.db')])]
   const shape = () => DATA.map((file) => {
     const db = new DatabaseSync(file, { readOnly: true })
     try { return db.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all() } finally { db.close() }
@@ -189,6 +191,8 @@ setTimeout(() => {
   const update = async (spoil) => {
     const [ready, note, log] = [path.join(hub, 'kimaki.ready'), path.join(hub, 'agent-update.json'), path.join(hub, 'update-agent.log')]
     put(path.join(work, 'new'), ready)
+    // A plain Kimaki goes to these, and stays beside them where they fail.
+    if (plain) fs.rmSync(own, { recursive: true, force: true })
     spoil?.(ready)
     const saved = () => (fs.existsSync(note) ? JSON.parse(fs.readFileSync(note, 'utf8')) : null)
     // The hub itself looks each minute, and tries to download without a network.
@@ -202,16 +206,18 @@ setTimeout(() => {
   }
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const wrong = (text) => { throw new Error(text) }
-  const installed = () => versions(own)
+  const his = path.join(home, 'npm')
+  const installed = () => versions(plain && !fs.readFileSync(path.join(hub, 'trial.env'), 'utf8').includes(`${own}/node_modules/kimaki/`) ? his : own)
 
   try {
-    put(path.join(work, 'old'), own)
-    const old = installed(), now = versions(path.join(work, 'new'))
+    put(path.join(work, 'old'), plain ? his : own)
+    if (plain) fs.symlinkSync(path.join(his, 'node_modules/@opencode/cli-linux-x64-baseline/bin/opencode'), path.join(work, 'bin/opencode'))
+    const old = versions(plain ? his : own), now = versions(path.join(work, 'new'))
     const setup = await vocorum('setup', '--open', '--no-service', '--no-browser', '--port', String(port))
     if (!(await fetch(url).then(() => true, () => false))) spawn(process.execPath, [path.join(root, 'bin/vocorum.js'), 'start'], { cwd: home, detached: true, stdio: 'ignore' }).unref()
     await until('The hub starts', () => fetch(url), 60_000).catch((e) => wrong(`${e.message}\n${setup.said}`))
     await until('Signed in', () => ask('/client/auth/local', {}), 30_000)
-    const connected = await vocorum('kimaki', 'connect', 'trial')
+    const connected = await vocorum('kimaki', ...(plain ? ['setup', 'trial', '--kimaki', path.join(his, 'node_modules/kimaki/dist/cli.js')] : ['connect', 'trial']))
     if (connected.code !== 0) wrong(`Not connected: ${connected.said}`)
     const state = await ask('/client/state')
     general = state.channels.find((c) => c.type === 0 && c.name === 'general').id
@@ -219,6 +225,8 @@ setTimeout(() => {
     await question('  a second one, in the same thread')
 
     for (const [what, spoil] of Object.entries(breaks)) {
+      // His OpenCode is no part of it.
+      if (plain && what.startsWith('OpenCode')) continue
       const before = shape()
       fs.rmSync(path.join(home, 'over'), { force: true })
       const { failed, log } = await update(spoil)
@@ -233,10 +241,10 @@ setTimeout(() => {
     const before = shape()
     const { failed, log } = await update()
     console.log(`The new versions as they are:\n${log}`)
-    if (failed || !same(installed(), now)) wrong('They were not taken')
+    if (failed || installed().kimaki !== now.kimaki) wrong('They were not taken')
     await question(`Kimaki ${now.kimaki} and OpenCode ${now.opencode}, in the same thread`)
     const changed = shape().map((s, i) => (same(s, before[i]) ? 'no' : 'yes'))
-    console.log(`  These versions change the database of Kimaki: ${changed[0]}; of OpenCode: ${changed[1]}.`)
+    console.log(`  These versions change the database of Kimaki: ${changed[0]}; of OpenCode: ${changed[1] ?? 'not looked at'}.`)
     process.exit(0)
   } catch (error) {
     console.error(`\nFAILED: ${error.message}`)

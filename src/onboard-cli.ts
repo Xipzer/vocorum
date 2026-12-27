@@ -941,7 +941,12 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     } finally {
       store.close()
     }
-    const { kimakiSetup } = await import('./kimaki-setup.ts')
+    const { hasPrograms, installPrograms, kimakiSetup } = await import('./kimaki-setup.ts')
+    // The hub's own, also where a Kimaki is installed here: that one lacks what the app shows.
+    if (str(flags['kimaki']) === undefined && !(await hasPrograms(paths))) {
+      if (!json) console.log('Getting Kimaki and OpenCode into the hub\'s folder...')
+      await installPrograms(paths)
+    }
     const result = await kimakiSetup(config, paths, { machine, guilds, kimaki: str(flags['kimaki']), lockPort: str(flags['lock-port']) ? Number(flags['lock-port']) : undefined, peerDataDir: str(flags['peer-data-dir']), general: first, service: flags['no-service'] !== true, extraArgs: extra })
     await emit(result, () => {
       console.log(`Hub bot "${machine}" ${result.resumed ? 'was made before and is used again' : 'made'}. Its token is only in ${result.envFile} (0600).`)

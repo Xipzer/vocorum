@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { hubPaths } from '../src/config.ts'
-import { kimakiDefaults } from '../src/kimaki-setup.ts'
+import { kimakiDefaults, olderKimaki, PROGRAMS, serviceRuns, startsKimaki } from '../src/kimaki-setup.ts'
 
 let home: string
 const HOME = process.env['HOME']
@@ -71,4 +71,47 @@ test('on a Mac the launchd agent gets the same, and is loaded again', async () =
     ['launchctl', 'bootout'],
     ['launchctl', 'bootstrap'],
   ])
+})
+
+test('its service runs another Kimaki from now on, with all that somebody gave it; one that somebody wrote is his', () => {
+  const file = unit('/usr/bin/node /opt/kimaki/dist/cli.js --data-dir /d --coordinator true --verbose')
+  expect(startsKimaki(paths(), 'linux')).toBe(true)
+  serviceRuns(paths(), ['/usr/bin/node', '/hub/kimaki/cli.js'], 'linux')
+  expect(fs.readFileSync(file, 'utf8')).toContain('EnvironmentFile=/x/desk.env\nExecStart=/usr/bin/node /hub/kimaki/cli.js --data-dir /d --coordinator true --verbose\nRestart=on-failure')
+  unit('/srv/start-kimaki.sh')
+  expect(startsKimaki(paths(), 'linux')).toBe(false)
+
+  const mac = path.join(home, 'Library/LaunchAgents/dev.kimaki-hub.plist')
+  fs.mkdirSync(path.dirname(mac), { recursive: true })
+  const plist = (runs: string) => `<array><string>/bin/sh</string><string>-c</string><string>set -a; . "/x/desk.env"; set +a; exec "$0" "$@"</string>${runs}<string>--data-dir</string><string>/d</string><string>--verbose</string></array>`
+  fs.writeFileSync(mac, plist('<string>/usr/local/bin/kimaki</string>'))
+  expect(startsKimaki(paths(), 'darwin')).toBe(true)
+  serviceRuns(paths(), ['/usr/bin/node', '/hub/R&D/cli.js'], 'darwin')
+  expect(fs.readFileSync(mac, 'utf8')).toBe(plist('<string>/usr/bin/node</string><string>/hub/R&amp;D/cli.js</string>'))
+})
+
+test('a Kimaki from npm that is older than ours is told from ours, from a newer one and from one built from a checkout', () => {
+  const ours = (JSON.parse(fs.readFileSync(path.join(PROGRAMS, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version: string }> }).packages['node_modules/kimaki']!.version
+  const at = (dir: string, version: string) => {
+    const cli = path.join(home, dir, 'dist/cli.js')
+    fs.mkdirSync(path.dirname(cli), { recursive: true })
+    fs.writeFileSync(cli, '')
+    fs.writeFileSync(path.join(home, dir, 'package.json'), JSON.stringify({ name: 'kimaki', version }))
+    return cli
+  }
+  const plain = at('npm/lib/node_modules/kimaki', '1.13.0')
+  fs.mkdirSync(path.join(home, 'npm/bin'))
+  fs.symlinkSync(plain, path.join(home, 'npm/bin/kimaki'))
+  expect(olderKimaki([path.join(home, 'npm/bin/kimaki')])).toBe('1.13.0')
+  expect(olderKimaki([process.execPath, plain])).toBe('1.13.0')
+  // As npm on Windows leaves it: what starts it stands beside the folder.
+  at('roaming/npm/node_modules/kimaki', '1.9.12')
+  fs.writeFileSync(path.join(home, 'roaming/npm/kimaki.cmd'), '')
+  expect(olderKimaki([path.join(home, 'roaming/npm/kimaki.cmd')])).toBe('1.9.12')
+  expect(olderKimaki([at('a/node_modules/kimaki', ours)])).toBeNull()
+  expect(olderKimaki([at('b/node_modules/kimaki', '99.0.0')])).toBeNull()
+  const own = at('code/kimaki', '1.0.0')
+  fs.mkdirSync(path.join(home, 'c/node_modules'), { recursive: true })
+  fs.symlinkSync(path.join(home, 'code/kimaki'), path.join(home, 'c/node_modules/kimaki'))
+  expect([olderKimaki([own]), olderKimaki([path.join(home, 'c/node_modules/kimaki/dist/cli.js')]), olderKimaki([path.join(home, 'gone')]), olderKimaki(null)]).toEqual([null, null, null, null])
 })

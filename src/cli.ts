@@ -238,7 +238,9 @@ Add --help to each for its options, for example: vocorum discord import --help`,
   it and points it at Home #general. Run it again after a failure: it carries on where it stopped.
 vocorum kimaki update
   Brings the Kimaki and OpenCode the hub installed for itself to the versions this Vocorum names. The
-  hub does this by itself after an update, when the agent is not working; this does it at once.
+  hub does this by itself after an update, when the agent is not working; this does it at once. An
+  agent set up with a plain Kimaki from npm goes to the hub's own, which has what the app shows; that
+  one stays as it is. One you built yourself, or a newer one, is kept.
 vocorum kimaki setup <machine> [--guild ID|NAME,...] [--kimaki PATH] [--lock-port N] [--peer-data-dir DIR] [--no-service] [-- kimaki args]
 
 Runs a Kimaki on this machine that lives on the hub, beside any Kimaki on Discord.`,
