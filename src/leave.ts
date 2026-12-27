@@ -12,8 +12,17 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { deviceListener, type HubConfig, type HubPaths } from './config.ts'
 import { folderOwner, runningPid } from './folder-owner.ts'
+import { componentText } from './message-words.ts'
 
 type Row = Record<string, unknown>
+type Carried = { id: string; filename: string }
+type Said = { content?: string; components?: unknown; attachments?: Carried[]; poll?: { question?: { text?: string }; answers?: Array<{ poll_media?: { text?: string } }> }; message_snapshots?: Array<{ message?: Said } | null> }
+const parsed = <T>(json: unknown, none: T) => (json ? JSON.parse(String(json)) as T : none)
+// All that is written in a message: its text, then its callouts and tables, a poll, and what it forwards, as a quote.
+const wordsOf = ({ content, components, poll, message_snapshots }: Said): string => [
+  content, componentText(components), poll?.question?.text, ...(poll?.answers ?? []).map((a) => `- ${a.poll_media?.text ?? ''}`),
+  ...(message_snapshots ?? []).map((s) => wordsOf(s?.message ?? {}).replace(/^(?=[^])/gm, '> ')),
+].filter(Boolean).join('\n')
 const safe = (name: string) => (name.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '-').replace(/^[.\s-]+|[.\s]+$/g, '').slice(0, 80) || 'unnamed')
 
 export async function exportHub(config: HubConfig, paths: HubPaths, dir: string) {
@@ -54,7 +63,7 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
     }
 
     const write = async (folder: string, as: string, channel: Row, title: string) => {
-      const list = await rows(twin, 'SELECT id, authorId, content, timestamp, editedTimestamp, attachments, embeds, messageReference, pinned FROM Message WHERE channelId = ? ORDER BY length(id), id', [String(channel['id'])])
+      const list = await rows(twin, 'SELECT id, authorId, content, components, timestamp, editedTimestamp, attachments, embeds, extra, messageReference, pinned FROM Message WHERE channelId = ? ORDER BY length(id), id', [String(channel['id'])])
       if (!list.length) return
       fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
       const base = path.join(folder, as)
@@ -65,9 +74,10 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
         const id = String(m['id'])
         const at = String(m['timestamp'] ?? '')
         const author = String(m['authorId'])
-        const content = String(m['content'] ?? '').replace(/<@!?(\d+)>/g, (_, u: string) => `@${name(u)}`)
+        const components = parsed<unknown[]>(m['components'], []), { poll, message_snapshots } = parsed<Said>(m['extra'], {})
+        const words = wordsOf({ content: String(m['content'] ?? ''), components, poll, message_snapshots }).replace(/<@!?(\d+)>/g, (_, u: string) => `@${name(u)}`)
         const attached: Array<{ id: string; filename: string; path: string | null }> = []
-        for (const a of JSON.parse(String(m['attachments'] ?? '[]')) as Array<{ id: string; filename: string; missing?: boolean }>) {
+        for (const a of [...parsed<Carried[]>(m['attachments'], []), ...(message_snapshots ?? []).flatMap((s) => s?.message?.attachments ?? [])]) {
           const stored = files.get(a.id)
           const from = stored ? path.join(paths.root, 'attachments', a.id, stored) : null
           if (from && fs.existsSync(from)) {
@@ -94,10 +104,10 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
           md.push(`## ${day}`, '')
         }
         md.push(`**${name(author)}** ${at.slice(11, 16)}${m['editedTimestamp'] ? ' (edited)' : ''}${Number(m['pinned']) ? ' (pinned)' : ''}`)
-        if (content) md.push(content)
+        if (words) md.push(words)
         for (const a of attached) md.push(a.path ? `[${a.filename}](${path.relative(folder, path.join(dir, a.path)).split(path.sep).join('/')})` : `${a.filename} (not stored on the hub)`)
         md.push('')
-        jsonl.push(JSON.stringify({ id, channel_id: String(channel['id']), author: { id: author, name: name(author) }, timestamp: at, edited_timestamp: m['editedTimestamp'] ?? null, content: String(m['content'] ?? ''), attachments: attached, embeds: JSON.parse(String(m['embeds'] ?? '[]')), reply_to: m['messageReference'] ? (JSON.parse(String(m['messageReference'])) as { message_id?: string }).message_id ?? null : null, pinned: Boolean(Number(m['pinned'])) }))
+        jsonl.push(JSON.stringify({ id, channel_id: String(channel['id']), author: { id: author, name: name(author) }, timestamp: at, edited_timestamp: m['editedTimestamp'] ?? null, content: String(m['content'] ?? ''), attachments: attached, embeds: parsed(m['embeds'], []), components, ...(poll && { poll }), ...(message_snapshots && { message_snapshots }), reply_to: m['messageReference'] ? (JSON.parse(String(m['messageReference'])) as { message_id?: string }).message_id ?? null : null, pinned: Boolean(Number(m['pinned'])) }))
         messages++
       }
       fs.writeFileSync(`${base}.md`, `${md.join('\n')}\n`, { mode: 0o600 })

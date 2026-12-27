@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Mention } from '../web/src/api.ts'
-import { actionable, allLines, asks, clearPlan, isError, isOld, firstLine, foldRepeats, groupByChat, needsYou, normalise, routine, showing, shown, splitNeeds } from '../web/src/mention-fold.ts'
+import { actionable, allLines, asks, clearPlan, isAsk, isError, isOld, firstLine, foldRepeats, groupByChat, needsYou, normalise, routine, showing, shown, splitNeeds } from '../web/src/mention-fold.ts'
 
 let next = 1000
 const mention = (channel: string, author: string, content: string, extra: Partial<Mention['message']> = {}): Mention => ({
@@ -57,6 +57,12 @@ test('asks: the last line that says something is a question; the footer does not
   expect(asks('Should the docs move too?\n-# *kimaki ⋅ main ⋅ 1m*')).toBe(true)
   expect(asks('Is it frozen? It restarted itself and is fine now.')).toBe(false)
   expect(asks('Prices are 3 days old')).toBe(false)
+})
+
+test('a callout or a table asks by its last line too: its words are in its components', () => {
+  const box = (...texts: string[]) => mention('t1', 'bot', '', { components: [{ type: 17, components: texts.map((content) => ({ type: 10, content })) }] })
+  expect(isAsk(box('**Two boats are free.**', 'Which one goes out?'))).toBe(true)
+  expect(isAsk(box('Which one goes out? Ida does.', '**All is lit.**'))).toBe(false)
 })
 
 test('needs you: buttons or a question, unread or still awaited; a mention alone is not enough', () => {

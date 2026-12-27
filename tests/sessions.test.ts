@@ -168,6 +168,19 @@ describe('deriveState', () => {
     for (const words of ['The code is ||first\n\nsecond|| now.', 'It is ||first\n\nsecond\n\nKnown, let it in?|| so.', '||first\n\nsecond||']) expect(ask(words)?.before ?? '').not.toMatch(/first|second|Known/)
   })
 
+  test('buttons sent alone under a callout are about what it says; one that only adds a note leaves the question above it', () => {
+    const box = (content: string, ...more: unknown[]) => bot('', { components: [{ type: 17, accent_color: 0x00d2ff, components: [{ type: 10, content }, ...more] }] as LiteMessage['components'] })
+    const ask = (...turn: LiteMessage[]) => deriveState([owner('go'), ...turn, bot('', { components: buttons('Let it in', 'Not now') })], OWNER, { now: NOW }).ask
+    expect(ask(bot('I looked at both logins.'), box('**Decide:** shall the new office come in?'))).toMatchObject({ text: '', before: 'Decide: shall the new office come in?' })
+    expect(ask(bot('What do you say?'), box('**Let it in** opens the door for a day.'))).toMatchObject({ before: 'Let it in opens the door for a day.' })
+    expect(ask(box('One login is new.'))).toMatchObject({ before: 'One login is new.' })
+    expect(ask(bot('Shall the new office come in?'), box('It takes a minute.'))).toMatchObject({ before: 'Shall the new office come in?' })
+    // Pressed already: a question of its own, not what these are about.
+    expect(ask(bot('Two logins are new.'), box('Which colour?', { type: 1, components: [{ type: 2, style: 1, label: 'Blue', custom_id: 'blue', disabled: true }] }))).toMatchObject({ before: 'Two logins are new.' })
+    // About sudo it is answered where all of it can be read, whichever of the two says so.
+    for (const turn of [[bot('May I run this?'), box('`sudo apt upgrade`')], [bot('May I run sudo apt upgrade?'), box('It takes a minute.')]]) expect(ask(...turn)).toMatchObject({ openOnly: true })
+  })
+
   test('buttons sent alone say what is asked first, then what they do', () => {
     const ask = (words: string) => deriveState([owner('go'), bot(words), bot('', { components: buttons('Add it', 'Leave it out') })], OWNER, { now: NOW }).ask!.before
     const does = 'What the buttons do: Add it: it goes into 0.2.7 if the checks pass. Leave it out: nothing changes.'

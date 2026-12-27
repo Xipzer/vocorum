@@ -13,7 +13,7 @@ const WRITTEN = new Set([0, 19, 20, 23])
 export async function threadsTouched(prisma: DigitalDiscord['prisma']): Promise<Array<{ id: string; touched: string | null }>> {
   return prisma.$queryRawUnsafe(
     `SELECT c."id", (SELECT m."id" FROM "Message" m WHERE m."channelId" = c."id"
-       AND (m."content" <> '' OR (SELECT u."bot" FROM "User" u WHERE u."id" = m."authorId") = 0)
+       AND (m."content" <> '' OR m."components" LIKE '%"content":"%' OR (SELECT u."bot" FROM "User" u WHERE u."id" = m."authorId") = 0)
        AND ltrim(m."content") NOT LIKE '-# %' AND m."content" NOT LIKE '${MODEL_SET}%'
        ORDER BY m."timestamp" DESC, m."id" DESC LIMIT 1) AS "touched"
      FROM "Channel" c WHERE c."type" IN (10, 11, 12) AND c."archived" = 0`)

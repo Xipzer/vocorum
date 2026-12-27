@@ -2,6 +2,7 @@
 // may read those messages: someone who sees a channel but not its history gets the state, not the words.
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
 import { P } from '../src/access.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
@@ -51,6 +52,19 @@ test('no link and no line comes from a channel whose history a person may not re
   expect(seen).not.toContain('shut one')
   expect(seen).not.toContain(OTHER)
   expect((await member.fetch(`/client/channels/${SHUT}/links`)).status).toBe(403)
+})
+
+test('a thread was last written in when its agent sent a callout or a table; buttons alone are no words', async () => {
+  const card = async (...components: unknown[]) => {
+    const id = generateSnowflake()
+    await t.hub.twin.mirrorMessage({ id, channelId: OTHER, authorId: t.config.botUserId, content: '', timestamp: new Date(), components } as Parameters<typeof t.hub.twin.mirrorMessage>[0])
+    return id
+  }
+  const touched = async () => (await owner.json<Record<string, string | null>>('/client/threads/touched'))[OTHER]
+  const said = await card({ type: 17, accent_color: 0xf59e0b, components: [{ type: 10, content: 'The third lamp is dark.' }] })
+  expect(await touched()).toBe(said)
+  await card({ type: 1, components: [{ type: 2, style: 1, label: 'Light it', custom_id: 'light' }] })
+  expect(await touched()).toBe(said)
 })
 
 test('an agent that waits for an answer shows as waiting, without its question', async () => {

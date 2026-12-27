@@ -62,7 +62,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { ageIn, askWords, clock, saidIn, dateTime, dayLine, dayMonth, dayYear, lineOf, plain, relative, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
+import { ageIn, askWords, clock, saidIn, dateTime, dayLine, dayMonth, dayYear, lineOf, messageWords, plain, relative, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -726,13 +726,13 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
               {/* As Discord's: the words, then what the message carries, shown and not named. */}
               <div className="pin-body">
                 {m.content && <div className="pin-text"><Markdown text={m.content} limit={600} ctx={ctx} /></div>}
+                {!m.content && (messageWords(m) || !(m.attachments?.length || m.embeds?.length)) && <span className="muted">{summary(m)}</span>}
                 {Boolean(m.attachments?.length || m.embeds?.length) && (
                   <div className="pin-media">
                     <Attachments attachments={listedFiles(m)} flags={m.flags} ctx={ctx} single={PIN_PICTURE} />
                     <Embeds embeds={m.embeds ?? []} ctx={ctx} />
                   </div>
                 )}
-                {!m.content && !m.attachments?.length && !m.embeds?.length && <span className="muted">{summary(m)}</span>}
               </div>
             </NotificationRow>
           </TextRow>
@@ -1054,7 +1054,7 @@ export function ChatMentions({ channelId, onClose, onJump }: { channelId: string
 }
 
 // A mention opened on the Mentions page: its lines as plain text, the way they were written.
-const fullText = (m: Message) => allLines(m.content) || summary(m)
+const fullText = (m: Message) => allLines(messageWords(m)) || summary(m)
 
 // One mention on the Mentions page, on one line: who, what it says first, when. Repeats of it
 // are counted on the line. Opened, it shows the whole text, and the repeats with their times.
@@ -1513,8 +1513,8 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
   return <div className="inbox-words">
     <div className="cm-text" ref={body} data-expanded={desktop || expanded}>
       <Markdown text={message.content} ctx={ctx} />
+      {!message.content && (messageWords(message) || !message.attachments?.length) && summary(message, ctx.userName)}
       {listedFiles(message).map(a => <div className="inbox-file" key={a.id}>{shownFileName(a)}</div>)}
-      {!message.content && !message.attachments?.length && summary(message, ctx.userName)}
     </div>
     {!desktop && long && <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
   </div>
@@ -2765,7 +2765,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const beside = shownState(session) === 'background'
   const edge = EDGES.find((e) => e === state) ?? (beside ? 'background' : unread ? 'unread' : undefined)
   const raw = state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
-  const bareLine = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
+  const bareLine = names(raw || (first ? messageWords(first) : '')).replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
   const run = useRunAge(state === 'busy' ? session : undefined, ageIn)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)

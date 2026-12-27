@@ -207,6 +207,13 @@ test('by name: over all his computers, with a small mistake, and two of one name
   expect((await find(desk, 'holiday planner', from)).body.threads).toEqual([])
 })
 
+test('by name: what was said there last, also in a callout', async () => {
+  const from = await thread(desk, 'asks about the lamps'), one = await thread(laptop, 'Harbour Lamps', 'I look at all three.')
+  await api(laptop, `/channels/${one}/messages`, { flags: 32768, components: [{ type: 17, accent_color: 0xf59e0b, components: [{ type: 10, content: '**The third lamp** is dark.' }] }] })
+  await api(laptop, `/channels/${one}/messages`, { content: '-# garden ⋅ 3s' })
+  expect((await find(desk, 'harbour lamps', from)).body.threads[0]).toMatchObject({ id: one, last: { text: '**The third lamp** is dark.' } })
+})
+
 test('by what was done there: worked on, and not only mentioned', async () => {
   const from = await thread(desk, 'Asks who did it'), did = await thread(laptop, 'Blue Monday'), other = await thread(desk, 'Green Friday', 'the lighthouse brochure is somebody else')
   for (const said of ['Start with the lighthouse brochure.', 'The lighthouse brochure has two pages now.', 'Printed a lighthouse brochure', 'brochures: the lighthouse one is folded']) await api(laptop, `/channels/${did}/messages`, { content: said })

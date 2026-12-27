@@ -22,7 +22,7 @@ import type { Component, Mention } from './api.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 import { modelWords } from '../../src/thread-model.ts'
-import { plain } from './text.ts'
+import { messageWords, plain } from './text.ts'
 
 const MONTHS = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\b/g
 const DAYS = /\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|\b(today|yesterday|tomorrow)\b/g
@@ -70,7 +70,7 @@ export function actionable(components: Component[] | undefined): boolean {
 export const asks = (content: string) => plain(lines(content).at(-1) ?? '').endsWith('?')
 
 /** Asks him something: buttons or menus still to answer, or a last line that is a question. */
-export const isAsk = (m: Mention) => actionable(m.message.components) || asks(m.message.content)
+export const isAsk = (m: Mention) => actionable(m.message.components) || asks(messageWords(m.message))
 
 // Every component, nested rows, sections and accessories included.
 export function walk(components: Component[] | undefined, fn: (c: Component) => void) {

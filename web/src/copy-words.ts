@@ -20,7 +20,7 @@ import { relayed, type Relayed } from './relayed.ts'
 import { errorText, planCause, resumeParts, rowMore, unheard } from './resume.ts'
 import { isSpoiler, listedFiles } from './spoiler-file.ts'
 import { nameOfChannel, nameOfUser, roleById, store, writerThread } from './store.ts'
-import { agentWords, plain } from './text.ts'
+import { agentWords, messageWords, plain } from './text.ts'
 
 /** A piece of a message, written out with its codes as `say` has them. */
 type Part = (say: (code: Code) => string) => string
@@ -134,7 +134,7 @@ const read = (words: Part): Words | null => {
 export function wordsOf(message: Message): Words | LateWords | null {
   if (!TALK.has(message.type)) return null
   // One that cannot be drawn (Failsafe.tsx) shows its own words, and those can be copied.
-  try { return read(said(message)) ?? filesOf(message) } catch { return read(bare(message.content)) }
+  try { return read(said(message)) ?? filesOf(message) } catch { return read(bare(messageWords(message))) }
 }
 /** The same of words that are no message, or none here: one that is scheduled, a reminder's note, what an agent asks. */
 export const wordsIn = (text: string | null | undefined) => read(written(text ?? ''))

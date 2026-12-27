@@ -1,6 +1,8 @@
 // A message without a text of its own, wherever a line says what a message says: a table or a callout, whose words are
 // inside its components (src/message-words.ts), and a file. In the Messages list and on a thread's card in the same
 // words, live, changed and after a reload; and in the places that ask about a message or tell of a new one.
+import path from 'node:path'
+import { AttachmentBuilder } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
@@ -85,6 +87,11 @@ test.skipIf(!behaviour)('the menu of such a message, what it asks, its quote, ch
     expect.soft(await said(p.locator('.message-quote > span')), 'its quote').toBe(words)
     await p.keyboard.press('Escape')
     await p.locator('.message-quote').waitFor({ state: 'detached' })
+    await ask('Create Thread')
+    const name = p.getByRole('textbox', { name: 'Thread Name' })
+    expect.soft(await name.inputValue(), 'the name of a thread from it').toBe(words)
+    await p.keyboard.press('Escape')
+    await name.waitFor({ state: 'detached' })
     await write(dm, robin, { components: [box('902: no date')] })
     await p.locator('.notice').waitFor()
     expect.soft(await said(p.locator('.notice .notice-text')), 'the notice').toBe('902: no date')
@@ -95,5 +102,39 @@ test.skipIf(!behaviour)('the menu of such a message, what it asks, its quote, ch
     expect.soft(await said(found.locator('.snippet')), 'a search for no words').toBe(words)
     await ask('Select Messages')
     expect.soft(await p.locator(`[data-pick-id="${id}"]`).getAttribute('aria-label'), 'its choice').toContain(`: ${words}`)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('one that has a picture too says its words in the pins and the Inbox, and opened in Mentions it keeps its lines', async () => {
+  const at = f.demo.website, picture = { type: 12, items: [{ media: { url: 'attachment://tide.png' } }] }
+  const sent = await at.send({ flags: 32768, components: [box(`<@${f.owner}> **The tide is low.**\n- The *rope* is too short.`), picture], files: [new AttachmentBuilder(path.resolve(import.meta.dirname, '../web/public/icon-192.png'), { name: 'tide.png' })] } as never)
+  await sent.pin()
+  const words = '@owner The tide is low. • The rope is too short.', shown = async (of: Locator) => (await of.innerText({ timeout: 5000 })).trim().split('\n')
+  const p = await f.page('desktop', { mentionsDensity: 'all' })
+  try {
+    await f.go(p, `#/c/${at.id}`)
+    await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
+    const pin = p.locator('.pins-panel .pin').first()
+    await pin.locator('img[src*="attachments"]').waitFor()
+    expect.soft(await shown(pin.locator('.pin-body')), 'the pins').toEqual([words])
+    await f.go(p, '#/inbox')
+    const row = p.locator('.mentions-page .cm-row', { hasText: 'The tide is low' })
+    await row.locator('.cm-main').click()
+    expect.soft(await shown(row.locator('.cm-body')), 'opened in Mentions').toEqual(['@owner The tide is low.', '• The rope is too short.'])
+    await p.getByRole('button', { name: 'Show mention cards' }).click()
+    expect.soft(await shown(p.locator(`.inbox-panel .mention-row[data-mention="${sent.id}"] .cm-text`)), 'the cards of the Inbox').toEqual([words, 'tide.png'])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a thread that starts with one says it in the Threads panel, and a request named in one has its card', async () => {
+  const at = f.demo.website, bot = f.hub.options.config.botUserId, p = await f.page('desktop')
+  try {
+    const asked = await f.hub.requests.create({ method: 'POST', route: `/client/guilds/${f.hub.options.config.guildId}/invites`, body: { username: 'sam' }, reason: 'Sam helps on the quay', origin: 'an agent' })
+    const id = await write(at.id, bot, { components: [box('903: **two** rows', `[Let Sam in](${f.origin}/#/requests/${asked.id})`)] })
+    const thread = await at.threads.create({ name: 'Rows to look at', startMessage: id })
+    await f.go(p, `#/c/${at.id}`)
+    await p.locator(`#m-${id} .inline-requests`).getByText('Sam helps on the quay').waitFor()
+    await p.locator('.chat-header').getByRole('button', { name: 'Threads', exact: true }).click()
+    expect(await p.locator(`.panel-thread[data-thread="${thread.id}"] .ov-line`).innerText()).toBe('903: two rows Let Sam in')
   } finally { await p.context().close() }
 }, 60_000)

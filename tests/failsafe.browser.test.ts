@@ -24,6 +24,7 @@ beforeAll(async () => {
   const parts = await make('Parts')
   await parts.send('the one before')
   for (const size of ['phone', 'desktop']) broken[size] = (await parts.send('The words of the broken one, with ||a secret|| in them')).id
+  broken['callout'] = (await parts.send({ flags: 32768, components: [{ type: 17, components: [{ type: 10, content: 'The words of the callout' }] }] } as never)).id
   const sent = await parts.send({ content: 'the one after', files: [{ name: 'report.pdf', attachment: Buffer.from(PDF) }] })
   pdf = sent.attachments.first()!.id
 }, 120_000)
@@ -52,8 +53,7 @@ for (const phone of [true, false]) {
       await p.route('**/client/channels/*/messages?*', async (r) => {
         const response = await r.fetch()
         const json = await response.json()
-        const one = (Array.isArray(json) ? json : json.messages).find((m: { id: string }) => m.id === broken[size])
-        if (one) one.embeds = [{ type: 'rich', title: 'x', fields: [null, null] }]
+        for (const one of Array.isArray(json) ? json : json.messages) if ([broken[size], broken['callout']].includes(one.id)) one.embeds = [{ type: 'rich', title: 'x', fields: [null, null] }]
         await r.fulfill({ response, json })
       })
       await f.go(p, `#/c/${threads['Parts']}`)
@@ -65,6 +65,7 @@ for (const phone of [true, false]) {
       expect(await p.locator('.message', { hasText: 'the one after' }).count()).toBeGreaterThan(0)
       expect(await whole(p).count()).toBe(0)
       await still(p, `failsafe-message-${size}`)
+      expect(await p.locator(`#m-${broken['callout']}`).innerText()).toContain('The words of the callout')
       const t = await f.demo.kimaki.threads.fetch(threads['Parts']!)
       await (await t!.messages.fetch(broken[size]!)).edit('Mended words')
       await row.locator('.markdown').getByText('Mended words').waitFor()

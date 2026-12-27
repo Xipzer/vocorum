@@ -269,8 +269,15 @@ function saidIn(turn: LiteMessage[], asking: LiteMessage, ownerId: string) {
 const OVER = /^-# (clicked "[\s\S]+"|no longer needed(: .+)?)$/
 const isOver = (m: LiteMessage) => !m.components.length && OVER.test(m.content.trim())
 
-// The last thing said above a message.
-const saidAbove = (turn: LiteMessage[], at: number) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !isOver(m) && plainText(m.content.replace(RUN_FOOTER, '')))
+// Whether something in it can be pressed or picked, or could be: then its words are a question of their own.
+function offers(m: LiteMessage) {
+  let any = false
+  walk(m.components, (c) => { if (interactive(c)) any = true })
+  return any
+}
+
+// The last thing said above a message: in a message's own words, or with `boxes` in a callout too.
+const saidAbove = (turn: LiteMessage[], at: number, boxes = false) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !(boxes ? offers(m) : m.components.length) && !isOver(m) && plainText(text(m).replace(RUN_FOOTER, '')))
 
 // The last thing a text asks, in its own sentence. "Why now?" asks the reader nothing: he is told why.
 const ASKS_WORDS = 3
@@ -291,7 +298,12 @@ function askingWords(content: string, labels: string[]) {
   return whole.replace(/^(<@!?\d+>[,:]?\s*)+/, '')
 }
 const BEFORE_MAX = 160
-const before = (turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) => clip(askingWords(saidAbove(turn, turn.indexOf(asking))?.content ?? '', choices.map((c) => c.label)), BEFORE_MAX)
+const before = (turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) => {
+  const at = turn.indexOf(asking), labels = choices.map((c) => c.label)
+  const said = [saidAbove(turn, at, true), saidAbove(turn, at)].map((m) => (m ? text(m) : ''))
+  // A callout says what is asked, or only adds to the question above it.
+  return clip(askingWords(said.find((words) => words.includes('?') || labels.some((label) => words.includes(label))) ?? said[0]!, labels), BEFORE_MAX)
+}
 
 /** What he answered with a press, or its agent took back: the question in words alone that stood above its buttons, with nothing
  *  asked between. Buttons that are still open are not answered: Kimaki closes every copy of the ones he pressed. */
@@ -324,7 +336,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     // A question too long to be read whole here is answered where it can be read, and so is one about sudo: also where only
     // its code says so, or what stands above buttons sent alone, with a command that is a message of its own between them.
     const to = turn.indexOf(asking), from = said !== asking ? turn.indexOf(said) : body ? to : Math.max(0, turn.indexOf(saidAbove(turn, to)!))
-    const sudo = [whole, ...turn.slice(from, to).filter((m) => !isToolOnly(m)).map((m) => m.content)].some((words) => /\bsudo\b/i.test(words))
+    const sudo = [whole, ...turn.slice(from, to).filter((m) => !isToolOnly(m)).map(text)].some((words) => /\bsudo\b/i.test(words))
     const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || sudo || choices.some((c) => RISKY.test(c.label))))
     // Buttons not offered here are not sent along: with no words anywhere, their labels are the question.
     return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', before: above, choices })) || '', 160), messageId: asking.id, ...(above && { before: above }), ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }

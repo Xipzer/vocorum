@@ -17,6 +17,7 @@ import { drivesAgents } from './full-access.ts'
 import { components as drawn, covered } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
+import { messageWords } from './message-words.ts'
 import type { Span } from './pass-drafts.ts'
 import { RELAY_FOOTER } from './writers.ts'
 import { bestMatches, namedIn, plain, searched } from './thread-find.ts'
@@ -605,9 +606,9 @@ export class ThreadReading {
       // The last that somebody said: under an answer stand small lines of the bot (`-# `).
       const page = (await this.page(thread, { before: null, limit: 20 })).rows
       alive.set(thread.id, page.at(-1)?.timestamp.getTime() ?? 0)
-      const last = page.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
+      const last = page.map((row) => ({ at: row.timestamp, text: messageWords(row) })).findLast(({ text }) => text.trim() && !text.startsWith('-# '))
       const unasked = !(await this.may(asking, thread, 'drive')), read_by = unasked ? [] : await this.readThere(asking, thread)
-      rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(read_by.length > 0 && { read_by: read_by.map((one) => one.name) }), ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
+      rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(read_by.length > 0 && { read_by: read_by.map((one) => one.name) }), ...(last && { last: { at: last.at.toISOString(), text: String(covered({ text: last.text.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
     }
     // A chat he began only to have another asked is called after it: where both fit, he means the other.
     for (const row of rows.filter((one) => one.sure)) {

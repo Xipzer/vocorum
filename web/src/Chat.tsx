@@ -1490,7 +1490,7 @@ const MessageItem = memo(function MessageItem({
   const ask = message.author.bot ? parsePermission(message.content) : null
   // A link to one of the hub's requests (an agent filed it) carries the request's card,
   // so the owner approves it in the conversation.
-  const requestIds = message.author.bot ? [...new Set([...message.content.matchAll(/#\/requests\/([0-9a-f]{12})\b/g)].map((m) => m[1]!))] : []
+  const requestIds = message.author.bot ? [...new Set([...messageWords(message).matchAll(/#\/requests\/([0-9a-f]{12})\b/g)].map((m) => m[1]!))] : []
   const allRequests = useStore((d) => (requestIds.length ? d.requests : NO_REQUESTS))
   const linked = requestIds.length ? allRequests.filter((r) => requestIds.includes(r.id)) : NO_REQUESTS
   const privateReply = message.private_reply
@@ -2216,7 +2216,7 @@ function PlainMessage({ message, name }: { message: Message; name: string }) {
       <Icon name="warn" size={16} />
       <span className="system-rename">
         <strong>{name}</strong>{' '}
-        <span style={{ whiteSpace: 'pre-wrap' }}>{hideSpoilers(displayText(message.content ?? ''))}</span>{' '}
+        <span style={{ whiteSpace: 'pre-wrap' }}>{hideSpoilers(displayText(messageWords(message)))}</span>{' '}
         <em>Some of this message could not be shown.</em>
       </span>
       <SystemTime timestamp={message.timestamp} />
