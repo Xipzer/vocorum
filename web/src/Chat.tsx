@@ -3441,8 +3441,10 @@ export function Chat({
     for (const at of after && settled && !beyond(entry, saved[0]!.id) ? [...rows, { id: after.id, y: saved[0]!.y }] : rows) {
       const row = el.querySelector<HTMLElement>(`#m-${CSS.escape(at.id)}`)
       if (!row) continue
+      go.current?.stop()
       follow.scroll(el, el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y)
       follow.settle(el)
+      go.current?.stands()
       measure(el)
       restored = true
       break
@@ -3548,6 +3550,8 @@ export function Chat({
   const placeAtRead = (el: HTMLDivElement) => {
     const line = el.querySelector<HTMLElement>('.new-divider')
     if (!line) return false
+    // Measured where the rows stand, not where a way of theirs has them drawn; and being put there is no way to go.
+    go.current?.stop()
     let from = onEntry.after ? el.querySelector<HTMLElement>(`#m-${CSS.escape(onEntry.after)}`) : null
     // Deleted since, or folded into a run: the row before the line.
     for (let row = line.previousElementSibling; !from && row; row = row.previousElementSibling) if (!row.matches('.day-divider, [data-gap]')) from = row as HTMLElement
@@ -3557,6 +3561,7 @@ export function Chat({
     const top = Math.max((from ?? line).getBoundingClientRect().top - room, line.getBoundingClientRect().bottom - el.clientHeight / 2)
     // Where what is new fits under the line he is at the newest, and it is kept.
     follow.place(el, el.scrollTop + top - el.getBoundingClientRect().top)
+    go.current?.stands()
     return true
   }
   const seek = () => {

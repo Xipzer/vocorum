@@ -206,9 +206,14 @@ for (const moves of [false, true])
       if (moves) await pane(p).evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true })); el.scrollTop -= 400 })
       await p.waitForTimeout(400)
       const held = await top()
+      await film(p, last, live)
       answer()
-      if (!moves) await expect.poll(() => view(p, last, live), { timeout: 15_000 }).toMatchObject({ off: 0, line: true, newest: false })
-      else {
+      if (!moves) {
+        await expect.poll(() => view(p, last, live), { timeout: 15_000 }).toMatchObject({ off: 0, line: true, newest: false })
+        await p.waitForTimeout(1000)
+        const tops = (await filmed(p)).flatMap((frame) => frame.last ?? [])
+        expect(Math.max(...tops) - Math.min(...tops), `it stands there from its first frame: ${[...new Set(tops)]}`).toBeLessThanOrEqual(2)
+      } else {
         await pane(p).locator(`#m-${later.at(-1)}`).waitFor({ state: 'attached' })
         await p.waitForTimeout(1000)
         expect(Math.abs(await top() - held)).toBeLessThanOrEqual(1)
