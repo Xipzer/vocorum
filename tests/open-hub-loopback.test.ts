@@ -122,6 +122,8 @@ test('doctor asks no name of a loopback listener to resolve', async () => {
   const checks = await doctor(t.paths)
   expect(checks.filter((c) => c.id.startsWith('name '))).toEqual([])
   expect(checks.find((c) => c.id === 'private-listener')).toMatchObject({ status: 'ok' })
+  // `vocorum pair phone` is refused on it.
+  expect(checks.find((c) => c.id === 'devices')).toMatchObject({ status: 'warn', fix: expect.stringContaining('Settings, Devices, Add a device') })
 })
 
 test('Add a device on such a hub offers the app on this computer (download, Open in app) and no other device', async () => {

@@ -322,7 +322,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       if (away) add('bots', 'warn', `active: ${bots.join(', ')}, but ${away} is not connected now`, 'vocorum kimaki connect')
       else add('bots', bots.length ? 'ok' : 'warn', bots.length ? `active: ${bots.join(', ')}` : 'no bots yet', bots.length ? undefined : 'vocorum kimaki setup <machine> (a Kimaki on this machine), or vocorum bots add <machine> --out <file> for another bot')
       if (!listener && config.localAccess === 'open') add('devices', 'ok', 'this computer needs no pairing')
-      else add('devices', devices ? 'ok' : 'warn', `${devices} paired`, devices ? undefined : 'vocorum pair phone')
+      else add('devices', devices ? 'ok' : 'warn', `${devices} paired`, devices ? undefined : config.privateListener?.localApp ? 'In the app on this computer: Settings, Devices, Add a device. It leads to Tailscale first, because no other device can connect yet' : 'vocorum pair phone')
       if (twin) {
         // Who can drive agents (and so gets a shell on the machines): Kimaki role, Administrator, Manage Server.
         const rows = async (sql: string) => (await twin.execute(sql)).rows as unknown as Array<Record<string, string>>
