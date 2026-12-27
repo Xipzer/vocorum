@@ -16,6 +16,7 @@ import { limitWindow, limitWords } from './limit-window.ts'
 import { endOn, LoginAlarm, type Login } from './login-news.ts'
 import { maskSecrets } from './mask-secrets.ts'
 import { EVERY_MODEL, ownLimitOn, theWeek, type OwnLimit } from './own-limit.ts'
+import { SignIns } from './sign-ins.ts'
 
 export const PLAN_USAGE_FEATURE = 'plan-usage'
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
@@ -247,8 +248,18 @@ export class PlanUsage {
   private actions = new Map<string, { machine: string; done: (answer: Answer) => void }>()
 
   readonly logins: LoginAlarm
+  readonly signIns: SignIns
 
   constructor(private readonly hub: Hub) {
+    this.signIns = new SignIns(hub, {
+      line: async (id) => {
+        const held = this.lines(await this.machines(), Date.now()).find((held) => newest(held).id === id)
+        const a = held && newest(held)
+        return a?.kind === 'plan' ? { provider: a.provider, ...(a.account && { account: a.account }) } : undefined
+      },
+      machine: async (name) => ((await this.machines()).has(name.toLowerCase()) ? name.toLowerCase() : undefined),
+      lineOn: async (machine, id) => this.lineOn(await this.machines(), machine, id),
+    })
     this.logins = new LoginAlarm(hub, async () => {
       const now = Date.now()
       return [...(await this.machines())].map(([key, machine]) => ({ machine, logins: this.loginsOn(key, now) }))
@@ -292,6 +303,7 @@ export class PlanUsage {
   // machine's last report, so an account it no longer has is gone from it.
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
     let params: Record<string, string> | null
+    if (pathname.startsWith('/hub/usage/sign-ins/')) return this.signIns.handleBot(req, pathname, machine)
     if ((params = match('/hub/usage/plans/actions/:request', pathname)) && req.method === 'PUT') {
       const waiting = this.actions.get(params['request']!)
       if (!waiting || waiting.machine !== machine.toLowerCase()) throw new HttpError(404, 'No account action was asked for under that id')
@@ -342,6 +354,13 @@ export class PlanUsage {
       return machine ? accounts.map(withAccount).map((a) => ({ machine, at, a, out: stands(a, now) ? signIn(a) : undefined })) : []
     })
     return [...Map.groupBy(held, (h) => lineOf(h.a)).values()]
+  }
+
+  // The line's id for what a machine reports under an id of its own.
+  private lineOn(active: ReadonlyMap<string, string>, machine: string, id: string) {
+    const own = this.reports.get(machine)?.accounts.find((a) => a.id === id)
+    const held = own && this.lines(active, Date.now()).find((held) => lineOf(newest(held)) === lineOf(withAccount(own)))
+    return held && newest(held).id
   }
 
   // One list for the owner: an account several machines run on is one line with all of them, its
@@ -439,9 +458,8 @@ export class PlanUsage {
     const strangers = asked.filter((m) => !holders.has(m))
     if (strangers.length) bad(`${strangers.map((m) => active.get(m) ?? m).join(', ')} does not have this account`)
     const results = await Promise.all(asked.sort().map((machine) => this.askAbout(machine, holders.get(machine)!, action).then(({ movedTo, ...answer }): ActionResult => {
-      const to = movedTo && this.reports.get(machine)?.accounts.find((a) => a.id === movedTo)
-      const now = to && this.lines(active, Date.now()).find((held) => lineOf(newest(held)) === lineOf(withAccount(to)))
-      return { machine: active.get(machine) ?? machine, ...answer, ...(now && { moved_to: newest(now).id }) }
+      const now = movedTo && this.lineOn(active, machine, movedTo)
+      return { machine: active.get(machine) ?? machine, ...answer, ...(now && { moved_to: now }) }
     })))
     console.log(`[usage] ${userId} ${action} ${id} on ${results.map((r) => `${r.machine}: ${r.ok ? 'ok' : r.error}`).join(', ')}`)
     return { results }

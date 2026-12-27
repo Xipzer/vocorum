@@ -112,6 +112,38 @@ goes on with. A machine set not to change by itself (`KIMAKI_NEXT_LOGIN=0`) repo
 Inbox (`login_news` in the state, event `LOGIN_NEWS`) when all logins of a maker its agents use have ended there, or
 end within a day. It goes away by itself once one works again. A renewal is never told, nor a login another takes over from.
 
+### Signing a computer in
+
+On a hub that lists `sign-in`, the owner signs one computer in to an account from any of his devices. No login is copied:
+the bot of that computer makes one of its own, and the hub passes the steps on.
+
+```http
+POST /client/usage/sign-ins                {"account": "claude:sam@example.com", "machine": "desk"}
+POST /client/usage/sign-ins/<id>/answer    {"answer": "http://localhost:53692/callback?code=…&state=…"}
+GET /client/usage/sign-ins/<id>
+DELETE /client/usage/sign-ins/<id>
+```
+
+`account` is a line's `id` of a Claude or ChatGPT login. The first answers `{id, url, paste, until}`: `url` is the maker's page
+to open (the hub takes no other from a computer), and `paste` says that `answer` takes the whole address the browser ended on,
+or the code Claude shows. Where the computer cannot, it answers `{error}`: `offline`, `unsupported` (a bot from before this),
+`timeout`, or a sentence.
+
+`answer` and `GET` say `{state, account?, error?}`. `waiting`: not over, also when the computer takes long; `error: "offline"` with it means
+that the answer was not handed on and can be sent again. `done`: signed in, `account` is its line. `other`: approved with
+another account than the one asked for; it is saved, and not made the one in use. `failed`: `error` says why (`stopped`,
+`timeout` or a sentence). `expired`: ten minutes are over. An answer is taken once: the second is a 409, and one for a
+sign-in that is over gets its state. After a start of the hub an open one is a 404. The event `SIGN_IN {id, state}` goes to the
+owner's devices when one ends, also when he approved it in a browser on that computer and pasted nothing.
+
+What the computer's sessions run on stays, unless that login has ended. An ended login of the same account goes.
+
+Between hub and bot (bot feature `sign-in`): the event `SIGN_IN {ref}` says only that a step waits, since events are kept for a bot that
+comes back. `GET /hub/usage/sign-ins/<ref>` hands the step out once, to that computer alone: `{step: "begin", provider, account?}`,
+`{step: "finish", answer}` or `{step: "cancel"}`. `PUT /hub/usage/sign-ins/<ref>` says `{url, paste}`, or `{state, account?, error?}` with
+the bot's own id of the account, after it reported. The answer is in memory for that one step, at most 15 seconds, and in no
+log and no file.
+
 A key also takes a monthly limit in US dollars, on a hub that lists `key-limit`:
 
 ```http
