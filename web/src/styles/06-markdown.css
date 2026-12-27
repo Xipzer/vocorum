@@ -27,7 +27,6 @@
 .subtext {
   font: 400 12px/16px var(--font);
   white-space: pre-wrap;
-  font-variant-numeric: tabular-nums;
 }
 .subtext em {
   font-style: italic;

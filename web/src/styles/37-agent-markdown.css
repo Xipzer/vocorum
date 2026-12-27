@@ -20,7 +20,6 @@
 }
 .kv dd {
   color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 .kv-title {
   font-weight: 600;
@@ -37,7 +36,6 @@
   border-collapse: collapse;
   font-size: var(--body);
   line-height: 20px;
-  font-variant-numeric: tabular-nums;
 }
 .kv-table th,
 .kv-table td {
