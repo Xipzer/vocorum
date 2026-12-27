@@ -446,6 +446,10 @@ test('only a key or a paste begins the 15 minutes anew, not what the screen answ
   expect([...answers, answers.join(''), ''].filter(isTyped)).toEqual([])
   const keys = ['a', '\r', '\x1b', '\x03', '\x1b[A', '\x1bOP', '\x1b[1;5C', '\x1b[3~', '\x1b[Z', '\x1bb', 'é', '\x1b[200~ls\x1b[201~', '\x1b[200~\x1b[I\x1b[201~', '\x1b[Ia', 'R']
   expect(keys.filter((k) => !isTyped(k))).toEqual([])
+  // Nor does a long paste that begins like an answer hold the hub: this took a minute.
+  const began = performance.now()
+  for (const like of ['\x1b]', '\x1b[', '\x1b[<', '\x1bP', '\x1b[?']) expect(isTyped(like + '1'.repeat(300_000))).toBe(true)
+  expect(performance.now() - began).toBeLessThan(5000)
   await ready()
   const s = await shell(), held = hub.terminal['sessions'].get(s.session)!
   held.lastInput -= IDLE_MS - 5000
