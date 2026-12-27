@@ -2,7 +2,14 @@ import type { HubState } from './api.ts'
 
 // The origin scopes browser storage, but a proxy can hand the same origin
 // to another hub. The configured bot survives restarts, unlike history clocks.
-export const inputHub = (state: HubState) => `${state.bot.id}.${state.input_guild_id ?? state.guild?.id ?? ''}`
+// It is still that hub when another server became its home (his came from Discord): this device goes on under the name it began
+// with, or what he wrote there before would be nobody's.
+export function inputHub(state: HubState) {
+  const hub = `${state.bot.id}.`
+  let known = bound
+  if (!known?.startsWith(hub)) try { known = localStorage.getItem(active) ?? undefined } catch { /* session-only storage */ }
+  return known?.startsWith(hub) ? known.slice(0, known.indexOf(':')) : hub + (state.input_guild_id ?? state.guild?.id ?? '')
+}
 export const inputOwner = (state: HubState) => `${inputHub(state)}:${state.me.id}`
 const active = 'input:active'
 let bound: string | undefined
@@ -23,6 +30,11 @@ export function bindInput(state: HubState) {
     if (!retired) try { localStorage.setItem(active, owner) } catch { /* the hub still checks each write */ }
   }
   return true
+}
+
+/** The hub refused what this page sent. One of before asks for the name with its home of now, which the page has once it is read anew. */
+export function refusedInput() {
+  try { if (bound && localStorage.getItem(active) === bound) localStorage.removeItem(active) } catch { /* session-only storage */ }
 }
 
 export function currentInput() {

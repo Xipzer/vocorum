@@ -501,7 +501,7 @@ const UPLOAD_PIECE = 1024 * 1024
 import { itsTurn } from './chat-first.ts'
 import { askedAhead } from './ahead.ts'
 import { heldAnswer, hold, holds } from './held-answers.ts'
-import { currentInput, writer } from './input-owner.ts'
+import { currentInput, refusedInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
 import { ASKED_AGAIN, attempted, PRESS_WAIT_MS, repeated, sentOnce } from './writes.ts'
@@ -855,7 +855,10 @@ function answer<T>(status: number, ok: boolean, text: string): T {
       // it restarts, and its bare code or page of HTML says nothing to a person.
       message = [502, 503, 504].includes(status) ? LOST : ''
     }
-    if (reason === 'other-account') throw otherAccount()
+    if (reason === 'other-account') {
+      refusedInput()
+      throw otherAccount()
+    }
     // The app around the page, of a change on a line that died: as one that found no answer in its time.
     if (message === UNSURE) throw new ApiError(0, UNSURE)
     throw new ApiError(status, message || `HTTP ${status}`, reason, parsed)

@@ -317,8 +317,9 @@ export class ClientApi {
     // its original writer to the authenticated viewer before reading a body.
     const input = req.headers['x-vocorum-input']
     if (mutating && input !== undefined) {
-      const { botUserId, guildId } = this.hub.options.config
-      if (input !== `${botUserId}.${guildId}:${v.userId}`) {
+      // The server between the two is the home the hub had when that window began: another may have come in its place since.
+      const [hub, writer] = String(input).split(':')
+      if (hub!.split('.')[0] !== this.hub.options.config.botUserId || writer !== v.userId) {
         return endJson(res, 409, JSON.stringify({ error: 'Another account is signed in here now.', reason: 'other-account' }))
       }
     }

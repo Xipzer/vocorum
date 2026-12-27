@@ -295,7 +295,8 @@ test.skipIf(!ready)('input handoff: the hub refuses a superseded origin before a
     const state = await owner.json('/client/state')
     const {bot, input_guild_id:guild, me} = state
     expect(guild).toBe(t.config.guildId)
-    for (const wrong of [`123.${guild}:${me.id}`, `${bot.id}.456:${me.id}`, `${bot.id}.${guild}:789`]) {
+    // (A hub that got another home is still that hub: moved-home.browser.test.ts.)
+    for (const wrong of [`123.${guild}:${me.id}`, `${bot.id}.456:789`, `${bot.id}.${guild}:789`]) {
     const headers = { 'x-vocorum-input': wrong }
     const sent = await owner.fetch(`/client/channels/${demo.thread.id}/messages`, {method:'POST',headers,json:{content:'zz-wrong-viewer'}})
     const upload = await owner.fetch('/client/uploads',{method:'POST',headers:{...headers,'x-filename':'stale.txt'},body:'fixture bytes'})
