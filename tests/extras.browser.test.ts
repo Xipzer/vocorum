@@ -12,6 +12,7 @@ let home: string
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  await f.hub.telemetry.set(true)
   const { paths, config } = f.hub.options
   home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: config.guildId, name: 'general', type: 0 } })).id
   initHub(paths, { generalAgent: { channelId: home, machine: 'workstation' } })

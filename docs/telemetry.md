@@ -1,10 +1,10 @@
 # Interaction telemetry
 
 The hub's owner can record how he himself uses the app, on his own devices, to see which screens and
-controls are used most and where a gesture goes wrong. It is **on by default** for him (his switch turns it off), stays on the hub,
-and is never sent anywhere else.
+controls are used most and where a gesture goes wrong. It is **off** until he turns it on in Settings, Privacy.
+What is recorded stays on the hub and is never sent anywhere else.
 
-- **Who:** only devices signed in as the hub's owner record, and only until he turns it off.
+- **Who:** only devices signed in as the hub's owner record, and only while he has it on.
   Nobody else's device records, sends or is even told the setting exists.
 - **What is recorded:** the kind of view (a channel, a thread, a direct message, a page:
   never which one), taps, long presses, swipes (direction, distance), scrolls (which list, how far,
@@ -135,7 +135,8 @@ and is never sent anywhere else.
   sent when the person shakes the phone, taps with three fingers on an iPad, or presses Cmd+Shift+Y on an iPad's
   or a Mac's keyboard, Ctrl+Shift+Y on Windows) and the gestures of the last 10 s go at once as one batch flagged
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.
-- **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (on; a stored choice wins).
+- **Off until he chooses:** a hub on which the switch was never used records nothing. What he chose is kept with the hub's other
+  settings (`hub_flags`), over every update and in a backup.
 
 ## The timeline
 

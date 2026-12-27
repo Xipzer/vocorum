@@ -12,6 +12,7 @@ let f: Fold
 let id: string
 beforeAll(async () => {
   f = await startFold({ motion: true })
+  await f.hub.telemetry.set(true)
   const thread = await f.demo.kimaki.threads.create({ name: 'Long one' })
   id = thread.id
   for (let i = 0; i < 40; i++) await thread.send(`Row ${i}. ${'words '.repeat(60)}`)

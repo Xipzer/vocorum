@@ -13,7 +13,7 @@ import type { TelemetryBatch } from '../src/telemetry.ts'
 import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+beforeAll(async () => { if (behaviour) { f = await startFold(); await f.hub.telemetry.set(true) } }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 type Way = { live: number; deaf?: boolean }

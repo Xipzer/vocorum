@@ -14,6 +14,7 @@ let pdf: string
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  await f.hub.telemetry.set(true)
   const make = async (name: string) => { const t = await f.demo.kimaki.threads.create({ name }); threads[name] = t.id; return t }
   const marks = await make('Marks')
   for (const [name, text] of [['stars', '*'.repeat(7900)], ['bars', '_'.repeat(7900)], ['quotes', '> '.repeat(3900) + 'x'], ['diamonds', '⬥ '.repeat(3900) + 'x']] as const) {

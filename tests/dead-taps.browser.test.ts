@@ -13,6 +13,7 @@ const threads: string[] = []
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold({ motion: true })
+  await f.hub.telemetry.set(true)
   for (const name of ['Harbour lamps', 'Tide tables', 'Rope store']) {
     const thread = await f.demo.website.threads.create({ name })
     await thread.send(`About ${name}`)

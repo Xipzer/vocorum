@@ -360,7 +360,8 @@ test.skipIf(!behaviour)('a desktop browser keeps the "+" on a category and a men
   expect([bar.left - side.left, side.right - bar.right, side.bottom - bar.bottom, bar.height]).toEqual([8, 8, 8, 58])
   expect(await style(p, '.user-panel', 'border-top-left-radius')).toEqual(['8px'])
   // While the page records how he uses the app (its root says so), a dot by his name says so; not otherwise.
-  // Recording is on by default for him (src/telemetry.ts), so the dot is there; his switch turned off, it goes.
+  expect(await p.locator('.recording-mark').isVisible()).toBe(false)
+  await f.hub.telemetry.set(true)
   await expect.poll(() => p.locator('.recording-mark').isVisible()).toBe(true)
   await f.hub.telemetry.set(false)
   await expect.poll(() => p.locator('.recording-mark').isVisible()).toBe(false)

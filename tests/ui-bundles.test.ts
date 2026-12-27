@@ -284,6 +284,8 @@ test('devices report what they run; a refusal is kept for the owner', async () =
 
 test('the shell reports an app update that waits on the device key: kept with the device and logged, like its other reports', async () => {
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  // The numbers of a day are taken only while he records.
+  await t.hub.telemetry.set(true)
   const tablet = await pairedDevice(t.hub, 'tablet')
   try {
     const sent = await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'update-waits', reason: 'device key not readable for 26 h; update 0.2.90 waits', ago: 120 } })

@@ -8,7 +8,7 @@ import type { TelemetryBatch, TelemetryEvent } from '../src/telemetry.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
+beforeAll(async () => { if (behaviour) { f = await startFold({ motion: true }); await f.hub.telemetry.set(true) } }, 120_000)
 afterAll(async () => { if (behaviour) await f.stop() })
 
 // Of the window so wide: the one before may still send its last.

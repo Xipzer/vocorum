@@ -56,7 +56,7 @@ beforeAll(async () => {
   t.config = initHub(t.paths, { localAccess: 'open' })
   hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
   await hub.start()
-  // Recording how he uses the app is on by default (src/telemetry.ts); after a touch it looks at the open layers
+  // Recording how he uses the app stays off (src/telemetry.ts): after a touch it looks at the open layers
   // 350 ms later (web/src/telemetry.ts layersSoon), a timer the spy below would count as a long-press wait.
   await hub.telemetry.set(false)
   demo = await startDemoBot(hub)

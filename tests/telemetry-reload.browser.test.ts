@@ -4,6 +4,7 @@ import { pairedDevice } from './helpers.ts'
 
 test.skipIf(!behaviour)('plain reload keeps telemetry teardown free of page errors', async () => {
   const f = await startFold()
+  await f.hub.telemetry.set(true)
   const p = await f.page('desktop', { theme: 'dark' })
   try {
     await pairedDevice(f.hub, 'reader')
@@ -24,6 +25,7 @@ test.skipIf(!behaviour)('plain reload keeps telemetry teardown free of page erro
 
 test.skipIf(!behaviour)('lifecycle flushes keep their responses: abort, two refusals and recovery', async () => {
   const f = await startFold()
+  await f.hub.telemetry.set(true)
   const p = await f.page('desktop')
   try {
     const errors: Error[] = []

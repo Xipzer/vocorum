@@ -1,11 +1,11 @@
 // Interaction telemetry, the hub's side (src/telemetry.ts): nothing a person wrote and nothing that
 // says which channel, thread or person is kept, whatever a page sends; only the hub's owner turns
-// it off or on, sends and reads; it is on for him until he turns it off. The page's side: tests/telemetry-page.test.ts.
+// it off or on, sends and reads; it is off until he turns it on. The page's side: tests/telemetry-page.test.ts.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { DEAD_STATES, classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, OPEN_STATES, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
+import { DEAD_STATES, classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, OPEN_STATES, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -251,8 +251,10 @@ describe('on a hub', () => {
     }
   })
 
-  test('it is on for the owner from the start, and nothing is kept once he turns it off', async () => {
-    expect((await owner.json('/client/state')).telemetry).toBe(true)
+  test('it is off on a new hub, and nothing is kept while it is, also once he turns it off again', async () => {
+    expect((await owner.json('/client/state')).telemetry).toBe(false)
+    expect(await owner.json('/client/telemetry', { method: 'POST', json: batch([event()]) })).toMatchObject({ on: false })
+    expect(await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: true } })).toMatchObject({ on: true })
     expect(await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: false } })).toMatchObject({ on: false })
     expect(await owner.json('/client/telemetry', { method: 'POST', json: batch([event()]) })).toMatchObject({ on: false })
     expect(fs.existsSync(dir())).toBe(false)
@@ -359,22 +361,17 @@ describe('on a hub', () => {
     fs.rmSync(path.join(dir(), id), { recursive: true, force: true })
   })
 
-  test('recording is on for a hub whose owner never chose, and his stored off wins over it', async () => {
-    expect(RECORDING_DEFAULT).toBe(true)
-    await t.hub.store.db.execute({ sql: 'DELETE FROM hub_flags WHERE name = ?', args: ['telemetry'] })
-    const fresh = new Telemetry(t.hub)
-    await fresh.start()
-    expect(fresh.enabled).toBe(true)
-    await t.hub.store.db.execute({ sql: 'INSERT INTO hub_flags (name, value) VALUES (?, 0)', args: ['telemetry'] })
-    const again = new Telemetry(t.hub)
-    await again.start()
-    expect(again.enabled).toBe(false)
-    fresh.byDefault = false
-    await t.hub.store.db.execute({ sql: 'DELETE FROM hub_flags WHERE name = ?', args: ['telemetry'] })
-    await fresh.start()
-    expect(fresh.enabled).toBe(false)
+  test('a hub that says nothing of it records nothing, and what he chose wins', async () => {
+    const chosen = t.hub.telemetry.enabled, says = async (value: number | null) => {
+      await t.hub.store.db.execute({ sql: 'DELETE FROM hub_flags WHERE name = ?', args: ['telemetry'] })
+      if (value !== null) await t.hub.store.db.execute({ sql: 'INSERT INTO hub_flags (name, value) VALUES (?, ?)', args: ['telemetry', value] })
+      const fresh = new Telemetry(t.hub)
+      await fresh.start()
+      return fresh.enabled
+    }
+    expect([await says(null), await says(0), await says(1)]).toEqual([false, false, true])
     // Put back what the hub's own instance holds, for the tests after this one.
-    await t.hub.telemetry.set(t.hub.telemetry.enabled)
+    await t.hub.telemetry.set(chosen)
   })
 
   test('a day with only connections kept is listed and counted, beside the batches', async () => {

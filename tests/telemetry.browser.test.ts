@@ -58,12 +58,19 @@ const events = (): TelemetryEvent[] => raw().split('\n').filter(Boolean).flatMap
 // The page sends when it goes to the back; the test says so instead of waiting ten seconds.
 const sendNow = (p: Page) => p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
 
-test.skipIf(!ready)('on a hub where he never chose, his page records from the start', async () => {
-  // On by default for him (src/telemetry.ts RECORDING_DEFAULT); his switch turns it off.
-  expect(hub.telemetry.enabled).toBe(true)
+test.skipIf(!ready)('nothing is recorded and no circle is there until he turns it on', async () => {
+  expect(hub.telemetry.enabled).toBe(false)
   const p = await open('desktop', scene.plain)
   try {
+    const mark = p.locator('.recording-mark')
+    await p.locator('.composer textarea').click()
+    await sendNow(p)
+    await p.waitForTimeout(500)
+    expect(await p.evaluate(() => document.documentElement.dataset['recording'] ?? null)).toBeNull()
+    expect([await mark.count(), await mark.isVisible(), raw()]).toEqual([1, false, ''])
+    await hub.telemetry.set(true)
     await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    expect(await mark.isVisible()).toBe(true)
   } finally {
     await p.context().close()
   }

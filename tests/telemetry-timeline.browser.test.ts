@@ -28,6 +28,7 @@ function used(device: string, from: number, minutes: number) {
 beforeAll(async () => {
   if (!ready) return
   f = await startFold({ motion: true })
+  await f.hub.telemetry.set(true)
   const ids: string[] = []
   for (const name of ['pocket phone', 'kitchen tablet', 'desk computer in the upstairs room']) { await pairedDevice(f.hub, name); ids.push((await f.hub.store.listDevices()).find((d) => d.name === name)!.id) }
   const [phone, tablet, desk] = ids as [string, string, string]

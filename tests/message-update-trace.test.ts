@@ -69,6 +69,7 @@ beforeAll(async () => {
   vi.spyOn(console, 'info').mockImplementation(keep(console.info.bind(console)))
   vi.spyOn(console, 'log').mockImplementation(keep(console.log.bind(console)))
   t = await startTestHub({ extensions: [] })
+  await t.hub.telemetry.set(true)
   owner = await pairedDevice(t.hub, 'test-browser')
   const bot = await t.hub.store.addBot('test-worker')
   await t.hub.reload()

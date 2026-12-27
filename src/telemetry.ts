@@ -46,10 +46,6 @@ const BATCH_EVENTS = 500
 const FELT_SHOWN = 20
 export const KEEP_DAYS = 30
 export const KEEP_BYTES = 500 * 1024 * 1024
-// Whether recording is on for a hub whose owner has not yet set it either way: the one place this
-// default is read (start, below). It is on; a choice he
-// makes with the switch is stored and always wins over it.
-export const RECORDING_DEFAULT = true
 
 // How each of his gestures felt (web/src/perf.ts GESTURE_KINDS): from the touch to the first changed
 // frame (ms) and the frames lost while it moved (c). Nothing else is kept of them.
@@ -361,8 +357,6 @@ export class Telemetry {
   private ours: (script: string) => boolean = () => false
   // A stand-in for tests.
   now: () => number = Date.now
-  /** On or off before the owner has chosen (RECORDING_DEFAULT); a test sets it to try the other. */
-  byDefault = RECORDING_DEFAULT
 
   /** When and how each device was used, for the Usage page. */
   private readonly timeline = new Timeline(() => this.files().filter((f) => f.of === 'batches'), () => this.deviceNames())
@@ -384,7 +378,8 @@ export class Telemetry {
     // The hub's on/off settings, one row each (link-previews.ts makes the same table).
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS hub_flags (name TEXT PRIMARY KEY, value INTEGER NOT NULL)')
     const [row] = (await this.hub.store.db.execute({ sql: 'SELECT value FROM hub_flags WHERE name = ?', args: [FLAG] })).rows
-    this.on = row ? Number(row['value']) === 1 : this.byDefault
+    // Nothing is recorded where its owner never turned it on.
+    this.on = Number(row?.['value']) === 1
     const [gen] = (await this.hub.store.db.execute({ sql: 'SELECT value FROM hub_flags WHERE name = ?', args: [GENERATION] })).rows
     this.gen = gen ? Number(gen['value']) : 1
     this.readApp()

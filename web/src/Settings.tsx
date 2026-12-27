@@ -1518,8 +1518,8 @@ function PrivacyPage({ state, server, onLeave }: { state: HubState; server?: str
 // Who is shown the recording switch: the hub's owner, on a hub that can record.
 const recordsUse = (state: HubState) => state.hub_owner === true && state.features?.includes('telemetry') === true
 
-// Recording how the hub's owner uses the app (docs/telemetry.md): his switch, on until he turns it
-// off (the hub's default, a choice he made wins), and erasing what his hub kept. The switch shows the store's value, which follows the hub's
+// Recording how the hub's owner uses the app (docs/telemetry.md): his switch, off until he
+// turns it on, and erasing what his hub kept. The switch shows the store's value, which follows the hub's
 // TELEMETRY event, so a change made on another of his devices shows here at once; the hub's answer
 // to his own change goes the same way, in case the event is late.
 function TouchDisplay() {

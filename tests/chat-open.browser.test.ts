@@ -13,6 +13,7 @@ let empty: string
 beforeAll(async () => {
   if (!ready) return
   f = await startFold({ motion: true })
+  await f.hub.telemetry.set(true)
   for (let i = 1; i <= 20; i++) await f.demo.website.send(`Website line ${i}`)
   empty = (await f.demo.kimaki.guild.channels.create({ name: 'quiet', type: 0, parent: f.demo.kimaki.parentId })).id
 }, 120_000)
