@@ -35,6 +35,8 @@ const NEAR = '200px'
 const MOMENT_MS = 1000
 const ROUND_MS = 60_000
 
+const MOVES = ['transform', 'translate', 'rotate', 'scale', 'offsetDistance']
+
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
 
 // Said on each that moves and not on the pane: --ambient is inherited, and all in the pane would be styled anew for it
@@ -86,8 +88,10 @@ export function installStill(root: HTMLElement = document.documentElement) {
   const watched = new WeakSet<Element>()
   // WebKit wakes the page at the end of every round of every endless CSS animation, also of those the system moves alone,
   // as soon as anything listens for any word of one: `started` does, and React for all of them. So as many rounds as fill
-  // a minute are made one, each drawn as it was, and an agent's three dots wake it three times a minute and not 150.
-  // Motion in steps (the Linux app's signs) stays as it is: on Apple's systems the page itself draws each step, and on
+  // a minute are made one, each drawn as it was: the outlines of what loads wake it once a minute and not 38 times.
+  // Only what fades is made longer. Of a motion whose keyframes are put in anew Apple's compositor draws no turn, no step
+  // aside and no growth: the V, a ring and an agent's dots stood still on an iPhone, while the page took them for moving.
+  // Motion in steps (the Linux app's signs) stays as it is too: on Apple's systems the page itself draws each step, and on
   // Linux a long round of them costs no less. What the stylesheet says later of a length no longer counts, so with motion
   // reduced each rule takes its animation away (tests/stylesheets.test.ts).
   const long = new WeakSet<Animation>()
@@ -100,7 +104,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
       const rounds = Math.ceil(ROUND_MS / Number(duration))
       if (direction !== 'normal' || rounds < 2 || !Number.isFinite(rounds)) continue
       const one = effect.getKeyframes()
-      if (one.some((frame) => /^step/.test(frame.easing))) continue
+      if (one.some((frame) => /^step/.test(frame.easing) || MOVES.some((name) => name in frame))) continue
       long.add(a)
       longer.push(() => {
         effect.setKeyframes(Array.from({ length: rounds }, (_, r) => one.map(({ computedOffset, ...frame }) => ({ ...frame, offset: (r + computedOffset) / rounds }))).flat())

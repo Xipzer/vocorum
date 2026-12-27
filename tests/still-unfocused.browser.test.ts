@@ -176,9 +176,8 @@ test.skipIf(!behaviour)('motions that start together are all read before one of 
       proto.setKeyframes = function (frames) { told.push('w'); setKeyframes.call(this, frames) }
       const room = document.createElement('div')
       room.style.cssText = 'position:fixed;inset:0 auto auto 0;z-index:99'
-      room.innerHTML = '<div class="working-dots"><i></i><i></i><i></i></div>'.repeat(4)
+      room.innerHTML = '<div class="outlines"></div>'.repeat(12)
       document.body.append(room)
-      // A row's dots begin one after the other, and the first of each row in the same frame.
       while (told.filter((t) => t === 'w').length < 12) { told.push(' '); await new Promise((r) => requestAnimationFrame(r)) }
       room.remove()
       Object.assign(proto, { getKeyframes, setKeyframes })
