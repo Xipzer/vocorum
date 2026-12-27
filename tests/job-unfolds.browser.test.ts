@@ -28,7 +28,6 @@ for (const [chat, rows] of [['a chat at its end', 14], ['a chat too short to scr
           }
           const view = pane.getBoundingClientRect(), before = where(), shown = before.map((y) => y > view.top && y < view.bottom)
           card.querySelector('summary')!.click()
-          await new Promise(requestAnimationFrame)
           const runs = pane.getAnimations({ subtree: true })
           for (const run of runs) { run.pause(); run.currentTime = 0 }
           const first = where()

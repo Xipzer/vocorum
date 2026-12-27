@@ -155,7 +155,13 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a wor
     const was = await seen()
     expect(was.rows.length).toBe(1)
     for (const way of ['open', 'folded'] as const) {
-      await head.evaluate((el: HTMLElement) => el.click())
+      // Held in the same breath as the press: on a busy machine the move was over before it was asked for.
+      await head.evaluate((el: HTMLElement) => {
+        el.click()
+        const runs = el.closest('.chat-history')!.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation))
+        for (const r of runs) r.pause()
+        ;(window as unknown as { runs?: Animation[] }).runs = runs
+      })
       expect(await hold(0), way).toBeGreaterThan(1)
       for (const t of [0, 60, 199.9]) {
         await hold(t)
