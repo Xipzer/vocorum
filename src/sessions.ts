@@ -592,6 +592,9 @@ export class Sessions {
     this.timers.set(channelId, setTimeout(() => void this.recompute(channelId), ms + 50).unref())
   }
 
+  /** Every chat that could be at work has been looked at: until then list() lacks some, after a crash all of them. */
+  warmed = false
+
   // Every open thread's state, worked out once the hub is up: with a large
   // imported history this takes tens of seconds and keeps the database busy,
   // so nothing at start (remote machines connecting) waits for it.
@@ -603,6 +606,7 @@ export class Sessions {
     // read them otherwise, so they are looked at too, once whoever comes back has been answered.
     const later = new Set(threads.filter((t) => this.stands(t.id, t.lastMessageId)).map((t) => t.id))
     for (const id of new Set([...threads.map((t) => t.id), ...this.summaries.keys()])) if (!later.has(id)) await this.look(id)
+    this.warmed = true
     void pause(comingBackMs, undefined, { ref: false }).then(async () => {
       for (const id of later) await this.look(id, UNHURRIED_MS)
     })

@@ -16,6 +16,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { setTimeout as pause } from 'node:timers/promises'
 import { envLine, hubCertificate, isHere, mendedEnv, quotedPaths, TRUSTED, trustsAnother, type HubConfig, type HubPaths } from './config.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
@@ -196,11 +197,13 @@ export class AgentCertificates {
   private looking = false
   private readonly hub: Hub
   private readonly everyMs: number
+  private readonly settleMs: number
 
   // Written out: join-computer.ts loads this file, on Node alone.
-  constructor(hub: Hub, everyMs = 60_000) {
+  constructor(hub: Hub, everyMs = 60_000, settleMs = 2_000) {
     this.hub = hub
     this.everyMs = everyMs
+    this.settleMs = settleMs
   }
 
   /** One of them has yet to be started again. */
@@ -217,7 +220,20 @@ export class AgentCertificates {
       await mendPath(paths, machine).catch((error: Error) => console.error(`[agents] ${machine} could not be given Node.js: ${error.message}`))
     }
     // Which of them work is known once they are back on the hub that has just started: started again at a later look.
-    if ((await this.behind()).length && !this.closed) this.timer = setInterval(() => void this.tick(), this.everyMs).unref()
+    const behind = await this.behind()
+    if (!behind.length || this.closed) return
+    this.timer = setInterval(() => void this.tick(), this.everyMs).unref()
+    for (const { machine } of behind) void this.whenBack(machine)
+  }
+
+  /** The person has just let his devices in and sends a picture from the first of them: his agent is not left without the
+   *  certificate until the next look. */
+  private async whenBack(machine: string) {
+    // Back, and it has told what it works on, and the hub knows of its chats: after a crash that takes a while.
+    const { queues, sessions } = this.hub, there = () => queues.connected(machine) && sessions.warmed && sessions.activity.get(machine, '')
+    for (const until = performance.now() + this.everyMs; !there(); await pause(250, undefined, { ref: false })) if (!this.timer || performance.now() > until) return
+    await pause(this.settleMs, undefined, { ref: false })
+    await this.tick(machine)
   }
 
   close() {
@@ -238,13 +254,14 @@ export class AgentCertificates {
     return found
   }
 
-  async tick(): Promise<void> {
+  async tick(only?: string): Promise<void> {
+    while (only && this.looking) await pause(100, undefined, { ref: false })
     if (!this.timer || this.looking) return
     this.looking = true
     try {
       const behind = await this.behind()
       let left = behind.length
-      for (const { machine, known } of behind) if (known && await this.again(machine)) left--
+      for (const { machine, known } of behind) if (known && (!only || machine === only) && await this.again(machine)) left--
       if (!left && this.timer) {
         clearInterval(this.timer)
         this.timer = null

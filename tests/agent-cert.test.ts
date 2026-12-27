@@ -107,6 +107,50 @@ test.skipIf(!linux)('agent first, devices later: it gets the certificate and is 
   expect(pid()).toBe(third)
 })
 
+test.skipIf(!linux)('an agent that is back on the hub is started again within seconds, and one that says it works is not', async () => {
+  systemctl(null)
+  devices(false)
+  await setup()
+  await expect.poll(pid).not.toBeNull()
+  devices(true)
+  const back = vi.spyOn(t.hub.queues, 'connected').mockReturnValue(false), list = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([{ machine: 'desk', state: 'busy' }] as never)
+  const told = vi.spyOn(t.hub.sessions.activity, 'get').mockReturnValue(undefined)
+  certificate('three')
+  const agents = new AgentCertificates(t.hub, 3_600_000, 50), before = pid()
+  try {
+    await agents.start()
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    expect([pid(), agents.waiting]).toEqual([before, true])
+    back.mockReturnValue(true)
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    // It said hello and nothing of its work, and nothing is known of its chats: after a crash that is all there is.
+    list.mockReturnValue([])
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    expect([pid(), agents.waiting]).toEqual([before, true])
+    told.mockReturnValue({} as never)
+    t.hub.sessions.warmed = false
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    expect([pid(), agents.waiting]).toEqual([before, true])
+    list.mockReturnValue([{ machine: 'desk', state: 'busy' }] as never)
+    t.hub.sessions.warmed = true
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    expect([pid(), agents.waiting]).toEqual([before, true])
+    agents.close()
+    list.mockReturnValue([])
+    const next = new AgentCertificates(t.hub, 3_600_000, 50)
+    try {
+      await next.start()
+      await expect.poll(() => next.waiting, { timeout: 15_000 }).toBe(false)
+      expect(pid()).not.toBe(before)
+    } finally { next.close() }
+  } finally {
+    agents.close()
+    back.mockRestore()
+    told.mockRestore()
+    list.mockRestore()
+  }
+})
+
 test.skipIf(!linux)('devices first: the agent has it from its first start, and is not started again', async () => {
   devices(true)
   const { command } = await setup()
