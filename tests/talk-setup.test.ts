@@ -234,7 +234,7 @@ test('the app: the owner alone sees and chooses; what cannot run is refused with
     expect(held).toMatchObject({ state: 'failed', waits: 'net' })
     expect(held.options[1]!.off ?? '').not.toMatch(/GB/)
     fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), started: 'another', percent: 40 }))
-    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', why: expect.stringMatching(/goes on where it stopped/) })
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', percent: 40, why: expect.stringMatching(/goes on where it stopped/) })
     fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), failed: 'No room.' }))
     expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', strength: 'light', why: 'No room.' })
     // Off clears it.

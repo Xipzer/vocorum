@@ -128,7 +128,8 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   if (progress && waits) return { state: 'failed', strength: progress.strength, percent: progress.percent ?? 0, why: `${WAITS[waits]}.`, ...waited({ ...progress, waits }), ...known }
   if (progress) {
     const why = progress.failed ?? 'It was broken off. Try again: it goes on where it stopped.'
-    return { state: 'failed', strength: progress.strength, why: status.running && strength === 'light' && progress.strength === 'best' ? `${why} Light goes on meanwhile.` : why, ...known }
+    // Cut off with the computer: it goes on from there.
+    return { state: 'failed', strength: progress.strength, ...(!progress.failed && { percent: progress.percent ?? 0 }), why: status.running && strength === 'light' && progress.strength === 'best' ? `${why} Light goes on meanwhile.` : why, ...known }
   }
   // Its key is here: an update wants other parts than were fetched.
   if (!status.set_up && status.has_key) return { state: 'failed', strength: status.strength, why: 'An update needs new parts for Talk. Choose it again to get them.', ...known }
