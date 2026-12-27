@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { askOlder, rewriteState, wholeState } from './helpers.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 const requests = new Map<string, number[]>()
@@ -518,6 +519,70 @@ for (const change of ['pagehide', 'persisted pagehide', 'tab close', 'reload', '
     } finally { release?.(); await x.close() }
   }, 30_000)
 }
+
+// A restart of the hub (every update) is no answer to what he decided: the message neither comes back nor stays.
+for (const [name, gap] of [['within the time of its Undo', 1500], ['as that time runs out', 6500]] as const) {
+  test.skipIf(!behaviour)(`a hub that restarts ${name}: the message is deleted, once`, async () => {
+    const x = await fixture()
+    try {
+      const hub = await hubGap(f, x.p, undefined, { refuse: true })
+      await x.open()
+      const at = await x.start()
+      await hub.away({ update: true })
+      await delay(at + gap - Date.now())
+      expect([(await x.row().innerText()).trim(), x.calls()]).toEqual(['Deleting message. Undo', []])
+      await hub.back()
+      const back = Date.now()
+      await expect.poll(() => x.present(), { timeout: 9000 }).toBe(false)
+      await x.row().waitFor({ state: 'detached' })
+      expect(x.calls()).toHaveLength(1)
+      expect(x.calls()[0]! - at).toBeGreaterThanOrEqual(5000)
+      if (gap > 5000) expect(x.calls()[0]! - back, 'at once').toBeLessThan(3000)
+      expect(await x.p.locator('.delete-notices').count()).toBe(0)
+    } finally { await x.close() }
+  }, 30_000)
+}
+
+test.skipIf(!behaviour)('its Undo lasts as long as it waits for the hub', async () => {
+  const x = await fixture()
+  try {
+    const hub = await hubGap(f, x.p, undefined, { refuse: true })
+    await x.open()
+    await x.start()
+    await hub.away({ update: true })
+    await x.deadline()
+    await x.undo().click()
+    await x.row().getByText('First message').waitFor()
+    await hub.back()
+    await delay(1500)
+    expect(x.calls()).toEqual([])
+    expect(await x.present()).toBe(true)
+  } finally { await x.close() }
+}, 30_000)
+
+test.skipIf(!behaviour)('the answer to a delete is lost as the hub leaves: it is done, and nothing else is said', async () => {
+  const x = await fixture()
+  try {
+    const hub = await hubGap(f, x.p, undefined, { refuse: true })
+    await x.open()
+    let left = false
+    await x.p.route(`**/messages/${x.first.id}/delete-if-unchanged`, async r => {
+      await r.fetch()
+      await hub.away({ update: true })
+      left = true
+      await r.abort()
+    })
+    await x.start()
+    await expect.poll(() => left, { timeout: 9000 }).toBe(true)
+    await delay(1500)
+    expect(await x.row().count()).toBe(0)
+    await hub.back()
+    await delay(1500)
+    expect(x.calls()).toHaveLength(1)
+    expect(await x.present()).toBe(false)
+    expect([await x.row().count(), await x.p.locator('.delete-notices').count()]).toEqual([0, 0])
+  } finally { await x.close() }
+}, 30_000)
 
 test.skipIf(!behaviour)('a delete left behind in another chat keeps its Undo in sight, on the head bar and not over Search', async () => {
   const x = await fixture()

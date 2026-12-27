@@ -3,9 +3,11 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Channel, type Message } from './api.ts'
 import { lostByReload } from './busy.ts'
+import { whenHubAnswers } from './hub-away.ts'
 import { currentInput } from './input-owner.ts'
 import { can, P } from './perms.ts'
-import { store } from './store.ts'
+import { grantGuard, store } from './store.ts'
+import { hubAway, isCalledOff } from './writes.ts'
 
 export const UNDO_MS = 5000
 type Entry = {
@@ -15,7 +17,7 @@ type Entry = {
   author: string
   revision: string
   viewer: () => boolean
-  access: number | undefined
+  granted: () => boolean
   timer: number
   rows: number
   state: 'waiting' | 'sent' | 'failed'
@@ -59,7 +61,7 @@ function unchanged(e: Entry, row: Message) {
 function valid(e: Entry) {
   const d = store.data
   if (!d.state?.features?.includes('delete-if-unchanged')) return false
-  if (!e.viewer() || d.pendingAccess || d.accessVersion !== e.access || !allowed(e, store.channel(e.channel))) return false
+  if (!e.viewer() || d.pendingAccess || !e.granted() || !allowed(e, store.channel(e.channel))) return false
   // Leaving a long history can evict its older rows. A missing cache entry is
   // checked against the hub at expiry, just like one still on screen.
   const row = d.messages[e.channel]?.list.find(m => m.id === e.id)
@@ -124,7 +126,7 @@ export function deleteAfterUndo(channel: string, message: Message) {
   const e: Entry = {
     id, channel, expected, author: author.id, revision: revision(message), state: 'waiting', timer: 0, rows: 0,
     viewer: () => viewer() && owner === store.settingsViewer() && currentInput(),
-    access: store.data.accessVersion,
+    granted: grantGuard(channel),
   }
   if (!valid(e)) return store.fail('Could not delete this message. Check the chat and try again.')
   e.timer = window.setTimeout(() => void expire(e), UNDO_MS)
@@ -167,25 +169,37 @@ async function stale(e: Entry, target?: Message) {
   failed(e, 'The message changed. It wasn’t deleted.')
 }
 
+// With the hub away as the time runs out (a restart) it waits, its Undo still there, and goes once the hub is back.
 async function expire(e: Entry) {
   if (entries.get(e.id) !== e || e.state !== 'waiting') return
   if (!valid(e)) return clear(e)
-  try {
+  const done = () => {
+    if (e.viewer()) store.removeMessages(e.channel, [e.id])
+    clear(e)
+  }
+  // It went out and its answer was lost: a message that is gone by then was deleted by it.
+  let unsure = false
+  const send = async () => {
     const [channel, target] = await Promise.all([api.channel(e.channel), readTarget(e)])
     if (entries.get(e.id) !== e || !valid(e)) return clear(e)
     if (!allowed(e, channel)) throw new Error('You no longer have permission to delete this message.')
-    if (target instanceof ApiError) return missing(e)
+    if (target instanceof ApiError) return unsure ? done() : missing(e)
     if (!sameTarget(e, target)) return failed(e, 'Couldn’t verify the message. It wasn’t deleted.')
     if (!unchanged(e, target)) return stale(e, target)
     e.state = 'sent'
     const request = api.removeIfUnchanged(e.channel, e.id, e.expected)
     changed()
-    await request
-    if (e.viewer()) store.removeMessages(target.channel_id, [e.id])
-    clear(e)
+    await request.then(done, error => {
+      if (error instanceof ApiError && error.status === 404) return missing(e)
+      if (error instanceof ApiError && error.status === 409) return stale(e)
+      unsure ||= hubAway(error)
+      throw error
+    })
+  }
+  try {
+    await whenHubAnswers(send, { gone: () => (entries.get(e.id) === e && valid(e) ? undefined : '') })
   } catch (error) {
-    if (e.state === 'sent' && error instanceof ApiError && error.status === 404) return missing(e)
-    if (e.state === 'sent' && error instanceof ApiError && error.status === 409) return stale(e)
+    if (isCalledOff(error)) return clear(e)
     const detail = error instanceof Error ? error.message : undefined
     failed(e, detail === 'You can only delete your own messages' ? detail : 'Couldn’t delete the message.', detail)
   }
