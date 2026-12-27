@@ -1731,15 +1731,23 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     let hold = 0
     let showing = false
     // The dock can move out as soon as its row scrolls into view. Entry
-    // waits until movement settles. The header always waits for rest.
+    // waits until movement settles. A computer's header always waits for rest.
     const dock = () => edge === 'bottom' && desktopRef.current
+    // Under a finger the list rests only at its very top, long past the row, where there is nothing to see:
+    // there either pill goes with the row, as the dock does.
+    const follows = () => edge === 'bottom' || !desktopRef.current
     let settle = 0
     let scrolling = false
     let heldOut = false
     let mentionedRows: HTMLElement[] = [], unreadRows: HTMLElement[] = []
     // The unread rows he has been told of or has seen: a pill is called only for one that is not.
     const known = new Set<string | Element>()
-    const key = (row: Element) => (row as HTMLElement).dataset['nav'] ?? row
+    const key = (row: Element) => (row as HTMLElement).dataset['nav'] ?? (row as HTMLElement).dataset['opens'] ?? row
+    // One folded away or on its way out has a place in the list, and nothing to see there.
+    const seen = (row: HTMLElement) => {
+      const shut = row.closest('[inert]')
+      return row.getClientRects().length > 0 && !(shut && shut !== el && el.contains(shut))
+    }
     const pane = el.closest('.sidebar')
     const away = (visible = false) => {
       if (scrolling && !visible) return void (heldOut = true)
@@ -1759,11 +1767,11 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
       frame = requestAnimationFrame(() => {
         frame = 0
         // A phone's chat covers the list: he is told of nothing there, so nothing is known to him yet.
-        if ((scrolling && !(dock() && showing)) || pane?.hasAttribute('data-covered')) return
+        if ((scrolling && !(follows() && showing)) || pane?.hasAttribute('data-covered')) return
         if (dirty) {
           dirty = false
-          mentionedRows = Array.from(el.querySelectorAll<HTMLElement>('.channel .badge'), b => b.closest<HTMLElement>('.channel')!)
-          unreadRows = Array.from(el.querySelectorAll<HTMLElement>('.channel.unread'))
+          mentionedRows = Array.from(el.querySelectorAll<HTMLElement>('.channel .badge'), b => b.closest<HTMLElement>('.channel')!).filter(seen)
+          unreadRows = Array.from(el.querySelectorAll<HTMLElement>('.channel.unread')).filter(seen)
         }
         const box = el.getBoundingClientRect()
         // The floating user panel covers the list's foot: what sits under it is out of view,
@@ -1801,7 +1809,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         if (nearest) setKind(mention ? 'mentions' : 'unreads')
         const past = [...mentioned, ...unread]
         if (!past.length) {
-          if (scrolling) known.clear()
+          if (scrolling && desktopRef.current) known.clear()
           away(true)
         }
         if (scrolling) return
@@ -1821,7 +1829,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     check()
     const offCheck = listen(el, 'scroll', () => {
       scrolling = true
-      if (dock() && showing) check()
+      if (follows() && showing) check()
       window.clearTimeout(settle)
       settle = window.setTimeout(() => {
         scrolling = false
@@ -1830,7 +1838,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
       }, dock() ? DOCK_SETTLE_MS : PILL_SETTLE_MS)
     }, { passive: true })
     const watch = new MutationObserver(() => { dirty = true; check() })
-    watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+    watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'inert'] })
     window.addEventListener('resize', check)
     // Back at the list, once it stands.
     let back = 0
@@ -1860,8 +1868,8 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
           if (el && row && el.contains(row)) scrollList(el, () => row.scrollIntoView({ block: 'center', behavior: motion() }), row)
         }}>
           <span className="pill-words">{kind === 'mentions' ? 'New mentions' : 'New unreads'}</span>
-          {/* A phone, as Discord's iPhone list: "NEW" and an arrow the way they lie (NAV0252). */}
-          <span className="pill-short" aria-hidden="true"><Icon name="arrowDown" size={14} className={edge === 'top' ? 'up' : undefined} />NEW</span>
+          {/* A phone, as Discord's iPhone list: "NEW" and an arrow the way they lie (NAV0252), or the @ of a mention. */}
+          <span className="pill-short" aria-hidden="true">{kind === 'mentions' ? <Icon name="at" size={14} /> : <Icon name="arrowDown" size={14} className={edge === 'top' ? 'up' : undefined} />}NEW</span>
         </button>
       )}
     </div>

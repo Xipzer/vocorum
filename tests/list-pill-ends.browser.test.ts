@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { TextChannel } from 'discord.js'
 import { ready, startFold, type Fold } from './fold-kit.ts'
+import { PILL_NEAR_PX } from '../web/src/list-pill.ts'
 
 let f: Fold
 const rooms: string[] = []
@@ -86,3 +87,90 @@ test.skipIf(!ready)('phone: a room that turns unread behind the open chat calls 
     await expect.poll(() => p.locator('.sidebar .list-pill').count(), { timeout: 3000 }).toBe(1)
   } finally { await p.context().close() }
 })
+
+// A finger's flicks follow one another, so the list rests only at its very top: the pill stood there until then, a
+// thousand px past the row it told of, with nothing new to see.
+for (const [name, size] of [['phone', { width: 440, height: 956 }], ['iPad', { width: 1032, height: 1376 }]] as const) for (const edge of ['top', 'bottom'] as const) {
+  test.skipIf(!ready)(`${name}: on the way to the rows the pill at the ${edge} tells of, it goes as the last of them comes into view`, async () => {
+    const p = await f.page(size, {}, { ios: true, touch: true })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      const list = p.locator('.sidebar .channel-list')
+      await p.locator('.sidebar .user-panel').locator('visible=true').waitFor()
+      await list.evaluate((e, edge) => { e.scrollTop = edge === 'top' ? e.scrollHeight : 0 }, edge)
+      await p.waitForTimeout(3800)
+      const room = rooms[edge === 'top' ? 24 + turn % 3 : 34 - turn % 3]!
+      turn++
+      // Under way from the frame the pill comes in: it stands three seconds, and a slow machine takes one to tell of it.
+      const walk = list.evaluate(async (el, [edge, near]) => {
+        const dock = document.querySelector(`.list-pill-dock.${edge}`)!
+        const frame = () => new Promise((r) => requestAnimationFrame(r))
+        while (!dock.querySelector('.list-pill[data-phase="in"]')) await frame()
+        // The other tests' rooms are unread as well.
+        const unread = [...el.querySelectorAll('.channel.unread')], row = edge === 'top' ? unread[0]! : unread.at(-1)!
+        // Without a rest, to the list's end, and there before the pill's own time is up, however slow the machine draws.
+        const long = el.scrollHeight - el.clientHeight
+        let then = performance.now(), after = 0
+        for (let last = -1; last !== el.scrollTop;) {
+          last = el.scrollTop
+          await frame()
+          const now = performance.now(), by = Math.max(24, (long * (now - then)) / 1200)
+          then = now
+          const box = el.getBoundingClientRect(), at = row.getBoundingClientRect()
+          const come = edge === 'top' ? at.bottom > box.top - near : at.top < box.bottom + near
+          if (come) after++
+          if (!dock.querySelector('.list-pill[data-phase="in"]')) return { come, after }
+          el.scrollTop += edge === 'top' ? -by : by
+        }
+        return 'only at the end'
+      }, [edge, PILL_NEAR_PX + 1] as const)
+      await ((await f.demo.kimaki.client.channels.fetch(room)) as TextChannel).send('new')
+      const gone = await walk
+      expect(gone).toMatchObject({ come: true })
+      expect((gone as { after: number }).after, 'frames with the row in view and the pill still there').toBeLessThanOrEqual(edge === 'top' ? 6 : 12)
+    } finally { await p.context().close() }
+  }, 40_000)
+}
+
+test.skipIf(!ready)('phone: a mention has the @ before NEW, anything else the arrow to where it lies', async () => {
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.sidebar .channel-list').evaluate((e) => { e.scrollTop = (e.scrollHeight - e.clientHeight) / 2 })
+    await p.waitForTimeout(3800)
+    const send = async (room: string, words: string) => { await ((await f.demo.kimaki.client.channels.fetch(room)) as TextChannel).send(words) }
+    await send(rooms[turn]!, `<@${f.owner}> look`)
+    await send(rooms.at(-1 - turn)!, 'new')
+    turn++
+    const mark = (kind: string) => p.locator(`.list-pill.${kind} .pill-short`).evaluate((el) => ({ words: el.textContent, up: !!el.querySelector('.up'), drawn: el.querySelector('svg')!.innerHTML }))
+    await p.locator('.list-pill.mentions').waitFor()
+    const red = await mark('mentions')
+    expect([red.words, red.up]).toEqual(['NEW', false])
+    await p.locator('.list-pill.unreads').waitFor()
+    expect((await mark('unreads')).drawn).not.toBe(red.drawn)
+  } finally { await p.context().close() }
+}, 40_000)
+
+test.skipIf(!ready)('phone: an unread row in a fold that is shut calls no pill, and calls it once the fold opens', async () => {
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    const list = p.locator('.sidebar .channel-list')
+    await list.evaluate((e) => { e.scrollTop = e.scrollHeight })
+    await p.waitForTimeout(3800)
+    const room = rooms[20 + turn % 3]!
+    turn++
+    const row = p.locator(`.sidebar .channel-list [data-nav="${room}"]`)
+    // As the rows of linked sessions are while their fold closes over them.
+    await row.evaluate((el) => { el.parentElement!.inert = true })
+    await ((await f.demo.kimaki.client.channels.fetch(room)) as TextChannel).send('new')
+    await expect.poll(() => row.evaluate((el) => el.classList.contains('unread'))).toBe(true)
+    await p.waitForTimeout(800)
+    expect(await p.locator('.list-pill-dock.top .list-pill').count(), 'in the shut fold').toBe(0)
+    await row.evaluate((el) => { el.parentElement!.inert = false })
+    await p.locator('.list-pill-dock.top .list-pill').waitFor({ timeout: 3000 })
+  } finally { await p.context().close() }
+}, 40_000)

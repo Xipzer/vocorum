@@ -301,7 +301,7 @@ async function rested(run: Awaited<ReturnType<typeof scrolling>>, phase: 'in' | 
 }
 
 for (const { name, views } of groups)
-  test.skipIf(!behaviour)(`${name}: the NEW pill shows and goes only once the list has rested ${PILL_SETTLE_MS}ms after a scroll`, async () => {
+  test.skipIf(!behaviour)(`${name}: the NEW pill shows only once the list has rested ${PILL_SETTLE_MS}ms after a scroll, and on a computer goes only then`, async () => {
     const row = await head()
     const each = await windows(views, row)
     const runs = await each(async (p) => {
@@ -312,7 +312,12 @@ for (const { name, views } of groups)
     await news(row)
     await each(async (p, _, i) => {
       await rested(runs[i]!, 'in')
-      await rested(await scrolling(p, row, true), 'out')
+      const back = await scrolling(p, row, true)
+      if (views[i]!.desk) return rested(back, 'out')
+      // Under a finger it goes as the row comes into view.
+      const change = await back.evaluate((r) => r.result)
+      expect(change.to).toBe('out')
+      expect(change.delay - change.held).toBeLessThanOrEqual(FRAMES)
     })
   }, 120_000)
 
