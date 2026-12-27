@@ -10,10 +10,11 @@ import type { CDPSession, Page, Route, WebSocketRoute } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { engine, ready, type Fold } from './fold-kit.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
+import { inTurn } from './helpers.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
 
-// One of each kind: a reaction, what a menu does, a form, what stands on a message, a message, and two panels.
-const PLAIN = { SCENES: '^(message-menu|create-channel|chat-approvals|chat-top|inbox)$', PRESS: /React 👍|item Bookmark Message|Create Channel$|Accept$|Send$|Pinned Messages|Mark all read/, WAYS: '^(broke|silent)$' }
+// One of each kind, two of the surfaces in a round before a release: a reaction, what a menu does, a form, what stands on a message, a message, and two panels.
+const PLAIN = { SCENES: `^(${inTurn(['message-menu', 'create-channel', 'chat-approvals', 'chat-top', 'inbox'], 2).join('|')})$`, PRESS: /React 👍|item Bookmark Message|Create Channel$|Accept$|Send$|Pinned Messages|Mark all read/, WAYS: '^(broke|silent)$' }
 // At night (max/scripts/nightly-full.sh gives a file 45 minutes) as many surfaces as there is time for, and the next night on from there.
 const night = Number(process.env['VOCORUM_TEST_MOST'] ?? 0) >= 40 && !process.env['SCENES'], day = Math.floor(Date.now() / 86_400_000)
 const all = night || Boolean(process.env['SCENES']), filter = (name: string, plain: string) => new RegExp(process.env[name] ?? (all ? '.' : plain))
