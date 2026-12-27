@@ -129,3 +129,36 @@ test.skipIf(!ready || !clip || engine === 'webkit')('a press in the middle of a 
     await expect.poll(runs).toBe(false)
   } finally { await f.stop() }
 }, 40_000)
+
+test.skipIf(!ready || !clip || engine === 'webkit')('a film whose size nobody told keeps its place while it stands open in the viewer', async () => {
+  const f = await startFold()
+  try {
+    for (const kind of ['desktop', 'phone'] as const) {
+      const p = await f.page(kind)
+      const sent = await f.demo.website.send({ files: [new AttachmentBuilder(clip!, { name: `sample-unsaid-${kind}.webm` })] })
+      const after = await f.demo.website.send('What stands under it')
+      const { db } = f.hub.store, file = sent.attachments.first()!.id
+      await db.execute({ sql: 'UPDATE attachments SET width = NULL, height = NULL WHERE id = ?', args: [file] })
+      const row = await f.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: sent.id } })
+      await f.hub.twin.prisma.message.update({ where: { id: sent.id }, data: { attachments: JSON.stringify(JSON.parse(row.attachments).map((a: object) => ({ ...a, width: null, height: null }))) } })
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      const video = p.locator(`#m-${sent.id} video`)
+      const at = () => p.evaluate(([film, below]) => {
+        const v = document.querySelector(`#m-${film} video`)!.getBoundingClientRect()
+        return [v.width, v.height, document.getElementById(`m-${below}`)!.getBoundingClientRect().top].map(Math.round)
+      }, [sent.id, after.id] as const)
+      // Its still is in.
+      await expect.poll(async () => { const [w, h] = await at(); return Boolean(h) && w !== h! * 2 }, { timeout: 10_000 }).toBe(true)
+      const before = await at()
+      await p.locator(`#m-${sent.id}`).getByRole('button', { name: 'Open full screen' }).click()
+      await expect.poll(() => p.locator('.lightbox video').getAttribute('src')).toBeTruthy()
+      await expect.poll(() => video.getAttribute('src')).toBeNull()
+      expect(await at(), `${kind}, open`).toEqual(before)
+      await p.keyboard.press('Escape')
+      await expect.poll(() => video.getAttribute('src')).toBeTruthy()
+      await p.waitForTimeout(400)
+      expect(await at(), `${kind}, closed`).toEqual(before)
+      await p.context().close()
+    }
+  } finally { await f.stop() }
+}, 60_000)

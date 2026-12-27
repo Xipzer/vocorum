@@ -966,6 +966,21 @@ const places = new Map<string, number>()
 store.onViewerChange(() => places.clear())
 const placeOf = (src: string) => src.split('#')[0]!.split('?')[0]!
 
+// One of unknown size is as large as its still or its picture, and both go as the player lets go of the film: it keeps the
+// box it was drawn in, as one of known size has its own. 2 to 1 is the browser's box for a player that shows nothing yet.
+function holdBox(video: HTMLVideoElement) {
+  const tile = video.closest<HTMLElement>('.video-attachment'), box = tile ?? video
+  if (box.style.aspectRatio) return
+  if (!tile) {
+    if (video.videoWidth) [video.width, video.height] = [video.videoWidth, video.videoHeight]
+    return
+  }
+  const { offsetWidth: width, offsetHeight: height } = video
+  if (!width || !height || (!video.videoWidth && width === height * 2)) return
+  tile.style.width = `${width}px`
+  tile.style.aspectRatio = `${width} / ${height}`
+}
+
 type PlaybackOptions = { autoPlay?: boolean; poster?: string; firstFrame?: boolean }
 
 /** Puts a still on a player, also one it had before. WebKit keeps the last one as it is taken off, and draws nothing for that
@@ -1009,10 +1024,7 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     // Returning to a row must not restart a recording, a paused animation or a dismissed viewer.
     start = autoPlay && video.loop && (!video.paused || due)
     due = false
-    if (!viewer && video.videoWidth && !video.style.aspectRatio) {
-      video.width = video.videoWidth
-      video.height = video.videoHeight
-    }
+    if (!viewer) holdBox(video)
     video.pause()
     video.removeAttribute('src')
     video.removeAttribute('poster')
