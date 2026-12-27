@@ -572,6 +572,7 @@ export class Sessions {
     return {
       summaries: [...this.summaries.values()],
       viaDiscord: [...this.viaDiscord],
+      removed: [...this.left],
       // Looked up in all a chat said for a month, for each agent that works: not again after every update. Only what
       // was found: an empty one may be a search still on its way, and nobody would look again.
       older: [...this.older].flatMap(([id, model]): Array<[string, ThreadModel]> => (model && this.summaries.has(id) ? [[id, model]] : [])),
@@ -579,10 +580,11 @@ export class Sessions {
       machines: this.lastMachines ? (JSON.parse(this.lastMachines) as MachineSummary[]) : [],
     }
   }
-  // `older`: a hub from before leaves none.
-  hold({ summaries, viaDiscord, older = [], typing, machines }: ReturnType<Sessions['leave']>) {
+  // `older`, `removed`: a hub from before leaves none.
+  hold({ summaries, viaDiscord, removed = [], older = [], typing, machines }: ReturnType<Sessions['leave']>) {
     this.machinesThen = machines
     this.viaDiscord = new Set(viaDiscord)
+    this.left = new Set(removed)
     this.older = new Map(older)
     for (const [id, left] of typing) this.types(id, left)
     for (const s of summaries) {
@@ -683,7 +685,7 @@ export class Sessions {
     return this.summaries.get(id)
   }
 
-  // Threads whose place names a removed computer: after a restart of the hub that is all that says whose they were.
+  // Threads whose place names a removed computer: once worked out anew that is all that says whose they were.
   private left = new Set<string>()
 
   /** Its computer was removed, or one of that name was added. */

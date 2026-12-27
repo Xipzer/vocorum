@@ -82,9 +82,17 @@ test('what a removed computer owed, ran, asked and planned ends with it', async 
     expect(t.hub.sessions.toldOf(runs.id)?.activity?.outOfReach).toBeUndefined()
   }
   await ended()
+  // Whatever happens in its chats afterwards works them out anew: from then on only their place says whose they were.
+  for (const id of [asks.id, fails.id]) await t.hub.sessions.recompute(id)
+  expect(t.hub.sessions.summaryOf(asks.id)).toMatchObject({ machine: null, state: 'waiting' })
+  await ended()
   await t.hub.stop()
   t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: `${t.paths.root}/web`, extensions: [] })
+  const { twin } = t.hub, listen = twin.listen.bind(twin), first: unknown[] = []
+  twin.listen = () => { first.push(state(asks.id), state(fails.id)); return listen() }
   await t.hub.start()
+  // What the first device that comes back is shown, and an icon counted from it.
+  expect(first).toEqual(['idle', 'idle'])
   owner = await pairedDevice(t.hub, 'after')
   await ended()
 
