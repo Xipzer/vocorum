@@ -25,25 +25,26 @@ const HELD = `(() => {
   addEventListener('click', () => { if (at !== null) { off += now() - at; at = null } }, true)
 })()`
 
-async function opened(size: Size, name: string, rows: (thread: ThreadChannel) => Promise<Message>) {
+async function opened(size: Size, name: string, rows: (thread: ThreadChannel) => Promise<Message>, held = true) {
   const thread = await f.demo.kimaki.threads.create({ name: `${name} ${size}` }) as ThreadChannel
   for (let i = 0; i < 20; i++) await thread.send(line(i))
   const { id } = await rows(thread)
   const p = await f.page(SIZES[size], {}, { touch: size !== 'computer', ios: size !== 'computer' })
-  await p.addInitScript(HELD)
+  if (held) await p.addInitScript(HELD)
   await p.route('**/client/interactions', (r) => r.fulfill({ status: 500, json: { error: 'no such table' } }))
   await f.go(p, `#/c/${thread.id}`)
   await p.locator(`#m-${id}`).waitFor()
   await p.waitForTimeout(400)
-  return { p, id }
+  return { p, id, thread: thread.id }
 }
 const top = (p: Page, id: string) => p.evaluate((id) => document.getElementById(`m-${id}`)!.previousElementSibling!.getBoundingClientRect().top, id)
 
+const liked = async (thread: ThreadChannel, m: Message) => (await f.hub.twin.simulateUserReaction({ channelId: thread.id, messageId: m.id, userId: f.owner, emoji: '🌱' }), m)
 const PRESSES: Record<string, { rows: (thread: ThreadChannel) => Promise<Message>; press: string; over: (p: Page, id: string) => Promise<unknown> }> = {
   'an answer that is refused, at the end': { rows: ask, press: '.approval-actions .button', over: (p, id) => p.locator(`#m-${id} .interaction-failed`).waitFor() },
   'an answer that is refused, further up': { rows: async (thread) => { const m = await ask(thread); for (let i = 30; i < 32; i++) await thread.send(line(i)); return m }, press: '.approval-actions .button', over: (p, id) => p.locator(`#m-${id} .interaction-failed`).waitFor() },
   'his reaction, taken off': {
-    rows: async (thread) => { const m = await thread.send(line(40)); await f.hub.twin.simulateUserReaction({ channelId: thread.id, messageId: m.id, userId: f.owner, emoji: '🌱' }); return m },
+    rows: async (thread) => liked(thread, await thread.send(line(40))),
     press: '.reaction.me', over: (p, id) => p.locator(`#m-${id} .reaction.me`).waitFor({ state: 'detached' }),
   },
 }
@@ -70,4 +71,26 @@ for (const size of Object.keys(SIZES) as Size[]) test.skipIf(!behaviour)(`${size
     } finally { await p.context().close() }
   }
   expect(seen).toEqual([])
+}, 90_000)
+
+// The app starts with what the device kept of the chat, and its newest page is on the way: seconds on a slow line. What he
+// presses meanwhile is no part of that page.
+for (const size of Object.keys(SIZES) as Size[]) test.skipIf(!behaviour)(`${size}: what he presses while the chat is still being read moves it in one glide`, async () => {
+  const { p, id, thread } = await opened(size, 'still read', PRESSES['his reaction, taken off']!.rows, false), page = Promise.withResolvers<void>()
+  try {
+    await f.hub.store.setRead(f.owner, [[thread, id]])
+    await p.waitForTimeout(1500)
+    await p.route(`**/client/channels/${thread}/messages?*`, async (r) => { await page.promise; await r.fallback() })
+    await p.reload()
+    const button = p.locator(`#m-${id} .reaction.me`)
+    await button.waitFor()
+    await p.waitForTimeout(1200)
+    const before = await top(p, id)
+    await watchLeaps(p, '.app > .chat .chat-history > div > *', true)
+    await (size === 'computer' ? button.click() : button.tap())
+    await button.waitFor({ state: 'detached' })
+    await p.waitForTimeout(700)
+    expect((await leaps(p)).found).toEqual([])
+    expect(await top(p, id) - before).toBeGreaterThan(10)
+  } finally { page.resolve(); await p.context().close() }
 }, 90_000)

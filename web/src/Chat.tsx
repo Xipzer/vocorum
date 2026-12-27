@@ -3318,7 +3318,7 @@ export function Chat({
   // The end of the chat has moved, by something that came or went whole, an agent's next step too: the rows go there. What
   // is on a way of its own is taken off, and what the foot takes or gives is the foot's own way (foot-grows.ts).
   const goes = (el: HTMLElement) => {
-    const last = lastRows.current.whole && lastRows.current.rows.find(({ row }) => row.isConnected)
+    const last = lastRows.current.rows.find(({ row }) => row.isConnected)
     if (!last) return
     // Buttons answered in the last row he saw: what they leave and what comes under them is one way, not first down, then up.
     if (last === lastRows.current.rows[0] && follow.rises(el)) for (const run of last.row.getAnimations()) if (run.id === ANSWERED) run.cancel()
@@ -3409,7 +3409,8 @@ export function Chat({
     // once, and what is written on in a message.
     const now = renderedTail.current, words = lastWords.current, stood = words && had.get(words.id), newest = entry?.list.findLast((m) => !m.board_carrier)
     lastWords.current = newest && { id: newest.id, text: newest.content }
-    if (atNewest && page && before && now && before.channel_id === channel.id) {
+    // What a page brings is there at once. What changes in the messages meanwhile, by his press too, goes as ever (fitted).
+    if (atNewest && page && lastRows.current.whole && before && now && before.channel_id === channel.id) {
       const wrote = now.author.id === state.me.id && [0, 19].includes(now.type)
       const news = snowflakeGt(now.id, before.id)
       if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
