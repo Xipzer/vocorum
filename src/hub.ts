@@ -158,6 +158,8 @@ const DEBUG = Boolean(process.env['VOCORUM_DEBUG'])
 // How long after the hub starts a bot may still be on its way back: discord.js may wait 6.5 s before it
 // identifies again (gateway.ts, IDENTIFY_TIMEOUT_MS).
 const BOTS_BACK_MS = 15_000
+// From the end of a start to what it reads ahead: time for the devices that are back to be let in.
+const LET_IN_MS = 60
 // A stop: how long requests in flight have to be answered, and sockets to answer their close frame.
 // A restart's last call (lastCall): how long uploads that are arriving get to finish, at most.
 export const LAST_CALL_MS = 60_000
@@ -293,6 +295,7 @@ export class Hub {
   // Registered token key -> machine.
   private activeBotTokens = new Map<string, string>()
   private listeningAt = 0
+  private warming: NodeJS.Timeout | undefined
   private charge: Charge | null = null
   private unguard: (() => void) | null = null
 
@@ -693,8 +696,6 @@ export class Hub {
     // Without it the rest would write, and tell others. He can read meanwhile.
     if (charge) await timed('permission to write', () => charge.permitted())
     void this.store.receiptsTaken().catch((error) => console.error('[hub] receipts are compared again at the next start:', error))
-    // What fails here is read again, and told, when he asks.
-    void timed('read ahead', () => this.api.readAhead()).catch(() => {})
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
     await this.threadReading.start()
@@ -748,7 +749,12 @@ export class Hub {
         this.extensions = this.extensions.filter((e) => e !== extension)
       }
     }
-    void timed('session states', () => this.sessions.warm())
+    // Neither leaves anybody a turn for some tenths of a second, and whoever is back needs one to be let in: so they come
+    // a moment later. What fails in the first is read again, and told, when he asks.
+    this.warming = setTimeout(() => {
+      void timed('read ahead', () => this.api.readAhead()).catch(() => {})
+      void timed('session states', () => this.sessions.warm())
+    }, LET_IN_MS)
   }
 
   // Before a restart, called by what restarts the hub (setup.ts restartHub, POST /admin/last-call):
@@ -772,6 +778,7 @@ export class Hub {
   }
 
   async stop() {
+    clearTimeout(this.warming)
     // The doors first, so a restart drops nothing it had taken in: no new connections, requests in
     // flight get DRAIN_MS to be answered, and devices and bots get a close frame (GRACE_MS to answer
     // it), all before anything a request uses is taken down. With nothing in flight this is a few

@@ -342,8 +342,15 @@ export class Telemetry {
   private on = false
   private gen = 1
   private pruned = ''
-  // The words a control's name may carry (classVocabulary) and the pages this hub has.
-  classes = new Set<string>()
+  // The words a control's name may carry (classVocabulary), read with the first batch: it goes through every style sheet.
+  private words: Set<string> | null = null
+  get classes() {
+    return (this.words ??= classVocabulary(this.hub.api.webDir))
+  }
+  set classes(words) {
+    this.words = words
+  }
+  // The pages this hub has.
   private pages = new Set<string>()
   private ours: (script: string) => boolean = () => false
   // A stand-in for tests.
@@ -381,7 +388,7 @@ export class Telemetry {
 
   /** The names the app may send are those of the app this hub serves. */
   readApp() {
-    this.classes = classVocabulary(this.hub.api.webDir)
+    this.words = null
     this.ours = servedScript(this.hub.api.webDir)
   }
 
