@@ -1,6 +1,7 @@
 // Follow the phone's real list, including the scrollable child of a selector.
 import type { TextChannel } from 'discord.js'
 import { expect, test, vi } from 'vitest'
+import { ownClock } from './clock-kit.ts'
 import { behaviour, startFold } from './fold-kit.ts'
 
 test.skipIf(!behaviour)('one upward swipe opens a tall selector, keeps scrolling and never chooses an option', async () => {
@@ -43,6 +44,7 @@ test.skipIf(!behaviour)('one upward swipe opens a tall selector, keeps scrolling
 test.skipIf(!behaviour)('an older-only channel keeps both actions in one row, and the header gutter returns to the top', async () => {
   const f = await startFold()
   try {
+    ownClock()
     vi.setSystemTime(Date.now() - 31 * 3_600_000)
     const second = (await f.hub.twin.simulateChannelCreate({ guildId: f.hub.options.config.guildId, type: 0, name: 'second' })).id
     const other = (await f.demo.kimaki.client.channels.fetch(second)) as TextChannel
