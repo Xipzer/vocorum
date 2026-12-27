@@ -7,6 +7,7 @@ import { once } from 'node:events'
 import { ChannelType } from 'discord-api-types/v10'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { projectFolder } from '../src/project-slug.ts'
 import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 const MACHINE = 'desk'
@@ -93,6 +94,29 @@ test('a new project: its folder name is made from what he typed; a taken one is 
   answer = [409, { error: 'A project named my-big-app is there already' }]
   const taken = await call(owner, `/client/machines/${MACHINE}/projects`, { method: 'POST', json: { name: 'my big app' } })
   expect([taken.status, ((await taken.json()) as { error?: string }).error]).toEqual([409, 'A project named my-big-app is there already'])
+})
+
+test('a name in another script: its folder has a number every machine takes, its channel the name as he typed it', async () => {
+  const create = async (name: string) => {
+    const slug = projectFolder(name)
+    const { id } = await t.hub.twin.simulateChannelCreate({ guildId: t.config.guildId, name: slug, type: ChannelType.GuildText })
+    answer = [200, { channel_id: id, directory: `/srv/work/${slug}` }]
+    expect((await call(owner, `/client/machines/${MACHINE}/projects`, { method: 'POST', json: { name } })).status).toBe(200)
+    expect(asked.at(-1)!['slug']).toBe(slug)
+    return [slug, (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id } })).name]
+  }
+  expect(await create('تقرير المرفأ')).toEqual([expect.stringMatching(/^project-[a-z0-9]{1,7}$/), 'تقرير-المرفأ'])
+  expect(await create('港口报告')).toEqual([expect.stringMatching(/^project-[a-z0-9]{1,7}$/), '港口报告'])
+  expect(await create('Отчёт v2')).toEqual(['v2', 'отчёт-v2'])
+  expect(await create('Łódź, große Straße')).toEqual(['lodz-grosse-strasse', 'lodz-grosse-strasse'])
+  expect(projectFolder(' 港口报告 ')).toBe(projectFolder('港口报告'))
+  expect(projectFolder('港口报告')).not.toBe(projectFolder('港口报表'))
+  expect(projectFolder('🚢')).toBe('')
+  // A channel that the machine did not make for it keeps its name.
+  const other = await t.hub.twin.simulateChannelCreate({ guildId: t.config.guildId, name: 'general-talk', type: ChannelType.GuildText })
+  answer = [200, { channel_id: other.id, directory: '/srv/work/x' }]
+  await call(owner, `/client/machines/${MACHINE}/projects`, { method: 'POST', json: { name: '报告' } })
+  expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: other.id } })).name).toBe('general-talk')
 })
 
 test('connecting a folder passes the path and move; the machine may refuse it', async () => {

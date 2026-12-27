@@ -63,7 +63,8 @@ export type ProjectsList = {
 }
 
 // The folder of a new project from the name he typed: one rule, which the app's preview reads too.
-import { projectSlug } from './project-slug.ts'
+import { otherLetters, projectFolder, projectSlug } from './project-slug.ts'
+import { channelName } from './settings.ts'
 import { projectsRootFor } from './projects-root.ts'
 export { projectSlug }
 
@@ -326,14 +327,23 @@ export class MachineProjects {
     const expected = expectedRegistration(body['expected_registration'])
     if (list) {
       const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
-      const slug = projectSlug(name)
+      const slug = projectFolder(name)
       if (!slug) throw new HttpError(400, 'Give the project a name with a letter or number in it')
-      return this.passOn(machine, { op: 'create', name, slug }, expected)
+      const made = await this.passOn(machine, { op: 'create', name, slug }, expected)
+      if (otherLetters(name)) await this.calledAsTyped(made, slug, name)
+      return made
     }
     const path = body['path']
     if (typeof path !== 'string' || !(path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)) || path.length > 4096) throw new HttpError(400, 'path must be a full folder path')
     if (body['move'] !== undefined && typeof body['move'] !== 'boolean') throw new HttpError(400, 'move must be true or false')
     return this.passOn(machine, { op: 'connect', path, move: body['move'] === true }, expected)
+  }
+
+  // The machine calls the channel by its folder, which cannot have an Arabic or a Chinese letter: the channel can.
+  private async calledAsTyped(made: unknown, slug: string, name: string) {
+    const id = (made as { channel_id?: unknown } | null)?.channel_id
+    const channel = typeof id === 'string' ? await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { id: true, type: true, name: true } }) : null
+    if (channel?.type === 0 && channel.name === slug) await this.hub.twin.simulateChannelUpdate({ channelId: channel.id, name: channelName(name, 0) })
   }
 
   // PUT /hub/projects/answers/:request {status, body}: the machine's answer.

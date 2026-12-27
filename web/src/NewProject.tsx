@@ -15,7 +15,7 @@ import { awayLine } from './computer-away.ts'
 import { grantOf, machineName, machineNamed, store, useGrant, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
-import { projectSlug } from '../../src/project-slug.ts'
+import { projectFolder } from '../../src/project-slug.ts'
 import { inSentence } from './direction.ts'
 
 // The hub's refusals in his words.
@@ -148,7 +148,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
   const [pending, setPending] = useState<Unconfirmed | null>(null)
   const visible = useStore(d => target && available && pending?.channel && current() &&
     canOpen(d, pending.channel, pending.grant) ? pending.channel : null)
-  const slug = projectSlug(name)
+  const slug = projectFolder(name)
   const directory = list?.root ? inside(list.root.path, slug || '…') : null
   const recoverable = !!target?.registration && !!pending?.directory
   const ready = slug.length > 0 && !busy && available && !!list && (!pending || recoverable)
