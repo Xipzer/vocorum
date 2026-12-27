@@ -26,7 +26,17 @@ const moves = (p: Page) => p.evaluate(() => document.querySelector('.settings-la
   const props = new Set((a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k)).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))
   return { name: (a as CSSAnimation).animationName, ms: Number(a.effect!.getComputedTiming().duration), ease: (a.effect as KeyframeEffect).getKeyframes()[0]!.easing, props: [...props].sort().join(' ') }
 }).sort((a, b) => a.name.localeCompare(b.name)))
-const hold = (p: Page) => p.evaluate(() => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.pause() })
+// Held from its own first frame: asked for from out here, a busy computer had it over before the word came.
+const holds = (p: Page) => p.evaluate(() => {
+  const pause = (e: Event) => {
+    const layer = document.querySelector('.settings-layer')!
+    if (!layer.contains(e.target as Node)) return
+    removeEventListener('animationstart', pause, true)
+    for (const a of layer.getAnimations({ subtree: true })) a.pause()
+  }
+  addEventListener('animationstart', pause, true)
+})
+const held = (p: Page) => p.waitForFunction(() => document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).some((a) => a.playState === 'paused'))
 const run = (p: Page, part: number) => p.evaluate((part) => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.currentTime = Number(a.effect!.getComputedTiming().duration) * part }, part)
 const left = (p: Page, selector: string) => p.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().left))
 const list = '.settings-push.list', page = '.settings-push.page'
@@ -54,9 +64,10 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   const laid = () => p.locator(list).evaluate((el) => [(el as HTMLElement).offsetLeft, (el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight].join(' '))
   const before = await laid()
 
+  await holds(p)
   await p.locator('.settings-phone-row', { hasText: /^Appearance$/ }).tap()
   await p.locator(page).waitFor()
-  await hold(p)
+  await held(p)
   const entry = await moves(p)
   const { ms, ease } = entry[0]!
   expect(ms, 'the Page speed').toBe(370)
@@ -88,9 +99,10 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   expect([await left(p, page), await laid()]).toEqual([0, before])
   await expect.poll(() => p.locator('.settings-layer').getByRole('heading', { level: 1 }).allInnerTexts()).toEqual(['Appearance'])
 
+  await holds(p)
   await p.locator(page).getByRole('button', { name: 'Back' }).tap()
   await p.locator(`${page}.off`).waitFor()
-  await hold(p)
+  await held(p)
   const exit = await moves(p)
   const back = exit[0]!.ms
   expect(back, 'the Page speed, both ways').toBe(ms)
