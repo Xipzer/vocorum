@@ -145,7 +145,8 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
   await expect.poll(() => folds.count()).toBe(2)
   if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-long.png`) }) }
   expect(await words.nth(1).textContent()).toMatch(/^@\S+ The first line\.\s*Point 1.*its own\.$/s)
-  const before = (await words.first().boundingBox())!.height
+  // Without the room over the first line for the marks of a letter (--marks), which moves nothing.
+  const before = await words.first().evaluate((e) => e.getBoundingClientRect().height - parseFloat(getComputedStyle(e).paddingTop))
   expect(before).toBeLessThanOrEqual(111)
   // A finger presses its words, a mouse the arrow.
   if (view === 'phone') await words.first().tap({ position: { x: 60, y: 30 }, force: true })
