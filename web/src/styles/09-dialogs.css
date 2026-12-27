@@ -239,7 +239,8 @@
   flex-direction: column;
   height: 264px;
   overflow-y: var(--lane-y);
-  margin: 0 calc(-8px - var(--lane)) 0 -8px;
+  /* Never into the lane of the body around it. */
+  margin: 0 max(-8px - var(--lane), var(--lane) - var(--dialog-pad-side)) 0 -8px;
 }
 .forward-item {
   display: flex;

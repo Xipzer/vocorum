@@ -66,7 +66,8 @@
   .run-model { grid-area: 2/2/3/3; margin-left: -6px; }
   .run-head { flex-wrap: wrap; gap: 0; }
   /* Its words, not its buttons, end where the lines above and below do. */
-  .run-bar { order: 1; width: calc(100% + 16px); margin-inline: -8px; justify-content: space-between; }
+  .run-bar { --end: min(8px, var(--panel-inset) - var(--lane)); order: 1; width: calc(100% + 8px + var(--end)); margin-inline: -8px calc(-1 * var(--end)); justify-content: space-between; }
+  .run-bar > :last-child { padding-right: var(--end); }
 }
 @media (pointer: coarse) {
   .run-row { grid-template-columns: 20px minmax(0, 1fr) auto; padding-block: 8px 2px; }
