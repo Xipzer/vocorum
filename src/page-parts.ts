@@ -197,12 +197,13 @@ export class Pages {
     return job
   }
 
-  /** One of its parts, by number. */
-  async part(id: string, n: string): Promise<Part | null> {
+  /** One of its parts, by number. Browsers keep a page, so one this hub has not made yet can be asked for its parts first. */
+  async part(row: Row, n: string): Promise<Part | null> {
     if (!/^\d{1,4}$/.test(n)) return null
-    const types = await fs.promises.readFile(path.join(this.folder(id), 'types.json'), 'utf8').then((text) => JSON.parse(text) as string[], () => null)
-    const type = types?.[Number(n)]
-    return type ? { file: path.join(this.folder(id), n), type } : null
+    const folder = this.folder(row.id)
+    const types = () => fs.promises.readFile(path.join(folder, 'types.json'), 'utf8').then((text) => JSON.parse(text) as string[], () => null)
+    const type = (await types() ?? (await this.small(row) ? await types() : null))?.[Number(n)]
+    return type ? { file: path.join(folder, n), type } : null
   }
 
   private async make(row: Row): Promise<string | null> {
@@ -222,7 +223,7 @@ export class Pages {
     }
     await fs.promises.rename(temp, folder)
     // What an older hub made of it.
-    for (const name of await fs.promises.readdir(path.dirname(folder))) if (/^page-\d+$/.test(name) && name !== MADE) await fs.promises.rm(path.join(path.dirname(folder), name), { recursive: true, force: true })
+    for (const name of await fs.promises.readdir(path.dirname(folder))) if (/^page-\d+$/.test(name) && name !== MADE) await fs.promises.rm(path.join(path.dirname(folder), name), { recursive: true, force: true }).catch(() => undefined)
     return path.join(folder, 'page.html')
   }
 }

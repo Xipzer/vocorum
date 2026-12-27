@@ -457,7 +457,7 @@ export class AttachmentStore {
     // Only one that is there: making it is asked for apart (POST …/playable).
     const copy = !byId && !width && url.searchParams.get('playable') === '1' ? this.videos.fileOf(id) : null
     const paged = !byId && !width && !copy && row.contentType === 'text/html' && row.uploadedBy.startsWith('workspace:')
-    const part = paged && url.searchParams.has('part') ? await this.pages.part(id, url.searchParams.get('part')!) : null
+    const part = paged && url.searchParams.has('part') ? await this.pages.part(row, url.searchParams.get('part')!) : null
     if (paged && url.searchParams.has('part') && !part) {
       res.writeHead(404, { 'cache-control': 'no-store' }).end()
       return

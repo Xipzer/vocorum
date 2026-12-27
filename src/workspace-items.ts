@@ -577,7 +577,7 @@ export class WorkspaceItems {
     const pages = this.hub.attachments.pages
     if (of !== undefined && of !== 'frame') {
       // Under the page's own signed link, so whoever may open the page may, and nobody else.
-      const part = await pages.part(id, of)
+      const part = await pages.part(row, of)
       const size = part && (await fs.promises.stat(part.file).catch(() => null))?.size
       if (!part || !size) return plain(404)
       const range = askedRange(req.headers.range, size)

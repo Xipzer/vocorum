@@ -1,9 +1,12 @@
 // A page an agent publishes, taken apart by the hub: its films and large pictures leave it where an address does the same,
 // and stay where the page may read them.
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { expect, test } from 'vitest'
 import { briefingPage, checkBriefing, type Briefing } from '../src/briefing.ts'
-import { takeApart } from '../src/page-parts.ts'
+import { Pages, takeApart } from '../src/page-parts.ts'
 import { signed, UNSIGNED } from '../src/page-sign.ts'
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(30_000)])
@@ -78,4 +81,19 @@ test('a page made to be hard to read does not hold the hub up', () => {
     apart(`<!doctype html><img src="${picture}">${odd.repeat(200_000 / odd.length)}`)
     expect(Date.now() - began, odd).toBeLessThan(1000)
   }
+})
+
+test('a page a browser kept gets its pictures from a hub that has not made it again yet, and what an older one made goes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-parts-')), row = { id: '7', filename: 'page.html' }, kept = path.join(dir, '7', '.previews')
+  fs.mkdirSync(path.join(kept, 'page-1'), { recursive: true })
+  fs.writeFileSync(path.join(dir, '7', 'page.html'), `<img src="${picture}">`)
+  const pages = new Pages(dir)
+  // The page itself is not asked for: the browser has it.
+  const [part, same] = await Promise.all([pages.part(row, '0'), pages.part(row, '0')])
+  expect(part).toMatchObject({ type: 'image/jpeg' })
+  expect(same).toEqual(part)
+  expect(fs.readFileSync(part!.file).equals(Buffer.from(picture.split(',')[1]!, 'base64'))).toBe(true)
+  expect(fs.readdirSync(kept)).toEqual([path.basename(path.dirname(part!.file))])
+  expect(await pages.part(row, '1')).toBeNull()
+  fs.rmSync(dir, { recursive: true })
 })
