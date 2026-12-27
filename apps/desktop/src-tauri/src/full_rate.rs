@@ -103,7 +103,7 @@ mod mac {
 
 #[cfg(target_os = "linux")]
 mod linux {
-  use gtk::glib::translate::IntoGlib;
+  use gtk::glib::translate::{from_glib_borrow, Borrowed, IntoGlib};
   use gtk::glib::{gobject_ffi, StaticType};
   use std::ffi::{c_char, c_int, c_void, CStr};
   use std::sync::{Mutex, OnceLock};
@@ -117,7 +117,7 @@ mod linux {
 
   /// Here too a page's rate is settled as its web view is made: turned 5 ms later, the switch did nothing any more. A
   /// further hub's page is made from a command's thread, where `with_webview` can come as late. So WebKit's class for a web
-  /// view's settings hands out each with the switch off.
+  /// view's settings hands out each with the switch off, and with the rest of what the app wants of a page (`linux_media`).
   pub fn before_web_views() {
     unsafe {
       let class = gobject_ffi::g_type_class_ref(webkit2gtk::Settings::static_type().into_glib()).cast::<gobject_ffi::GObjectClass>();
@@ -131,6 +131,8 @@ mod linux {
   unsafe extern "C" fn constructed(settings: *mut gobject_ffi::GObject) {
     WEBKITS_OWN.get().unwrap()(settings);
     *OUTCOME.lock().unwrap() = turn_off(settings.cast());
+    let settings: Borrowed<webkit2gtk::Settings> = from_glib_borrow(settings.cast::<webkit2gtk::ffi::WebKitSettings>());
+    crate::linux_media(&settings);
   }
 
   /// "off", or why not. The calls came with WebKitGTK 2.42. They are looked up as the app runs, since an app linked to them
@@ -174,14 +176,16 @@ mod linux {
   mod tests {
     use super::*;
     use gtk::glib::Object;
+    use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt};
 
     #[test]
-    fn webkit_makes_a_web_views_settings_with_the_switch_off() {
+    fn webkit_makes_a_web_views_settings_with_the_switch_and_the_graphics_card_off() {
       let _before = Object::new::<webkit2gtk::Settings>();
       assert_eq!(said(), "settings not made");
       before_web_views();
-      let _made = Object::new::<webkit2gtk::Settings>();
+      let made = Object::new::<webkit2gtk::Settings>();
       assert_eq!(said(), "off");
+      assert_eq!(made.hardware_acceleration_policy(), HardwareAccelerationPolicy::Never);
     }
   }
 }

@@ -177,11 +177,28 @@ try {
     await until('the further hub signed in', async () => (await state('further'))?.text.includes('work'), 60)
     const rows = await list()
     assert.deepEqual(rows.map((h) => [h.name, h.own, h.front]), [['hub', true, false], ['Bob', false, true]])
-    // The page asks him for his own hub's name when he is back at it ("Name this Vocorum"); here he gives the one it has.
-    assert.deepEqual(await invoke('own', 'hub_name', { name: 'hub' }), { v: null })
     id = rows[1]!.id
     assert.equal((await B.devices()).length, 1)
     assert.equal((await A.devices()).length, 1)
+  })
+
+  // His own page asks for that hub's name until it has one ("Name this Vocorum"). With a dialog open there, WebKit's process
+  // for the further page ended at every start as that page was shown. It comes back by itself, so only the hubs hear of it.
+  if (linux) await check('started with a question open on his own page: the further one is shown and not lost', async () => {
+    const began = Date.now()
+    for (let i = 0; i < 2; i++) {
+      await run.stop(); await open(true); await signedIn()
+      await until('the question', () => on('own', `document.querySelector('.hub-name') ? 1 : 0`))
+      await toOther(); await sleep(1500)
+    }
+    const lost = [A, B].flatMap((side) => side.hub.uiBundles.kept()).filter((r) => r.status === 'page-lost' && r.at >= began)
+    assert.deepEqual(lost.map((r) => r.reason), [])
+  })
+
+  await check('his own hub has a name: no other takes it, and no hub is added twice', async () => {
+    assert.deepEqual(await invoke('own', 'hub_name', { name: 'hub' }), { v: null })
+    // Without the question, and at the chat he was in.
+    if (linux) { await run.stop(); await open(true); await signedIn(); await on('own', `(location.hash = '#/c/${work}', 1)`); await toOther() }
     assert.deepEqual(await invoke('own', 'hub_known', { link: await B.link('x') }), { v: { id, name: 'Bob', changed: false } })
     assert.deepEqual(await invoke('further', 'hub_add', { link: await B.link('x') }), { e: 'ALREADY: Bob' })
     assert.deepEqual(await invoke('further', 'hub_name', { name: ' HUB ' }), { e: 'NAME_TAKEN' })

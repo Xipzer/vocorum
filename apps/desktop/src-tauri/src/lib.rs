@@ -512,7 +512,7 @@ fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, Ap
 /// What every page needs once it is made.
 fn page_made(window: &tauri::WebviewWindow) {
   #[cfg(target_os = "linux")]
-  linux_media(window);
+  linux_inspector(window);
   #[cfg(desktop)]
   zoom::restore(window);
   #[cfg(any(windows, target_os = "linux"))]
@@ -685,18 +685,25 @@ fn background_memory(window: &tauri::WebviewWindow, background: bool) {
 // It also composites on the GPU by default, and where the GPU path falls back to
 // software GL (VMs, WSL, some drivers) every animation frame costs whole cores; a
 // chat window needs none of it. VOCORUM_GPU=1 turns it back on.
+// Called as a page's settings are made (full_rate.rs), not once the page is there: with the
+// GPU turned off under a live page, its process crashed at the next change of its size.
 #[cfg(target_os = "linux")]
-fn linux_media(window: &tauri::WebviewWindow) {
-  let gpu = std::env::var("VOCORUM_GPU").is_ok_and(|v| v == "1");
-  let _ = window.with_webview(move |webview| {
+fn linux_media(settings: &webkit2gtk::Settings) {
+  use webkit2gtk::SettingsExt;
+  if !std::env::var("VOCORUM_GPU").is_ok_and(|v| v == "1") {
+    settings.set_hardware_acceleration_policy(webkit2gtk::HardwareAccelerationPolicy::Never);
+  }
+  settings.set_enable_media_stream(true);
+  settings.set_enable_mediasource(true);
+  settings.set_enable_media_capabilities(true);
+}
+
+// wry turns WebKitGTK's inspector on as it makes the web view, in a release too.
+#[cfg(target_os = "linux")]
+fn linux_inspector(window: &tauri::WebviewWindow) {
+  let _ = window.with_webview(|webview| {
     use webkit2gtk::{SettingsExt, WebViewExt};
     if let Some(settings) = webview.inner().settings() {
-      if !gpu {
-        settings.set_hardware_acceleration_policy(webkit2gtk::HardwareAccelerationPolicy::Never);
-      }
-      settings.set_enable_media_stream(true);
-      settings.set_enable_mediasource(true);
-      settings.set_enable_media_capabilities(true);
       settings.set_enable_developer_extras(cfg!(debug_assertions));
     }
   });
