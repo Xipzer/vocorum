@@ -17,7 +17,8 @@ test.skipIf(!FILES.every((file) => fs.existsSync(path.join(DIST, file))))('the b
   initHub(t.paths, { port: 0 })
   fs.mkdirSync(path.join(root, 'dist'), { recursive: true })
   for (const file of FILES) fs.copyFileSync(path.join(DIST, file), path.join(root, 'dist', file))
-  const hub = spawn(process.execPath, [path.join(root, 'dist/hub.mjs'), 'start'], { cwd: root, env: { ...process.env, VOCORUM_DIR: t.paths.root, VOCORUM_KIMAKI_DIRS: root }, stdio: ['ignore', 'pipe', 'pipe'] })
+  // NODE_PATH: the tests' own start leads to every package there is.
+  const hub = spawn(process.execPath, [path.join(root, 'dist/hub.mjs'), 'start'], { cwd: root, env: { ...process.env, NODE_PATH: undefined, VOCORUM_DIR: t.paths.root, VOCORUM_KIMAKI_DIRS: root }, stdio: ['ignore', 'pipe', 'pipe'] })
   const over = new Promise((resolve) => hub.once('exit', resolve))
   try {
     let said = ''

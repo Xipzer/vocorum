@@ -4,6 +4,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { isBuiltin } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -20,20 +21,43 @@ const options = {
   // The twin's packages too (prisma, libsql).
   nodePaths: [path.join(twin, 'node_modules')],
 }
+// The folder of the package a file is in, and that package's name.
+const packageOf = (file) => {
+  const [dir, name] = /^.*[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(path.resolve(root, file)) ?? []
+  return dir && { dir, name: name.replace('\\', '/') }
+}
+// Machine code, its own or in a part of it for each kind of computer: it looks for that beside its files, so from inside the
+// hub's file it fails, and only once it is used.
+const known = new Map()
+const hasMachineCode = ({ dir }) => {
+  if (!known.has(dir)) {
+    const { os, cpu, gypfile, optionalDependencies = {} } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+    const kinds = Object.keys(optionalDependencies).some((name) => /(darwin|linux|win32)-(arm64|x64)/.test(name))
+    known.set(dir, Boolean(os || cpu || gypfile || kinds) || fs.readdirSync(dir, { recursive: true }).some((file) => file.endsWith('.node')))
+  }
+  return known.get(dir)
+}
 // What is not in the hub's own file, and why.
 const beside = {
   name: 'beside',
   setup(b) {
     // Draws pages, of which the hub has none.
     b.onResolve({ filter: /^react-dom(\/|$)/ }, ({ path: name }) => ({ path: name, external: true }))
-    // Machine code of their own, found beside their files, and loaded when something is first made of them: a voice, a database
-    // some commands open (the hub's own are src/sqlite.ts).
-    b.onResolve({ filter: /^(libsql|opusscript)$/ }, ({ path: name }) => ({ path: name, namespace: 'late' }))
-    b.onLoad({ filter: /.*/, namespace: 'late' }, ({ path: name }) => ({
+    // What has machine code, and the voice codec, whose WebAssembly is a file beside its own: loaded from beside the program,
+    // through the package that asks for it, when something is first made of it (the hub's own are src/sqlite.ts).
+    b.onResolve({ filter: /^[^./]/ }, async ({ path: name, importer, resolveDir, kind, pluginData }) => {
+      if (pluginData === 'asked' || path.isAbsolute(name) || isBuiltin(name)) return
+      const found = await b.resolve(name, { importer, resolveDir, kind, pluginData: 'asked' }), own = found.path && packageOf(found.path)
+      if (!own || (own.name !== 'opusscript' && !hasMachineCode(own))) return
+      if (kind === 'require-call') return { errors: [{ text: `${own.name} has machine code and is asked for with require, which the hub's file cannot do later` }] }
+      const by = packageOf(importer)?.name ?? ''
+      return { path: `${by}>${name}`, namespace: 'late', pluginData: { by, name } }
+    })
+    b.onLoad({ filter: /.*/, namespace: 'late' }, ({ pluginData: { by, name } }) => ({
       contents: `import { createRequire } from 'node:module'
 let real
-const load = () => (real ??= ${name === 'libsql' ? "createRequire(createRequire(import.meta.url).resolve('@libsql/client'))" : 'createRequire(import.meta.url)'}('${name}'))
-export default new Proxy(function () {}, { construct: (_, args) => new (load())(...args), get: (_, key) => load()[key] })`,
+const load = () => (real ??= ${by ? `createRequire(createRequire(import.meta.url).resolve('${by}'))` : 'createRequire(import.meta.url)'}('${name}'))
+export default new Proxy(function () {}, { apply: (_, self, args) => load()(...args), construct: (_, args) => new (load())(...args), get: (_, key) => load()[key] })`,
     }))
     // Prisma's compiler as the bytes it is, read once and let go: as a text of 4.6 MB it stayed in memory.
     b.onLoad({ filter: /query_compiler_fast_bg\.sqlite\.wasm-base64\.mjs$/ }, async ({ path: file }) => {
@@ -43,11 +67,16 @@ export default new Proxy(function () {}, { construct: (_, args) => new (load())(
     })
   },
 }
-await build({
-  ...options, plugins: [beside], entryPoints: [path.join(root, 'src/cli.ts')], outfile: path.join(root, 'dist/hub.mjs'), sourcemap: true,
+const { metafile } = await build({
+  ...options, metafile: true, plugins: [beside], entryPoints: [path.join(root, 'src/cli.ts')], outfile: path.join(root, 'dist/hub.mjs'), sourcemap: true,
   // For the packages that are CommonJS.
   banner: { js: "import { createRequire as requireFrom } from 'node:module'; const require = requireFrom(import.meta.url);" },
 })
+const inside = new Set(Object.keys(metafile.inputs).map(packageOf).filter((own) => own && hasMachineCode(own)).map(({ name }) => name))
+if (inside.size) {
+  fs.rmSync(path.join(root, 'dist/hub.mjs'))
+  throw new Error(`In dist/hub.mjs, where its machine code is not found: ${[...inside].join(', ')}`)
+}
 fs.copyFileSync(path.join(twin, 'src/schema.sql'), path.join(root, 'dist/schema.sql'))
 // What Talk is made of: after an update a running one begins anew only where this is another (talk-run.ts). By its own words
 // alone: a package that is another version is none of them.
