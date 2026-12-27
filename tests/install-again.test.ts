@@ -15,6 +15,7 @@ import { hubPaths, initHub, loadConfig } from '../src/config.ts'
 import { setsUpHere } from '../src/connect-machine.ts'
 import { hubLatency } from '../src/doctor.ts'
 import { withOwnGit } from '../src/git.ts'
+import { closeLocalAccess } from '../src/local-access.ts'
 import { setup } from '../src/setup.ts'
 import { outsideStore } from '../src/store.ts'
 import { waitFor } from './helpers.ts'
@@ -356,6 +357,21 @@ test('installing again keeps a hub whose devices sign in that way', async () => 
   // One open on this computer stays open, and --open alone still opens it: the person says so.
   expect((await setup(paths, { ...again, again: false })).open).toBe('http://localhost:47999')
   expect((await setup(paths, again)).open).toBe('http://localhost:47999')
+})
+
+test('once the press or the command has every browser pair, neither the install script nor a plain setup opens it again', async () => {
+  const paths = hubPaths(path.join(root, 'state')), repo = built('process.exit(1)')
+  initHub(paths, { port: 47999, localAccess: 'open', privateListener: { address: '127.0.0.2', port: 47998, httpPort: 47997, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.2/32'] } })
+  const store = outsideStore(paths)
+  await store.migrate()
+  await store.createDevice('phone', null, 'app')
+  store.close()
+  await closeLocalAccess(paths)
+  // The install script's, and what "Let my devices connect" and he himself run.
+  for (const again of [{ ...repo, again: true }, { ...repo, open: false, yes: true }, { ...repo, open: false, again: true }]) {
+    expect(await setup(paths, again)).toMatchObject({ open: null })
+    expect(loadConfig(paths)!.localAccess ?? null).toBe(null)
+  }
 })
 
 test('installing again keeps the sign-in of a hub behind a proxy, and gives it no other way in', async () => {

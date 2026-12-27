@@ -754,6 +754,13 @@ export async function resumeVoice(all = !holdsUnsent()) {
   }
 }
 
+/** In every chat: how many he sent are still to go, how many failed, and the recordings he never sent. */
+export async function notesHere() {
+  const state = store.data.state
+  if (!state) return { waits: 0, failed: 0, unsent: 0 }
+  const mine = voiceKey(inputHub(state), state.me.id, ''), kept = (await listVoice()).filter((d) => d.key.startsWith(mine)), sent = kept.filter(isSent), waits = sent.filter((d) => d.wanted && d.failed === undefined).length
+  return { waits, failed: sent.length - waits, unsent: kept.length - sent.length }
+}
 /** His sent notes kept for this chat, oldest first. */
 const sentIn = (channelId: string) => {
   const state = store.data.state

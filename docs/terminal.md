@@ -22,7 +22,8 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
   never-from-app`, is turned on there.
 - **A confirm per session**, for that machine (purpose `terminal:<machine>`), good once.
 - **Private network only**, on a hub at security level 3 or more (every browser pairs). Checked at every
-  open; a session ends if the level drops.
+  open; a session ends if the level drops. On a hub below that the page has the press that gets there, **Ask every
+  browser to pair** ([Security levels](security-levels.md)).
 - **Short-lived.** A session ends after 15 minutes without input, 2 hours in all, two minutes after the app went,
   when the device is removed, when a switch goes off, or when its machine's Kimaki restarts. One session per machine:
   a new confirm takes it over. Ending it kills the shell's whole process group.

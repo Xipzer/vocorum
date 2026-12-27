@@ -75,8 +75,8 @@ Each step adds to what you have. Your messages stay.
 - **Your phone or another computer:** **Settings, Devices, Add a device** in the browser on this computer. It leads you to Tailscale if you have no private network yet, lets your devices in with one press and shows the code for the first ([more](install.md#2-let-your-devices-in)). This computer stays open at http://localhost.
 - **An agent on another computer of yours:** **Machines, Add a computer** ([how it works](install.md#on-another-computer-of-yours)).
 - **The Vocorum desktop app on this computer:** the same **Add a device** has the download. Open it, then press **Open in app** in the browser.
-- **Pairing on this computer too:** run `vocorum config set localAccess off`, then `vocorum restart`. From then on this computer pairs like any other device, at the hub's own address. Add a device with `vocorum setup` and finish pairing it first: until then the command refuses, because no browser could get in.
-- **Open again:** `vocorum config set localAccess open`, then `vocorum restart`.
+- **Pairing on this computer too:** add a device and finish pairing it, then press **Ask every browser to pair** in **Settings, Setup and health**. The hub starts again, and this computer pairs like any other device, at the hub's own address. The same by hand: `vocorum config set localAccess off`, then `vocorum restart`. Both refuse while you have no paired device, because no browser could get in.
+- **Open again:** only by hand, `vocorum config set localAccess open`, then `vocorum restart`.
 
 [Security levels](security-levels.md) lists every level, from open to locked down.
 

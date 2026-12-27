@@ -234,13 +234,14 @@ test.skipIf(!ready)('what the hub itself lacks is said once, not on every machin
   await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: false, machine_on: false, online: true, level_ok: false, level_commands: ['vocorum config set localAccess off', 'vocorum restart'], session: null } }))
   await p.goto(`${origin}/#/x/terminal`)
   await card(p, /desk/i).getByRole('button', { name: /^Turn on for/ }).waitFor()
-  await at(p).getByText(`The terminal opens once every browser has to pair with this hub. On the hub's computer, run:`).waitFor()
+  await at(p).getByText(`First, every browser has to pair with this hub. On the hub's computer, run:`).waitFor()
   expect(await at(p).getByText(/security level/).count()).toBe(0)
   // The app knows a machine is away before the hub's own list of streams does.
   expect(await words(card(p, /attic/i))).toMatch(/Offline$/)
   await shot(p, 'level-desktop')
-  // What he can do about it stands there to be copied; no page of the app can do it for him.
+  // This hub was started by hand, so nothing would start it again after a press: the commands stand there to be copied.
   for (const text of ['vocorum config set localAccess off', 'vocorum restart']) expect(await at(p).getByRole('button', { name: `Copy ${text}` }).count()).toBe(1)
+  expect(await at(p).getByRole('button', { name: 'Ask every browser to pair' }).count()).toBe(0)
   await p.close()
 }, 30_000)
 

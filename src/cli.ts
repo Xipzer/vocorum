@@ -361,10 +361,10 @@ async function main() {
       // again. Every service manager does that after an exit like this one; a hub run in the
       // background has none, and is restarted by a process of its own.
       const { onRefused } = await import('discord-digital-twin/src/log-sync')
-      const { backgroundPid } = await import('./setup.ts')
+      const { backgroundPid, restartApart } = await import('./setup.ts')
       onRefused(() => {
         console.error('vocorum: starting again, because the disk refused what was written')
-        if (backgroundPid(paths) !== null) return void import('./discord/local.ts').then(({ detach }) => detach(paths, 'restart', ['restart'], { cli: path.resolve(import.meta.dirname, '../bin/vocorum.js'), unit: false }))
+        if (backgroundPid(paths) !== null) return void restartApart(paths)
         // Long enough for the answers that say it is not saved to leave.
         setTimeout(() => process.exit(1), 500)
       })

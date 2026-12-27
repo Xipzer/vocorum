@@ -19,6 +19,7 @@ import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
 import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tailscale, tool, WINDOWS } from './platform.ts'
 import { knowsDoor } from './open-door.ts'
+import { rehearsal } from './rehearsal.ts'
 
 export { backgroundPid, serviceManager, serviceName }
 
@@ -89,6 +90,26 @@ const serviceThere = async (unit: string, manager: Awaited<ReturnType<typeof ser
 export const keptByService = async (paths: HubPaths) => backgroundPid(paths) === null && serviceThere(serviceName(paths), await serviceManager())
 /** False: somebody started it by hand, and only he starts it again. */
 export const canRestart = async (paths: HubPaths) => backgroundPid(paths) !== null || serviceThere(serviceName(paths), await serviceManager())
+
+/** Whether this very process, the hub, is started again when a restart is asked for. A service can be there and lie idle
+ *  while the hub was started by hand: that one is for whoever started it. */
+export async function startsAgain(paths: HubPaths) {
+  if (rehearsal()) return false
+  const background = backgroundPid(paths)
+  if (background !== null) return background === process.pid
+  const unit = serviceName(paths), manager = await serviceManager()
+  if (!(await serviceThere(unit, manager))) return false
+  if (manager === 'task') return (await taskState(unit)) === 'Running'
+  const said = manager === 'launchd' ? await out('launchctl', ['list', launchdLabel(unit)]) : await out('systemctl', ['--user', 'show', '-p', 'MainPID', `${unit}.service`])
+  // One written by hand may run it through `vocorum start`, which is the parent of this one.
+  return [process.pid, process.ppid].includes(Number(/PID"?\s*=\s*(\d+)/.exec(said ?? '')?.[1]))
+}
+
+/** Asked for by the hub itself, so by a process of its own that outlives it. */
+export async function restartApart(paths: HubPaths, repo = path.resolve(import.meta.dirname, '..')) {
+  const { detach } = await import('./discord/local.ts')
+  return detach(paths, 'restart', ['restart'], { cli: path.join(repo, 'bin/vocorum.js'), unit: await keptByService(paths) })
+}
 
 // Restarts this hub (its service, or its background process) and waits until it answers, for
 // `within` seconds (an update's start has more to do first: update-stage.ts startAllowance).

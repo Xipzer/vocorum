@@ -7,6 +7,7 @@ import { MachineFace } from './MachineFace.tsx'
 import { useAskAgent } from './AskAgent.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { CommandLine } from './CommandLine.tsx'
+import { EveryBrowser } from './EveryBrowser.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
@@ -40,7 +41,7 @@ const REASON: Record<string, string> = {
   hub_off: 'The terminal is off for this machine on the hub.',
   machine_off: 'The terminal is off on the machine itself.',
   offline: 'The machine is offline.',
-  level: 'The terminal opens once every browser has to pair with this hub.',
+  level: 'First, every browser has to pair with this hub.',
   not_private: 'Open the app over your private network to use the terminal.',
 }
 // A passkey he put away himself is not a failure.
@@ -215,6 +216,8 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
   const [record, setRecord] = useState(false)
   const { here } = useConfirmers()
   const [lacks, setLacks] = useState<string[] | null>(null)
+  // Every browser pairs now: each machine is read anew.
+  const [again, setAgain] = useState(0)
   const asking = useAskAgent()
   const shell = shells.find((s) => s.machine === picked) ?? (picked ? undefined : shells.at(-1))
   const names = machines.map((m) => m.name)
@@ -267,9 +270,9 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
               <div className="tm-body">
                 <div className="tm-setup">
                   {!lacks ? <p className="tm-lead">Each machine is set up once.</p>
-                    : <><p className="tm-lead">{REASON['level']}{lacks.length > 0 && ` On the hub's computer, run:`}</p>{lacks.map((text) => <CommandLine key={text} text={text} />)}</>}
-                  <ul>{one.map((name) => <Setup key={name} machine={name} onLevel={setLacks} />)}</ul>
-                  {!here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
+                    : <EveryBrowser lead={REASON['level']!} className="tm-lead" commands={lacks} onClosed={() => setAgain((n) => n + 1)} />}
+                  <ul>{one.map((name) => <Setup key={`${name} ${again}`} machine={name} onLevel={setLacks} />)}</ul>
+                  {lacks ? null : !here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
                   <p className="tm-rules"><Icon name="shield" size={18} />Passkey for each session. Ends after 15 minutes without typing or 2 hours. Commands recorded, secrets masked.</p>
                 </div>
               </div>

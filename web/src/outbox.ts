@@ -860,6 +860,11 @@ export function finishTakingBack(files: (o: Outgoing, box: string) => Promise<un
   }
 }
 
+/** In every chat: how many are still to go, and how many failed. */
+export function unsentHere() {
+  const rows = read().filter((o) => o.author === store.data.state?.me.id && !o.back), failed = rows.filter((o) => o.failed).length
+  return { waits: rows.length - failed, failed }
+}
 /** The messages of a chat still to go, to show after a reload. */
 export const waitingIn = (channelId: string) => read().filter((o) => o.channelId === channelId && !o.back && o.author === store.data.state?.me.id).map((o) => (isHeld(o) ? { ...shownRow(o), waiting: true } : shownRow(o)))
 

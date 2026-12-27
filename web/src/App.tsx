@@ -20,7 +20,7 @@ import { api, ApiError, connectEvents, onTryFailed, reconnectNow, reportWaits, s
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
 import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
-import { orNotDone, START_SAID_MS, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped } from './hub-away.ts'
+import { orNotDone, START_SAID_MS, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped, useSaidThere } from './hub-away.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
@@ -2983,8 +2983,8 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // Opened on what this device kept: how old that is, from the first moment.
   const keptAt = useStore((d) => d.keptAt)
   const shown = useAwaySaid()
-  // The update he looks at says it there.
-  const told = useUpdateSeen()
+  // The update he looks at says it there, or a dialog of its own.
+  const updateSeen = useUpdateSeen(), saidThere = useSaidThere(), told = updateSeen || saidThere
   const { on, failed, fails, retry } = useHubTry()
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.

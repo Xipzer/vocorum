@@ -1090,6 +1090,7 @@ pub fn step_up_route(route: &str, action: &str) -> Result<(reqwest::Method, Stri
     (["", "client", "machines", m, "terminal", "confirm"], "switch") if named(m) => Ok((reqwest::Method::PUT, format!("/client/machines/{m}/terminal"))),
     (["", "client", "machines", m, "terminal", "confirm"], "open") if named(m) => Ok((reqwest::Method::POST, format!("/client/machines/{m}/terminal/open"))),
     (["", "client", "computers", "confirm"], "add") => Ok((reqwest::Method::POST, "/client/computers/line".into())),
+    (["", "client", "setup", "local-access", "confirm"], "close") => Ok((reqwest::Method::POST, "/client/setup/local-access/close".into())),
     _ => Err(format!("{route} with {action} is not a confirm this app answers")),
   }
 }
@@ -1113,6 +1114,7 @@ fn step_up_reason(route: &str, action: &str) -> String {
     "change" => format!("change the secret {name}"),
     "switch" => format!("turn the terminal of {name} on or off"),
     "add" => "add a computer, whose agents can run commands on the others".into(),
+    "close" => "ask every browser to pair, also on the hub's computer".into(),
     _ => format!("open a terminal on {name}"),
   }
 }
@@ -1135,6 +1137,7 @@ mod step_up_tests {
     assert_eq!(step_up_reason("/client/machines/desk-pc/terminal/confirm", "open"), "open a terminal on desk-pc");
     assert_eq!(step_up_reason("/client/secrets/backup-key/confirm", "reveal"), "show the key of your backup");
     assert_eq!(step_up_reason("/client/secrets/backup-key/confirm", "change"), "choose the folder of your backup");
+    assert_eq!(step_up_reason("/client/setup/local-access/confirm", "close"), "ask every browser to pair, also on the hub's computer");
   }
 
   #[test]
@@ -1146,6 +1149,8 @@ mod step_up_tests {
     assert!(step_up_route("/client/devices/x/confirm", "open").is_err());
     assert_eq!(step_up_route("/client/computers/confirm", "add").unwrap(), (reqwest::Method::POST, "/client/computers/line".into()));
     assert!(step_up_route("/client/computers/confirm", "open").is_err());
+    assert_eq!(step_up_route("/client/setup/local-access/confirm", "close").unwrap(), (reqwest::Method::POST, "/client/setup/local-access/close".into()));
+    assert!(step_up_route("/client/setup/local-access/confirm", "open").is_err());
     assert!(step_up_route("/client/machines/p/terminal/confirm", "reveal").is_err());
   }
 }

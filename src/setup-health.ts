@@ -21,8 +21,8 @@ export type HealthState = 'done' | 'todo' | 'problem'
 // action of the page's own (discord-servers-check: read his server list from Discord;
 // discord-server-import: bring that server over with the bot of this computer that is in it).
 // ignorable: he may hide it (a computer that is no machine, a server he does not want); ignored: he did.
-// commands: what only the hub's own computer can do, to run there.
-export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
+// commands: what only the hub's own computer can do, to run there; with run beside them, where the app cannot do that.
+export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure' | 'close-local-access'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // servers_checked_at: when his Discord server list was last read (the app tells a sign-in that came
 // back with nothing from one that worked).
 export type Health = { checked_at: number; servers_checked_at: string | null; rows: HealthRow[] }
@@ -37,7 +37,7 @@ const GROUP: Record<string, HealthGroup> = {
 const QUIET_WHEN_OK = new Set(['node', 'service', 'openssl', 'config', 'clock', 'disk', 'memory', 'ca-fingerprint', 'name', 'public-url'])
 
 // next: also of a check that is fine, for who wants to go on from there.
-type Words = { title: string; line?: (c: Check) => string | null; open?: { section: string; label: string }; next?: (c: Check) => Pick<HealthRow, 'open' | 'commands'> | undefined }
+type Words = { title: string; line?: (c: Check) => string | null; open?: { section: string; label: string }; next?: (c: Check) => Pick<HealthRow, 'open' | 'commands' | 'run'> | undefined }
 const number = (text: string) => /\d+/.exec(text)?.[0] ?? ''
 const WORDS: Record<string, Words> = {
   node: { title: 'Node.js', line: (c) => `Node.js ${/\d+\.\d+\.\d+/.exec(c.detail)?.[0] ?? ''} is too old for Vocorum.` },
@@ -78,9 +78,10 @@ const LEVELS: Record<string, string> = {
   '3': 'Level 3 of 4: every browser pairs.',
   '4': 'Level 4 of 4: paired devices that are also on your Tailscale account.',
 }
-const NEXT_LEVEL: Record<string, Pick<HealthRow, 'open' | 'commands'>> = {
+const NEXT_LEVEL: Record<string, Pick<HealthRow, 'open' | 'commands' | 'run'>> = {
   '1': { open: { section: 'devices', label: 'Add a device' } },
-  '2': { commands: ['vocorum config set localAccess off', 'vocorum restart'] },
+  // The button (local-access.ts), or the commands where the hub does not start again by itself.
+  '2': { run: { id: 'close-local-access', label: 'Ask every browser to pair' }, commands: ['vocorum config set localAccess off', 'vocorum restart'] },
 }
 const STOPPED = 'An import stopped part way.'
 /** Doctor sees that an import has not ended; whether one runs, this computer knows. */

@@ -865,13 +865,15 @@ const readState = (resume?: boolean, signal?: AbortSignal) => stateFrom(resume, 
 const stateFrom = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
   : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since } }))
 
-export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
+export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure' | 'close-local-access'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
 // The hub's own computer as a machine (src/connect-machine.ts).
 /** Whether his other devices can connect to this hub (src/reach.ts). */
 export type Reach = { state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
+/** Whether the browser on the hub's computer still opens it with no sign-in, and what the press that ends that needs (src/local-access.ts). */
+export type LocalAccess = { state: 'open' | 'closing' | 'closed'; here: boolean; confirm: boolean; restarts: boolean; needs: 'address' | 'network' | 'device' | null; device: { id: string; name: string } | null; opens_at: string | null }
 /** Whether the hub's computer can be, and is, kept awake while it is plugged in (the hub's keep-awake.ts). */
 export type Awake = { can: boolean; on: boolean; sleeps: boolean }
 export type LocalMachine = { computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts?: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; old?: OldOpencode | null; failed: 'install' | 'setup' | 'start' | null }
@@ -1145,6 +1147,9 @@ export const api = {
   /** Whether other devices can connect, and the press that lets them (src/reach.ts): only on the hub's own computer. */
   reach: () => call<Reach>('/client/setup/reach'),
   openToDevices: () => call<Reach>('/client/setup/reach', { method: 'POST', json: {} }),
+  localAccess: () => call<LocalAccess>('/client/setup/local-access'),
+  /** From that browser itself, which has no passkey. `device`: what he was told he gets back in with. */
+  closeLocalAccess: (device: string) => call<LocalAccess>('/client/setup/local-access/close', { method: 'POST', json: { device } }),
   computers: () => call<ComputersPage>('/client/computers'),
   computerLine: (body: { again?: string }) => call<Omit<ComputerLine, 'made'>>('/client/computers/line', { method: 'POST', json: body }),
   endComputerLine: () => call<void>('/client/computers/line', { method: 'DELETE' }),

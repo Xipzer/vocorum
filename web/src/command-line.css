@@ -2,3 +2,7 @@
 .command-line > code { min-width: 0; font: 400 14px/20px var(--mono); color: var(--text-strong); overflow-wrap: anywhere; }
 .command-line + .command-line, .settings-item-note + .command-line { margin-top: 8px; }
 @media (hover: hover) { .command-line:hover { color: var(--text-strong); } }
+/* The press in place of such commands (EveryBrowser.tsx). */
+.every-browser { display: flex; margin: 8px 0 16px; }
+.confirm-card > .command-line { margin-top: 12px; }
+.confirm-card > .every-browser-stays { color: var(--warn-text, var(--text-strong)); }

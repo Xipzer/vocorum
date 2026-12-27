@@ -9,6 +9,7 @@
 import { awayAround } from './computer-away.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CommandLine } from './CommandLine.tsx'
+import { EveryBrowser } from './EveryBrowser.tsx'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
@@ -209,8 +210,10 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
               <Icon name={MARK[r.state]} size={20} />
               <div className="settings-item-text">
                 <div className="settings-label">{r.title}</div>
-                <div className="settings-item-note">{r.line}{r.commands && ` On the hub's computer, run:`}</div>
-                {r.commands?.map((text) => <CommandLine key={text} text={text} />)}
+                {r.run?.id === 'close-local-access'
+                  ? <EveryBrowser lead={r.line} className="settings-item-note" commands={r.commands ?? []} onClosed={() => check(true)} />
+                  : <><div className="settings-item-note">{r.line}{r.commands && ` On the hub's computer, run:`}</div>
+                    {r.commands?.map((text) => <CommandLine key={text} text={text} />)}</>}
                 {r === machine && mends && connect.bar}
               </div>
               <div className="settings-actions">

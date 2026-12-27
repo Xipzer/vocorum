@@ -586,6 +586,14 @@ export class PrivateListener {
     this.waiting = false
   }
 
+  /** Whether other devices can come in here now, and after a restart: it listens, and the address is still on this
+   *  computer. Tailscale turned off later takes the address away and tells no server. */
+  async reachable() {
+    if (this.waiting || !this.servers.length) return false
+    const probe = net.createServer()
+    return listenAt(probe, 0, this.config.address).then(() => { probe.close(); return true }, () => false)
+  }
+
   // A port of its own for a Workspace site, on the private address only, behind the same network
   // gate and certificate (it names the address). Nothing on loopback. Resolves once it listens.
   private sites = new Map<number, https.Server>()

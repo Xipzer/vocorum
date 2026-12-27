@@ -48,6 +48,20 @@ export function useHubRestarting(): { update: boolean } | null {
   return now && performance.now() < now.until ? now : null
 }
 
+// What he looks at says itself that the hub is away, or that this address is over (EveryBrowser.tsx): the pill says nothing beside it.
+let sayers = 0
+const sayerListeners = new Set<() => void>()
+/** Until what this returns is called. */
+export function saysAwayItself() {
+  const change = (by: number) => { sayers += by; sayerListeners.forEach((tell) => tell()) }
+  change(1)
+  return () => change(-1)
+}
+export const useSaidThere = () => useSyncExternalStore((tell) => {
+  sayerListeners.add(tell)
+  return () => void sayerListeners.delete(tell)
+}, () => sayers > 0)
+
 // Out of reach for longer than a quick reconnect takes, or opened on what the device kept. One clock for the whole app,
 // so the note at the top and a message he sends meanwhile say it together. Until then nothing shows that the hub is away
 // (`quiet` in the store). A restart the hub announced gets longer: it comes with every update, and is over by then.

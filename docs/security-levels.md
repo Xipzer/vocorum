@@ -11,7 +11,7 @@ program over a relay. It is off until you name a relay.
 |---|---|---|---|
 | **1. Open on this computer.** | Anyone and any program on this computer. No other device, unless you forward the port yourself: do not. | Nothing: no certificate, code or passkey. | `vocorum setup --open` |
 | **2. Your devices, paired.** | Devices you paired, over your private network (Tailscale, WireGuard or your own address). This computer too if it is still open. | Once per device: install the hub's certificate, enter a one-use code, make a passkey. | **Settings, Devices, Add a device**, or `vocorum setup` |
-| **3. Every browser pairs.** | Only paired devices. Being at this computer is no longer enough. | This computer pairs like any other device. | `vocorum config set localAccess off` |
+| **3. Every browser pairs.** | Only paired devices. Being at this computer is no longer enough. | This computer pairs like any other device. | **Ask every browser to pair** in **Settings, Setup and health**, or `vocorum config set localAccess off` and `vocorum restart` |
 | **4. Tied to your accounts.** | Paired devices that are also on the right Tailscale account: yours for you, each friend's for them. | Devices must be signed in to Tailscale. | Automatic when setup finds Tailscale. Otherwise `vocorum config set tailscaleLogin <login>` |
 
 What you get from level 2 up, without doing anything:
@@ -27,14 +27,20 @@ What you get from level 2 up, without doing anything:
 The app on iPhone, iPad, Mac and Windows can also lock itself: it then asks for Face ID, Touch ID, Windows Hello or
 the device's own code when you come back to it. It is off until you switch it on, on each device: **Lock Vocorum** in **Settings, Privacy**.
 
+**Ask every browser to pair** is also on the Terminal page, for the hub's owner. From another device it asks for the
+passkey. In the browser on the hub's computer it needs a device that has finished pairing and names it, because that is
+how you get back in. That browser then pairs at the hub's own address: messages that wait there are sent first, but
+drafts stay behind at `http://localhost`, so copy what you need. An old bookmark
+there shows a small page with the new address. A hub you started by hand shows the commands instead.
+
 The Vocorum desktop app on the hub computer itself (or on Windows, for a hub in WSL)
 pairs at level 3 with `vocorum pair <name> --here`.
 
 ## Going back down
 
-Every step is a command on the hub computer, so only someone at that computer
+Every step down is a command on the hub computer and never a button, so only someone at that computer
 can loosen it. `vocorum config set localAccess open` makes this computer open
-again. To remove the device listener, open this computer first, then run
+again after `vocorum restart`. To remove the device listener, open this computer first, then run
 `vocorum private off`: it refuses otherwise, because no browser could get in.
 **Settings, Setup and health** says which level you are on and how to get to the
 next one; `vocorum doctor --all` says it in a terminal.

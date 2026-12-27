@@ -47,6 +47,7 @@ import { portOpening } from './switch-fence.ts'
 import { Charge } from './charge.ts'
 import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
+import { sendSmallPage } from './small-page.ts'
 import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
 import { tool } from './platform.ts'
 import { PrivateListener } from './private-listener.ts'
@@ -72,6 +73,7 @@ import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
 import { Updates, versionDate } from './updates.ts'
 import { AddComputer } from './add-computer.ts'
+import { LocalAccessRoutes } from './local-access.ts'
 import { AgentCertificates } from './agent-cert.ts'
 import { AgentUpdate } from './agent-update.ts'
 import { live, startsWithComputer } from './gets.ts'
@@ -176,15 +178,8 @@ const GRACE_MS = 500
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 
-// For a browser of someone who is nobody here (any more): the app's signed-out page in its look, with nothing of the app in it.
-const NO_ACCESS = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#121214"><title>Vocorum</title>
-<style>
-  body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 24px; display: grid; place-items: center; background: #121214; color: #a9aab1; font: 16px/20px "gg sans", system-ui, sans-serif; text-align: center }
-  main { width: 100%; max-width: 480px; box-sizing: border-box; padding: 32px; background: #1a1a1e; border: 1px solid #35353b; border-radius: 8px; text-wrap: balance }
-  h1 { margin: 0 0 8px; color: #fbfbfb; font-size: 24px; line-height: 30px }
-  p { margin: 0 }
-</style>
-<main><h1>You don't have access here</h1><p>If this is a mistake, ask the person who invited you.</p></main></html>`
+// For a browser of someone who is nobody here (any more).
+const NO_ACCESS = "<h1>You don't have access here</h1><p>If this is a mistake, ask the person who invited you.</p>"
 // What an unknown Tailscale account may call: the sign-in state and pairing.
 const FIRST_PAIRING = new Set(['/client/auth/status', '/client/auth/register/options', '/client/auth/register/verify', '/client/auth/app/register'])
 
@@ -272,6 +267,7 @@ export class Hub {
   readonly routines: Routines
   readonly fullAccess: FullAccess
   readonly addComputer: AddComputer
+  readonly localAccess: LocalAccessRoutes
   extensions: HubExtension[]
   readonly machineIcons: MachineIconStore
   readonly discordServers: DiscordServers
@@ -527,6 +523,7 @@ export class Hub {
     this.routines = new Routines(this)
     this.fullAccess = new FullAccess(this)
     this.addComputer = new AddComputer(this)
+    this.localAccess = new LocalAccessRoutes(this)
     this.machineIcons = new MachineIconStore(this)
     this.discordServers = new DiscordServers(this)
     this.catchUp = new CatchUp(this.options.paths)
@@ -1417,6 +1414,9 @@ export class Hub {
         const authorized = (this.attachments.signed(req) && !(device && (await this.keptFrom(this.userOf(device), attachmentId)))) || (machine ? await this.botCanSeeAttachment(machine, attachmentId) : device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId)))
         return await this.attachments.serve(req, res, { authorized })
       }
+      // An old bookmark on this computer, where every browser has to pair now.
+      const moved = this.localAccess.movedPage(req, pathname)
+      if (moved) return sendSmallPage(res, 403, moved)
       // Everything else is for humans: the private listener or a proxy on loopback.
       await this.checkHuman(req, pathname)
       if (pathname.startsWith('/client/')) return await this.api.handle(req, res, pathname)
@@ -1432,7 +1432,7 @@ export class Hub {
       return await serveStatic(req, res, pathname, this.api.webDir, pathname.startsWith(VIEW_PAGE) ? viewHeaders(this.allowedOrigins) : securityHeaders(this.workspace.sites.frameOrigins()))
     } catch (error) {
       if (error instanceof NotAMember && !res.headersSent && req.method === 'GET' && /\btext\/html\b/.test(req.headers.accept ?? '') && !(req.url ?? '').startsWith('/client/')) {
-        return void res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }).end(NO_ACCESS)
+        return sendSmallPage(res, 403, NO_ACCESS)
       }
       sendError(res, error)
     }
@@ -1442,7 +1442,12 @@ export class Hub {
   // passkey. Only for a request that came straight to the hub's own port under its loopback
   // name, carrying nothing a proxy or tunnel adds. Anything else keeps every check.
   localOpen(req: http.IncomingMessage) {
-    if (this.options.config.localAccess !== 'open' || this.privateListener?.owns(req)) return false
+    return this.options.config.localAccess === 'open' && this.straightHere(req)
+  }
+
+  /** A browser on this computer at http://localhost:<port>, whether or not that opens the hub. */
+  straightHere(req: http.IncomingMessage) {
+    if (this.privateListener?.owns(req)) return false
     if ((req.headers.host ?? '').toLowerCase() !== `localhost:${this.port}`) return false
     if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return false
     return !proxied(req)
