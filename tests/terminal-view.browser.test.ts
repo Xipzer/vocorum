@@ -47,8 +47,8 @@ function openRelay() {
       const num = b.readUInt32BE(0)
       const input = b.subarray(4).toString()
       typed.set(num, (typed.get(num) ?? '') + input)
-      relay!.send(Buffer.concat([b.subarray(0, 4), Buffer.from(input === '\r' ? '\r\n$ ' : input)]))
-      if (input === '\r') relay!.send(JSON.stringify({ t: 'TERMINAL_COMMAND', d: { session: num, line: typed.get(num)!.split('\r').at(-2)!.replace(/\x1b\[[\d;]*[A-Z]|[\x00-\x1f]/g, '').trim() } }))
+      relay!.send(Buffer.concat([b.subarray(0, 4), Buffer.from(input === '\r' ? '\r\n$ ' : input.length > 9999 ? '' : input)]))
+      if (input === '\r') relay!.send(JSON.stringify({ t: 'TERMINAL_COMMAND', d: { session: num, line: typed.get(num)!.split('\r').at(-2)!.replace(/\x1b\[[\d;]*[A-Z]|[\x00-\x1f]/g, '').trim().slice(0, 99) } }))
       return
     }
     const m = JSON.parse(String(raw)) as { t: string; d: { session: number } }
@@ -169,6 +169,14 @@ test.skipIf(!ready)("the shell's keys are the shell's: Ctrl+F, Ctrl+K, Escape an
   await page.evaluate(() => navigator.clipboard.writeText('echo pasted'))
   await page.keyboard.press('Control+v')
   await waitFor(() => said().endsWith('echo pasted'))
+  await page.keyboard.press('Enter')
+  // More than the hub takes in one frame.
+  await page.evaluate(() => navigator.clipboard.writeText('é'.repeat(2_500_000)))
+  await page.keyboard.press('Control+v')
+  await waitFor(() => said().endsWith('é'.repeat(9)) && said().length >= 2_500_000)
+  await page.keyboard.type('.')
+  await waitFor(() => said().endsWith('.'))
+  expect(await at(page).locator('.tm-left').first().innerText()).toMatch(/left$/)
   await page.keyboard.press('Enter')
 }, 30_000)
 

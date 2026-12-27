@@ -81,6 +81,8 @@ function drop(machine: string) {
 }
 
 const out = new TextEncoder()
+// A long paste goes in pieces: the hub takes no frame over 4 MB (src/terminal.ts).
+const PIECE = 1024 * 1024
 function typed(machine: string, data: string) {
   const it = inner.get(machine), shell = shells.find((s) => s.machine === machine)
   if (!it || !shell || shell.ended || it.again) return
@@ -91,7 +93,8 @@ function typed(machine: string, data: string) {
     change(machine, { ctrl: false })
   }
   it.typedAt = performance.now()
-  if (it.ws.readyState === 1) it.ws.send(out.encode(send))
+  const bytes = out.encode(send)
+  for (let from = 0; from < bytes.length && it.ws.readyState === 1; from += PIECE) it.ws.send(bytes.subarray(from, from + PIECE))
 }
 
 /** Asks for his passkey, then opens a shell there. */

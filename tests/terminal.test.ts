@@ -412,6 +412,20 @@ test('the stream asks what every request is asked: the account behind the networ
   await once(stream(o.session, o.token).ws, 'open')
 })
 
+test('a frame over 4 MB closes the stream it came on, not the shell; a paste of 3 MB goes through whole', async () => {
+  await ready()
+  const s = await shell(), num = hub.terminal['sessions'].get(s.session)!.num
+  s.ws.on('error', () => {})
+  s.ws.send(Buffer.alloc(3 * 1024 * 1024, 'p'))
+  await waitFor(() => (typed.get(num) ?? '').length === 3 * 1024 * 1024)
+  const closed = once(s.ws, 'close')
+  s.ws.send(Buffer.alloc(4 * 1024 * 1024 + 1, 'q'))
+  // The hub cuts the line right after it says why (1009): what is still on its way to it can take that word along (1006).
+  expect([1009, 1006]).toContain((await closed)[0])
+  expect(typed.get(num)).not.toContain('q')
+  expect((await priv(url)).json().session).toMatchObject({ left: true })
+})
+
 test('what ran in one session is removed for good, in the file too, and the other sessions stay', async () => {
   await ready()
   const slip = 'made-up-slip-of-the-hand', files = () => ['hub.db', 'hub.db-wal'].map((f) => path.join(t.paths.root, f)).filter((f) => fs.existsSync(f)).some((f) => fs.readFileSync(f).includes(slip))

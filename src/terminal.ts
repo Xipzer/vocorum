@@ -57,6 +57,8 @@ const SHOWN_BYTES = 256 * 1024
 // The app has this long to open its stream once a session is made.
 const STREAM_MS = 60_000
 const SWEEP_MS = 15_000
+// The most one frame holds. A bot sends 256 KB at once at most, the app a paste in pieces of 1 MB (web/src/terminal-live.ts).
+const FRAME_BYTES = 4 * 1024 * 1024
 
 /** `heard`: its last word, by the wall clock. `said`: it has told what it holds, and `told`: once, which is all that counts. */
 type Link = { ws: WebSocket; next: number; machine: string; key: string; heard: number; told: boolean; said: PromiseWithResolvers<void> }
@@ -104,7 +106,7 @@ export class Terminal {
   private sessions = new Map<string, Session>()
   private waits = new Map<string, Wait>()
   private loaded = Promise.withResolvers<void>()
-  private server = new WebSocketServer({ noServer: true, maxPayload: 0 })
+  private server = new WebSocketServer({ noServer: true, maxPayload: FRAME_BYTES })
   private timer: NodeJS.Timeout | null = null
   private stopping = false
   // Sessions that test code may end early (now: a later time).
