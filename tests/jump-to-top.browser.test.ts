@@ -1,5 +1,5 @@
 // Discord's Jump To Top is in a thread's More menu (its desktop thread menu, MENU-018), right under the app's own
-// "Give to my agent…", which comes first wherever a thread's menu opens. It brings the
+// "Give to my agent…", which comes first on a phone, and on a computer right after what its agent runs on. It brings the
 // thread's first message to the top of the view, also when that message is pages older than what is
 // loaded, and the reader is no longer held at the newest. Synthetic threads on a test hub; a computer,
 // and the iPhone app's page More, in both engines.
@@ -36,12 +36,12 @@ const atTop = (p: Page, id: string) => p.locator('.chat-history').filter({ visib
   return { scrollTop: Math.round(el.scrollTop), below: Math.round(row.getBoundingClientRect().top - el.getBoundingClientRect().top) }
 }, id)
 
-const check = async (p: Page, open: () => Promise<void>) => {
+const check = async (p: Page, open: () => Promise<void>, first: string[]) => {
   await p.locator('#m-' + long.first).waitFor({ state: 'detached' })
   await open()
   const items = p.locator('.sheet-layer .sheet .sheet-item')
   await items.first().waitFor()
-  expect((await items.allInnerTexts()).slice(0, 2).map((t) => t.split('\n')[0]!.trim())).toEqual(['Give to My Agent…', 'Jump To Top'])
+  expect((await items.allInnerTexts()).slice(0, first.length).map((t) => t.split('\n')[0]!.trim())).toEqual(first)
   await items.filter({ hasText: 'Jump To Top' }).click()
   await p.locator('.sheet-layer').waitFor({ state: 'detached' })
   await expect.poll(() => atTop(p, long.first), { timeout: 10_000 }).toMatchObject({ scrollTop: 0 })
@@ -55,7 +55,7 @@ test.skipIf(!ready)("a computer: Jump To Top stands right under Give in a thread
   try {
     await f.go(p, `#/c/${long.thread}`)
     await p.locator('.chat-history [id^="m-"]').first().waitFor()
-    await check(p, () => p.locator('.chat-header [aria-label="More"]').first().click())
+    await check(p, () => p.locator('.chat-header [aria-label="More"]').first().click(), ['Change Model', 'Give to My Agent…', 'Jump To Top'])
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -67,7 +67,7 @@ test.skipIf(!ready)("a phone: the page More's Jump To Top brings the thread's fi
     await check(p, async () => {
       await p.locator('.chat-header .chat-title').filter({ visible: true }).first().tap()
       await p.getByRole('button', { name: 'More options' }).filter({ visible: true }).first().tap()
-    })
+    }, ['Give to My Agent…', 'Jump To Top'])
   } finally { await p.context().close() }
 }, 60_000)
 

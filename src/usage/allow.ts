@@ -26,7 +26,7 @@ export type PageSurface = (typeof PAGES)[number]
 export const PAGE_ACTIONS = ['open', 'dwell', 'watch'] as const
 
 // Side panels, by kind.
-export const PANELS = ['search', 'pins', 'members', 'agent', 'threads', 'services', 'inbox', 'agents', 'machines', 'links', 'split', 'look', 'mentions', 'scheduled'] as const
+export const PANELS = ['search', 'pins', 'members', 'threads', 'services', 'inbox', 'agents', 'machines', 'links', 'split', 'look', 'mentions', 'scheduled'] as const
 export type PanelKind = (typeof PANELS)[number]
 
 // Settings sections: the user's, the server's and a channel's.

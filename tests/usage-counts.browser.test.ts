@@ -186,7 +186,6 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
       }),
       panel('Pinned Messages', 'pins', () => head('Pinned Messages').click()),
       panel('Members', 'members', () => head('Members').click()),
-      panel('Agent', 'agent', () => head('Agent').click()),
       panel('Threads', 'threads', () => head('Threads').click()),
       panel('Inbox', 'inbox', () => page.getByRole('button', { name: /Inbox/ }).first().click()),
       panel('Agents', 'agents', () => page.getByRole('button', { name: /^Agents\b/ }).click()),
