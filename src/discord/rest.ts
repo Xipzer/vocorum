@@ -16,6 +16,8 @@ export class DiscordRest {
   // Requests in flight wait here when Discord says the whole bot is limited.
   private globalUntil = 0
   requests = 0
+  /** For a check somebody waits for: how long in all it goes on asking a Discord that does not answer. An import has time. */
+  within = Infinity
 
   // Written out: an added computer reads this with Node.js alone, which knows no parameter properties.
   private readonly token: string
@@ -36,18 +38,20 @@ export class DiscordRest {
   }
 
   async call<T = unknown>(method: string, path: string, body?: unknown, reason?: string): Promise<DiscordResult<T>> {
-    for (let attempt = 0; attempt < 8; attempt++) {
+    const until = performance.now() + this.within, left = () => until - performance.now()
+    const pause = (ms: number) => sleep(Math.min(ms, Math.max(0, left())))
+    for (let attempt = 0; attempt < 8 && left() > 0; attempt++) {
       const wait = this.globalUntil - performance.now()
-      if (wait > 0) await sleep(wait)
+      if (wait > 0) await pause(wait)
       const headers: Record<string, string> = { authorization: `Bot ${this.token}`, 'user-agent': 'DiscordBot (https://github.com/vocorum, 1)' }
       if (body !== undefined) headers['content-type'] = 'application/json'
       if (reason) headers['x-audit-log-reason'] = encodeURIComponent(reason)
       let response: Response
       try {
         this.requests++
-        response = await fetch(`${this.base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) })
+        response = await fetch(`${this.base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(Math.ceil(Math.min(30_000, Math.max(1, left())))) })
       } catch {
-        await sleep(1000 * 2 ** attempt)
+        await pause(1000 * 2 ** attempt)
         continue
       }
       const text = await response.text()
@@ -58,12 +62,12 @@ export class DiscordRest {
       if (response.status === 429) {
         const retry = Number((data as { retry_after?: number } | null)?.retry_after ?? response.headers.get('retry-after') ?? 1)
         if ((data as { global?: boolean } | null)?.global) this.globalUntil = performance.now() + retry * 1000
-        await sleep(retry * 1000 + 200)
+        await pause(retry * 1000 + 200)
         attempt--
         continue
       }
       if (response.status >= 500) {
-        await sleep(1000 * 2 ** attempt)
+        await pause(1000 * 2 ** attempt)
         continue
       }
       if (response.headers.get('x-ratelimit-remaining') === '0') await sleep(Number(response.headers.get('x-ratelimit-reset-after') ?? 1) * 1000)

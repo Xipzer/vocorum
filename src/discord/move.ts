@@ -93,6 +93,8 @@ type Chat = { id: string; type: number; last_message_id?: string | null }
 type Said = { id: string; author: { bot?: boolean }; type?: number }
 // Discord's newest words of this many chats of a server are looked for here.
 const NEWEST = 5
+// Doctor and Setup and health wait for this: a Discord out of reach is said soon.
+const ANSWERS_MS = 8_000
 // What was just said is on its way.
 const ON_ITS_WAY_MS = 20_000
 // A message somebody wrote; the others are Discord's own lines.
@@ -117,6 +119,7 @@ export async function inStep(paths: HubPaths): Promise<InStep[]> {
   const login = await kimakiLogin(side.dataDir)
   if (!login) return all('off')
   const rest = restOf(login), hub = openHubDb(paths)
+  rest.within = ANSWERS_MS
   try {
     return await Promise.all(side.servers.map(async (g): Promise<InStep> => {
       const read = await Promise.all([rest.maybe<Chat[]>(`/guilds/${g.id}/channels`), rest.maybe<{ threads: Chat[] }>(`/guilds/${g.id}/threads/active`)]).catch(() => null)
