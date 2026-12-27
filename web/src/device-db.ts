@@ -32,6 +32,14 @@ export async function onceRead<T>(read: () => Promise<T | undefined>): Promise<T
     if (now !== undefined) return now
   }
 }
+/** What the page puts in order by itself, a file nobody needs any more. Nobody asked for it, so nobody is told when storage
+ *  does not do it at once: it is tried again a few times. */
+export async function quietly(work: () => Promise<unknown>) {
+  for (const wait of [0, 1_000, 10_000, 60_000]) {
+    if (wait) await new Promise((done) => setTimeout(done, wait))
+    if (await work().then(() => true, () => false)) return
+  }
+}
 /** Whether its bytes can be read now: storage that lost them refuses, or ends early without a word. */
 export const opens = (file: Blob) => file.slice(-1).arrayBuffer().then((last) => last.byteLength === Math.min(1, file.size), () => false)
 
@@ -76,12 +84,39 @@ export const dropDb = (name: string) => ask((db) => new Promise<void>((resolve, 
   r.onerror = () => reject(r.error)
 })).catch(() => {})
 
-/** One connection for the page's life: opened at the first need, and again after it was closed or refused. */
+// Counts his ways out of the app and back into it.
+let ways = 0
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { ways++ }, true)
+  window.addEventListener('vocorum:resumed', () => { ways++ }, true)
+}
+/** Whether a connection from before still answers: its process may be gone while the page has not heard of it. */
+const answers = (db: IDBDatabase) => new Promise<boolean>((done) => {
+  try {
+    const [name] = db.objectStoreNames
+    if (!name) return done(true)
+    const r = db.transaction(name).objectStore(name).getKey(0)
+    r.onsuccess = () => done(true)
+    r.onerror = () => done(false)
+  } catch { done(false) }
+})
+
+/** One connection for the page's life: opened at the first need, and again after it was closed or refused. The word that
+ *  it was closed comes up to a second after he is back, when all that waits has long been read: so the first to ask then
+ *  tries it. */
 export function keptDb(name: string, version: number, upgrade: Upgrade) {
-  let opened: Promise<IDBDatabase> | undefined
+  let opened: Promise<IDBDatabase> | undefined, tried = ways
+  const anew = () => openDb(name, version, upgrade)
   const open = () => {
-    if (opened) return opened
-    const now = opened = openDb(name, version, upgrade)
+    const was = opened
+    if (was && tried === ways) return was
+    tried = ways
+    const now = opened = !was ? anew() : was.then(async (db) => {
+      if (await answers(db)) return db
+      db.close()
+      tell()
+      return anew()
+    }, anew)
     const gone = () => { if (opened === now) opened = undefined }
     now.then((db) => {
       // A newer build in another tab may upgrade it: let go rather than block that tab.

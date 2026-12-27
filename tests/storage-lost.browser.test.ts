@@ -47,6 +47,8 @@ beforeAll(async () => {
       }
       api.send = async (id, body) => (posts.push(body.nonce), { id: '91', author: me, channel_id: '71', nonce: body.nonce, content: '', flags: 8192, attachments: [{ id: body.attachmentIds[0] }], embeds: [], mentions: [] })
       const row = () => store.data.messages['71'].list.find((m) => m.local_voice), box71 = draftOf('71')
+      const said = [], fail = store.fail.bind(store)
+      store.fail = (words, more) => (said.push(String(words)), fail(words, more))
       let round = 0
       window.phone = {
         async keep() {
@@ -162,6 +164,10 @@ beforeAll(async () => {
           return { ends: window.ends, took }
         },
         posts: async () => posts,
+        // The red notes he has seen.
+        said: async () => said,
+        // The app is in front again.
+        resumed() { window.dispatchEvent(new Event('vocorum:resumed')); return this.read() },
         async hearing() {
           window.heard = false
           ;(await openDb('vocorum-voice-drafts', 4, () => {})).onclose = () => { window.heard = true }
@@ -195,7 +201,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { heard?: boolean; phone: { hearing: () => Promise<void>; blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; stored: () => Promise<number>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; hold: () => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; unreadable: (times: number) => void; kept: () => Promise<boolean[]>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { heard?: boolean; phone: { hearing: () => Promise<void>; blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; stored: () => Promise<number>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; hold: () => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; said: () => Promise<string[]>; resumed: () => Promise<{ notes: string[]; files: string[] }>; uploads: () => Promise<number>; unreadable: (times: number) => void; kept: () => Promise<boolean[]>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -214,13 +220,13 @@ async function start() {
     return p
   }
   const p = await open()
-  const end = async (page = p) => {
+  const end = async (page = p, heard = true) => {
     const pids = storage()
     expect(pids.length).toBeGreaterThan(0)
     // The page hears of it half a second to a second later, by its connections being closed.
     await page.evaluate(() => (window as unknown as Phone).phone.hearing())
     for (const pid of pids) process.kill(pid, 'SIGKILL')
-    await page.waitForFunction(() => (window as unknown as Phone).heard)
+    if (heard) await page.waitForFunction(() => (window as unknown as Phone).heard)
   }
   const run = <K extends Exclude<keyof Phone['phone'], 'full' | 'hearing'>>(what: K, how?: unknown) => p.evaluate(([what, how]) => ((window as unknown as Phone).phone[what as K] as (how?: unknown) => Promise<unknown>)(how), [what, how]) as ReturnType<Phone['phone'][K]>
   return { context, p, open, end, run }
@@ -245,6 +251,22 @@ test.skipIf(!ready)('the storage process is ended under the page, twice: notes, 
     expect(await run('out')).toBe('gone')
     const after = await open()
     expect(await after.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+// Ended while the app was away, its connections are closed only up to a second after he is back.
+test.skipIf(!ready)('he is back before the page has heard that it was ended: all of it is read, at once and again, and nothing is said', async () => {
+  const { context, p, end, run } = await start()
+  try {
+    for (const n of ['1', '2']) {
+      expect(await run('keep')).toBe(true)
+      await end(p, false)
+      expect(await run('resumed')).toEqual({ notes: Array.from({ length: Number(n) }, (_, i) => `note ${i + 1}`), files: [`file ${n}`] })
+      expect((await run('read')).files).toEqual([`file ${n}`])
+    }
+    await p.waitForTimeout(1_500)
+    expect(await run('said')).toEqual([])
+    expect(await run('messages')).toEqual(['message 2'])
   } finally { await context.close() }
 }, 60_000)
 

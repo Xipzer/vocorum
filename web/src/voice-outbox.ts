@@ -85,7 +85,7 @@ export function useVoiceNote(key: string): VoiceNote {
       // The app ended as its message, with files, had just taken it: it goes with that.
       const left = await Promise.all(drafts.map(async (d) => (await hasRecording(d.nonce!) ? void noteTaken(d) : d)))
       if (current()) for (const draft of left) if (draft && !notes.has(draft.key)) set(draft.key, { ...NONE, draft })
-    }, () => { if (current()) store.fail('Could not check this device for interrupted recordings.') })
+    }, () => {}) // They stay on the device, and come with the next look.
   }, [key])
   // Concurrent windows can leave more than one take. Show each in turn.
   return useSyncExternalStore(watch, () => {
@@ -853,6 +853,7 @@ if (typeof window !== 'undefined') {
   // The hub can be reached again, or the app has just learnt who he is (its start): what the device
   // keeps is read (nothing is opened for someone signed out), each note's chat shows it when it is
   // loaded, and the ones that wait go again.
+  let moved: string | undefined
   const start = () => {
     const state = store.data.state
     if (!state) return
@@ -869,9 +870,8 @@ if (typeof window !== 'undefined') {
     reached++
     passed.clear()
     window.setTimeout(known, 2_000) // A device that does not answer holds nothing back.
-    const upgrade = state.input_guild_id ? upgradeVoice(state.input_guild_id, state.me.id, inputHub(state)).catch(() => {
-      if (current()) store.fail('Could not recover earlier recordings. Check device storage.')
-    }) : Promise.resolve()
+    // The notes of a build from before hubs had a name of their own move once. Refused, they stay where they are till next time.
+    const upgrade = state.input_guild_id && moved !== mine ? upgradeVoice(state.input_guild_id, state.me.id, inputHub(state)).then(() => { if (current()) moved = mine }, () => {}) : Promise.resolve()
     void upgrade.then(fromApp).then(() => keptVoice((kept, gone) => {
       if (!current()) return
       for (const d of kept) {

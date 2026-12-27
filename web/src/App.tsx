@@ -104,6 +104,7 @@ import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
 import { liveFleet, offersProjects, plansAgents, oneChat } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
+import { quietly } from './device-db.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
 import { readJobsAhead } from './jobs.ts'
@@ -3592,7 +3593,7 @@ function Main() {
       if (at === '#/share-again') lost()
       // A share kept on this device is offered until it is sent or cancelled: again on boot,
       // after a reload or a relaunch with the dialog open.
-      else if (at === '#/share' || boot === true) void readShare().then((s) => { if (read === request) setShared(s) }).catch(() => { if (read === request) lost() })
+      else if (at === '#/share' || boot === true) void readShare().then((s) => { if (read === request) setShared(s) }).catch(() => { if (read === request && at === '#/share') lost() })
     }
     onHash(true)
     window.addEventListener('hashchange', onHash)
@@ -3600,7 +3601,7 @@ function Main() {
   }, [state?.me.id, state?.guild.id])
   const endShare = () => {
     setShared((now) => now === shared ? null : now)
-    if (shared) void discardShare(shared).catch(() => store.fail('Could not clear the shared files on this device.'))
+    if (shared) void quietly(() => discardShare(shared))
   }
   // A chat no list shows (a test fixture) is not a recent visit either: it opens by its link alone.
   const routeListed = Boolean(current && state && (byId(state.channels, current) || byId(state.threads, current)))

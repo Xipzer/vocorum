@@ -27,7 +27,7 @@ import { ApiError, api, endStuck, within, type Attachment, type Message } from '
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
-import { allOpen, onceRead } from './device-db.ts'
+import { allOpen, onceRead, quietly } from './device-db.ts'
 import { FileGuardRefused, fileRevision, loadFiles, saveFiles, takeFiles } from './voiceDraft.ts'
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
@@ -657,7 +657,7 @@ export const onRelease = (release: typeof releases) => void (releases = release)
 function forgetFiles(key?: string) {
   if (!key) return
   const clear = () => saveFiles(key, [])
-  void (releases(key)?.then(clear) ?? clear()).catch(() => store.fail('Could not clear the saved attachments on this device.'))
+  void quietly(() => releases(key)?.then(clear) ?? clear())
 }
 
 // The restored draft is the owner again. Release the old staging copy only
@@ -972,7 +972,10 @@ export function drain(): Promise<void> {
     } while (again)
   }
   running = run().catch(() => {
-    store.fail('Could not update pending messages on this device. Check storage and try again.')
+    // The device did not take or let go of a line of the list. Said once, if messages wait and trying again did not help.
+    if (!mine().length) return
+    if (failures === 2) store.fail('Could not update pending messages on this device. Check storage and try again.')
+    retryLater()
   }).finally(() => {
     running = null
     // Asked for between the last look and here: nothing else would send that one.
