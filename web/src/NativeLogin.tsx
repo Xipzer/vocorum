@@ -105,6 +105,9 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
   const [asked, setAsked] = useState<string | null>(null)
   // More than one hub answered: what to call each, and where it is. The code went to none of them.
   const [hubs, setHubs] = useState<Array<[name: string, at: string]> | null>(null)
+  // The one he pressed stands in the field by the name he pressed, and is found where it answered.
+  const picked = useRef<[name: string, at: string] | null>(null)
+  const where = (text: string) => (picked.current?.[0] === text.trim() ? picked.current[1] : text)
   // A code was typed in quick setup and nothing was sent since the start: its last letter sends it. Once.
   const [sends, setSends] = useState(true), [fresh, setFresh] = useState(false)
   const pace = useRef({ at: 0, slowest: 0 })
@@ -263,7 +266,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
     setStep(next)
     // An empty field for the hub belongs to what went wrong there, and that is over.
     if (!hub?.trim()) return setHub(null)
-    if (next === 'advanced') fill(hub, true)
+    if (next === 'advanced') fill(where(hub), true)
     else if (step === 'advanced') {
       const at = placed(hub)
       if (at) setHub(withPort(at.hub, at.httpPort || at.port))
@@ -279,7 +282,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
       fill(to)
       await pairAppAdvanced({ address: at.hub, port: Number(at.port) || null, httpPort: Number(at.httpPort) || null, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
     }, link ? undefined : { to })
-  const quick = (to = hub?.trim() || null) =>
+  const quick = (to = where(hub ?? '').trim() || null) =>
     void run('Adding this device', async () => {
       if (link) return void (await pairApp(link))
       if (to && !hubAddressOf(to)) throw new Error('NOT_AN_ADDRESS: ')
@@ -299,7 +302,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
         <p className="settings-note" role="status">More than one hub answered. Which one is your code from?</p>
         <Rows>
           {hubs.map(([called, at]) => (
-            <Row key={at} icon="join" onClick={() => (setHub(at), step === 'advanced' ? advanced(at) : quick(at))}>{called}</Row>
+            <Row key={at} icon="join" onClick={() => (step === 'advanced' ? (setHub(at), advanced(at)) : (picked.current = [called, at], setHub(called), quick(at)))}>{called}</Row>
           ))}
         </Rows>
       </div>

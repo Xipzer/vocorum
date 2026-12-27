@@ -349,7 +349,12 @@ check('with two hubs he is asked which one, and one press sends the code there',
     expect(await last()).toContain(step === 'Enter code' ? '"hub":"203.0.113.8:17080"' : '"address":"203.0.113.8","port":null,"httpPort":17080')
     if (step === 'Enter code') {
       expect(await s.p.getByRole('alert').innerText()).not.toContain('name the hub')
-      expect(await s.p.locator('#pairing-hub').inputValue()).toBe('203.0.113.8:17080')
+      // It stands there by the name he pressed; the next code goes where that one answered.
+      expect(await s.p.locator('#pairing-hub').inputValue()).toBe('cellar')
+      await s.p.locator('#pairing-code').fill('ABC125')
+      await s.p.getByRole('button', { name: 'Add this device' }).click()
+      await s.p.waitForFunction('window.asked.length === 3')
+      expect(await last()).toContain('"hub":"203.0.113.8:17080"')
       await s.p.evaluate((said) => Object.assign(window, { said }), said)
       await s.p.locator('#pairing-hub').fill('')
       await s.p.getByRole('button', { name: 'Add this device' }).click()
