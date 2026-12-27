@@ -259,6 +259,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         if (!finished) for (const m of readArchive(options.archive, guildId, c.id)) seen.set(m.id, m)
         const newest = finished ? await newestFromDiscord(c.id) : '0'
         const from = again()[c.id]
+        const before = (a: string, b: string) => (BigInt(a) < BigInt(b) ? a : b)
         const after = from && BigInt(from) < BigInt(newest) ? from : finished ? newest : [...seen.keys()].reduce((a, b) => (BigInt(b) > BigInt(a) ? b : a), '0')
         const fresh = await pageAfter(rest, c.id, after)
         if (fresh === null) {
@@ -269,14 +270,17 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         const works = agent || (THREAD_TYPES.has(c.type) && (together !== null || (await live(c.id))))
         const old = (m: Message) => together?.bot.id === m.author.id && snowflakeTime(m.id) < together.since
         const known = works ? await hubIds(c.id) : new Set<string>()
-        const posts = works ? fresh.filter((m) => m.author.bot === true && !old(m) && machineBots.has(m.author.id) && !known.has(m.id)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) })) : []
+        const posts = works ? [...seen.values(), ...fresh].filter((m) => m.author.bot === true && !old(m) && machineBots.has(m.author.id) && !known.has(m.id)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) })) : []
         const stays = posts.length ? alreadyDrawn(posts, await drawn(c.id, Math.min(...posts.map((m) => snowflakeTime(m.id))) - LATE)) : new Set<string>()
         const waiting = posts.filter((m) => !stays.has(m.id) && Math.abs(Date.now() - snowflakeTime(m.id)) <= REPLY_WINDOW).map((m) => m.id)
-        if (waiting.length) {
+        const next = waiting.length ? String(BigInt(waiting.reduce(before)) - 1n) : null
+        // What waited in an earlier run goes over in this one: until it has, a run that is cut off is begun from there again.
+        if (next) {
           stats.waiting = (stats.waiting ?? 0) + waiting.length
-          readAgain(c.id, String(waiting.map(BigInt).reduce((a, b) => (b < a ? b : a)) - 1n))
+          readAgain(c.id, from ? before(from, next) : next)
         }
-        for (const m of fresh) if (!stays.has(m.id) && !waiting.includes(m.id)) seen.set(m.id, m)
+        for (const m of fresh) seen.set(m.id, m)
+        for (const id of [...stays, ...waiting]) seen.delete(id)
         // Files shown only through components are the message's files too (mirror-files.ts).
         const messages = [...seen.values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) }))
         for (const m of messages) {
@@ -288,7 +292,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         }
         const refused: string[] = [], leftOut: string[] = []
         stats.messages_created += await sendBatches(hub, messages, refused, leftOut)
-        if (from && !waiting.length) readAgain(c.id, null)
+        if (from) readAgain(c.id, next)
         if (refused.length) log(`${c.name ?? c.id}: ${refused.length} left as the hub has ${refused.length === 1 ? 'it' : 'them'} (${refused.slice(0, 5).join(', ')}${refused.length > 5 ? ', ...' : ''}): the hub has a message of its own under that id`)
         // Those are not in the hub: nothing to put a reaction or a file on.
         const taken = leftOut.length ? messages.filter((m) => !leftOut.includes(m.id)) : messages

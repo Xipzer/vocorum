@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { readSecret } from '../src/config.ts'
+import { HubAdmin } from '../src/discord/local.ts'
 import { DiscordRest } from '../src/discord/rest.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
 
@@ -445,6 +446,50 @@ test('a post of the machine bot stays out only when the hub has that very messag
   expect(await t.hub.twin.prisma.message.findUnique({ where: { id: drawnSoon } })).toBeNull()
   expect((await t.hub.twin.prisma.message.findUnique({ where: { id: neverDrawn } }))?.content).toBe('The gate is shut.')
   expect((await run()).messages_created).toBe(0)
+})
+
+test('a run that is cut off keeps what waited in the one before; an old archive brings no answer twice', async () => {
+  const CUT = '1500000000000000310'
+  const active = routes[`/guilds/${G}/threads/active`] as { threads: unknown[] }
+  active.threads.push({ id: CUT, type: 11, name: 'pruning', parent_id: GENERAL, guild_id: G })
+  await t.hub.mirror.channel(null, { id: CUT, guild_id: G, type: 11, name: 'pruning', parent_id: GENERAL })
+  const at = (ms: number) => String(BigInt(Math.floor(ms) - 1_420_070_400_000) << 22n)
+  const start = Date.now() - 3_600_000
+  const bot = { author: user(BOT, 'helper', true) }
+  const here = async (seconds: number, content: string) => {
+    await t.hub.twin.mirrorMessage({ id: at(start + seconds * 1000), channelId: CUT, authorId: t.config.botUserId, content, timestamp: new Date(start + seconds * 1000) }, { quiet: true })
+  }
+  const old = message(at(start), CUT, BOT, 'The apple tree is pruned.', bot)
+  const discord: unknown[] = (routes[`/channels/${CUT}/messages`] = [old])
+  await here(1, 'The apple tree is pruned.')
+  const archive = path.join(t.paths.root, 'archive')
+  fs.mkdirSync(path.join(archive, G), { recursive: true })
+  fs.writeFileSync(path.join(archive, G, `${CUT}.jsonl`), `${JSON.stringify(old)}\n`)
+  const run = async (from = rest, more = {}) => (await importDiscord(from, config(), t.paths, { guilds: [G], log: () => {}, ...more })).guilds[G]!
+  expect((await run(rest, { archive })).messages_created).toBe(0)
+
+  const waits = at(start + 3595_000), late = at(start + 3595_000 + 600_000)
+  discord.push(message(waits, CUT, BOT, 'The pear tree too.', bot), message(at(start + 3596_000), CUT, ALICE, 'Lovely'))
+  expect(await run()).toMatchObject({ messages_created: 1, waiting: 1 })
+  // The next run ends before it wrote anything, with another new post there.
+  discord.push(message(late, CUT, BOT, 'And the plum.', bot))
+  const real = Date.now
+  const later = vi.spyOn(Date, 'now').mockImplementation(() => real() + 600_000)
+  const write = HubAdmin.prototype.call
+  const cut = vi.spyOn(HubAdmin.prototype, 'call').mockImplementation(function (this: HubAdmin, method, url, body) {
+    if (url === '/admin/mirror/messages' && JSON.stringify(body).includes('The pear tree too.')) return Promise.reject(new Error('The hub ended'))
+    return write.call(this, method, url, body) as never
+  })
+  try {
+    await expect(run()).rejects.toThrow('The hub ended')
+    cut.mockRestore()
+    expect(await run()).toMatchObject({ messages_created: 1, waiting: 1 })
+  } finally {
+    cut.mockRestore()
+    later.mockRestore()
+  }
+  expect((await t.hub.twin.prisma.message.findUnique({ where: { id: waits } }))?.content).toBe('The pear tree too.')
+  active.threads.pop()
 })
 
 test('a file of any size comes across from Discord whole, never read into memory at once', async () => {
