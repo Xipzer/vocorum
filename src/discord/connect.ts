@@ -139,27 +139,30 @@ export const launchdJobs = (printed: string) =>
   new Map([...(/\bservices = \{\n([^}]*)/.exec(printed)?.[1] ?? '').matchAll(/^\s*([1-9]\d*)\s+\S+\s+(\S+)\s*$/gm)].map((m) => [Number(m[1]), m[2]!]))
 
 async function startedBy(pid: number): Promise<Was> {
+  const { command, cwd } = await commandOf(pid)
   if (process.platform === 'linux') {
     const group = (() => { try { return fs.readFileSync(`/proc/${pid}/cgroup`, 'utf8') } catch { return '' } })()
     const unit = /\/([^/\s]+\.service)\s*$/m.exec(group)?.[1]
     if (unit && !unit.startsWith('user@')) {
       if (await forKimaki(Number(await text('systemctl', ['--user', 'show', '-p', 'MainPID', '--value', unit])), pid)) {
         const file = await text('systemctl', ['--user', 'show', '-p', 'FragmentPath', '--value', unit])
-        if (file) return { how: 'systemd', name: unit, file }
+        if (file) return { how: 'systemd', name: unit, file, words: command }
       } else if (await forKimaki(Number(await text('systemctl', ['show', '-p', 'MainPID', '--value', unit])), pid)) {
         throw new HttpError(409, `Kimaki on Discord is started by ${unit}, which only an administrator can stop. Type: sudo systemctl disable --now ${unit}`)
       }
     }
   }
   if (process.platform === 'darwin') {
-    const jobs = launchdJobs(await text('launchctl', ['print', `gui/${process.getuid?.()}`]))
+    const printed = await text('launchctl', ['print', `gui/${process.getuid?.()}`])
+    // Whether it would come up again with the computer cannot be known then.
+    if (!printed) throw new HttpError(409, 'Nobody is signed in at the screen of this Mac. Sign in there, then move.')
+    const jobs = launchdJobs(printed)
     let label: string | undefined
     // A Terminal is a job there too, and so is all that was typed into it.
     for (const one of await above(pid)) if (!label && jobs.has(one) && (await forKimaki(one, pid))) label = jobs.get(one)
     const file = label && /^\s*path = (.+\.plist)$/m.exec(await text('launchctl', ['print', `gui/${process.getuid?.()}/${label}`]))?.[1]
-    if (label && file) return { how: 'launchd', name: label, file }
+    if (label && file) return { how: 'launchd', name: label, file, words: command }
   }
-  const { command, cwd } = await commandOf(pid)
   return { how: 'command', command, cwd }
 }
 
@@ -286,6 +289,7 @@ export function theirChoices(args: string[]): string[] {
 }
 const wordsOf = async (was: Was, dataDir: string): Promise<string[]> => {
   if (was.how === 'command' && was.command) return was.command
+  if ((was.how === 'systemd' || was.how === 'launchd') && was.words?.length) return was.words
   const file = was.how === 'systemd' || was.how === 'launchd' ? was.file : path.join(dataDir, SCRIPT)
   const written = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   if (was.how === 'launchd') return [...written.matchAll(/<string>(.*?)<\/string>/gs)].map((m) => m[1]!)

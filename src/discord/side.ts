@@ -8,8 +8,9 @@ import { readJson } from '../whole-file.ts'
 export type Named = { id: string; name: string }
 /** How the person's own Kimaki was started, for the way back. */
 export type Was =
-  | { how: 'systemd'; name: string; file: string }
-  | { how: 'launchd'; name: string; file: string }
+  /** `words`: how it ran, which its service may only say to a shell. */
+  | { how: 'systemd'; name: string; file: string; words?: string[] | null }
+  | { how: 'launchd'; name: string; file: string; words?: string[] | null }
   | { how: 'command'; command: string[] | null; cwd: string }
   | { how: 'off' }
 /** back: their own is being started again. */
