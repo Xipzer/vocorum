@@ -37,6 +37,14 @@ const hasMachineCode = ({ dir }) => {
   }
   return known.get(dir)
 }
+// Where the program finds a package from a folder, as Node looks for it, but without NODE_PATH, which only this build may have.
+const standsBeside = (folder, name) => {
+  for (let at = folder; ; at = path.dirname(at)) {
+    const dir = path.join(at, 'node_modules', name)
+    if (fs.existsSync(dir)) return fs.realpathSync(dir)
+    if (at === path.dirname(at)) return null
+  }
+}
 // What is not in the hub's own file, and why.
 const beside = {
   name: 'beside',
@@ -51,6 +59,8 @@ const beside = {
       if (!own || (own.name !== 'opusscript' && !hasMachineCode(own))) return
       if (kind === 'require-call') return { errors: [{ text: `${own.name} has machine code and is asked for with require, which the hub's file cannot do later` }] }
       const by = packageOf(importer)?.name ?? ''
+      const from = by ? standsBeside(path.join(root, 'dist'), by) : path.join(root, 'dist')
+      if (!from || !standsBeside(from, own.name)) return { errors: [{ text: `${own.name} has machine code, and the program does not find it${by && ` through ${by}`}: give it to the package.json beside src` }] }
       return { path: `${by}>${name}`, namespace: 'late', pluginData: { by, name } }
     })
     b.onLoad({ filter: /.*/, namespace: 'late' }, ({ pluginData: { by, name } }) => ({
