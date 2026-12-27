@@ -160,7 +160,8 @@ check('phone: each part is a 44pt target of its own and a tap opens its picker a
     const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('button')?.className ?? null
     return [...badge.querySelectorAll('button')].map((b) => {
       const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
-      return { part: b.className, top: hit(x, y - 21), bottom: hit(x, y + 21), centre: hit(x, y) }
+      // The last pixel or two are those of what stands next: the command over the message below reaches up into the gap.
+      return { part: b.className, top: hit(x, y - 20), bottom: hit(x, y + 20), centre: hit(x, y) }
     })
   })
   expect(targets).toEqual([

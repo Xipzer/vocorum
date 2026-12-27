@@ -513,7 +513,7 @@ test.skipIf(!behaviour)('a page whose way out is cut short leaves nothing over t
     expect(await p.locator(one.is).count(), 'it stands there again').toBe(1)
     await off()
     await p.locator(one.is).first().waitFor({ state: 'detached' })
-    expect(await p.locator('.going-shield').count()).toBe(0)
+    await p.locator('.going-shield').waitFor({ state: 'detached', timeout: 2000 })
   } finally { await p.context().close() }
 }, 60_000)
 

@@ -6,6 +6,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { TAPS_APART } from './helpers.ts'
 import { holdRow } from './hold-in-view.ts'
 
 let f: Fold, home = '', there = '', found = '', pinned = '', saved = ''
@@ -190,6 +191,8 @@ for (const how of ['the back arrow', 'history'] as const) for (const other of [t
       else await p.locator('.chat-header .menu').first().tap()
       await row.waitFor({ timeout: 4000 })
       await settled(p)
+      // (It stands where the chat's Back stood.)
+      await p.waitForTimeout(TAPS_APART)
       await inbox.getByRole('button', { name: 'Close panel' }).tap()
       await inbox.waitFor({ state: 'detached' })
       await settled(p)
