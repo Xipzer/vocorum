@@ -74,7 +74,7 @@ check('a code problem says which, with its own fix and no Advanced setup', async
   for (const [said, sentence] of [
     ['BAD_CODE: Pairing code expired', 'This code has expired. Ask for a new one.'],
     ['BAD_CODE: Pairing code already used', 'This code was already used. Ask for a new one.'],
-    ['BAD_CODE: Unknown pairing code', 'That code is not right. Check it against the other screen.'],
+    ['BAD_CODE: Unknown pairing code', 'That code is not right. Check it, or name the hub it is from.'],
   ]) {
     const { text, advanced } = await typeCode(said!)
     expect(text).toContain(sentence)
@@ -106,8 +106,8 @@ for (const [size, keyboard] of [[{ width: 402, height: 874 }, 336], [{ width: 37
   })
 
 check('a certificate that is not the right one says on Advanced setup what that can mean, and nothing else does', async () => {
-  for (const by of ['code', 'advanced'] as const) expect((await typeCode('CERT_MISMATCH: x', by)).says, by).toContain('Someone may be in between.')
-  for (const said of ['HUB_UNREACHABLE: x', 'x']) expect((await typeCode(said)).says, said).toMatch(/^Advanced setup(?![^]*in between)/)
+  for (const by of ['code', 'advanced'] as const) expect((await typeCode('CERT_MISMATCH: x', by)).says, by).toContain('Something else may be answering.')
+  for (const said of ['HUB_UNREACHABLE: x', 'x']) expect((await typeCode(said)).says, said).toMatch(/^Advanced setup(?![^]*may be answering)/)
 }, 60_000)
 
 check('a hub that does not answer offers Advanced setup', async () => {
@@ -133,11 +133,82 @@ check('a hub that breaks off while it adds the device says to try again, not a n
   expect(text).not.toContain('421')
 })
 
+// What the app says of its own machinery is not his to read, nor is what something else than a hub answered it.
+check('an answer that is none of ours says in plain words what to do, by a code, an address or a link', async () => {
+  const LINK = 'vocorum://pair?h=box.example.com&a=203.0.113.7&p=47443&hp=47080&fp=ab&c=ABCDEFGHJK'
+  const BUSY = 'The hub could not do that now. Try again in a moment.', KEY = 'Vocorum needs its sign-in key. Unlock this device, then try again.', NOTHING = 'That did not work. Try again.'
+  const NO_HUB = { code: 'That is not a Vocorum hub. Check the hub name under the code.', address: 'That is not a Vocorum hub. Check the address and the setup port.', link: 'That does not lead to a Vocorum hub. Ask for a new link or code.' }
+  for (const by of ['code', 'address', 'link'] as const) {
+    const s = await screen(by === 'address' ? 'Advanced setup' : 'Enter code'), alert = s.p.getByRole('alert')
+    if (by === 'address') await s.p.locator('#adv-hub').fill('box')
+    await s.p.locator(by === 'address' ? '#adv-code' : '#pairing-code').fill(by === 'link' ? LINK : 'ABCDEFGHJK')
+    for (const [said, sentence] of [
+      ["The hub's enrolment page answered 404 Not Found", NO_HUB[by]],
+      ["The hub's CA is too large", NO_HUB[by]],
+      ['The hub sent back a bad key id', NO_HUB[by]],
+      ["The hub's enrolment page answered 503 Service Unavailable", BUSY],
+      ['BAD_CODE: The hub answered 502.', BUSY],
+      ['error decoding response body: expected value at line 1 column 1', NOTHING],
+      ['No space left on device (os error 28)', NOTHING],
+      ["Couldn't save this device's key in the keychain: User interaction is not allowed (keychain status -25308)", KEY],
+    ] as const) {
+      await s.p.evaluate((said) => Object.assign(window, { said }), said)
+      await s.add()
+      await expect.poll(() => alert.innerText().catch(() => ''), { message: `${by}: ${said}` }).toBe(sentence)
+      // Nothing of it is a wrong code, and a link has said where its hub is.
+      expect(await s.p.locator('.code-field[data-bad]').count(), said).toBe(0)
+      if (by === 'link') expect(await s.p.locator('#pairing-hub').count(), said).toBe(0)
+    }
+    await s.close()
+  }
+}, 90_000)
+
+check('an app that does not look for a hub on its own computer says how it is found there', async () => {
+  const says = async (version: string, platform: string) => {
+    const s = await screen('Enter code', 'hub-not-found: no hub found. Enter the hub name shown under the code.', { version, platform })
+    await s.p.locator('#pairing-code').fill('ABC123')
+    await s.goes()
+    const text = await s.p.getByRole('alert').innerText()
+    await s.close()
+    return text
+  }
+  expect(await says('0.2.111', 'macos')).toBe('Your hub was not found. If it runs on this computer, type localhost, else its name.')
+  for (const [version, platform] of [['0.2.112', 'macos'], ['0.3.0', 'linux'], ['0.2.111', 'ios']] as const) expect(await says(version, platform), `${version} ${platform}`).toBe('Your hub was not found. Type the hub name shown under the code.')
+}, 60_000)
+
+check('no empty field for the hub comes with him from another step, and a link is one wherever he pastes it', async () => {
+  const LINK = 'vocorum://pair?h=box.example.com&a=203.0.113.7&p=47443&hp=47080&fp=ab&c=ABCDEFGHJK', SETUP = 'http://203.0.113.7:47080/?code=ABC123&h=box.example.com&p=47443&fp=ab'
+  const s = await screen('Advanced setup', 'BAD_CODE: Unknown pairing code'), to = async (name: string) => { await s.p.getByRole('button', { name: 'Back', exact: true }).click(); await s.p.getByRole('button', { name }).click() }
+  const hub = s.p.locator('#pairing-hub'), field = s.p.locator('#pairing-code'), focused = () => s.p.evaluate(() => document.activeElement!.id)
+  await s.p.locator('#adv-hub').fill('box')
+  await s.p.locator('#adv-hub').fill('')
+  await to('Enter code')
+  expect([await hub.count(), await focused()]).toEqual([0, 'pairing-code'])
+  // Where a wrong code has asked for the hub, it is there, until he goes.
+  await field.fill('ABC123')
+  await s.goes()
+  expect([await hub.count(), await focused()]).toEqual([1, 'pairing-hub'])
+  await to('Enter code')
+  expect([await hub.count(), await focused()]).toEqual([0, 'pairing-code'])
+  await s.add()
+  for (const link of [LINK, SETUP]) {
+    await s.paste('#pairing-hub', link)
+    expect([await field.inputValue(), await hub.count(), await focused()]).toEqual([link, 0, 'pairing-code'])
+    expect(await s.add()).toContain('"link":"vocorum://pair?h=box.example.com')
+    await field.fill('ABC124')
+    await hub.waitFor()
+  }
+  await to('Advanced setup')
+  await s.paste('#adv-hub', LINK)
+  expect([await s.p.locator('#adv-code').inputValue(), await s.p.locator('#adv-hub').count(), await focused()]).toEqual([LINK, 0, 'adv-code'])
+  await s.close()
+}, 60_000)
+
 // Advanced setup or the code step, with each command's words kept for the test.
-async function screen(step: 'Enter code' | 'Advanced setup', said = 'HUB_UNREACHABLE: nothing answered.') {
+async function screen(step: 'Enter code' | 'Advanced setup', said = 'HUB_UNREACHABLE: nothing answered.', app = { version: '0.2.112', platform: 'linux' }) {
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 780 }, reducedMotion: 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
-  await ctx.addInitScript(`window.asked = []; window.said = ${JSON.stringify(said)}; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') { window.asked.push(said); throw window.said } return null } }`)
-  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'linux', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['pair-code', 'pair-advanced'] } }))
+  await ctx.addInitScript(`window.asked = []; window.said = ${JSON.stringify(said)}; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (/^pair/.test(cmd)) { window.asked.push(said); throw window.said } return null } }`)
+  await ctx.route('**/app/info', (r) => r.fulfill({ json: { ...app, paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['pair-code', 'pair-advanced'] } }))
   await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
   const p = await ctx.newPage()
   p.setDefaultTimeout(10_000)
@@ -186,7 +257,7 @@ check('a web address pasted as the code goes to the address, and a text that is 
   await s.p.locator('#adv-code').fill('')
   await s.paste('#adv-code', 'See you at ten, Sam')
   expect(await of('#adv-code')).toBe('')
-  expect(await s.p.getByRole('alert').innerText()).toContain('That is no code.')
+  expect(await s.p.getByRole('alert').innerText()).toContain('That is not a code.')
   await s.p.locator('#adv-code').pressSequentially('A')
   await s.p.getByRole('alert').waitFor({ state: 'detached' })
   await s.p.locator('#adv-code').fill('')
@@ -211,13 +282,13 @@ check('after a code no hub knows he can name his hub, and need not', async () =>
   await s.p.locator('#pairing-code').fill('ABC123')
   expect(await s.p.locator('#pairing-hub').count()).toBe(0)
   expect(await s.goes()).toContain('"hub":null')
-  expect(await s.p.getByRole('alert').innerText()).toContain('That code is not right. Check it against the other screen. If you have more than one hub, type its name.')
+  expect(await s.p.getByRole('alert').innerText()).toContain('That code is not right. Check it, or name the hub it is from.')
   // One hub and a slip of the finger: the code alone is enough again.
   await s.p.locator('#pairing-code').fill('ABC124')
   expect(await s.add()).toContain('"hub":null')
   await s.p.locator('#pairing-hub').fill('box')
   expect(await s.add()).toContain('"hub":"box"')
-  expect(await s.p.getByRole('alert').innerText()).not.toContain('more than one hub')
+  expect(await s.p.getByRole('alert').innerText()).not.toContain('name the hub')
   await s.close()
   // A hub that knows the code is the right one.
   const used = await screen('Enter code', 'BAD_CODE: Pairing code already used')
@@ -277,7 +348,7 @@ check('with two hubs he is asked which one, and one press sends the code there',
     await s.p.waitForFunction('window.asked.length === 2')
     expect(await last()).toContain(step === 'Enter code' ? '"hub":"203.0.113.8:17080"' : '"address":"203.0.113.8","port":null,"httpPort":17080')
     if (step === 'Enter code') {
-      expect(await s.p.getByRole('alert').innerText()).not.toContain('type its name')
+      expect(await s.p.getByRole('alert').innerText()).not.toContain('name the hub')
       expect(await s.p.locator('#pairing-hub').inputValue()).toBe('203.0.113.8:17080')
       await s.p.evaluate((said) => Object.assign(window, { said }), said)
       await s.p.locator('#pairing-hub').fill('')

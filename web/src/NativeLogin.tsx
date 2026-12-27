@@ -12,7 +12,7 @@ import { haptic } from './haptics.ts'
 import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, hubsReady, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
-import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
+import { appCan, appInfo, appPlatform, appVersion, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { canBeCode, hubAddressOf, pairLinkOf, usualPort, withPort } from './pair-link.ts'
 import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
@@ -49,21 +49,27 @@ const hubOf = (link: string) => {
 // Why quick setup failed, in plain words with its one fix. The app's errors start with one of
 // these words (the hub's own say which code problem it was; see web/src/login.ts). `then` is what
 // the screen offers next: the hub name field, or Advanced setup with everything kept.
-// `advanced`: the words in Advanced setup itself, where that is no way on.
-export const FAILURES: Record<string, { text: string; advanced?: string; then?: 'hub' | 'advanced' | 'code' }> = {
-  NO_HUB: { text: 'Your hub was not found. Type the hub name shown under the code.', then: 'hub' },
+// `advanced`: the words in Advanced setup itself, where that is no way on. `link`: where a link said where the hub is, not he.
+// `own`: from an app that does not look on the computer it is on (missesOwn).
+export const FAILURES: Record<string, { text: string; advanced?: string; link?: string; own?: string; then?: 'hub' | 'advanced' | 'code' }> = {
+  NO_HUB: { text: 'Your hub was not found. Type the hub name shown under the code.', own: 'Your hub was not found. If it runs on this computer, type localhost, else its name.', then: 'hub' },
   NOT_ON_TAILNET: { text: 'Open Tailscale, sign in with your hub’s account, then try again.' },
   HUB_UNREACHABLE: { text: 'Your hub did not answer. Check that its computer is on and online.', advanced: 'Nothing answered there. Check the address and the setup port.', then: 'advanced' },
-  NOT_A_HUB: { text: 'That is not a Vocorum hub. Check the hub name under the code.', advanced: 'That is not a Vocorum hub. Check the address and the setup port.', then: 'hub' },
+  NOT_A_HUB: { text: 'That is not a Vocorum hub. Check the hub name under the code.', advanced: 'That is not a Vocorum hub. Check the address and the setup port.', link: 'That does not lead to a Vocorum hub. Ask for a new link or code.', then: 'hub' },
   NO_NETWORK: { text: 'This device is offline. Connect it, then try again.' },
-  NO_CAMERA: { text: 'This device has no camera here. Enter the code instead.', then: 'code' },
-  CAMERA_DENIED: { text: 'Allow the camera in Settings, Vocorum, or enter the code instead.', then: 'code' },
+  NO_CAMERA: { text: 'This device has no camera. Enter the code instead.', then: 'code' },
+  CAMERA_DENIED: { text: 'Let Vocorum use the camera in Settings, or enter the code instead.', then: 'code' },
   NOT_VOCORUM: { text: 'That QR code is not from Vocorum. Scan the one you were sent.' },
   CERT_MISMATCH: { text: "The hub's certificate doesn't match. Nothing was sent.", then: 'advanced' },
-  NO_CODE: { text: 'That is no code. It is the 6 characters under the QR code.' },
+  NO_CODE: { text: 'That is not a code. Yours is the 6 characters under the QR code.' },
   NOT_AN_ADDRESS: { text: 'That is not a hub name. It is shown under the code.', advanced: "That is not an address. Enter the hub's name or its IP address." },
-  HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code, or update it.' },
+  HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code, or update the hub.' },
 }
+/** An app up to 0.2.111 does not look for a hub on the computer it is on, and does not find it there by its name. */
+const missesOwn = () => appPlatform() !== 'ios' && (appVersion() ?? '').localeCompare('0.2.112', 'en', { numeric: true }) < 0
+
+/** The app's fixed word for what went wrong. It has none where no hub was found, or where what answered did not do as a hub does. */
+const wordOf = (text: string) => /^([A-Z_]+): /.exec(text)?.[1] ?? (/hub-not-found/.test(text) ? 'NO_HUB' : /enrolment page answered (?!5)|CA is too large|bad key id/.test(text) ? 'NOT_A_HUB' : undefined)
 
 /** `again`: the hub it was paired with holds another certificate now, so signing in there is not offered. `onBack`: the way back to the card that said so.
  *  `onDone`: he is let in, which may wait for `seen`, until he has seen the line close; true unless it came to nothing. `gone`: what comes next is there. */
@@ -82,7 +88,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [added, setAdded] = useState(false)
-  const [error, setError] = useState<{ text: string; then?: 'hub' | 'advanced' | 'code' } | null>(null)
+  const [error, setError] = useState<{ text: string; then?: 'hub' | 'advanced' | 'code'; raw?: string } | null>(null)
   // What he pressed came to nothing, by the code itself or on the way there. It is said until he types or presses again.
   const [failed, setFailed] = useState<'code' | 'way' | null>(null)
   // The last try ended because the hub's certificate was not the one it should be.
@@ -104,30 +110,31 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
   const pace = useRef({ at: 0, slowest: 0 })
   const quieten = () => (setError(null), setMoved(null), setHubs(null), setFailed(null))
   // What went wrong, from the app's 'WORD: message' or the hub's own words, as its sentence and fix.
-  // `to`: the hub he had named, if any.
-  const fail = (text: string, to = hub) => {
-    // The app also says hub-not-found in words: the same as NO_HUB.
-    const kind = /^([A-Z_]+): /.exec(text)?.[1] ?? (/hub-not-found/.test(text) ? 'NO_HUB' : undefined)
-    const known = kind ? FAILURES[kind] : undefined, ofHubs = kind && hubFailure(text, '')
+  // `typed`: a code went out, to the hub he had named if any. A link says itself where its hub is.
+  const fail = (text: string, typed?: { to: string | null }) => {
+    const kind = wordOf(text), known = kind ? FAILURES[kind] : undefined, ofHubs = kind && hubFailure(text, '')
     setDoubted(kind === 'CERT_MISMATCH')
     setByLink(false)
     if (kind === 'WHICH_HUB') return setHubs(text.split('\n').slice(1).map((line) => line.split('\t') as [string, string]))
     if (text === 'cancelled') return
-    setFailed(kind === 'BAD_CODE' ? 'code' : 'way')
+    // The app says this word of all that a hub refuses; the code is not to blame for each.
+    setFailed(kind === 'BAD_CODE' && /pairing code|code is too short/i.test(text) ? 'code' : 'way')
     haptic('error')
+    const said = loginError(kind ? text.slice(kind.length + 2) : text, 'That did not work. Try again.')
     if (ofHubs) setError({ text: ofHubs })
     else if (kind === 'BAD_CODE') {
       // The app chose the hub: with two on his network it may have been the other one.
-      const which = step === 'code' && !to?.trim() && /unknown pairing code/i.test(text)
-      setError({ text: `${loginError(new Error(text.slice(kind.length + 2)))}${which ? ' If you have more than one hub, type its name.' : ''}` })
+      const which = step === 'code' && typed && !typed.to?.trim() && /unknown pairing code/i.test(text)
+      setError({ text: which ? 'That code is not right. Check it, or name the hub it is from.' : said })
       if (which) setHub('')
     }
     else if (known) {
-      setError(step === 'advanced' && known.advanced ? { text: known.advanced } : known)
-      if (known.then === 'hub') setHub((h) => h ?? '')
-    } else setError({ text: loginError(new Error(kind ? text.slice(kind.length + 2) : text)), then: 'advanced' })
+      const other = !typed ? known.link : step === 'advanced' ? known.advanced : missesOwn() && known.own
+      setError(other ? { text: other } : known)
+      if (known.then === 'hub' && typed) setHub((h) => h ?? '')
+    } else setError({ text: said, then: 'advanced', raw: text })
   }
-  const run = async (doing: string, fn: () => Promise<void>, to = hub) => {
+  const run = async (doing: string, fn: () => Promise<void>, typed?: { to: string | null }) => {
     // A phone's keyboard makes room for the picture. With a mouse he types on where he was if it comes to nothing.
     if (fits('(pointer: coarse)')) (document.activeElement as HTMLElement | null)?.blur()
     setBusy(doing)
@@ -139,7 +146,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
     } catch (e) {
       setBusy(null)
       // As the app said it: fail() reads its WORD first, then puts the rest in plain words.
-      fail(e instanceof Error ? e.message : String(e), to)
+      fail(e instanceof Error ? e.message : String(e), typed)
     }
   }
   const enter = async (seen: Promise<unknown>) => {
@@ -227,12 +234,15 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
     if (at.code) type(at.code)
     return true
   }
-  const pasteAddress = (e: ClipboardEvent) => {
+  const pasteAddress = (e: ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData('text/plain'), at = hubAddressOf(text)
-    if (!at?.port && !at?.web) return
+    // A link says where the hub is as well: wherever he pastes it, it is what goes, and no field for the hub stands beside it.
+    if (pairLinkOf(text)) (type(text), e.currentTarget.form?.querySelector('input')?.focus())
+    // Quick setup has one field for the place, with the port in it.
+    else if (step === 'advanced' && (at?.port || at?.web)) fill(text)
+    else return
     e.preventDefault()
     quieten()
-    fill(text)
   }
   // What can be no code never becomes one by its letters: an address goes to its field, and of anything else he is told.
   const pasteCode = (e: ClipboardEvent) => {
@@ -251,7 +261,8 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
     quieten()
     setFresh(false)
     setStep(next)
-    if (!hub?.trim()) return
+    // An empty field for the hub belongs to what went wrong there, and that is over.
+    if (!hub?.trim()) return setHub(null)
     if (next === 'advanced') fill(hub, true)
     else if (step === 'advanced') {
       const at = placed(hub)
@@ -267,13 +278,13 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
       if (!at) throw new Error('NOT_AN_ADDRESS: ')
       fill(to)
       await pairAppAdvanced({ address: at.hub, port: Number(at.port) || null, httpPort: Number(at.httpPort) || null, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
-    })
+    }, link ? undefined : { to })
   const quick = (to = hub?.trim() || null) =>
     void run('Adding this device', async () => {
       if (link) return void (await pairApp(link))
       if (to && !hubAddressOf(to)) throw new Error('NOT_AN_ADDRESS: ')
       await pairAppByCode(typed, to)
-    }, to)
+    }, link ? undefined : { to })
   const whole = step === 'code' && fresh && sends && !again && hub === null && busy === null && typed.length === PLACES
   useEffect(() => {
     if (!whole) return
@@ -325,7 +336,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
     >
       {step === 'advanced' && !alone ? (moved || doubted) && (
         <Head key="page">
-          {moved ? <p role="status">{moved}</p> : <p className="first-doubt"><Icon name="warn" size={18} />Someone may be in between. Compare the fingerprint with the one under Add a device on your other device, or scan the QR code there, which checks it.</p>}
+          {moved ? <p role="status">{moved}</p> : <p className="first-doubt"><Icon name="warn" size={18} />Something else may be answering. Compare the fingerprint with the one under Add a device on your other device, or scan the QR code there, which checks it.</p>}
         </Head>
       ) : (!signIn || (now && !phone)) && (
         <Head title={now ?? (further ? ADD_HUB : 'Add this device')} over={signIn && !alone} done={added}>
@@ -333,7 +344,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
         </Head>
       )}
       {error && (
-        <FormError act={error.then === 'advanced' && step !== 'advanced' ? { label: 'Open Advanced setup', run: () => go('advanced') } : undefined}>{error.text}</FormError>
+        <FormError detail={error.raw} act={error.then === 'advanced' && step !== 'advanced' ? { label: 'Open Advanced setup', run: () => go('advanced') } : undefined}>{error.text}</FormError>
       )}
       {step === 'start' && !alone && (
         <div className="first-choices">
@@ -370,10 +381,10 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
           }}
         >
           <CodeField code={typed} bad={failed === 'code'} aria-label="Code" id="pairing-code" readOnly={busy !== null} value={link ? code : shown} onPaste={pasteCode} onChange={(e) => type(e.target.value)} placeholder="ABC 123" autoComplete="one-time-code" autoCapitalize="characters" autoFocus />
-          {hub !== null && (
+          {hub !== null && !link && (
             <Rows>
               <Field label="Hub" htmlFor="pairing-hub">
-                <PasteField id="pairing-hub" value={hub} onChange={(e) => setHub(e.target.value)} placeholder="Shown under the code" autoComplete="off" autoCapitalize="none" autoFocus={!hub && !fits('(pointer: coarse)')} />
+                <PasteField id="pairing-hub" value={hub} onPaste={pasteAddress} onChange={(e) => setHub(e.target.value)} placeholder="Shown under the code" autoComplete="off" autoCapitalize="none" autoFocus={!hub && !fits('(pointer: coarse)')} />
               </Field>
             </Rows>
           )}

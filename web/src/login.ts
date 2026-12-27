@@ -1,4 +1,4 @@
-import { failureText } from './failure.ts'
+import { appSaid, failureText } from './failure.ts'
 import { atHub } from './why-away.ts'
 
 /** What to look at when the hub cannot be reached. */
@@ -12,8 +12,8 @@ export function accountRefused(message: string): { title: string; note: string; 
 }
 
 // Errors a person can act on, in plain words; the browser's own passkey messages are long
-// and technical.
-export function loginError(e: unknown) {
+// and technical. What the app says of its own machinery is a plain string, and not his to read: then `what` he did not get.
+export function loginError(e: unknown, what = 'Sign-in did not work. Try again.') {
   const name = e instanceof Error ? e.name : ''
   const message = e instanceof Error ? e.message : String(e)
   // The browser says the same thing for "cancelled" and "this device has no passkey here".
@@ -30,9 +30,12 @@ export function loginError(e: unknown) {
   if (refused) return refused.whole
   if (/challenge expired/i.test(message)) return 'That took too long. Try again.'
   if (/not enrolled or its device was revoked/i.test(message)) return 'This device was signed out. Pair it again with a new code.'
+  // Of the system's key store the app says what that said.
+  if (/device key is missing/i.test(message)) return 'The sign-in key is gone from this device. Add it again with a new code.'
+  if (/key store|keychain/i.test(message)) return 'Vocorum needs its sign-in key. Unlock this device, then try again.'
   // A hub that broke off, or is just closing, and gave no reason: its number says nothing to him.
-  if (/^The hub answered \d+\.?$/.test(message)) return 'The hub could not do that now. Try again in a moment.'
-  return failureText(e, 'Sign-in did not work. Try again.')
+  if (/^The hub(['’]s enrolment page)? answered \d+\b/.test(message)) return 'The hub could not do that now. Try again in a moment.'
+  return typeof e === 'string' ? (appSaid(e) ?? what) : failureText(e, what)
 }
 
 // Approving with a passkey on a device that is already signed in.

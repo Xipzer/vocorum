@@ -85,7 +85,7 @@ class AppBoundary extends Component<{ children: ReactNode }> {
     if (!this.state.failed) return this.props.children
     const words = (
       <>
-        <Head title="Something went wrong"><p>Reload Vocorum to try opening this view again.</p></Head>
+        <Head title="Something went wrong"><p>Reload Vocorum to try again.</p></Head>
         <button type="button" className="button success wide" onClick={() => location.reload()}>Reload</button>
         {this.state.why && (
           <details className="first-rows first-why">
