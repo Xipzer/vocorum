@@ -218,9 +218,9 @@ test.skipIf(!behaviour)('scope: a server search asks only that server; Ctrl+F th
   // The header's "Search <server>": that server's channels only.
   await p.locator('.search-field').click()
   await field(p).fill('flamingo')
-  await p.locator('.result').first().waitFor()
-  expect(asked.at(-1)?.get('q')).toBe('flamingo')
-  expect(asked.at(-1)?.get('guild_id')).toBe(f.demo.kimaki.guildId)
+  // The page before the first word shows and asks for the newest pictures (has:media), so neither a box nor the last question says enough.
+  await expect.poll(() => asked.findLast((q) => q.get('q') === 'flamingo')?.get('guild_id')).toBe(f.demo.kimaki.guildId)
+  await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
   await p.keyboard.press('Escape')
   await p.keyboard.press('Control+,')
   await p.getByRole('heading', { name: 'My Account' }).first().waitFor()
