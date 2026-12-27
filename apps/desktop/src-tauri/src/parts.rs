@@ -51,28 +51,39 @@ pub struct File<'a> {
   pub place: &'a away::Place,
 }
 
+/// What the page wants of an upload as it ends a try of it.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum End {
+  /// It tries again itself, by a clock that does not know that the app slept: what iOS has of it goes on.
+  #[default]
+  GoesOn,
+  /// Nothing more goes up of it until the page begins it again, then from what the hub has: he has left without sending it.
+  Rests,
+  /// He took it back.
+  Unwanted,
+}
+
 /// Ends an upload on its way.
 #[derive(Default)]
 pub struct Stop {
   told: Notify,
-  keep: AtomicBool,
+  how: Mutex<End>,
   /// He took it back, perhaps after it was ended to go on later.
   unwanted: AtomicBool,
 }
 
 impl Stop {
-  /// `keep`: it goes on later from what the hub has. One that he took back does not.
-  pub fn end(&self, keep: bool) {
-    self.keep.store(keep, Ordering::SeqCst);
-    self.unwanted.fetch_or(!keep, Ordering::SeqCst);
+  pub fn end(&self, how: End) {
+    *self.how.lock().unwrap_or_else(|e| e.into_inner()) = how;
+    self.unwanted.fetch_or(how == End::Unwanted, Ordering::SeqCst);
     // One notice is kept for an upload that is between two waits.
     self.told.notify_one();
   }
 
-  /// Waits for that, and says `keep`.
-  pub async fn ended(&self) -> bool {
+  /// Waits for that, and says how.
+  pub async fn ended(&self) -> End {
     self.told.notified().await;
-    self.keep.load(Ordering::SeqCst)
+    *self.how.lock().unwrap_or_else(|e| e.into_inner())
   }
 }
 
@@ -81,7 +92,7 @@ impl Stop {
 #[derive(Default)]
 struct Stops {
   run: HashMap<String, Arc<Stop>>,
-  none: VecDeque<(String, bool)>,
+  none: VecDeque<(String, End)>,
 }
 
 fn stops() -> MutexGuard<'static, Stops> {
@@ -94,7 +105,7 @@ pub async fn tries<T, F: Future<Output = T>>(way: &impl Way, token: &str, name: 
   let stop = Arc::new(Stop::default());
   {
     let mut stops = stops();
-    stops.none.iter().filter(|(of, _)| of == token).for_each(|(_, keep)| stop.end(*keep));
+    stops.none.iter().filter(|(of, _)| of == token).for_each(|(_, how)| stop.end(*how));
     stops.run.insert(token.into(), stop.clone());
   }
   if let Some(name) = name {
@@ -108,21 +119,24 @@ pub async fn tries<T, F: Future<Output = T>>(way: &impl Way, token: &str, name: 
   done
 }
 
-/// `keep`: the upload goes on in a later try. He may take it back also when this one has ended so before. Whether it still ran.
-pub fn end(way: &impl Way, token: &str, keep: bool) -> bool {
+/// He may take it back, or let it rest, also when this try has ended before. Whether it still ran.
+pub fn end(way: &impl Way, token: &str, how: End) -> bool {
   let runs = {
     let mut stops = stops();
-    let runs = stops.run.get(token).map(|stop| stop.end(keep)).is_some();
+    let runs = stops.run.get(token).map(|stop| stop.end(how)).is_some();
     if !runs {
-      stops.none.push_back((token.into(), keep));
+      stops.none.push_back((token.into(), how));
       if stops.none.len() > 100 {
         stops.none.pop_front();
       }
     }
     runs
   };
-  if !runs && !keep {
-    take_back(way, token);
+  match how {
+    End::Unwanted if !runs => take_back(way, token),
+    // The line broke as he left, and iOS has what was left of it.
+    End::Rests if !runs => drop(way.back().upload_of(token).map(|upload| away::rests(way.label(), &upload))),
+    _ => {}
   }
   runs
 }
@@ -255,8 +269,8 @@ async fn goes(way: &impl Way, file: &mut File<'_>, sent: &impl Fn(&str, Option<u
       }
       done
     }
-    keep = stop.ended() => {
-      if keep {
+    how = stop.ended() => {
+      if how == End::GoesOn {
         going.leave();
       }
       Err(CANCELLED.into())
@@ -541,11 +555,11 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn an_upload_that_is_ended_hears_whether_it_goes_on_later() {
+  async fn an_upload_that_is_ended_hears_what_the_page_wants_of_it() {
     let stop = Stop::default();
-    for keep in [true, false] {
-      stop.end(keep);
-      assert_eq!(stop.ended().await, keep);
+    for how in [End::GoesOn, End::Rests, End::Unwanted] {
+      stop.end(how);
+      assert_eq!(stop.ended().await, how);
     }
   }
 

@@ -96,6 +96,11 @@ impl TakenBack {
     (one.token, one.unwanted) = (token.into(), false);
   }
 
+  /// The hub's id of what this try was of, where no newer one has its place.
+  pub fn upload_of(&self, token: &str) -> Option<String> {
+    self.inner().tries.values().find(|one| one.token == token)?.upload.as_ref().map(|(upload, _)| upload.clone())
+  }
+
   pub async fn begins(&self, name: &str) -> Begins {
     let begins = self.inner().tries.entry(name.into()).or_default().begins.clone();
     begins.lock_owned().await

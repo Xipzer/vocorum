@@ -271,9 +271,9 @@ mod ios {
     format!("{} {token}", home.label)
   }
 
-  pub async fn cancel(home: &Home, token: &str, keep: bool) {
+  pub async fn cancel(home: &Home, token: &str, how: crate::parts::End) {
     let token = own_token(home, token);
-    if crate::parts::end(home, &token, keep) {
+    if crate::parts::end(home, &token, how) {
       let _ = call::<Value>(&home.app, "cancel", json!({ "token": token })).await;
     }
   }
@@ -810,10 +810,18 @@ pub async fn haptic_prepare(app: AppHandle, kind: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub async fn photos_upload_cancel(home: Home, token: String, keep: Option<bool>) -> Result<(), String> {
+pub async fn photos_upload_cancel(home: Home, token: String, keep: Option<bool>, rest: Option<bool>) -> Result<(), String> {
   #[cfg(target_os = "ios")]
-  ios::cancel(&home, &token, keep == Some(true)).await;
-  let _ = (home, token, keep);
+  {
+    use crate::parts::End;
+    let how = match (keep, rest) {
+      (Some(true), Some(true)) => End::Rests,
+      (Some(true), _) => End::GoesOn,
+      _ => End::Unwanted,
+    };
+    ios::cancel(&home, &token, how).await;
+  }
+  let _ = (home, token, keep, rest);
   Ok(())
 }
 

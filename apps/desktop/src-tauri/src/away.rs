@@ -475,6 +475,15 @@ fn forget_left(name: &str) {
   }
 }
 
+/// It is to rest, and its try is over: iOS lets go of it.
+pub fn rests(label: &str, upload: &str) {
+  let name = format!("{label} {upload}");
+  if ups().get(&name).is_some_and(|up| up.spare.get().is_some()) {
+    forget_left(&name);
+    system::stop(&name, || ());
+  }
+}
+
 /// The file's length now. A piece that does not follow the last one is refused.
 fn add(file: &Path, at: u64, bytes: &[u8]) -> std::io::Result<u64> {
   if let Some(folder) = file.parent() {
@@ -1249,6 +1258,7 @@ mod system {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::parts::End;
 
   /// He leaves and comes back for the whole app: one test at a time.
   async fn alone() -> tokio::sync::MutexGuard<'static, ()> {
@@ -1387,7 +1397,11 @@ mod tests {
     }
 
     fn end(&self, token: &str, keep: bool) {
-      crate::parts::end(self, &format!("{} {token}", self.0.name), keep);
+      self.ends(token, if keep { End::GoesOn } else { End::Unwanted });
+    }
+
+    fn ends(&self, token: &str, how: End) {
+      crate::parts::end(self, &format!("{} {token}", self.0.name), how);
     }
 
     async fn has_more_than(&self, bytes: usize) {
@@ -1566,6 +1580,43 @@ mod tests {
     done(hub.try_it("4")).await.unwrap();
     assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
     assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.0.at_once.load(Ordering::SeqCst), sends()), (hub.0.whole.len() as u64, 1, 1));
+    std::fs::remove_dir_all(hub.dir()).unwrap();
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn what_rests_ios_lets_go_of_and_it_goes_on_as_the_page_begins_it_again() {
+    let _one = alone().await;
+    let hub = Weak::new("rests");
+    // As the page does it: he has left, iOS was given it at once, and only then the page's word is here.
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    leaves();
+    with_ios(&hub.up()).await;
+    hub.ends("1", End::Rests);
+    done(first).await.unwrap_err();
+    assert!(ups().is_empty() && has(&format!("stop {}", hub.up())), "{:?}", said());
+    over(&hub.up(), 0);
+    gone();
+    ends();
+    let had = hub.kept();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!((said().iter().filter(|said| said.starts_with("send")).count(), hub.kept()), (1, had));
+    back();
+    // Another try, which was over before the page let it rest.
+    let second = hub.try_it("2");
+    hub.has_more_than(had + 50_000).await;
+    leaves();
+    with_ios(&hub.up()).await;
+    hub.end("2", true);
+    done(second).await.unwrap_err();
+    assert!(ups().contains_key(&hub.up()));
+    hub.ends("2", End::Rests);
+    assert!(ups().is_empty());
+    assert_eq!(said().iter().filter(|said| **said == format!("stop {}", hub.up())).count(), 2);
+    back();
+    done(hub.try_it("3")).await.unwrap();
+    assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
+    assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.heard()), (hub.0.whole.len() as u64, vec!["begun"; 3]));
     std::fs::remove_dir_all(hub.dir()).unwrap();
   }
 

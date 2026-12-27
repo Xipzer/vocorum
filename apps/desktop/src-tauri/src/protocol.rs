@@ -302,7 +302,8 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer", "a
 // "away-left": what he sent and the hub has not heard of goes on too: `away_left` (lib.rs, away.rs).
 // "photos-ready": photos_ready names the picked photos not sent yet, and each is prepared before Send (ready.rs).
 // "photos-keep": photos_upload_cancel with `keep: true` may pause an upload anywhere and as often as the page likes; `keep: false`
-// after it still has the hub let go of it (parts.rs).
+// after it still has the hub let go of it (parts.rs). With `rest: true` beside `keep: true` nothing more of it goes up until the
+// page begins it again; without, iOS goes on with what it has of it while he is away.
 // "photos-size": photos_upload and photos_ready take `longest` and `quality`: a larger photo goes up as a smaller JPEG (forms.rs).
 // "photos-video": GET/HEAD /app/photos/video/<id> gives a muted preview of a library video by byte ranges (photos.rs).
 // "export-file": export_file gives an attachment of any size to the share sheet, from the disk (exports.rs).
