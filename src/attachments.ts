@@ -15,6 +15,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { HttpError } from './auth.ts'
 import { PACKED } from './http.ts'
+import { takePlaceOut } from './photo-place.ts'
 import { previewSize } from './preview-widths.ts'
 import { soundFormat, soundWaves } from './sound-waves.ts'
 import { UploadParts } from './upload-parts.ts'
@@ -277,6 +278,8 @@ export class AttachmentStore {
   // before the system puts it on the disk by itself; a machine that goes down in those seconds leaves
   // an empty file under a row, and a message, that say it is whole.) `bytes`: how many were received.
   private async keep(temp: string, id: string, filename: string, bytes: number): Promise<string> {
+    // Before it has its name: nobody gets it with the place in it.
+    await takePlaceOut(temp, `file ${id}`)
     await syncToDisk(temp)
     const size = (await fs.promises.stat(temp)).size
     if (size !== bytes) throw new Error(`The file did not reach the disk whole (${size} of ${bytes} bytes); nothing was kept`)

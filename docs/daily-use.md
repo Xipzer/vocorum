@@ -24,6 +24,12 @@ channel list on a phone.
 - To search only what people wrote, add `author:user`; `author:bot` for the agents, `from:me` for
   yourself.
 
+## Photos and films
+
+- Your hub takes the place out of every photo and film as it comes in: where it was taken, in numbers and by name.
+  The time, the direction and the picture itself stay as they are. A photo that carries a signature of its origin
+  (C2PA) then reads as changed.
+
 ## Voice notes
 
 - On a phone, hold the microphone and let go to send. On a computer a click starts it, and Enter sends.

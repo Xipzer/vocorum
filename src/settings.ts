@@ -19,6 +19,7 @@ import { attemptOf } from './attempts.ts'
 import { agentAsk } from './channel-agent.ts'
 import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
+import { withoutPlace } from './photo-place.ts'
 import { writeWhole } from './whole-file.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
@@ -38,7 +39,7 @@ export function imageType(data: Buffer): string | null {
 // hard link keeps it.
 export function writeImage(file: string, data: Buffer) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  writeWhole(file, data)
+  writeWhole(file, withoutPlace(data))
 }
 
 const text = (value: unknown, field: string, max: number) => {
