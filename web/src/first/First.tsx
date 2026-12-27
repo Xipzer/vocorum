@@ -96,13 +96,17 @@ function Page({ state, wears, hub, tries, name = <b>Vocorum</b>, line = 'Your co
 }
 
 /** What this step is, and one line about it. What is under way takes the title's place, and is read out. `over`: there was
- *  none, and it takes the place of the button he pressed. */
-export const Head = ({ title, over, children }: { title?: ReactNode; over?: boolean; children?: ReactNode }) => (
-  <div className="login-head" data-over={over || undefined}>
-    {title && <h1 aria-live="polite">{title}</h1>}
-    {children}
-  </div>
-)
+ *  none, and it takes the place of the button he pressed. `done`: it says so for a moment, in the room of what it said before. */
+export function Head({ title, over, done, children }: { title?: string | undefined; over?: boolean; done?: boolean; children?: ReactNode }) {
+  const was = useRef(title)
+  if (!done) was.current = title
+  return (
+    <div className="login-head" data-over={over || undefined}>
+      {title && <h1 aria-live="polite" data-was={done ? was.current : undefined}><span>{title}</span></h1>}
+      {children}
+    </div>
+  )
+}
 
 /** Ways on, as rows of one card. */
 export const Rows = ({ title, children }: { title?: string | undefined; children: ReactNode }) => (

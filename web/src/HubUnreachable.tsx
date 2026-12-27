@@ -3,7 +3,7 @@
 // makes the try) and turns while a try is out. When the hub answers, line and ring close as the card fades into the app
 // under it. It is one layer over the window in all three states, so nothing moves when the app appears beneath.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { First, Head, Row, Rows } from './first/First.tsx'
 import { OtherHubs } from './hubs/Hubs.tsx'
 import { useOtherHubs } from './hubs/hubs.ts'
@@ -34,7 +34,7 @@ export function keyKeptWords(kept: KeyKept, platform: string | undefined): { tit
 /** What the card says when the hub holds another certificate than the one this app was paired with. */
 export const NEW_CERTIFICATE = { title: 'Your hub’s certificate has changed', note: 'If you moved the hub or set it up again, add this device again. If not, stop: something else may be answering.' }
 
-type Says = { title?: string | undefined; note?: string | undefined; wears?: IconName | undefined; hub?: IconName | undefined }
+type Says = { title?: string | undefined; note?: string | undefined; wears?: IconName | undefined; hub?: IconName | undefined; onAdd?: (() => void) | undefined }
 
 /** Nothing answers: why, where that is known, and where in the picture it is. An answer or a new network ends what was known;
  *  the card stays as it was until he is in, or a try has failed since. */
@@ -48,9 +48,12 @@ function useSilence(state: RetryState): Says {
 }
 
 /** What it is about has its mark in the picture: `wears` on this device, which leaves the rest in sight, `hub` on the hub. With neither `title` nor `note` nothing answered. `onAdd`: the app can be paired again from here. */
-export function HubUnreachable({ state, left, whole, onTry, onAdd, onGone, ...said }: Says & { state: RetryState; left: number; whole: number; onTry: () => void; onAdd?: (() => void) | undefined; onGone: () => void }) {
-  const silence = useSilence(state), { title = "Can't reach the hub", note, wears, hub } = said.title || said.note ? said : silence
-  const back = state === 'back', others = useOtherHubs().length > 0
+export function HubUnreachable({ state, left, whole, onTry, onGone, ...now }: Says & { state: RetryState; left: number; whole: number; onTry: () => void; onGone: () => void }) {
+  const silence = useSilence(state), back = state === 'back', others = useOtherHubs().length > 0
+  // Who draws it has nothing to say of it any more once the hub answers: what he read last stands until the card is gone.
+  const last = useRef<Says>({})
+  if (!back) last.current = now.title || now.note ? now : silence
+  const { title = "Can't reach the hub", note, wears, hub, onAdd } = last.current
   return (
     <First
       className="hub-unreachable"
@@ -62,7 +65,7 @@ export function HubUnreachable({ state, left, whole, onTry, onAdd, onGone, ...sa
       gone={back}
       onGone={onGone}
     >
-      <Head title={back ? 'Connected' : title}>
+      <Head title={back ? 'Connected' : title} done={back}>
         {note && <p>{note}</p>}
         {/* The seconds are not read out one by one; that the hub is back is. */}
         <p className="retry-status" aria-hidden="true">{state === 'waiting' ? `Trying again in ${left} s` : 'Trying now'}</p>

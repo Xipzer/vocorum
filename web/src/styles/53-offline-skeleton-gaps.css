@@ -249,6 +249,8 @@ html:not([data-stack], [data-paging]) .offline-pill[data-twin][data-up][data-spo
   max-width: min(var(--pill-most, 100% - 24px), 480px);
   cursor: default;
 }
+/* No word stands alone on the last line. */
+.error-pill > [data-words] { text-wrap: pretty; }
 .error-pill > [data-words]::before { content: attr(data-words); }
 .error-pill[data-under] { flex-wrap: wrap; row-gap: 4px; padding-block: 8px; }
 .error-pill[data-under] > [data-words] { flex: 1 1 calc(100% - 24px); min-width: 0; }
@@ -261,6 +263,7 @@ html:not([data-stack], [data-paging]) .offline-pill[data-twin][data-up][data-spo
 /* Over its page, and under what is opened over that. */
 :is(.side-panel, .voice-main, .chat) > .error-pill { z-index: var(--z-snackbar); }
 body > .error-pill { position: fixed; z-index: var(--z-covered); }
-body > .error-pill[data-head] { top: max(var(--pill-top, 0px), max(var(--window-top, 0px), var(--screen-top)) + 8px + var(--pill-lift, 0px)); }
+/* 6px: two lines are in the middle of a row of 56 then. */
+body > .error-pill[data-head] { top: max(var(--pill-top, 0px), max(var(--window-top, 0px), var(--screen-top)) + 6px + var(--pill-lift, 0px)); }
 .error-pill[data-gone] { opacity: 0; translate: 0 var(--said-from); pointer-events: none; }
 :where(html:not([data-motion='reduce'])) .error-pill[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }

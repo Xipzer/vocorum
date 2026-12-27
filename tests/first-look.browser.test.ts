@@ -23,6 +23,7 @@ const SIZES = {
   small: { width: 320, height: 568, top: 20, bottom: 0, keys: 253, app: 'phone' },
   side: { width: 844, height: 390, top: 0, bottom: 21, keys: 209, app: 'phone' },
   half: { width: 516, height: 1376, top: 24, bottom: 20, keys: 420, app: 'tablet' },
+  tablet: { width: 1180, height: 820, top: 24, bottom: 20, keys: 420, app: 'tablet' },
   computer: { width: 1280, height: 820, top: 0, bottom: 0, keys: 0, app: 'computer' },
 } as const
 type Where = keyof typeof SIZES
@@ -277,6 +278,101 @@ check('what comes to nothing is red until he goes on, and he is told why', async
   await p.locator('.error-pill').waitFor()
   expect(await looks()).toMatchObject({ state: 'failed', bad: false })
   await done(p)
+}, 60_000)
+
+// Beside the arrow, under it or at the foot, as long as its words were: he looked for it anew each time.
+for (const where of ['phone', 'small', 'side'] as const)
+  check(`${where}: what went wrong stands in one place, whatever it says: beside the way back, on its line, and as high where there is none`, async () => {
+    const p = await open(where), { width, top } = SIZES[where], line = (engine === 'chromium' ? top : 0) + 28
+    const stands = async (name: string) => {
+      const pill = p.locator('.error-pill:not([data-gone])')
+      await pill.waitFor()
+      const { box, arrow, under, lines, read } = await pill.evaluate((el, small) => {
+        const at = (e: Element) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom } }, box = at(el), back = document.querySelector('.first:not([data-left]) .first-head button')
+        // Its words as they break, in an element that can be asked.
+        const words = el.cloneNode(true) as HTMLElement, span = words.querySelector<HTMLElement>('[data-words]')!, range = document.createRange()
+        span.textContent = span.dataset['words']!
+        span.dataset['words'] = ''
+        el.parentElement!.append(words)
+        const lines: string[] = []
+        let last = -1
+        for (const word of span.textContent.matchAll(/\S+/g)) {
+          range.setStart(span.firstChild!, word.index)
+          range.setEnd(span.firstChild!, word.index + word[0].length)
+          const { top } = range.getBoundingClientRect()
+          if (top > last + 4) lines.push(word[0]); else lines[lines.length - 1] += ` ${word[0]}`
+          last = top
+        }
+        words.remove()
+        // The smallest phone has room for all of it or for the pill beside the picture, not for both.
+        const under = [...document.querySelectorAll(`.first:not([data-left]) :is(.first-head button, .code-field, .first-field, .button, .first-row${small ? '' : ', .stage-device, .v-tile'})`)].filter((e) => { const r = at(e); return r.top < box.bottom && r.bottom > box.top && r.left < box.right && r.right > box.left }).map((e) => e.className)
+        const side = at(document.querySelector('.first:not([data-left]) .first-side')!)
+        return { box, arrow: back && at(back), under, lines, read: (side.left + side.right) / 2 }
+      }, where === 'small')
+      const tall = box.bottom - box.top, high = Math.max(line - tall / 2, line - 22)
+      expect(Math.abs(box.top - high), `${name}: ${box.top}, not ${high}`).toBeLessThanOrEqual(0.5)
+      if (arrow) expect(Math.abs((arrow.top + arrow.bottom) / 2 - line), name).toBeLessThanOrEqual(0.5)
+      expect(box.left, name).toBeGreaterThanOrEqual((arrow?.right ?? 4) + 7.5)
+      expect(box.right, name).toBeLessThanOrEqual(width - 11.5)
+      expect(under, name).toEqual([])
+      if (lines.length > 1) expect(lines.at(-1), `${name}: ${lines.join(' / ')}`).toContain(' ')
+      // Over the middle of what he reads where it fits there beside the arrow.
+      const free = 2 * Math.min(read - (arrow?.right ?? 4) - 8, width - 12 - read)
+      if (box.right - box.left < free) expect(Math.abs((box.left + box.right) / 2 - read), name).toBeLessThanOrEqual(0.5)
+    }
+    const scan = async (why: string | null, gives: unknown = null) => { await press(p, 'Scan QR code'); await p.waitForFunction(() => (window as unknown as App).asked.at(-1)?.[0].startsWith('scan')); await answer(p, why, gives) }
+    await scan(null, 'See you at ten, Sam')
+    await stands('one line, no arrow')
+    await scan('NO_CAMERA: x')
+    await stands('a short one, no arrow')
+    await scan(null, LINK)
+    await p.locator('.stage[data-state="adding"]').waitFor()
+    await answer(p, 'CERT_MISMATCH: x')
+    await stands('with a button, no arrow')
+    await press(p, 'Enter code')
+    await p.locator('#pairing-code').fill('')
+    await p.locator('#pairing-code').pressSequentially('ABC123')
+    for (const why of ['BAD_CODE: Unknown pairing code', 'NO_HUB: x', 'HUB_UNREACHABLE: x', 'NO_NETWORK: x', 'BAD_CODE: Forbidden: this Tailscale account belongs to someone else']) {
+      await press(p, 'Add this device')
+      await p.locator('.stage[data-state="adding"]').waitFor()
+      await answer(p, why)
+      await stands(why)
+    }
+    await press(p, 'Back')
+    await press(p, 'Advanced setup')
+    await expect.poll(() => p.locator('.first').count()).toBe(1)
+    await p.locator('#adv-code').fill('ABC123')
+    await p.locator('#adv-hub').fill('studio')
+    for (const why of ['HUB_UNREACHABLE: x', 'BAD_CODE: Pairing code expired']) {
+      await press(p, 'Add this device')
+      await p.locator('.stage[data-state="adding"]').waitFor()
+      await answer(p, why)
+      await expect.poll(() => p.locator('.first').count()).toBe(1)
+      await stands(`Advanced setup, ${why}`)
+    }
+    await done(p)
+  }, 60_000)
+
+check('all that stands at the right ends on one line: the arrows of the rows with each sign to paste in a field, and Paste beside the code with the button under it', async () => {
+  for (const where of ['phone', 'small', 'tablet'] as const) {
+    const p = await open(where)
+    // How far before the edge of the cards.
+    const ends = (what: string) => p.locator(`.first:not([data-left]) ${what}`).evaluateAll((all) => all.map((el) => Math.round(2 * (document.querySelector('.first:not([data-left]) .first-rows')!.getBoundingClientRect().right - el.getBoundingClientRect().right)) / 2))
+    expect(new Set(await ends('.first-row > svg:last-child')), where).toEqual(new Set([12]))
+    await code(p, 'ABC123')
+    await p.locator('.first[data-busy]').waitFor()
+    await answer(p, 'NO_HUB: x')
+    await p.locator('#pairing-hub').waitFor()
+    expect(await ends('.first-field [aria-label=Paste] svg'), where).toEqual([12])
+    // Its ground is the finger's room round it.
+    const room = await p.locator('.code-field > .icon-button').evaluate((el) => parseFloat(getComputedStyle(el, '::before').right))
+    expect([await ends('.code-field'), (await ends('.code-field > .icon-button')).map((end) => end + room), await ends('.button.success')], where).toEqual([[0], [0], [0]])
+    await press(p, 'Back')
+    await press(p, 'Advanced setup')
+    await expect.poll(() => p.locator('.first').count()).toBe(1)
+    expect(new Set(await ends('[aria-label=Paste] svg')), where).toEqual(new Set([12]))
+    await done(p)
+  }
 }, 60_000)
 
 // As the app says it where two hubs of one computer have one name (which_hub in pairing.rs).

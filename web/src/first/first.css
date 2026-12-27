@@ -516,6 +516,19 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
   color: var(--text-strong);
   text-wrap: balance;
 }
+/* Shorter or longer than that, it moves nothing. */
+.login-head > h1[data-was] {
+  display: grid;
+  align-items: center;
+  &::after {
+    content: attr(data-was);
+    visibility: hidden;
+  }
+  & > span,
+  &::after {
+    grid-area: 1 / 1;
+  }
+}
 .login-head > p {
   margin: 4px 0 0;
   font: 400 14px/18px var(--font);
@@ -752,9 +765,32 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
 .code-field > input::selection {
   background: transparent;
 }
+/* Its ground is all the room a finger has: it ends where the button under it does. */
 .code-field > .icon-button {
   position: relative;
-  background: var(--button-fill, var(--fill-control-hover));
+  z-index: 0;
+  outline-offset: calc((var(--hit) - var(--button-h-inline)) / 2 + 2px);
+  &,
+  &:is(:hover, :active):not(:disabled) {
+    background: none;
+  }
+  &::before {
+    content: '';
+    position: absolute;
+    inset: calc((var(--button-h-inline) - var(--hit)) / 2);
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--button-fill, var(--fill-control-hover));
+    transition: background-color var(--t-fast);
+  }
+  &:active:not(:disabled)::before {
+    background: var(--fill-control-press);
+  }
+}
+@media (hover: hover) {
+  .code-field > .icon-button:hover:not(:active, :disabled)::before {
+    background: var(--fill-control-hover);
+  }
 }
 /* A link or a longer code has no places: it stands in one field, as it is. */
 .code-field[data-plain] {
@@ -831,6 +867,7 @@ form > .code-field + .first-group:not(:last-child) {
   display: block;
   font: 500 13px/18px var(--font);
   color: var(--text-muted);
+  text-wrap: pretty;
 }
 .first-field > label[data-bad] {
   color: var(--danger-text);
@@ -853,9 +890,9 @@ form > .code-field + .first-group:not(:last-child) {
   position: static;
   margin: 0;
 }
+/* Its sign ends where the arrows of the rows do. */
 .first-field > .paste-field.pastes > .icon-button {
-  inset: 0 10px 0 auto;
-  margin: auto 0;
+  margin: auto 6px;
 }
 .first-rows > :not(:first-child).first-field::before {
   content: '';

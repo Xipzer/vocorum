@@ -149,14 +149,15 @@ test.skipIf(!behaviour)('reduced motion: when the hub answers the card is gone a
 }, 60_000)
 
 // Where it stands in the picture (first/Stage.tsx), as drawn: which of the ways are dimmed, what this device wears, what the V does.
-const picture = (p: Page) => p.locator('.stage').evaluate((stage) => {
+const drawn = (stage: Element) => {
   const css = (s: string) => getComputedStyle(stage.querySelector(s)!)
   const path = (s: string) => stage.querySelector(`${s} path`)?.getAttribute('d') ?? null
   return {
     others: [...new Set([...stage.querySelectorAll('.stage-way:not(.own)')].map((way) => getComputedStyle(way).opacity))],
     open: css('.own .stage-dashes').opacity === '1' && css('.own .stage-whole').opacity === '0', own: path('.own .stage-sign'), hub: path('.stage-hub'), dark: getComputedStyle(stage.querySelector('.v-ground')!, '::after').opacity === '1', glow: css('.stage-glow').opacity,
   }
-})
+}
+const picture = (p: Page) => p.locator('.stage').evaluate(drawn)
 const NOTHING = "Can't reach the hub. Check the connection and try again."
 const WHY = { 'x-vocorum-app': 'no-connection' }
 test.skipIf(!behaviour)('the picture says where it is: on this device, at the hub, or only that nothing answers', async () => {
@@ -221,13 +222,59 @@ test.skipIf(!behaviour)('a hub that refuses for more than some seconds has stopp
   await p.clock.runFor(300)
   expect(await title.textContent()).toBe('Vocorum stopped on this computer')
   expect((await picture(p)).dark).toBe(true)
+  // The card is there for a moment only then: the page itself keeps what it shows, until it is gone.
+  await p.evaluate(`new MutationObserver(() => { const card = document.querySelector('.hub-unreachable'); if (card?.querySelector('h1').textContent === 'Connected') window.last = (${drawn})(card.querySelector('.stage')) }).observe(document.getElementById('root'), { childList: true, subtree: true, characterData: true, attributes: true })`)
   send()
-  await expect.poll(() => title.textContent().catch(() => null)).toBe('Connected')
+  await p.locator('.hub-unreachable').waitFor({ state: 'detached' })
   // Its V is lit as the tick comes, and no mark says any more that it stopped.
-  expect(await picture(p)).toMatchObject({ dark: false, hub: null })
+  expect(await p.evaluate(() => (window as unknown as { last?: unknown }).last)).toMatchObject({ dark: false, hub: null })
   await p.locator('.sidebar').first().waitFor({ state: 'attached' })
   await p.context().close()
 }, 60_000)
+
+// Who draws the card has nothing to say of it any more once the hub answers. It goes with what he read last: another line
+// under "Connected" would be about something else, and longer or shorter, so that all moves.
+test.skipIf(!behaviour)('whatever it said last stands under "Connected" until the card is gone, and nothing on it moves', async () => {
+  const no = (error: string, more = {}) => ({ status: 502, json: { error, ...more } }), why = (word: string) => ({ ...no(NOTHING), headers: { ...WHY, 'x-vocorum-why': word } })
+  for (const [name, title, answer] of [
+    ['an account that is refused', 'Tailscale account not allowed', { status: 403, json: { error: 'Forbidden: this device is not on an allowed Tailscale account' } }],
+    ['a locked key', 'Unlock this device', no('x', { reason: 'key-locked' })],
+    ['another certificate', 'Your hub’s certificate has changed', no('x', { reason: 'certificate' })],
+    ['a reason of its own', "Can't reach the hub", no('The hub is on its way to another computer. It takes some minutes, and nothing is lost of what you wrote.')],
+    ['no network', 'No internet', why('offline')],
+    ['no answer', "Can't reach the hub", { ...no(NOTHING), headers: WHY }],
+  ] as const) {
+    const p = await f.page({ width: 320, height: 640 }, {}, { touch: true, ios: true })
+    await iosApp(p.context(), 'https://hub.example.test', 'phone')
+    let away = true
+    await p.route(HUB, (r) => (away ? r.fulfill(answer) : r.fallback()))
+    await p.goto(`${f.origin}/`)
+    await p.locator('.hub-unreachable').getByRole('heading', { name: title }).waitFor()
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.evaluate(() => {
+      const seen: unknown[] = ((window as unknown as { seen: unknown }).seen = [])
+      const look = () => {
+        const card = document.querySelector('.hub-unreachable')
+        if (!card) return
+        const top = (s: string) => Math.round(card.querySelector(s)!.getBoundingClientRect().top)
+        seen.push({
+          title: card.querySelector('.login-head h1')!.textContent,
+          says: { words: [...card.querySelectorAll('.login-head > p:not(.retry-status)')].map((el) => el.textContent), rows: [...card.querySelectorAll('.first-row')].map((el) => el.textContent), at: [top('.v-tile'), top('.retry-status'), top('.button')] },
+        })
+      }
+      look()
+      new MutationObserver(look).observe(document.getElementById('root')!, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-gone'] })
+    })
+    away = false
+    await p.getByRole('button', { name: 'Try again' }).tap()
+    await p.locator('.hub-unreachable').waitFor({ state: 'detached' })
+    const seen = await p.evaluate(() => (window as unknown as { seen: Array<{ title: string; says: unknown }> }).seen)
+    const back = seen.filter((s) => s.title === 'Connected'), last = seen.findLast((s) => s.title === title)!
+    expect(back.length, name).toBeGreaterThan(0)
+    for (const { says } of back) expect(says, name).toEqual(last.says)
+    await p.context().close()
+  }
+}, 120_000)
 
 for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)

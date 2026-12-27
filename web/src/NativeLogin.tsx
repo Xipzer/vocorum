@@ -328,7 +328,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
           {moved ? <p role="status">{moved}</p> : <p className="first-doubt"><Icon name="warn" size={18} />Someone may be in between. Compare the fingerprint with the one under Add a device on your other device, or scan the QR code there, which checks it.</p>}
         </Head>
       ) : (!signIn || (now && !phone)) && (
-        <Head title={now ?? (further ? ADD_HUB : 'Add this device')} over={signIn && !alone}>
+        <Head title={now ?? (further ? ADD_HUB : 'Add this device')} over={signIn && !alone} done={added}>
           {!alone && !signIn && (moved ? <p role="status">{moved}</p> : <p>{again ? <>On the hub’s computer run <code>vocorum pair my-device --app</code>, then scan or enter what it shows.</> : further ? 'Its owner sends you a link or a code.' : 'Use the code you were sent, or find one in Settings, Devices on your other device.'}</p>)}
         </Head>
       )}

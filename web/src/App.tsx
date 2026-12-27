@@ -221,7 +221,7 @@ function BrowserLogin({ onDone, gone, onGone }: SignIn) {
       gone={gone}
       onGone={onGone}
     >
-      {(pairing || (now && !phone)) && <Head title={now ?? 'Pair this device'} over={!pairing}>{pairing && <p>Create a passkey on this device to finish.</p>}</Head>}
+      {(pairing || (now && !phone)) && <Head title={now ?? 'Pair this device'} over={!pairing} done={added}>{pairing && <p>Create a passkey on this device to finish.</p>}</Head>}
       <form
         className="first-choices"
         onChange={() => setError(null)}
@@ -4390,9 +4390,10 @@ export function App() {
       signedIn.local = Boolean(status.local)
       refusedOnce.current = false
       setWhyOut(null)
-      setNewCert(false)
       await state
       await seen
+      // Not before he is let in: the card is there until then, and would say something else.
+      setNewCert(false)
       setPhase('ready')
       return true
     } catch (e) {
