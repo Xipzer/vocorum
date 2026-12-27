@@ -150,16 +150,17 @@ check("a phone's drawer: its members stay where he sees them while something com
 }, 90_000)
 
 // A list of its own on a bare page: the finger's events and the glide after it are made, as no test browser has them.
-const bare = async (css = '') => {
+const rowsOf = (n: number, name = 'r') => Array.from({ length: n }, (_, i) => `<div class="row" id="${name}${i}">Row ${i}</div>`).join('')
+const bare = async (css = '', inside = rowsOf(30), glides = 'list') => {
   const p = await f.page({ width: 390, height: 640 }, {}, { touch: true })
-  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<meta name="viewport" content="width=device-width"><style>* { box-sizing: border-box; margin: 0 } #list { height: 500px; overflow-y: auto; padding: 10px 0 20px } .row { height: 60px; margin-top: 8px } ${css}</style><div id="list">${Array.from({ length: 30 }, (_, i) => `<div class="row" id="r${i}">Row ${i}</div>`).join('')}</div>` }))
+  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<meta name="viewport" content="width=device-width"><style>* { box-sizing: border-box; margin: 0 } #list { height: 500px; overflow-y: auto; padding: 10px 0 20px } .row { height: 60px; margin-top: 8px } ${css}</style><div id="list">${inside}</div>` }))
   await p.goto('http://127.0.0.1:9877/')
   await p.addScriptTag({ content: script })
-  await p.evaluate(() => {
-    const w = window as unknown as { anchorScroll: (el: HTMLElement) => () => void; rowsGlide: (el: HTMLElement) => () => void }, list = document.getElementById('list')!
-    w.anchorScroll(list)
-    w.rowsGlide(list)
-  })
+  await p.evaluate((glides) => {
+    const w = window as unknown as { anchorScroll: (el: HTMLElement) => () => void; rowsGlide: (el: HTMLElement) => () => void }
+    w.anchorScroll(document.getElementById('list')!)
+    w.rowsGlide(document.getElementById(glides)!)
+  }, glides)
   return p
 }
 check('while the list goes on from his finger nobody writes its place, and what he sees goes on as it went; then the place is right', async () => {
@@ -246,4 +247,34 @@ check('what he presses stays under his hand, at the very top of a list too', asy
     await p.waitForTimeout(500)
     expect((await row.boundingBox())!.y - top).toBeCloseTo(68, 0)
   } finally { await p.context().close() }
+}, 60_000)
+
+const does = (p: Page, act: string, at: Record<string, number>, look: string[]) => p.evaluate(async ({ act, at, look }) => {
+  const by = (id: string) => document.getElementById(id)!, wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  for (const [id, top] of Object.entries(at)) by(id).scrollTop = top
+  await wait(400)
+  const stood = look.map((id) => by(id).getBoundingClientRect().top), tops = Object.keys(at).map((id) => by(id).scrollTop)
+  const row = (id = 'new') => Object.assign(document.createElement('div'), { className: 'row', id, textContent: 'New' })
+  ;(new Function('by', 'row', act) as (...a: unknown[]) => void)(by, row)
+  await wait(0)
+  const glides = document.getAnimations().length
+  await wait(500)
+  return { went: look.map((id, i) => Math.round(by(id).getBoundingClientRect().top - stood[i]!)), scrolled: Object.keys(at).map((id, i) => Math.round(by(id).scrollTop - tops[i]!)), glides }
+}, { act, at, look })
+
+check('a list that something over it moves whole has gone nowhere itself: at its next word none of its rows comes back from where it was', async () => {
+  for (const at of [0, 300]) {
+    const p = await bare('', `<div id="over" class="row"></div><div id="rows">${rowsOf(30)}</div>`, 'rows')
+    const is = { went: [0], glides: 0 }
+    try {
+      await does(p, '', at ? { list: at } : {}, [])
+      // At once and without a word, as a part over it opens or a picture gives way. Then the list changes, then both do in one step.
+      expect(await does(p, 'by("over").style.height = "200px"', {}, ['r5']), `${at}`).toMatchObject(at ? is : { went: [140], glides: 0 })
+      expect(await does(p, 'by("r5").textContent = "Another word"', {}, ['r5']), `${at}`).toMatchObject(is)
+      expect(await does(p, 'by("over").style.height = "100px"; by("r5").textContent = "And one more"', {}, ['r5']), `${at}`).toMatchObject(at ? is : { went: [-100], glides: 0 })
+      expect(await does(p, 'by("over").remove(); by("r5").textContent = "The last"', {}, ['r5']), `${at}`).toMatchObject(at ? is : { went: [-108], glides: 0 })
+      // What its own rows do is seen as ever.
+      expect((await does(p, 'by("r5").remove()', {}, [])).glides, `${at}`).toBeGreaterThan(0)
+    } finally { await p.context().close() }
+  }
 }, 60_000)

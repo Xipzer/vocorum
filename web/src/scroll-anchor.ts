@@ -19,7 +19,7 @@ import { MOMENT } from './follow.ts'
 import { followTouch, SLOP } from './gesture.ts'
 import { listen } from './perf.ts'
 import { restTop } from './rows-glide.ts'
-import { placed, scrollerOf, scrolls, stoodAt } from './scroller.ts'
+import { changedIn, placed, scrollerOf, scrolls, stoodAt } from './scroller.ts'
 
 // A scrollTop correction cancels a native smooth scroll, even if it only
 // adjusts for one inserted row. While travelling, remember instead of moving.
@@ -186,7 +186,8 @@ function hold(el: HTMLElement): Holder {
   const changed = (records: MutationRecord[] = [], all = false) => {
     if (travelling.has(el)) {
       remember()
-      return void stoodAt.set(el, at)
+      stoodAt.set(el, at)
+      return changedIn(el)
     }
     // Where a row's look hangs on its list's width (@container) WebKit lays the list out once with the rows that went gone and
     // those that came not there yet, and fits its place to that: a row that went as another came in had the list slip by it, and
@@ -219,6 +220,7 @@ function hold(el: HTMLElement): Holder {
       heldAt = el.scrollTop
     }
     remember()
+    changedIn(el)
   }
   const shape = new MutationObserver((records) => {
     if (records.some((r) => r.target === el)) watchChildren()
@@ -227,6 +229,7 @@ function hold(el: HTMLElement): Holder {
   shape.observe(el, { childList: true, subtree: true, characterData: true })
   watchChildren()
   remember()
+  changedIn(el)
 
   // What he presses stays under his finger, also where the list has nothing to scroll yet: until he draws it off, or the click
   // has found it. What the click itself changes takes its place as ever.
