@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { pnpmPath } from '../bin/pnpm.mjs'
+import { mendNative } from './native-parts.ts'
 import { HttpError } from './auth.ts'
 import { lockFile, updating } from './background-jobs.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
@@ -549,6 +550,7 @@ async function install(repo: string) {
   const searchPath = pnpmPath(repo)
   if (!searchPath) throw new UpdateFailed('pnpm', 'pnpm is not installed where the hub can find it. Run: npm install -g pnpm')
   await run('pnpm', ['install', '--frozen-lockfile'], repo, 900_000, searchPath)
+  await mendNative(repo)
   return searchPath
 }
 

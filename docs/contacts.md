@@ -85,6 +85,7 @@ It cannot read what passes.
 | [Talk](talk.md), when you press Download | `registry.npmjs.org`, `huggingface.co` and the servers it names. Best also `github.com`, `files.pythonhosted.org` and `api.nuget.org` (from the source) |
 | The desktop app on Windows, where Microsoft's WebView2 is missing | `microsoft.com` (from the source) |
 | Voice messages on your hub's computer, when you set them up | `github.com`, `huggingface.co` (from the source) |
+| Windows without Microsoft's Visual C++ files, once | `files.pythonhosted.org` |
 
 ## How we keep it that way
 

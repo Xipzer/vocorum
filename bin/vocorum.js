@@ -6,15 +6,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { bareNative } from './native.mjs'
 import { pnpmPath } from './pnpm.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
+const strips = process.features.typescript ? [] : ['--experimental-strip-types']
+const alone = (file, ...args) => spawnSync(process.execPath, [...strips, '--disable-warning=ExperimentalWarning', path.join(root, file), ...args], { stdio: 'inherit' }).status ?? 1
 
 // A computer that is added to a hub, or was: that part needs no packages (src/join-computer.ts).
 if (process.argv[2] === 'join' || fs.existsSync(path.join(process.env.VOCORUM_DIR || path.join(os.homedir(), '.vocorum'), 'joined.json'))) {
-  const strips = process.features.typescript ? [] : ['--experimental-strip-types']
-  const { status } = spawnSync(process.execPath, [...strips, '--disable-warning=ExperimentalWarning', path.join(root, 'src/joined-cli.ts'), ...process.argv.slice(2)], { stdio: 'inherit' })
-  process.exit(status ?? 1)
+  process.exit(alone('src/joined-cli.ts', ...process.argv.slice(2)))
 }
 
 const loaderFile = path.join(root, 'node_modules/tsx/dist/loader.mjs')
@@ -48,6 +49,11 @@ and docs/install.md.`)
       : `The packages could not be installed: pnpm is missing and could not be downloaded. Check the internet connection and run this again, or get it yourself: npm install -g pnpm`)
     process.exit(1)
   }
+}
+
+if (process.platform === 'win32' && bareNative(root).length) {
+  const failed = alone('src/native-cli.ts')
+  if (failed) process.exit(failed)
 }
 
 const loader = pathToFileURL(loaderFile).href

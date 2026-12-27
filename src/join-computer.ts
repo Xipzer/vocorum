@@ -20,6 +20,7 @@ import { firstStart } from './first-start.ts'
 import { agentEnv, findKimaki, hasPrograms, installPrograms, kimakiArgs, kimakiCommand, kimakiService, ownPrograms, PROGRAMS, PROGRAMS_SIZE, runBy, startKimaki, tooLittleRoom } from './kimaki-setup.ts'
 import { discordPeer } from './discord/side.ts'
 import { NAME } from './machine-names.ts'
+import { mendNative } from './native-parts.ts'
 import { logSize, oldOpencode, portTaken, takeOtherPort } from './opencode-free-port.ts'
 import { oldOpencodeWords } from './opencode-old.ts'
 import { ownCommand } from './own-command.ts'
@@ -200,7 +201,8 @@ const kimaki = async (paths: HubPaths) => kimakiCommand((await findKimaki(paths)
 async function programs(paths: HubPaths, machine: string | null, log: (line: string) => void) {
   const lock = (dir: string) => { try { return fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8') } catch { return null } }
   const own = lock(ownPrograms(paths))
-  if (own === null ? await hasPrograms(paths) : own === lock(PROGRAMS)) return
+  // Those that came before they had all they need in Windows.
+  if (own === null ? await hasPrograms(paths) : own === lock(PROGRAMS)) return mendNative(ownPrograms(paths))
   const short = tooLittleRoom(paths)
   if (short) throw new Error(`There is not enough space here: the agent needs ${short.needMb} MB, and ${short.freeMb} MB are free.`)
   log(`Getting the agent (Kimaki and OpenCode, ${PROGRAMS_SIZE.downloadMb} MB).`)

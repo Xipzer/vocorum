@@ -16,6 +16,7 @@ import { firstStart } from './first-start.ts'
 import { agentCommand, agentPath, agentServiceName, launchdFile, readEnv, serviceManager, serviceName, startAgent, stopAgent, systemdFile, WINDOWS, xml } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { ADMIN_MACHINE, kimakiName, TALK_MACHINE } from './machine-names.ts'
+import { mendNative } from './native-parts.ts'
 import { flushNames, flushTree, writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
@@ -238,6 +239,7 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
       clearTimeout(kill)
       throw error
     }
+    await mendNative(dir)
     // Kept when it fails: the next try carries on with the files that have come in.
     fs.rmSync(cache, { recursive: true, force: true })
     let said = 0
