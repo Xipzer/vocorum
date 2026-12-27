@@ -2,6 +2,7 @@
 // test yesterday's app and pass, so that stops the run here. With no build at all, the browser
 // tests skip themselves; say so once instead of leaving it to be noticed.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -20,7 +21,8 @@ const usesRestic = named.length === 0 || named.some((file) => file.includes('nig
 const usesBuild = named.length === 0 || named.some((file) => file.includes('.browser.'))
 
 // The real one, for the nightly backup. No test fetches it: put there once, from its own release page (src/restic.ts names it).
-export const RESTIC = path.join(root, 'node_modules/.cache/restic/restic-0.20.0')
+// In the person's cache and not in node_modules, or every fresh checkout is without it and its tests skip.
+export const RESTIC = path.join(process.env['XDG_CACHE_HOME'] || path.join(os.homedir(), '.cache'), 'vocorum-tests/restic-0.20.0')
 
 // A tree whose node_modules are borrowed from another one may run that one's Discord server, older or newer than
 // its own: a test then fails, or passes, for code that is not here.
