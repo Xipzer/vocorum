@@ -10,6 +10,10 @@ import type { Browser, BrowserContext, BrowserType, Locator, Page, Route } from 
  * until a theme is saved there. A test of the default look leaves this out. */
 export const vocorumLook = (context: BrowserContext) => context.addInitScript(() => { if (localStorage.getItem('theme') === null) localStorage.setItem('theme', 'vocorum') })
 
+/** A device with a network, also where the tests run without one but their own: there a browser says that it is offline, and the
+ *  app gives that as the reason when it does not reach the hub. */
+export const withNetwork = (target: Page | BrowserContext) => target.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => true }))
+
 export const LOGIN = 'owner@example.com'
 
 export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions, gatewayIdentifyTimeoutMs }: { tailscaleLogin?: string | null; push?: HubOptions['push']; extensions?: HubOptions['extensions']; gatewayIdentifyTimeoutMs?: number } = {}) {

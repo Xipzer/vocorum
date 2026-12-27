@@ -7,7 +7,7 @@
 import type { Page, Request, Route } from 'playwright-core'
 import WebSocket from 'ws'
 import type { Fold } from './fold-kit.ts'
-import { LOGIN, waitFor } from './helpers.ts'
+import { LOGIN, waitFor, withNetwork } from './helpers.ts'
 
 /**
  * Set up on `p` before it opens the hub (`ios`: as the app, as `f.page` takes it); `hellos` counts the socket's hellos so far.
@@ -27,6 +27,7 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
   let tell = (_frame: string) => {}, down = false
   const tries: number[] = []
   const hello = (raw: string | Buffer) => void ((JSON.parse(String(raw)) as { t: string }).t === 'HELLO' && hellos++)
+  await withNetwork(p)
   if (ios) {
     const cookie = (await p.context().cookies(f.origin.replace('http:', 'https:'))).map((c) => `${c.name}=${c.value}`).join('; ')
     await p.routeWebSocket('**/client/events', (client) => {

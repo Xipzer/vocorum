@@ -12,7 +12,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { startTestHub, waitFor } from './helpers.ts'
+import { startTestHub, waitFor, withNetwork } from './helpers.ts'
 
 const NAME = 'hub.home.arpa', machine = 'fixture-runner'
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -127,8 +127,7 @@ const reopen = async (p: Page) => {
 seen('a browser shows the first page at once and has the next ones from their own address; where that is closed, from the hub as before', async () => {
   const own = `https://${NAME}:${hub.privateListener!.port}`
   context = await browser!.newContext()
-  // Where the tests run without a network but their own, the browser says it is offline, and the app asks nothing then.
-  await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => true }))
+  await withNetwork(context)
   page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   await cdp.send('WebAuthn.enable')
