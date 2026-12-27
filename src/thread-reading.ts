@@ -19,7 +19,7 @@ import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
 import { messageWords } from './message-words.ts'
 import type { Span } from './pass-drafts.ts'
-import { RELAY_FOOTER } from './writers.ts'
+import { RELAY_FOOTER, type Writer } from './writers.ts'
 import { bestMatches, namedIn, plain, searched } from './thread-find.ts'
 
 /** In a bot's hello, and in `features` of its computer in the app's `machines`. */
@@ -632,10 +632,11 @@ export class ThreadReading {
 // file opens to nobody by itself (guests.ts).
 // `outside`: for another Vocorum. The numbers behind buttons and what only a program reads (a footer) stay here.
 function given(message: ReturnType<typeof messageToAPI>, outside = false) {
-  const { id, timestamp, author, content, embeds, components, attachments } = message
+  const { id, timestamp, author, content, embeds, components, attachments } = message, friend = (author as { writer?: Writer }).writer?.friend
   return covered({
     id, timestamp, content,
-    author: { username: author.username, global_name: author.global_name ?? null, bot: author.bot ?? false },
+    // A friend's agent stands under this hub's bot: an agent that reads the thread is told whose words these are.
+    author: { username: author.username, global_name: friend ? `${friend.name}’s agent (a friend’s, on another Vocorum)` : (author.global_name ?? null), bot: author.bot ?? false },
     embeds: (embeds ?? []).map((e) => ({ title: e.title, description: e.description, ...(!outside && { footer: e.footer && { text: e.footer.text } }) })),
     components: outside ? drawn((components ?? []) as Parameters<typeof drawn>[0], false, () => '') : (components ?? []),
     attachments: (attachments ?? []).map((a) => ({ filename: a.filename })),

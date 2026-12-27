@@ -197,6 +197,13 @@ test('no bot is given what a friend’s agent wrote: not as it comes, changes or
   expect((await get(`messages/${id}`)).status).toBe(404)
   for (const path of ['pins', 'messages/pins']) { const pins = await get(path); expect(pins.status).toBe(200); expect(pins.text).not.toContain('Friendl') }
   await bot.destroy()
+  // A press of his that rides on a message, as Send in the Workspace, takes the bot's own and not this one.
+  const newest = await answered('Kindest words')
+  expect((await twin.prisma.channel.findUniqueOrThrow({ where: { id: thread } })).lastMessageId).toBe(newest)
+  expect((await twin.prisma.message.findUniqueOrThrow({ where: { id: (await robin.hub.boards.pressedOn(thread))!.id } })).content).toBe('while it was away')
+  // An agent that reads the thread is told whose words they are.
+  const read = await robin.hub.threadReading.passed(thread, { before: null, limit: 5, from: null, without: [] })
+  expect(read.messages.find((m) => m.id === newest)).toMatchObject({ author: { global_name: expect.stringContaining('Sam’s agent') } })
   // He reads it, and the thread it names is no link of this one, now or after a restart.
   expect(JSON.stringify(await robin.device.json(`/client/channels/${thread}/messages`))).toContain('Friendly words')
   const candidates = (l: unknown) => (l as { candidates: Map<string, unknown> }).candidates

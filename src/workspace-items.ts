@@ -192,10 +192,7 @@ export class WorkspaceItems {
     if (channel?.archived && !mail) throw new HttpError(409, 'This thread is archived')
     // A Briefing's Send: kept once its agent takes it, and only once per version.
     const machine = String(item['machine']).toLowerCase()
-    // A component click needs a message: the newest of the hub bot's in the thread that carries no board.
-    const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
-    const carriers = this.hub.boards.carriers(recent.map((r) => r.id))
-    const target = recent.find((r) => !carriers.has(r.id))
+    const target = await this.hub.boards.pressedOn(thread)
     if (!target) throw new HttpError(409, 'The agent has no message in this thread')
     const action: Action = { thread, item: id, v, attachment: String(item['attachment']), name, data: body['data'] ?? null, user: userId, machine, at: performance.now(), ...(mail && { mail }) }
     if (!(await this.currentAction(action))) throw new HttpError(409, 'Open the current page before sending')

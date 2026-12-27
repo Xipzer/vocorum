@@ -822,10 +822,7 @@ export class AgentQueues {
           return { customId, result: String(result) }
         }
       }
-      // A component click needs a message; the newest of the hub bot's in the thread that carries no board.
-      const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
-      const carriers = this.hub.boards.carriers(recent.map((r) => r.id))
-      const target = recent.find((r) => !carriers.has(r.id))
+      const target = await this.hub.boards.pressedOn(thread)
       if (!target) throw new QueueRefused(409, 'The agent has no message in this thread', 'not-current')
       return {
         customId,

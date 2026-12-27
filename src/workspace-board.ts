@@ -4,6 +4,7 @@
 // count, and its file opens only for who may read the thread. The tables are never dropped.
 import fs from 'node:fs'
 import path from 'node:path'
+import { NOT_A_FRIENDS } from 'discord-digital-twin/src/serializers'
 import { P, THREAD_TYPES } from './access.ts'
 import { boardText } from './board-text.ts'
 import { blockOf, readBoard } from './board-blocks.ts'
@@ -101,6 +102,13 @@ export class WorkspaceBoards {
   // Those of these messages that carry a Board.
   carriers(ids: string[]) {
     return new Set(ids.filter((id) => this.carrying.has(id)))
+  }
+
+  /** What a press of the hub's own goes with, as a component click needs a message and the bot is given it whole: the newest of
+   *  the hub bot's in the thread that carries no Board and is not a friend's agent's. */
+  async pressedOn(thread: string) {
+    const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId, ...NOT_A_FRIENDS }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
+    return recent.find((r) => !this.carrying.has(r.id))
   }
 
   // The message that carries this thread's Board.
