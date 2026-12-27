@@ -4,6 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, overlayOn, startFold, type Fold } from './fold-kit.ts'
+import { liftOff, stroke } from './touch-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
@@ -47,14 +48,83 @@ for (const [name, size, storage] of [['upright', PHONE, {}], ['on its side', SID
     } finally { await p.context().close() }
   }, 60_000)
 
-test.skipIf(!behaviour)('what moves for ever in it stands still until it is open', async () => {
+// Beneath the other pane each is drawn, and the browser takes it for seen: what goes on by itself had the page at work for it.
+test.skipIf(!behaviour)('what goes on for ever in the pane beneath rests: signs, the seconds of a run and of a job', async () => {
+  const at = f.demo.thread, typing = setInterval(() => void at.sendTyping().catch(() => {}), 3000)
+  await at.sendTyping()
+  const job = (await at.send('**A build** \u00b7 running')).id
+  const put = await fetch(`${f.origin}/hub/jobs/${at.id}/build`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ label: 'A build', detail: 'linking', message_id: job }) })
+  expect(put.status).toBeLessThan(300)
+  const p = await f.page(PHONE, {}, { touch: true })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${at.id}`)
+    await p.locator('.status-line .working-for').waitFor()
+    await p.locator('.job-card .job-fresh', { hasText: 'Running for' }).waitFor()
+    // One of the app's signs put in each pane, for one that is there whatever the demo's agents do.
+    const sign = (pane: string, name: string) => p.evaluate(([pane, name]) => {
+      const el = document.createElement('span')
+      el.className = `working-dots ${name}`
+      el.innerHTML = '<i></i><i></i><i></i>'
+      document.querySelector(`.app > ${pane}`)!.append(el)
+    }, [pane, name] as const)
+    for (const pane of ['.chat', '.sidebar']) await sign(pane, 'early')
+    const goes = (pane: string) => p.evaluate((pane) => {
+      const all = document.querySelector(`.app > ${pane}`)!.getAnimations({ subtree: true }).filter((a) => a.effect!.getComputedTiming().iterations === Infinity && !(a.effect as KeyframeEffect).target!.hasAttribute('data-unseen'))
+      const on = all.filter((a) => a.playState === 'running').length
+      return all.length < 3 ? 'none there' : on === all.length ? 'all' : on ? `${on} of ${all.length}` : 'none'
+    }, pane)
+    const seconds = () => p.evaluate(() => ['.working-for', '.job-card .job-fresh'].map((s) => document.querySelector(`.app > .chat ${s}`)!.textContent!))
+    /** How many of the two went on in the time. */
+    const counted = async (ms: number) => { const was = await seconds(); await p.waitForTimeout(ms); return (await seconds()).filter((x, i) => x !== was[i]).length }
+
+    await expect.poll(() => goes('.sidebar')).toBe('none')
+    expect(await goes('.chat')).toBe('all')
+    expect(await counted(2200)).toBe(2)
+
+    await p.locator('.chat-header .menu').first().tap()
+    await p.locator('.sidebar.open').waitFor()
+    await expect.poll(() => goes('.chat')).toBe('none')
+    expect(await goes('.sidebar')).toBe('all')
+    // What starts there now rests too.
+    await sign('.chat', 'late')
+    await expect.poll(() => p.locator('.chat .late > i[data-rests]').count()).toBe(3)
+    expect(await counted(2500)).toBe(0)
+
+    // A finger brings the chat: it goes on from the first of it that shows, and rests again if it is let back.
+    const old = await seconds()
+    const drag = async (px: number) => stroke(p, { x: 330, y: 400 }, 'left', [[12, 16], [30, 32], [60, 48], [px, 64], [px, 400]], true)
+    await drag(80)
+    await expect.poll(() => goes('.chat')).toBe('all')
+    expect(await goes('.sidebar')).toBe('all')
+    for (const [i, now] of (await seconds()).entries()) expect(now).not.toBe(old[i])
+    await liftOff(p)
+    await expect.poll(() => goes('.chat')).toBe('none')
+    expect(await p.locator('.sidebar.open').count()).toBe(1)
+    const rested = await seconds()
+    await p.waitForTimeout(1500)
+    expect(await seconds()).toEqual(rested)
+
+    await drag(250)
+    await liftOff(p)
+    await p.locator('.sidebar.open').waitFor({ state: 'detached' })
+    await expect.poll(() => goes('.sidebar')).toBe('none')
+    expect(await goes('.chat')).toBe('all')
+    expect(await counted(2200)).toBe(2)
+    expect(await p.locator('.app > .chat [data-rests]').count()).toBe(0)
+  } finally { clearInterval(typing); await p.context().close() }
+}, 90_000)
+
+// Said on the pane it would be inherited by all in it, which would be styled anew as he opens a chat or goes Back.
+test.skipIf(!behaviour)('no more is styled anew for that than what moves', async () => {
   const p = await chat(PHONE)
   try {
-    const ambient = () => p.locator('.app > .sidebar').evaluate((el) => getComputedStyle(el).getPropertyValue('--ambient').trim())
-    expect(await ambient()).toBe('paused')
+    const ambient = (pane: string) => p.locator(`.app > ${pane}`).evaluate((el) => getComputedStyle(el).getPropertyValue('--ambient').trim())
+    expect(await ambient('.sidebar')).not.toBe('paused')
     await p.locator('.chat-header .menu').first().click()
     await p.locator('.sidebar.open').waitFor()
-    expect(await ambient()).not.toBe('paused')
+    await p.waitForTimeout(600)
+    expect(await ambient('.chat')).not.toBe('paused')
   } finally { await p.context().close() }
 }, 60_000)
 

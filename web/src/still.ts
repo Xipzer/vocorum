@@ -17,7 +17,8 @@
 // window is used, from where it held.
 //
 // Nor does it run where it is out of view: the outlines above nearly every chat, which stand for the page before the
-// one that is loaded, a busy thread further down the list. Its element carries data-unseen meanwhile.
+// one that is loaded, a busy thread further down the list. Its element carries data-unseen meanwhile. Under a phone's
+// other pane (pane-rest.ts) it carries data-rests.
 
 export const AMBIENT_HZ = 60
 export const FAST_HZ = 120
@@ -29,6 +30,22 @@ const MOMENT_MS = 1000
 const ROUND_MS = 60_000
 
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
+
+// Said on each that moves and not on the pane: --ambient is inherited, and all in the pane would be styled anew for it
+// as he opens or leaves a chat.
+const under = new WeakSet<Element>()
+const goUnder = (animations: Animation[]) => { for (const a of animations) if (endless(a)) (a.effect as KeyframeEffect | null)?.target?.setAttribute('data-rests', '') }
+/** Endless motion in `pane` stands still, also what starts there meanwhile. */
+export function stillIn(pane: Element, on: boolean) {
+  if (under.has(pane) === on) return
+  if (on) {
+    under.add(pane)
+    goUnder(pane.getAnimations({ subtree: true }))
+  } else {
+    under.delete(pane)
+    for (const el of pane.querySelectorAll('[data-rests]')) el.removeAttribute('data-rests')
+  }
+}
 
 // React listens for every event at its root, asked for or not. Once anything hears an animation's rounds end, Chromium
 // brings the page in for some four frames at the end of each, for every endless one, also those its compositor runs
@@ -130,6 +147,8 @@ export function installStill(root: HTMLElement = document.documentElement) {
     const el = e.target
     if (!(el instanceof Element)) return
     const animations = el.getAnimations({ subtree: true })
+    const pane = el.closest('[data-covered]')
+    if (pane && under.has(pane)) goUnder(animations)
     watch(animations)
     lengthen(animations)
     take(animations)

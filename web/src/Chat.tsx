@@ -32,6 +32,7 @@ import { sampledEnds } from './run-clock.ts'
 import type { Ends } from '../../src/ends.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
 import { eachSecond } from './seconds.ts'
+import { whileChatShows } from './pane-rest.ts'
 import { duration } from '../../src/duration.ts'
 import { shownState, useInBackground } from './background.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
@@ -2625,7 +2626,8 @@ function WorkingFor({ work, line, going }: { work: Work; line: RunLine; going: b
     if (!going) return
     const say = () => line.says(now.current.began(), now.current.elapsed())
     say()
-    const stop = eachSecond(() => now.current.elapsed(), () => { tick((n) => n + 1); say() })
+    const turn = () => { tick((n) => n + 1); say() }
+    const stop = whileChatShows(() => eachSecond(() => now.current.elapsed(), turn), turn)
     return () => { stop(); line.goes() }
   }, [line, going])
   const ran = useRef(0)

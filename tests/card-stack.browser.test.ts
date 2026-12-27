@@ -56,6 +56,8 @@ for (const theme of ['dark', 'vocorum'])
         await p.screenshot({ path: `${process.env['SHOTS_TO']}/${process.env['STAGE'] ?? 'after'}-stack.png` })
       }
       expect(await under(p, '.sheet.self-sheet')).toEqual({ under: true, scale: '0.94', dim: 'brightness(0.71)' })
+      // Only that: what is said for all in it would style the whole card anew as it steps back.
+      expect(await profile.evaluate((el) => getComputedStyle(el).getPropertyValue('--ambient'))).toBe('')
       // Settings brings no dark of its own over it: the profile is as bright as Discord's, 71%.
       await flat(true)
       const [low, high] = [await top('.sheet.self-sheet'), await top('.settings-layer.phone')]

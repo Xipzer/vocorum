@@ -20,12 +20,11 @@
     transform: none;
   }
   /* Closed it lies ready beneath the chat, where the slide uncovers it: off the screen it was first
-     drawn as the finger set off, and that was the longest frame of a swipe back. What moves for ever
-     in it stands still there. A browser's keyboard cuts the chat off above it: there it goes aside. */
+     drawn as the finger set off, and that was the longest frame of a swipe back. A browser's
+     keyboard cuts the chat off above it: there it goes aside. */
   html:not([data-keyboard='open']) .sidebar:not(.open):has(~ .chat) {
     transform: none;
     z-index: 0;
-    --ambient: paused;
   }
   /* On its side the chat leaves the notch's strips free: the list reaches into them as the chat moves. */
   @media (orientation: landscape) {

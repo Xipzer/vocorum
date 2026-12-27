@@ -179,10 +179,12 @@ html[data-motion='reduce'] .message.highlight::before {
    while the app's window is not the one in use, as Discord holds its animations. Each frame of
    such motion makes the screen draw again at its full rate: on his 3440 by 1440 screen beside
    other work, a few busy agents kept the GPU drawing all day. data-still is set by still.ts, and
-   data-unseen on one that is out of view; each endless animation reads --ambient (tests/stylesheets.test.ts holds
-   every one to it). */
+   data-unseen on one that is out of view, data-rests on one in a phone's covered pane
+   (pane-rest.ts); each endless animation reads --ambient (tests/stylesheets.test.ts holds every
+   one to it). */
 html[data-still],
-[data-unseen] {
+[data-unseen],
+[data-rests] {
   --ambient: paused;
 }
 

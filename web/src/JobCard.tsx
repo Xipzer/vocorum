@@ -23,6 +23,7 @@ import { Unread } from './LoadingRows.tsx'
 import { foldTheirs } from './unfold.ts'
 import { workName } from './work-names.ts'
 import { every } from './seconds.ts'
+import { whileChatShows } from './pane-rest.ts'
 export { legacyOutcome } from './job-outcome.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
@@ -32,7 +33,8 @@ function useTick(on: boolean) {
   const [, tick] = useState(0)
   useEffect(() => {
     if (!on) return
-    return every(1000, () => tick((n) => n + 1))
+    const turn = () => tick((n) => n + 1)
+    return whileChatShows(() => every(1000, turn), turn)
   }, [on])
 }
 const at = (ms: number) => clock(new Date(ms).toISOString())

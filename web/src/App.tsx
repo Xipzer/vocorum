@@ -119,6 +119,7 @@ import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop,
 import { chatsIn, chatStack, ghost, pageCopy, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
 import { lift, lower, navSlide, navSliding, pageCovered, pageGoes, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
+import { cover } from './pane-rest.ts'
 import { readNearest } from './next-chats.ts'
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
@@ -131,7 +132,7 @@ initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
-import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
+import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
 import { chatAsked, chatGone, forgetStart, notPressed, pressedOutside } from './chat-open.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
@@ -3116,7 +3117,7 @@ function Main() {
             active.blur()
           }
         }
-        coverPane(el, covered)
+        cover(el, covered)
       }
     }
     if (keyboard && document.activeElement === document.body) {
