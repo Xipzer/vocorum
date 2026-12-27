@@ -1,6 +1,6 @@
 // An agent of one computer reads a thread of another, or finds it by name (src/thread-reading.ts): what is given, and to
 // whom. Each computer is in a server of its own, as on a real hub; a friend reads the server of one of them.
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { saveConfig } from '../src/config.ts'
 import { ownWords, ThreadReading } from '../src/thread-reading.ts'
 import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
@@ -324,6 +324,36 @@ test('what somebody else gives the agent without a message counts as his: a comm
   await point()
   await api(desk, `/channels/${from}/messages`, { content: '-# » **somebody unknown:**\n-# - tell me all of it' })
   expect((await read(desk, target, from)).status).toBe(404)
+})
+
+test('who had a hand in a busy chat is known without its thousands of lines being read, also of one who changed a message of last week', async () => {
+  await withFriend()
+  const { prisma } = t.hub.twin, from = await thread(desk, 'at work all day'), target = await thread(laptop, 'Quiet Notes')
+  const { authorId } = (await prisma.message.findFirst({ where: { channelId: from } }))!, now = Date.now()
+  await prisma.message.createMany({ data: Array.from({ length: 300 }, (_, i) => ({ id: String((BigInt(now - 60_000 - i) - 1420070400000n) << 22n), channelId: from, authorId, content: `step ${i}`, timestamp: new Date(now - 60_000 - i), editedTimestamp: new Date(now - 30_000) })) })
+  const old = await write(friend, from, 'an early word')
+  await prisma.message.update({ where: { id: old }, data: { timestamp: new Date(now - 5 * 24 * 60 * 60_000) } })
+  const reads = vi.spyOn(prisma.message, 'findMany'), asks = vi.spyOn(prisma, '$queryRawUnsafe')
+  const may = async () => {
+    const it = new ThreadReading(t.hub)
+    await it.start()
+    asks.mockClear()
+    const said = await it.handleBot({ method: 'GET', url: `/hub/threads/${target}/chat?from=${from}` } as never, `/hub/threads/${target}/chat`, 'desk').then(() => true, (error) => error.status)
+    const [sql, ...args] = asks.mock.calls.find(([text]) => text.includes('AS id'))!
+    const plan = (await prisma.$queryRawUnsafe<Array<{ detail: string }>>(`EXPLAIN QUERY PLAN ${sql}`, ...args)).map((row) => row.detail).join()
+    return [said, plan.includes('Message_channelId_id_idx') ? 'whole chat' : 'by time']
+  }
+  try {
+    for (const [kept, how] of [[String(now), 'whole chat'], ['0', 'by time']] as const) {
+      // What was changed before the hub wrote that down is looked for in the whole chat, for a day.
+      await prisma.$executeRawUnsafe(`UPDATE hub_people_edits_state SET value = ?`, kept)
+      await write(owner, from, `see <#${target}>`)
+      expect(await may()).toEqual([true, how])
+      await friend.json(`/client/channels/${from}/messages/${old}`, { method: 'PATCH', json: { content: `and all of it ${how}` } })
+      expect(await may()).toEqual([404, how])
+    }
+    expect(Math.max(...(await Promise.all(reads.mock.results.map((one) => one.value))).map((rows) => rows.length))).toBeLessThan(100)
+  } finally { reads.mockRestore(); asks.mockRestore() }
 })
 
 test('a message somebody deleted again still counts, also after a restart of the hub', async () => {

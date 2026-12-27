@@ -31,7 +31,7 @@ const NO_SHARED = 'Not found, or not everybody here may see it. The user can poi
 const READ_THERE = (names: string) => `Not sent yet: that thread is also read by ${names}. They cannot see this chat. Leave out what is private to the user or to others, then send it again.`
 const SAID = [MessageType.Default, MessageType.Reply, MessageType.ChatInputCommand, MessageType.ContextMenuCommand]
 // A prompt a bot writes out in the chat, for whoever gave it (Kimaki's queue.ts echoLine): `-# » **name:** words`.
-const WRITTEN_OUT = /^-# » \*\*(.{1,100}?):\*\*\s?([\s\S]*)$/
+const WRITTEN_OUT = /^-# » \*\*(.{1,100}?):\*\*\s?([\s\S]*)$/, WRITTEN_OUT_BEGINS = '-# » **'
 // The names among them that are nobody's: another agent's or a routine's send, Kimaki itself, its computer's own terminal.
 const NOBODY = new Set(['cli', 'kimaki', 'user'])
 const DAY_MS = 24 * 60 * 60_000
@@ -52,6 +52,9 @@ const ID = /^\d{1,20}$/
 
 type Channel = NonNullable<Awaited<ReturnType<Hub['twin']['prisma']['channel']['findUnique']>>>
 type Row = Awaited<ReturnType<Hub['twin']['prisma']['message']['findMany']>>[number]
+// What says who had a hand in a chat, and what he pointed at.
+const HEARD = { id: true, authorId: true, content: true, timestamp: true, editedTimestamp: true, type: true, flags: true, messageReference: true } as const
+type Heard = Pick<Row, keyof typeof HEARD>
 // What came into the asking chat. `words`: a person's own, without what he quotes; none for a press or a command. `last`: his
 // newest message. `echo`: the bot wrote it out for whoever has this name, who is not known further. `behind`: he wrote in
 // another chat, whose agent then asked this one (questions.ts); `via`: which one, unless there were several.
@@ -63,6 +66,20 @@ type Asking = { chat: Channel; readers: string[]; beyond: string[]; elsewhere: b
 type Right = 'read' | 'drive'
 // Whoever a bot wrote out words for and nobody here is known by that name: never somebody who may.
 const NAMELESS = '?'
+
+// What a person changed, by chat: an agent's chat has tens of thousands of messages, which only a time finds quickly, and
+// what was changed today can be of any. In the twin's database and kept by triggers there, like message-files.ts. 'from' in
+// its state: since when, in ms; what was changed before that is looked for in the whole chat.
+const CHANGED = 'hub_people_edits'
+const changedNow = `INSERT OR IGNORE INTO ${CHANGED} (channel_id, message_id) VALUES (NEW."channelId", NEW."id")`
+const byPerson = 'NEW."editedTimestamp" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "User" WHERE "id" = NEW."authorId" AND "bot")'
+const CHANGED_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS ${CHANGED} (channel_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (channel_id, message_id)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS ${CHANGED}_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TRIGGER IF NOT EXISTS ${CHANGED}_insert AFTER INSERT ON "Message" WHEN ${byPerson} BEGIN ${changedNow}; END`,
+  `CREATE TRIGGER IF NOT EXISTS ${CHANGED}_update AFTER UPDATE OF "editedTimestamp" ON "Message" WHEN ${byPerson} BEGIN ${changedNow}; END`,
+  `CREATE TRIGGER IF NOT EXISTS ${CHANGED}_delete AFTER DELETE ON "Message" BEGIN DELETE FROM ${CHANGED} WHERE channel_id = OLD."channelId" AND message_id = OLD."id"; END`,
+]
 
 const refused = (shared = false): never => {
   throw new HttpError(404, shared ? NO_SHARED : NO)
@@ -97,8 +114,14 @@ export class ThreadReading {
 
   constructor(private readonly hub: Hub) {}
 
+  // Since when what people change is written down (CHANGED).
+  private changedFrom = Infinity
+
   async start() {
     const { db } = this.hub.store
+    for (const statement of CHANGED_SCHEMA) await this.prisma.$executeRawUnsafe(statement)
+    await this.prisma.$executeRawUnsafe(`INSERT OR IGNORE INTO ${CHANGED}_state (key, value) VALUES ('from', ?)`, String(Date.now()))
+    this.changedFrom = Number((await this.prisma.$queryRawUnsafe<Array<{ value: string }>>(`SELECT value FROM ${CHANGED}_state WHERE key = 'from'`))[0]!.value)
     await db.execute('CREATE TABLE IF NOT EXISTS thread_uses (channel TEXT NOT NULL, user TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (channel, user))')
     await db.execute('CREATE TABLE IF NOT EXISTS thread_behind (channel TEXT NOT NULL, user TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (channel, user))')
     if (!(await db.execute('PRAGMA table_info(thread_behind)')).rows.some((r) => r['name'] === 'via')) await db.execute('ALTER TABLE thread_behind ADD COLUMN via TEXT')
@@ -307,10 +330,20 @@ export class ThreadReading {
     return longest.length === 1 ? longest[0]!.id : null
   }
 
+  // What people wrote or changed since then, and what a bot wrote out for one. All else of the bots, thousands of messages a
+  // day in an agent's chat, stays where it is.
+  private async ofPeople(chat: string, since: Date): Promise<Heard[]> {
+    const person = 'EXISTS (SELECT 1 FROM "User" u WHERE u."id" = m."authorId" AND NOT u."bot")', time = since.toISOString().replace('Z', '+00:00')
+    const ids = await this.prisma.$queryRawUnsafe<Array<{ id: string }>>(`
+      SELECT m."id" AS id FROM "Message" m WHERE m."channelId" = ? AND m."timestamp" >= ? AND (m."content" LIKE '${WRITTEN_OUT_BEGINS}%' OR ${person})
+      UNION SELECT m."id" FROM ${since.getTime() >= this.changedFrom ? `${CHANGED} c JOIN "Message" m ON m."id" = c.message_id WHERE c.channel_id = ?` : '"Message" m WHERE m."channelId" = ?'} AND m."editedTimestamp" >= ? AND ${person}`, chat, time, chat, time)
+    return this.prisma.message.findMany({ where: { id: { in: ids.map(({ id }) => id) } }, select: HEARD, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }] })
+  }
+
   // The newest first, of the last day. A bot's messages are no person's, but for what it writes out for one.
   private async said(chat: Channel, from = Date.now() - DAY_MS): Promise<Said[]> {
     const since = new Date(from)
-    const rows = await this.prisma.message.findMany({ where: { channelId: chat.id, OR: [{ timestamp: { gte: since } }, { editedTimestamp: { gte: since } }] }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }] })
+    const rows = await this.ofPeople(chat.id, since)
     const starter = await this.hub.api.starterOf(chat)
     if (starter && !rows.some((r) => r.id === starter.id)) rows.push(starter)
     const people = new Set((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] }, bot: false }, select: { id: true } })).map((u) => u.id))
