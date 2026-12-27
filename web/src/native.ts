@@ -59,6 +59,14 @@ export function shareOrigin(): string {
   return (native && info?.origin) || location.origin
 }
 
+/** Whether a name leads to the very computer that asks for it. */
+export const ownComputer = (hostname: string) => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname)
+/** The page is open in a browser on the hub's own computer, and no network lies between them. In the app every page has such an
+ *  address, wherever its hub is. */
+const atHub = () => !native && ownComputer(location.hostname)
+/** Whether a missing network is why the hub does not answer. */
+export const noNetwork = () => navigator.onLine === false && !atHub()
+
 export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean) => void, onStatus: (online: boolean) => void): () => void {
   let closed = false
   void core().then(({ Channel, invoke }) => {

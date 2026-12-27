@@ -12,6 +12,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { onMissed } from './api.ts'
+import { noNetwork } from './native.ts'
 import { store } from './store.ts'
 
 // `unsure`: it looks like one of them, and not for long enough to say so. Nothing is called a fault yet.
@@ -34,7 +35,7 @@ const listeners = new Set<() => void>()
 const gone = () => { const { state, online, eventsClosed, keptAt } = store.data; return Boolean(state) && !online && (Boolean(eventsClosed) || keptAt !== undefined) }
 const seen = (now: number): WhyAway | null => {
   if (!gone()) return null
-  if (down || navigator.onLine === false) return 'offline'
+  if (down || noNetwork()) return 'offline'
   if (noTailnet) return 'no-tailnet'
   if (refusedSince) return now - refusedSince >= REFUSED_MS ? 'stopped' : 'unsure'
   if (store.data.state?.hub_computer?.sleeps !== true) return null

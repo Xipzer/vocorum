@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, onTestFinished, test } from 'vitest'
 import { chromium } from 'playwright-core'
-import { LOGIN, listedThread, rewriteState, visit, NO_CHAT, withNetwork } from './helpers.ts'
+import { LOGIN, listedThread, rewriteState, visit, NO_CHAT } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { panels, png, shots, ready, t, hub, demo, browser, page, origin, sessionsDb, refreshLinks, NEUTRAL, expectFill, checkCardEdge } from './panels-kit.ts'
 
@@ -1198,7 +1198,6 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   await ctx.close()
   const off = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: stored })
   const q = await off.newPage()
-  await withNetwork(q)
   await q.routeWebSocket(/client\/events/, (ws) => ws.close())
   await q.route('**/client/auth/status', (r) => (r.request().method() === 'HEAD' ? r.abort() : r.fallback()))
   await visit(q, `${origin}/#/c/${demo.kimaki.id}`)

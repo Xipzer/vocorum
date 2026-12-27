@@ -4,7 +4,7 @@
 // ever framed from an address that has not answered, and one that is open is never loaded again for it. The app has an
 // address of its own for them already (native.ts workspaceUrl).
 
-import { native } from './native.ts'
+import { native, noNetwork } from './native.ts'
 import { store } from './store.ts'
 
 const KEPT = 'pages:reached'
@@ -44,7 +44,7 @@ export function pagesOrigin(): string | null {
   const origin = store.data.state?.pages_origin
   if (native || !origin) return null
   // Without a network nothing can answer, and what the browser kept of a page is kept under this address.
-  if (!navigator.onLine) return kept() === origin ? origin : null
+  if (noNetwork()) return kept() === origin ? origin : null
   ask(origin)
   return reached === origin ? origin : null
 }

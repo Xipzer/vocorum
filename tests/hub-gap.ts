@@ -27,8 +27,8 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
   let tell = (_frame: string) => {}, down = false
   const tries: number[] = []
   const hello = (raw: string | Buffer) => void ((JSON.parse(String(raw)) as { t: string }).t === 'HELLO' && hellos++)
-  await withNetwork(p)
   if (ios) {
+    await withNetwork(p)
     const cookie = (await p.context().cookies(f.origin.replace('http:', 'https:'))).map((c) => `${c.name}=${c.value}`).join('; ')
     await p.routeWebSocket('**/client/events', (client) => {
       let hub: WebSocket | null = null

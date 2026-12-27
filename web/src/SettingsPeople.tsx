@@ -12,7 +12,7 @@ import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
-import { native, shareOrigin } from './native.ts'
+import { native, ownComputer, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { useRowsGlide } from './rows-glide.ts'
@@ -238,7 +238,7 @@ function QrCode({ text }: { text: string }) {
 }
 
 const ONLY_HERE = 'Only this computer reaches the hub. Others need a private network first, such as Tailscale.'
-const here = (origin: string) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(origin).hostname)
+const here = (origin: string) => ownComputer(new URL(origin).hostname)
 
 /** A code to send to `to`, with what brings the other device in: the hub's setup page, which the app's camera takes too,
  *  or this page's own address where the hub has no such page. `onAnew`: another, once it ran out. */
