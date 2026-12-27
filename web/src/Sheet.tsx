@@ -910,6 +910,16 @@ export const nameMenu = (open: ((at: { x: number; y: number }, el: Element) => v
   open({ x: e.clientX, y: e.clientY }, e.currentTarget)
 }
 
+// Where a finger is on what it was given. A browser gives a row also the finger that comes down beside it, between two of
+// them, as it does the tap: that one is at the row's nearest place, clear of its round corners.
+const ROUND = 12
+function placeOn(el: Element, at: { x: number; y: number }) {
+  const hit = (p: { x: number; y: number }) => el.contains(document.elementFromPoint(p.x, p.y)) && p
+  const r = el.getBoundingClientRect()
+  const into = (v: number, from: number, size: number) => { const edge = Math.min(ROUND, size / 2); return Math.min(Math.max(v, from + edge), from + size - edge) }
+  return hit(at) || hit({ x: into(at.x, r.left, r.width), y: into(at.y, r.top, r.height) })
+}
+
 export function usePress(onPress: (at: { x: number; y: number }) => void, lifetime?: () => AbortSignal, { within = false }: { within?: boolean } = {}) {
   // The wait for the hold (gesture.ts longPress), and what calls it off.
   const waiting = useRef<(() => void) | null>(null)
@@ -944,11 +954,12 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
       }
       // A second finger on the same thing: a pinch, which the arbiter ends the wait for as well.
       if (start.current) return cancel()
-      const at = (start.current = { x: e.clientX, y: e.clientY })
+      const at = { x: e.clientX, y: e.clientY }, source = e.currentTarget, on = placeOn(source, at)
+      if (!on) return
+      start.current = at
       // Timed from this touch: the last input of any kind (perf.ts) can be another finger, or the
       // lift of a tap that closed a sheet, which made a 545 ms press read 72 ms (row X084).
       const touch = { timeStamp: e.timeStamp }
-      const source = e.currentTarget
       const granted = grantGuard()
       const held = lifetime?.()
       const lit = window.setTimeout(() => source.setAttribute('data-pressing', ''), LIGHT_MS)
@@ -963,17 +974,17 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
         const unlight = light.current
         light.current = null
         cancel()
+        fired.current = true
+        swallowRelease()
+        // A still finger can outlive a permission change or a list moving
+        // underneath it. Consume the release without opening the old actions.
+        if (held?.aborted || !granted() || !source.contains(document.elementFromPoint(on.x, on.y))) return unlight?.()
         if (unlight) {
           const lift = new AbortController()
           const end = () => { lift.abort(); unlight() }
           window.addEventListener('pointerup', end, { capture: true, signal: lift.signal })
           window.addEventListener('pointercancel', end, { capture: true, signal: lift.signal })
         }
-        fired.current = true
-        swallowRelease()
-        // A still finger can outlive a permission change or a list moving
-        // underneath it. Consume the release without opening the old actions.
-        if (held?.aborted || !granted() || !source.contains(document.elementFromPoint(at.x, at.y))) return
         haptic('medium')
         mark('press-sheet', { at: touch })
         onPress(at)

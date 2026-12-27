@@ -61,6 +61,10 @@ beforeAll(async () => {
           <HoldRow label={name} actions={[{ id: 'remove', label: 'Remove', icon: 'close', tone: 'destructive', quick: true, run: () => window.log.push(name) }]}>
             <span className="low-words" style={{ fontSize: s.size, lineHeight: '16px' }}><small style={{ fontSize: 10 }}>Mon</small> Words of {name}<span className="visually-hidden" style={{ fontSize: 30 }}>For a screen reader</span></span>
           </HoldRow>
+        </li>)}</ul>
+        {/* Two cards with a gap between them, which can move away under a finger. */}
+        <ul className="cards" style={{ listStyle: 'none', margin: '40px 20px', padding: 0, display: 'grid', gap: 12, translate: '0 ' + (s.down ?? 0) + 'px' }}>{s.cards && ['card one', 'card two'].map((name) => <li key={name}>
+          <HoldRow card label={name} actions={[{ id: 'open', label: 'Open', run: () => window.log.push(name) }]}><span style={{ padding: 20 }}>{name}</span></HoldRow>
         </li>)}</ul></>
       }
       createRoot(document.querySelector('#root')).render(<Host />)
@@ -198,6 +202,43 @@ check('what keeps its own touch keeps its own hold and menu; a disabled row has 
   await setRow({ disabled: false })
   await hold(p.locator('.plain'))
   await menu().waitFor()
+})
+
+// The browser gives a finger that comes down between two rows to the nearest, as it does a tap: that row lit, and no menu came.
+check('a finger between two rows: the one that lights is the one whose menu comes; one that moved away meanwhile goes dark', async () => {
+  await launch()
+  await setRow({ cards: true })
+  const cards = p.locator('.cards .hold-row')
+  await cards.nth(1).waitFor()
+  const [one, two] = [(await cards.nth(0).boundingBox())!, (await cards.nth(1).boundingBox())!]
+  const lit = () => cards.evaluateAll(all => all.map(el => el.matches('[data-pressing]')))
+  const c = await p.context().newCDPSession(p)
+  const down = (x: number, y: number) => c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  const up = async () => { await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(350) }
+  // Under the first, over the second, and past a round corner of each.
+  for (const [x, y, n] of [[one.x + 120, one.y + one.height + 3, 0], [two.x + 120, two.y - 3, 1], [one.x - 3, one.y + one.height + 3, 0], [two.x + two.width + 3, two.y - 3, 1]] as const) {
+    await down(x, y)
+    await expect.poll(lit, { message: `lit, ${x} ${y}` }).toEqual([n === 0, n === 1])
+    await menu().waitFor()
+    expect(await menu().locator('.sheet-title').innerText()).toBe(['card one', 'card two'][n])
+    await up()
+    expect(await lit()).toEqual([false, false])
+    await p.keyboard.press('Escape')
+    await menu().waitFor({ state: 'detached' })
+  }
+  // On the row or beside it, a list that moves on takes the row from under the finger.
+  for (const y of [one.y + 10, one.y + one.height + 3]) {
+    await down(one.x + 120, y)
+    await expect.poll(lit).toEqual([true, false])
+    await setRow({ down: 200 })
+    await expect.poll(lit, { message: `dark, ${y}` }).toEqual([false, false])
+    expect(await p.locator('.sheet').count()).toBe(0)
+    await up()
+    expect(await p.locator('.sheet').count()).toBe(0)
+    await setRow({ down: 0 })
+  }
+  await c.detach()
+  expect(await log()).toEqual([])
 })
 
 check('the lift that ends a hold on a button presses nothing; a tap still does', async () => {
