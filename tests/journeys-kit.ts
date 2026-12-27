@@ -159,6 +159,11 @@ export async function asApp(f: Fold, device: Device, { theme = 'dark' }: { theme
   await p.addInitScript(() => {
     const w = window as unknown as { __buzz: unknown[] }
     w.__buzz = []
+    const touched: unknown[] = (window as unknown as { __touched: unknown[] }).__touched = []
+    for (const type of ['touchstart', 'touchend', 'touchcancel', 'pointercancel', 'click', 'hashchange']) addEventListener(type, (e) => {
+      const el = e.target instanceof Element ? e.target : null
+      touched.push([Math.round(performance.now()), type, el ? el.closest('[data-nav]')?.getAttribute('data-nav') ?? `${el.tagName} ${el.getAttribute('class')}` : location.hash])
+    }, { capture: true, passive: true })
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (pattern: unknown) => { w.__buzz.push(pattern); return true } })
   })
   const errors: string[] = []
@@ -303,6 +308,12 @@ export async function sane(p: Page, errors: string[], what: string, { chat = fal
   return s
 }
 
+/** What the page showed as a step failed, and the last touches it had: a round keeps no picture, and most such a step is red by chance. */
+const stood = (page: Page) => Promise.race([page.evaluate(() => {
+  const q = (css: string) => document.querySelector(css), cut = (el: Element | null) => el?.outerHTML.slice(0, 160)
+  return `on the page: ${JSON.stringify({ hash: location.hash, list: Boolean(q('.sidebar.open')), server: q('.sidebar .side-title-pill')?.textContent, chat: q('.chat-header .chat-title')?.textContent, messages: document.querySelectorAll('.chat-history .message').length, start: cut(q('.chat .channel-start')), history: cut(q('.chat-history')), box: Boolean(q('.composer textarea')), layers: document.querySelectorAll('.sheet-layer').length, nav: document.documentElement.getAttributeNames(), touched: (window as unknown as { __touched?: unknown[] }).__touched?.slice(-14) })}`
+}).catch((e: Error) => `the page does not answer: ${e.message}`), new Promise<string>((go) => setTimeout(go, 5000, 'the page does not answer'))])
+
 /** One journey's steps, timed, for JOURNEY_REPORT. A step that throws ends the journey and is reported with it. */
 export function journey(name: string, device: string, page?: Page) {
   const steps: Array<{ step: string; ms: number; ok: boolean; error?: string }> = []
@@ -325,7 +336,7 @@ export function journey(name: string, device: string, page?: Page) {
           fs.mkdirSync(shots, { recursive: true })
           await page.screenshot({ path: `${shots}/${engine}-${device}-${name}-${what}.png`.replace(/[^\w./-]+/g, '-') }).catch(() => {})
         }
-        throw new Error(`${name} on ${device}, at "${what}": ${(e as Error).message}`)
+        throw new Error(`${name} on ${device}, at "${what}": ${(e as Error).message}\n${page ? await stood(page) : ''}`)
       }
     },
     /** Something seen on the way, kept in the report beside the steps. */
