@@ -64,7 +64,7 @@ import { Access, botMayPermit, decidesAgents, P } from './access.ts'
 import { Guests } from './guests.ts'
 import { Shares } from './shares.ts'
 import { GuestViews, onlyReads } from './guest-view.ts'
-import { Members } from './members.ts'
+import { KnownPerson, Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
 import { CatchUp } from './discord/move.ts'
@@ -1708,7 +1708,13 @@ export class Hub {
     const guildIds = Array.isArray(body['guilds']) && body['guilds'].length ? (body['guilds'] as string[]) : [this.options.config.guildId]
     for (const id of guildIds) if (!this.guildIds.has(id)) throw new HttpError(404, `Unknown guild ${id}`)
     if (this.options.config.adminGuildId && guildIds.includes(this.options.config.adminGuildId)) throw new HttpError(400, 'The Admin server is only for you and your admin agent')
-    const invite = (await this.members.invite(this.byHand, guildIds[0]!, { username: body['username'], global_name: body['global_name'] })) as { user: { id: string } }
+    // Somebody who was here comes back only when that is said: the code is a sign-in as them, and the name may be meant for
+    // somebody new.
+    const invite = (await this.members.invite(this.byHand, guildIds[0]!, { username: body['username'], global_name: body['global_name'] }).catch((error: unknown) => {
+      if (!(error instanceof KnownPerson)) throw error
+      if (body['again'] !== true) throw new HttpError(409, `${error.user.name} was here before. To bring them back, with all they wrote, add --again. For somebody new, take another name.`)
+      return this.members.invite(this.byHand, guildIds[0]!, { user_id: error.user.id })
+    })) as { user: { id: string } }
     for (const id of guildIds.slice(1)) await this.community.letIn(id, invite.user.id)
     if (typeof body['tailscale_login'] === 'string' && body['tailscale_login']) {
       await this.store.setProfile(invite.user.id, { tailscaleLogin: body['tailscale_login'] })

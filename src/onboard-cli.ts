@@ -140,7 +140,7 @@ working in <state>/admin. Its tools are only vocorum commands: reading runs, eve
 change shows you the exact command to accept, and anything that widens access is
 a request you approve with your passkey. Nobody else can join the Admin server and
 no other bot can read or post there. status checks all of that.`,
-  invite: `vocorum invite <username> [--server NAME] [--name "Display name"] [--json]
+  invite: `vocorum invite <username> [--server NAME] [--name "Display name"] [--again] [--json]
 
 Brings a friend onto the hub. They get their own server (Friends) unless you pass
 --server, so they never see your machines or their agent sessions. Prints a message
@@ -148,6 +148,7 @@ to send them (what to install, a setup link with a single-use 24-hour code, the
 fingerprint to check) and your part in Tailscale: share this computer with them,
 and optionally limit shared users to Vocorum's ports. Their Tailscale account is
 learned when they pair; afterwards only that account works for them.
+--again brings back somebody you removed, or whose code ran out, with all they wrote.
 See what they can see: vocorum access <username>. Remove: vocorum people remove <username>.`,
   welcome: `vocorum welcome <username> [--json]
 
@@ -478,8 +479,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   if (command === 'invite' || command === 'welcome') {
     const config = requireConfig()
     const username = sub?.toLowerCase()
-    if (!username) throw new Error(`usage: vocorum ${command} <username>${command === 'invite' ? ' [--server NAME] [--name "Display name"]' : ''}`)
-    const { HubAdmin } = await import('./discord/local.ts')
+    if (!username) throw new Error(`usage: vocorum ${command} <username>${command === 'invite' ? ' [--server NAME] [--name "Display name"] [--again]' : ''}`)
+    const { HubAdmin, HubRefused } = await import('./discord/local.ts')
     const { outsideStore } = await import('./store.ts')
     const { FRIENDS_SERVER, invitation, reachable } = await import('./friends.ts')
     reachable(config, flags['local'] === true)
@@ -499,7 +500,9 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         }
         if (!guild) throw new Error(`No server "${wanted}". See: vocorum guilds list`)
         server = guild.name
-        const invited = await admin.call<{ code: string }>('POST', '/admin/people', { username, guilds: [guild.id], ...(str(flags['name']) && { global_name: str(flags['name']) }) }, { tries: 1 })
+        const invited = await admin.call<{ code: string; user: { global_name?: string | null } }>('POST', '/admin/people', { username, guilds: [guild.id], again: flags['again'] === true, ...(str(flags['name']) && { global_name: str(flags['name']) }) }, { tries: 1 })
+          .catch((error: unknown) => { throw error instanceof HubRefused && error.said ? new Error(error.said) : error })
+        if (invited.user.global_name && !str(flags['name'])) flags['name'] = invited.user.global_name
         code = invited.code
       } else {
         const { openTwin } = await import('./discord/local.ts')

@@ -50,7 +50,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // everything the tools send is an upsert.
 // The hub took the request and said no, with its status.
 export class HubRefused extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, /** Its words alone. */ readonly said: string | null = null) {
     super(message)
   }
 }
@@ -83,7 +83,7 @@ export class HubAdmin {
         continue
       }
       const json = (await response.json().catch(() => ({}))) as T & { error?: string }
-      if (!response.ok) throw new HubRefused(`hub ${method} ${route} answered ${response.status}: ${json.error ?? ''}`, response.status)
+      if (!response.ok) throw new HubRefused(`hub ${method} ${route} answered ${response.status}: ${json.error ?? ''}`, response.status, json.error ?? null)
       return json
     }
     throw new Error('The hub is not answering. Start it (vocorum restart) and run this again; it resumes.')

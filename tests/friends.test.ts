@@ -4,7 +4,10 @@
 // alone; removing them forgets the account. vocorum access shows what they see.
 
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { execFile, execFileSync } from 'node:child_process'
+import fs from 'node:fs'
 import type http from 'node:http'
+import path from 'node:path'
 import { readSecret, saveConfig } from '../src/config.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
@@ -100,6 +103,41 @@ test('access shows what a friend sees; removing them forgets their account', asy
   expect(t.hub.tailscaleLogins.has('sam@example.org')).toBe(false)
   expect((await new TestDevice(t.hub, { 'tailscale-user-login': 'sam@example.org' }).fetch('/client/state')).status).toBe(403)
 })
+
+test('who was removed, or never used the code, comes back by the same command, once that is said', async () => {
+  const ask = (more: object = {}) => admin('POST', '/admin/people', { username: 'lee', guilds: [friends], ...more })
+  const first = await ask()
+  // A code that works, or a device that is signed in: only the name is taken.
+  expect((await ask({ again: true })).json.error).toBe('That username is taken')
+  const lee = new TestDevice(t.hub, { 'tailscale-user-login': 'lee@example.org' })
+  await lee.pair(first.json.code)
+  expect((await ask({ again: true })).status).toBe(409)
+  await admin('DELETE', '/admin/people/lee')
+  const refused = await ask()
+  expect([refused.status, refused.json.error]).toEqual([409, expect.stringContaining('--again')])
+  const back = await ask({ again: true })
+  expect(back.json).toMatchObject({ user: { id: first.json.user.id }, code: expect.any(String) })
+  expect((await lee.fetch('/client/state')).status).not.toBe(200)
+  // That code ran out.
+  await t.hub.store.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE user_id = ?', args: [first.json.user.id] })
+  const again = await ask({ again: true })
+  expect(again.json.user.id).toBe(first.json.user.id)
+  const fresh = new TestDevice(t.hub, { 'tailscale-user-login': 'lee@example.org' })
+  await fresh.pair(again.json.code)
+  expect((await fresh.fetch('/client/state')).status).toBe(200)
+
+  // In the Terminal: what to do is said in one line, and the message to send has the name they had.
+  await admin('DELETE', '/admin/people/lee')
+  saveConfig(t.paths, { ...t.config, port: Number(new URL(t.hub.localUrl).port), privateListener: { address: '127.0.0.1', port: 47443, names: ['hub.example.com'] } } as never)
+  fs.mkdirSync(t.paths.ca, { recursive: true })
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=made up', '-keyout', path.join(t.paths.ca, 'made-up.key'), '-out', path.join(t.paths.ca, 'ca.crt')], { stdio: 'ignore' })
+  const typed = (...more: string[]) => new Promise<{ code: number; said: string }>((resolve) => execFile(process.execPath, [path.resolve('bin/vocorum.js'), 'invite', 'lee', '--local', ...more],
+    { env: { PATH: process.env['PATH'], HOME: t.paths.root, VOCORUM_DIR: t.paths.root } }, (error, out, err) => resolve({ code: error ? 1 : 0, said: out + err })))
+  const no = await typed()
+  expect(no.code).toBe(1)
+  expect(no.said.trim()).toMatch(/^(Error: )?lee was here before\. .*--again/)
+  expect(await typed('--again')).toMatchObject({ code: 0, said: expect.stringContaining('Invited lee to Friends.') })
+}, 60_000)
 
 test('nobody is invited into the Admin server, not even by the owner', async () => {
   const adminGuild = (await t.hub.store.addGuild('Admin')).id

@@ -215,11 +215,12 @@ A service on this computer that machines use through the hub with their own logi
 no other port: https://<hub>/hub/shared/whisper as KIMAKI_WHISPER_URL, the machine's bot login as
 KIMAKI_WHISPER_API_KEY. URL is the server's OpenAI API, like http://127.0.0.1:8000/v1. Only its
 models list and transcriptions pass.`,
-  people: `vocorum people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]
+  people: `vocorum people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN] [--again]
 vocorum people list
 vocorum people remove <username>
 
-invite makes an account with a pairing code that works for 24 hours. The hub must be running.`,
+invite makes an account with a pairing code that works for 24 hours. --again brings back somebody you
+removed, or whose code ran out. The hub must be running.`,
   devices: `vocorum devices add <name> [--ttl 30m]
 vocorum devices list
 vocorum devices revoke <id|name>
@@ -571,9 +572,9 @@ async function main() {
     }
     case 'people invite': {
       const config = requireConfig()
-      if (!name) throw new Error('usage: people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]')
+      if (!name) throw new Error('usage: people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN] [--again]')
       const guilds = guildFlag ? await withStore((store) => resolveGuilds(store, config, guildFlag)) : []
-      const invite = (await admin(config, 'POST', '/admin/people', { username: name, guilds, tailscale_login: personLogin })) as { user: { username: string; id: string }; code: string }
+      const invite = (await admin(config, 'POST', '/admin/people', { username: name, guilds, tailscale_login: personLogin, again: bool('again') })) as { user: { username: string; id: string }; code: string }
       console.log(`Invited ${invite.user.username} (${invite.user.id}). Pairing code for their first device (single use, 24 hours): ${invite.code}`)
       const listener = config.privateListener
       if (listener) console.log(`They open https://${listener.names[0]}:${listener.port} (after installing the profile from http://${listener.address}:${listener.httpPort ?? DEVICE_HTTP_PORT}), choose "Pair this device" and create a passkey.`)

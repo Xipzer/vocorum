@@ -90,7 +90,8 @@ Your friend also needs a way to your private network. With Tailscale, share the 
 them: in its admin console, the computer's menu, Share.
 
 From a terminal on the hub, `vocorum invite sam --name "Sam"` does all of it at once: a server called
-Friends, the link, and the steps for Tailscale. `vocorum access sam` shows what Sam can see, and
+Friends, the link, and the steps for Tailscale. When the code ran out, or you removed Sam before, add
+`--again`: Sam comes back with everything Sam wrote. `vocorum access sam` shows what Sam can see, and
 `vocorum people remove sam` signs all of Sam's devices out. Then remove the share in Tailscale too: until
 you do, Sam's devices still reach that computer.
 
