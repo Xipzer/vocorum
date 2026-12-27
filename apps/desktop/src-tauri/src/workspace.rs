@@ -129,7 +129,17 @@ fn refuse(status: StatusCode, message: &'static str) -> Response<Cow<'static, [u
 
 pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
   let Some(home) = shell(app).of(page) else { return responder.respond(refuse(StatusCode::NOT_FOUND, "Not found.")) };
-  tauri::async_runtime::spawn(async move { responder.respond(fetch(&home, request).await) });
+  tauri::async_runtime::spawn(async move {
+    let origin = request.headers().get(header::ORIGIN).cloned();
+    let answer = fetch(&home, request).await;
+    responder.respond(if !crate::protocol::LOOKS || lets(&answer, origin.as_ref()) { answer } else { refuse(StatusCode::FORBIDDEN, "Not for this page.") });
+  });
+}
+
+/// Whether a page of this origin may read the answer, by what the answer allows. A request that names none is the frame's own.
+fn lets(answer: &Response<Cow<'static, [u8]>>, origin: Option<&HeaderValue>) -> bool {
+  let given = answer.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+  origin.is_none_or(|origin| given.is_some_and(|given| given == "*" || given == origin))
 }
 
 async fn fetch(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
@@ -350,6 +360,14 @@ mod tests {
   use std::sync::Mutex;
   use std::time::Duration;
   use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+  #[test]
+  fn a_page_reads_what_another_origin_may() {
+    let answer = |given: Option<&str>| match given { Some(given) => Response::builder().header("access-control-allow-origin", given), None => Response::builder() }.body(Cow::Borrowed(&b""[..])).unwrap();
+    let (site, none) = (HeaderValue::from_static("http://127.0.0.1:41234"), HeaderValue::from_static("null"));
+    assert!(lets(&answer(None), None) && lets(&answer(Some("*")), Some(&none)) && lets(&answer(Some("http://127.0.0.1:41234")), Some(&site)));
+    assert!(!lets(&answer(None), Some(&site)) && !lets(&answer(None), Some(&none)) && !lets(&answer(Some("null")), Some(&site)));
+  }
 
   const PART: &str = "cache-control: private, max-age=31536000, immutable\r\naccept-ranges: bytes\r\ncontent-type: image/png\r\ncontent-security-policy: default-src 'none'; sandbox\r\n";
   const PAGE: &str = "/w/12/page.html?ex=1&hm=a";

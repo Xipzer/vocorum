@@ -80,8 +80,49 @@ pub fn not_the_hubs(answer: &mut Response<Cow<'static, [u8]>>) {
   answer.headers_mut().insert(APP_SAYS, HeaderValue::from_static(NO_CONNECTION));
 }
 
+fn page_origin() -> String {
+  crate::app_url().as_str().trim_end_matches('/').into()
+}
+
+/// The app looks at the origin a request names, except in Chromium's web views, which do it themselves.
+pub const LOOKS: bool = cfg!(not(any(windows, target_os = "android")));
+
+/// Whether the request names another origin than the app's page. One that names none is the page's own: its pictures, its
+/// media, what it reads from here. The page has no beacon and no form that posts by itself: with its referrer policy
+/// (`no-referrer`) those would name `null`, and get nothing.
+pub fn from_elsewhere(request: &Request<Vec<u8>>, ours: &str) -> bool {
+  request.headers().get(header::ORIGIN).is_some_and(|origin| origin != ours)
+}
+
+/// Whether a POST comes without what the app's page always gives with one: a header of its own (api.ts), which no page of
+/// another origin can give without leave, and it never gets that. WebKit names no origin with such a request, not the page's
+/// either. Three things of the page have no header of its own: signing in and out and a look at what a guest sees
+/// (view.js) are JSON, the end of an upload is empty and knows the upload. Whole addresses, not how they begin: the hub's
+/// address is read anew from them.
+fn bare(request: &Request<Vec<u8>>, ours: &str) -> bool {
+  let (headers, path) = (request.headers(), request.uri().path());
+  if request.method() != "POST" || headers.get(header::ORIGIN).is_some_and(|origin| origin == ours) {
+    return false;
+  }
+  if headers.keys().any(|name| name == "x-filename" || name.as_str().starts_with("x-vocorum-")) {
+    return false;
+  }
+  let one = |start: &str, end: &str| {
+    path.strip_prefix(start).and_then(|rest| rest.strip_suffix(end)).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+  };
+  let json = headers.get(header::CONTENT_TYPE).is_some_and(|kind| kind.as_bytes().starts_with(b"application/json"));
+  let signs = matches!(path.strip_prefix("/client/auth/"), Some("local" | "register/options" | "register/verify" | "login/options" | "login/verify" | "logout"));
+  // The last: a test's (e2e.rs).
+  !(json && (signs || one("/client/people/", "/view")) || one("/app/upload/", "/done") || path.starts_with("/app/e2e/"))
+}
+
+/// A page of another origin (a Workspace site in its frame) gets nothing here.
 /// `page`: the web view that asks. What it gets is its own hub's; a window of no hub gets the lock's page and nothing else.
 pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+  let ours = page_origin();
+  if LOOKS && from_elsewhere(&request, &ours) || bare(&request, &ours) {
+    return responder.respond(reply(StatusCode::FORBIDDEN, "text/plain", &b"Not for this page"[..]));
+  }
   let path = request.uri().path().to_string();
   if path == "/app/lock" {
     return responder.respond(reply(StatusCode::OK, "text/html; charset=utf-8", crate::lock::page(app).into_bytes()));
@@ -745,6 +786,47 @@ mod tests {
   use super::{got, looks, not_reached, passed, twice, Heard, HubError, Request, APP_SAYS, STOOD, WHY};
   use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
+
+  #[test]
+  fn a_page_of_another_origin_is_told_nothing() {
+    let asks = |ours: &str, origin: Option<&str>| {
+      let request = Request::builder().uri(format!("{ours}/client/state"));
+      super::from_elsewhere(&match origin { Some(origin) => request.header("origin", origin), None => request }.body(Vec::new()).unwrap(), ours)
+    };
+    // The app's page on a Mac, iPhone and Linux, and on Windows and Android.
+    for (ours, not_ours) in [("hub://localhost", "https://hub.localhost"), ("https://hub.localhost", "hub://localhost")] {
+      assert!(!asks(ours, None) && !asks(ours, Some(ours)));
+      for other in [not_ours, "http://127.0.0.1:41234", "null", "hubws://localhost", "https://hubws.invalid", "hub://localhost.example", "https://hub.localhost.example", "http://hub.localhost", ""] {
+        assert!(asks(ours, Some(other)), "{ours}: {other}");
+      }
+    }
+    assert_eq!(super::page_origin(), if cfg!(any(windows, target_os = "android")) { "https://hub.localhost" } else { "hub://localhost" });
+  }
+
+  #[test]
+  fn a_change_says_that_it_is_the_page_s() {
+    for ours in ["hub://localhost", "https://hub.localhost"] {
+      let refused = |method: &str, at: &str, headers: &[(&str, &str)]| {
+        let request = headers.iter().fold(Request::builder().method(method).uri(format!("{ours}{at}")), |request, (name, value)| request.header(*name, *value));
+        super::bare(&request.body(Vec::new()).unwrap(), ours)
+      };
+      let (send, json) = ("/client/channels/1/messages", ("content-type", "application/json"));
+      for given in [&[("x-vocorum-input", "a:b")][..], &[("x-filename", "a.png"), ("content-type", "image/png")], &[("x-vocorum-input", "a:b"), ("content-type", "multipart/form-data; boundary=a")], &[("origin", ours)], &[("origin", "null"), ("x-vocorum-input", "a:b")]] {
+        assert!(!refused("POST", send, given), "{given:?}");
+      }
+      for given in [&[][..], &[json], &[json, ("x-requested-with", "a")], &[("content-type", "text/plain;charset=UTF-8")], &[("content-type", "multipart/form-data; boundary=a")], &[("origin", "null"), json], &[("origin", "http://127.0.0.1:41234"), json]] {
+        assert!(refused("POST", send, given), "{given:?}");
+      }
+      for at in ["/client/auth/local", "/client/auth/register/options", "/client/auth/register/verify", "/client/auth/login/options", "/client/auth/login/verify", "/client/auth/logout", "/client/people/12/view"] {
+        assert!(!refused("POST", at, &[json]) && refused("POST", at, &[]) && refused("POST", at, &[("content-type", "text/plain")]), "{at}");
+      }
+      for at in ["/client/people/12", "/client/people/12/x/view", "/client/people//view", "/client/telemetry", "/client/uploads", "/client/auth/..\\channels\\1\\messages", "/client/people/..\\channels\\1\\messages?/view", "/attachments/..\\client\\channels\\1\\messages", "/app/upload", "/app/upload/", "/app/upload/a/b/done"] {
+        assert!(refused("POST", at, &[json]), "{at}");
+      }
+      assert!(!refused("POST", "/app/upload", &[("x-filename", "a.mp4"), ("content-type", "video/mp4")]) && !refused("POST", "/app/upload/a1b2/done", &[]));
+      assert!(!refused("GET", "/client/state", &[]) && !refused("HEAD", "/client/auth/status", &[]));
+    }
+  }
 
   #[test]
   fn the_hub_gets_what_the_page_says_to_it_and_nothing_that_names_him() {
