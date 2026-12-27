@@ -581,6 +581,8 @@ export class Following {
       rows.style.paddingBottom = `${room}px`
       rows.style.marginBottom = `${-room}px`
     }
+    // Firefox holds the row one reads by where it is drawn: one that changes on the way took the list along by the way left.
+    el.style.overflowAnchor = 'none'
     // One that is on its way already does not start from rest again. An iPhone can draw a frame before the move's own
     // time begins: without the fill every row stood at the end in that one.
     const clock = { duration: TAP_GLIDE.ms, easing: left ? 'ease-out' : 'ease-in-out', fill: 'backwards' as const }
@@ -591,7 +593,7 @@ export class Following {
       if (this.rising?.runs !== runs) return
       this.rising = undefined
       for (const run of runs) run.cancel()
-      rows.style.overflowY = rows.style.paddingBottom = rows.style.marginBottom = ''
+      el.style.overflowAnchor = rows.style.overflowY = rows.style.paddingBottom = rows.style.marginBottom = ''
     }
     runs[0]!.onfinish = end
     this.rising = { by: way, runs, clock, end }

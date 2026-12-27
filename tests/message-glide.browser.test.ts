@@ -224,6 +224,36 @@ test.skipIf(!behaviour)('a row that leaves the page on the way takes nothing wit
   } finally { await p.context().close() }
 }, 60_000)
 
+// Firefox holds what one reads by where it is drawn, not by where it stands: two changes in a row on the way took the list
+// up by what was left of it, and what came after was under the message box.
+test.skipIf(!behaviour)('a row that changes on the way leaves the chat at its newest message', async () => {
+  const { thread, last } = await talk('Changes on the way')
+  const p = await look(thread.id, last, { size: 'desktop' })
+  try {
+    const short: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const one = await thread.send(`${LINES}\n${i}`)
+      await p.locator(`#m-${one.id}`).waitFor()
+      // The move runs by itself here. The message's buttons come on the way, then more beside them.
+      await p.evaluate(async ([id, pause]) => {
+        for (const run of (window as unknown as Held).moves.splice(0)) run.play()
+        const row = document.getElementById(`m-${id}`)!, buttons = row.lastElementChild!.appendChild(document.createElement('div'))
+        const read = () => [...row.parentElement!.children].map((el) => el.getBoundingClientRect().top)
+        buttons.style.cssText = 'display:flex;gap:8px;height:0'
+        for (const more of [Object.assign(document.createElement('button'), { textContent: 'One' }), 'x']) {
+          read()
+          buttons.append(more)
+          read()
+          await new Promise((done) => setTimeout(done, pause))
+        }
+      }, [one.id, 30 + (i % 4) * 20] as const)
+      await p.waitForTimeout(400)
+      short.push((await stands(p, last)).short)
+    }
+    expect(Math.max(...short), `short of the end: ${short}`).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 90_000)
+
 // A place written under a trackpad ends an iPad's own glide (R138).
 test.skipIf(!behaviour)('a wheel on the way takes the list as it is: no place is written under it', async () => {
   const { thread, last } = await talk('Under his wheel')
