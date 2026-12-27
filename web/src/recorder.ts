@@ -748,8 +748,9 @@ export function useRecorder(events: RecorderEvents) {
       const { phase, held } = recorder.read()
       const opening = phase === 'starting' && !held
       if ((e.key !== 'Enter' && e.key !== 'Escape') || (phase !== 'locked' && !opening) || !keyIsForRecording(e)) return
-      // Enter on a button of the bar is that button's: on the bin it discards.
-      if (e.key === 'Enter' && e.target instanceof HTMLButtonElement && e.target.closest('.composer')) return
+      // Enter on a button of the bar is that button's: on the bin it discards. Send is what the microphone became under the press
+      // that began it: there the keys held with Enter say how it goes, as anywhere else.
+      if (e.key === 'Enter' && e.target instanceof HTMLButtonElement && e.target.closest('.composer') && !e.target.matches('.mic')) return
       e.preventDefault()
       // The box under it hears no more of this press: the recording is over by then, and it would send what is half written.
       e.stopPropagation()

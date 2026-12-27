@@ -1943,12 +1943,25 @@ test.skipIf(!after)('voice notes: queued and forked by the keys and the ways in 
       return ((await (await posted).json()) as { id: string }).id
     }
     await go(page, 'spoken')
-    // Recording, the ways stay in the box in place of Send, each ready.
+    // Recording, the ways stay where they were, each ready, and Send is where the microphone was: the last of them lay there,
+    // and who pressed the same spot to end the note sent it to a fork.
+    const at = () => page.locator('.composer .inline-way, .composer .mic').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().x)))
+    const idle = await at()
     await record()
     expect(await ways(page)).toEqual([['Interrupt', null], ['Queue', null], ['Fork', null]])
-    expect(await page.getByRole('button', { name: 'Send voice message' }).count()).toBe(0)
+    expect(await at()).toEqual(idle)
+    if (process.env['MIC_SHOTS']) await page.screenshot({ path: `${process.env['MIC_SHOTS']}/recording.png` })
     await page.keyboard.press('Escape')
     await page.locator('.recording-label').waitFor({ state: 'detached' })
+    const spot = (await page.getByRole('button', { name: 'Record a voice message' }).boundingBox())!, press = () => page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2)
+    const twice = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.spoken}/messages`))
+    await press()
+    await page.locator('.recording-label').waitFor()
+    await page.waitForTimeout(2500)
+    await press()
+    await twice
+    expect(bodies.at(-1)).toMatchObject({ voice: true })
+    expect(bodies.at(-1)).not.toHaveProperty('delivery')
     // Queue (Alt+Enter): sent to wait, tagged as a typed one is.
     const queued = await speak('spoken', 'Alt+Enter')
     expect(bodies.at(-1)).toMatchObject({ voice: true, delivery: 'queue' })

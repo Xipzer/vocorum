@@ -2962,7 +2962,7 @@ export function Composer({
             )}
             {!pausedForm && slash.send}
             {desk && choice && <InlineWays key={localInput ? 'local' : 'draft'} busy={busy} adds={adds} ready={ready || (recording && !rec.held)} mode={modeNow} choose={chooseWay} send={sendAs} />}
-            {recording && desk && choice ? null : recording ? (
+            {recording ? (
               // The same element as the mic under the finger, so the press carries on.
               // Locked, where the thread takes them: a hold offers the ways, as for text. A hold let go
               // anywhere but a way sends nothing, and the recording goes on.
