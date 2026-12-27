@@ -6,7 +6,7 @@ let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 40_000)
 afterAll(async () => { await f?.stop() })
 
-for (const change of ['expiry', 'used', 'replacement', 'owner loss', 'in-flight share'] as const) {
+for (const change of ['expiry', 'used', 'replacement', 'owner loss', 'in-flight copy'] as const) {
   test.skipIf(!behaviour)(`Inbox approved invitation: ${change}`, async () => {
     const p = await f.page('desktop', { theme: change === 'expiry' ? 'dark' : 'vocorum' })
     try {
@@ -28,11 +28,11 @@ for (const change of ['expiry', 'used', 'replacement', 'owner loss', 'in-flight 
       await p.addInitScript(() => {
         let calls = 0
         const record = () => { document.body.dataset.actions = String(++calls) }
-        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => record() } })
-        Object.defineProperty(navigator, 'share', { value: async () => {
+        // The second one is slow, and fails.
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {
           record()
-          return new Promise<void>((_, reject) => { Object.assign(window, { rejectShare: () => reject(new Error('Test failure')) }) })
-        } })
+          if (calls > 1) return new Promise<void>((_, reject) => { Object.assign(window, { rejectCopy: () => reject(new Error('Test failure')) }) })
+        } } })
       })
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await p.locator('.inbox-button').click()
@@ -42,7 +42,7 @@ for (const change of ['expiry', 'used', 'replacement', 'owner loss', 'in-flight 
       const copy = card.getByRole('button', { name: 'Copy link' })
       await copy.click()
       expect(await p.locator('body').getAttribute('data-actions')).toBe('1')
-      if (change === 'in-flight share') await card.getByRole('button', { name: 'Share invite' }).click()
+      if (change === 'in-flight copy') await copy.click()
       if (change === 'owner loss') { owner = false; refresh() }
       else if (change === 'used') update({ ...invite, code: null, pairing: 'used' })
       else if (change === 'replacement') {
@@ -52,13 +52,13 @@ for (const change of ['expiry', 'used', 'replacement', 'owner loss', 'in-flight 
         expect(await p.locator('body').getAttribute('data-actions')).toBe('2')
         return
       } else await p.clock.fastForward(65_000)
-      if (change === 'in-flight share') {
-        await p.evaluate(() => (window as unknown as { rejectShare(): void }).rejectShare())
+      if (change === 'in-flight copy') {
+        await p.evaluate(() => (window as unknown as { rejectCopy(): void }).rejectCopy())
         await p.waitForTimeout(100)
-        expect.soft(await p.getByText(/Could not share the invite/).count()).toBe(0)
+        expect.soft(await p.getByText(/Could not copy/).count()).toBe(0)
       }
       await expect.poll(() => card.count(), { timeout: 2000 }).toBe(0)
-      expect(await p.locator('body').getAttribute('data-actions')).toBe(change === 'in-flight share' ? '2' : '1')
+      expect(await p.locator('body').getAttribute('data-actions')).toBe(change === 'in-flight copy' ? '2' : '1')
     } finally { await p.context().close() }
   }, 15_000)
 }

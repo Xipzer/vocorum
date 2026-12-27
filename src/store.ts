@@ -1416,6 +1416,11 @@ export class HubStore {
     ], 'write')
   }
 
+  /** The ids of a server's codes that still let somebody in, the newest first. */
+  async openCodesFor(userId: string): Promise<string[]> {
+    return (await this.rows('SELECT code_hash FROM pairings WHERE user_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC', [userId, Date.now()])).map((r) => codeId(String(r['code_hash'])))
+  }
+
   /** A code by the id that names it and opens nothing: how many places it has, who took one, and who made it for whom. */
   async codeById(id: string): Promise<{ codeHash: string; userId: string | null; madeBy: string | null; until: number; places: number; open: boolean; taken: Array<{ device: string; name: string; userId: string | null }> } | null> {
     const row = (await this.rows('SELECT * FROM pairings')).find((r) => codeId(String(r['code_hash'])) === id)

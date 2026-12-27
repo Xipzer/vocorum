@@ -1442,7 +1442,7 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   expect(await p.locator('.channel-start .start-steps > p').count()).toBe(0)
   // A hub open on this computer only: Add a device says no other device can reach it yet, and offers
   // the app here (its download, then Open in app on the loopback link), never an AI agent's help.
-  await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: null, qr: null, app_link: 'vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123',
+  await p.route('**/client/devices/pair', route => route.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABC123', expires_at: Date.now() + 600_000, hub: null, qr: null, app_link: 'vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123',
     downloads: [{ platform: 'linux-x86_64-appimage', file: 'Vocorum-linux.AppImage', url: 'https://example.invalid/latest/Vocorum-linux.AppImage' }] } }))
   await p.locator('.channel-start .welcome-step', { hasText: 'Get the Vocorum app' }).click()
   const layer = p.locator('.settings-layer')

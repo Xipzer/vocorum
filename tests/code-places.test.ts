@@ -100,8 +100,8 @@ test('one press ends the rest, and who is in stays in', async () => {
 test('an invite for three: three new people, none of them the owner or each other', async () => {
   const made = await invite({ places: 3 })
   expect(made.user).toBeUndefined()
-  expect(made.link).toMatch(/^vocorum:\/\/pair\?/)
-  expect(made.link.length).toBeLessThan(210)
+  // What is sent opens without the app too.
+  expect([made.link, made.link.length < 210]).toEqual([made.ways.link, true])
   const came = await Promise.all([friend(made.code), friend(made.code), friend(made.code)])
   const people = came.map((c) => c.me), me = (await owner.json('/client/state')).me.id
   expect(new Set([...people, me]).size).toBe(4)
@@ -140,7 +140,12 @@ test('an invite is as good as who made it, and no other person sees or ends a co
     expect((await other.fetch(`/client/codes/${made.id}`)).status).toBe(404)
     expect((await end(made.id, other)).status).toBe(404)
   }
+  // Who manages the server sees those that are open, whoever made them; nobody else does.
+  const open = (device: TestDevice) => device.fetch(`/client/guilds/${G}/invites`)
+  expect(((await (await open(owner)).json()) as any[]).map((i: { id: string }) => i.id)).toContain(made.id)
+  expect((await open(rob.device)).status).toBe(403)
   const mine = await make({ places: 2 })
+  expect(((await (await open(owner)).json()) as any[]).map((i: { id: string }) => i.id)).not.toContain(mine.id)
   expect((await kay.device.fetch(`/client/codes/${mine.id}`)).status).toBe(404)
   await roles([])
   await refused(made.code, /invite has ended/, friend)

@@ -63,6 +63,7 @@ export class Members {
     let params: Record<string, string> | null
     if (pathname === '/client/devices/pair' && method === 'POST') return this.pairOwnDevice(v, await readJson(req))
     if (pathname === '/client/devices/pair/outcome' && method === 'POST') return this.pairingOutcome(v, await readJson(req))
+    if ((params = match('/client/guilds/:id/invites', pathname)) && method === 'GET') return this.openInvites(v, params['id']!)
     if ((params = match('/client/codes/:id', pathname)) && (method === 'GET' || method === 'DELETE')) return this.madeCode(v, params['id']!, method === 'DELETE')
     if ((params = match('/client/guilds/:id/invites', pathname)) && method === 'POST') return this.invite(v, params['id']!, await readJson(req))
     if ((params = match('/client/guilds/:id/members/:user', pathname)) && method === 'DELETE') return this.removeMember(v, params['id']!, params['user']!)
@@ -112,12 +113,11 @@ export class Members {
     return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places, false), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
   }
 
-  // What a page shows of a code besides the code itself, whatever it is for. `link` is the app's address with the code in it:
-  // the hub keeps no more than its sum, so only the answer that makes a code has it. None of a device's: a code that signs in as
-  // himself is scanned or typed, never sent.
+  // What a page shows of a code besides the code itself, whatever it is for. `link` is what is sent: the hub's setup page with
+  // the code in it, which opens without the app too. The hub keeps no more than the code's sum, so only the answer that makes
+  // it has it. None of a device's: a code that signs in as himself is scanned or typed, never sent.
   private places(code: string, until: number, places: number, link = true) {
-    const listener = deviceListener(this.hub.options.config) ? this.hub.privateListener : null
-    return { id: codeId(sha256(code)), link: (link && listener?.pairingLinks(code).app) || null, until, places, taken: [] }
+    return { id: codeId(sha256(code)), link: (link && this.hub.codeWays(code)?.link) || null, until, places, taken: [] }
   }
 
   // A code he made, or one into a server he manages: who came in by it, and its end. Who is in stays in.
@@ -131,6 +131,12 @@ export class Members {
     const people = own ? [] : await this.prisma.user.findMany({ where: { id: { in: code.taken.flatMap((t) => t.userId ?? []) } }, select: { id: true, username: true, globalName: true } })
     const taken = own ? code.taken.map((t) => ({ id: t.device, name: t.name })) : code.taken.flatMap((t) => people.filter((p) => p.id === t.userId).map((p) => ({ id: p.id, name: p.globalName || p.username })))
     return { id, until: code.until, places: code.places, taken, open: code.open && !end }
+  }
+
+  // The invites into a server that still let somebody in: whoever manages it sees who came and can end them, wherever they were made.
+  private async openInvites(v: Viewer, guildId: string) {
+    await this.me(v, guildId, P.MANAGE_GUILD)
+    return Promise.all((await this.hub.store.openCodesFor(forServer(guildId))).map((id) => this.madeCode(v, id, false)))
   }
 
   // Somebody opened an invite that names nobody. It is as good as who made it: signed out there, or no longer a manager

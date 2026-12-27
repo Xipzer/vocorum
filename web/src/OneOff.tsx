@@ -13,12 +13,12 @@ import { inSentence } from './direction.ts'
 
 export const MOST_PLACES = 10
 /** What the hub says of one: until when, for how many, and who has come in. */
-export type Taken = { until: number; places: number; taken: Array<{ id: string; name: string }> }
-/** With the address of the app it stands for, which only the page that made it has. */
-export type Way = Taken & { link: string }
+export type Taken = { until: number; places: number; taken: Array<{ id: string; name: string }>; /** False: ended before all had come. */ open?: boolean }
+/** With the address it stands for, which only the page that made it has. None: no other device reaches this hub. */
+export type Way = Taken & { link: string | null }
 type Kind = 'person' | 'device'
 const many = (n: number, of: Kind) => (n === 1 ? `one ${of}` : `${n} ${of === 'person' ? 'people' : 'devices'}`)
-const listed = (people: string[]) => {
+export const listed = (people: string[]) => {
   const each = people.map((one) => inSentence(one))
   return each.length < 3 ? each.join(' and ') : `${each.slice(0, -1).join(', ')} and ${each.at(-1)}`
 }
@@ -38,44 +38,45 @@ export function Places({ of, value, onChange, disabled }: { of: Kind; value: num
 const isFull = (way: Taken) => way.taken.length >= way.places
 
 /** Who came in with one, until when it works, and its end for the places that are left. */
-export function OneOffRow({ of, way, until, onEnd }: { of: Kind; way: Taken; until?: ReactNode; onEnd?: () => unknown }) {
-  const thing = of === 'person' ? 'link' : 'code', full = isFull(way)
+export function OneOffRow({ of, way, to, until, onEnd }: { of: Kind; way: Taken; /** Whom it is for, where that is known. */ to?: string; until?: ReactNode; onEnd?: () => unknown }) {
+  const full = isFull(way) || way.open === false
   return (
     <div className="oneoff-row" role="status">
       <span>
-        <b>{way.taken.length ? <>{way.places > 1 && `${way.taken.length} of ${way.places}: `}{listed(way.taken.map((t) => t.name))}</> : `For ${many(way.places, of)}`}</b>
-        <small>{full ? `The ${thing} has ended.` : until}</small>
+        <b>{way.taken.length ? <>{way.places > 1 && `${way.taken.length} of ${way.places}: `}{listed(way.taken.map((t) => t.name))}</> : `For ${to ? inSentence(to) : many(way.places, of)}`}</b>
+        <small>{!full ? until : of === 'person' ? 'The link has ended.' : 'The code has ended.'}</small>
       </span>
-      {!full && onEnd && <PressButton className="button" onPress={onEnd}>End {thing}</PressButton>}
+      {!full && onEnd && <PressButton className="button" onPress={onEnd}>{of === 'person' ? 'End link' : 'End code'}</PressButton>}
     </div>
   )
 }
 
-/** `scan`: with what the code is read. `words`: what is sent with the link. `until`: when it ends, in words. `code`: what can be typed instead. */
-export function OneOff({ of, way, scan, words, until, code, onMake, onEnd, error }: { of: Kind; way: Way | null; scan: string; words?: (link: string) => string; until?: ReactNode; code?: ReactNode; onMake: (places: number) => Promise<unknown>; /** Closes the places that are left. */ onEnd?: () => unknown; error?: string | null }) {
+/** `scan`: with what the code is read. `words`: what is sent with the link. `until`: when it ends, in words. `code`: what can be typed instead.
+ *  `send`: in place of its own Share or Copy. Without `onMake` it is made elsewhere. */
+export function OneOff({ of, way, to, scan, words, until, code, send: sends, onMake, onEnd, error }: { of: Kind; way: Way | null; to?: string; scan: string; words?: (link: string) => string; send?: (link: string, shares: boolean) => Promise<unknown>; until?: ReactNode; code?: ReactNode; onMake?: (places: number) => Promise<unknown>; /** Closes the places that are left. */ onEnd?: () => unknown; error?: string | null }) {
   const [places, setPlaces] = useState(1)
   const shares = isMobile() && typeof navigator.share === 'function'
-  const text = way && (words?.(way.link) ?? way.link)
-  const send = () => (shares ? navigator.share({ text: text! }).then(() => true, () => null) : copyText(text!, 'Link copied'))
+  const link = way?.link ?? null, text = link && (words?.(link) ?? link)
+  const send = () => (sends ? sends(link!, shares) : shares ? navigator.share({ text: text! }).then(() => true, () => null) : copyText(text!, 'Link copied'))
   const open = way && !isFull(way)
   return (
     <div className="oneoff">
       {open ? <>
         <div className="oneoff-code">
           {/* A company's own relay can have a name that no code holds: then it is sent. */}
-          {fitsCode(way.link) && <QrCode text={way.link} label={of === 'person' ? 'QR code of the link' : 'Pairing QR code'} />}
+          {link && fitsCode(link) && <QrCode text={link} label={of === 'person' ? 'QR code of the link' : 'Pairing QR code'} />}
           <div>
-            {fitsCode(way.link) && <p>{scan}</p>}
+            {link && fitsCode(link) && <p>{scan}</p>}
             {code}
           </div>
         </div>
         {/* Whoever has a device's code is signed in as him: it is shown, not sent. */}
-        {of === 'person' && <PressButton className="button success" icon={shares ? 'share' : 'copy'} onPress={send}>{shares ? 'Share Link' : 'Copy Link'}</PressButton>}
-      </> : <>
+        {of === 'person' && link && <PressButton className="button success" icon={shares ? 'share' : 'copy'} onPress={send}>{shares ? 'Share Link' : 'Copy Link'}</PressButton>}
+      </> : onMake && <>
         <Places of={of} value={places} onChange={setPlaces} />
         <PressButton className="button success" onPress={() => onMake(places)}>Make {of === 'person' ? 'a link' : 'a code'}</PressButton>
       </>}
-      {way && <OneOffRow of={of} way={way} until={until} onEnd={onEnd} />}
+      {way && <OneOffRow of={of} way={way} to={to} until={until} onEnd={onEnd} />}
       <FormError>{error}</FormError>
     </div>
   )

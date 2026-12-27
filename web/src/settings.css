@@ -1764,12 +1764,6 @@ select.settings-input {
   background: var(--bg-3);
   box-shadow: inset 0 0 0 1px var(--line-raised);
 }
-.settings-code-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
 .settings-code code {
   font: 600 24px/32px var(--mono);
   letter-spacing: 0.12em;

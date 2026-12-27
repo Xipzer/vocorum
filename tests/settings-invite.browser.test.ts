@@ -183,7 +183,7 @@ for (const phone of [false, true]) {
         if (older) expect(await x.result(1)).toBe(true)
         else {
           if (await x.code.count()) {
-            for (const name of ['Copy', 'Copy Link', 'Share invite']) await x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
+            await x.p.locator('.settings-code').getByRole('button', { name: /Link$/ }).click()
           }
           expect.soft(await x.code.count()).toBe(0)
           expect(await x.p.evaluate(() => !!document.body.dataset.shared)).toBe(false)
@@ -223,7 +223,7 @@ for (const phone of [false, true]) {
         else {
           expect.soft(await x.code.count()).toBe(0)
           if (await x.code.count()) {
-            for (const name of ['Copy', 'Copy Link', 'Share invite']) await x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
+            await x.p.locator('.settings-code').getByRole('button', { name: /Link$/ }).click()
           }
           expect(await x.p.evaluate(() => !!document.body.dataset.shared)).toBe(false)
           x.membership.recipient = '2026-01-02T00:00:00.123Z'
@@ -261,12 +261,12 @@ for (const phone of [false, true]) {
     }, 30_000)
   }
 
-  for (const outcome of ['Back', 'permission loss', 'newer attempt'] as const) {
+  for (const outcome of ['Back', 'permission loss', 'still there'] as const) {
     test.skipIf(!ready)(`Members ${size}: late invitation feedback after ${outcome}`, async () => {
       const x = await scene(phone, true)
-      const press = (name: string) => x.p.locator('.settings-code').getByRole('button', { name, exact: true }).click()
-      const notice = x.p.locator('.copy-notice')
-      const failure = x.p.getByText('Could not share the invite. Try Copy Link.', { exact: true })
+      // A phone shares, a computer copies.
+      const send = x.p.locator('.settings-code').getByRole('button', { name: phone ? 'Share Link' : 'Copy Link', exact: true })
+      const failed = x.p.getByText(phone ? 'Could not share the invite. Try again.' : 'Could not copy. Try again.', { exact: true })
       try {
         await x.invite.click()
         await x.name.fill('first_reader')
@@ -274,8 +274,7 @@ for (const phone of [false, true]) {
         await expect.poll(() => x.writes.length).toBe(1)
         await x.release()
         await x.code.waitFor()
-        await press('Share invite')
-        await press('Copy Link')
+        await send.click()
         if (outcome === 'Back') {
           await x.p.evaluate(() => history.back())
           await x.code.waitFor({ state: 'detached' })
@@ -285,30 +284,20 @@ for (const phone of [false, true]) {
           x.access.permissions = undefined
           await x.refresh()
           await x.code.waitFor({ state: 'detached' })
-        } else {
-          await press('Copy')
-          await x.answer(2, true)
-          expect(await notice.allInnerTexts()).toEqual(['Code copied'])
         }
         await x.answer(0, false)
-        await x.answer(1, outcome === 'Back')
-        expect.soft(await failure.count()).toBe(0)
-        expect.soft(await notice.allInnerTexts()).toEqual(outcome === 'newer attempt' ? ['Code copied'] : [])
+        if (outcome === 'still there') {
+          await failed.waitFor()
+          await send.click()
+          await x.answer(1, true)
+          await expect.poll(() => failed.count()).toBe(phone ? 1 : 0)
+        } else {
+          await x.p.waitForTimeout(100)
+          expect.soft(await failed.count()).toBe(0)
+        }
         if (outcome === 'Back') {
           expect(await x.name.inputValue()).toBe('next_reader')
           expect(await x.name.evaluate(el => el === document.activeElement)).toBe(true)
-        } else if (outcome === 'newer attempt') {
-          await press('Copy Link')
-          await x.answer(3, false)
-          expect(await notice.allInnerTexts()).toEqual(['Could not copy. Try again.'])
-          await press('Share invite')
-          await press('Share invite')
-          await x.answer(5, true)
-          await x.answer(4, false)
-          expect(await failure.count()).toBe(0)
-          await press('Share invite')
-          await x.answer(6, false)
-          expect(await failure.count()).toBe(1)
         }
         await x.proof(`late-${outcome}`)
       } finally { await x.close() }

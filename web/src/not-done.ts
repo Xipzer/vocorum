@@ -77,6 +77,7 @@ export const NOT_DONE: readonly Named[] = [
   named('PATCH', 'devices/:id', 'The device was not renamed.'),
   named('DELETE', 'devices/:id', 'The device was not logged out.'),
   named('POST', 'devices/pair', 'No code could be made.'),
+  named('DELETE', 'codes/:id', 'It was not ended, so it still works.'),
   named('POST', 'people/:id/end', 'Their access was not ended.'),
   named('POST', 'people/:id/end/undo', 'Their access did not come back.'),
   named('POST', 'people/:id/(end/remove|later)', 'It was not changed.'),
@@ -141,7 +142,6 @@ export const NOT_DONE: readonly Named[] = [
   named('POST', 'tips/:id', null),
   named('POST', 'telemetry', null),
   named('POST', 'confirm/opened', null),
-  named('POST', 'devices/pair/outcome', null),
   named('POST', 'threads/:id/workspace/:id/seen', null),
   named('(POST|DELETE)', 'x/usage/counts', null),
 ]

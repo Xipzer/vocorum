@@ -291,6 +291,8 @@ export type HubState = {
   first_steps?: boolean
   // His devices that can confirm with a passkey or an app's own key, the last used first; absent from an older hub.
   confirm_on?: Array<{ id: string; name: string }>
+  /** He came in by an invite for several, which could not say who comes. */
+  nameless?: boolean
   /** To its owner, while it has no agent: the hub's computer as GET /client/setup/machine says it. */
   local_machine?: LocalMachine
   /** The hub makes link previews for messages sent in Vocorum (feature link-previews). */
@@ -464,7 +466,9 @@ const LOST = "Can't reach the hub. Check the connection and try again."
 /** A code for someone's next device. `ways`: how that device gets in with it, as Add a device shows it (the link is the
  *  hub's setup page, for the app's camera and for any browser); null: only this computer reaches the hub. */
 export type CodeWays = { hub: { name: string; short: string }; link: string }
-export type SignInCode = { code: string; expires_at: number; ways?: CodeWays | null }
+export type SignInCode = { code: string; expires_at: number; ways?: CodeWays | null; /** Names it, and opens nothing. */ id?: string }
+/** What the hub says of a code: never the code. */
+export type MadeCode = { id: string; until: number; places: number; taken: Array<{ id: string; name: string }>; open?: boolean }
 
 export class ApiError extends Error {
   constructor(
@@ -1192,8 +1196,12 @@ export const api = {
   deny: (id: string) => sentOnce(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.
-  pairDevice: (name = '') => call<{ code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null; downloads?: AppDownload[] }>('/client/devices/pair', { method: 'POST', json: { name } }),
-  pairingOutcome: (code: string) => call<{ state: 'ready' | 'used' | 'expired'; device: string | null }>('/client/devices/pair/outcome', { method: 'POST', json: { code } }),
+  pairDevice: (name = '', places = 1) => call<{ id: string; places: number; code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null; downloads?: AppDownload[] }>('/client/devices/pair', { method: 'POST', json: { name, places } }),
+  /** A code he made, or an invite into a server he manages: who came in by it. */
+  madeCode: (id: string) => call<MadeCode>(`/client/codes/${id}`),
+  endCode: (id: string) => call<MadeCode>(`/client/codes/${id}`, { method: 'DELETE' }),
+  openInvites: (guildId: string) => call<MadeCode[]>(`/client/guilds/${guildId}/invites`),
+  inviteMany: (guildId: string, places: number) => call<SignInCode & MadeCode>(`/client/guilds/${guildId}/invites`, { method: 'POST', json: { places } }),
   invite: (guildId: string, body: { username: string; global_name?: string } | { user_id: string }) => call<{ user: User } & (SignInCode | { code: null; expires_at: null })>(`/client/guilds/${guildId}/invites`, { method: 'POST', json: body }),
   removeMember: (guildId: string, userId: string) => call<{ removed: string }>(`/client/guilds/${guildId}/members/${userId}`, { method: 'DELETE' }),
   setMemberRoles: (guildId: string, userId: string, roles: string[]) => call<{ user_id: string; roles: string[] }>(`/client/guilds/${guildId}/members/${userId}/roles`, { method: 'PUT', json: { roles } }),

@@ -110,7 +110,7 @@ for (const early of [false, true]) test.skipIf(!behaviour)(`/invite: the members
     const request = p.waitForRequest('**/invites')
     await members.getByRole('button', { name: 'Create invite' }).click()
     await request
-    const copy = members.getByRole('button', { name: 'Copy link' })
+    const copy = members.getByRole('button', { name: /^(Copy|Share) Link$/ })
     if (!early) await copy.waitFor()
     await joined()
     barrier.resolve()
@@ -138,7 +138,7 @@ test.skipIf(!behaviour)('/invite: a read showing a different join withholds the 
     await members.getByRole('button', { name: 'Invite a person', exact: true }).click()
     await members.getByRole('textbox', { name: 'Username' }).fill('sample_reader')
     await members.getByRole('button', { name: 'Create invite' }).click()
-    await members.getByRole('button', { name: 'Copy link' }).waitFor()
+    await members.getByRole('button', { name: /^(Copy|Share) Link$/ }).waitFor()
     // The read disagrees with the echo: a later membership, not this invitation's.
     await joined('2026-01-04T00:00:00.000Z')
     await members.locator('.settings-code').waitFor({ state: 'detached', timeout: 3500 })
@@ -169,7 +169,7 @@ for (const phone of [false, true]) test.skipIf(!behaviour)(`/invite: local hando
     expect(writes).toEqual([])
     await username.fill('sample_reader')
     await members.getByRole('button', { name: 'Create invite' }).click()
-    await members.getByRole('button', { name: 'Copy link' }).waitFor()
+    await members.getByRole('button', { name: /^(Copy|Share) Link$/ }).waitFor()
     if (phone) {
       // Verify an actual activity batch while the private result is visible.
       const batch = p.waitForRequest('**/client/telemetry')

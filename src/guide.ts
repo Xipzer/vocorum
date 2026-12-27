@@ -38,7 +38,7 @@ Look at what the row names before you answer. More is in ${docs}: read the file 
 | They say | True, and what helps |
 |---|---|
 | My phone or laptop cannot connect; how do I get this there | To open Vocorum there: on this computer **Settings, Devices, Add a device**. It leads them through Tailscale, which both need, and shows a code. Until then no other device gets in. Connected before: Tailscale is off there, or this computer sleeps. Never a second install |
-| The code or link is refused | Each works once and for a short time. **Add a device** makes a new one |
+| The code or link is refused | Each lets in as many as it was made for, one if nothing was said, and for a short time. **Add a device** makes a new one |
 | Not private, not trusted (Safari) | The hub makes its own certificate. The setup page behind the code says where to trust it: ${doc('install.md')} |
 | It wants me to log in, but where | On a device that is signed in: **Settings, Devices, Add a device**. None left: they type \`vocorum pair phone\` in a terminal on the hub's computer |
 | An agent on my other computer | **Machines, Add a computer**: one line to run there, and a code |

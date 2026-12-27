@@ -12,3 +12,5 @@
 .oneoff-code > div:not(.settings-qr) { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .oneoff-code p { margin: 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
 .oneoff-code .settings-add-code { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 8px; }
+/* What stands under it in Settings is no part of its last row. */
+.oneoff + .link-button { margin-top: 8px; }

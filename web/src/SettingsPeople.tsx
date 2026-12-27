@@ -6,12 +6,14 @@
 
 import { channelAudience } from '../../src/channel-audience.ts'
 import { friendBy } from './friends/connect.ts'
+import { listed, OneOff, OneOffRow, Places } from './OneOff.tsx'
 import { QrCode } from './QrCode.tsx'
+import { remindSaid } from './remind.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
-import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
+import { api, ApiError, within, type AppDownload, type CodeWays, type MadeCode, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { native, ownComputer, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
@@ -237,9 +239,15 @@ function memberColor(ctx: GuildCtx, member: GuildMember | undefined, user: User 
 const ONLY_HERE = 'Only this computer reaches the hub. Others need a private network first, such as Tailscale.'
 const here = (origin: string) => ownComputer(new URL(origin).hostname)
 
+/** The code to type, and the hub's name, which the app asks for where it does not find the hub by itself. */
+const TypedCode = ({ code, label, alone, hub }: { code: string; label: string; alone?: boolean; hub?: string }) => <>
+  <p className="settings-add-code">{alone ? 'Code' : 'Or type'} <code aria-label={label}>{code}</code></p>
+  {hub && <p>Hub: {hub}</p>}
+</>
+
 /** A code to send to `to`, with what brings the other device in: the hub's setup page, which the app's camera takes too,
  *  or this page's own address where the hub has no such page. `onAnew`: another, once it ran out. */
-export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: string; expires: number; ways?: CodeWays | null; to: string; onAnew?: () => void; current?: () => boolean }) {
+export function CodeCard({ code, expires, ways, to, places = 1, taken = [], onEnd, onAnew, current }: { code: string; expires: number; ways?: CodeWays | null; to?: string; places?: number; taken?: MadeCode['taken']; onEnd?: () => unknown; onAnew?: () => void; current?: () => boolean }) {
   const link = ways?.link ?? (ways === null && here(shareOrigin()) ? null : `${shareOrigin()}/#pair=${code}`)
   // A prompt may outlive this receipt. Copy and Share supersede each
   // other here, in addition to the clipboard's global latest-write check.
@@ -272,29 +280,21 @@ export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: s
     return () => id === attempt.current && Date.now() < expires && !!card.current?.isConnected &&
       !card.current.closest('[inert], [aria-hidden="true"], [data-leaving]') && (!current || current())
   }
-  const copy = (text: string) => copyText(text, text === code ? 'Code copied' : 'Invite link copied', begin())
-  const share = async (url: string) => {
+  const send = async (url: string, shares: boolean) => {
     const valid = begin()
-    if (!valid()) return
+    if (!shares) return copyText(url, 'Link copied', valid)
+    if (!valid()) return null
     try { await navigator.share({ url }) }
     catch (e) {
-      if (valid() && !(e instanceof DOMException && e.name === 'AbortError')) store.fail('Could not share the invite. Try Copy Link.')
+      if (!valid() || (e instanceof DOMException && e.name === 'AbortError')) return null
+      store.fail('Could not share the invite. Try again.')
+      return false
     }
   }
   return (
-    <div ref={card} className="settings-code" role="status">
-      {link && <QrCode text={link} label="Pairing QR code" />}
-      <div className="settings-code-row">
-        <code aria-label="Pairing code">{code}</code>
-        <button className="button" onClick={() => void copy(code)}>
-          <Icon name="copy" size={16} /> Copy
-        </button>
-      </div>
-      {link && <div className="action-row">
-        {typeof navigator.share === 'function' && <button className="button" onClick={() => void share(link)}><Icon name="share" size={16} /> Share invite</button>}
-        <button className="button" onClick={() => void copy(link)}><Icon name="link" size={16} /> {W.copyLink}</button>
-      </div>}
-      <div className="settings-item-note">{link ? <>For {inSentence(to)}, until {fmtTime(expires)}.{ways && ` Hub: ${ways.hub.short}.`}</> : ONLY_HERE}</div>
+    <div ref={card} className="settings-code">
+      <OneOff of="person" to={to} scan="Scan it with their phone’s camera, or send the link." way={{ link, until: expires, places, taken }} until={link ? `Ends ${remindSaid(expires)}` : ONLY_HERE}
+        code={<TypedCode code={code} label="Pairing code" alone={!link} hub={ways?.hub.short} />} send={send} onEnd={onEnd} />
     </div>
   )
 }
@@ -676,12 +676,13 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   const [typing, setTyping] = useState(true)
   const [draft, setDraft] = useState<InviteDraft>({ username: '', display: '' })
   const { username, display } = draft
+  const [many, setMany] = useState(1)
   const edit = (next: InviteDraft) => {
     inviteDrafts.set(audience, next)
     setDraft(next)
     setKnown(null)
   }
-  const [result, setResult] = useState<{ id: string; username: string; name: string; code: string; expires: number; ways?: CodeWays | null; access: number; sameMembers: () => boolean } | null>(null)
+  const [result, setResult] = useState<{ id: string; username: string; name: string; code: string; codeId?: string; expires: number; ways?: CodeWays | null; access: number; sameMembers: () => boolean } | null>(null)
   // Whose name was typed for someone new: the owner takes them back as who they were.
   const [known, setKnown] = useState<{ id: string; name: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -692,7 +693,42 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
     return !!live && viewer() && audience === JSON.stringify([store.settingsViewer(), guild]) && currentGuild(live).id === guild && mayInvite(live, guild)
   }
   const tracking = useRef<ReturnType<typeof inviteMembership> | null>(null)
-  const active = busy || result !== null
+  // Invites for several: the one made here with its code, and those that were open when he came.
+  const [made, setMade] = useState<(SignInCode & MadeCode) | null>(null)
+  const [links, setLinks] = useState<MadeCode[]>([])
+  const mine = made?.id
+  const readLinks = async () => {
+    const open = await api.openInvites(guild), own = mine && (open.find((i) => i.id === mine) ?? await api.madeCode(mine))
+    setLinks(open.filter((i) => i.id !== mine))
+    if (own) setMade((was) => was && was.id === own.id ? { ...was, ...own } : was)
+  }
+  const reads = !!links.length || (!!made && made.open !== false)
+  useEffect(() => {
+    let there = true
+    const read = () => readLinks().catch(() => {}).finally(() => { if (there && reads) timer = window.setTimeout(read, 2000) })
+    let timer = 0
+    void read()
+    return () => { there = false; window.clearTimeout(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guild, mine, reads])
+  const end = async (id: string) => {
+    await api.endCode(id)
+    if (id === mine) setMade(null)
+    else setLinks((was) => was.filter((i) => i.id !== id))
+  }
+  const makeMany = () => {
+    if (request.current || !current()) return
+    const token = request.current = Symbol()
+    setBusy(true)
+    void feedback.run(async () => {
+      const r = await api.inviteMany(guild, many)
+      if (request.current !== token || !current()) return
+      setMade(r)
+      setMany(1)
+      setOpen(false)
+    }).finally(() => { if (request.current === token) { request.current = null; setBusy(false) } })
+  }
+  const active = busy || result !== null || made !== null
   useLayoutEffect(() => {
     if (!active) { tracking.current?.stop(); tracking.current = null }
   }, [active])
@@ -779,11 +815,11 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
         setKnown(null)
         if (!r.code) return feedback.set({ ok: true, text: 'Added to the server.' })
         inviteDrafts.delete(audience)
-        setResult({ sameMembers: () => !!store.data.state?.members?.[guild]?.some(m => m.user_id === person), id: person, username: r.user.username, name: nameOf(r.user), code: r.code, expires: r.expires_at, ways: r.ways, access: store.data.viewerVersion ?? 0 })
+        setResult({ sameMembers: () => !!store.data.state?.members?.[guild]?.some(m => m.user_id === person), id: person, username: r.user.username, name: nameOf(r.user), code: r.code, codeId: r.id, expires: r.expires_at, ways: r.ways, access: store.data.viewerVersion ?? 0 })
         setOpen(false)
         return
       }
-      if (sameMembers && r.code && r.expires_at) setResult({ sameMembers, id: r.user.id, username: r.user.username, name: nameOf(r.user), code: r.code, expires: r.expires_at, ways: r.ways, access })
+      if (sameMembers && r.code && r.expires_at) setResult({ sameMembers, id: r.user.id, username: r.user.username, name: nameOf(r.user), code: r.code, codeId: r.id, expires: r.expires_at, ways: r.ways, access })
       if (unchanged) setOpen(false)
     }).finally(() => {
       inviting.delete(key)
@@ -802,17 +838,21 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
         </button>
       )}
     >
-      {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} />)}
+      {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} onEnd={result.codeId ? () => api.endCode(result.codeId!).then(() => setResult(null)) : undefined} />)}
+      {made && (made.open === false ? <OneOffRow of="person" way={made} /> : <CodeCard current={current} code={made.code} expires={made.until} ways={made.ways} places={made.places} taken={made.taken} onEnd={() => end(made.id)} />)}
+      {links.map((l) => <OneOffRow key={l.id} of="person" way={l} until={`Ends ${remindSaid(l.until)}`} onEnd={() => end(l.id)} />)}
       {open ? (
         <form
           className="settings-create"
           aria-label="Invite a person"
           onSubmit={(e) => {
             e.preventDefault()
-            invite(e.currentTarget, known?.id)
+            if (many > 1) makeMany()
+            else invite(e.currentTarget, known?.id)
           }}
         >
-          <div className="settings-two">
+          <Places of="person" value={many} onChange={setMany} />
+          {many > 1 ? <p className="settings-item-note">Each gives their own name as they come in.</p> : <div className="settings-two">
             <label className="settings-field">
               <span className="settings-label">Username</span>
               <input dir="auto" className="settings-input" value={username} autoFocus={typing} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
@@ -822,16 +862,16 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
               <span className="settings-label">Display Name</span>
               <input dir="auto" className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
             </label>
-          </div>
+          </div>}
           {unnamed(state) && <p className="settings-item-note">They will see you as "owner". <button type="button" className="link-button" onClick={() => sessionActions.settings?.('account')}>Add your name</button></p>}
           <Feedback text={feedback.text} />
-          {known && <p className="settings-item-note" role="status">You invited {inSentence(known.name)} before.</p>}
+          {known && many < 2 && <p className="settings-item-note" role="status">You invited {inSentence(known.name)} before.</p>}
           <div className="settings-actions">
             <button type="button" className="button" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
               Cancel
             </button>
-            <button type="submit" className="button success" disabled={busy || ctx.checking || username.trim().length < 2}>
-              <Waits on={busy} failed={feedback.text?.ok === false}>{known ? 'Invite again' : 'Create Invite'}</Waits>
+            <button type="submit" className="button success" disabled={busy || ctx.checking || (many < 2 && username.trim().length < 2)}>
+              <Waits on={busy} failed={feedback.text?.ok === false}>{known && many < 2 ? 'Invite again' : 'Create Invite'}</Waits>
             </button>
           </div>
         </form>
@@ -1575,6 +1615,7 @@ function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; do
 export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /** Settings was opened for this: it asks for its code at once, one time. */ first?: { current: boolean }; inline?: { name: string; onClose: () => void } }) {
   const [code, setCode] = useState<Awaited<ReturnType<typeof api.pairDevice>> | null>(null)
   const [added, setAdded] = useState<string | null>(null)
+  const [taken, setTaken] = useState<MadeCode['taken']>([])
   // Advanced: every detail by hand (a hub the new device cannot find, or a check of its
   // certificate), and a name for the device chosen here. Kept while the code lives.
   const [more, setMore] = useState(false)
@@ -1586,16 +1627,28 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
   const feedback = useFeedback()
   const [making, setMaking] = useState(false)
   const [dismissed, setDismissed] = useState(false)
-  const start = (named = name.trim()) => {
+  const start = (named = name.trim(), places = code?.places ?? 1) => {
     if (making) return
+    // The one that stood here lets nobody in any more.
+    if (code) void api.endCode(code.id).catch(() => {})
     setMaking(true)
-    void feedback.run(async () => {
+    return feedback.run(async () => {
       setAdded(null)
       setDismissed(false)
-      setCode(await api.pairDevice(named))
+      setTaken([])
+      // One name would be on all of them.
+      setCode(await api.pairDevice(places > 1 ? '' : named, places))
       setMade(true)
       setNow(Date.now())
     }).finally(() => setMaking(false))
+  }
+  // No place is left, its time is over, or he ended it: those who came in are in.
+  const over = (came: MadeCode['taken']) => {
+    setCode(null)
+    setTaken([])
+    if (!came.length) return
+    setAdded(listed(came.map((d) => d.name || 'The new device')))
+    onAdded?.()
   }
   // The countdown, and word from the hub once the code is used.
   useEffect(() => {
@@ -1603,27 +1656,26 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
     let active = true, reading = false
     const tick = window.setInterval(() => {
       // One that no other device could use yet runs out while he installs what they need: the page stays.
-      if (Date.now() >= code.expires_at) { active = false; setCode(null); if (!code.qr) start() }
+      if (Date.now() >= code.expires_at) { active = false; over(taken); if (!code.qr) start() }
       else setNow(Date.now())
     }, 1000)
     const ask = window.setInterval(
       () => {
         if (!active || reading) return
         reading = true
-        void api.pairingOutcome(code.code).then((o) => {
-          if (!active || o.state === 'ready') return
+        void api.madeCode(code.id).then((now) => {
+          if (!active) return
+          if (now.taken.length !== taken.length) setTaken(now.taken)
+          if (now.open) return
           active = false
-          setCode(null)
-          if (o.state === 'used') {
-            setAdded(o.device ?? 'The new device')
-            onAdded?.()
-          }
+          over(now.taken)
         }, () => {}).finally(() => { reading = false })
       },
       2000,
     )
     return () => { active = false; window.clearInterval(tick); window.clearInterval(ask) }
-  }, [code, making, onAdded])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, making, onAdded, taken])
   // The card asks for its code as it appears.
   const asked = useRef(false)
   useEffect(() => {
@@ -1665,7 +1717,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
                   Open in app
                 </a>
               )}
-              <button className="link-button settings-quiet" onClick={() => (inline ? inline.onClose() : setCode(null))}>
+              <button className="link-button settings-quiet" onClick={() => { void api.endCode(code.id).catch(() => {}); inline.onClose() }}>
                 Cancel
               </button>
             </div>
@@ -1697,46 +1749,17 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
     <Group
       title="Add a device"
       note={code ? undefined : 'It is signed in as you.'}
-      action={!code && (
-        <button className="button success" aria-label="Add a device" disabled={making} onClick={() => start()}>
-          <Waits on={making} failed={!!feedback.text}>Add</Waits>
-        </button>
-      )}
     >
-      {added && <p className="settings-added" role="status">{inSentence(added)} was added.</p>}
-      {!added && !code && made && !making && <p className="settings-item-note" role="status">{dismissed ? 'Setup closed. The code can still be used until it expires.' : 'The code expired. Add a device to try again.'}</p>}
+      {added && <p className="settings-added" role="status">{added} was added.</p>}
+      {!added && !code && made && !making && !dismissed && <p className="settings-item-note" role="status">The code expired.</p>}
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
-      {code?.qr && (
-        <div className="settings-add">
-          <QrCode text={code.qr} label="Pairing QR code" />
-          <div className="settings-add-text">
-            <p className="settings-add-code">
-              <code aria-label="Code">{shown}</code> · {clockLeft(left)} left
-            </p>
-            <p>Scan this with the new device, in the Vocorum app or with its camera.</p>
-            <p>
-              No camera? Choose Enter code in its app. It works once.
-              {code.hub && ` Hub: ${code.hub.short}.`}
-            </p>
-            {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
-            <div className="settings-add-actions">
-              {!native && code.app_link && (
-                <a className="button" href={code.app_link}>
-                  Open in app
-                </a>
-              )}
-              <button className="link-button settings-quiet" disabled={making} onClick={() => { setDismissed(true); setCode(null) }}>
-                Cancel
-              </button>
-            </div>
-            {!more && (
-              <button className="link-button settings-item-note" onClick={() => setMore(true)}>
-                Advanced setup
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {(!code || code.qr) && <OneOff of="device" scan="Scan it with the new device’s camera." way={code?.qr ? { link: code.qr, until: code.expires_at, places: code.places, taken } : null} until={`${clockLeft(left)} left`}
+        code={<TypedCode code={shown} label="Code" hub={code?.hub?.short} />} onMake={async (places) => start(undefined, places) ?? null} onEnd={async () => { const ended = await api.endCode(code!.id); setDismissed(true); over(ended.taken) }} />}
+      {code?.qr && !native && code.app_link && <>
+        <ThisComputerApp downloads={code.downloads ?? []} />
+        <div className="settings-add-actions"><a className="button" href={code.app_link}>Open in app</a></div>
+      </>}
+      {code?.qr && !more && <button className="link-button settings-item-note" onClick={() => setMore(true)}>Advanced setup</button>}
       {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied === (code.app_link ?? code.qr)} onCopy={() => void copy(code.app_link ?? code.qr!)} onRename={() => start(name.trim())} />}
       <Feedback text={feedback.text} />
       <div ref={end} />

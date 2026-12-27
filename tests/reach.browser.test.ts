@@ -20,11 +20,11 @@ const hub = async (p: Page, first: Partial<Reach> = {}) => {
     if (r.request().method() === 'POST') { s.posts++; s.reach = { ...s.reach, state: 'opening', failed: null } }
     return r.fulfill({ json: s.reach })
   })
-  await p.route('**/client/devices/pair/outcome', (r) => r.fulfill({ json: { state: 'ready', device: null } }))
+  await p.route('**/client/codes/*', (r) => r.fulfill({ json: { id: 'a', until: Date.now() + 600_000, places: 1, taken: [], open: true } }))
   await p.route('**/client/devices/pair', (r) => {
     s.codes++
     const open = s.reach.state === 'open'
-    return r.fulfill({ json: { code: 'ABCDEF', expires_at: Date.now() + 600_000, hub: open ? { name: 'desk.example.ts.net', short: 'desk' } : null, qr: open ? 'https://desk.example.ts.net/#pair=ABCDEF' : null, app_link: 'vocorum://pair?c=ABCDEF', downloads: [DOWNLOAD] } })
+    return r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABCDEF', expires_at: Date.now() + 600_000, hub: open ? { name: 'desk.example.ts.net', short: 'desk' } : null, qr: open ? 'https://desk.example.ts.net/#pair=ABCDEF' : null, app_link: 'vocorum://pair?c=ABCDEF', downloads: [DOWNLOAD] } })
   })
   return s
 }
@@ -60,7 +60,7 @@ test.skipIf(!behaviour)('the private network, one press, and the code comes by i
     expect(await group(p).locator('.settings-feedback').count()).toBe(0)
     Object.assign(s, { away: false, reach: { ...s.reach, state: 'open' } })
     await group(p).locator('.settings-add-code').waitFor({ timeout: 8_000 })
-    expect(await group(p).innerText()).toContain('Hub: desk.')
+    expect(await group(p).innerText()).toContain('Hub: desk')
     expect([s.posts, s.codes]).toEqual([1, 2])
   } finally { await p.context().close() }
 }, 60_000)

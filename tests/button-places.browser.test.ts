@@ -67,10 +67,9 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   {
     name: 'pair-device',
     open: (p, size) => settings(p, size, 'Devices'),
-    // On a phone the profile it was opened from stays under Settings (inert, its own Add a device row): only Settings' button.
-    buttons: (p) => p.locator('.settings-layer').getByRole('button', { name: 'Add a device' }),
-    text: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }).locator('.settings-heading, .settings-note'),
-    crop: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }),
+    buttons: (p) => p.locator('.settings-layer').getByRole('button', { name: 'Make a code' }),
+    text: null,
+    crop: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Make a code' }) }),
   },
   {
     name: 'roles',

@@ -14,6 +14,7 @@ async function members(size: 'desktop' | 'phone' = 'desktop', { reached = true, 
   const p = await f.page(size, { theme: 'dark' })
   const asked: string[] = []
   const answer = async (route: any) => {
+    if (route.request().method() === 'GET') return route.continue()
     asked.push(`${new URL(route.request().url()).pathname.split('/').pop()} ${route.request().postData()}`)
     const response = await route.fetch(), json = await response.json()
     await route.fulfill({ response, json: { ...json, ...(json.code && reached && { ways: WAYS(json.code) }) } })
@@ -56,8 +57,8 @@ test.skipIf(!ready)('someone who was here: his name brings him back, with the co
   await expect.poll(() => page.getByRole('button', { name: 'Create invite' }).count()).toBe(0)
   await shoot(p, 'known')
   await page.getByRole('button', { name: 'Invite again' }).click()
-  await card(p).getByRole('img', { name: 'Pairing QR code' }).waitFor()
-  expect(await card(p).innerText()).toMatch(/For rob, until .*\. Hub: desk\./)
+  await card(p).getByRole('img', { name: 'QR code of the link' }).waitFor()
+  expect(await card(p).innerText()).toMatch(/Hub: desk[^]*For rob\s+Ends tomorrow/)
   expect(asked.at(-1)).toBe(`invites {"user_id":"${rob.userId}"}`)
   await row(p, 'rob').waitFor()
   await shoot(p, 'taken-back')
@@ -74,7 +75,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a new cod
   await shoot(p, `still-${size}`)
   expect((await una.device.fetch('/client/state')).status).toBe(200)
   await ask.getByRole('button', { name: 'New code' }).click()
-  await card(p).getByRole('img', { name: 'Pairing QR code' }).waitFor()
+  await card(p).getByRole('img', { name: 'QR code of the link' }).waitFor()
   expect(asked).toEqual(['welcome {"again":false}', 'welcome {"again":true}'])
   expect((await una.device.fetch('/client/state')).status).not.toBe(200)
   await expect.poll(() => card(p).evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
@@ -88,7 +89,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a new cod
     await p.clock.setSystemTime(Date.now())
     await row(p, name).getByRole('button', { name: 'New code' }).click()
     await expect.poll(() => asked.length).toBe(3)
-    await card(p).getByRole('img', { name: 'Pairing QR code' }).waitFor()
+    await card(p).getByRole('img', { name: 'QR code of the link' }).waitFor()
   }
   await p.context().close()
 }, 60_000)
@@ -100,7 +101,7 @@ test.skipIf(!behaviour)('a hub only this computer reaches: the code without a pi
   await page.getByRole('button', { name: 'Create invite' }).click()
   await card(p).getByText('Only this computer reaches the hub', { exact: false }).waitFor()
   expect(await card(p).getByRole('img').count()).toBe(0)
-  expect(await card(p).getByRole('button').allInnerTexts()).toEqual(['Copy'])
+  expect(await card(p).getByRole('button').allTextContents()).toEqual(['End link'])
   await p.context().close()
 }, 60_000)
 

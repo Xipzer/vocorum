@@ -89,6 +89,7 @@ import { hubComputer, lastSeen, unanswered, useWhyAway, whySaid } from './why-aw
 import { listAgo, seenTime } from './time-format.ts'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
+import { YourName } from './YourName.tsx'
 import { PasteField } from './PasteField.tsx'
 import { Field, First, Head, Row, Rows } from './first/First.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
@@ -4221,6 +4222,7 @@ function Main() {
       <DockAsks />
       <PairLinkHost />
       <NameNewHub />
+      <YourName />
       <OtherCallHost />
       <ShareHost />
       <ConnectHost />

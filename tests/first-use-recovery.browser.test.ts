@@ -34,27 +34,29 @@ for(const theme of ['vocorum','dark']) {
     let issued=0, expired=false
     try {
       await rewriteState(p,state=>({...state,channels:[],threads:[]}))
-      await p.route('**/client/devices/pair',r=>r.fulfill({json:{code:++issued===1?'FAKEOLD':'FAKENEW',expires_at:Date.now()+60000,qr:'https://fixture.invalid/?h=fixture',hub:null,app_link:null}}))
-      await p.route('**/client/devices/pair/outcome',async r=>{
-        if(r.request().postDataJSON().code==='FAKEOLD'){entered.resolve();await hold.promise;await r.fulfill({json:{state:'used',device:'Earlier fixture'}})}
-        else await r.fulfill({json:{state:expired?'expired':'ready'}})
+      await p.route('**/client/devices/pair',r=>r.fulfill({json:{id:++issued===1?'old':'new',places:1,taken:[],code:issued===1?'FAKEOLD':'FAKENEW',expires_at:Date.now()+60000,qr:'https://fixture.invalid/?h=fixture',hub:null,app_link:null}}))
+      const said=(id:string,open:boolean,taken:object[]=[])=>({json:{id,until:Date.now()+60000,places:1,taken,open}})
+      await p.route('**/client/codes/*',async r=>{
+        if(r.request().method()==='DELETE') await r.fulfill(said('old',false))
+        else if(r.request().url().endsWith('/old')){entered.resolve();await hold.promise;await r.fulfill(said('old',false,[{id:'e',name:'Earlier fixture'}]))}
+        else await r.fulfill(said('new',!expired))
       })
       await p.goto(f.origin)
       const welcome=p.locator('.welcome-step',{hasText:'Get the Vocorum app'})
       await welcome.waitFor({timeout:2000})
       await p.screenshot({path:path.join(shots,`welcome-${theme}.png`)})
       await welcome.click()
-      const add=p.getByRole('button',{name:'Add a device',exact:true})
+      const add=p.getByRole('button',{name:'Make a code'})
       await p.getByRole('button',{name:'Advanced setup'}).click()
       const name=p.getByLabel('Device name',{exact:true})
       await name.fill('Study')
       await entered.promise
-      await p.locator('.settings-add').getByText('Cancel',{exact:true}).click()
+      await p.getByRole('button',{name:'End code'}).click()
       await p.screenshot({path:path.join(shots,`cancel-${theme}.png`)})
       await add.click()
       await p.getByText('FAK ENEW',{exact:true}).waitFor()
       expect(await name.inputValue()).toBe('Study')
-      const stale=p.waitForResponse('**/client/devices/pair/outcome')
+      const stale=p.waitForResponse('**/client/codes/old')
       hold.resolve();await (await stale).finished();await p.waitForTimeout(150)
       await p.screenshot({path:path.join(shots,`late-${theme}.png`)})
       expect(await p.getByText('FAK ENEW',{exact:true}).count()).toBe(1)

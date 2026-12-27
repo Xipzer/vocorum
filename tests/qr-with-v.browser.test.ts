@@ -36,9 +36,9 @@ const LINKS = {
 for (const [size, scale] of [['desktop', 1], ['phone', 3]] as const) test.skipIf(!behaviour)(`Add a device: its code is read with the V in it, also small, dim and askew (${size})`, async () => {
   for (const [name, qr] of Object.entries(LINKS)) {
     const p = await f.page(size, { theme: 'dark' }, { scale })
-    await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.test', short: 'desk' }, qr, app_link: null } }))
+    await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.test', short: 'desk' }, qr, app_link: null } }))
     // The card asks every two seconds whether it is still open, and takes one the hub does not know away.
-    await p.route('**/client/devices/pair/outcome', (r) => r.fulfill({ json: { state: 'ready', device: null } }))
+    await p.route('**/client/codes/*', (r) => r.fulfill({ json: { id: 'a', until: Date.now() + 600_000, places: 1, taken: [], open: true } }))
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     const box = p.locator('.composer textarea')
     await box.fill('/add-device Kitchen iPad')

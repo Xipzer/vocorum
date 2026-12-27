@@ -797,7 +797,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await rewriteState(p, state => ({ ...state, channels: [], threads: [], hub_owner: true, features: [...(state.features ?? []), 'setup-health', 'discord-servers'], general_agent: { channel_id: '140000000000000099', machine: 'desk' } }))
     await p.route('**/client/setup/health*', route => route.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [] } }))
     const file = (platform: string, name: string) => ({ platform, file: name, url: `https://example.invalid/latest/${name}` })
-    await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.ts.net', short: 'hub' }, qr: 'https://fixture.invalid/?code=ABC123', app_link: 'vocorum://pair?c=ABC123',
+    await p.route('**/client/devices/pair', route => route.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.ts.net', short: 'hub' }, qr: 'https://fixture.invalid/?code=ABC123', app_link: 'vocorum://pair?c=ABC123',
       downloads: [file('darwin-universal', 'Vocorum-mac.dmg'), file('windows-x86_64', 'Vocorum-windows-setup.exe'), file('linux-x86_64-appimage', 'Vocorum-linux.AppImage'), file('linux-x86_64-deb', 'Vocorum-linux.deb')] } }))
     await visit(p, `${origin}/#/`)
     const welcome = p.locator('.welcome')
