@@ -581,8 +581,8 @@ const between = new Set<() => void>()
 // some seconds, and the app answers it itself: no connection (502). So does what stands before the hub as it restarts.
 const noConnection = (error: unknown) => error instanceof ApiError && [502, 503, 504].includes(error.status) && (error.reason === 'no-connection' || (!error.reason && error.message === LOST))
 // hub-away.ts, which knows whether the hub is out of reach. As long as it is not, such a read is only waiting for its turn.
-let away = () => true
-export const awayBy = (by: () => boolean) => { away = by }
+let away = () => true, eventsGone = () => false
+export const awayBy = (by: () => boolean, gone = eventsGone) => { away = by; eventsGone = gone }
 const causeOf = (error: unknown): LoadCause => {
   const status = error instanceof ApiError ? error.status : 0
   return status === 0 || noConnection(error) ? (away() ? 'away' : status ? 'line' : 'cut') : status >= 500 ? 'hub' : 'refused'
@@ -609,7 +609,8 @@ async function patiently<T>(ask: () => Promise<T>, signal?: AbortSignal | null):
       return found
     } catch (error) {
       const over = () => signal?.aborted || away() || Date.now() > until
-      const again = noConnection(error) || (!broke && brokeOff(error))
+      // A browser has the same words for a hub that refuses, as one that starts does: with its events gone too, it is that.
+      const again = noConnection(error) || (brokeOff(error) && (!broke || eventsGone()))
       if (brokeOff(error)) broke = true
       if (again && !over()) {
         turn = (await pause(TURN_MS[Math.min(turn, TURN_MS.length - 1)]!, signal)) ? 0 : turn + 1

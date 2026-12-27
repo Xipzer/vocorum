@@ -161,6 +161,25 @@ test.each([['before its first byte', broken], ['within its headers', none], ['in
   expect(asked).toHaveLength(2)
 })
 
+test('a hub that refuses as it starts again, in a browser: what was asked waits for it, or until the app says that it is away', async () => {
+  answers = [broken]
+  const { awayBy, call, is, lineBack } = await page()
+  awayBy(() => is.away, () => true)
+  const it = outcome(call('/client/inbox'))
+  await vi.advanceTimersByTimeAsync(2900)
+  expect(it, 'said to have failed as the hub restarted').toEqual({})
+  answers = [() => new Response('{"found":1}')]
+  lineBack()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(it, 'it went on waiting though the hub was back').toEqual({ found: { found: 1 } })
+  answers = [broken]
+  const left = outcome(call('/client/inbox'))
+  await vi.advanceTimersByTimeAsync(3000)
+  is.away = true
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(left).toEqual({ failed: 0 })
+})
+
 test('an answer that broke off is not asked for again by a change, a look whether the hub is there, one called off, or with the hub away', async () => {
   answers = [half]
   const { call, is } = await page(), stop = new AbortController()

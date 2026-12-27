@@ -104,7 +104,7 @@ const watchAway = () => {
 store.subscribe(watchAway)
 onLineHoped(watchAway)
 // Until it is said, a read that met no hub is asked again. Before the page has anything of the hub's, its start decides.
-awayBy(() => !store.data.state || store.data.keptAt !== undefined || (!store.data.online && awaySaid))
+awayBy(() => !store.data.state || store.data.keptAt !== undefined || (!store.data.online && awaySaid), () => !store.data.online)
 const onAwaySaid = (tell: () => void) => {
   awayListeners.add(tell)
   return () => void awayListeners.delete(tell)

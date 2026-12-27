@@ -165,8 +165,11 @@ test.skipIf(!behaviour)('phone: at the end of the rows as the hub restarts, the 
     await hub.back()
     await expect.poll(() => rows.count()).toBeGreaterThan(had)
     await p.waitForTimeout(300)
-    expect(s.asked.slice(0, had / 25 + 1)).toEqual(Array.from({ length: had / 25 + 1 }, (_, i) => i * 25))
-    expect(new Set(s.asked).size).toBe(s.asked.length)
+    // What he had asked for by then waited for the hub, and goes first. What stands is read anew, and from there on each once.
+    const [waited, ...anew] = s.asked
+    expect(waited).toBe(25)
+    expect(anew.slice(0, had / 25 + 1)).toEqual(Array.from({ length: had / 25 + 1 }, (_, i) => i * 25))
+    expect(new Set(anew).size).toBe(anew.length)
     expect(await p.locator('.search-error').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
