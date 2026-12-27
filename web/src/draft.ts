@@ -241,6 +241,8 @@ export function createDraftFiles(deps: {
   // The bytes of a file that waits for the hub: by its next try the picked one may be moved, deleted or written
   // to (a screenshot dragged from its corner, a log an agent still writes), and then it cannot be read any more.
   const copies = new Map<string, Blob>()
+  /** The copy an upload began with. */
+  const began = new WeakMap<Promise<unknown>, Blob>()
   const copy = (draft: string, u: DraftFile) => {
     const { key } = u, file = sends(u)
     if (!file || file.size > FILE_KEPT_MAX || copies.has(key)) return
@@ -575,6 +577,8 @@ export function createDraftFiles(deps: {
       if (jobs.get(key) === job) stops.delete(key)
     })
     jobs.set(key, job)
+    const from = copies.get(key)
+    if (from) began.set(job, from)
     // A send waiting on this file's last upload now waits on this one.
     const waiting = later.get(key)
     later.delete(key)
@@ -901,8 +905,10 @@ export function createDraftFiles(deps: {
           const file = fileOf(k.blob, k.file)
           if (u.preview) URL.revokeObjectURL(u.preview)
           patch(at, k.key, { file, preview: visual(file.type) ? URL.createObjectURL(file) : undefined })
-          // One that waited for the same bytes may be on its way with them already.
-          const goes = copies.has(k.key) && jobs.has(k.key) && !u.waiting
+          // One that waited for the same bytes may be on its way with them already. One that began with the old ones is not,
+          // also where a copy was made since.
+          const job = jobs.get(k.key), from = job && began.get(job)
+          const goes = uploading(u) && from !== undefined && from === copies.get(k.key)
           if (!u.attachment && !goes) start(at, k.key, true)
         }
       }))

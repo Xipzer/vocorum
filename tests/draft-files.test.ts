@@ -798,3 +798,32 @@ test('the storage gives its bytes back: a file that waited for them goes up once
     expect(ups, first).toEqual([9])
   }
 })
+
+test('the storage gives its bytes back: an upload that began with the old ones begins anew, also where a copy was made meanwhile', async () => {
+  const disk = new Map<string, KeptFile[]>(), tries: Array<{ file: Blob; fail: (e: Error) => void }> = []
+  let copied = () => {}
+  const files = createDraftFiles({
+    upload: (file) => new Promise((_, fail) => void tries.push({ file, fail })),
+    unreached: (e) => (e as Error).message === 'no line',
+    fetchBack: async () => null,
+    keep: { load: async (d) => disk.get(d), save: async (d, f) => void disk.set(d, f.map((k) => ({ ...k, blob: new File([new Uint8Array(9)], 'a.png', { type: 'image/png', lastModified: 1 }) }))) },
+  } as Parameters<typeof createDraftFiles>[0])
+  const settle = () => new Promise((r) => setTimeout(r, 5))
+  const old = new File([new Uint8Array(9)], 'a.png', { type: 'image/png', lastModified: 1 })
+  old.arrayBuffer = () => new Promise((read) => (copied = () => read(new ArrayBuffer(9))))
+  files.add('draft:a', [old])
+  await files.flushed()
+  tries[0]!.fail(new Error('no line'))
+  await settle()
+  expect(files.list('draft:a')[0]?.waiting).toBe(true)
+  files.resume()
+  expect(tries[1]!.file).toBe(old)
+  const renewed = files.renew()
+  copied()
+  await renewed
+  tries[1]!.fail(new UnreadableFile('gone'))
+  await settle()
+  expect(files.list('draft:a')[0]?.error).toBeUndefined()
+  expect(tries).toHaveLength(3)
+  expect((await tries[2]!.file.arrayBuffer()).byteLength).toBe(9)
+})
