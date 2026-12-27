@@ -283,7 +283,8 @@ export const STATES: Surface[] = [
     await agent('The three plants stand under the basket now.')
     await agent(`<@${f.hub.options.config.ownerUserId}> The ferns are sold out. Which others shall stand there?`, from({ threadId: shop.id, sourceThreadId: garden.id }))
     await chat(at, shop.id); await p.locator('.message .steps').first().waitFor(); await look('What other agents wrote')
-    for (const one of await p.locator('.message .steps > button').all()) { await press(one); await p.waitForTimeout(150) }
+    // A long name of a thread lies over the middle of its line.
+    for (const one of await p.locator('.message .steps > button').all()) { await one.dispatchEvent('click'); await p.waitForTimeout(150) }
     await p.waitForTimeout(400); await look('What other agents wrote, all of it')
   } },
   { name: 'an agent that asks for something', walk: async (at) => {
