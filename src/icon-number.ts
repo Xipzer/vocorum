@@ -23,6 +23,7 @@ const GATHER_MS = 60_000
 const SET_AT_MOST = 100
 // The chats of which a sleeping app is told that he read them, the last ones.
 const READ_AT_MOST = 30
+const ALERTED_AT_MOST = 200
 const THREADS_AT_MOST = 500
 // How long an alert waits for its number at most.
 const BESIDE_MS = 300
@@ -70,10 +71,16 @@ export class IconNumbers {
     const { db } = this.hub.store
     await db.execute('CREATE TABLE IF NOT EXISTS icon_numbers (device_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, said TEXT)')
     await db.execute('DELETE FROM icon_numbers WHERE device_id NOT IN (SELECT id FROM devices WHERE revoked_at IS NULL)')
-    if (!(await db.execute('PRAGMA table_info(icon_numbers)')).rows.some((r) => r['name'] === 'pushed')) await db.execute('ALTER TABLE icon_numbers ADD COLUMN pushed TEXT')
-    for (const row of (await db.execute('SELECT device_id, user_id, said, pushed FROM icon_numbers')).rows) {
+    const columns = (await db.execute('PRAGMA table_info(icon_numbers)')).rows.map((r) => r['name'])
+    for (const column of ['pushed', 'alerts']) if (!columns.includes(column)) await db.execute(`ALTER TABLE icon_numbers ADD COLUMN ${column} TEXT`)
+    for (const row of (await db.execute('SELECT device_id, user_id, said, pushed, alerts FROM icon_numbers')).rows) {
       const device = asleep(String(row['user_id']), row['said'] == null ? null : JSON.parse(String(row['said'])) as Said)
       if (row['pushed'] != null) device.pushed = JSON.parse(String(row['pushed'])) as IconNumber
+      if (row['alerts'] != null) {
+        const { alerted, read } = JSON.parse(String(row['alerts'])) as { alerted: string[]; read: Array<[string, string]> }
+        device.alerted = new Set(alerted)
+        device.read = new Map(read)
+      }
       this.devices.set(String(row['device_id']), device)
       // Also with a clock that was ahead before the restart: a sleeping app takes nothing that is not newer.
       this.order = Math.max(this.order, device.pushed?.order ?? 0)
@@ -119,16 +126,17 @@ export class IconNumbers {
 
   // Read on another device: what a sleeping one still shows of that chat is over.
   private read(userId: string, { channel_id, message_id, manual }: { channel_id: string; message_id: string | null; manual?: boolean }) {
-    for (const device of this.devices.values()) {
+    for (const [id, device] of this.devices) {
       // Marked unread again: its alerts stay.
       if (manual || !message_id) {
-        if (device.userId === userId) device.read.delete(channel_id)
+        if (device.userId === userId && device.read.delete(channel_id)) this.keepAlerts(id, device)
         continue
       }
       if (device.userId !== userId || !(device.alerted.delete(channel_id) || device.read.has(channel_id))) continue
       device.read.delete(channel_id)
       device.read.set(channel_id, message_id)
       if (device.read.size > READ_AT_MOST) device.read.delete(device.read.keys().next().value!)
+      this.keepAlerts(id, device)
     }
   }
 
@@ -159,8 +167,11 @@ export class IconNumbers {
     // The page shows its own number now and takes away what is over, whatever Apple brought before.
     if (c.visible) {
       this.stands(c.deviceId, device, null)
-      device.alerted.clear()
-      device.read.clear()
+      if (device.alerted.size || device.read.size) {
+        device.alerted.clear()
+        device.read.clear()
+        this.keepAlerts(c.deviceId, device)
+      }
     }
     const { id, beside, threads } = (waits ?? {}) as { id?: unknown; beside?: unknown; threads?: unknown }
     if (typeof id === 'string' && id && id.length <= 64 && id !== device.said?.id && Number.isSafeInteger(beside) && (beside as number) >= 0 && Array.isArray(threads)) {
@@ -183,9 +194,15 @@ export class IconNumbers {
     void this.hub.store.db.execute({ sql: 'UPDATE icon_numbers SET pushed = ? WHERE device_id = ?', args: [number && JSON.stringify(number), deviceId] }).catch((error) => console.error('[icon number]', error))
   }
 
+  // Over a restart too: an alert from before it is over as well once its chat is read elsewhere.
+  private keepAlerts(deviceId: string, { alerted, read }: Device) {
+    const alerts = alerted.size || read.size ? JSON.stringify({ alerted: [...alerted], read: [...read] }) : null
+    void this.hub.store.db.execute({ sql: 'UPDATE icon_numbers SET alerts = ? WHERE device_id = ?', args: [alerts, deviceId] }).catch((error) => console.error('[icon number]', error))
+  }
+
   private keep(deviceId: string) {
     const { userId, said } = this.devices.get(deviceId)!
-    return this.hub.store.db.execute({ sql: 'INSERT INTO icon_numbers (device_id, user_id, said) VALUES (?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET user_id = excluded.user_id, said = excluded.said, pushed = CASE user_id WHEN excluded.user_id THEN pushed END', args: [deviceId, userId, said && JSON.stringify(said)] })
+    return this.hub.store.db.execute({ sql: 'INSERT INTO icon_numbers (device_id, user_id, said) VALUES (?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET user_id = excluded.user_id, said = excluded.said, pushed = CASE user_id WHEN excluded.user_id THEN pushed END, alerts = CASE user_id WHEN excluded.user_id THEN alerts END', args: [deviceId, userId, said && JSON.stringify(said)] })
   }
 
   // What waits for him beside his chats, as the page counts it (App.tsx useInboxCount).
@@ -243,14 +260,18 @@ export class IconNumbers {
 
   /** An alert of this chat went to the app itself: it can still stand there once the app sleeps. */
   showed(deviceId: string, chat: string) {
-    if (chat) this.devices.get(deviceId)?.alerted.add(chat)
+    const device = this.devices.get(deviceId)
+    if (!chat || !device || device.alerted.has(chat)) return
+    device.alerted.add(chat)
+    if (device.alerted.size > ALERTED_AT_MOST) device.alerted.delete(device.alerted.keys().next().value!)
+    this.keepAlerts(deviceId, device)
   }
 
   /** Apple took an alert of this chat, with this number if it had one. */
   took(deviceId: string, chat: string, number: IconNumber | undefined) {
     const device = this.devices.get(deviceId)
     if (!device) return
-    if (chat) device.alerted.add(chat)
+    this.showed(deviceId, chat)
     if (number?.badge) this.brought(deviceId, device, number, 'alert')
   }
 

@@ -452,7 +452,7 @@ test('the red number goes locked with each alert, and quietly when what counts m
 
 test('a page that is back before its number was looked up counts itself again; an alert the open app showed is over once read elsewhere', async () => {
   const { iconNumbers, store } = t.hub, me = t.config.ownerUserId
-  type Kept = { pushed: unknown; read: Map<string, string> }
+  type Kept = { pushed: unknown; alerted: Set<string>; read: Map<string, string> }
   const c = { deviceId: phone, userId: me, visible: false }
   await iconNumbers.here(c as never, true)
   const kept = () => (iconNumbers as unknown as { devices: Map<string, Kept> }).devices.get(phone)!
@@ -471,10 +471,20 @@ test('a page that is back before its number was looked up counts itself again; a
   await waitFor(() => t.hub.events.inFront(phone))
   const id = await say(`${you()} look`)
   // It may be told first what it was still owed.
-  await waitFor(() => app.alerts.some((a) => a.message_id === id))
+  await waitFor(() => app.alerts.some((a) => a.message_id === id) && kept().alerted.has(chat))
   await store.markRead(me, [[chat, id]])
   t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: false }, { userId: me })
   expect(kept().read.get(chat)).toBe(id)
+  // Also when the hub starts again before the phone could be told.
+  const again = new IconNumbers(t.hub), known = (again as unknown as { devices: Map<string, Kept> }).devices
+  await again.start()
+  expect(known.get(phone)!.read).toEqual(new Map([[chat, id]]))
+  again.stop()
+  // The page takes away itself what is over.
+  await iconNumbers.page({ ...c, visible: true } as never, undefined)
+  await again.start()
+  expect(known.get(phone)!.read.size).toBe(0)
+  again.stop()
 })
 
 test('an alert waits for no number that is slow or cannot be told, and what an app has shown is taken in without one', async () => {
