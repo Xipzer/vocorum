@@ -131,13 +131,29 @@ test('who was removed, or never used the code, comes back by the same command, o
   saveConfig(t.paths, { ...t.config, port: Number(new URL(t.hub.localUrl).port), privateListener: { address: '127.0.0.1', port: 47443, names: ['hub.example.com'] } } as never)
   fs.mkdirSync(t.paths.ca, { recursive: true })
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=made up', '-keyout', path.join(t.paths.ca, 'made-up.key'), '-out', path.join(t.paths.ca, 'ca.crt')], { stdio: 'ignore' })
-  const typed = (...more: string[]) => new Promise<{ code: number; said: string }>((resolve) => execFile(process.execPath, [path.resolve('bin/vocorum.js'), 'invite', 'lee', '--local', ...more],
+  const typed = (...more: string[]) => new Promise<{ code: number; said: string }>((resolve) => execFile(process.execPath, [path.resolve('bin/vocorum.js'), ...more, '--local'],
     { env: { PATH: process.env['PATH'], HOME: t.paths.root, VOCORUM_DIR: t.paths.root } }, (error, out, err) => resolve({ code: error ? 1 : 0, said: out + err })))
-  const no = await typed()
+  const no = await typed('invite', 'lee')
   expect(no.code).toBe(1)
   expect(no.said.trim()).toMatch(/^(Error: )?lee was here before\. .*--again/)
-  expect(await typed('--again')).toMatchObject({ code: 0, said: expect.stringContaining('Invited lee to Friends.') })
-}, 60_000)
+  expect(await typed('invite', 'lee', '--again')).toMatchObject({ code: 0, said: expect.stringContaining('Invited lee to Friends.') })
+
+  // A new link for somebody in a server: the one before it stops working, and nobody gets a second device unseen.
+  const codes = async () => (await t.hub.store.db.execute({ sql: 'SELECT count(*) AS n FROM pairings WHERE user_id = ? AND used_at IS NULL AND expires_at > ?', args: [first.json.user.id, Date.now()] })).rows[0]!['n']
+  const link = await typed('welcome', 'lee')
+  expect(link).toMatchObject({ code: 0, said: expect.stringContaining('A new link for lee.') })
+  expect(await codes()).toBe(1)
+  const next = await admin('POST', '/admin/people/lee/code', {})
+  const phone = new TestDevice(t.hub, { 'tailscale-user-login': 'lee@example.org' })
+  await phone.pair(next.json.code)
+  const held = await typed('welcome', 'lee')
+  expect(held.code).toBe(1)
+  expect(held.said.trim()).toMatch(/^(Error: )?lee is signed in on a device\. .*--again/)
+  expect((await phone.fetch('/client/state')).status).toBe(200)
+  expect(await typed('welcome', 'lee', '--again')).toMatchObject({ code: 0 })
+  expect((await phone.fetch('/client/state')).status).not.toBe(200)
+  expect((await typed('welcome', 'nobody-here')).said).toContain('No one called "nobody-here"')
+}, 90_000)
 
 test('nobody is invited into the Admin server, not even by the owner', async () => {
   const adminGuild = (await t.hub.store.addGuild('Admin')).id

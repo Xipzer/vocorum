@@ -150,10 +150,11 @@ and optionally limit shared users to Vocorum's ports. Their Tailscale account is
 learned when they pair; afterwards only that account works for them.
 --again brings back somebody you removed, or whose code ran out, with all they wrote.
 See what they can see: vocorum access <username>. Remove: vocorum people remove <username>.`,
-  welcome: `vocorum welcome <username> [--json]
+  welcome: `vocorum welcome <username> [--again] [--json]
 
-A fresh 24-hour link and message for someone already invited (a new device, or the
-first code ran out).`,
+A fresh 24-hour link and message for someone already invited (the first code ran out,
+or their device is gone). Codes from before stop working. Where they are still signed in,
+--again signs those devices out. The hub must be running.`,
   access: `vocorum access <username> [--json]
 
 What one person can see and do: servers, channels, roles, whether they can give
@@ -479,11 +480,12 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   if (command === 'invite' || command === 'welcome') {
     const config = requireConfig()
     const username = sub?.toLowerCase()
-    if (!username) throw new Error(`usage: vocorum ${command} <username>${command === 'invite' ? ' [--server NAME] [--name "Display name"] [--again]' : ''}`)
+    if (!username) throw new Error(`usage: vocorum ${command} <username>${command === 'invite' ? ' [--server NAME] [--name "Display name"] [--again]' : ' [--again]'}`)
     const { HubAdmin, HubRefused } = await import('./discord/local.ts')
     const { outsideStore } = await import('./store.ts')
     const { FRIENDS_SERVER, invitation, reachable } = await import('./friends.ts')
     reachable(config, flags['local'] === true)
+    const inItsWords = (error: unknown): never => { throw error instanceof HubRefused && error.said ? new Error(error.said) : error }
     const admin = new HubAdmin(config, paths)
     const store = outsideStore(paths)
     let code: string
@@ -500,21 +502,14 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         }
         if (!guild) throw new Error(`No server "${wanted}". See: vocorum guilds list`)
         server = guild.name
-        const invited = await admin.call<{ code: string; user: { global_name?: string | null } }>('POST', '/admin/people', { username, guilds: [guild.id], again: flags['again'] === true, ...(str(flags['name']) && { global_name: str(flags['name']) }) }, { tries: 1 })
-          .catch((error: unknown) => { throw error instanceof HubRefused && error.said ? new Error(error.said) : error })
+        const invited = await admin.call<{ code: string; user: { global_name?: string | null } }>('POST', '/admin/people', { username, guilds: [guild.id], again: flags['again'] === true, ...(str(flags['name']) && { global_name: str(flags['name']) }) }, { tries: 1 }).catch(inItsWords)
         if (invited.user.global_name && !str(flags['name'])) flags['name'] = invited.user.global_name
         code = invited.code
       } else {
-        const { openTwin } = await import('./discord/local.ts')
-        const twin = openTwin(paths)
-        const row = (await twin.execute({ sql: 'SELECT id, globalName FROM User WHERE username = ? AND bot = 0', args: [username] })).rows[0]
-        if (row?.['globalName'] && !str(flags['name'])) flags['name'] = String(row['globalName'])
-        const servers = row ? (await twin.execute({ sql: 'SELECT g.name FROM GuildMember m JOIN Guild g ON g.id = m.guildId WHERE m.userId = ?', args: [String(row['id'])] })).rows.map((r) => String(r['name'])) : []
-        twin.close()
-        if (row && String(row['id']) === config.ownerUserId) throw new Error(`${username} is you, the hub's owner: pair your own device with vocorum pair <device name>.`)
-        if (!row) throw new Error(`No one called "${username}" on the hub. Someone from an imported Discord server: check the username (vocorum people list), or import the server first. Your own Discord account is you here (vocorum pair <device name>). Someone new: vocorum invite ${username}`)
-        code = await store.createPairing(`${username}'s device`, { userId: String(row['id']), ttlMs: 24 * 3_600_000 })
-        server = servers.length ? servers.join(', ') : 'their servers'
+        const made = await admin.call<{ code: string; user: { id: string; global_name: string | null }; servers: string[] }>('POST', `/admin/people/${encodeURIComponent(username)}/code`, { again: flags['again'] === true }, { tries: 1 }).catch(inItsWords)
+        if (made.user.global_name && !str(flags['name'])) flags['name'] = made.user.global_name
+        code = made.code
+        server = made.servers.length ? made.servers.join(', ') : 'their servers'
       }
     } finally {
       store.close()

@@ -427,8 +427,8 @@ export class Community {
     return (await this.prisma.guildMember.count({ where: { userId, guildId: { in: [...this.hub.guildIds] } } })) > 0
   }
 
-  // A code for someone's next device, from the owner's own device (never the CLI's admin API, so an agent cannot get
-  // one): not joined yet, signed out everywhere, or the only phone is lost. Earlier unused codes of theirs stop working,
+  // A code for someone's next device, from the owner's own device or typed by him on the hub's computer (vocorum welcome,
+  // vocorum invite --again; the admin agent may run neither, admin.ts): not joined yet, signed out everywhere, or the only phone is lost. Earlier unused codes of theirs stop working,
   // and `again`, asked of him where they are still signed in, signs those devices out: a code never makes a second hand on
   // an account that its owner does not see.
   async welcome(v: Viewer, userId: string, again = false) {

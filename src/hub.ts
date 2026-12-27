@@ -73,7 +73,7 @@ import { GoesOn } from './goes-on.ts'
 import { talkGoesOn, talkStands } from './talk-choice.ts'
 import { DiscordServers } from './discord-servers.ts'
 import { ModelCatalogues } from './model-catalogue.ts'
-import { Community } from './community.ts'
+import { Community, StillSignedIn } from './community.ts'
 import { Updates, versionDate } from './updates.ts'
 import { AddComputer } from './add-computer.ts'
 import { LocalAccessRoutes } from './local-access.ts'
@@ -1606,6 +1606,8 @@ export class Hub {
     if (pathname === '/admin/people' && req.method === 'POST') return sendJson(res, 200, await this.invitePerson(await readJson(req)))
     const access = /^\/admin\/people\/([^/]+)\/access$/.exec(pathname)
     if (access && req.method === 'GET') return sendJson(res, 200, await this.personAccess(decodeURIComponent(access[1]!)))
+    const code = /^\/admin\/people\/([^/]+)\/code$/.exec(pathname)
+    if (code && req.method === 'POST') return sendJson(res, 200, await this.welcomePerson(decodeURIComponent(code[1]!), (await readJson(req))['again'] === true))
     const remove = /^\/admin\/people\/([^/]+)$/.exec(pathname)
     if (remove && req.method === 'DELETE') return sendJson(res, 200, await this.removePerson(decodeURIComponent(remove[1]!)))
     throw new HttpError(404, 'Not found')
@@ -1722,6 +1724,19 @@ export class Hub {
     }
     this.access.invalidate()
     return invite
+  }
+
+  // CLI: the same as a new code from the owner's app.
+  private async welcomePerson(username: string, again: boolean) {
+    const user = await this.twin.prisma.user.findFirst({ where: { username, bot: false } })
+    if (!user) throw new HttpError(404, `No one called "${username}" on the hub. Someone from an imported Discord server: check the username (vocorum people list), or import the server first. Your own Discord account is you here (vocorum pair <device name>). Someone new: vocorum invite ${username}`)
+    if (user.id === this.options.config.ownerUserId) throw new HttpError(409, `${username} is you, the hub's owner: pair your own device with vocorum pair <device name>.`)
+    const made = await this.community.welcome(this.byHand, user.id, again).catch((error: unknown) => {
+      if (!(error instanceof StillSignedIn)) throw error
+      throw new HttpError(409, `${user.globalName || username} is signed in on ${error.devices === 1 ? 'a device' : `${error.devices} devices`}. A new code signs that out: add --again.`)
+    })
+    const servers = await this.twin.prisma.guildMember.findMany({ where: { userId: user.id }, select: { guild: { select: { name: true } } } })
+    return { code: made.code, user: { id: user.id, global_name: user.globalName }, servers: servers.map((s) => s.guild.name) }
   }
 
   // A signed-out device: every socket it has open ends (events, voice and talk rooms).
