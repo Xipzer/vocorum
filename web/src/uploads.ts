@@ -31,9 +31,12 @@ const LET_GO = 'upload-let-go'
 const letsGo = () => Boolean(store.data.state?.features?.includes(LET_GO) && store.data.state.features.includes(PARTS))
 // Taken out while there was no line: said again when there is one. What is never said goes at the hub within a day.
 const owed = new Set<Parameters<typeof api.letGo>[0]>()
+const saying = new Set<Parameters<typeof api.letGo>[0]>()
 const takenOut = (what: Parameters<typeof api.letGo>[0]) => {
   owed.add(what)
-  void api.letGo(what).then(() => owed.delete(what), (e) => { if (!outbox.unreached(e)) owed.delete(what) })
+  if (saying.has(what)) return
+  saying.add(what)
+  void api.letGo(what).then(() => owed.delete(what), (e) => { if (!outbox.unreached(e)) owed.delete(what) }).finally(() => saying.delete(what))
 }
 // On a line below WEAK, or not known yet, a photo that lies in the box goes only while he waits for nothing else.
 let edits = false
@@ -467,8 +470,12 @@ if (typeof window !== 'undefined') {
     scan()
   })
   window.addEventListener('storage', (e) => { if (e.newValue && e.key?.startsWith('outbox:send:')) scan() })
-  // The hub never left, and has just answered something else: a waiting file goes without its long wait.
-  onAnswered(() => draftFiles.answered())
+  // The hub never left, and has just answered something else: a waiting file goes without its long wait, and what was not
+  // heard as he took it out is said again.
+  onAnswered(() => {
+    draftFiles.answered()
+    owed.forEach((what) => takenOut(what))
+  })
 }
 
 export type SendingFiles = { files: DraftFile[]; done: number; total: number; sent: number; size: number; part: number; failed: DraftFile[]; waiting: boolean; unsaved: boolean }

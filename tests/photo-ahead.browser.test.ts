@@ -148,6 +148,23 @@ test.skipIf(!behaviour)('taken out without a line, it goes at the hub once there
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('taken out as the line faltered for a moment, it goes at the hub with its next answer', async () => {
+  const { p } = await open('phone', 'Faltered')
+  try {
+    const before = await atHub()
+    await pick(p, 9)
+    await expect.poll(atHub).toEqual({ files: before.files + 1, notes: before.notes + 1 })
+    let lost = 0
+    await p.context().route('**/client/uploads/**', (r) => (r.request().method() === 'DELETE' && !lost++ ? r.abort() : r.fallback()))
+    await p.getByRole('button', { name: 'Remove IMG_9.jpg' }).evaluate((e: HTMLElement) => e.click())
+    await expect.poll(() => lost).toBe(1)
+    const other = await f.demo.kimaki.threads.create({ name: 'Answers' })
+    await other.send('Here')
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, other.id)
+    await expect.poll(atHub).toEqual(before)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('on a weak line it stops while a chat loads, and goes on from where it was', async () => {
   const { p } = await open('phone', 'Weak line')
   try {
