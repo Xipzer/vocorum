@@ -49,6 +49,11 @@ const READERS: Array<[why: string, places: string[]]> = [
     'known.ts: stands',
     'known.ts: known > set',
   ]],
+  ['an alert that stands on the device is asked about anew, quietly: no screen, press or answer of his waits for it', [
+    'notify.ts: overWithGone',
+    'notify.ts: useAlertsOver',
+    'store.ts: chatGone',
+  ]],
   ['the counter itself', [
     'store.ts: set',
     'store.ts: loadState',
