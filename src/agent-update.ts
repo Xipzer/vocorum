@@ -77,7 +77,9 @@ const inside = (paths: HubPaths, at: string | undefined) => at?.startsWith(ownPr
 function user(paths: HubPaths): { machine: string; envFile: string; kimaki: string; plain: boolean } | null {
   for (const name of fs.readdirSync(paths.root).filter((f) => f.endsWith('.env') && f !== `${ADMIN_MACHINE}.env` && f !== `${TALK_MACHINE}.env`)) {
     const envFile = path.join(paths.root, name)
-    const command = keptCommand(fs.readFileSync(envFile, 'utf8')), kimaki = command?.at(-1)
+    let text = ''
+    try { text = fs.readFileSync(envFile, 'utf8') } catch { continue } // One that cannot be read is no machine of the hub's.
+    const command = keptCommand(text), kimaki = command?.at(-1)
     if (!kimaki) continue
     const plain = isPlain(paths, command) && startsKimaki(paths)
     if (plain || inside(paths, kimaki) || inside(paths, readEnv(envFile)['OPENCODE_PATH'])) return { machine: name.slice(0, -4), envFile, kimaki, plain }
