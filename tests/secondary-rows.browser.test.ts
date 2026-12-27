@@ -103,7 +103,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       await p.locator('.chat-header .chat-title').tap()
       await p.getByRole('tab', { name: 'Pins' }).tap()
-      const row = p.locator('.pin:not(.outlines *) .result-head'), jump = row.getByRole('button', { name: 'Jump to message' })
+      const row = p.locator('.pin:not(.outlines *)'), jump = row.getByRole('button', { name: 'Jump to message' })
       await disclose(p, row, 'Unpin', 'b,.num')
       await hit(jump)
       await jump.tap()

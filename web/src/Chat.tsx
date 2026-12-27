@@ -5,6 +5,7 @@ import { developerMode, idItems } from './developer.ts'
 import { motionAt, reducedMotion } from './motion.ts'
 import { chatStack } from './chat-stack.ts'
 import { copyText } from './clipboard.tsx'
+import { copyItem, copyMessage, drawnWords, quoteOf, selectionMenu, TextRow } from './copy-menu.tsx'
 import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -75,7 +76,7 @@ import { hideSpoilers } from '../../src/spoiler-text.ts'
 import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
-import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
+import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.tsx'
 import { clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { ReadWatch } from './read-moved.ts'
@@ -96,7 +97,7 @@ import { switchesDirect } from './models.ts'
 import { oldestNeeded, useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar, useShiftHeld } from './useMessageToolbar.ts'
 import { deleteAfterUndo, showInlineUndo, undoDelete, useDeleteState } from './deferred-delete.ts'
-import { MessageRow, Picking, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
+import { LineRow, MessageRow, Picking, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
 import { PermissionCard } from './Permission.tsx'
 import { parsePermission } from '../../src/permission-ask.ts'
 import { memberRows, RequestCard } from './Panels.tsx'
@@ -645,10 +646,10 @@ function LiveSteps({ entry, ctx, threadId, listed }: { entry: StepEntry; ctx: Ma
   // A thought's line changes as it is had; it is still the same step.
   useStepArrives(box, thoughtStep(entry.line) ? entry.id : text, listed)
   return (
-    <div ref={box} className="steps-live">
+    <TextRow says={drawnWords} ref={box} className="steps-live" data-card="">
       {!shadowed && <StepRows lines={[entry]} ctx={ctx} live={threadId} />}
       <LiveTools threadId={threadId} ctx={ctx} listed={listed} />
-    </div>
+    </TextRow>
   )
 }
 
@@ -693,9 +694,9 @@ const Steps = memo(function Steps({ messages, after, before, ctx: given, render,
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
         <div className="unfolds">
-          <div className={live ? 'steps-list goes-on' : 'steps-list'}>
+          <TextRow says={drawnWords} className={live ? 'steps-list goes-on' : 'steps-list'} data-card="">
             <StepRows lines={lines} ctx={ctx} live={working ? tailOf : ''} />
-          </div>
+          </TextRow>
         </div>
       ))}
       {live && <LiveSteps entry={all.at(-1)!} ctx={ctx} threadId={tailOf} listed={open} />}
@@ -824,7 +825,7 @@ function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): Sh
   return { at, title, subtitle: why, groups: [[
     ...(actions.retry ? [{ label: 'Retry', icon: 'repeat' as const, run: actions.retry }] : []),
     ...(actions.more ?? []),
-    ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
+    ...copyItem(message),
   ], [{ label: 'Delete', icon: 'trash' as const, red: true, run: actions.discard }]] }
 }
 // A committed message may still be waiting for the agent. Only an explicit
@@ -996,7 +997,7 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
 function WriterThread({ id, at, ctx }: { id: string; at: string; ctx?: MarkdownContext }) {
   const name = useStore((d) => writerThread(d.state, { thread: id })), press = useLinkPress(ctx, { url: `${location.origin}/#/c/${id}/${at}`, channelId: id })
   if (!name) return null
-  return <a className="mention writer-thread" href={`#/c/${id}/${at}`} title={`From ${plain(name)}, at that time`} dir="auto" {...press}><Icon name="linked" size={12} /><span>{emojify(plain(name))}</span></a>
+  return <a className="mention writer-thread" data-tag={`<#${id}>`} href={`#/c/${id}/${at}`} title={`From ${plain(name)}, at that time`} dir="auto" {...press}><Icon name="linked" size={12} /><span>{emojify(plain(name))}</span></a>
 }
 
 // One that calls him is for him: it stands whole, as any message.
@@ -1657,7 +1658,7 @@ const MessageItem = memo(function MessageItem({
           ...(canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
         [
-          ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
+          ...copyItem(message),
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           ...pinAction(at),
           ...(!reads && bookmarks ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
@@ -1673,11 +1674,12 @@ const MessageItem = memo(function MessageItem({
     }
   }
   const openMenu = (at: SheetAt) => {
-    // A row the hub does not have is not a message yet: its menu is what can be done with the send. On its way, its words are all there is.
-    if (message.local) {
-      const unsent = unsentOf(message, waits)
+    // A row the hub does not have is not a message yet: its menu is what can be done with the send. On its way, as in a reply only he
+    // sees, its words are all there is.
+    if (message.local || privateReply) {
+      const unsent = unsentOf(message, waits), copy = copyItem(message)
       if (unsent) onSheet(unsentSheet(message, unsent, at))
-      else if (message.content) onSheet({ at, title: 'Sending', groups: [[{ label: W.copyText, icon: 'copy', run: () => void copyText(message.content) }]] })
+      else if (copy.length) onSheet({ at, title: privateReply ? name : 'Sending', groups: [copy] })
       return
     }
     // A touch tablet's long press opens the phone's sheet, centred there (Sheet.tsx), with the phone's rows.
@@ -1701,7 +1703,7 @@ const MessageItem = memo(function MessageItem({
           ...(canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
         [
-          ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
+          ...copyItem(message),
           ...pinAction(at),
           ...(!reads && bookmarks ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(!reads && store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`)) }] : []),
@@ -1733,20 +1735,10 @@ const MessageItem = memo(function MessageItem({
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
   const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
     if (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu], video[controls]')) return
-    // Only offer the selection when the click landed on it. Snapshot the
-    // text before moving focus to the menu can clear the highlighted range.
-    const selection = isDesktop() && window.getSelection()
-    if (selection && !selection.isCollapsed && selection.rangeCount) {
-      const range = selection.getRangeAt(0)
-      const hit = range.intersectsNode(e.currentTarget) && Array.from(range.getClientRects()).some(r =>
-        e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)
-      const text = hit && (emojiSelection(range)?.text ?? selection.toString())
-      if (text) {
-        e.preventDefault()
-        return onSheet({ at: { x: e.clientX, y: e.clientY }, title: 'Selected text', groups: [[{ label: 'Copy Selection', icon: 'copy', run: () => void copyText(text) }]] })
-      }
-    }
-    held.onContextMenu(e)
+    const selection = selectionMenu(e)
+    if (selection) return e.preventDefault(), onSheet(selection)
+    // A reply only he sees has no other menu: without words, the browser's.
+    if (!privateReply || copyItem(message).length) held.onContextMenu(e)
   } }
   // A phone's double tap on the message reacts with the chosen emoji (Discord's iPhone app); a tap
   // on a link, a button or a picture stays theirs. Already given, it stays.
@@ -1768,7 +1760,7 @@ const MessageItem = memo(function MessageItem({
   // slow drag), and the hover bar. Spread one after the other, the bar's took the hold's place, and a
   // finger held down while it moved opened the message's menu half a second into a swipe.
   const moved = (e: React.PointerEvent<HTMLElement>) => {
-    if (!privateReply) held.onPointerMove(e)
+    held.onPointerMove(e)
     warm.onPointerMove(e)
   }
   // A focused message takes Discord's keys: arrows move, R reply, E edit, P pin,
@@ -1780,8 +1772,8 @@ const MessageItem = memo(function MessageItem({
       if (e.shiftKey) return
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'Enter' && !message.local) {
         if (!e.repeat) store.markUnread(channelId, message.id)
-      } else if (!e.altKey && e.key.toLowerCase() === 'c' && message.content && window.getSelection()?.isCollapsed) {
-        if (!e.repeat) void copyText(message.content)
+      } else if (!e.altKey && e.key.toLowerCase() === 'c' && window.getSelection()?.isCollapsed) {
+        if (!e.repeat && !copyMessage(message)) return
       } else return
       e.preventDefault()
       e.stopPropagation()
@@ -1789,14 +1781,14 @@ const MessageItem = memo(function MessageItem({
     }
     const go = (to: Element | undefined) => to instanceof HTMLElement && (to.focus({ preventScroll: true }), bringIntoView(to))
     const all = () => [...(el.closest('.messages')?.querySelectorAll('.message[tabindex]') ?? [])]
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key, quote = key === 'q' && !e.shiftKey && quoteOf(message)
     if (key === 'ArrowUp' || key === 'ArrowDown') go(all()[all().indexOf(el) + (key === 'ArrowUp' ? -1 : 1)])
     else if (reads) return
     // Not a message yet: what these would do, its own menu does or nothing can.
     else if (message.local && ['r', 'e', 'p', '+', '=', 'Delete', 'Backspace'].includes(key)) openMenu(below(el))
-    else if (closed && (key === 'r' || (key === 'q' && !e.shiftKey && message.content))) store.fail(`${closed}.`)
+    else if (closed && (key === 'r' || quote)) store.fail(`${closed}.`)
     else if (key === 'r') onReply(message)
-    else if (key === 'q' && !e.shiftKey && message.content) {
+    else if (quote) {
       // The focused row owns the destination, including in a split. Quote above
       // the current line without replacing a selection left in the draft.
       const box = el.closest('.chat')?.querySelector<HTMLTextAreaElement>('.composer textarea')
@@ -1804,7 +1796,7 @@ const MessageItem = memo(function MessageItem({
       focusBox(box)
       const start = box.value.slice(0, box.selectionStart).lastIndexOf('\n') + 1
       box.setSelectionRange(start, start)
-      typeIntoBox(message.content.replace(/^/gm, '> ') + '\n', box)
+      typeIntoBox(quote.replace(/^/gm, '> ') + '\n', box)
     }
     else if (key === 'e' && editable) beginEdit()
     else if (key === 'p' && pinOk) changePin(e.shiftKey ? null : below(el))
@@ -1836,8 +1828,7 @@ const MessageItem = memo(function MessageItem({
     return (
       <SystemLine message={message} icon="pin" lit={lit}>
         {who} pinned{' '}
-        {target ? <button className="line-link" onClick={() => onJump(target)}><strong>a message</strong></button> : 'a message'} to this {inThread ? 'thread' : 'channel'}. See all{' '}
-        <span className="with-stop"><button className="line-link" aria-label="See all pinned messages" onClick={onPins}><strong>pinned messages</strong></button>.</span>
+        {target ? <button className="line-link" onClick={() => onJump(target)}><strong>a message</strong></button> : 'a message'} to this {inThread ? 'thread' : 'channel'}.<SeeAll what="pinned messages" open={onPins} />
       </SystemLine>
     )
   }
@@ -1870,7 +1861,7 @@ const MessageItem = memo(function MessageItem({
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {inBox && createPortal(editBox, inBox)}
     <MessageRow message={message} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goesUp ? ' uploading' : ' sending') : ''}${replying || inBox ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} {...focusHome} data-row-action="" {...warm}
-      acts={{ 'data-reply': !reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined, ...(privateReply ? {} : { ...press, onKeyDown: onKey, onClick: (e) => (markOnAlt(e), tapTwice(e)) }), onPointerMove: handling('pointermove', moved), tabIndex: -1, role: 'article' }}>
+      acts={{ 'data-reply': !reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined, ...press, ...(!privateReply && { onKeyDown: onKey, onClick: (e) => (markOnAlt(e), tapTwice(e)) }), onPointerMove: handling('pointermove', moved), tabIndex: -1, role: 'article' }}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
@@ -2221,7 +2212,7 @@ function MissingReply({ channelId, target, onJump }: { channelId: string; target
 // A message that cannot be drawn: who wrote it and its words, so nothing said is lost.
 function PlainMessage({ message, name }: { message: Message; name: string }) {
   return (
-    <MessageRow message={message} className="message system">
+    <LineRow message={message} className="message system">
       <Icon name="warn" size={16} />
       <span className="system-rename">
         <strong>{name}</strong>{' '}
@@ -2229,7 +2220,7 @@ function PlainMessage({ message, name }: { message: Message; name: string }) {
         <em>Some of this message could not be shown.</em>
       </span>
       <SystemTime timestamp={message.timestamp} />
-    </MessageRow>
+    </LineRow>
   )
 }
 
@@ -2238,13 +2229,18 @@ function SystemTime({ timestamp }: { timestamp: string }) {
   return <time className="message-time" dateTime={timestamp} title={full} aria-label={full}>{headTime(timestamp)}</time>
 }
 
+/** The way to a list, at the end of a line about the chat: no part of what the line says. */
+const SeeAll = ({ what, open }: { what: string; open: () => void }) => (
+  <span className="see-all"> See all <span className="with-stop"><button className="line-link" aria-label={`See all ${what}`} onClick={open}><strong>{what}</strong></button>.</span></span>
+)
+
 // A line about the chat (joined, pinned, renamed): its words wrap like a message's, and the time ends them.
 function SystemLine({ message, icon, tone, lit, children }: { message: Message; icon: IconName; tone?: string; lit: boolean; children: ReactNode }) {
   return (
-    <MessageRow message={message} className={`message system${tone ? ` ${tone}` : ''}${lit ? ' highlight' : ''}`}>
+    <LineRow message={message} className={`message system${tone ? ` ${tone}` : ''}${lit ? ' highlight' : ''}`}>
       <Icon name={icon} size={20} />
       <span className="system-rename"><span>{children}</span><SystemTime timestamp={message.timestamp} /></span>
-    </MessageRow>
+    </LineRow>
   )
 }
 
@@ -2256,18 +2252,17 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
   const known = useStore((d) => Boolean(d.state))
   const threadName = plain(thread?.name ?? message.content, ctx.userName, ctx.channelName)
   return (
-    <MessageRow message={message} className={`message system thread-created${lit ? ' highlight' : ''}`}>
+    <LineRow message={message} className={`message system thread-created${lit ? ' highlight' : ''}`}>
       {/* The thread glyph a thread's header carries, as Discord's row has, not a message bubble. */}
       <Icon name="threadCrumb" size={14} />
       <div className="clip">
         <span>
-          {who} started a thread{threadName && <>: <strong>{threadName}</strong></>}. See all{' '}
-          <span className="with-stop"><button className="line-link" aria-label="See all threads" onClick={() => sessionActions.threads?.(message.channel_id)}><strong>threads</strong></button>.</span>
+          {who} started a thread{threadName && <>: <strong>{threadName}</strong></>}.<SeeAll what="threads" open={() => sessionActions.threads?.(message.channel_id)} />
         </span>
         <SystemTime timestamp={message.timestamp} />
         {id && (thread || !known) && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
       </div>
-    </MessageRow>
+    </LineRow>
   )
 }
 

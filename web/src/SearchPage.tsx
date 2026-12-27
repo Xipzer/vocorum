@@ -16,6 +16,7 @@ import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
+import { TextRow, wordsOf } from './copy-menu.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, EMPTY, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty } from './Empty.tsx'
@@ -713,7 +714,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
       : <span className="snippet">{plain(messageWords(m), nameOfUser, channelName).slice(0, cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
-    return <button key={m.id} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => open(r)}>
+    return <TextRow as="button" key={m.id} says={() => wordsOf(m)} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>
         <Icon name={thread ? 'thread' : channelIcon(latest)} size={16} />
         <b>{plain(place.name ?? '') || 'Conversation'}</b>
@@ -731,7 +732,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         {excerpt}
         {cards && <span className="button search-jump">Jump</span>}
       </span>
-    </button>
+    </TextRow>
   }
 
   return (

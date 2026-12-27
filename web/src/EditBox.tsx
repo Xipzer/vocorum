@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { editNames } from './box-names.ts'
+import { pastedWords } from './clipboard.tsx'
 import { softwareReturn } from './keyboard.ts'
 import { Icon } from './icons.tsx'
 import { SendMark } from './SendMark.tsx'
+import { typeAtCaret } from './message-box.ts'
 import { textHeight } from './text-height.ts'
 import { keepCaret } from './viewport.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -48,6 +50,13 @@ export function EditBox({ text, busy, canSave = true, foot, before, onText, onCo
         const words = now.ids(e.target.value)
         setTyped({ ...now, text: words, shown: e.target.value })
         onText(words)
+      }}
+      onPaste={(e) => {
+        const { value, selectionStart: start, selectionEnd: end } = e.currentTarget, text = e.clipboardData.getData('text/plain')
+        const words = now.pasted(pastedWords(text), value.slice(0, start).slice(-2), value.slice(end, end + 2))
+        if (busy || words === text) return
+        e.preventDefault()
+        typeAtCaret(e.currentTarget, words)
       }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return

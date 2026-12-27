@@ -1,10 +1,11 @@
 // A phone's Inbox as Discord's iPhone Notifications page: Recent Activity, one
 // row each: a round avatar, one sentence (who, what they did in bold, where), how long ago at the
 // end, and what was said as a quote under it, clamped. No buttons on the row: a tap opens it, and a
-// hold opens its menu (Remove Notification first, then the row's own actions), as every row's (HoldRow).
+// hold opens its menu (Remove Notification first, then Copy Text and the row's own actions), as every row's (HoldRow).
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Mention } from './api.ts'
 import { AuthorAvatar } from './Avatar.tsx'
+import { TextRow, wordsOf, type Says } from './copy-menu.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -32,11 +33,12 @@ export type NotificationProps = {
   onOpen: () => void
   /** The chat a press opens, asked for as the finger goes down (App.tsx). */
   opens?: string
-  /** The hold's menu: Remove Notification first, then the row's own actions. */
+  /** The hold's menu: Remove Notification first, then Copy Text (`says`) and the row's own actions. */
   actions: RowAction[]
+  says: Says
 }
 
-export function NotificationItem({ id, avatar, who, did, where, at, children, wordless, onOpen, opens, actions }: NotificationProps) {
+export function NotificationItem({ id, avatar, who, did, where, at, children, wordless, onOpen, opens, actions, says }: NotificationProps) {
   const face = useRef<HTMLDivElement>(null)
   const age = useMessageAge(at, shortAgo)
   useLayoutEffect(() => {
@@ -46,7 +48,7 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, wo
   // list once the row is removed, never what had focus before: the bell behind the page.
   const sentence = `${who} ${did}${where ? ` ${where}` : ''}`
   return (
-    <div className="notif" data-mention={id}>
+    <TextRow says={says} className="notif" data-mention={id}>
       <HoldRow label={sentence} title={sentence} headless actions={actions}>
         <div ref={face} className="notif-open" data-opens={opens} role="button" tabIndex={0} aria-label={`${sentence}${age ? `, ${age}` : ''}`}
           onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button, [role=button]:not(.notif-open)')) onOpen() }}
@@ -59,7 +61,7 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, wo
           {wordless ? children : <span className="notif-quote">{children}</span>}
         </div>
       </HoldRow>
-    </div>
+    </TextRow>
   )
 }
 
@@ -95,7 +97,7 @@ export const MentionNotification = memo(function MentionNotification({ m, ctx, u
   usePreviewedMessage(m.message.id)
   return (
     <NotificationItem id={m.message.id} opens={m.channel.id} avatar={<AuthorAvatar author={m.message.author} channel={store.channel(m.channel.id)} name={author} size="panel" />}
-      who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={() => onOpen(m)}
+      who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={() => onOpen(m)} says={() => wordsOf(m.message)}
       actions={[...(onRemove ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => onRemove(m) } satisfies RowAction] : []), readOrNot(m, unread)]}>
       <Markdown text={m.message.content} ctx={ctx} />
       {!m.message.content && summary(m.message, ctx.userName)}

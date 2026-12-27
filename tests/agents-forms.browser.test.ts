@@ -115,7 +115,7 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
         } else await face.dispatchEvent('contextmenu')
         const items = p.locator('.sheet-layer .sheet-item')
         await items.first().waitFor()
-        expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Remove Notification', 'Open'])
+        expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Remove Notification', 'Copy Text', 'Open'])
         await items.first().tap()
       }
       await form('The gate').waitFor({ state: 'detached' })

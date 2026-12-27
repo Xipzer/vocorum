@@ -207,7 +207,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect(await hit(run.getByRole('button', { name: 'Stop', exact: true }))).toBe(true)
       await panel.getByRole('tab', { name: 'Scheduled' }).tap()
       const schedule = panel.locator('.reminder-row.scheduled')
-      await focusAction(p, schedule, 'Cancel Message')
+      await focusAction(p, schedule, 'Cancel Message', 2)
       f.hub.events.send('SCHEDULE_UPDATE', { ...scheduled, content: 'Send a fresh preview' })
       await schedule.getByText('Send a fresh preview').waitFor()
       expect.soft(await expanded(schedule)).toBe('false')

@@ -11,6 +11,7 @@ import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { api, showsServices, type Command, type Message } from './api.ts'
 import { usePins } from './pin-news.ts'
+import { TextRow, wordsOf } from './copy-menu.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { agentless } from './ConnectComputer.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -153,8 +154,9 @@ function PinsCard({ channelId, close }: Ctx) {
     <ul className="vcard-list">
       {pins.slice(0, 5).map((m) => (
         <li key={m.id}>
-          <button
-            type="button"
+          <TextRow
+            as="button"
+            says={() => wordsOf(m)}
             className="vcard-row"
             onClick={() => {
               close()
@@ -164,7 +166,7 @@ function PinsCard({ channelId, close }: Ctx) {
             <b className="vcard-name">{name(m)}</b>
             <span className="vcard-text">{lineOf(summary(m, () => null))}</span>
             <span className="vcard-meta num">{clock(m.timestamp)}</span>
-          </button>
+          </TextRow>
         </li>
       ))}
       {pins.length > 5 && <li className="vcard-line">{`${pins.length - 5} more`}</li>}

@@ -4930,6 +4930,8 @@ export const callersIn = (state: HubState, guild: string) => [...new Set((state.
 /** A channel or thread an id in a message's words names, or null when he cannot see it. By the index:
  *  a long message can mention hundreds, and each search of the lists passed over every chat. */
 export const nameOfChannel = (id: string) => said.name(id)
+/** A role of any server here. */
+export const roleById = (id: string) => Object.values(store.data.state?.roles ?? {}).flat().find((r) => r.id === id) ?? null
 /** Every chat, for a menu to choose one from by its name (nameOfChannel): one made or gone is another menu. */
 export const allChats = (state: HubState) => said.chats(state)
 const nameIn = (state: HubState | null, id: string) => (state && (byId(state.channels, id) ?? byId(state.threads, id))?.name) ?? null

@@ -77,7 +77,7 @@ import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
 import { stateCount, stateWord } from './state-words.ts'
-import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
+import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -3935,13 +3935,7 @@ function Main() {
           return section && (() => sessionActions.settings?.(section))
         },
         placeIcon: (id) => { const s = live(), channel = s && byId(s.channels, id); return s && byId(s.threads, id) ? 'threadCrumb' : channel ? kindIcon(channel) : 'hash' },
-        role: (id) => {
-          for (const list of Object.values(live()?.roles ?? {})) {
-            const role = list.find((r) => r.id === id)
-            if (role) return { name: role.name, color: role.color }
-          }
-          return null
-        },
+        role: roleById,
         sessionThread: (sessionId) => live()?.sessionThreads?.[sessionId] ?? null,
         selectOptions: (type, channelTypes, channelId) => {
           const state = live()

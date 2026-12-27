@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChannelsButton } from '../ChannelsButton.tsx'
-import { copyText } from '../clipboard.tsx'
+import { drawnWords, justText, textItem, TextRow } from '../copy-menu.tsx'
 import { Empty } from '../Empty.tsx'
 import { ErrorNote, FormError } from '../ErrorNote.tsx'
 import { PressButton } from '../PressButton.tsx'
@@ -286,7 +286,7 @@ const LINES: Record<Line['line'], { icon: IconName; words: (who: string, device:
 }
 function ChatLine({ line, person }: { line: Line; person: string }) {
   const { icon, words } = LINES[line.line]
-  return <div className="message system"><Icon name={icon} size={18} /><span>{words(line.mine ? 'You' : person, line.name ?? 'one without a name')}</span><time className="message-time num">{clock(line.at)}</time></div>
+  return <TextRow says={drawnWords} className="message system"><Icon name={icon} size={18} /><span>{words(line.mine ? 'You' : person, line.name ?? 'one without a name')}</span><time className="message-time num">{clock(line.at)}</time></TextRow>
 }
 
 function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: Message; name: string; compact: boolean; onSheet: (spec: SheetSpec) => void }) {
@@ -296,7 +296,7 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
     at,
     title: name,
     groups: [
-      [{ label: W.copyText, icon: 'copy', run: () => void copyText(message.text) }],
+      textItem(justText(message.text)),
       [{ label: 'Delete on This Device', icon: 'trash', red: true, run: () => void run('delete', { dock: dock.id, message: message.id }, () => gone(dock.id, message.id)) }],
     ],
   }))

@@ -62,6 +62,7 @@ import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, likelyKeyboard, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { boxWords, sentWords, tidyNames } from './box-names.ts'
+import { pastedWords } from './clipboard.tsx'
 import { editBox, focusBox, insertedInput, keepSelection, takesCommands } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
@@ -2844,7 +2845,7 @@ export function Composer({
                   }
                   // A copied mention is the name of who it means here too.
                   const { value, selectionStart: start, selectionEnd: end } = e.currentTarget, pasted = e.clipboardData.getData('text/plain')
-                  const words = command ? plainText(pasted) : boxWords(pasted, guildId, value.slice(0, start).slice(-2), value.slice(end, end + 2))
+                  const words = command ? plainText(pasted) : boxWords(pastedWords(pasted), guildId, value.slice(0, start).slice(-2), value.slice(end, end + 2))
                   if (fillOptions(value, value.slice(0, start) + words + value.slice(end), start + words.length)) return e.preventDefault()
                   if (words === pasted) return
                   e.preventDefault()

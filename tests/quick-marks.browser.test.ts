@@ -179,7 +179,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       await p.locator('.sheet-layer').waitFor({ state: 'detached' })
       await holdRow(own)
       await p.locator('.sheet-layer .sheet-item').first().waitFor()
-      expect(await menuItems(p)).toEqual(['Edit', 'Delete'])
+      expect(await menuItems(p)).toEqual(['Copy Text', 'Edit', 'Delete'])
       await p.keyboard.press('Escape')
       await p.locator('.sheet-layer').waitFor({ state: 'detached' })
       // Edit opens the message it stands for.

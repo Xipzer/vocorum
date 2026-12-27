@@ -4,7 +4,7 @@
 
 import { wholeFile } from './api.ts'
 import { useRef, useState, type ReactNode } from 'react'
-import { beginCopy, showCopyResult } from './clipboard.tsx'
+import { beginCopy, showCopyResult, textItem, type LateWords, type Words } from './clipboard.tsx'
 import { attachmentPath, exportFile, saveInApp } from './media-export.tsx'
 import { fileElsewhere } from './elsewhere.tsx'
 import { grantGuard, store } from './store.ts'
@@ -159,12 +159,13 @@ export function useImageMenu(image: { url: string; name: string } | null, action
   return useMediaMenu(image && !image.url.startsWith('blob:') ? (at, source, next) => imageMenu(image.url, image.name, at, source, actions, next) : null)
 }
 
-export function useFileMenu(url: string, name: string, show: (() => void) | null | undefined) {
+export function useFileMenu(url: string, name: string, show: (() => void) | null | undefined, words: Words | LateWords) {
   return useMediaMenu((at, source, next) => ({
     at, title: name,
     groups: [[
       ...(show ? [{ label: 'Open in Workspace', icon: 'file' as const, run: show }, ...fileElsewhere(url, next, at)] : []),
       { label: 'Download', duringTap: true, icon: 'download', run: () => saveImage(url, name, source) },
+      ...textItem(words),
       { label: 'Copy File Link', duringTap: true, icon: 'link', run: () => void copyMediaLink(url, source) },
     ]],
   }))

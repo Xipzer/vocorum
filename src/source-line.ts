@@ -13,6 +13,12 @@ export const WRITTEN = /^-# » (?:\*\*CLI:\*\*|Queued message|Merged \d+ queued 
 /** What Kimaki says under such a prompt, on its last lines. */
 export const NOTE = /^-# (?:Queued at position \d.*|Merged into one queued message|No longer queued|Still queued, see below|Removed from queue|Read <t:\d+:t>|Edited|One message deleted|News, starts no run)$/
 
+/** Its words without these. */
+export function unnoted(words: string) {
+  const lines = words.split('\n')
+  return lines.slice(0, lines.findLastIndex((line, i) => i === 0 || !NOTE.test(line)) + 1).join('\n')
+}
+
 // Queued ones taken together, each with whose it is and the minute it came: `-# **CLI** 14:45: The page is up.`
 const TOGETHER = /^-# » (?:Merged (\d+) queued messages|Queued message)$/, EACH = /^-# \*\*([^*\n]+)\*\* (\d\d?:\d\d): /m
 export type MergedPart = { who: string; clock: string; words: string }

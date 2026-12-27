@@ -26,6 +26,7 @@ import { FOOT, KEYBOARD_EVENT, keyboardLift } from './keyboard.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
 import { queueName, queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
+import { TextRow, wholeWords, wordsIn } from './copy-menu.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { liveRows } from './live-rows.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -602,7 +603,8 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
           return (
             <li key={item.id} className="queue-item">
               {i === divider && <div className="queue-divider" role="presentation"><span>From agents · after yours</span></div>}
-              <div className="queue-row" data-undelivered={item.undelivered ? '' : undefined} data-note={n?.kind}>
+              <TextRow says={() => (item.parts?.length ? wordsIn(item.parts.map((part) => part.text ?? '').filter(Boolean).join('\n\n')) : item.messageId ? wholeWords(channelId, item.messageId, plain(item.text ?? '')) : wordsIn(item.text))}
+                className="queue-row" data-undelivered={item.undelivered ? '' : undefined} data-note={n?.kind}>
                 <span className="queue-pos num" aria-hidden="true">{i + 1}</span>
                 <div className="queue-cell">
                   {/* The report can reuse an item id or move it to another slot.
@@ -612,7 +614,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
                     : <HoldRow key={JSON.stringify([channelId, me, grant, queue?.revision, i, item])} card className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued message" actions={held}>{main}</HoldRow>}
                   {item.parts && item.parts.length > 0 && <QueueParts parts={item.parts} me={me} />}
                 </div>
-              </div>
+              </TextRow>
             </li>
           )
         })}

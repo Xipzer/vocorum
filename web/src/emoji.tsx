@@ -126,6 +126,7 @@ export function E({ children }: { children: string | null | undefined }) {
 
 // Copying a selection with emoji images gives the emoji, not gaps: the browser leaves images
 // out of copied text. Line breaks come from the rendered layout, as in a normal copy.
+// What was written to him is read by itself (copy-selection.ts).
 export function emojiSelection(range: Range) {
   const fragment = range.cloneContents()
   const media = fragment.querySelectorAll<HTMLElement>('img.emoji, .sticker')
@@ -142,16 +143,4 @@ export function emojiSelection(range: Range) {
   document.body.append(holder)
   try { return { text: holder.innerText, html: holder.innerHTML } }
   finally { holder.remove() }
-}
-
-export function installEmojiCopy() {
-  document.addEventListener('copy', (e) => {
-    const selection = getSelection()
-    if (!selection || selection.isCollapsed || !e.clipboardData || !selection.rangeCount) return
-    const copy = emojiSelection(selection.getRangeAt(0))
-    if (!copy) return
-    e.clipboardData.setData('text/plain', copy.text)
-    e.clipboardData.setData('text/html', copy.html)
-    e.preventDefault()
-  })
 }

@@ -10,9 +10,9 @@ import { App } from './App.tsx'
 import { installAppMenu } from './app-menu.ts'
 import { call } from './api.ts'
 import { applyDisplay, savedDisplay } from './display.ts'
-import { installEmojiCopy } from './emoji.tsx'
 import { First, Head } from './first/First.tsx'
 import { Icon } from './icons.tsx'
+import { installCopy } from './copy-selection.ts'
 import { keepFresh, uiMounted } from './fresh.ts'
 import { forgetLastRead } from './last-read.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
@@ -51,7 +51,7 @@ markDesktop()
 markLane()
 installRegionFocus()
 installSpelling()
-installEmojiCopy()
+installCopy()
 if (linuxApp) playFromBlobs()
 installTelemetry({
   state: () => store.data.state,

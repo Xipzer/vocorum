@@ -60,7 +60,7 @@
 }
 .pin-by { display: contents; }
 html:not([data-desktop]) {
-  & .pin .hold-row-content { display: flex; align-items: center; gap: 8px; }
+  & .pin .hold-row-content { display: block; }
   & .pin-by { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
   & .pin-by .num { flex: none; max-width: 100%; white-space: normal; }
   & .mentions-page .cm-group-head button { min-width: 44px; min-height: 44px; }

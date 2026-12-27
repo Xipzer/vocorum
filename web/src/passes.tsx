@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode
 import type { Channel } from './api.ts'
 import { call } from './api.ts'
 import { PressButton } from './PressButton.tsx'
-import { copyText, showCopyResult } from './clipboard.tsx'
+import { copySoon, copyText, showCopyResult } from './clipboard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
 import { AgentName } from './AgentName.tsx'
@@ -44,12 +44,6 @@ function changeSheet(was: Pass, at: SheetAt): SheetSpec {
     ...(pass.used_at ? [] : [still([['After 1 hour', HOUR], ['After 6 hours', 6 * HOUR], ['After a day', DAY]], wait)]),
     still([['After a day', DAY], ['After 3 days', 3 * DAY], ['After 7 days', 7 * DAY], ['After 30 days', 30 * DAY]], last),
   ] }
-}
-
-// Safari lets a page copy only within the press itself, and the pass is made by the hub first: so the promise of it is copied.
-async function copySoon(link: Promise<string>) {
-  if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) return navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((text) => new Blob([text], { type: 'text/plain' })) })])
-  if (!(await copyText(await link, ''))) throw new Error('not copied')
 }
 
 /** A pass to the model that is lent, copied for one friend. Made and not copied, it would only wait: so it ends. */

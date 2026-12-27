@@ -2,7 +2,7 @@
 // as its name, as in Discord: "@Sam", never "<@1234>". What is sent, scheduled or saved has the id again.
 import { keepText } from './keep-text.ts'
 import { writer } from './input-owner.ts'
-import { nameOfChannel, nameOfUser, store } from './store.ts'
+import { nameOfChannel, nameOfUser, roleById } from './store.ts'
 
 // A backslash takes what follows it for its letters, here as in the chat.
 const TOKEN = /\\[^]|<(@[!&]?|#)(\d+)>/g
@@ -13,8 +13,7 @@ type Names = Map<string, string>
 
 /** What it is called now, with its sign; null when that is not known or cannot stand in a text for it. */
 function called(kind: string, id: string) {
-  const roles = kind === '@&' ? Object.values(store.data.state?.roles ?? {}).flat() : []
-  const name = kind === '#' ? nameOfChannel(id) : kind === '@&' ? roles.find((r) => r.id === id)?.name : nameOfUser(id)
+  const name = kind === '#' ? nameOfChannel(id) : kind === '@&' ? roleById(id)?.name : nameOfUser(id)
   // "@everyone", "@here" and "@silent" are Discord's own words.
   return name && !/[`\n<>]/.test(name) && !(kind !== '#' && /^(everyone|here|silent)$/i.test(name)) ? `${kind[0]}${name}` : null
 }
@@ -71,10 +70,12 @@ function named(text: string, names: Names, before = '', after = '') {
   return identified(out + after, names) === before + text + after ? out.slice(before.length) : text
 }
 
-/** The names in one text that is edited. */
+/** The names in one text that is edited, and in what is pasted into it. */
 export function editNames(text: string) {
   const names: Names = new Map(), shown = named(text, names)
-  return { shown, ids: (words: string) => (shown === text ? words : identified(words, names)) }
+  // They would not have brought the same text back.
+  if (shown === text) names.clear()
+  return { shown, ids: (words: string) => identified(words, names), pasted: (words: string, before: string, after: string) => named(words, names, before, after) }
 }
 
 // The message boxes' names are kept with the drafts, for each server its own: a draft of yesterday, or in another

@@ -6,6 +6,7 @@ import { displayText } from '../../src/hidden-words.ts'
 import { tryWords } from '../../src/run-words.ts'
 import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
+import { drawnWords, TextRow } from './copy-menu.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Icon } from './icons.tsx'
 import { LoginContext } from './login.tsx'
@@ -103,9 +104,9 @@ export function Retries({ messages, ctx, render, picked, head, trying }: { messa
         {reason && <span className="what">{reason}</span>}
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
-        <div className="unfolds"><div className="steps-list">
+        <div className="unfolds"><TextRow says={drawnWords} className="steps-list" data-card="">
           {lines.some((l) => waitLine(l)) ? lines.map((l, i) => (waitLine(l) ? <SettledWait key={i} wait={waitLine(l)!} ctx={ctx} /> : <Markdown key={i} text={l.startsWith('-# ') ? l : `-# ${l}`} ctx={ctx} />)) : <Markdown text={lines.map((l) => (l.startsWith('-# ') ? l : `-# ${l}`)).join('\n')} ctx={ctx} />}
-        </div></div>
+        </TextRow></div>
       ))}
     </div>
   )

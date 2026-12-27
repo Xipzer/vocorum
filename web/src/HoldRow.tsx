@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { RowSays, textItem, type LateWords, type Words } from './clipboard.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { below, HoldsLayers, Sheet, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { parkOnList } from './live-rows.ts'
@@ -61,10 +62,12 @@ function rowText(row: HTMLElement) {
 }
 
 // The menu of a row's actions: what goes on in a group, what takes something away in its own
-// group under it, in red, as Discord's and iOS's context menus.
-function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, pick: (a: RowAction) => void): SheetSpec {
+// group under it, in red, as Discord's and iOS's context menus. Copy Text leads the first, after what
+// takes the row itself off its list (`neutral`: Discord's Remove Notification).
+function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, words: Words | LateWords | null, pick: (a: RowAction) => void): SheetSpec {
   const item = (a: RowAction): SheetAction => ({ label: a.label, icon: a.icon, red: a.tone === 'destructive', disabled: a.disabled, costly: a.costly, run: () => pick(a) })
-  const groups = [list.filter(a => a.tone !== 'destructive').map(item), list.filter(a => a.tone === 'destructive').map(item)].filter(g => g.length > 0)
+  const of = (...tones: Array<RowAction['tone']>) => list.filter(a => tones.includes(a.tone)).map(item)
+  const groups = [[...of('neutral'), ...textItem(words), ...of(undefined, 'accent')], of('destructive')].filter(g => g.length > 0)
   return { at, title, headless, plain: true, groups }
 }
 
@@ -84,7 +87,7 @@ export function HoldRow({ children, actions, label, title, headless = false, car
   const row = useRef<HTMLDivElement>(null)
   // The menu open on touch: where, and the action whose question it asks, if one. What it offers is
   // read from the row's actions as they are now (one in flight turns off), never kept from when it opened.
-  const [opened, setOpened] = useState<{ at: SheetAt; asking?: string } | null>(null)
+  const [opened, setOpened] = useState<{ at: SheetAt; words: Words | LateWords | null; asking?: string } | null>(null)
   // A desktop's question, asked in place of the row's buttons: the action's id, read live the same way.
   const [askingId, setAskingId] = useState<string | undefined>(undefined)
   const asking = askingId ? list.find(a => a.id === askingId && a.confirm) : undefined
@@ -101,13 +104,15 @@ export function HoldRow({ children, actions, label, title, headless = false, car
     if (!a.quick) return void a.run(from)
     void ask(() => { setRan(a.id); return a.run(from) })
   }
-  const open = (at: SheetAt) => setOpened({ at })
+  // What it says, where it is a message's: read as the menu opens (copy-menu.tsx).
+  const says = useContext(RowSays)
+  const open = (at: SheetAt) => setOpened({ at, words: says?.(row.current!) ?? null })
   const asked = opened?.asking ? list.find(a => a.id === opened.asking && a.confirm) : undefined
   // A question is asked once the menu has gone, at the same place; one whose action has left the row goes with it.
   const sheet: SheetSpec | null = !opened ? null
     : asked?.confirm ? { at: opened.at, title: asked.confirm.title, confirm: true, groups: [[{ label: asked.confirm.label, icon: asked.icon, red: asked.tone === 'destructive', disabled: asked.disabled, costly: asked.costly, run: () => run(asked) }]] }
       : opened.asking ? null
-        : menu(list, title ?? label, headless, opened.at, a => { if (a.confirm) setOpened({ at: opened.at, asking: a.id }); else run(a) })
+        : menu(list, title ?? label, headless, opened.at, opened.words, a => { if (a.confirm) setOpened({ ...opened, asking: a.id }); else run(a) })
   // A row that can no longer be held (disabled, no actions left, a desktop now) lets go of its menu, and
   // one no longer on a desktop of its question: neither comes back, as it was, when the row does.
   useLayoutEffect(() => { if (!hold || (opened?.asking && !asked)) setOpened(null) }, [hold, opened, asked])
@@ -121,7 +126,7 @@ export function HoldRow({ children, actions, label, title, headless = false, car
   }
   const press = usePress(held, undefined, { within: true })
   const quick = hold ? list.filter(a => a.quick).slice(0, QUICK) : []
-  const tap = (a: RowAction, from: HTMLElement) => { if (a.confirm) setOpened({ at: below(from), asking: a.id }); else run(a) }
+  const tap = (a: RowAction, from: HTMLElement) => { if (a.confirm) setOpened({ at: below(from), words: null, asking: a.id }); else run(a) }
   // Its quick buttons follow the row's own text: their glyph is the size of the row's main line, on
   // whole even px so it and its box stand on whole px in the row's middle (13 px words: 14, 15: 16),
   // and never under 14 (at 12 a glyph loses its shape: a job's Stop was a dot). hold-row.css sizes the

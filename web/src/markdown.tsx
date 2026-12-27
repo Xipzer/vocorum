@@ -8,6 +8,7 @@ import { cloneElement, createContext, isValidElement, memo, useContext, useEffec
 import { documentText } from './document-text.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { FriendThread } from './passes.tsx'
+import { friendName } from './pass-list.ts'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
 import { apostrophes } from '../../src/apostrophes.ts'
@@ -95,7 +96,7 @@ export function CommandName({ name, title, className, children }: { name: string
 // A person's mention opens their profile card, by click, Enter or Space; one the hub cannot name is plain text.
 function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
   const name = ctx.userName(id)
-  if (!name || !ctx.openUser) return <span className={`mention${name ? '' : ' muted-mention'}`}>@{name ?? 'unknown-user'}</span>
+  if (!name || !ctx.openUser) return <span className={`mention${name ? '' : ' muted-mention'}`} data-tag={`<@${id}>`}>@{name ?? 'unknown-user'}</span>
   const open = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
     if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return
     if (!ctx.openUser!(id, e.currentTarget)) return
@@ -103,7 +104,7 @@ function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
     e.stopPropagation()
   }
   return (
-    <span className="mention" role="button" tabIndex={0} onClick={open} onKeyDown={open} onContextMenu={nameMenu(ctx.userMenu && ((at, el) => ctx.userMenu!(id, at, el)))}>
+    <span className="mention" data-tag={`<@${id}>`} role="button" tabIndex={0} onClick={open} onKeyDown={open} onContextMenu={nameMenu(ctx.userMenu && ((at, el) => ctx.userMenu!(id, at, el)))}>
       @{name}
     </span>
   )
@@ -209,6 +210,7 @@ function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name:
     <a
       href={`#/c/${id}${message ? `/${message}` : ''}`}
       className="mention channel-chip"
+      data-tag={message ? url : `<#${id}>`}
       title={title ?? url}
       onClick={(e) => {
         e.preventDefault()
@@ -460,7 +462,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     else if (user) out.push(<UserMention key={k} id={user} ctx={ctx} />)
     else if (role) {
       const rgb = roleInfo?.color ? `${(roleInfo.color >> 16) & 255} ${(roleInfo.color >> 8) & 255} ${roleInfo.color & 255}` : null
-      out.push(<span key={k} {...(roleInfo && ctx.openRole && button((at) => ctx.openRole!(role, at)))} className={`mention${rgb ? ' role-mention' : roleInfo ? '' : ' muted-mention'}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
+      out.push(<span key={k} {...(roleInfo && ctx.openRole && button((at) => ctx.openRole!(role, at)))} className={`mention${rgb ? ' role-mention' : roleInfo ? '' : ' muted-mention'}`} data-tag={`<@&${role}>`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
     } else if (channel) out.push(ctx.channelName(channel) ? <ChannelChip key={k} id={channel} name={ctx.channelName(channel)!} url={`${location.origin}/#/c/${channel}`} ctx={ctx} /> : <FriendThread key={k} id={channel} />)
     else if (ts) {
       const date = timestampDate(ts)
@@ -548,14 +550,14 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 }
 
 // One gutter row. Tool rows push a trailing "(694 ms)" to the right, like a log's timing column.
-function StatusRow({ tone, text, ctx, id }: { tone: Tone; text: string; ctx: MarkdownContext; id: string }) {
+function StatusRow({ tone, mark, text, ctx, id }: { tone: Tone; mark: string; text: string; ctx: MarkdownContext; id: string }) {
   const timing = tone === 'tool' ? /\s*\((\d+(?:[.,]\d+)?\s?(?:ms|s|m))\)[_*]*\s*$/.exec(text) : null
   const body = timing ? text.slice(0, timing.index) : text
   // Kimaki's "┣ bash _cd …_" lines: the tool name as a quiet mono label, then what it did.
   const named = tone === 'tool' ? /^([a-z][\w-]{1,24})\s+(.+)$/.exec(body) : null
   return (
     <div className={`status-row ${tone}`}>
-      <i aria-label={TONE_LABEL[tone]} />
+      <i aria-label={TONE_LABEL[tone]} data-glyph={mark} />
       <span className="status-text">
         {named ? (
           <>
@@ -586,7 +588,7 @@ type Block =
   | { kind: 'list'; ordered: boolean; start: number; items: Array<{ depth: number; text: string; n: number | null }> }
   | { kind: 'text'; text: string }
   | { kind: 'spoiler'; text: string }
-  | { kind: 'status'; rows: Array<{ tone: Tone; text: string }> }
+  | { kind: 'status'; rows: Array<{ tone: Tone; mark: string; text: string }> }
 
 type Tone = 'ok' | 'warn' | 'bad' | 'tool' | 'think' | 'say' | 'info'
 // Status lines agents write ("✅ **API**: up", "- ⚠️ stale"): shown as rows with a coloured dot.
@@ -608,6 +610,21 @@ function nextOf(lines: string[], test: RegExp) {
       for (let j = lines.length - 1; j >= 0; j--) next[j] = test.test(lines[j + 1] ?? '') ? j + 1 : next[j + 1]!
     }
     return next[i]!
+  }
+}
+
+// Raw <callout accent="#hex"> … </callout> that reached the text unconverted, its words on the marks' own lines too.
+// The last one goes to the message's last line when its end was cut off with it.
+function calloutsIn(lines: string[]) {
+  const endAfter = nextOf(lines, /<\/callout>\s*$/), next = nextOf(lines, /^<callout\b/)
+  return (i: number) => {
+    const open = /^<callout\b([^>]*)>(.*)$/.exec(lines[i]!)
+    if (!open) return null
+    const first = open[2]!.trim(), closed = /^(.*)<\/callout>$/.exec(first), end = closed ? i : endAfter(i)
+    if (!closed && end <= i && (first || next(i) >= 0)) return null
+    const last = closed ? i : end > i ? end : lines.length
+    const within = closed ? [closed[1]!] : [...(first ? [first] : []), ...lines.slice(i + 1, last), ...(end > i ? [lines[end]!.replace(/<\/callout>\s*$/, '')] : [])]
+    return { accent: /#([0-9a-f]{6})\b/i.exec(open[1]!)?.[1] ?? null, text: within.join('\n').trim(), last }
   }
 }
 
@@ -637,8 +654,7 @@ const holdsBlocks = (text: string) => text.includes('\n') && blocks(text).some((
 function blocks(source: string, document = false): Block[] {
   const out: Block[] = []
   const lines = source.replace(/\r\n/g, '\n').split('\n')
-  const fenceEnd = nextOf(lines, /```\s*$/)
-  const calloutEnd = nextOf(lines, /<\/callout>\s*$/), nextCallout = nextOf(lines, /^<callout\b/)
+  const fenceEnd = nextOf(lines, /```\s*$/), calloutAt = calloutsIn(lines)
   // A spoiler is found before the blocks inside it, as Discord does: one that opens in a paragraph
   // hides the code, list, heading or quote it runs over (src/spoiler-text.ts).
   const joined = lines.join('\n')
@@ -749,19 +765,12 @@ function blocks(source: string, document = false): Block[] {
       out.push({ kind: 'table', head, align, rows })
       continue
     }
-    // Raw <callout accent="#hex"> … </callout> that reached the text unconverted, its words on the marks' own lines too.
-    // The last one goes to the message's last line when its end was cut off with it.
-    const callout = /^<callout\b([^>]*)>(.*)$/.exec(line)
+    const callout = calloutAt(i)
     if (callout) {
-      const first = callout[2]!.trim(), closed = /^(.*)<\/callout>$/.exec(first), end = closed ? i : calloutEnd(i)
-      if (closed || end > i || (!first && nextCallout(i) < 0)) {
-        flush()
-        const last = end > i ? end : lines.length
-        const within = closed ? [closed[1]!] : [...(first ? [first] : []), ...lines.slice(i + 1, last), ...(end > i ? [lines[end]!.replace(/<\/callout>\s*$/, '')] : [])]
-        out.push({ kind: 'callout', accent: /#([0-9a-f]{6})\b/i.exec(callout[1]!)?.[1] ?? null, text: within.join('\n').trim() })
-        i = closed ? i : last
-        continue
-      }
+      flush()
+      out.push({ kind: 'callout', accent: callout.accent, text: callout.text })
+      i = callout.last
+      continue
     }
     // Kimaki's step lines ("┣ shell _Deploy_", "■ write _file_ (12 lines)", a failed "⨯ shell …"):
     // Discord shows them as quiet small text with their glyph, and so do we.
@@ -794,8 +803,8 @@ function blocks(source: string, document = false): Block[] {
     }
     if (STATUS.test(line) && !runsOn(i)) {
       flush()
-      const rows: Array<{ tone: Tone; text: string }> = []
-      for (let m = STATUS.exec(lines[i] ?? ''); m && i < lines.length && !runsOn(i); m = STATUS.exec(lines[++i] ?? '')) rows.push({ tone: TONE[m[1]!] ?? 'warn', text: m[2]! })
+      const rows: Array<{ tone: Tone; mark: string; text: string }> = []
+      for (let m = STATUS.exec(lines[i] ?? ''); m && i < lines.length && !runsOn(i); m = STATUS.exec(lines[++i] ?? '')) rows.push({ tone: TONE[m[1]!] ?? 'warn', mark: m[1]!, text: m[2]! })
       i--
       out.push({ kind: 'status', rows })
       continue
@@ -849,6 +858,76 @@ function blocks(source: string, document = false): Block[] {
   flush()
   while (out.at(-1)?.kind === 'gap') out.pop()
   return out
+}
+
+/** What a message holds as a code and the chat draws as words: `all` as it is written, `shown` as it stands on the screen. */
+export type Code = { kind: 'user' | 'role' | 'channel' | 'time' | 'emoji' | 'command' | 'page'; all: string; shown: string }
+type Names = Pick<MarkdownContext, 'userName' | 'channelName' | 'role'>
+
+/** A text as it was written, with what `say` puts for each of its codes and without the marks of a raw callout: the words of a
+ *  copy (copy-words.ts). Read in the lines that `blocks` reads for themselves, so what the chat shows as code stays as it is. */
+export function spelled(source: string, names: Names, say: (code: Code) => string): string {
+  const lines = source.replace(/\r\n/g, '\n').split('\n'), fenceEnd = nextOf(lines, /```\s*$/), calloutAt = calloutsIn(lines)
+  const out: string[] = []
+  let words: string[] = []
+  const add = (...read: string[]) => {
+    if (words.length) out.push(codes(words.join('\n'), names, say))
+    words = []
+    out.push(...read)
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!, callout = calloutAt(i)
+    const fence = /^```.*?```\s*$/.test(line) && line.length > 6 ? i : line.startsWith('```') ? fenceEnd(i) : -1
+    if (fence >= 0) {
+      add(...lines.slice(i, fence + 1))
+      i = fence
+    } else if (callout) {
+      add(spelled(callout.text, names, say))
+      i = callout.last
+    } else if (line.startsWith('>>> ')) {
+      add(`>>> ${spelled([line.slice(4), ...lines.slice(i + 1)].join('\n'), names, say)}`)
+      break
+    } else if (/^>( |$)/.test(line)) {
+      const quoted = [line.slice(2)]
+      while (/^>( |$)/.test(lines[i + 1] ?? '')) quoted.push(lines[++i]!.slice(2))
+      add(...spelled(quoted.join('\n'), names, say).split('\n').map((l) => (l ? `> ${l}` : '>')))
+    } else if (TABLE_ROW.test(line) && TABLE_RULE.test(lines[i + 1] ?? '')) {
+      const rows = [line, lines[++i]!]
+      while (TABLE_ROW.test(lines[i + 1] ?? '')) rows.push(lines[++i]!)
+      // Each cell for itself, and a bar in a name opens no other one.
+      const cell = (text: string) => codes(text, names, (code) => say({ ...code, shown: code.shown.replace(/\|/g, '\\|') }))
+      add(...rows.map((row) => row.split(/((?<!\\)\|)/).map(cell).join('')))
+    } else if (/^(?:#{1,3}|-#) /.test(line) || LIST_ITEM.test(line) || STATUS.test(line)) add(codes(line, names, say))
+    else words.push(line)
+  }
+  add()
+  return out.join('\n')
+}
+/** The same for one run of words, whose codes are where `inline` finds them. */
+function codes(text: string, names: Names, say: (code: Code) => string, depth = 0): string {
+  if (depth > DEEPEST || !text.includes('<')) return text
+  if (text.length > CHUNK) return pieces(text).map((piece) => codes(piece, names, say, depth)).join('')
+  let out = '', rest = text
+  for (let m = INLINE.exec(rest); m; m = INLINE.exec(rest)) {
+    const [all, ticks, , linkText, , , , user, role, channel, ts, style, emoji, , bold, underline, italic, italic2, strike, spoiler, , , command, , page] = m
+    const within = ticks ? undefined : linkText ?? bold ?? underline ?? italic ?? italic2 ?? strike ?? spoiler, date = ts ? timestampDate(ts) : null
+    out += rest.slice(0, m.index)
+    if (within !== undefined) {
+      const at = linkText === undefined ? (all.length - within.length) / 2 : 1
+      out += all.slice(0, at) + codes(within, names, say, depth + 1) + all.slice(at + within.length)
+    } else if (user) out += say({ kind: 'user', all, shown: `@${names.userName(user) ?? 'unknown-user'}` })
+    else if (role) out += say({ kind: 'role', all, shown: `@${names.role?.(role)?.name ?? 'unknown-role'}` })
+    else if (channel) {
+      const name = names.channelName(channel)
+      out += say({ kind: 'channel', all, shown: name ? `#${plain(name)}` : friendName(channel) ?? '#unknown' })
+    } else if (date) out += say({ kind: 'time', all, shown: formatTimestamp(date, style) })
+    else if (emoji) out += say({ kind: 'emoji', all, shown: `:${emoji}:` })
+    else if (command) out += say({ kind: 'command', all, shown: `/${command}` })
+    else if (page) out += say({ kind: 'page', all, shown: GUILD_NAV[page]! })
+    else out += all
+    rest = rest.slice(m.index + all.length)
+  }
+  return out + rest
 }
 
 // Kimaki's step lines keep Discord's tree glyphs; the glyph and tool name take a colour
@@ -1224,7 +1303,7 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
             return (
               <div key={key} className="status-rows">
                 {block.rows.map((row, j) => (
-                  <StatusRow key={j} tone={row.tone} text={row.text} ctx={ctx} id={`${key}-${j}`} />
+                  <StatusRow key={j} tone={row.tone} mark={row.mark} text={row.text} ctx={ctx} id={`${key}-${j}`} />
                 ))}
               </div>
             )

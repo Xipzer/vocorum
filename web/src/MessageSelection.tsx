@@ -2,6 +2,7 @@
 // backing history: one folded group can stand for many different messages.
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { api, ApiError, type Message } from './api.ts'
+import { drawnWords, useTextMenu, wordsOf } from './copy-menu.tsx'
 import { store } from './store.ts'
 import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
@@ -116,6 +117,12 @@ export function MessageRow({ message, className, acts, children, ...rest }: Comp
     {children}
     {picking && allowed && <Choice message={message} checked={checked} selection={picking.selection} />}
   </div>
+}
+
+/** The row of a line about the chat, or of a message that cannot be drawn: it has no menu but its words. */
+export function LineRow(row: Omit<Parameters<typeof MessageRow>[0], 'acts'>) {
+  const { press, menu } = useTextMenu((el) => wordsOf(row.message) ?? drawnWords(el))
+  return <>{menu}<MessageRow {...row} acts={press} /></>
 }
 
 function Choice({ message, checked, selection }: { message: Message; checked: boolean; selection: Selection }) {

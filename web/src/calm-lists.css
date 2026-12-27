@@ -274,8 +274,9 @@
 .cm-repeat {
   display: flex;
   gap: 12px;
-  width: 100%;
-  padding: 4px 0;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 4px 8px;
   text-align: left;
   font: 400 13px/18px var(--font);
   color: var(--text-muted);

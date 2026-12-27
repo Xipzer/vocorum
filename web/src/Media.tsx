@@ -28,6 +28,7 @@ import { AudioPlayer } from './AudioPlayer.tsx'
 import { playingFile } from './VoiceMini.tsx'
 import { backWithHub } from './film-back.ts'
 import { watchFilm } from './film-watch.ts'
+import { fileWords, justText } from './copy-menu.tsx'
 import { copyPicture, mediaLink, readable, textLink, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useMobile, useReducedMotion } from './viewport.ts'
@@ -1537,7 +1538,7 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
 // this thread; any other file's name is its link. Download stays beside it either way.
 function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string; children?: ReactNode }) {
   const run = workspaceRun(a), shown = useGuest() ? undefined : run
-  const { press, menu } = useFileMenu(a.url, a.filename, shown)
+  const { press, menu } = useFileMenu(a.url, a.filename, shown, fileWords(a))
   return (
     <div className="file-row" {...press}>
       <FileGlyph kind={kind} />
@@ -1575,6 +1576,16 @@ function AudioAttachment({ a }: { a: Attachment }) {
 const PREVIEW_LINES = 6
 const NO_CTX: MarkdownContext = { userName: () => null, channelName: () => null }
 
+class Unread extends Error {}
+/** A text file's words, whole; an `Unread` says why there are none. */
+export async function fileText(a: Attachment, signal?: AbortSignal) {
+  const response = await wholeFile(a.url, { redirect: 'error', cache: 'no-store', signal })
+  const data = response.ok ? await response.arrayBuffer() : undefined
+  const problem = originalProblem(response, data?.byteLength, a.size === 0) ?? (a.size != null && data?.byteLength !== a.size && 'This file is incomplete.')
+  if (problem) throw new Unread(problem)
+  return new TextDecoder().decode(data).replace(/\r\n/g, '\n').replace(/\n$/, '')
+}
+
 // Markdown files show rendered (React elements, so HTML in the file stays text), with a switch to the source.
 function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownContext }) {
   const [text, setText] = useState<string | null>(null)
@@ -1586,20 +1597,12 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
   const rendered = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const request = new AbortController()
-    wholeFile(a.url, { redirect: 'error', cache: 'no-store', signal: request.signal })
-      .then(async response => {
-        const data = response.ok ? await response.arrayBuffer() : undefined
-        if (request.signal.aborted) return
-        const problem = originalProblem(response, data?.byteLength, a.size === 0)
-        if (problem) return setFailure(problem)
-        if (a.size != null && data?.byteLength !== a.size) return setFailure('This file is incomplete.')
-        setText(new TextDecoder().decode(data).replace(/\r\n/g, '\n').replace(/\n$/, ''))
-      })
-      .catch(() => { if (!request.signal.aborted) setFailure('Could not load this file.') })
+    fileText(a, request.signal).then((text) => { if (!request.signal.aborted) setText(text) },
+      (e) => { if (!request.signal.aborted) setFailure(e instanceof Unread ? e.message : 'Could not load this file.') })
     return () => request.abort()
   }, [a.url, a.size, attempt])
   const shownThere = workspaceRun(a)
-  const { press, menu } = useFileMenu(a.url, a.filename, shownThere)
+  const { press, menu } = useFileMenu(a.url, a.filename, shownThere, text ? justText(text) : fileWords(a))
   const lang = TEXT_LANG[ext(a.filename)] ?? ''
   const md = lang === 'md' && !source && text !== null
   // Measured again whenever the box or what it holds changes size: a narrower window, a code block unfolded.
@@ -2037,6 +2040,8 @@ type EmbedProps = { embeds: Embed[]; ctx: MarkdownContext; onRemove?: (button: H
 
 // What one Kimaki tells another beside the words (its src/remote-send.ts): an embed that is only a footer.
 const machineNote = (e: Embed) => /^kimaki-(send|result)-v\d+:/.test(e.footer?.text ?? '') && !e.title && !e.description
+/** The cards that say something: no picture shown bare, and nothing of a machine's. */
+export const wordCards = (embeds: Embed[]) => embeds.filter((e) => !machineNote(e) && !bare(e))
 
 export function Embeds(props: EmbedProps) {
   const embeds = props.embeds.some(machineNote) ? props.embeds.filter((e) => !machineNote(e)) : props.embeds

@@ -76,10 +76,10 @@ for (const width of [390, 430])
       const items = p.locator('.sheet-layer .sheet-item')
       await items.first().waitFor()
       const labels = (await items.allInnerTexts()).map((t) => t.trim())
-      // Remove Notification first, then the one of Mark As Read and Mark Unread that the row's state gives.
-      expect(labels[0]).toBe('Remove Notification')
-      expect(labels.length).toBe(2)
-      expect(['Mark As Read', 'Mark Unread']).toContain(labels[1])
+      // Remove Notification first, then its words, then the one of Mark As Read and Mark Unread that the row's state gives.
+      expect(labels.slice(0, 2)).toEqual(['Remove Notification', 'Copy Text'])
+      expect(labels.length).toBe(3)
+      expect(['Mark As Read', 'Mark Unread']).toContain(labels[2])
       await p.keyboard.press('Escape')
       await items.first().waitFor({ state: 'detached' })
       // More: Discord's sheet.

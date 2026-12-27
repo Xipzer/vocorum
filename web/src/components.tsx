@@ -254,7 +254,7 @@ function accentBar(accent: number | null | undefined): string | null {
 // Groups of "**Label** value" lines split by separators, with the same labels in each
 // group, are a table (Kimaki's, which Discord shows as the stack). Titled groups become rows;
 // untitled groups are records, drawn as a grid or left as cards by tableShape.
-function comparison(children: Component[]): { head: string[]; rows: Array<[string, string[]]> } | null {
+export function comparison(children: Component[]): { head: string[]; rows: Array<[string, string[]]> } | null {
   const groups: Array<NonNullable<ReturnType<typeof keyValueBlock>>> = []
   for (const [i, c] of children.entries()) {
     if (i % 2 === 1) {
