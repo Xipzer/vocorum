@@ -38,6 +38,9 @@ struct ExportArgs: Decodable {
   let token: String
   /// Only what is on the phone: nothing is fetched from iCloud.
   let here: Bool?
+  /// A photo with a longer side than this is made that small, as JPEG of this quality (Smaller.swift).
+  let longest: Int?
+  let quality: Double?
 }
 
 struct OneArgs: Decodable {
@@ -483,6 +486,16 @@ class PhotosPlugin: Plugin {
     return CGImageDestinationFinalize(destination) ? out as Data : nil
   }
 
+  // A still as it is sent: made smaller where that is asked for and gives fewer bytes, else as it is, what is no JPEG as one.
+  private func still(_ data: Data, isJpeg: Bool, longest: Int?, quality: Double?) -> Data? {
+    autoreleasepool {
+      guard let longest, let small = Smaller.jpeg(data, longest: longest, quality: quality ?? 0.8) else { return isJpeg ? data : jpeg(data) }
+      if small.count < data.count { return small }
+      guard let whole = isJpeg ? data : jpeg(data) else { return small }
+      return small.count < whole.count ? small : whole
+    }
+  }
+
   // Writes what will be sent to a temporary file (fetching it from iCloud if it is not on the
   // phone) and says where. The Rust side streams that file to the hub and deletes it.
   @objc public func export(_ invoke: Invoke) throws {
@@ -491,7 +504,7 @@ class PhotosPlugin: Plugin {
     if let one = pickedItem(args.id) {
       // iOS does not say whether it would have to fetch this one.
       guard fetches else { return invoke.reject(gone) }
-      exportPicked(one, token: args.token, invoke: invoke)
+      exportPicked(one, args, invoke: invoke)
       return
     }
     guard let asset = asset(args.id), let sent = resource(asset) else {
@@ -517,13 +530,12 @@ class PhotosPlugin: Plugin {
             return
           }
           let ext = self.stillExtension(uti)
-          let bytes: Data?
-          if ext == "jpg", let type = uti.flatMap({ UTType($0) }), !type.conforms(to: .jpeg) {
-            bytes = self.jpeg(data)
-          } else {
-            bytes = data
-          }
-          guard let bytes = bytes, (try? bytes.write(to: file)) != nil else {
+          // What does not say what it is goes as it is.
+          let isJpeg = uti.flatMap { UTType($0) }?.conforms(to: .jpeg) ?? true
+          // The library knows a screenshot also where the file does not say it (Smaller.swift).
+          let longest = asset.mediaSubtypes.contains(.photoScreenshot) ? nil : args.longest
+          let bytes = ext == "jpg" ? self.still(data, isJpeg: isJpeg, longest: longest, quality: args.quality) : data
+          guard let bytes, (try? bytes.write(to: file)) != nil else {
             invoke.reject("This photo could not be read.")
             return
           }
@@ -664,17 +676,17 @@ class PhotosPlugin: Plugin {
     }
   }
 
-  private func exportPicked(_ one: Picked, token: String, invoke: Invoke) {
+  private func exportPicked(_ one: Picked, _ args: ExportArgs, invoke: Invoke) {
     let file = temporaryFile()
     let progress = one.provider.loadFileRepresentation(forTypeIdentifier: one.type) { url, error in
       // The URL lasts only for this call, so the file is copied (or converted) before it returns.
-      let stopped = self.finish(token)
+      let stopped = self.finish(args.token)
       if stopped { return invoke.reject("cancelled") }
       guard let url = url, error == nil else {
         return invoke.reject(one.kind == "video" ? "This video could not be read from your library." : "This photo could not be read from your library.")
       }
-      if one.kind == "image", one.name.hasSuffix(".jpg"), let type = UTType(one.type), !type.conforms(to: .jpeg) {
-        guard let data = try? Data(contentsOf: url), let bytes = self.jpeg(data), (try? bytes.write(to: file)) != nil else {
+      if one.kind == "image", one.name.hasSuffix(".jpg"), let type = UTType(one.type), args.longest != nil || !type.conforms(to: .jpeg) {
+        guard let data = try? Data(contentsOf: url), let bytes = self.still(data, isJpeg: type.conforms(to: .jpeg), longest: args.longest, quality: args.quality), (try? bytes.write(to: file)) != nil else {
           return invoke.reject("This photo could not be converted to JPEG.")
         }
         return invoke.resolve(Export(path: file.path, size: bytes.count, contentType: "image/jpeg", name: one.name))
@@ -689,7 +701,7 @@ class PhotosPlugin: Plugin {
       invoke.resolve(Export(path: file.path, size: size, contentType: UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream", name: one.name))
     }
     lock.lock()
-    pickedReads[token] = progress
+    pickedReads[args.token] = progress
     lock.unlock()
   }
 

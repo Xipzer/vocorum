@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use tokio::sync::{watch, Notify};
 
+use crate::forms::Forms;
 use crate::photos::UploadFailure;
 
 /// So long an upload that is wanted again waits for the word that ends it. Over a dead line that word would take minutes.
@@ -57,13 +58,14 @@ pub struct TakenBack {
   turn: watch::Sender<()>,
   /// The word on its way is not to be waited for any longer.
   cut: Notify,
+  pub forms: Forms,
 }
 
 impl TakenBack {
   pub fn new(dir: &Path) -> TakenBack {
     let file = dir.join("taken-back.json");
     let open = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
-    TakenBack { file, inner: Mutex::new(Inner { open, ..Inner::default() }), turn: Default::default(), cut: Notify::new() }
+    TakenBack { file, inner: Mutex::new(Inner { open, ..Inner::default() }), turn: Default::default(), cut: Notify::new(), forms: Forms::new(dir) }
   }
 
   fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -110,6 +112,7 @@ impl TakenBack {
   }
 
   pub fn whole(&self, name: &str) {
+    self.forms.over(name);
     self.inner().tries.remove(name);
   }
 
@@ -132,6 +135,7 @@ impl TakenBack {
   }
 
   fn open(&self, inner: &mut Inner, name: &str) -> bool {
+    self.forms.over(name);
     let Some((upload, key)) = inner.tries.remove(name).and_then(|one| one.upload) else { return false };
     inner.open.insert(upload, key);
     self.write(inner);
@@ -144,6 +148,7 @@ impl TakenBack {
     inner.tries.clear();
     inner.open.clear();
     self.write(&inner);
+    self.forms.empty();
   }
 
   /// The upload with this key is to begin again. True: the word that ends it was given up on its way, and may get there still.

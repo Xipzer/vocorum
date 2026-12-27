@@ -23,6 +23,7 @@ mod events;
 mod exports;
 mod felt;
 mod films;
+mod forms;
 #[cfg(desktop)]
 mod closing;
 #[cfg(desktop)]

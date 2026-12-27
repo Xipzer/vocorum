@@ -5,8 +5,10 @@
 //   photos_status / photos_request / photos_manage  -> "undetermined" | "granted" | "limited" | "denied"
 //   photos_settings                                 -> opens the app's page in Settings
 //   photos_recent({ limit, before? }), photos_get({ ids })  -> Item[]
-//   photos_upload({ id, filename?, token, progress, parts? }) -> the hub's Attachment; fails with an UploadFailure
+//   photos_upload({ id, filename?, token, progress, parts?, longest?, quality? }) -> the hub's Attachment; fails with an UploadFailure
 //       `parts`: the page's name for an upload that goes on where it stopped (parts.rs), for a hub that takes parts
+//       `longest`, `quality`: a photo whose longer side has more pixels goes up as a JPEG of that size (Smaller.swift), or in
+//       the form it has begun in (forms.rs)
 //   photos_upload_cancel({ token, keep? })          `keep`: it goes on later, so the hub keeps the parts it has
 //   GET /app/photos/thumb/<id>?w=N                  -> JPEG, or 404 when the photo is gone
 //   GET /app/photos/thumb/<id>?edit=1&w=N           -> the picture for the editor (longer side N, up to 4096)
@@ -113,6 +115,7 @@ mod ios {
   use tauri::ipc::Channel;
   use tauri::{AppHandle, Manager, Wry};
 
+  use crate::forms::Form;
   use crate::homes::Home;
   use crate::parts::Stop;
   use crate::ready::Rooms;
@@ -184,18 +187,20 @@ mod ios {
   }
 
   /// All that lie in the message boxes of this page (ready.rs). Nothing is fetched from iCloud for that.
-  pub fn ready(home: &Home, ids: Vec<String>) {
-    picked().want(&home.label, &ids);
+  pub fn ready(home: &Home, ids: Vec<String>, form: Form) {
+    // In another form it is another one to prepare.
+    picked().want(&home.label, &ids.iter().map(|id| form.mark(id)).collect::<Vec<_>>());
     let app = home.app.clone();
     tauri::async_runtime::spawn(async move {
       picked()
-        .work(|id| {
+        .work(|mark| {
           let app = app.clone();
           async move {
+            let (id, form) = Form::read(&mark);
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let token = format!("ready-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-            let (stamp, began) = (stamp(&app, &id).await?, std::time::Instant::now());
-            let mut one = Prepared::new(call(&app, "export", json!({ "id": id, "token": token, "here": true })).await.ok()?);
+            let (stamp, began) = (stamp(&app, id).await?, std::time::Instant::now());
+            let mut one = Prepared::new(call(&app, "export", json!({ "id": id, "token": token, "here": true, "longest": form.longest, "quality": form.quality() })).await.ok()?);
             let path = one.export.path.clone();
             one.hash = Some(tokio::task::spawn_blocking(move || crate::parts::hash(path.as_ref())).await.ok()?.ok()?);
             one.stamp = Some(stamp);
@@ -207,12 +212,13 @@ mod ios {
     });
   }
 
-  async fn prepared(home: &Home, id: &str) -> Option<Arc<Prepared>> {
-    let one = picked().take(&home.label, id).await?;
+  async fn prepared(home: &Home, id: &str, form: Form) -> Option<Arc<Prepared>> {
+    let mark = form.mark(id);
+    let one = picked().take(&home.label, &mark).await?;
     if stamp(&home.app, id).await == one.stamp {
       return Some(one);
     }
-    picked().drop_one(&home.label, id);
+    picked().drop_one(&home.label, &mark);
     None
   }
   impl Drop for Temporary {
@@ -277,29 +283,29 @@ mod ios {
 
   /// The file of it, with the room it takes on the phone where it was not prepared. `parts`: without them it needs and keeps
   /// that in any case, for then nothing else says how many go at once.
-  async fn file(home: &Home, id: &str, filename: Option<&str>, token: &str, parts: bool) -> Result<(Arc<Prepared>, Option<SemaphorePermit<'static>>), UploadFailure> {
+  async fn file(home: &Home, id: &str, form: Form, filename: Option<&str>, token: &str, parts: bool) -> Result<(Arc<Prepared>, Option<SemaphorePermit<'static>>), UploadFailure> {
     let (rooms, mut room) = (ROOMS.of(filename), None);
     if !parts {
       let _still = crate::away::still();
       room = rooms.acquire().await.ok();
     }
     loop {
-      if let Some(ready) = prepared(home, id).await {
+      if let Some(ready) = prepared(home, id, form).await {
         return Ok((ready, room.filter(|_| !parts)));
       }
       if room.is_some() {
         let began = std::time::Instant::now();
-        let export: Export = call(&home.app, "export", json!({ "id": id, "token": token })).await?;
+        let export: Export = call(&home.app, "export", json!({ "id": id, "token": token, "longest": form.longest, "quality": form.quality() })).await?;
         eprintln!("[vocorum] written for an upload: {} bytes, {} ms", export.size, began.elapsed().as_millis());
         let room = room.filter(|_| !parts || Rooms::keeps(&export.content_type));
         return Ok((Arc::new(Prepared::new(export)), room));
       }
       let _still = crate::away::still();
-      room = picked().room(&home.label, id, rooms).await;
+      room = picked().room(&home.label, &form.mark(id), rooms).await;
     }
   }
 
-  pub async fn upload(home: &Home, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
+  pub async fn upload(home: &Home, id: String, form: Form, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
     // Two pages may name an upload alike.
     let (token, place, name) = (own_token(home, &token), crate::away::place(), parts.clone());
     let run = |stop: Arc<Stop>| async {
@@ -309,16 +315,18 @@ mod ios {
         _ = stop.ended() => return Err(CANCELLED.into()),
       };
       let _busy = crate::away::busy();
-      send(home, &id, filename, &token, &progress, parts, &place, &stop).await
+      send(home, &id, form, filename, &token, &progress, parts, &place, &stop).await
     };
     crate::parts::tries(home, &token, name.as_deref(), run).await
   }
 
   #[allow(clippy::too_many_arguments)]
-  async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, place: &crate::away::Place, stop: &Stop) -> Result<Value, UploadFailure> {
+  async fn send(home: &Home, id: &str, form: Form, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, place: &crate::away::Place, stop: &Stop) -> Result<Value, UploadFailure> {
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
+    let forms = &home.taken_back.forms;
+    let form = parts.as_ref().map_or(form, |name| forms.goes(name, form));
     let (file, _room) = tokio::select! {
-      file = file(home, id, filename.as_deref(), token, parts.is_some()) => file?,
+      file = file(home, id, form, filename.as_deref(), token, parts.is_some()) => file?,
       _ = stop.ended() => return Err(CANCELLED.into()),
     };
     // Not before the file is there: a long film can take minutes, and he who leaves would wait for it each time.
@@ -330,7 +338,13 @@ mod ios {
       let report = progress.clone();
       let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone(), begins, place };
       // No size before its turn: from there on the page counts how long it stands still.
-      return crate::parts::send(home, part, move |upload, sent| drop(report.send(json!({ "sent": sent.unwrap_or(0), "total": sent.map_or(0, |_| total), "upload": upload }))), stop).await;
+      let sent = |upload: &str, sent: Option<u64>| {
+        if sent.is_none() {
+          forms.begins(&key, form);
+        }
+        drop(report.send(json!({ "sent": sent.unwrap_or(0), "total": sent.map_or(0, |_| total), "upload": upload })));
+      };
+      return crate::parts::send(home, part, sent, stop).await;
     }
     let _ = progress.send(json!({ "sent": 0, "total": total }));
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
@@ -753,21 +767,25 @@ pub async fn photos_get(app: AppHandle, ids: Vec<String>) -> Result<Vec<serde_js
 }
 
 /// All library photos and films that lie in the page's message boxes, the newest pick last, as `photos_upload` gets them
-/// (feature "photos-ready"): each is prepared, so that at Send it goes at once. An empty list lets go of all.
+/// (feature "photos-ready"): each is prepared, so that at Send it goes at once. An empty list lets go of all. `longest` and
+/// `quality` as `photos_upload` will say them ("photos-size"): with other ones each is prepared anew.
 #[tauri::command]
-pub fn photos_ready(home: Home, ids: Vec<String>) {
+pub fn photos_ready(home: Home, ids: Vec<String>, longest: Option<u32>, quality: Option<f64>) {
+  let form = crate::forms::Form::of(longest, quality);
   #[cfg(target_os = "ios")]
-  ios::ready(&home, ids);
+  ios::ready(&home, ids, form);
   #[cfg(not(target_os = "ios"))]
-  drop((home, ids));
+  drop((home, ids, form));
 }
 
 #[tauri::command]
-pub async fn photos_upload(home: Home, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>, parts: Option<String>) -> Result<serde_json::Value, UploadFailure> {
+#[allow(clippy::too_many_arguments)]
+pub async fn photos_upload(home: Home, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>, parts: Option<String>, longest: Option<u32>, quality: Option<f64>) -> Result<serde_json::Value, UploadFailure> {
+  let form = crate::forms::Form::of(longest, quality);
   #[cfg(target_os = "ios")]
-  return ios::upload(&home, id, filename, token, progress, parts).await;
+  return ios::upload(&home, id, form, filename, token, progress, parts).await;
   #[cfg(not(target_os = "ios"))]
-  Err((home.is_own(), id, filename, token, progress, parts, ELSEWHERE).6.into())
+  Err((home.is_own(), id, form, filename, token, progress, parts, ELSEWHERE).7.into())
 }
 
 /// A tap the person feels (iPhone only; Haptics.swift): "selection", "light", "medium", "heavy",
