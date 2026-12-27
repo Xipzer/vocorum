@@ -75,16 +75,29 @@ struct Kept {
     return times
   }
 
-  // Ids of alerts already shown, newest last. The app tells the hub, which stops owing them.
+  // Ids of alerts already shown, newest last. The app tells the hub, which stops owing them. One of another hub than his own has
+  // that hub before it, and a space (photos.rs shown_as).
   static let most = 200
   func shown() -> [String] { read("shown").flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? [] }
 
   // True when this id had not been shown before.
   func markShown(_ id: String) -> Bool {
-    var ids = shown()
+    let ids = shown()
     if ids.contains(id) { return false }
-    ids.append(id)
-    if let data = try? JSONEncoder().encode(ids.suffix(Self.most)) { write("shown", data) }
+    if let data = try? JSONEncoder().encode(Self.latest(ids + [id])) { write("shown", data) }
     return true
+  }
+
+  // The last ones. The hub with the most gives way, by its oldest: many alerts of one take no more than its share.
+  static func latest(_ ids: [String]) -> [String] {
+    var ids = ids
+    let hub = { (id: String) -> Substring in id.firstIndex(of: " ").map { id[..<$0] } ?? "" }
+    while ids.count > most {
+      let counts = Dictionary(grouping: ids, by: hub).mapValues(\.count)
+      let top = counts.values.max()
+      guard let oldest = ids.firstIndex(where: { counts[hub($0)] == top }) else { break }
+      ids.remove(at: oldest)
+    }
+    return ids
   }
 }

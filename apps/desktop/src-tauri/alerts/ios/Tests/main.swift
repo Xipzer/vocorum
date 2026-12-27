@@ -1,6 +1,7 @@
 // Locked.swift against alerts the hub's own code locked (tests/locked-alerts.json, checked on the hub's side
-// by tests/locked-alerts.test.ts), and what the app makes of a red number (Number.swift). On a Mac, in photos/ios/Sources:
-// swiftc Locked.swift Number.swift ../../../alerts/ios/Tests/main.swift -o t && ./t <locked-alerts.json>
+// by tests/locked-alerts.test.ts), what the app makes of a red number (Number.swift) and which of the alerts shown it keeps
+// (Kept.swift). On a Mac, in photos/ios/Sources:
+// swiftc Locked.swift Number.swift Kept.swift ../../../alerts/ios/Tests/main.swift -o t && ./t <locked-alerts.json>
 
 import CryptoKit
 import Foundation
@@ -52,5 +53,8 @@ check("what is not known yet leaves the number", n.all == 3)
 for order in 11...130 { _ = n.came(0, order: order, at: then) }
 check("the last hundred are kept to be told", n.times.count == 100 && n.times.last?.first == 130)
 check("read up to it is over, a newer one or one with no message is not", Number.over("99", read: "100") && Number.over("100", read: "100") && !Number.over("1000", read: "999") && !Number.over(nil, read: "5") && !Number.over("", read: "5"))
+let own = (0..<150).map { "\($0)" }, others = (0..<500).map { "00ff \($0)" }
+check("many of another hub take no more than its share", Kept.latest(own + others) == own.suffix(100) + others.suffix(100) && Kept.latest(others + own) == others.suffix(100) + own.suffix(100))
+check("one hub alone has all of it, and few of another stay", Kept.latest(others) == others.suffix(200) && Kept.latest(own.prefix(5) + others) == own.prefix(5) + others.suffix(195))
 print(failed == 0 ? "locked alerts: passed" : "locked alerts: \(failed) FAILED")
 exit(failed == 0 ? 0 : 1)
