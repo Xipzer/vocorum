@@ -14,7 +14,7 @@ import { foldLines, mergeLogs, type LogRow, type SourcedLine } from './log-lines
 import { selectLogs, type MachineLog } from './machine-log.ts'
 import { awayState } from './computer-away.ts'
 import { store, useMachineName, useStore } from './store.ts'
-import { clockSeconds } from './text.ts'
+import { clockSeconds, hourCycle } from './text.ts'
 import { handling } from './perf.ts'
 import { Outline, Unread } from './LoadingRows.tsx'
 
@@ -222,7 +222,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
 
   const unread = <Outline label="Loading the log">{UNREAD.map((of, i) => <div key={i} className="log-row"><span className="log-at num"><Unread of="12:41:07" /></span>{several && <span className="log-source"><Unread of="Studio" /></span>}<span className="log-text"><Unread of={of} /></span></div>)}</Outline>
   return (
-    <div className="log" onKeyDown={letGo}>
+    <div className="log" data-twelve={hourCycle().hour12} onKeyDown={letGo}>
       <div ref={said} className="log-said">
         {!of && machines.length > 1 && <Sources logs={logs} colourOf={colourOf} />}
         {!none && quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}

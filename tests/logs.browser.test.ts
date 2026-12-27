@@ -26,8 +26,8 @@ const logs = (): Record<string, Line[]> => ({
 })
 const letters = (i: number) => String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))
 
-async function open(size: 'desktop' | 'phone' = 'desktop', theme = 'dark', now = logs()) {
-  const p = await f.page(size, { theme })
+async function open(size: 'desktop' | 'phone' = 'desktop', theme = 'dark', now = logs(), clock = '24') {
+  const p = await f.page(size, { theme, timeFormat: clock })
   await p.clock.install({ time: at(600) })
   const reads: string[] = []
   await p.route('**/client/state*', async (r) => {
@@ -239,3 +239,17 @@ for (const theme of ['vocorum', 'dark', 'light'] as const) for (const size of ['
       await still(p, `logs-picked-${size}-${theme}`)
     } finally { await p.context().close() }
   }, 60_000)
+
+test.skipIf(!ready)('the time of a line stands in one line, on a clock with AM and PM too', async () => {
+  for (const clock of ['12', '24']) {
+    const { p } = await open('desktop', 'dark', logs(), clock)
+    try {
+      const said = await rows(p).first().locator('.log-at').first().evaluate((e) => {
+        const r = document.createRange()
+        r.selectNodeContents(e)
+        return { words: e.textContent!, lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, out: e.scrollWidth > e.clientWidth }
+      })
+      expect(said).toMatchObject({ words: expect.stringMatching(clock === '12' ? /[AP]M$/i : /\d$/), lines: 1, out: false })
+    } finally { await p.context().close() }
+  }
+}, 60_000)

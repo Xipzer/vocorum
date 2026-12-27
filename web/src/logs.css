@@ -20,6 +20,7 @@
 .db-log-body > .db-quiet { padding: 4px 16px; }
 .log-row { display: flex; gap: 12px; margin: 0; padding: 0 14px 0 12px; border-left: 3px solid transparent; cursor: default; }
 .log-at { flex: none; width: 8ch; color: var(--note-text); user-select: none; }
+.log[data-twelve] .log-at { width: 11ch; }
 .log-source { flex: none; width: 88px; font: 400 12px/20px var(--font); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
 .log-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .log-text > small { font-size: inherit; color: var(--note-text); }
