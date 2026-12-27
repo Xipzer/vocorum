@@ -82,6 +82,11 @@ export const endKept = (el: Element) => {
 }
 /** Glides the list by that much; it is kept at its newest message only if that is where it comes to rest. */
 export const moveList = (el: HTMLElement, by: number) => readers.get(el)?.glideBy(el, by)
+/** It glides to a message or its end, with more than `least` px to go. */
+export function glides(el: HTMLElement, least: number) {
+  const reader = readers.get(el)
+  return typeof reader?.state === 'object' && Math.abs(reader.heading(el) - el.scrollTop) >= least
+}
 /** The list's top for what measures its rows: while what came glides in, the rows are drawn lower than they stand. */
 export const listTop = (el: HTMLElement) => el.getBoundingClientRect().top + (readers.get(el)?.lowered ?? 0)
 /** Where the list begins to be seen: one that stays lifted runs on under the header. */

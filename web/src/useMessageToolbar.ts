@@ -3,6 +3,7 @@
 // A pointer gives it only where it raises messages (last-input.ts): a phone or an iPad has the
 // message's sheet, and a bar there only by the keyboard's focus.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { glides } from './follow.ts'
 import { raises, ringed } from './last-input.ts'
 import { editable } from './message-box.ts'
 import { listen } from './perf.ts'
@@ -15,7 +16,8 @@ let owner: Owner | null = null
 // While his wheel moves the list under a resting pointer no message has a bar or a light, as in Discord
 // (its computer app, four turns of the wheel): both go as the list sets off, and the message then
 // under the pointer has them 200 ms after its last move. Built for every message that passed, they were a
-// good part of what a scroll cost. A list that moves by itself, as an answer is written, takes no bar away.
+// good part of what a scroll cost. So it is on the way of a jump or a page key, where one blinked on each message that went
+// by. A list that moves by itself, as an answer is written, takes no bar away.
 const STILL = 200
 let wheeled: { list: Element | null; at: number } = { list: null, at: 0 }
 let moving: { list: Element; timer: number; next: Owner['set'] | null } | null = null
@@ -38,8 +40,10 @@ if (typeof document !== 'undefined' && fits('(hover: hover)')) {
     if (!e.ctrlKey && e.deltaY) wheeled = { list: e.target instanceof Element ? e.target.closest('.chat-history') : null, at: performance.now() }
   }, heard)
   listen(document, 'scroll', (e) => {
-    const { list, at } = wheeled
-    if (!list || e.target !== list || performance.now() - at > STILL) return
+    const list = e.target
+    if (!(list instanceof HTMLElement)) return
+    const wheel = list === wheeled.list && performance.now() - wheeled.at <= STILL
+    if (!wheel && !glides(list, moving?.list === list ? 0 : list.clientHeight / 4)) return
     if (moving?.list !== list) {
       settle()
       moving = { list, timer: 0, next: null }

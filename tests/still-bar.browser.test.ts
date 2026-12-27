@@ -55,6 +55,27 @@ test.skipIf(!behaviour)('the wheel: no bar and no light while the list moves, bo
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a page key: no bar blinks on what goes by, and the message then under the pointer has one', async () => {
+  const { p } = await open('Under a key')
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.locator('.composer textarea').focus()
+    await p.mouse.wheel(0, -600)
+    await p.waitForTimeout(700)
+    await p.locator('.message-actions').waitFor()
+    await watch(p)
+    await p.keyboard.press('PageDown')
+    await p.waitForTimeout(1000)
+    const { frames, built } = await seen(p), moves = frames.flatMap((s, i) => i && s.top !== frames[i - 1]!.top ? [i] : [])
+    const first = moves[0]!, last = moves.at(-1)!
+    expect(frames[last]!.top - frames[first - 1]!.top, 'the list moved').toBeGreaterThan(400)
+    expect(moves.length, 'on a way').toBeGreaterThan(4)
+    expect(frames.slice(first + 2, last + 1).filter((s) => s.bars || s.lit), 'nothing on any message as it moves').toEqual([])
+    expect(built, 'one bar, after it').toBe(1)
+    expect(frames.at(-1)).toMatchObject({ bars: 1, lit: 1 })
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a list that moves by itself, as messages arrive, leaves the bar to the message under the pointer', async () => {
   const { p, chat } = await open('Written into')
   try {
