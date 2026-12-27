@@ -73,7 +73,7 @@ export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text
 export type Sleep = { until: number; reason: string }
 type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number; mergeAuto?: boolean; connection?: symbol; revision?: string; mergeSource?: string }
 type Publication = { order: number; digest: string; answer?: unknown }
-type Hello = { features: Set<string>; connection: symbol; key: string; queueEpoch?: string; lane?: { latest?: Publication } }
+type Hello = { features: Set<string>; system?: string; connection: symbol; key: string; queueEpoch?: string; lane?: { latest?: Publication } }
 const JOB_CANCEL_HOOK = 'job-cancel-hook'
 // How far behind "last seen" may be after a hub that ended without a word.
 const NOTE_MS = 5 * 60_000
@@ -314,6 +314,11 @@ export class AgentQueues {
     return this.hellos.has(machine.toLowerCase())
   }
 
+  /** The system its bot runs on, as Node names it. An older bot does not say. */
+  system(machine: string) {
+    return this.hellos.get(machine.toLowerCase())?.system
+  }
+
   /** Sends a gateway event to the bots that said `feature` (one machine's, or every machine's). How many got it. */
   dispatch(machine: string | null, t: string, d: Record<string, unknown>, feature: string, key?: string) {
     let sent = 0
@@ -518,7 +523,7 @@ export class AgentQueues {
 
   private async hello(machine: string, req: http.IncomingMessage) {
     const body = await json(req, JSON_LIMIT)
-    const features = Array.isArray(body['features']) ? body['features'].filter((f): f is string => typeof f === 'string').slice(0, 40) : bad('features must be a list')
+    const features = Array.isArray(body['features']) ? body['features'].filter((f): f is string => typeof f === 'string').slice(0, 100) : bad('features must be a list')
     const key = botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, ''))
     // Said on a connection: a bot with none has nothing to hold it to. 503 is "ask again": after a restart of this hub a
     // bot often says hello before its connection is back. Bots of before 23 December 2026 read any other no as "this hub
@@ -534,7 +539,7 @@ export class AgentQueues {
     const queueEpoch = previous?.lane === lane && previous?.queueEpoch ? previous.queueEpoch : features.includes(QUEUE_EPOCH) ? randomUUID() : undefined
     const connection = previous && previous.queueEpoch === queueEpoch ? previous.connection : Symbol()
     const threads = this.threadsOf(machine), was = new Map(threads.map((id) => [id, JSON.stringify(this.read(id))]))
-    this.hellos.set(machine, { features: new Set(features), connection, key, queueEpoch, lane })
+    this.hellos.set(machine, { features: new Set(features), system: typeof body['system'] === 'string' ? body['system'].slice(0, 20) : undefined, connection, key, queueEpoch, lane })
     this.heard()
     const node = nodeOf(body['node'])
     await this.heardNow(machine, node ? { ...node, at: '' } : undefined)

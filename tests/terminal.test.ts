@@ -470,6 +470,11 @@ test('a Windows computer is known as one: the hub\'s own, and one that was added
   expect(await missing('den')).toBeUndefined()
   await line('Windows')
   expect(await missing('den')).toBe('windows')
+  // Its own word counts first: it is said at each hello.
+  await botCall('/hub/hello', 'POST', { features: [], system: 'win32' })
+  expect(await missing(MACHINE)).toBe('windows')
+  await botCall('/hub/hello', 'POST', { features: [], system: 'darwin' })
+  expect(await missing(MACHINE)).toBeUndefined()
   const here = vi.spyOn(hub.computerStates, 'isHere').mockImplementation((m) => m === MACHINE), platform = Object.getOwnPropertyDescriptor(process, 'platform')!
   try {
     await botCall('/hub/hello', 'POST', { features: [] })

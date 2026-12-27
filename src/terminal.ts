@@ -572,7 +572,8 @@ export class Terminal {
   /** A Windows computer, for which Kimaki has no terminal yet. One that says it has the switch or the terminal is asked no further. */
   private async windows(machine: string) {
     if (this.machineOn(machine) || this.hub.queues.hasFeature(machine, SWITCH_FEATURE)) return false
-    if (this.hub.computerStates.isHere(machine)) return process.platform === 'win32'
+    const system = this.hub.queues.system(machine) ?? (this.hub.computerStates.isHere(machine) ? process.platform : undefined)
+    if (system) return system === 'win32'
     return (await this.hub.addComputer.list()).added.some((c) => c.name.toLowerCase() === machine && c.system === 'Windows')
   }
 
