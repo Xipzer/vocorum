@@ -13,6 +13,7 @@ import { thisProcess } from '../folder-owner.ts'
 import { HttpError } from '../http-error.ts'
 import { caFile, joined } from '../join-computer.ts'
 import { agentEnv, keptCommand, kimakiService, portFree, renewKimaki } from '../kimaki-setup.ts'
+import { noMoreBeside } from '../memory-short.ts'
 import { agentPath, launchdFile, readEnv, runningPid, serviceManager, serviceName, startAgent, stopAgent, systemdFile, WINDOWS, type AgentService } from '../platform.ts'
 import { startApart } from '../start-apart.ts'
 import { flushNames, writeJson, writeWhole } from '../whole-file.ts'
@@ -424,6 +425,7 @@ async function removeService(name: string, paths: HubPaths) {
   if (manager === 'systemd' && fs.existsSync(systemdFile(name))) {
     await text('systemctl', ['--user', 'disable', name])
     fs.rmSync(systemdFile(name))
+    noMoreBeside(name)
     await text('systemctl', ['--user', 'daemon-reload'])
   } else if (manager === 'launchd') fs.rmSync(launchdFile(name), { force: true })
   else if (manager === 'task') {

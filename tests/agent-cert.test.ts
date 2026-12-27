@@ -311,7 +311,7 @@ test.skipIf(!linux)('what the person wrote himself stays, in the file or in the 
   // systemd lets the file win over the service, so ours would take the place of his.
   fs.writeFileSync(at('desk.env'), before)
   const unit = systemdFile(path.basename(fs.readdirSync(at('.config/systemd/user')).find((file) => file.endsWith('.service'))!, '.service'))
-  fs.mkdirSync(`${unit}.d`)
+  fs.mkdirSync(`${unit}.d`, { recursive: true })
   fs.writeFileSync(path.join(`${unit}.d`, 'override.conf'), `[Service]\nEnvironment="NODE_EXTRA_CA_CERTS=${his}"\n`)
   expect(await hubStarts()).toEqual({ watched: false, after: false })
   await setup()
@@ -596,7 +596,7 @@ test.skipIf(!linux)('an agent from before gets it from the hub\'s start, with wh
 
     // Where he set the PATH himself, beside the service or in the env file, that is what counts.
     earlier()
-    fs.mkdirSync(`${unitOf()}.d`)
+    fs.mkdirSync(`${unitOf()}.d`, { recursive: true })
     fs.writeFileSync(path.join(`${unitOf()}.d`, 'override.conf'), '[Service]\nEnvironment=PATH=/opt/his\n')
     expect(await hubStarts()).toEqual({ watched: false, after: false })
     fs.rmSync(`${unitOf()}.d`, { recursive: true })

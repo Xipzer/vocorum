@@ -9,6 +9,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { envValue, HUB_NODE_FLAGS, type HubPaths } from './config.ts'
 import { runningPid, writePid } from './folder-owner.ts'
+import { goesOnBeside } from './memory-short.ts'
 import { writeWhole } from './whole-file.ts'
 
 export { runningPid }
@@ -406,6 +407,7 @@ WantedBy=default.target
       const error = await run('systemctl', ['--user', ...args], { timeout: 60_000 }).then(() => null, (e: { stderr?: string; message: string }) => e.stderr?.trim() || e.message)
       if (error) throw new Error(`${service.name} could not be started: ${error}`)
     }
+    try { goesOnBeside(service.name) } catch (error) { console.error('[memory]', (error as Error).message) }
     await control('daemon-reload')
     await control('enable', '--now', service.name)
     if (before !== null && changed) await control('restart', service.name)

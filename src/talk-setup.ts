@@ -15,6 +15,7 @@ import { promisify } from 'node:util'
 import { readSecret, snowflake, type HubConfig, type HubPaths } from './config.ts'
 import { npmCommand } from './kimaki-setup.ts'
 import { machineTrust } from './machine-trust.ts'
+import { noMoreBeside } from './memory-short.ts'
 import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile, xml } from './platform.ts'
 import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, hasBest, lacksOfBest } from './talk-best.ts'
 import { CARD_VOICE_DISK_BYTES } from './talk-card.ts'
@@ -448,6 +449,7 @@ export async function talkStop(paths: HubPaths): Promise<string[]> {
   if (fs.existsSync(unit) && fs.readFileSync(unit, 'utf8').includes(`EnvironmentFile=${at.env}\n`)) {
     await run('systemctl', ['--user', 'disable', talk.name]).catch(() => {})
     fs.rmSync(unit)
+    noMoreBeside(talk.name)
     await run('systemctl', ['--user', 'daemon-reload']).catch(() => {})
     done.push(`The service ${talk.name} is stopped and removed`)
   }

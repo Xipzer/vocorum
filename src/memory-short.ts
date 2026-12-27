@@ -4,41 +4,46 @@
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { HubPaths } from './config.ts'
-import { agentServiceName, serviceName, systemdFile } from './platform.ts'
+import { serviceName, systemdFile } from './platform.ts'
 
 const run = promisify(execFile)
 
+const NAME = '40-vocorum.conf'
+const besideUnit = (name: string) => path.join(`${systemdFile(name)}.d`, NAME)
+/** The scope Kimaki gives OpenCode, whatever its number. */
+const SCOPE = () => path.join(path.dirname(systemdFile('any')), 'kimaki-opencode-.scope.d', NAME)
 const others = (kind: string, last = '') => `# Written by Vocorum: one program ended for its memory does not take the others with it.\n[${kind}]\nOOMPolicy=continue\n${last}`
 
-/** The file beside each unit of this hub that is there, and beside the scope Kimaki gives OpenCode. */
-const beside = (paths: HubPaths) => {
-  const unit = (name: string) => path.join(`${systemdFile(name)}.d`, '40-vocorum.conf')
-  const [hub, ...agents] = [serviceName(paths), agentServiceName(paths), agentServiceName(paths, true)].filter((name) => fs.existsSync(systemdFile(name)))
-  if (!hub) return []
-  return [...[hub, ...agents].map((name) => ({ file: unit(name), text: others('Service', 'ManagedOOMPreference=avoid\n') })), { file: unit('kimaki-opencode-').replace('.service.d', '.scope.d'), text: others('Scope') }]
-}
-
-/** Told systemd once, and at once for what already runs. Only by a hub that runs as that service. */
-export async function othersStay(paths: HubPaths, { group = () => fs.readFileSync('/proc/self/cgroup', 'utf8'), exec = async (...args: string[]) => void (await run('systemctl', ['--user', ...args], { timeout: 30_000 })) } = {}): Promise<void> {
-  if (process.platform !== 'linux' || !group().trimEnd().endsWith(`/${serviceName(paths)}.service`)) return
-  const missing = beside(paths).filter(({ file, text }) => !fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text)
+/** Beside this unit, and beside OpenCode's scope. systemd takes it at its next daemon-reload, for what runs already too. Whether anything was written. */
+export function goesOnBeside(unit: string): boolean {
+  const missing = [{ file: besideUnit(unit), text: others('Service', 'ManagedOOMPreference=avoid\n') }, { file: SCOPE(), text: others('Scope') }].filter(({ file, text }) => !fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text)
   for (const { file, text } of missing) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, text)
   }
-  if (missing.length) await exec('daemon-reload')
+  return missing.length > 0
 }
 
-/** Uninstall takes a unit's back with the unit; OpenCode's own with the last hub of this account. */
+/** What an earlier version set up: the hub's unit, and its agents', whose secrets lie in its folder. Only by a hub that runs as that service. */
+export async function othersStay(paths: HubPaths, { group = () => fs.readFileSync('/proc/self/cgroup', 'utf8'), exec = async (...args: string[]) => void (await run('systemctl', ['--user', ...args], { timeout: 30_000 })) } = {}): Promise<void> {
+  const hub = serviceName(paths)
+  if (process.platform !== 'linux' || !group().trimEnd().endsWith(`/${hub}.service`)) return
+  const secrets = (text: string) => [...text.matchAll(/^EnvironmentFile=-?(.+)$/gm)].map((m) => path.dirname(m[1]!.trim().replace(/^%h(?=\/)/, os.homedir())))
+  const its = (name: string) => name === hub || secrets(fs.readFileSync(systemdFile(name), 'utf8')).some((dir) => dir === paths.root || dir.startsWith(`${paths.root}/`))
+  const units = fs.readdirSync(path.dirname(systemdFile(hub))).filter((file) => file.endsWith('.service')).map((file) => file.slice(0, -'.service'.length)).filter((name) => fs.existsSync(systemdFile(name)) && its(name))
+  if (units.map(goesOnBeside).includes(true)) await exec('daemon-reload')
+}
+
+/** Goes with the unit; OpenCode's with the last one. */
 export function noMoreBeside(unit: string) {
-  const dirs = [`${systemdFile(unit)}.d`]
-  const folder = path.dirname(systemdFile(unit))
-  if (!fs.readdirSync(folder).some((name) => /^vocorum.*\.service$/.test(name) && name !== `${unit}.service`)) dirs.push(path.join(folder, 'kimaki-opencode-.scope.d'))
-  for (const dir of dirs) {
-    fs.rmSync(path.join(dir, '40-vocorum.conf'), { force: true })
-    try { fs.rmdirSync(dir) } catch { /* something of the person's is in it, or it was never there */ }
+  const drop = (file: string) => {
+    fs.rmSync(file, { force: true })
+    try { fs.rmdirSync(path.dirname(file)) } catch { /* something of the person's is in it, or it was never there */ }
   }
+  drop(besideUnit(unit))
+  if (!fs.readdirSync(path.dirname(systemdFile(unit))).some((dir) => dir.endsWith('.service.d') && fs.existsSync(path.join(path.dirname(systemdFile(unit)), dir, NAME)))) drop(SCOPE())
 }
