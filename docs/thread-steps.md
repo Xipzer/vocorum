@@ -20,8 +20,8 @@ GET /client/threads/{thread}/steps?after={message}&before={message}
 - `next` is not null when there is more: ask again with `&next=` and that value added.
 - Whoever may read the thread's history may read its steps.
 - 404: no agent has worked in this thread. 503: its machine is offline, or its Kimaki is too
-  old to tell. 504: it did not answer within ten seconds. The app then shows the lines of the
-  chat, as it always did.
+  old to tell. 504: it did not answer within ten seconds. Right after a restart of the hub it is first
+  awaited, up to ten seconds more. The app then shows the lines of the chat, as it always did.
 - The feature `thread-steps` in the client state says the hub knows this route.
 
 ## Answering (a machine's bot)

@@ -57,7 +57,7 @@ export class Asks {
       const { state } = await readJson(req)
       if (state !== 'done' && state !== 'open') bad('state is done or open')
       if (!ID.test(one['id']!)) bad('Not the id of something asked')
-      const told = await this.machines.ask(one['machine']!, { now, since: now, ...whose, set: { id: one['id'], state } })
+      const told = await this.machines.ask(one['machine']!, { since: now, ...whose, set: { id: one['id'], state } })
       const ask = shown(one['machine']!, told.asks).find((a) => a.id === one['id'])
       if (!ask || told.gone) throw new HttpError(404, 'The machine does not have it any more')
       return { ask }
@@ -67,7 +67,7 @@ export class Asks {
     if (!Number.isFinite(since) || since <= 0 || since > now) bad('since must be a time in milliseconds')
     const thread = url.searchParams.get('thread')
     if (thread !== null && !SNOWFLAKE.test(thread)) bad('thread must be the id of a thread')
-    const saying = this.hub.queues.saying(ASKS_FEATURE), on = thread ? this.hub.sessions.summaryOf(thread)?.machine : undefined
+    const saying = this.hub.queues.showing(ASKS_FEATURE), on = thread ? this.hub.sessions.summaryOf(thread)?.machine : undefined
     // Where it is not known who runs it every one is asked; so they are where that machine does not tell it now, and it is named.
     const told = on && saying.includes(on) ? [on] : saying, missing: string[] = on && !saying.includes(on) ? [on] : []
     // One that does not know `thread` yet tells of all: what is not of it is left out below.
@@ -75,12 +75,12 @@ export class Asks {
     let more = false as boolean
     const all = await Promise.all(told.map(async (m) => {
       try {
-        const said = await this.machines.ask(m, { now, since: Math.max(since, now - LONGEST), ...whose, ...of })
+        const said = await this.machines.ask(m, { since: Math.max(since, now - LONGEST), ...whose, ...of })
         if (said.partial) missing.push(m)
         if (!said.more) return shown(m, said.asks)
         // It tells the newest alone then, and what has been open for long is what must not be lost: asked for by itself.
         more = true
-        const open = await this.machines.ask(m, { now, since: now, ...whose, ...of }).catch(() => null)
+        const open = await this.machines.ask(m, { since: now, ...whose, ...of }).catch(() => null)
         if ((!open || open.partial) && !missing.includes(m)) missing.push(m)
         return shown(m, [...new Map([...said.asks, ...(open?.asks ?? [])].map((a) => [a.id, a])).values()])
       } catch {

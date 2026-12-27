@@ -39,7 +39,7 @@ export class ThreadStepsReader {
     if (next && !NEXT.test(next)) bad('next is what the last answer gave')
     const machine = this.hub.sessions.summaryOf(thread)?.machine
     if (!machine) throw new HttpError(404, 'No agent has worked here')
-    return this.machine.ask(machine, { thread_id: thread, from: after ? snowflakeTime(after) : 0, to: before ? snowflakeTime(before) : null, now: Date.now(), limit: AT_ONCE, ...(next && { next }) })
+    return this.machine.ask(machine, { thread_id: thread, from: after ? snowflakeTime(after) : 0, to: before ? snowflakeTime(before) : null, limit: AT_ONCE, ...(next && { next }) })
   }
 
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {

@@ -1,5 +1,6 @@
-// One question to a machine's bot and its one answer: a gateway event {request, ...} goes to the
-// machine, and its bot PUTs what it found under that request. Nothing is kept once it is answered.
+// One question to a machine's bot and its one answer: a gateway event {request, now, ...} goes to the
+// machine (`now`: the hub's clock as it leaves), and its bot PUTs what it found under that request. Nothing is kept
+// once it is answered.
 
 import crypto from 'node:crypto'
 import { HttpError } from './auth.ts'
@@ -19,12 +20,12 @@ export class MachineAsk<T> {
     const request = crypto.randomBytes(9).toString('base64url')
     let timer: NodeJS.Timeout | undefined
     try {
-      const answer = new Promise<T>((resolve, reject) => {
+      const answer = new Promise<T>((resolve) => this.waiting.set(request, { machine: machine.toLowerCase(), done: resolve }))
+      await this.hub.queues.back(machine)
+      if (this.hub.queues.dispatch(machine, this.on.event, { request, now: Date.now(), ...d }, this.on.feature) === 0) throw new HttpError(this.on.away.status, this.on.away.message)
+      return await Promise.race([answer, new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new HttpError(504, 'The machine did not answer in time')), this.on.waitMs)
-        this.waiting.set(request, { machine: machine.toLowerCase(), done: resolve })
-      })
-      if (this.hub.queues.dispatch(machine, this.on.event, { request, ...d }, this.on.feature) === 0) throw new HttpError(this.on.away.status, this.on.away.message)
-      return await answer
+      })])
     } finally {
       clearTimeout(timer)
       this.waiting.delete(request)

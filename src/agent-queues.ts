@@ -234,10 +234,18 @@ export class AgentQueues {
       look()
     })
   }
+  /** Before a machine is asked something: right after a restart its bot is on its way back, and is asked once it has said hello. */
+  back(machine: string | null | undefined) {
+    return this.spoken(machine, (m) => this.hellos.has(m))
+  }
   // Shown as offered: what its bot said on this connection, or before the restart until it has.
   shows(machine: string, feature: string) {
     const hello = this.hellos.get(machine)
     return (hello ? hello.features : this.drawn.get(machine)?.features)?.has(feature) ?? false
+  }
+  /** Every machine that is shown with this feature. */
+  showing(feature: string) {
+    return [...new Set([...this.hellos.keys(), ...this.drawn.keys()])].filter((m) => this.shows(m, feature))
   }
   private stands(machine: string, thread: string, row: Row) {
     return this.vouched(machine, row) || (this.drawn.get(machine)?.threads.has(thread) ?? false)
@@ -399,7 +407,7 @@ export class AgentQueues {
   /** May a person's send in this thread ask for this delivery now: what the summary offers. */
   async offered(thread: string, delivery: Delivery) {
     if (!this.hub.sessions.summaryOf(thread)) await this.hub.sessions.recompute(thread)
-    await this.spoken(this.hub.sessions.summaryOf(thread)?.machine, (m) => this.hellos.has(m))
+    await this.back(this.hub.sessions.summaryOf(thread)?.machine)
     const now = this.hub.sessions.summaryOf(thread), machine = now?.machine?.toLowerCase()
     if (now?.[delivery === 'add' ? 'sendAdd' : 'sendChoice'] !== true) return false
     // Back already: by what it says now, the summary may still be drawn from before. Not back yet: the message waits for it.

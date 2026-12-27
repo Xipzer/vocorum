@@ -23,7 +23,7 @@ POST /client/threads/{thread}/background/{item}/stop
 - Whoever may read the thread's history may read this. A guest may not. Only the hub's owner may stop one;
   the answer is `{"stopped": true}`, or `false` when it was over already.
 - 404: no agent has worked in this thread. 503: its machine is offline, or its Kimaki is too old to tell. 504: it did
-  not answer within ten seconds.
+  not answer within ten seconds. Right after a restart of the hub it is first awaited, up to ten seconds more.
 - The feature `thread-background` in the client state says the hub knows these routes.
 
 ## Answering (a machine's bot)

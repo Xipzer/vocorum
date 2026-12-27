@@ -35,7 +35,7 @@ export class ThreadBackgroundReader {
   private ask(thread: string, what: { open?: string; stop?: string }) {
     const machine = this.hub.sessions.summaryOf(thread)?.machine
     if (!machine) throw new HttpError(404, 'No agent has worked here')
-    return this.machine.ask(machine, { thread_id: thread, now: Date.now(), ...what })
+    return this.machine.ask(machine, { thread_id: thread, ...what })
   }
 
   /** `open`: the one whose output is wanted too. */
