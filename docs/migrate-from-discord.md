@@ -4,8 +4,41 @@ This brings your bots and your history from a Discord server into Vocorum. Your
 Discord server keeps working until you decide to clean it up.
 
 Do the [install](install.md) first, or [try it on this computer](try-it.md): this works the
-same on an open hub. The commands use `vocorum`, which setup adds; from the clone,
-`node bin/vocorum.js` does the same.
+same on an open hub.
+
+## You use Kimaki on Discord
+
+Open Vocorum on the computer your Kimaki runs on. Vocorum finds it, and your servers, by itself.
+
+1. Press **Move from Discord** on the first page, or **Move** at **Settings, Setup and health**.
+2. Choose whether what you write in Vocorum also goes to Discord, then press **Move**.
+
+That is all. From then on:
+
+- The same agents answer in both places, in your old threads too, with the models you chose.
+- What is written on Discord comes over at once. The older messages follow, and you can go on
+  working meanwhile.
+- What was written while the computer was off or asleep comes over when it is back.
+- Each server has its line at **Settings, Setup and health**. It says when something is wrong, with
+  the button that puts it right.
+
+What you should know before you press:
+
+- **Your choice about Discord:** if you send your messages there too, Discord stores them, pasted
+  passwords included. You can change it later for all, one channel or one thread
+  ([The Discord copy](discord-copy.md)).
+- **Your bot on Discord stays yours,** with its channels and threads. It is run by the Kimaki that
+  comes with Vocorum, which can work together with a second one.
+- **Your keys.** What your agents had from your Terminal comes along. The window names them and never shows
+  them. They are kept in two files only you can read.
+- **Stop** gives you your own Kimaki back, as you started it. What came over stays in Vocorum, and
+  nothing on Discord is deleted.
+
+The same in a terminal: `vocorum discord connect --copy` or `--no-copy`, and
+`vocorum discord disconnect` to go back.
+
+The rest of this page is for other bots, and for a hub on another computer than your Kimaki. The
+commands use `vocorum`, which setup adds; from the clone, `node bin/vocorum.js` does the same.
 
 Bringing your history in does not send anything back. Copying new conversations to Discord is a
 separate choice, off on a new hub: **Copy conversations to Discord** in **Server Settings**, once a
