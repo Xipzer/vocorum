@@ -3418,7 +3418,7 @@ export function Chat({
     }
     // With the hub away newer ones may be missing, and those come at once; what the app itself says there glides all the same.
     noteLast(el, stands)
-    measure(el)
+    measure(el, before?.channel_id === channel.id)
     readVisibleEnd()
     if (entry && before && before.id !== renderedTail.current?.id && before.channel_id === channel.id) {
       for (const m of entry.list) if (snowflakeGt(m.id, before.id) && startsQueued(m)) comesFromQueue(el, m.id)
@@ -3522,7 +3522,7 @@ export function Chat({
   // the line. While more is new than is loaded it stays, to say so.
   const [lineSeen, setLineSeen] = useState<string>()
   const lineAhead = useRef<string>(undefined)
-  const measure = (el: HTMLDivElement) => {
+  const measure = (el: HTMLDivElement, laid = false) => {
     const line = lineAhead.current && el.querySelector('.new-divider')?.getBoundingClientRect()
     if (line) {
       const view = el.getBoundingClientRect()
@@ -3530,6 +3530,9 @@ export function Chat({
     }
     // On the way to the end the reader has already asked for the present: no bar offers it again.
     const far = !follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400)
+    // Rows just laid over what he sees count as a way down until the browser has put him back in his place: the button came,
+    // went and came again as a found message landed. One that is there to stay is there a frame later.
+    if (laid && far) return void requestAnimationFrame(() => { if (scroller.current === el) measure(scroller.current) })
     setAway((was) => far || (was && pressed.current))
   }
   // A page that lands can bring the end within reach while his finger is on the arrow. A button taken away
