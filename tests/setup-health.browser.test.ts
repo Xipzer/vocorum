@@ -120,7 +120,7 @@ test.skipIf(!behaviour)('Check my servers goes to Discord and comes back to Setu
       return r.fulfill({ json: { url: `${f.origin}/settings/setup?discord_servers=${result}` } })
     })
     const content = await open(p, 'desktop')
-    expect(await content.locator('.settings-health-row').first().getAttribute('data-check')).toBe('discord-servers')
+    expect(await content.locator('[data-check]').first().getAttribute('data-check')).toBe('discord-servers')
     await Promise.all([p.waitForRequest((r) => r.url().includes('/settings/setup?discord_servers=ok')), content.getByRole('button', { name: 'Check my servers' }).click()])
     await expect.poll(() => new URL(p.url()).pathname + new URL(p.url()).search, { timeout: 15_000 }).toBe('/')
     const back = p.locator('.settings-content')
