@@ -321,6 +321,8 @@ async function main() {
     case 'start': {
       // Before anything that can fail: ports held for a hub that does not start would leave everybody waiting.
       ;(await import('./open-door.ts')).takeDoors()
+      // Beside everything that follows, on other threads.
+      ;(await import('discord-digital-twin/src/query-compiler')).queryCompiler().catch(() => {})
       const { foreignData, portTaken, quietEnvironment, rehearsal } = await import('./rehearsal.ts')
       if (rehearsal()) {
         quietEnvironment(paths.root)

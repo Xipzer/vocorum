@@ -11,8 +11,8 @@ import { startTestHub } from './helpers.ts'
 
 const DIST = path.resolve(import.meta.dirname, '../dist/hub.mjs')
 const built = fs.existsSync(DIST)
-// Idle with a large history: 159 to 163 MB, of which 15 are the second thread for the databases (aside.ts).
-const BUDGET_MB = 170
+// Idle with a large history: 145 to 150 MB, of which 15 are the second thread for the databases (aside.ts).
+const BUDGET_MB = 160
 // What the hub holds itself (heap used): where a leak or a heavy addition shows. Measured 32 to 37
 // MB.
 const HEAP_BUDGET_MB = 60
@@ -56,7 +56,8 @@ beforeAll(async () => {
 }, 300_000)
 
 afterAll(async () => {
-  child?.kill('SIGTERM')
+  // It still writes as it stops.
+  if (child && child.exitCode === null) await new Promise((over) => (child!.once('exit', over), child!.kill('SIGTERM')))
   if (t) fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
