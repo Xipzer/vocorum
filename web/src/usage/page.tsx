@@ -8,7 +8,7 @@ import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
-import { Outlines } from '../Outlines.tsx'
+import { PageWaits } from '../LoadingRows.tsx'
 import { couldNotRead, failureText } from '../failure.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { ChannelsButton } from '../ChannelsButton.tsx'
@@ -236,8 +236,8 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
                   </button>
                 ))}
               </div>
-              {error && unread ? <NotLoaded line={Boolean(report)} retry={() => setAgain((n) => n + 1)} meanwhile={report ? null : <Outlines of="counted" label="Loading the counts" />}>{error}</NotLoaded> : <FormError>{error}</FormError>}
-              {!report && !error && <Outlines of="counted" label="Loading the counts" />}
+              {error && unread ? <NotLoaded line={Boolean(report)} retry={() => setAgain((n) => n + 1)} meanwhile={report ? null : <PageWaits label="Loading the counts" />}>{error}</NotLoaded> : <FormError>{error}</FormError>}
+              {!report && !error && <PageWaits label="Loading the counts" />}
               {report && report.total.rows === 0 && (
                 <p className="ov-empty" role="status">
                   {[report.on ? null : 'Counting is off.', report.since && (report.on ? startedText(report.since) : startedText(report.since).replace('Counting started', 'It last started')), report.on && 'Nothing has been counted yet.'].filter(Boolean).join(' ')}

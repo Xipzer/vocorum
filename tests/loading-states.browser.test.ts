@@ -31,7 +31,7 @@ const open = async (name: string, phone = false) => {
   return { thread, p }
 }
 
-test.skipIf(!behaviour)('computer: pins wait as an outline, and are there at once the second time', async () => {
+test.skipIf(!behaviour)('computer: pins wait with the mark, and are there at once the second time', async () => {
   const { thread, p } = await open('Harbour lights')
   try {
     const read = await held(p, new RegExp(`/channels/${thread.id}/pins`))
@@ -41,8 +41,8 @@ test.skipIf(!behaviour)('computer: pins wait as an outline, and are there at onc
       let from = 0, high = 0
       // From when it is put on the page, not from the next frame: that one is late on a busy computer.
       const look = () => {
-        const el = document.querySelector('.pins-panel .outlines')
-        if (el && !from) { from = performance.now(); high = el.getBoundingClientRect().height }
+        const el = document.querySelector('.pins-panel .page-waits .loading-mark')
+        if (el && !from) { from = performance.now(); high = el.parentElement!.getBoundingClientRect().height }
         return el
       }
       new MutationObserver(look).observe(document.body, { childList: true, subtree: true })
@@ -134,7 +134,7 @@ test.skipIf(!behaviour)('computer: a thread in the Threads window keeps the room
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a chat page\u2019s Members and Links wait as outlines, and say when they could not be read', async () => {
+test.skipIf(!behaviour)('phone: a chat page\u2019s Members and Links wait, and say when they could not be read', async () => {
   const { thread, p } = await open('Mooring ropes', true)
   try {
     const roster = await held(p, new RegExp(`/channels/${thread.id}/thread-members$`))
@@ -173,7 +173,7 @@ test.skipIf(!behaviour)('phone: a chat page\u2019s Members and Links wait as out
   } finally { await p.context().close() }
 }, 60_000)
 
-for (const [name, size] of [['phone', 'phone'], ['iPad upright', { width: 820, height: 1180 }]] as const) test.skipIf(!behaviour)(`${name}: the Inbox waits as the notifications that come: their heading, their faces, down the page`, async () => {
+for (const [name, size] of [['phone', 'phone'], ['iPad upright', { width: 820, height: 1180 }]] as const) test.skipIf(!behaviour)(`${name}: the Inbox waits with the mark in the middle of its room, down the page`, async () => {
   const thread = await f.demo.website.threads.create({ name: `Lock gates ${name}` })
   await thread.send(`<@${f.owner}> The gates are open`)
   const p = await f.page(size, {}, { touch: true, ios: true })
@@ -184,15 +184,13 @@ for (const [name, size] of [['phone', 'phone'], ['iPad upright', { width: 820, h
     await p.locator('.inbox-button:visible').first().tap()
     const body = p.locator('.panel-body.notifications'), wait = outline(p, 'Loading inbox')
     await wait.waitFor()
-    const at = (css: string) => body.locator(css).first().evaluate((el) => { const r = el.getBoundingClientRect(), b = el.closest('.panel-body')!.getBoundingClientRect(); return { x: Math.round(r.left - b.left), y: Math.round(r.top - b.top), w: Math.round(r.width) } })
-    const face = await at('.outlines .notif-avatar')
-    expect((await at('.outlines .notif-section .to-come')).w, 'its heading is a bar that is seen').toBeGreaterThan(60)
-    const [high, room] = await body.evaluate((el) => [el.querySelector('.outlines[data-of=notice]')!.getBoundingClientRect().height, el.clientHeight])
-    expect(high! / room!).toBeGreaterThan(0.6)
+    // In the middle of the room under its heading, both ways.
+    const [x, y] = await wait.locator('.mark').evaluate((el) => { const r = el.getBoundingClientRect(), b = el.closest('.panel-body')!.getBoundingClientRect(); return [r.x + r.width / 2 - b.x - b.width / 2, r.y + r.height / 2 - b.y - b.height / 2] })
+    expect(Math.abs(x!)).toBeLessThanOrEqual(2)
+    expect(Math.abs(y!)).toBeLessThanOrEqual(10)
+    expect(await body.locator('.outlines').count()).toBe(0)
     await inbox.free()
-    await body.locator('.notif-avatar:not(.outlines *)').first().waitFor()
-    const real = await at('.notif-avatar:not(.outlines *)')
-    expect({ x: real.x, w: real.w }).toEqual({ x: face.x, w: face.w })
-    expect(Math.abs(real.y - face.y)).toBeLessThanOrEqual(1)
+    await body.locator('.notif-avatar').first().waitFor()
+    expect(await wait.count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)

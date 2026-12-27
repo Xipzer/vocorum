@@ -8,7 +8,7 @@ import { call } from '../api.ts'
 import { couldNotRead } from '../failure.ts'
 import { refused, useWhenBack } from '../known.ts'
 import { lastRead } from '../last-read.ts'
-import { Outlines } from '../Outlines.tsx'
+import { PageWaits } from '../LoadingRows.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { store } from '../store.ts'
 import { numberText } from '../time-format.ts'
@@ -102,8 +102,8 @@ export function Speed() {
   const told = reply?.devices.filter((d) => d.rows.some((r) => r.mid !== undefined)) ?? [], few = reply?.devices.filter((d) => !told.includes(d)) ?? []
   return (
     <div className="sp">
-      {error && <NotLoaded line={Boolean(reply)} retry={() => setAgain((n) => n + 1)} meanwhile={reply ? null : <Outlines of="quick" label="Loading the speed" />}>{error}</NotLoaded>}
-      {!reply ? !error && <Outlines of="quick" label="Loading the speed" /> : <>
+      {error && <NotLoaded line={Boolean(reply)} retry={() => setAgain((n) => n + 1)} meanwhile={reply ? null : <PageWaits label="Loading the speed" />}>{error}</NotLoaded>}
+      {!reply ? !error && <PageWaits label="Loading the speed" /> : <>
         <p className="us-note">The last {reply.days} days</p>
         {told.map((d) => <Device key={d.name} device={d} />)}
         {!reply.devices.length && <p className="ov-empty" role="status">Nothing recorded</p>}

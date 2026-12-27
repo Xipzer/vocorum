@@ -14,7 +14,7 @@ import { signInAt } from '../login.tsx'
 import { signInWhere } from '../SignInAll.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
-import { Outlines } from '../Outlines.tsx'
+import { PageWaits } from '../LoadingRows.tsx'
 import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
@@ -222,8 +222,8 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   }, [again])
   useWhenBack(error !== null, () => setAgain((n) => n + 1))
   // What was read stays while a later look fails: only the line above it says so.
-  const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)} meanwhile={accounts ? null : <Outlines of="plan" label="Loading the limits" />}>{error}</NotLoaded>
-  if (!accounts) return error ? failed : <Outlines of="plan" label="Loading the limits" />
+  const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)} meanwhile={accounts ? null : <PageWaits label="Loading the limits" />}>{error}</NotLoaded>
+  if (!accounts) return error ? failed : <PageWaits label="Loading the limits" />
   if (accounts.length === 0)
     return <NoPlan />
   const all = placed(accounts, fleet), ordered = inOrder(all), past = pastOwnLimits(all, nameOf)

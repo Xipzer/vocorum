@@ -1,4 +1,4 @@
-// An iPad's whole page has three pictures across, as Discord's, held either way, where their outlines stood.
+// An iPad's whole page has three pictures across, as Discord's, held either way.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import sharp from 'sharp'
@@ -35,11 +35,9 @@ test.skipIf(!behaviour)('an iPad, held either way: three pictures across the pag
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.chat-header .chat-title:visible').first().tap()
     await p.getByRole('tab', { name: 'Media', exact: true }).tap()
-    await p.locator('.outlines[data-of="tile"]').waitFor()
-    const outlines = (await boxes(p, '.outlines .search-media-tile')).slice(0, 4)
+    await p.getByRole('status', { name: 'Loading media' }).waitFor()
     go()
     await expect.poll(async () => (await boxes(p, '.search-media-tile:not(.shape-to-come)')).length).toBe(4)
-    expect(await boxes(p, '.search-media-tile')).toEqual(outlines)
     for (const [width, height] of [[1032, 1376], [1376, 1032]] as const) {
       await p.setViewportSize({ width, height })
       await expect.poll(async () => (await boxes(p, '.search-media-tile'))[0]!.w).toBeGreaterThan(width / 3 - 20)

@@ -58,7 +58,7 @@ const again = async (it: Awaited<ReturnType<typeof app>>) => {
   await older(it.p)
 }
 
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: read for the first time, every tab has the room of what comes and says nothing it does not know`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: read for the first time, every tab waits and says nothing it does not know`, async () => {
   const it = await app(size)
   const { p } = it
   try {
@@ -75,9 +75,6 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await still(p, `earlier-none-stats-${size}`)
     await it.show('Services')
     await panel(p).getByRole('status', { name: 'Loading services' }).waitFor()
-    // From the top of the menu: a computer's stands on its foot and grows upward.
-    const fieldAt = () => panel(p).locator('.service-search').evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.machines-panel')!.getBoundingClientRect().top))
-    const field = await fieldAt()
     await still(p, `earlier-none-services-${size}`)
     await it.show('Usage')
     await panel(p).getByRole('status', { name: 'Loading accounts' }).waitFor()
@@ -86,16 +83,12 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await panel(p).getByRole('status', { name: 'Loading agents' }).waitFor()
     expect(await panel(p).innerText()).not.toMatch(/No agents/)
     // A pointer that rests on the list holds its rows, not that they are still to come.
-    if (size === 'desktop') await panel(p).locator('.ov').hover()
-    const cardLeft = () => panel(p).locator('.ov-item').first().evaluate((el) => { const b = el.getBoundingClientRect(); return [b.left, b.width].map(Math.round) })
-    const room = await cardLeft()
+    if (size === 'desktop') await panel(p).locator('.page-waits').hover()
     await still(p, `earlier-none-running-${size}`)
     it.release()
     await panel(p).getByText('Sort the pictures').waitFor()
-    expect(await cardLeft()).toEqual(room)
     await it.show('Services')
     await panel(p).getByText('What speech does').waitFor()
-    expect(await fieldAt()).toBe(field)
     await it.show('Stats')
     await panel(p).getByRole('meter', { name: 'CPU' }).first().waitFor()
     expect(await panel(p).locator('.to-come').count()).toBe(0)

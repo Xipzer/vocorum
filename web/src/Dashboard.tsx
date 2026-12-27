@@ -23,9 +23,9 @@ import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { awaySince } from './computer-away.ts'
 import { useMachineName, useStore } from './store.ts'
-import { Accounts, AccountsUnread, NoPlan, UsageLink } from './Accounts.tsx'
+import { Accounts, NoPlan, UsageLink } from './Accounts.tsx'
 import { readFleetAgain, useFleet, useFleetFailed } from './fleet.ts'
-import { Unread } from './LoadingRows.tsx'
+import { Unread, PageWaits } from './LoadingRows.tsx'
 import { Tally } from './Tally.tsx'
 import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
@@ -244,8 +244,8 @@ function Usage({ onOpen }: { onOpen: Open }) {
   const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = useFrom(usePlansEarlier())
   const [now, setNow] = useState(Date.now())
   useEffect(() => every(30_000, () => setNow(Date.now())), [])
-  if (!accounts && failed) return <InboxRead wait={<AccountsUnread />} error="Couldn't load the accounts." retry={readPlansAgain} />
-  if (!accounts && asking) return <AccountsUnread />
+  if (!accounts && failed) return <InboxRead wait={<PageWaits label="Loading accounts" />} error="Couldn't load the accounts." retry={readPlansAgain} />
+  if (!accounts && asking) return <PageWaits label="Loading accounts" />
   if (!accounts?.length) return <NoPlan><UsageLink onOpen={onOpen} /></NoPlan>
   return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead line error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }

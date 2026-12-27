@@ -130,7 +130,7 @@ import { readNearest } from './next-chats.ts'
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
-import { LoadingMark, Splash } from './LoadingRows.tsx'
+import { PageWaits, Splash } from './LoadingRows.tsx'
 import { columnSlides } from './column-slides.ts'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 import { Led } from './Led.tsx'
@@ -4190,7 +4190,7 @@ function Main() {
         <section className="chat no-channel">
           <ChannelsButton onMenu={showChannels} />
           {chooseChannel ? <Empty icon="hash" title="Choose a channel" /> : unshared ? <Empty icon="hash" title="This is no longer shared with you" /> : unresolved && current ? (
-            asking ? <LoadingMark /> : <Empty icon="hash" title="Channel unavailable">
+            asking ? <PageWaits label="Loading" /> : <Empty icon="hash" title="Channel unavailable">
               Check the link or your access.{' '}
               {current.length <= 20 && <button className="link-button" onClick={() => void store.openById(current, true)}>Try again</button>}
             </Empty>

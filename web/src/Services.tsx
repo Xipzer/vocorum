@@ -21,7 +21,7 @@ import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs } from './Panels.tsx'
 import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { lastRead } from './last-read.ts'
-import { Outline, Unread } from './LoadingRows.tsx'
+import { PageWaits, Unread } from './LoadingRows.tsx'
 import { Outlines } from './Outlines.tsx'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
@@ -249,22 +249,6 @@ const FILTERS = ['failed', 'scheduled', 'stopped', 'by agents'] as const
 type Filter = (typeof FILTERS)[number]
 
 const servicesRead = lastRead<{ services: Service[]; host?: ServicesHost }>('services', () => (store.data.services ? { services: store.data.services, host: store.data.servicesHost } : undefined))
-// Two groups of lines on their way, as long as these.
-const UNREAD_COUNTS = ['2 failed', '3 by agents'] as const
-const UNREAD = [['shop-api', 'Orders and stock'], ['nightly-backup', 'Copies the notes'], ['web', 'The shop'], ['speech', 'Voice notes to text'], ['price-feed', 'Prices from three exchanges'], ['disk-watch', 'Says when a disk is nearly full']] as const
-function ServicesUnread() {
-  return (
-    <Outline label="Loading services">
-      <h3 className="db-list-head service-head" aria-hidden="true"><Unread of="Running and scheduled" /></h3>
-      <div className="db-card" aria-hidden="true">
-        {UNREAD.map(([name, about]) => (
-          <div key={name} className="service-row"><span className="service-line"><i className="st idle" /><b><Unread of={name} /></b><span className="service-about"><Unread of={about} /></span><span className="service-memory num"><Unread of="412 MB" /></span></span></div>
-        ))}
-      </div>
-    </Outline>
-  )
-}
-
 export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void; onOpen: (id: string) => void; scope?: ServicesScope }) {
   const [tab, setTab] = useState(servicesTab)
   const pick = (next: ServicesTab) => { chooseServicesTab(next); setTab(next) }
@@ -422,21 +406,20 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         </div>
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
-        {error && <NotLoaded line={!nothing} reads={load} meanwhile={nothing ? <ServicesUnread /> : null}>{error}</NotLoaded>}
-        {silent && <NotLoaded line={!nothing} reads={mine.again} meanwhile={nothing ? <ServicesUnread /> : null}>Couldn't load the services.</NotLoaded>}
+        {error && <NotLoaded line={!nothing} reads={load} meanwhile={nothing ? <PageWaits label="Loading services" /> : null}>{error}</NotLoaded>}
+        {silent && <NotLoaded line={!nothing} reads={mine.again} meanwhile={nothing ? <PageWaits label="Loading services" /> : null}>Couldn't load the services.</NotLoaded>}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
-        {(unread || list.length + started.length + away.length > 0) && (
+        {!unread && list.length + started.length + away.length > 0 && (
           <div className="service-find">
             <label className="service-search"><Icon name="search" size={18} /><input dir="auto" value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
             <div className="service-counts" role="group" aria-label={`Services: ${[failing && `${failing} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') || 'none running'}`}>
               {FILTERS.filter((f) => counts[f] > 0).map((f) => (
                 <button type="button" key={f} className={`service-filter ${f.replace(' ', '-')}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>
               ))}
-              {unread && UNREAD_COUNTS.map((of) => <span key={of} className="service-filter" aria-hidden="true"><Unread of={of} /></span>)}
             </div>
           </div>
         )}
-        {unread ? <ServicesUnread /> : flat ? (flat.length + startedFound.length + othersFound.length ? <>{card(flat)}{byAgents(startedFound)}{elsewhere}</> : <Empty icon="search" title="No service matches" />) : (
+        {unread ? <PageWaits label="Loading services" /> : flat ? (flat.length + startedFound.length + othersFound.length ? <>{card(flat)}{byAgents(startedFound)}{elsewhere}</> : <Empty icon="search" title="No service matches" />) : (
           <>
             {attention.map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
             {sites && sites.length > 0 && (

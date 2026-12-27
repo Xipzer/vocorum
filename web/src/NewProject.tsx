@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, type MachineProjects, type ProjectFolder, type ProjectMachine } from './api.ts'
+import { PageWaits } from './LoadingRows.tsx'
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
 import { CreateChannelDialog } from './CreateChannel.tsx'
@@ -325,7 +326,7 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
     )}>
       {!target && <p className="new-project-where" role="alert">{changedComputer}</p>}
       {target && <FormError>{failed}</FormError>}
-      {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status"><WaitLine>Looking for folders on {machineName(machine)}</WaitLine></p>}
+      {target && !failed && (!list || list.candidates === null) && <PageWaits label={`Looking for folders on ${machineName(machine)}`} />}
       {target && available && list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machineName(machine)}.</p>}
       {folders.map((folder) => (
         <div key={folder.path} className="project-folder">

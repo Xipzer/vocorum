@@ -79,7 +79,7 @@ test.skipIf(!behaviour)('desktop: pins kept from before are not shown once his r
     await p.route(/\/pins/, () => {})
     await expect.poll(async () => {
       if (!await p.locator('.pins-panel').count()) await button.click()
-      return [await p.locator('.pin:not(.outlines *)').count(), await p.locator('.pins-panel .outlines').count()]
+      return [await p.locator('.pin:not(.outlines *)').count(), await p.locator('.pins-panel .page-waits').count()]
     }, { timeout: 10_000 }).toEqual([0, 1])
   } finally { await p.context().close() }
 }, 60_000)

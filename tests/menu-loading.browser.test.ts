@@ -1,4 +1,4 @@
-// The small menus and cards on a slow and on a cut connection (R154): the outline of their rows, then what could
+// The small menus and cards on a slow and on a cut connection (R154): the mark, then what could
 // not be read, with Retry in place. The model menus have it in new-thread-model and model-sheet-at-once.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page, Route } from 'playwright-core'
@@ -28,7 +28,7 @@ for (const size of ['desktop', 'phone'] as const) {
   for (const [command, url, label, words] of [
     ['/pins', /\/client\/channels\/\d+\/pins/, 'Loading pinned messages', 'Release checklist'],
     ['/links', /\/client\/channels\/\d+\/links/, 'Loading linked sessions', 'No sessions are linked to this thread.'],
-  ] as const) test.skipIf(!behaviour)(`${size}: ${command} waits with the outline of its rows, and says what it could not read, with Retry`, async () => {
+  ] as const) test.skipIf(!behaviour)(`${size}: ${command} waits with the mark, and says what it could not read, with Retry`, async () => {
     const p = await f.page(size, { theme: 'dark' })
     const line = await held(p, url)
     await f.go(p, `#/c/${command === '/links' ? f.demo.thread.id : f.demo.website.id}`)
@@ -44,18 +44,18 @@ for (const size of ['desktop', 'phone'] as const) {
     await line.free()
     await card.getByRole('button', { name: 'Retry' }).click()
     await card.getByText(words).waitFor()
-    expect(await card.locator('.outlines, .not-loaded').count()).toBe(0)
+    expect(await card.locator('.page-waits, .not-loaded').count()).toBe(0)
     await p.context().close()
   }, 60_000)
 }
 
-test.skipIf(!behaviour)('the emoji picker waits with the outline of its grid, and is read again with Retry', async () => {
+test.skipIf(!behaviour)('the emoji picker waits with the mark, and is read again with Retry', async () => {
   const p = await f.page('desktop', { theme: 'dark' })
   const line = await held(p, /\/assets\/emoji-/)
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.composer').getByRole('button', { name: /emoji/i }).first().click()
   const picker = p.locator('.emoji-picker')
-  await picker.getByRole('status', { name: 'Loading the emoji' }).locator('.emoji-cell').first().waitFor()
+  await picker.getByRole('status', { name: 'Loading the emoji' }).locator('.mark').waitFor()
   await shot(p, 'emoji-slow')
   await line.cut()
   await picker.getByRole('alert').getByText("Couldn't load the emoji.").waitFor()

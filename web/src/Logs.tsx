@@ -16,7 +16,7 @@ import { awayState } from './computer-away.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { clockSeconds, hourCycle } from './text.ts'
 import { handling } from './perf.ts'
-import { Outline, Unread } from './LoadingRows.tsx'
+import { PageWaits } from './LoadingRows.tsx'
 
 const COLOURS = ['var(--step-read)', 'var(--step-agent)', 'var(--step-write)', 'var(--step-web)']
 // Opened, a row shows this many of its newest lines.
@@ -220,7 +220,6 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
   }, [none])
   const where = [...new Set(chosen.map((r) => machineName(r.source)))]
 
-  const unread = <Outline label="Loading the log">{UNREAD.map((of, i) => <div key={i} className="log-row"><span className="log-at num"><Unread of="12:41:07" /></span>{several && <span className="log-source"><Unread of="Studio" /></span>}<span className="log-text"><Unread of={of} /></span></div>)}</Outline>
   return (
     <div className="log" data-twelve={hourCycle().hour12} onKeyDown={letGo}>
       <div ref={said} className="log-said">
@@ -241,10 +240,10 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
         {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
       </div>}
       {none && !failed && <Empty icon="feed" title={quiet.length === 1 ? quiet[0]!.replace(/\.$/, '') : 'No logs now'}>{quiet.length > 1 && quiet.map((why) => <span key={why} className="log-why">{logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: {why}</span>)}</Empty>}
-      {failed && <NotLoaded reads={() => { for (const l of logs) l.retry?.() }} meanwhile={<div className="log-frame"><div className="db-log-body" data-several={several || undefined}>{unread}</div></div>}>Couldn't load the log.</NotLoaded>}
+      {failed && <NotLoaded reads={() => { for (const l of logs) l.retry?.() }} meanwhile={<PageWaits label="Loading the log" />}>Couldn't load the log.</NotLoaded>}
       {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
-          {waiting && unread}
+          {waiting && <PageWaits label="Loading the log" />}
           {!waiting && !rows.length && <div className="db-quiet">{problems ? 'No problems in these lines.' : 'No lines.'}</div>}
           {rows.map((r) => (
             // With another machine in it, it is another list: its lines have a name in front of them, or none.

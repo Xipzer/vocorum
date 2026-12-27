@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api, type Channel } from './api.ts'
 import { SelectMenu } from './components.tsx'
-import { Outlines } from './Outlines.tsx'
+import { PageWaits } from './LoadingRows.tsx'
 import { Dialog } from './Dialog.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Icon } from './icons.tsx'
@@ -93,7 +93,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
         </>
       )}
     >
-      {error !== null ? <NotLoaded reads={read} detail={error} meanwhile={<Outlines of="thread" label="Loading the threads" />}>Couldn't load the threads.</NotLoaded> : !touched ? <Outlines of="thread" label="Loading the threads" /> : writing ? (
+      {error !== null ? <NotLoaded reads={read} detail={error} meanwhile={<PageWaits label="Loading the threads" />}>Couldn't load the threads.</NotLoaded> : !touched ? <PageWaits label="Loading the threads" /> : writing ? (
         <label className="field">
           <span className="field-label">Message</span>
           <textarea dir="auto" rows={5} autoFocus value={draft.value.text} onChange={(e) => draft.change({ text: e.target.value })} />

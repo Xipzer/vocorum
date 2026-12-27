@@ -124,7 +124,7 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
   }, 60_000)
 }
 
-// What he pulls can still be loading: its outlines give way to the rows under the finger, and with them the node it came down on.
+// What he pulls can still be loading: its mark gives way to the rows under the finger, and with them the node it came down on.
 for (const [title, key, selector] of surfaces) for (const how of ['thrown', 'drawn', 'tapped'] as const) {
   // Notifications is a whole page: there is no dim above it.
   if (key === 'inbox' && how === 'tapped') continue
@@ -155,8 +155,8 @@ for (const [title, key, selector] of surfaces) for (const how of ['thrown', 'dra
         const read = p.waitForResponse(r => r.url().includes(key === 'inbox' ? '/client/inbox' : '/client/overview'))
         answer()
         await (await read).finished()
-        // The rows stand where the outlines were, with the finger still down. Notifications waits for the lift (StillRows).
-        if (key !== 'inbox') await drawer.locator('.outlines').first().waitFor({ state: 'detached' })
+        // The rows stand where the mark was, with the finger still down. Notifications and Agents wait for the lift (StillRows).
+        if (key === 'machines') await drawer.locator('.outlines, .page-waits').first().waitFor({ state: 'detached' })
       }
       if (how === 'tapped') {
         // On the dim above it.
