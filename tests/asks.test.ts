@@ -96,11 +96,13 @@ test('of one thread: only what was asked there, and only the machine that runs i
 })
 
 test('a machine that has more than it tells is asked for the open ones by themselves: an old one is never lost', async () => {
-  const n = yard.asked.length, m = shed.asked.length, reply = list()
+  const n = yard.asked.length, m = shed.asked.length, began = Date.now(), reply = list()
   await hub(`/hub/asks/${(await waitFor(() => shed.asked[m]))!['request']}`, 'PUT', { asks: [] }, shed)
   await hub(`/hub/asks/${(await waitFor(() => yard.asked[n]))!['request']}`, 'PUT', { more: true, asks: [ask('s1:9', { state: 'done', note: 'It stands' }), ask('s1:8')] }, yard)
   const again = (await waitFor(() => yard.asked[n + 1]))!
-  expect(again['since']).toBe(again['now'])
+  // None closed before he asked: what is open stands in the answer whatever its age.
+  expect(Number(again['since'])).toBeGreaterThanOrEqual(began)
+  expect(Number(again['since'])).toBeLessThanOrEqual(Number(again['now']))
   expect(again).toMatchObject({ users: [t.config.ownerUserId, '100000000000000001'], unnamed: true })
   await hub(`/hub/asks/${again['request']}`, 'PUT', { partial: true, asks: [ask('s1:8'), ask('s1:1', { state: 'waiting-you', created_at: '2026-01-01T10:00:00Z' })] }, yard)
   const got = (await (await reply).json()) as { asks: Array<{ id: string }>; missing: string[]; more?: true }
