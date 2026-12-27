@@ -40,6 +40,7 @@ const APP = `(() => {
   window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
     if (cmd === 'photos_status') return 'granted'
     if (cmd === 'photos_recent') return args.before === undefined ? all : []
+    if (cmd === 'photos_pick') return ['IMG_10.jpg', 'IMG_11.png'].map((name, i) => ({ id: 'U' + i, kind: 'image', width: 0, height: 0, created: 1765500000000, name }))
     if (cmd === 'photos_get') return all.filter((p) => args.ids.includes(p.id))
     if (cmd === 'photos_ready') return void (told.ready.push(args.ids), told.sizes.push([cmd, args.longest, args.quality]))
     if (cmd === 'photos_upload') {
@@ -137,6 +138,26 @@ test.skipIf(!behaviour)('an app with a size of its own to give is told it, and t
     expect(p.workers().filter((w) => /photo-shrink/.test(w.url())).length).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a photo of the system\'s own picker comes without a size: the app that makes it smaller is asked to, an older one sends it as it is', async () => {
+  for (const [features, longest, quality] of [[['photos-size'], 3840, 0.8], [[], undefined, undefined]] as const) {
+    const name = `Picker ${features.length}`
+    const { p, thread } = await open(name, undefined, ...features)
+    try {
+      await network(p, 'up cellular')
+      await p.locator('.composer .icon-button.attach').first().tap()
+      await p.getByRole('button', { name: 'Photos', exact: true }).first().tap()
+      await expect.poll(() => p.locator('.upload-row > .upload-thumb, .composer-box .upload-tile').count()).toBe(2)
+      await send(p, thread, name)
+      const { asked, sizes } = await app_(p)
+      expect([...asked].sort(), name).toEqual(['U0', 'U1'])
+      const uploads = sizes.filter(([cmd]) => cmd === 'photos_upload')
+      expect(uploads[asked.indexOf('U0')], name).toEqual(['photos_upload', longest, quality])
+      // A screenshot goes as it is.
+      expect(uploads[asked.indexOf('U1')], name).toEqual(['photos_upload', undefined, undefined])
+    } finally { await p.context().close() }
+  }
+}, 90_000)
 
 test.skipIf(!behaviour)('a picture from the camera or from Files follows the same rule', async () => {
   const { p, thread } = await open('Files')

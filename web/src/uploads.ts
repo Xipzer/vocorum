@@ -70,8 +70,10 @@ const timed = async <T>(bytes: number, up: () => Promise<T>) => {
 const HEAVY = 1_500_000
 // One that is only in iCloud is fetched first: past this it goes as it is, and the next one is made.
 const MADE_MS = 10_000
+// The system's own picker says no size. An app that makes the picture smaller leaves one that is small already as it is.
+const unsized = ({ width, height }: { width: number; height: number }) => !width && !height
 const small = {
-  wants: (u: DraftFile) => (u.library ? (edits || sizes) && u.library.kind === 'image' && isLarge(u.library) && isPhoto(u.name) : Boolean(u.file && u.file.size > HEAVY && isPhoto(u.file.name))) && goesSmall(),
+  wants: (u: DraftFile) => (u.library ? (edits || sizes) && u.library.kind === 'image' && (isLarge(u.library) || (sizes && unsized(u.library))) && isPhoto(u.name) : Boolean(u.file && u.file.size > HEAVY && isPhoto(u.file.name))) && goesSmall(),
   by: (u: DraftFile) => sizes && Boolean(u.library),
   make: async (u: DraftFile) => {
     if (u.file) return shrunk(u.file, u.name, true)
