@@ -65,7 +65,7 @@ service.
 That is fine for trying it out on a computer you trust. It is your choice at
 setup: a hub set up without `--open` always asks every browser to pair.
 
-`vocorum doctor` says "Local access: open" for as long as it is on.
+`vocorum doctor --all` says "Local access: open" for as long as it is on.
 
 ## When you want more
 

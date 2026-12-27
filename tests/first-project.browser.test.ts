@@ -113,6 +113,8 @@ for (const phone of [false, true]) {
         await hub.reload()
       } else await project.waitFor({ state: 'attached' })
       await press(p.getByRole('button', { name: 'Check now' }))
+      // Nothing is wrong there, so it is among what is fine.
+      await press(p.getByRole('button', { name: / fine/ }))
       const setupProject = p.locator('[data-check="projects desk"] button')
       await press(setupProject)
       await field.fill(name)

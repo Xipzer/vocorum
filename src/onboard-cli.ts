@@ -102,10 +102,10 @@ setup first says what it downloads, what it needs and under which licences, and 
   --replace     put this Talk bot in the place of one this command did not set up
   --no-service  run it in the background; it does not start after a reboot by itself
 remove stops it, takes its bot's key back and deletes all it fetched.`,
-  doctor: `vocorum doctor [--json]
+  doctor: `vocorum doctor [--all] [--json]
 
-Checks every layer a device or bot goes through and prints the command that fixes
-each problem. Read only. Exits 1 when something fails.`,
+Checks every layer a device or bot goes through, and prints what is wrong with the command
+that fixes it. What is fine is counted: --all shows it too. Read only. Exits 1 when something fails.`,
   pair: `vocorum pair <device name> [--ttl 30m] [--person USERNAME] [--app] [--here] [--json]
 
 Makes a single-use pairing code and prints one link and a QR code. The link opens
@@ -786,7 +786,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   if (command === 'doctor') {
     const { doctor, printChecks } = await import('./doctor.ts')
     const checks = await doctor(paths, { repo })
-    await emit(checks, () => printChecks(checks))
+    await emit(checks, () => printChecks(checks, flags['all'] === true))
     if (checks.some((c) => c.status === 'fail')) process.exitCode = 1
     return true
   }

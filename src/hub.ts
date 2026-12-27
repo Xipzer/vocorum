@@ -72,6 +72,7 @@ import { Updates, versionDate } from './updates.ts'
 import { AddComputer } from './add-computer.ts'
 import { AgentCertificates } from './agent-cert.ts'
 import { AgentUpdate } from './agent-update.ts'
+import { live, startsWithComputer } from './gets.ts'
 import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
@@ -738,6 +739,7 @@ export class Hub {
     })
     this.updates.start()
     this.agentUpdate.start()
+    void startsWithComputer(this.options.paths).catch((error: Error) => console.error('[start]', error.message))
     this.voiceNotes.start()
     this.nightCopies.start()
     this.portWatch = watchPort(this.options.paths)
@@ -1537,6 +1539,8 @@ export class Hub {
       const { within_ms, calls, door } = await readJson<{ within_ms?: unknown; calls?: unknown; door?: unknown }>(req).catch((): { within_ms?: unknown; calls?: unknown; door?: unknown } => ({}))
       return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined, calls === true, door === true))
     }
+    // What only this process knows of what a person gets (gets.ts).
+    if (pathname === '/admin/gets' && req.method === 'GET') return sendJson(res, 200, await live(this))
     // Memory and CPU of this process, for the resource budget (vocorum doctor, tests).
     if (pathname === '/admin/stats' && req.method === 'GET') {
       if (new URL(req.url ?? '/', 'http://x').searchParams.has('gc') && typeof globalThis.gc === 'function') globalThis.gc({ type: 'major', execution: 'sync', flavor: 'last-resort' })

@@ -1,9 +1,9 @@
 // Settings, Setup and health: for the hub's owner, what is set up, what is not yet and what went
 // wrong, in plain words, from the hub's own checks (src/setup-health.ts). Rows that need him come
-// first in each group. A row whose fix is a page of the app's own has its button; "Check my servers"
+// first in each group; those that are fine are one line until he wants them. A row whose fix is a page of the app's own has its button; "Check my servers"
 // sends him to Discord to read his server list, and Discord sends him back to /settings/setup;
 // "Bring over" starts the import of a server the hub computer's bot is in. A computer that is no
-// machine, or a server he does not want, can be ignored; ignored rows are counted at the end. A
+// machine, or a server he does not want, can be ignored; ignored rows are counted in that line. A
 // machine's projects row opens New project or Add existing folders there (NewProject.tsx).
 
 import { awayAround } from './computer-away.ts'
@@ -19,8 +19,9 @@ import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useMachineName, useStore } from './store.ts'
-import { ago, Group, Page } from './SettingsKit.tsx'
+import { ago, Group, message, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
+import { Fold } from './Fold.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { TalkSetup } from './TalkSetup.tsx'
 import { VoiceNotesGroup } from './VoiceNotesHere.tsx'
@@ -39,7 +40,7 @@ const ORDER = { problem: 0, todo: 1, done: 2 }
 // After he comes back from Discord's sign-in, read again this long after each read that found nothing new
 // (at 3 and 10 seconds) before saying nothing came back.
 const AGAIN_MS = [3_000, 7_000]
-const SUPPORTED_ACTIONS = new Set(['project-new', 'project-folders', 'discord-servers-check', 'discord-account-confirm', 'discord-server-import'])
+const SUPPORTED_ACTIONS = new Set(['project-new', 'project-folders', 'discord-servers-check', 'discord-account-confirm', 'discord-server-import', 'cure'])
 
 // The doctor's bots check counts registrations, including helpers. Only the
 // live machine list can say who is online, and only state assigns Home.
@@ -148,6 +149,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     setRunning(row.id)
     setFailed(null)
     if (action.id === 'discord-account-confirm') return void api.confirmDiscordAccount(action.account).then(() => check(false), () => setFailed({ text: "Couldn't confirm your Discord account. Read your server list again on this device, then confirm.", retry: servers })).finally(() => setRunning(null))
+    if (action.id === 'cure') return void api.cureHealth(row.id).then(() => check(true), (e) => setFailed({ text: message(e), retry: () => run(row) })).finally(() => setRunning(null))
     if (action.id !== 'discord-server-import') return
     api.bringServerOver(action.server).then(() => check(false), () => setFailed({ text: `Couldn't start bringing ${row.title} over.`, retry: () => run(row) })).finally(() => setRunning(null))
   }
@@ -159,7 +161,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     document.addEventListener('visibilitychange', again)
     return () => document.removeEventListener('visibilitychange', again)
   }, [check, servers, back])
-  const [showHidden, setShowHidden] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const connect = useConnectComputer()
   const checked = useMachineCheck()
   const none = useStore(noAgentYet)
@@ -178,9 +180,60 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     setFailed(null)
     api.ignoreHealthRow(row.id, ignored).then(() => check(false), () => setFailed({ text: ignored ? `Couldn't hide ${row.title}.` : `Couldn't show ${row.title} again.`, retry: () => ignore(row, ignored) }))
   }
-  const hidden = checks.filter((r) => r.ignored).length
+  // One that needed him while he looks stays where it is, with its tick.
+  const needed = useRef(new Set<string>()).current
+  for (const r of checks) if (r.state !== 'done' && !r.ignored) needed.add(r.id)
+  const hidden = checks.filter((r) => r.ignored).length, fine = checks.filter((r) => !r.ignored && !needed.has(r.id)).length
   const open = checks.filter((r) => r.state !== 'done' && !r.ignored).length
   const summary = !health ? '' : open ? `${open} ${open === 1 ? 'thing needs' : 'things need'} you.` : 'All set.'
+  // The Discord comparison stays above the servers it found; what is worst comes first.
+  const groups = (which: (r: SetupHealthRow) => unknown) => GROUPS.map((g) => {
+    const rows = checks.filter((r) => r.group === g.id && which(r)).sort((a, b) => Number(b.id === 'discord-servers') - Number(a.id === 'discord-servers') || ORDER[a.state] - ORDER[b.state])
+    if (!rows.length) return null
+    return (
+      <Group key={g.id} title={rows.length === 1 && rows[0]!.title === g.title ? undefined : g.title}>
+        <div className="settings-list">
+          {rows.map((r) => (
+            <div key={r.id} className={`settings-list-row settings-health-row ${r.state}`} data-check={r.id}>
+              <Icon name={MARK[r.state]} size={20} />
+              <div className="settings-item-text">
+                <div className="settings-label">{r.title}</div>
+                <div className="settings-item-note">{r.line}{r.commands && ` On the hub's computer, run:`}</div>
+                {r.commands?.map((text) => <CommandLine key={text} text={text} />)}
+                {r === machine && mends && connect.bar}
+              </div>
+              <div className="settings-actions">
+                {r === machine && mends && connect.button}
+                {r.open && (
+                  <button className="button" onClick={() => onOpen(r.open!.section)}>
+                    {r.open.label}
+                  </button>
+                )}
+                {r.ignorable && (
+                  <button className="button" onClick={() => ignore(r, !r.ignored)}>
+                    {r.ignored ? 'Show again' : 'Ignore'}
+                  </button>
+                )}
+                {r.alt && (
+                  <button className="button" onClick={servers}>
+                    {r.alt.label}
+                  </button>
+                )}
+                {r.root && !r.ignored && (
+                  <button className="button" onClick={() => setRoot(r.root!)}>Change folder</button>
+                )}
+                {r.run && offered(r.run) && !r.ignored && (
+                  <button className="button" disabled={running === r.id} onClick={() => run(r)}>
+                    <Waits on={running === r.id} failed={!!failed}>{r.run.label}</Waits>
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Group>
+    )
+  })
   return (
     <Page title="Setup and health">
       <Group
@@ -195,63 +248,19 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         ? <NotLoaded line retry={failed.retry} meanwhile={<Outlines of="health" label="Checking setup and health" />}>{failed.text}</NotLoaded>
         : <FormError retry={failed.retry}>{failed.text}</FormError>)}
       {!health && checking && <Outlines of="health" label="Checking setup and health" />}
-      {health &&
-        GROUPS.map((g) => {
-          // Rows that need him first; the Discord comparison stays above the servers it found.
-          const rows = checks.filter((r) => r.group === g.id && (showHidden || !r.ignored)).sort((a, b) => Number(b.id === 'discord-servers') - Number(a.id === 'discord-servers') || ORDER[a.state] - ORDER[b.state])
-          if (!rows.length) return null
-          return (
-            <Group key={g.id} title={rows.length === 1 && rows[0]!.title === g.title ? undefined : g.title}>
-              <div className="settings-list">
-                {rows.map((r) => (
-                  <div key={r.id} className={`settings-list-row settings-health-row ${r.state}`} data-check={r.id}>
-                    <Icon name={MARK[r.state]} size={20} />
-                    <div className="settings-item-text">
-                      <div className="settings-label">{r.title}</div>
-                      <div className="settings-item-note">{r.line}{r.commands && ` On the hub's computer, run:`}</div>
-                      {r.commands?.map((text) => <CommandLine key={text} text={text} />)}
-                      {r === machine && mends && connect.bar}
-                    </div>
-                    <div className="settings-actions">
-                      {r === machine && mends && connect.button}
-                      {r.open && (
-                        <button className="button" onClick={() => onOpen(r.open!.section)}>
-                          {r.open.label}
-                        </button>
-                      )}
-                      {r.ignorable && (
-                        <button className="button" onClick={() => ignore(r, !r.ignored)}>
-                          {r.ignored ? 'Show again' : 'Ignore'}
-                        </button>
-                      )}
-                      {r.alt && (
-                        <button className="button" onClick={servers}>
-                          {r.alt.label}
-                        </button>
-                      )}
-                      {r.root && !r.ignored && (
-                        <button className="button" onClick={() => setRoot(r.root!)}>Change folder</button>
-                      )}
-                      {r.run && offered(r.run) && !r.ignored && (
-                        <button className="button" disabled={running === r.id} onClick={() => run(r)}>
-                          <Waits on={running === r.id} failed={!!failed}>{r.run.label}</Waits>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Group>
-          )
-        })}
+      {health && groups((r) => !r.ignored && needed.has(r.id))}
+      {health && fine + hidden > 0 && (
+        <Group>
+          <button type="button" className="settings-health-rest" aria-expanded={showAll} aria-controls="settings-health-rest" onClick={() => setShowAll(!showAll)}>
+            <Icon name="down" size={18} />
+            {[fine && `${fine} fine`, hidden && `${hidden} ignored`].filter(Boolean).join(', ')}
+          </button>
+          <Fold open={showAll} id="settings-health-rest">{groups((r) => r.ignored || !needed.has(r.id))}</Fold>
+        </Group>
+      )}
       {/* What stands under the checks comes with them: their number is not known before, and they pushed it down. */}
       {(health || !checking) && <><TalkSetup /><VoiceNotesGroup /></>}
       {connect?.question}
-      {hidden > 0 && (
-        <button className="settings-health-hidden" onClick={() => setShowHidden(!showHidden)}>
-          {showHidden ? 'Hide ignored' : `${hidden} ignored · Show`}
-        </button>
-      )}
       {root && <ProjectsRootDialog {...root} onClose={() => (setRoot(null), check(false))} />}
       {/* Closed: read again, so the row says what changed. */}
       {projects && <ProjectDialogs machine={projects.machine} existing={projects.existing} onClose={() => (setProjects(null), check(false))} />}

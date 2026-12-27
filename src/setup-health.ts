@@ -22,7 +22,7 @@ export type HealthState = 'done' | 'todo' | 'problem'
 // discord-server-import: bring that server over with the bot of this computer that is in it).
 // ignorable: he may hide it (a computer that is no machine, a server he does not want); ignored: he did.
 // commands: what only the hub's own computer can do, to run there.
-export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
+export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure'; label: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // servers_checked_at: when his Discord server list was last read (the app tells a sign-in that came
 // back with nothing from one that worked).
 export type Health = { checked_at: number; servers_checked_at: string | null; rows: HealthRow[] }
@@ -34,7 +34,7 @@ const GROUP: Record<string, HealthGroup> = {
   bots: 'machines', 'kimaki-projects': 'machines',
   'discord-import': 'discord',
 }
-const QUIET_WHEN_OK = new Set(['node', 'openssl', 'config', 'clock', 'disk', 'memory', 'ca-fingerprint', 'name', 'public-url'])
+const QUIET_WHEN_OK = new Set(['node', 'service', 'openssl', 'config', 'clock', 'disk', 'memory', 'ca-fingerprint', 'name', 'public-url'])
 
 // next: also of a check that is fine, for who wants to go on from there.
 type Words = { title: string; line?: (c: Check) => string | null; open?: { section: string; label: string }; next?: (c: Check) => Pick<HealthRow, 'open' | 'commands'> | undefined }
@@ -46,7 +46,7 @@ const WORDS: Record<string, Words> = {
   build: { title: 'Version', open: { section: 'updates', label: 'Update' }, line: (c) => (c.status === 'ok' ? 'The hub runs the newest build.' : c.status === 'warn' ? 'The hub runs older code than it has on disk.' : 'The hub or the app is not built.') },
   config: { title: 'Hub', line: () => 'No hub is set up on this computer.' },
   permissions: { title: 'Hub files', line: (c) => (c.status === 'ok' ? "Only you can read the hub's files." : 'Other users on this computer can read some hub files.') },
-  service: { title: 'Starts with the computer', line: (c) => (/starts when you log in|^(?:launchd agent|Task Scheduler)/.test(c.detail) && / (?:active|running)\b/.test(c.detail) && !/ not running/.test(c.detail) ? 'After a restart the hub comes back once somebody logs in to its computer.' : c.status === 'ok' ? 'The hub comes back by itself after a restart.' : 'The hub does not start by itself after a restart.') },
+  service: { title: 'Hub running', line: () => 'The hub is not running as a service.' },
   hub: { title: 'Hub running', line: (c) => (c.status === 'ok' ? `Answers in ${number(c.detail)} ms.` : /^starting/.test(c.detail) ? 'Starting.' : /answers in/.test(c.detail) ? `Answers slowly (${number(c.detail)} ms), often while an import runs.` : /held by something else/.test(c.detail) ? 'Another program holds its port.' : 'The hub does not answer.') },
   clock: { title: 'Clock', line: () => 'The newest message is from later than the clock of the hub’s computer says. See that the clock is right.' },
   disk: { title: 'Disk', line: (c) => `${number(c.detail)} MB free on the hub computer. When its disk is full, no message can be saved.` },
@@ -107,6 +107,11 @@ export function healthRows(checks: Check[]): HealthRow[] {
   const seen = new Map<string, number>()
   for (const c of checks) {
     if (c.status === 'skip') continue
+    if (c.said) {
+      const { title, group, open, cure, commands, ignorable } = c.said
+      rows.push({ id: c.id, group, state: STATE[c.status], title: plain(title), line: c.detail, ...(open && { open }), ...(cure && { run: { id: 'cure', label: cure } }), ...(commands && { commands }), ...(ignorable && { ignorable }) })
+      continue
+    }
     const kind = c.id.split(' ')[0]!
     // The id is the kind alone (plus a count when a kind repeats): never a host or a path.
     const n = seen.get(kind) ?? 0
@@ -200,18 +205,18 @@ export function tailnetRows(peers: TailnetPeer[], nodes: MachineNode[]): HealthR
 }
 
 // Alerts to an iPhone or iPad whose app is asleep: only once such an app has asked for them.
-const APPLE_KEY: Record<AppleKeyState, Pick<HealthRow, 'state' | 'line'>> = {
-  ready: { state: 'done', line: 'They reach your iPhone and iPad when the app is asleep.' },
+const APPLE_KEY: Record<Exclude<AppleKeyState, 'ready'>, Pick<HealthRow, 'state' | 'line'>> = {
   none: { state: 'todo', line: "Apple's key is not on the hub yet, so alerts stop when the app goes to sleep." },
   'open to others': { state: 'problem', line: "Other users on this computer can read Apple's key, so the hub does not use it." },
   unreadable: { state: 'problem', line: "Apple's key on the hub is not one it can use. Add it again." },
   refused: { state: 'problem', line: 'Apple refused the key. Make a new one and add it again.' },
 }
 export function appleRows(states: AppleKeyState[]): HealthRow[] {
-  const worst = states.find((s) => s !== 'ready') ?? states[0]
-  return worst ? [{ id: 'apple-push', group: 'hub', title: 'Alerts on iPhone and iPad', ...APPLE_KEY[worst], ...(worst !== 'ready' && { commands: ['vocorum apple-key add <AuthKey_….p8> --team <TEAM ID>'] }) }] : []
+  // One that works shows at each phone, by the last alert that came there.
+  const worst = states.find((s): s is Exclude<AppleKeyState, 'ready'> => s !== 'ready')
+  return worst ? [{ id: 'apple-push', group: 'hub', title: 'Alerts on iPhone and iPad', ...APPLE_KEY[worst], commands: ['vocorum apple-key add <AuthKey_….p8> --team <TEAM ID>'] }] : []
 }
-const IGNORABLE = /^(tailnet|discord-server) \S+$/
+const IGNORABLE = /^(tailnet|discord-server|alerts|plain) \S+$/
 
 // Each machine that makes projects (Rails from #general to projects): where new ones go, and the
 // project folders on it not yet connected, offered (Add folders opens them in the app). list null:
@@ -311,10 +316,16 @@ export class SetupHealth {
 
   local: LocalDiscord
 
-  async read(fresh = false): Promise<Health> {
+  /** Something was cured: the next look is a new one. */
+  changed() {
+    this.last = null
+  }
+
+  /** `device`: the one that reads. */
+  async read(fresh = false, device: string | null = null): Promise<Health> {
     const [apple, checks, inventory, bot, importing, peers, nodes, projects, ignored] = await Promise.all([this.apple(), this.checks(fresh), this.inventory(), this.local.bot(), this.local.importing(), this.local.tailnet(), this.local.nodes(), this.local.projects(), this.ignoredIds()])
     const hidden = new Set(ignored)
-    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...projectRows(projects), ...appleRows(apple), ...importNow(checks.rows, importing)]
+    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...projectRows(projects), ...appleRows(apple), ...importNow(checks.rows, importing).map((r) => (r.id === `alerts ${device}` && r.ignorable ? { ...r, line: 'It gets none.', open: { section: 'notifications', label: 'Turn on' } } : r))]
     return { checked_at: checks.checked_at, servers_checked_at: inventory.checked_at, rows: rows.map((r) => (r.ignorable && hidden.has(r.id) ? { ...r, ignored: true } : r)) }
   }
 

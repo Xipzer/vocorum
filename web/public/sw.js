@@ -184,17 +184,27 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {}
   } catch {}
-  event.waitUntil(
-    self.registration.showNotification(data.title || 'Vocorum', {
-      body: data.body || '',
-      tag: data.tag || undefined,
-      renotify: Boolean(data.tag),
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
-      data,
-    }),
-  )
+  const shown = self.registration.showNotification(data.title || 'Vocorum', {
+    body: data.body || '',
+    tag: data.tag || undefined,
+    renotify: Boolean(data.tag),
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    data,
+  })
+  event.waitUntil(shown.then(arrived))
 })
+
+// The hub hears that one came: the only proof that alerts reach this device (src/gets.ts). A phone away from its
+// network keeps when it was, and its page says so later (notify.ts).
+async function arrived() {
+  const at = Date.now()
+  try {
+    const res = await fetch('/client/push/arrived', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(10_000) })
+    if (res.ok) return
+  } catch {}
+  await caches.open('alerts').then((cache) => cache.put('/alert-arrived', new Response(String(at)))).catch(() => {})
+}
 
 // Focus an open window and tell it where to go, or open one at the target URL.
 self.addEventListener('notificationclick', (event) => {

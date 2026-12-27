@@ -544,6 +544,7 @@ export class ClientEvents {
       const ids = asked.open.filter((a) => a.n <= n).flatMap((a) => a.ids)
       if (!ids.length) return
       asked.open = asked.open.filter((a) => a.n > n)
+      this.hub.notifications.arrived(connection.deviceId)
       void this.hub.notifications.owed.given(connection.deviceId, ids).catch((error) => console.error('[owed]', error))
     })
   }

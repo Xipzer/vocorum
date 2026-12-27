@@ -851,7 +851,7 @@ const readState = (resume?: boolean, signal?: AbortSignal) => stateFrom(resume, 
 const stateFrom = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
   : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since } }))
 
-export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
+export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure'; label: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
@@ -1046,6 +1046,7 @@ export const api = {
   setGuildSettings: (guildId: string, body: { hide_muted_channels: boolean }) => repeated(`/client/guilds/${guildId}/settings`, { method: 'PATCH', json: body }),
   pushSubscribe: (subscription: unknown) => call('/client/push', { method: 'PUT', json: subscription }),
   pushUnsubscribe: () => call('/client/push', { method: 'DELETE' }),
+  alertArrived: (at: number) => call<void>('/client/push/arrived', { method: 'POST', json: { at } }),
   pushTest: () => call<{ sent: number; failed: number }>('/client/push/test', { method: 'POST' }),
   threadMember: (threadId: string, joined: boolean) => repeated(`/client/channels/${threadId}/thread-members/@me`, { method: joined ? 'PUT' : 'DELETE' }),
   favourite: (channelId: string, on: boolean) => sentOnce(`/client/favourites/${channelId}`, { method: on ? 'PUT' : 'DELETE' }),
@@ -1133,6 +1134,7 @@ export const api = {
   ignoreHealthRow: (id: string, ignored: boolean) => call<{ id: string; ignored: boolean }>('/client/setup/health/ignore', { method: 'POST', json: { id, ignored } }),
   confirmDiscordAccount: (account: string) => call<{ account: string }>('/client/setup/health/confirm-account', { method: 'POST', json: { account } }),
   bringServerOver: (server: string) => call<{ started: string }>('/client/setup/health/import', { method: 'POST', json: { server } }),
+  cureHealth: (id: string) => call<void>('/client/setup/health/cure', { method: 'POST', json: { id } }),
   discordServersCheck: () => call<{ url: string }>('/client/setup/discord-servers/check', { method: 'POST', json: {} }),
   // The secrets vault (docs/secrets-vault.md).
   secrets: () => call<{ secrets: SecretInfo[] }>('/client/secrets'),

@@ -138,8 +138,8 @@ Good to know:
 
 ## When something goes wrong
 
-Look at **Settings, Setup and health** first, or run `vocorum doctor`: both check every part and say how to
-fix what is wrong. Then:
+Look at **Settings, Setup and health** first, or run `vocorum doctor`: both show the same list, only what is
+wrong and how to fix it, or one line when nothing is (`--all` shows every check). Then:
 
 | What you see | What to do |
 |---|---|

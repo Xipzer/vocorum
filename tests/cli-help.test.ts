@@ -51,11 +51,12 @@ test('doctor output: plain names in a column, fixes underneath, a summary with r
   ])
   log.mockRestore()
   const text = lines.join('\n')
-  expect(text).toContain('Node.js')
+  // What is fine is counted, and named when all of it is asked for (tests/gets.test.ts).
+  expect(text).not.toContain('Node.js')
   expect(text).toContain('Listening on')
   expect(text).toContain('Name hub-1.example.ts.net')
   expect(text).toContain('Fix: vocorum restart')
-  expect(text).toContain('1 problem to fix, 2 warnings.')
+  expect(text).toContain('1 problem to fix, 2 warnings. 1 other fine: vocorum doctor --all shows it.')
   expect(text).not.toContain('(s)')
 })
 

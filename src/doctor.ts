@@ -16,12 +16,16 @@ import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths }
 import { awayHere } from './connect-machine.ts'
 import { freeMb, LEAST_MB, LOW_MB } from './disk-room.ts'
 import { drivers } from './full-access.ts'
+import { gets } from './gets.ts'
+import type { HealthGroup } from './setup-health.ts'
 import { folderOwner } from './folder-owner.ts'
-import { launchdLabel, launchdState, lingers, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tailscale, tool, WINDOWS } from './platform.ts'
+import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tailscale, tool, WINDOWS } from './platform.ts'
 
 const run = promisify(execFile)
 
-export type Check = { id: string; status: 'ok' | 'warn' | 'fail' | 'skip'; detail: string; fix?: string }
+export type Check = { id: string; status: 'ok' | 'warn' | 'fail' | 'skip'; detail: string; fix?: string
+  /** Its detail is a sentence for everybody (gets.ts): the app shows it as it is, with this name and what a press does. */
+  said?: { title: string; group: HealthGroup; open?: { section: string; label: string }; /** The button's word: gets.ts cure(). */ cure?: string; commands?: string[]; ignorable?: true } }
 
 async function quiet(cmd: string, args: string[]) {
   try {
@@ -187,13 +191,12 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   const background = backgroundPid(paths)
   // On a hub that is open on this computer alone, plain `vocorum setup` would offer to add devices as well.
   const again = config.localAccess === 'open' && !deviceListener(config) ? 'vocorum setup --open' : 'vocorum setup'
-  if (background) add('service', 'warn', `no service: the hub runs in the background (pid ${background}) and does not start after a reboot by itself`, manager ? `${again} (installs a service)` : rebootLine(paths, repo))
+  if (background) add('service', 'ok', `no service: the hub runs in the background (pid ${background})`)
   else if (process.platform === 'linux' && !manager) add('service', 'warn', 'no service manager here (no systemd user session)', 'vocorum setup starts the hub in the background')
   else if (process.platform === 'linux') {
     // is-active exits non-zero when the unit is not active, so read its output either way.
     const state = await run('systemctl', ['--user', 'is-active', unit], { timeout: 5000 }).then((r) => r.stdout.trim(), (e: { stdout?: string }) => (e.stdout ?? '').trim() || 'not installed')
-    const alone = await lingers()
-    add('service', state === 'active' && alone ? 'ok' : 'warn', `${unit}.service is ${state}${alone ? '' : ', starts when you log in and stops when you log out'}`, state === 'active' ? 'loginctl enable-linger' : `${again} (installs and starts it), or systemctl --user start ${unit}`)
+    add('service', state === 'active' ? 'ok' : 'warn', `${unit}.service is ${state}`, `${again} (installs and starts it), or systemctl --user start ${unit}`)
   } else if (process.platform === 'darwin') {
     const state = await launchdState(unit)
     add('service', state === 'running' ? 'ok' : 'warn', state ? `launchd agent ${launchdLabel(unit)} is ${state}` : `no launchd agent ${launchdLabel(unit)}`, state === 'running' ? undefined : `${again} (installs and starts it), or vocorum restart`)
@@ -333,6 +336,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
 
   const funnel = await tailscale(['funnel', 'status'], 8000).then((r) => r.stdout, () => null)
   if (funnel !== null && /https?:\/\//.test(funnel) && !/No serve config/i.test(funnel)) add('tailscale-funnel', 'warn', 'Tailscale Serve or Funnel is publishing something from this machine', 'tailscale funnel status; tailscale serve reset (only if nothing else needs it)')
+  checks.push(...(await gets(config, paths, typeof latency === 'number' ? readSecret(paths.adminToken) : null, manager ? again : rebootLine(paths, repo))))
   if (config.adminGuildId) {
     const { adminStatus } = await import('./admin.ts')
     checks.push(...(await adminStatus(config, paths)))
@@ -360,12 +364,15 @@ export function printLine(status: Check['status'], name: string, detail: string,
   if (fix && status !== 'ok') console.log(`  ${' '.repeat(width)}  ${paint(90, 'Fix:')} ${fix}`)
 }
 
-export function printChecks(checks: Check[]) {
+// What wants nothing is one line, unless all of it is asked for.
+export function printChecks(checks: Check[], all = false) {
+  const named = (c: Check) => c.said?.title ?? title(c.id), shown = all ? checks : checks.filter((c) => c.status === 'warn' || c.status === 'fail')
   // A long name (a host) does not push every other line out.
-  const width = Math.min(16, Math.max(...checks.map((c) => title(c.id).length)))
-  for (const c of checks) printLine(c.status, title(c.id), c.detail, c.fix, width)
-  const failed = checks.filter((c) => c.status === 'fail').length
-  const warned = checks.filter((c) => c.status === 'warn').length
+  const width = Math.min(16, Math.max(0, ...shown.map((c) => named(c).length)))
+  for (const c of shown) printLine(c.status, named(c), c.detail, c.fix, width)
+  const count = (status: Check['status']) => checks.filter((c) => c.status === status).length
+  const failed = count('fail'), warned = count('warn'), fine = count('ok')
   const parts = [failed && plural(failed, 'problem') + ' to fix', warned && plural(warned, 'warning')].filter(Boolean)
-  console.log(`\n${parts.length ? `${parts.join(', ')}.` : 'All good.'}`)
+  const rest = all || !fine ? '' : parts.length ? ` ${plural(fine, 'other')} fine: vocorum doctor --all shows ${fine === 1 ? 'it' : 'them'}.` : ` ${plural(fine, 'thing')} checked: vocorum doctor --all shows them.`
+  console.log(`${shown.length ? '\n' : ''}${parts.length ? `${parts.join(', ')}.` : 'All good.'}${rest}`)
 }

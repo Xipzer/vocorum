@@ -1,0 +1,187 @@
+// What a person gets from this hub, each measured: an agent that answers in every server, alerts on each phone, a
+// backup, all of it back after a restart. What the hub can cure alone it does without a word, and is no line; the rest
+// is one line with one press. `vocorum doctor` and Settings, Setup and health show the same sentences
+// (Check.said); a press goes to cure(). What only the running hub knows it tells at /admin/gets.
+
+import { execFile } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import type { AgentUpdateState } from './agent-update.ts'
+import { HttpError } from './auth.ts'
+import { hubCertificate, TRUSTED, type HubConfig, type HubPaths } from './config.ts'
+import type { Check } from './doctor.ts'
+import type { Hub } from './hub.ts'
+import { keptCommand } from './kimaki-setup.ts'
+import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
+import { DAY, daysWithout, readChoice, readState, sayHere, sayThere } from './night-copy.ts'
+import { agentServiceName, definedFor, launchdFile, lingers, lingerMark, readEnv, serviceManager, serviceName, taskState } from './platform.ts'
+import { machineLabel } from './shown-name.ts'
+import type { AlertProof } from './store.ts'
+
+const run = promisify(execFile)
+const THREADS = new Set([10, 11, 12])
+/** Of a phone that nobody has used for longer, nothing is asked. */
+const IN_USE_MS = 30 * DAY
+const QUIET_MS = 2 * DAY
+
+export type Phone = AlertProof & { id: string; name: string; /** There is a way to it: Apple's, or its browser's. */ on: boolean }
+export type Live = { answered: number; unanswered: string[]; /** Computers that are here now with a Kimaki that is not ours. */ plain: string[]; agent: AgentUpdateState; phones: Phone[] }
+
+export async function live(hub: Hub): Promise<Live> {
+  const [machines, channels, bots, devices, apps, routes, proofs] = await Promise.all([hub.sessions.machines(), hub.twin.channels.all(), hub.twin.prisma.user.findMany({ where: { bot: true }, select: { id: true } }),
+    hub.store.listDevices(), hub.store.deviceApps(), hub.store.pushSubscriptions(), hub.store.alertProofs()])
+  const bot = new Set(bots.map((b) => b.id)), agents = new Set<string>()
+  // As the message box tells an agent's chat (nobody-here.ts): Kimaki keeps its projects under its name, and begins its threads.
+  for (const c of channels) if (c.guildId && (c.type === 4 ? /^kimaki\b/i.test(c.name?.trim() ?? '') : THREADS.has(c.type) && bot.has(c.ownerId ?? ''))) agents.add(c.guildId)
+  const guilds = (await hub.twin.prisma.guild.findMany({ select: { id: true, name: true } })).filter((g) => agents.has(g.id) && hub.guildIds.has(g.id))
+  const without = guilds.filter((g) => hub.attended?.has(g.id) === false)
+  const owner = hub.options.config.ownerUserId, on = new Set(routes.map((r) => r.deviceId))
+  return {
+    answered: guilds.length - without.length,
+    unanswered: without.map((g) => g.name),
+    plain: machines.filter((m) => m.online && !hub.queues.connected(m.name) && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())).map((m) => m.name),
+    agent: hub.agentUpdate.summary(),
+    phones: devices.filter((d) => !d.revokedAt && hub.userOf(d) === owner && (d.lastSeenAt ?? d.createdAt) > Date.now() - IN_USE_MS && (proofs.get(d.id)?.handheld || ['ios', 'android'].includes(apps.get(d.id)?.platform ?? '')))
+      .map((d) => ({ ...proofs.get(d.id), id: d.id, name: d.name, on: on.has(d.id) })),
+  }
+}
+
+const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+export function ago(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${plural(minutes, 'minute')} ago`
+  return minutes < 48 * 60 ? `${plural(Math.floor(minutes / 60), 'hour')} ago` : `${plural(Math.floor(minutes / 1440), 'day')} ago`
+}
+
+const row = (id: string, status: 'ok' | 'warn' | 'fail', detail: string, said: NonNullable<Check['said']>, fix?: string): Check => ({ id, status, detail, said, ...(fix && status !== 'ok' && { fix }) })
+
+export function liveChecks({ answered, unanswered, plain, agent, phones }: Live, now = Date.now()): Check[] {
+  const out: Check[] = []
+  if (unanswered.length) out.push(row('answers', 'warn', `No agent answers in ${and(unanswered)}.`, { title: 'Agents in your servers', group: 'machines' }, 'vocorum bots guilds <machine> <all its servers, with this one>'))
+  else if (answered) out.push(row('answers', 'ok', answered === 1 ? 'An agent answers in your server.' : `An agent answers in all ${answered} servers.`, { title: 'Agents in your servers', group: 'machines' }))
+
+  for (const name of plain) {
+    // The one the hub set up gets ours by itself, once it rests (agent-update.ts).
+    if (agent?.machine.toLowerCase() === name.toLowerCase()) continue
+    out.push(row(`plain ${name}`, 'warn', 'Its Kimaki is not Vocorum’s, so Queue and Send are missing.', { title: `Agent on ${machineLabel(name)}`, group: 'machines', ignorable: true }, `On that computer: vocorum kimaki setup ${name}`))
+  }
+  if (agent?.state === 'failed')
+    out.push(row('agent', 'warn', 'Its new version did not run, so it has the one before.', { title: `Agent on ${machineLabel(agent.machine)}`, group: 'machines', cure: 'Try again' }, 'vocorum kimaki update'))
+
+  for (const { id, name, on, sentAt = 0, arrivedAt = 0, failedAt = 0 } of phones) {
+    const said = { title: `Alerts on ${name}`, group: 'hub' as const }, last = Math.max(sentAt, arrivedAt), fix = 'Settings, Setup and health: Send a test'
+    const line = (status: 'ok' | 'warn' | 'fail', text: string) => out.push(row(`alerts ${id}`, status, text, status === 'ok' ? said : { ...said, cure: 'Send a test' }, fix))
+    if (!on) out.push(row(`alerts ${id}`, 'warn', 'It gets none. Open Vocorum there and turn them on.', { ...said, ignorable: true }, 'On that phone: Settings, Notifications'))
+    else if (failedAt > last) line('fail', 'The last one did not get through.')
+    else if (!last) line('warn', 'None was sent yet. Try one.')
+    else if (arrivedAt && sentAt - arrivedAt > QUIET_MS) line('warn', `None has arrived for ${plural(Math.floor((now - arrivedAt) / DAY), 'day')}.`)
+    else line('ok', arrivedAt ? `The last one arrived ${ago(arrivedAt, now)}.` : `The last one was sent ${ago(sentAt, now)}.`)
+  }
+  return out
+}
+
+export function backupCheck(paths: HubPaths, now = Date.now()): Check {
+  const choice = readChoice(paths), { here, there } = readState(paths), days = daysWithout(choice, { here, there }, now)
+  const line = (status: 'ok' | 'warn' | 'fail', text: string, label = 'Backup') =>
+    row('backup', status, text, { title: 'Backup', group: 'hub', ...(status !== 'ok' && { open: { section: 'backup', label } }) }, 'Settings, Backup')
+  if (choice.off) return line('warn', 'It is off. A broken disk would take everything.', 'Turn on')
+  if (here?.why) return line('fail', `${here.at ? `The last one was ${ago(here.at, now)}. ` : ''}${sayHere(here.why)}`)
+  if (days && there?.why) return line('warn', sayThere(there.why, there.folder))
+  if (here?.at) return now - here.at > 3 * DAY ? line('fail', `The last one was ${ago(here.at, now)}.`) : line('ok', `The last one was ${ago(here.at, now)}.`)
+  const since = fs.statSync(paths.config, { throwIfNoEntry: false })?.birthtimeMs ?? now
+  return now - since > 2 * DAY ? line('fail', 'There is none yet.') : line('ok', 'The first one is made tonight.')
+}
+
+// The env file of the agent the hub set up here. One that a person starts his own way has no word of ours in his.
+const agentHere = (paths: HubPaths): string | null => fs.readdirSync(paths.root, { withFileTypes: true }).filter((f) => f.isFile() && f.name.endsWith('.env') && f.name !== `${ADMIN_MACHINE}.env` && f.name !== `${TALK_MACHINE}.env`)
+  .map((f) => path.join(paths.root, f.name)).find((file) => keptCommand(fs.readFileSync(file, 'utf8')) !== null) ?? null
+
+/** Whether the agent can fetch what a person sends it: asked of the address in the messages, by its own program, trusting what it trusts. */
+export async function filesCheck(config: HubConfig, paths: HubPaths): Promise<Check | null> {
+  const envFile = agentHere(paths)
+  if (!envFile || !config.publicUrl) return null
+  const service = { name: agentServiceName(paths), pid: path.join(paths.root, 'kimaki.pid'), envFile }
+  const trusts = readEnv(envFile)[TRUSTED] || definedFor(service, TRUSTED)?.value, kept = keptCommand(fs.readFileSync(envFile, 'utf8'))!
+  const { [TRUSTED]: _, NODE_TLS_REJECT_UNAUTHORIZED: __, ...env } = process.env
+  // Any answer will do: what fails is the way there.
+  const ask = `fetch(${JSON.stringify(`${config.publicUrl}/icon-192.png`)}, { signal: AbortSignal.timeout(8000) }).then((r) => r.arrayBuffer()).then(() => process.exit(0), (e) => { console.error(e.cause?.code ?? e.name); process.exit(1) })`
+  const failed = await run(kept.length > 1 ? kept[0]! : process.execPath, ['-e', ask], { env: { ...env, ...(trusts && { [TRUSTED]: trusts }) }, timeout: 12_000, windowsHide: true }).then(() => null, (e: { stderr?: string }) => /^[A-Z_]{3,60}$/m.exec(e.stderr ?? '')?.[0] ?? 'no answer')
+  const said = { title: 'Files for your agent', group: 'machines' as const }
+  if (failed === null) return row('agent-files', 'ok', 'It can open what you send it.', said)
+  // The hub keeps its own certificate there by itself (agent-cert.ts), but not over one that somebody named.
+  const his = trusts && trusts !== hubCertificate(config, paths)
+  return row('agent-files', 'fail', `It cannot open the files and voice notes you send it${his ? ': it was given another certificate' : ''}.`, said, his ? `Put ${path.join(paths.ca, 'ca.crt')} into ${trusts} as well` : `Its Kimaki does not get through to ${config.publicUrl} (${failed})`)
+}
+
+type Missing = { what: 'login' | 'hub' | 'agent'; /** `off`: its service is there and does not start with the computer. */ how: 'off' | 'none' }
+/** What does not come back by itself after a restart. */
+export async function missingAfterRestart(paths: HubPaths): Promise<{ manager: Awaited<ReturnType<typeof serviceManager>>; missing: Missing[] }> {
+  const manager = await serviceManager(), missing: Missing[] = []
+  const comes = async (service: string): Promise<Missing['how'] | null> => {
+    if (manager === 'systemd') {
+      const said = await run('systemctl', ['--user', 'is-enabled', `${service}.service`], { timeout: 5000 }).then((r) => r.stdout.trim(), (e: { stdout?: string }) => (e.stdout ?? '').trim())
+      return /^(enabled|alias|static|generated)/.test(said) ? null : /^(disabled|linked)/.test(said) ? 'off' : 'none'
+    }
+    if (manager === 'launchd') return fs.existsSync(launchdFile(service)) ? null : 'none'
+    const task = manager === 'task' ? await taskState(service) : null
+    return task === null ? 'none' : task === 'Disabled' ? 'off' : null
+  }
+  const hub = await comes(serviceName(paths))
+  if (hub) missing.push({ what: 'hub', how: hub })
+  const agent = agentHere(paths) ? await comes(agentServiceName(paths)) : null
+  if (agent) missing.push({ what: 'agent', how: agent })
+  if (manager === 'systemd' && !(await lingers())) missing.push({ what: 'login', how: 'off' })
+  return { manager, missing }
+}
+
+export async function restartCheck(paths: HubPaths, setup: string): Promise<Check> {
+  const { manager, missing } = await missingAfterRestart(paths)
+  const said = { title: 'After a restart', group: 'hub' as const }
+  if (!missing.length) return row('comes-back', 'ok', process.platform === 'linux' ? 'All of it comes back by itself.' : 'All of it comes back once you log in there.', said)
+  const none = missing.filter((m) => m.how === 'none').map((m) => m.what), who = missing.map((m) => m.what)
+  const line = !who.includes('hub') && !who.includes('agent') ? 'It comes back only once somebody logs in there.' : who.includes('hub') ? 'The hub does not come back by itself.' : 'The agent does not come back by itself.'
+  const fix = [none.includes('hub') && setup, none.includes('agent') && 'vocorum kimaki connect', missing.some((m) => m.how === 'off') && (manager === 'task' ? 'Turn its task on in Task Scheduler, Vocorum' : `loginctl enable-linger; systemctl --user enable ${serviceName(paths)} ${agentServiceName(paths)}`)].filter(Boolean).join('; ')
+  // One press turns on what is there; what is not there is a setup of its own.
+  return row('comes-back', 'warn', line, { ...said, ...(none.length || manager !== 'systemd' ? { commands: [setup] } : { cure: 'Start by itself' }) }, fix)
+}
+
+/** The hub's services start with the computer without anybody logging in: asked for once by the hub itself. Whoever turns it off again has it as a line with its press. */
+export async function startsWithComputer(paths: HubPaths) {
+  if (fs.existsSync(lingerMark(paths))) return
+  const { manager, missing } = await missingAfterRestart(paths)
+  if (manager === 'systemd' && missing.length === 1 && missing[0]!.what === 'login') await comesBackFromNow(paths)
+}
+
+async function comesBackFromNow(paths: HubPaths) {
+  const { manager, missing } = await missingAfterRestart(paths)
+  if (manager !== 'systemd') throw new HttpError(409, 'This computer has to be set for it by hand')
+  const units = await Promise.all(missing.filter((m) => m.how === 'off' && m.what !== 'login').map((m) => (m.what === 'hub' ? serviceName(paths) : agentServiceName(paths))))
+  if (units.length) await run('systemctl', ['--user', 'enable', ...units.map((unit) => `${unit}.service`)], { timeout: 15_000 })
+  if (!missing.some((m) => m.what === 'login')) return
+  await run('loginctl', ['--no-ask-password', 'enable-linger'], { timeout: 15_000 }).catch(() => {})
+  if (!(await lingers())) throw new HttpError(409, 'This computer asks for a password for that. Run there: loginctl enable-linger')
+  fs.writeFileSync(lingerMark(paths), '')
+}
+
+const ARRIVES_MS = 8000
+/** The press beside a line. */
+export async function cure(hub: Hub, id: string): Promise<void> {
+  if (id === 'agent') return hub.agentUpdate.now()
+  if (id === 'comes-back') return comesBackFromNow(hub.options.paths)
+  const device = /^alerts (.+)$/.exec(id) && (await hub.store.getDevice(id.slice(7)))
+  if (!device || device.revokedAt || hub.userOf(device) !== hub.options.config.ownerUserId) throw new HttpError(404, 'Nothing to do for that')
+  const { sent } = await hub.notifications.test(device)
+  if (!sent) throw new HttpError(502, 'The test did not get through')
+  // Its word that it came is the proof, and it takes a moment.
+  const began = Date.now()
+  while (Date.now() - began < ARRIVES_MS && ((await hub.store.alertProofs()).get(device.id)?.arrivedAt ?? 0) < began) await new Promise((resolve) => setTimeout(resolve, 300))
+}
+
+export async function gets(config: HubConfig, paths: HubPaths, token: string | null, setup: string): Promise<Check[]> {
+  const now: Live | null = token === null ? null : await fetch(`http://127.0.0.1:${config.port}/admin/gets`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? (r.json() as Promise<Live>) : null), () => null)
+  const files = now && (await filesCheck(config, paths))
+  return [...(now ? liveChecks(now) : []), ...(files ? [files] : []), backupCheck(paths), await restartCheck(paths, setup)]
+}

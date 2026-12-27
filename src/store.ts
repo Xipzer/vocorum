@@ -227,6 +227,14 @@ const SCHEMA = [
     commit_sha TEXT,
     at INTEGER NOT NULL
   )`,
+  // What is known of a device's alerts (gets.ts): when one last went out to it, came there, or was refused. handheld: a phone, by its browser's word.
+  `CREATE TABLE IF NOT EXISTS alert_proofs (
+    device_id TEXT PRIMARY KEY,
+    handheld INTEGER,
+    sent_at INTEGER,
+    arrived_at INTEGER,
+    failed_at INTEGER
+  )`,
   // One Web Push subscription per device (an installed PWA).
   `CREATE TABLE IF NOT EXISTS push_subscriptions (
     device_id TEXT PRIMARY KEY,
@@ -430,6 +438,7 @@ export type PushSubscription = {
   deviceId: string; userId: string | null; pairedAt: number; subscribedAt: number
   endpoint: string; p256dh: string; auth: string
 }
+export type AlertProof = { handheld?: boolean; sentAt?: number; arrivedAt?: number; failedAt?: number }
 // local: the row open access signs this computer's browsers in as (no pairing, no passkey).
 export type DeviceRow = { id: string; name: string; userId: string | null; kind: DeviceKind; createdAt: number; lastSeenAt: number | null; revokedAt: number | null; local: boolean;
   // A guest's, as the owner looks at it from this device of his (guest-view.ts).
@@ -1482,6 +1491,20 @@ export class HubStore {
     await this.db.execute({ sql: 'INSERT INTO device_ui_loaded (device_id, seq, commit_sha, at) VALUES (?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET seq = excluded.seq, commit_sha = excluded.commit_sha, at = excluded.at WHERE excluded.at >= device_ui_loaded.at', args: [deviceId, loaded.seq, loaded.commit, loaded.at] })
   }
 
+  // Each at most once a minute: many alerts in a row say no more than one.
+  private proven = new Map<string, number>()
+  async proveAlert(deviceId: string, what: 'handheld' | 'sent_at' | 'arrived_at' | 'failed_at', at = Date.now()) {
+    const key = `${deviceId} ${what}`
+    if ((this.proven.get(key) ?? 0) > (what === 'handheld' ? 0 : at - 60_000)) return
+    this.proven.set(key, at)
+    await this.db.execute({ sql: `INSERT INTO alert_proofs (device_id, ${what}) VALUES (?, ?) ON CONFLICT(device_id) DO UPDATE SET ${what} = max(coalesce(${what}, 0), excluded.${what})`, args: [deviceId, what === 'handheld' ? 1 : at] })
+  }
+
+  async alertProofs(): Promise<Map<string, AlertProof>> {
+    const at = (value: unknown) => (value == null ? undefined : Number(value))
+    return new Map((await this.rows('SELECT * FROM alert_proofs')).map((r) => [String(r['device_id']), JSON.parse(JSON.stringify({ handheld: r['handheld'] ? true : undefined, sentAt: at(r['sent_at']), arrivedAt: at(r['arrived_at']), failedAt: at(r['failed_at']) })) as AlertProof]))
+  }
+
   async renameDevice(id: string, name: string) {
     await this.db.execute({ sql: 'UPDATE devices SET name = ? WHERE id = ? AND revoked_at IS NULL', args: [name, id] })
   }
@@ -1499,6 +1522,7 @@ export class HubStore {
       await this.db.execute({ sql: 'DELETE FROM sessions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM owed_alerts WHERE device_id = ?', args: [device.id] })
+      await this.db.execute({ sql: 'DELETE FROM alert_proofs WHERE device_id = ?', args: [device.id] })
       // An invitation of somebody else goes on, and is named (invitedOn). A code for nobody is the owner's, whose device may bear his number.
       await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND (user_id IS NULL OR user_id = ?) AND used_at IS NULL', args: [device.id, device.userId] })
     }

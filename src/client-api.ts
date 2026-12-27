@@ -77,6 +77,7 @@ import { CALLBACK as DISCORD_SERVERS_CALLBACK, DISCORD_SERVERS_FEATURE, DONE as 
 import { KEY_LIMIT_FEATURE, OWN_LIMIT_FEATURE, PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { TODAY_FEATURE } from './today.ts'
 import { ASKS_FEATURE } from './asks.ts'
+import { cure } from './gets.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 import { cancelConnect, localMachine, localMachineAtOnce, hears, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
@@ -333,6 +334,7 @@ export class ClientApi {
       const pieces = typeof since === 'string' && /^v3(?:$|[-.])/.test(since) ? since : undefined
       // Nothing of the state is in this: only that its last answer is not known here.
       if (pieces && this.checkpoints.lost(pieces, v.userId, v.device.id)) return sendJson(res, 200, { checkpoint: { v: 3, lost: true } satisfies Pieces })
+      if (/iPhone|iPad|Android/.test(req.headers['user-agent'] ?? '')) void this.hub.store.proveAlert(v.device.id, 'handheld').catch(() => {})
       const shared = await this.sharedState(v, this.hub.atThisComputer(req), () => this.hub.auth.requireDevice(req))
       const { state } = shared, pages_origin = this.hub.workspace.pages.originFor(req)
       const own = { ...shared.own, ...(pages_origin && { pages_origin }) }
@@ -770,7 +772,7 @@ export class ClientApi {
     // Settings, Setup and health (setup-health.ts): what is set up on the hub machine, the owner's alone.
     if (method === 'GET' && pathname === '/client/setup/health') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees setup and health')
-      return send(200, await this.health.read(new URL(req.url ?? '/', 'http://x').searchParams.get('fresh') === '1'))
+      return send(200, await this.health.read(new URL(req.url ?? '/', 'http://x').searchParams.get('fresh') === '1', v.device.id))
     }
     // An agent on the hub's own computer (connect-machine.ts). It installs and starts something there,
     // so only the owner, sitting at that computer, starts it; his other devices see how far it is.
@@ -827,6 +829,11 @@ export class ClientApi {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')
       const body = await readJson<{ id?: unknown; ignored?: unknown }>(req)
       return send(200, await this.health.ignore(String(body.id ?? ''), body.ignored === true))
+    }
+    if (method === 'POST' && pathname === '/client/setup/health/cure') {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')
+      await cure(this.hub, String((await readJson<{ id?: unknown }>(req)).id ?? '')).finally(() => this.health.changed())
+      return send(204, undefined)
     }
     if (method === 'POST' && pathname === '/client/setup/health/confirm-account') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner confirms his Discord account')
@@ -970,9 +977,12 @@ export class ClientApi {
       await this.hub.store.deletePushSubscription(device.id)
       return send(204, undefined)
     }
-    if (pathname === '/client/push/test' && method === 'POST') {
-      const payload = { kind: 'mention' as const, title: 'Vocorum', body: `Notifications work on ${device.name}.`, tag: 'test', url: '/', channel_id: '', guild_id: null, message_id: null }
-      return send(200, await this.hub.notifications.pushAll(payload, { deviceId: device.id }))
+    if (pathname === '/client/push/test' && method === 'POST') return send(200, await this.hub.notifications.test(device))
+    // The page's worker, as an alert comes; later, with when it was, where the hub could not be reached then.
+    if (pathname === '/client/push/arrived' && method === 'POST') {
+      const { at } = await readJson<{ at?: unknown }>(req)
+      this.hub.notifications.arrived(device.id, typeof at === 'number' && Number.isSafeInteger(at) && at > 0 ? at : undefined)
+      return send(204, undefined)
     }
     if ((params = match('/client/channels/:id/pins', pathname)) && method === 'GET') return send(200, await this.pins(v, params['id']!))
     if ((params = match('/client/channels/:id/pins/:mid', pathname)) && (method === 'PUT' || method === 'DELETE')) {

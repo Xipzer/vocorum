@@ -91,6 +91,14 @@ export function useFocusReporting(channelId: string | null) {
   }, [channelId])
 }
 
+// An alert came while the hub was out of reach: the worker kept when (sw.js), and the hub hears it now.
+async function sayArrived() {
+  if (!('caches' in window) || !(await caches.has('alerts'))) return
+  const at = Number(await (await caches.match('/alert-arrived'))?.text())
+  if (at) await api.alertArrived(at)
+  await caches.delete('alerts')
+}
+
 // A notification tapped while the app is open: go to its message.
 export function useNotificationClicks(onOpen: (channelId: string, messageId: string | null) => void) {
   useEffect(() => {
@@ -101,6 +109,7 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
       onOpen(channel, params.get('message'))
     }
     if (!('serviceWorker' in navigator)) return
+    void sayArrived().catch(() => {})
     const onMessage = (e: MessageEvent) => {
       const d = e.data as { type?: string; channel_id?: string; message_id?: string | null; url?: string } | null
       if (d?.type === 'notification-click') pressedOutside()

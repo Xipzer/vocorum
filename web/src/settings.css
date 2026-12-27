@@ -2582,18 +2582,18 @@ select.settings-input {
   color: var(--danger-text);
 }
 /* The error style: red tint and border on the thing that failed, its Retry inside. */
-/* "2 ignored · Show": quiet, at the end of the page. */
-.settings-health-hidden {
-  padding: 8px 0;
-  border: 0;
-  background: none;
+/* "12 fine", what stands folded at the end: the whole line opens it. */
+.settings-health-rest {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
   color: var(--text-muted);
-  font: inherit;
-  cursor: pointer;
+  text-align: start;
 }
+.settings-health-rest > svg { transition: rotate var(--fold-turn) ease; }
+.settings-health-rest[aria-expanded='false'] > svg { rotate: -90deg; }
 @media (hover: hover) {
-  .settings-health-hidden:hover {
-    color: var(--text-strong);
-    text-decoration: underline;
-  }
+  .settings-health-rest:hover { color: var(--text-strong); }
 }

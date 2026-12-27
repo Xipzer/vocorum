@@ -664,6 +664,7 @@ export class Notifications {
       const ids = Array.isArray(said.shown) ? said.shown.filter((id): id is string => typeof id === 'string').slice(0, 200) : []
       // What it has shown is taken in whatever becomes of its number.
       if (op === 'alerts.hello') void this.hub.iconNumbers.here(c, said.badge === 1, said.numbers).catch((error) => console.error('[icon number]', error))
+      if (ids.length) this.proves(c.deviceId, 'arrived_at')
       return this.owed.given(c.deviceId, ids)
     }
     if (op !== 'alerts.address') return
@@ -683,6 +684,21 @@ export class Notifications {
     return [...used].flatMap((service) => (service ? [this.apple.state(service)] : []))
   }
 
+  private proves(deviceId: string, what: 'sent_at' | 'arrived_at' | 'failed_at', at?: number) {
+    this.hub.store.proveAlert(deviceId, what, at).catch((error) => console.error('[alerts]', error))
+  }
+
+  /** The device says that one came, `at` when it could not say so then. */
+  arrived(deviceId: string, at?: number) {
+    this.proves(deviceId, 'arrived_at', at === undefined ? undefined : Math.min(at, Date.now()))
+  }
+
+  /** Asked for by a person, to see that alerts come there. */
+  test(device: { id: string; name: string }) {
+    const payload = { kind: 'mention' as const, title: 'Vocorum', body: `Notifications work on ${device.name}.`, tag: 'test', url: '/', channel_id: '', guild_id: null, message_id: null }
+    return this.pushAll(payload, { deviceId: device.id })
+  }
+
   // An alert that has waited, to one device's address at Apple.
   async toApple(deviceId: string, payload: PushPayload, lifeMs: number): Promise<AppleResult> {
     if (rehearsal()) return 'gone'
@@ -691,6 +707,7 @@ export class Notifications {
     const number = (await this.hub.iconNumbers.beside(target.userId ?? this.owner)).get(deviceId)
     const result = await this.apple.send(target, { ...this.asGiven(target, payload), ...this.hub.iconNumbers.words(number) }, lifeMs)
     if (result === 'sent') this.hub.iconNumbers.took(deviceId, payload.channel_id, number)
+    this.proves(deviceId, result === 'sent' ? 'sent_at' : 'failed_at')
     if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
     return result
   }
@@ -702,6 +719,12 @@ export class Notifications {
 
   private async pushOne(target: PushSubscription, payload: PushPayload, number?: IconNumber) {
     if (rehearsal()) return 'failed' as const
+    const result = await this.pushTo(target, payload, number)
+    this.proves(target.deviceId, result === 'sent' ? 'sent_at' : 'failed_at')
+    return result
+  }
+
+  private async pushTo(target: PushSubscription, payload: PushPayload, number?: IconNumber) {
     payload = this.asGiven(target, payload)
     if (this.apple.serviceOf(target.endpoint)) {
       const result = await this.apple.send(target, { ...payload, ...this.hub.iconNumbers.words(number) }, ALERT_LIFE_MS[payload.kind])

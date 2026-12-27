@@ -36,7 +36,7 @@ address to the hub:
 new Client({ intents, rest: { api: 'http://127.0.0.1:17100/api' } })
 ```
 
-Use the hub's port if it is not 17100 (`vocorum doctor` shows it on the Config line).
+Use the hub's port if it is not 17100 (`vocorum config get port` says it).
 
 **A bot on another machine:** copy its `.env` file and `~/.vocorum/ca/ca.crt` to
 that machine over SSH, then start the bot with

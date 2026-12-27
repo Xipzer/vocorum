@@ -37,7 +37,7 @@ can loosen it. `vocorum config set localAccess open` makes this computer open
 again. To remove the device listener, open this computer first, then run
 `vocorum private off`: it refuses otherwise, because no browser could get in.
 **Settings, Setup and health** says which level you are on and how to get to the
-next one; `vocorum doctor` says it in a terminal.
+next one; `vocorum doctor --all` says it in a terminal.
 
 ## What Vocorum does not do yet
 

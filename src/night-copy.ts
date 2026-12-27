@@ -32,7 +32,7 @@ import { machineLabel } from './shown-name.ts'
 import { updating } from './updates.ts'
 import { writeWhole } from './whole-file.ts'
 
-const DAY = 86_400_000
+export const DAY = 86_400_000
 const WEEK = 7 * DAY
 // A tenth of what is stored is read each week, another one each time.
 const PARTS = 10

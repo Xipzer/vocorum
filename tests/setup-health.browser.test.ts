@@ -17,7 +17,7 @@ const HEALTH = {
   checked_at: Date.now(),
   rows: [
     { id: 'hub', group: 'hub', state: 'done', title: 'Hub running', line: 'Answers in 18 ms.' },
-    { id: 'service', group: 'hub', state: 'todo', title: 'Starts with the computer', line: 'The hub does not start by itself after a restart.' },
+    { id: 'service', group: 'hub', state: 'todo', title: 'After a restart', line: 'The hub does not come back by itself.' },
     { id: 'security-level', group: 'security', state: 'done', title: 'Security level', line: 'Level 4 of 4.' },
     { id: 'bots', group: 'machines', state: 'done', title: 'Machines', line: 'Connected: alpha, beta.' },
     { id: 'devices', group: 'security', state: 'todo', title: 'Your devices', line: 'No phone or other device is paired yet.', open: { section: 'devices', label: 'Add a device' } },
@@ -61,7 +61,16 @@ for (const size of ['desktop', 'phone'] as const)
       const content = await open(p, size)
       await content.locator('.settings-health-row').first().waitFor()
       await expect.poll(() => shownTexts(content.locator('.settings-heading'))).toEqual(['Discord', 'Security', 'Hub', 'Talk'])
-      expect(await content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))).toEqual(['discord-import', 'bots', 'devices', 'security-level', 'service', 'hub'])
+      const checks = () => content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))
+      // Those that are fine are one line, until he wants them.
+      expect(await checks()).toEqual(['discord-import', 'devices', 'service'])
+      const rest = content.getByRole('button', { name: '3 fine', exact: true })
+      expect((await rest.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      await rest.click()
+      await expect.poll(checks).toEqual(['discord-import', 'devices', 'service', 'bots', 'security-level', 'hub'])
+      expect(await rest.getAttribute('aria-expanded')).toBe('true')
+      await rest.click()
+      await expect.poll(checks).toEqual(['discord-import', 'devices', 'service'])
       await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^3 things need you\. Checked /)
       expect(asked).toEqual([''])
       await content.getByRole('button', { name: 'Check now' }).click()
@@ -178,6 +187,7 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
     await existing.getByRole('button', { name: 'Done' }).click()
     await expect.poll(() => existing.count()).toBe(0)
     await expect.poll(() => reads).toBeGreaterThan(before)
+    await content.getByRole('button', { name: / fine/ }).click()
     const start = content.locator('[data-check="projects bench"]').getByRole('button', { name: 'New project' })
     await start.waitFor()
     f.hub.events.send('MACHINES_UPDATE', [fleet[0], { ...fleet[1], online: false }], { hubOwner: true })
@@ -238,10 +248,10 @@ test.skipIf(!behaviour)('a computer that is no machine can be ignored; ignored r
     await expect.poll(machines).toEqual(['tailnet workshop'])
     // The count no longer holds it: the desk needs nothing from him now.
     await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^4 things need you\./)
-    await content.getByRole('button', { name: '1 ignored · Show' }).click()
+    await content.getByRole('button', { name: '3 fine, 1 ignored' }).click()
     await content.locator('[data-check="tailnet desk"]').getByRole('button', { name: 'Show again' }).click()
     await expect.poll(machines).toEqual(['tailnet workshop', 'tailnet desk'])
-    await expect.poll(() => content.getByRole('button', { name: /ignored/ }).count()).toBe(0)
+    await content.getByRole('button', { name: '3 fine', exact: true }).waitFor()
   } finally {
     await p.context().close()
   }
@@ -315,28 +325,63 @@ test.skipIf(!behaviour)('a server list from an account not known to be his asks 
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('a press cures its line, which stays with its tick; with nothing left the page is one line', async () => {
+  const p = await f.page('desktop')
+  try {
+    const row = { id: 'alerts p1', group: 'hub', state: 'todo', title: 'Alerts on Sam’s phone', line: 'None was sent yet. Try one.', run: { id: 'cure', label: 'Send a test' } }
+    const fine = HEALTH.rows.filter((r) => r.state === 'done')
+    let cured = false, refuse = true
+    const asked: unknown[] = []
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [...fine, cured ? { ...row, state: 'done', line: 'The last one arrived just now.', run: undefined } : row] } }))
+    await p.route('**/client/setup/health/cure', (r) => {
+      asked.push(r.request().postDataJSON())
+      if (refuse) return r.fulfill({ status: 502, json: { message: 'The test did not get through' } })
+      cured = true
+      return r.fulfill({ status: 204 })
+    })
+    const content = await open(p, 'desktop'), line = content.locator('[data-check="alerts p1"]')
+    await line.getByRole('button', { name: 'Send a test' }).click()
+    await expect.poll(() => content.getByRole('alert').textContent()).toContain('The test did not get through')
+    refuse = false
+    await line.getByRole('button', { name: 'Send a test' }).click()
+    await expect.poll(() => line.textContent()).toContain('The last one arrived just now.')
+    expect(await line.getByRole('button').count()).toBe(0)
+    expect(asked).toEqual([{ id: 'alerts p1' }, { id: 'alerts p1' }])
+    await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^All set\./)
+    // Looked at again, nothing is left to do.
+    await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Setup and health$/ }).click()
+    await content.getByRole('button', { name: '4 fine', exact: true }).waitFor()
+    expect(await content.locator('.settings-health-row').count()).toBe(0)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 // The page as it reads on a hub long in use, both themes, both sizes.
 const HIS = { checked_at: Date.now(), rows: [
-  { id: 'discord-import', group: 'discord', state: 'todo', title: 'Discord history', line: '12 files not copied yet; 340 files Discord had already deleted.' },
+  { id: 'answers', group: 'machines', state: 'todo', title: 'Agents in your servers', line: 'No agent answers in Club.' },
+  { id: 'plain laptop', group: 'machines', state: 'todo', title: 'Agent on Laptop', line: 'Its Kimaki is not Vocorum’s, so Queue and Send are missing.', ignorable: true },
+  { id: 'alerts p1', group: 'hub', state: 'problem', title: 'Alerts on Sam’s phone', line: 'The last one did not get through.', run: { id: 'cure', label: 'Send a test' } },
+  { id: 'alerts p2', group: 'hub', state: 'todo', title: 'Alerts on Tablet', line: 'It gets none. Open Vocorum there and turn them on.', ignorable: true },
+  { id: 'backup', group: 'hub', state: 'todo', title: 'Backup', line: 'It is off. A broken disk would take everything.', open: { section: 'backup', label: 'Turn on' } },
+  { id: 'comes-back', group: 'hub', state: 'todo', title: 'After a restart', line: 'It comes back only once somebody logs in there.', run: { id: 'cure', label: 'Start by itself' } },
   { id: 'bots', group: 'machines', state: 'done', title: 'Machines', line: 'Connected: alpha, beta, gamma, talk.' },
-  { id: 'kimaki-projects', group: 'machines', state: 'done', title: 'Project folders', line: '6 project folders exist.' },
   { id: 'security-level', group: 'security', state: 'done', title: 'Security level', line: "Level 4 of 4, paired devices that are also on your Tailscale account (or a friend's)." },
   { id: 'devices', group: 'security', state: 'done', title: 'Your devices', line: '3 paired.' },
   { id: 'agent-access', group: 'security', state: 'done', title: 'Who can drive agents', line: 'Only you can drive agents.' },
   { id: 'hub', group: 'hub', state: 'done', title: 'Hub running', line: 'Answers in 20 ms.' },
-  { id: 'service', group: 'hub', state: 'done', title: 'Starts with the computer', line: 'The hub comes back by itself after a restart.' },
-  { id: 'certificate', group: 'hub', state: 'done', title: 'Certificate', line: 'Valid 300 more days.' },
   { id: 'https', group: 'hub', state: 'done', title: 'Secure connection', line: 'Devices reach the hub over HTTPS.' },
 ] }
 for (const size of ['desktop', 'phone'] as const)
   for (const theme of ['vocorum', 'dark'] as const)
-    test.skipIf(!stills)(`stills: Setup and health, ${size}, ${theme} theme`, async () => {
+    for (const fine of [false, true]) test.skipIf(!stills)(`stills: Setup and health, ${size}, ${theme} theme${fine ? ', nothing to do' : ''}`, async () => {
       const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
       try {
-        await p.route('**/client/setup/health*', (r) => r.fulfill({ json: HIS }))
+        await p.route('**/client/setup/health*', (r) => r.fulfill({ json: fine ? { ...HIS, rows: HIS.rows.map((row) => ({ ...row, state: 'done' })) } : HIS }))
         const content = await open(p, size)
-        await content.locator('.settings-health-row').first().waitFor()
-        await still(p, `setup-health-${size}-${theme}`)
+        await content.getByRole('button', { name: / fine/ }).waitFor()
+        await still(p, `setup-health-${fine ? 'fine-' : ''}${size}-${theme}`)
       } finally {
         await p.context().close()
       }
