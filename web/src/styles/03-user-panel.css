@@ -48,11 +48,10 @@
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .side-main:not(:has(> .bulk-bar)) > .channel-list {
     --list-reveal: var(--dock-space);
-    --list-head-room: 8px;
+    --list-top: 8px;
     margin-bottom: calc(-1 * var(--list-reveal));
-    padding-top: var(--list-head-room);
-    scroll-padding-block: var(--list-head-room) var(--list-reveal);
-    --list-ends: linear-gradient(transparent, #000 var(--list-head-room), #000 calc(100% - var(--float-foot) - var(--panel-h)), transparent calc(100% - var(--float-foot)));
+    scroll-padding-block: var(--list-top) var(--list-reveal);
+    --list-ends: linear-gradient(transparent, #000 var(--list-top), #000 calc(100% - var(--float-foot) - var(--panel-h)), transparent calc(100% - var(--float-foot)));
     -webkit-mask-image: var(--list-ends);
     mask-image: var(--list-ends);
   }

@@ -410,10 +410,11 @@ button img,
 }
 .channel-list {
   --list-inset: 12px;
+  --list-top: 4px;
   flex: 1;
   overflow-y: auto;
   overflow-x: clip;
-  padding: 4px 8px 12px var(--list-inset);
+  padding: var(--list-top) 8px 12px var(--list-inset);
   overscroll-behavior: contain;
 }
 .rail::-webkit-scrollbar {
@@ -732,16 +733,16 @@ button img,
 }
 
 /* Keep the channel and its fold control reachable until its last thread passes.
-   A sibling button, outside the row's drag, menu and thread preview targets. */
+   A sibling button, outside the row's drag, menu and thread preview targets.
+   A browser counts where it stays from inside the list's padding: from 0 the threads went by over it, in that room. */
 .unfolded-head {
   position: sticky;
-  top: 0;
+  top: calc(-1 * var(--list-top));
   z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px;
   background: var(--list-panel);
-  box-shadow: 0 -4px 0 var(--list-panel);
 }
 /* Sidebar and chat disclosures use the same quiet label and compact feedback. */
 .row-fold, .collapse-here {

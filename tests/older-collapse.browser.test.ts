@@ -96,6 +96,8 @@ for (const size of ['phone', 'tablet', 'desktop'] as const) {
           if (stage === 'before') continue
           const fold = list.getByRole('button', { name: 'Show less in #website' })
           expect(await visible(fold)).toBe(true)
+          // Right under the list's edge: no thread that goes by shows over it.
+          expect(await list.locator('.unfolded-head').evaluate(el => el.getBoundingClientRect().top - el.closest('.channel-list')!.getBoundingClientRect().top)).toBe(0)
           expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
           await (touch ? fold.tap() : fold.click())
           await older.waitFor()

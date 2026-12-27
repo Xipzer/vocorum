@@ -42,7 +42,7 @@
     --dock-h: 56px;
   }
   .sidebar .channel-list {
-    padding-top: 8px;
+    --list-top: 8px;
   }
   /* Its words start under the server's name and the search field. */
   .sidebar .channel-list:not(.dm-list) .category-name {

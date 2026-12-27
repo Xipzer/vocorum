@@ -30,7 +30,7 @@
   /* Channel list: 32px rows on a 34px pitch, 8px side margins, 8px corners. */
   .channel-list {
     --list-inset: 8px;
-    padding: 4px var(--list-inset) 12px;
+    padding: var(--list-top) var(--list-inset) 12px;
   }
   @media (hover: hover) and (pointer: fine) {
     .channel-list { scrollbar-gutter: stable; }
