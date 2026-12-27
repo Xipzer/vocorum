@@ -502,6 +502,36 @@ document.addEventListener('submit', (event) => {
   void run(submitter ?? form, send(name, data)).finally(() => sending.delete(form))
 })
 
+// A table nobody wrapped is as wide as its words, and on a narrow page the whole page then slid sideways with it. Such a
+// table scrolls in its own place; one that fits is left as it is.
+let fitting = false
+function fitTables() {
+  fitting = false
+  const edge = document.documentElement.clientWidth + 1
+  for (const table of document.querySelectorAll('.vk table')) {
+    if (table.parentElement.closest('table')) continue
+    const left = table.scrollLeft
+    table.classList.remove('vk-table-scrolls')
+    const { right } = table.getBoundingClientRect()
+    if (right <= edge && right <= table.parentElement.getBoundingClientRect().right + 1) continue
+    let held = table.parentElement
+    while (held !== document.body && getComputedStyle(held).overflowX === 'visible') held = held.parentElement
+    if (held !== document.body) continue
+    table.classList.add('vk-table-scrolls')
+    table.scrollLeft = left
+  }
+}
+if (typeof ResizeObserver === 'function') {
+  const fit = new ResizeObserver(() => {
+    if (fitting) return
+    fitting = true
+    requestAnimationFrame(fitTables)
+  })
+  const watchBody = () => fit.observe(document.body)
+  if (document.body) watchBody()
+  else document.addEventListener('DOMContentLoaded', watchBody)
+}
+
 /** Wires up sortable tables and data-vk-chart elements under `root` (done once on load). */
 function init(root = document) {
   for (const table of root.querySelectorAll('table.vk-sortable')) sortable(table)

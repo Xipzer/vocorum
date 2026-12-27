@@ -508,6 +508,8 @@
   border-radius: var(--vk-r-card);
   background: var(--vk-card);
 }
+/* Wider than the page and not in a vk-table-wrap (kit.js). */
+.vk .vk-table-scrolls { display: block; max-width: 100%; overflow-x: auto; }
 .vk-table {
   width: 100%;
   border-collapse: collapse;

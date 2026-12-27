@@ -17,6 +17,7 @@
     return /^\d+$/.test(n) ? n : null
   }
   const PUT_BY = 'data-film-src'
+  const LETTERS_MS = 800
   addEventListener('message', (e) => {
     const port = e.ports[0]
     if (e.source !== parent || !port) return
@@ -169,13 +170,22 @@
     }
 
     // Until there is something to see, the app shows that the page is coming. A browser draws nothing before the page's
-    // stylesheets are in, so its words alone are not yet that.
+    // stylesheets are in, so its words alone are not yet that. Nor are they in another font than their own: each line
+    // then broke anew, and all below it moved, when the letters came. Letters that are slow are not waited for.
     let drawn = false
     const lacking = new Set()
     const show = () => {
       if (drawn) return
       drawn = true
-      requestAnimationFrame(() => port.postMessage({ drawn }))
+      const tell = () => requestAnimationFrame(() => port.postMessage({ drawn }))
+      // Read so that the page is laid out: before that no letters are asked for, and Safari asks for them only a turn later.
+      // It says "error" of a font it draws without for now, so each one that was asked for is asked itself.
+      void document.body?.offsetHeight
+      setTimeout(() => {
+        const asked = [...document.fonts].filter((f) => f.status !== 'unloaded' && f.status !== 'loaded').map((f) => f.load())
+        if (!asked.length) return tell()
+        void Promise.race([Promise.allSettled(asked), new Promise((done) => setTimeout(done, LETTERS_MS))]).then(tell)
+      })
     }
     const look = () => {
       const styled = [...document.querySelectorAll('link[rel~="stylesheet" i][href]')].every((l) => l.sheet || l.disabled || lacking.has(l) || !matchMedia(l.media || 'all').matches)
