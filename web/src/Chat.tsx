@@ -3807,7 +3807,10 @@ export function Chat({
       spot.sized(el)
       // Before anything is written: the list has its places.
       moved.seen(shownList.current, true)
+      const last = whole ? undefined : before.rows.find(({ row }) => row.isConnected)
       if (whole) goes(el)
+      // What set out in the chat's first moment is on its way already as that is over.
+      else if (last) ways.current = new Map(growing(el, last.row).map((part) => [part, part.offsetHeight]))
       noteLast(el)
       underLine(el)
       // What changes elsewhere than at the end goes there too, unless it is on a way of its own already, or his. Of a list that

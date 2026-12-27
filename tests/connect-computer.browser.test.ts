@@ -246,6 +246,25 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
   } finally { await p.context().close(); await f.hub.twin.prisma.channel.delete({ where: { id: other } }) }
 }, 60_000)
 
+// All that changes in a chat's first second is there at once. What began to open in it goes on past it, and was taken for something
+// that sets out then: the whole page sprang up by as much as was open by that time, and glided back.
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a step that opens as the chat has just come moves the page once: ${size}`, async () => {
+  const p = await f.page(size, {}, { motion: true })
+  try {
+    await rewriteState(p, (state) => ({ ...state, first_steps: true, agent: 'connected', machines: ['studio-pc'], general_agent: { channel_id: home, machine: 'studio-pc' }, local_machine: undefined }))
+    await p.route('**/client/setup/extras', (r) => r.fulfill({ json: [{ id: 'voice-notes', state: 'off', line: 'Written out on the hub’s computer', gb: 0.8 }] }))
+    // It opens so slowly that the second ends on its way.
+    await p.addInitScript(() => { addEventListener('DOMContentLoaded', () => { document.head.append(Object.assign(document.createElement('style'), { textContent: '.welcome-steps .fold-box { transition-duration: 2500ms !important }' })) }) })
+    await f.go(p, `#/c/${home}`)
+    const step = p.locator('.welcome-steps .fold-box[data-open]').first()
+    await step.waitFor({ state: 'attached' })
+    await watchLeaps(p)
+    await expect.poll(() => step.evaluate((el) => el.getAnimations().length), { timeout: 10_000 }).toBe(0)
+    await p.waitForTimeout(500)
+    expect((await leaps(p)).found).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('what the agent writes while it is still set up has its computer\'s name from the first moment', async () => {
   const owner = await pairedDevice(f.hub, 'desk')
   const greeting = (await owner.json(`/client/channels/${home}/messages`, { method: 'POST', json: { content: 'Hello, I am your agent.' } }) as { id: string }).id
