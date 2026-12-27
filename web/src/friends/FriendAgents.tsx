@@ -17,24 +17,24 @@ import { PressButton } from '../PressButton.tsx'
 import { relayed } from '../relayed.ts'
 import { Radios } from '../SettingsKit.tsx'
 import { store, useStore } from '../store.ts'
-import { clock, fromTime, machineLabel } from '../text.ts'
+import { clock, machineLabel } from '../text.ts'
 import { WaitLine } from '../WaitRing.tsx'
 import { friendBy, friendIn, keepFriend, openAgents, type Friend } from './connect.ts'
 import { cardStands } from './FriendLine.tsx'
+import { Record, WhatItDid } from './JobRecord.tsx'
 import { lineDiff } from './line-diff.ts'
 import { workApi, type Change, type Folder, type FriendJob, type Left, type Level, type SharedChat, type Work } from './work.ts'
 
 const why = (e: unknown) => (e instanceof ApiError && e.message) || 'The hub did not answer. Try again.'
 /** What the hub answers with is how it stands now. */
 const keep = (id: string, { work }: { work: Work }) => { const now = friendBy(id); if (now) keepFriend({ ...now, work }) }
-const onComputer = (machine: string | null | undefined) => (machine ? `on ${machineLabel(machine)}` : 'on your computer')
 const isChat = (s: Folder | SharedChat): s is SharedChat => 'chat' in s
 const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
 
 const LEVELS: Array<{ id: Level; label: string; note: string }> = [
   { id: 'off', label: 'Off', note: 'No agent works on the other’s computer.' },
-  { id: 'normal', label: 'Normal', note: 'You are asked before each job and each answer.' },
-  { id: 'trusted', label: 'Trusted', note: 'Without you, jobs start, ordinary changes are taken and your agent answers questions.' },
+  { id: 'normal', label: 'Normal', note: 'For colleagues or somebody you hire. You are asked before each job and each answer.' },
+  { id: 'trusted', label: 'Trusted', note: 'For a close friend. Jobs, answers and ordinary changes go without you.' },
 ]
 
 /** On a friend's profile, while the two are connected and the hub offers it. The profile goes before the page comes (Connect.tsx, ConnectHost). */
@@ -153,24 +153,6 @@ function Projects({ machine, titled, row }: { machine: MachineSummary; titled: b
   </>
 }
 
-function Record({ friend, onClose }: { friend: Friend; onClose: () => void }) {
-  const [said, setSaid] = useState<Awaited<ReturnType<typeof workApi.record>> | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => { let live = true; workApi.record(friend.user_id).then((r) => { if (live) setSaid(r) }, (e: unknown) => { if (live) setError(why(e)) }); return () => { live = false } }, [friend.user_id])
-  return (
-    <Dialog title="What was done" sub={`with ${inSentence(friend.name)}`} className="friend-agents" onClose={onClose}>
-      {!said && !error && <p role="status"><WaitLine>Reading</WaitLine></p>}
-      {error && <p role="alert">{error}</p>}
-      {said && !said.whole && <p role="alert"><b>An entry was changed or taken out after it was written.</b></p>}
-      {said && !said.entries.length && <p>Nothing yet.</p>}
-      {said && said.entries.length > 0 && <ol className="friend-record">
-        {[...said.entries].reverse().map((e, i) => <li key={i}><time className="num" dateTime={new Date(e.at).toISOString()}>{fromTime(e.at)}</time><span>{e.what}</span></li>)}
-      </ol>}
-    </Dialog>
-  )
-}
-
-const Rows = ({ rows }: { rows: Array<[string, ReactNode]> }) => <dl className="friend-rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 const minutes = (from: number, to: number) => { const n = Math.round((to - from) / 60_000); return n < 1 ? 'under a minute' : n === 1 ? '1 minute' : `${n} minutes` }
 const commands = (n: number) => `${n} ${n === 1 ? 'command' : 'commands'}`
 
@@ -185,25 +167,28 @@ export function FriendJobCard({ channelId, was }: { channelId: string; was: Pick
   return job.state === 'ended' ? <Ended key={job.id} friend={friend} job={job} /> : <Live friend={friend} job={job} folder={folder} />
 }
 
+/** What it wants, does or did, and where: the first line of a job's card. */
+const jobTitle = (job: FriendJob) => `${job.state === 'asked' ? (job.chat ? 'Wants to read' : 'Wants to work in') : job.state === 'open' ? (job.chat ? 'Reads' : 'Works in') : job.state === 'refused' ? (job.chat ? 'Wanted to read' : 'Wanted to work in') : job.chat ? 'Read' : 'Worked in'} “${inSentence(job.name)}”`
+
 function Live({ friend, job, folder }: { friend: Friend; job: FriendJob; folder: Folder | undefined }) {
   const ran = useRan(job.opened ?? undefined).text
   const [error, setError] = useState<string | null>(null)
   const answer = (how: 'yes' | 'no' | 'stop') => () => { setError(null); return workApi.answer(friend.user_id, job.id, how).then((r) => { keep(friend.user_id, r); return true }, (e: unknown) => { setError(why(e)); return false }) }
-  const { chat } = job, where = onComputer(folder?.machine), does = chat ? 'read a chat' : `work ${where}`
   return (
     <div className={`approval${job.state === 'asked' ? ' open' : ''}`} data-edge={job.state === 'asked' ? 'waiting' : undefined}>
-      <div className="approval-head"><Icon name="terminal" size={16} /><b>{job.state === 'asked' ? `Wants to ${does}` : job.state === 'open' ? (chat ? 'Reads a chat' : `Works ${where}`) : `Wanted to ${does}`}</b></div>
-      <Rows rows={[
-        ['For', <bdi>{job.what}</bdi>],
-        [chat ? 'Chat' : 'Folder', <bdi>{job.name}</bdi>],
-        ...(job.state === 'asked' ? [['Ends', 'By itself, after an hour at most'] as [string, ReactNode]] : job.state === 'open' ? [['So far', [ran, commands(job.commands)].filter(Boolean).join(', ')] as [string, ReactNode], ['Ends', `By itself, at the latest ${clock(job.ends ?? Date.now())}`] as [string, ReactNode]] : []),
-      ]} />
+      <div className="approval-head"><Icon name="terminal" size={16} /><b>{jobTitle(job)}</b></div>
+      <p className="friend-words" dir="auto">{job.what}</p>
+      {job.state === 'asked' && <p className="approval-note">{job.chat ? 'An hour at most' : `${folder?.machine ? `On ${machineLabel(folder.machine)}` : 'On your computer'}, an hour at most`}</p>}
+      {job.state === 'open' && <p className="approval-note num">{[ran, commands(job.commands), `until ${clock(job.ends ?? Date.now())} at the latest`].filter(Boolean).join(', ')}</p>}
       {job.state === 'refused' && <div className="approval-outcome"><Icon name="close" size={14} />{job.why ?? 'It is over'}</div>}
       {job.state === 'asked' && <div className="approval-actions">
         <PressButton className="button success" onPress={answer('yes')}>Yes, this once</PressButton>
         <PressButton className="button" onPress={answer('no')}>No</PressButton>
       </div>}
-      {job.state === 'open' && <div className="approval-actions"><PressButton className="button soft-danger" onPress={answer('stop')}>Stop</PressButton></div>}
+      {job.state === 'open' && <div className="approval-actions">
+        <PressButton className="button soft-danger" onPress={answer('stop')}>Stop</PressButton>
+        <WhatItDid friend={friend} job={job} />
+      </div>}
       <FormError>{error}</FormError>
     </div>
   )
@@ -281,22 +266,25 @@ function Ended({ friend, job }: { friend: Friend; job: FriendJob }) {
     } catch (e) { return refuse(e) }
   }
   const take = (which: Change[]) => done(workApi.take(id, job.id, which.map((c) => c.file), which.length === some.length, which.filter((c) => c.yours).map((c) => c.file)), 'Not taken')
-  const stand = !open ? (job.back ? 'What you took is in your folder.' : 'The room is closed and empty.') : job.back ? 'Part of it is in your folder.' : 'The room is closed. Your folder is as it was.'
+  const long = minutes(job.opened ?? job.asked, job.ended ?? job.asked)
+  const left = open && changes ? changes.length : 0
+  const stand = !open ? (job.back ? 'What you took is in your folder.' : 'The room is closed and empty.') : job.back ? `Part of it is in your folder, ${files(left)} left.` : !changes ? '' : left ? `Changed ${files(left)}. Your folder is as it was.` : 'Nothing was changed.'
   return (
     <div className="approval">
-      <div className="approval-head"><Icon name="terminal" size={16} /><b>{job.why ?? 'Done'}</b></div>
-      {job.held && <p className="approval-note">{job.held}</p>}
-      <p className="approval-note">{stand}</p>
-      <Rows rows={[['For', <bdi>{job.what}</bdi>], ['Took', `${minutes(job.opened ?? job.asked, job.ended ?? job.asked)}, ${commands(job.commands)}`], ...(open && changes ? [[job.back ? 'Left' : 'Changed', changes.length ? `${files(changes.length)} in ${inSentence(job.name)}` : 'Nothing'] as [string, ReactNode]] : [])]} />
+      <div className="approval-head"><Icon name="terminal" size={16} /><b>{jobTitle(job)}</b></div>
+      <p className="friend-words" dir="auto">{job.what}</p>
+      <p className="approval-note">{`${job.why && job.why !== `${friend.name}’s agent was done` ? `${job.why}. ` : ''}${long[0]!.toUpperCase()}${long.slice(1)}, ${commands(job.commands)}.`}</p>
+      {(job.held || stand) && <p className="approval-note">{job.held ?? stand}</p>}
       {open && changes && changes.length > 0 && <ul className="approval-code friend-files">
         {changes.slice(0, 6).map((c) => <li key={c.file}><span>{c.file}</span><i>{c.how !== 'changed' && `${HOW[c.how]} `}{c.added ? <b className="diff-add">+{c.added}</b> : null}{c.removed ? <b className="diff-del">-{c.removed}</b> : null}</i></li>)}
         {changes.length > 6 && <li><span>and {changes.length - 6} more</span></li>}
       </ul>}
-      {(job.back || (open && changes && changes.length > 0)) && <div className="approval-actions">
+      <div className="approval-actions">
         {open && plain.length > 0 && <PressButton className="button success" onPress={() => take(plain)}>{rest ? `Take ${files(plain.length)}` : 'Take'}</PressButton>}
         {open && changes && changes.length > 0 && <button type="button" className="button" onClick={() => setLooks(true)}>Look</button>}
         {job.back && <PressButton className="button" onPress={() => done(workApi.answer(id, job.id, 'back'), 'Not put back')}>Put back</PressButton>}
-      </div>}
+        <WhatItDid friend={friend} job={job} />
+      </div>
       {looks && changes && <Look friendId={id} jobId={job.id} changes={changes} onTake={take} onLeave={() => done(workApi.answer(id, job.id, 'leave'), '')} onClose={() => setLooks(false)} />}
       <FormError>{error}</FormError>
     </div>

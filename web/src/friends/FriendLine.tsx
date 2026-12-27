@@ -14,6 +14,7 @@ import { Markdown, type MarkdownContext } from '../markdown.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { useStore } from '../store.ts'
 import { friendBy, friendIn, keepFriend } from './connect.ts'
+import { WhatItDid } from './JobRecord.tsx'
 import { workApi } from './work.ts'
 
 /** Of a friend's agent; one of his own that asks theirs has its thread's name. */
@@ -35,7 +36,6 @@ export const cardStands = (id: string) => void stood.add(id)
 export const forgetCards = () => stood.clear()
 
 export const atWork = (job: Message['friend_job']) => job?.state === 'asked' || job?.state === 'open' || job?.state === 'draft'
-export const AtWork = () => <span className="working-dots" role="img" aria-label="At work"><i /><i /><i /></span>
 
 /** What a press on the line opens: what was asked, what came back, what was changed, and the way back. */
 export function FriendJobTold({ channelId, was, ctx }: { channelId: string; was: NonNullable<Message['friend_job']>; ctx: MarkdownContext }) {
@@ -50,8 +50,12 @@ export function FriendJobTold({ channelId, was, ctx }: { channelId: string; was:
     {!was.question && was.files ? <p className="friend-asked">{`Changed ${was.files} ${was.files === 1 ? 'file' : 'files'} in ${inSentence(was.name ?? '')}`}</p> : null}
     {was.why && was.state !== 'open' && <p className="friend-asked">{was.why}</p>}
     {back && <p className="friend-asked" role="status">All of it was put back.</p>}
-    {job?.side === 'gives' && job.state === 'open' && <PressButton className="button soft-danger" onPress={act('stop')}>Stop</PressButton>}
-    {job?.side === 'gives' && job.back && <PressButton className="button" onPress={act('back')}>Put back</PressButton>}
+    {friend && job && !job.question && <div className="approval-actions">
+      {job.side === 'gives' && job.state === 'open' && <PressButton className="button soft-danger" onPress={act('stop')}>Stop</PressButton>}
+      {job.side === 'gives' && job.back && <PressButton className="button" onPress={act('back')}>Put back</PressButton>}
+      <WhatItDid friend={friend} job={job} />
+    </div>}
+    {job?.question && job.side === 'gives' && job.state === 'open' && <PressButton className="button soft-danger" onPress={act('stop')}>Stop</PressButton>}
     <FormError>{error}</FormError>
   </>
 }

@@ -33,5 +33,6 @@ export const workApi = {
   file: (friend: string, job: string, name: string) => call<{ before: string | null; after: string | null }>(at(friend, `jobs/${job}/changes/file?name=${encodeURIComponent(name)}`)),
   /** `all`: nothing else of it is wanted. `left`: what was not taken, and why. */
   take: (friend: string, job: string, files: string[], all: boolean, yours: string[]) => post<Now & { left: Left[] }>(friend, `jobs/${job}/take`, { files, all, yours }),
-  record: (friend: string) => call<{ whole: boolean; entries: RecordLine[] }>(at(friend, 'record')),
+  /** Of all with this friend, or of one `job`, also while it works. */
+  record: (friend: string, job?: string) => call<{ whole: boolean; entries: RecordLine[] }>(at(friend, job ? `jobs/${job}/record` : 'record')),
 }

@@ -96,11 +96,11 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 .friend-record { margin: 0; padding: 0; list-style: none; }
 .friend-record > li { display: flex; gap: 12px; padding: 6px 0; font: 400 14px/20px var(--font); color: var(--text); }
 .friend-record time { flex: none; min-width: 48px; color: var(--text-muted); }
-.friend-record span { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.friend-rows { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; font: 400 14px/20px var(--font); }
-.friend-rows > div { display: contents; }
-.friend-rows dt { color: var(--text-muted); }
-.friend-rows dd { margin: 0; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.friend-record :is(span:not(.working-dots), code) { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.friend-record code { font: 13px/20px var(--mono); color: var(--text-strong); }
+.friend-record small { flex: none; font: 400 12px/20px var(--font); color: var(--text-muted); }
+.friend-record small.failed { color: var(--danger-text); }
+.friend-record .working-dots { flex: none; align-self: center; }
 .friend-question { scroll-margin-bottom: 48px; }
 /* Its three answers stand in one line on a phone too. "No" keeps its width for the finger. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
@@ -115,6 +115,7 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 .mention.of-friend { color: var(--friend-text); background: var(--friend-bg); }
 @media (hover: hover) { a.mention.of-friend:hover { color: var(--friend-text); background: color-mix(in srgb, var(--friend-text) 28%, transparent); } }
 a.mention.of-friend:where(:not([data-dragging] *, html[data-moving] *)):is(:active, [data-down]) { color: var(--friend-text); background: color-mix(in srgb, var(--friend-text) 28%, transparent); }
+.relayed > .approval-actions { margin: 4px 0 0; }
 .friend-asked { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); }
 .friend-files { flex-direction: column; gap: 2px; margin-bottom: 0; padding: 8px 12px; list-style: none; font: 13px/18px var(--mono); color: var(--text); }
 .friend-files > li { display: flex; gap: 12px; width: 100%; }
