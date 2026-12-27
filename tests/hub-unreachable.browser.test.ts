@@ -133,20 +133,18 @@ test.skipIf(!behaviour)('a try that is out turns the ring; when the hub answers 
 
 test.skipIf(!behaviour)('reduced motion: when the hub answers the card is gone at once', async () => {
   const { p } = await unreachable('phone')
+  // How long its going is, in ms, read as it begins. By the clock one frame of a busy computer can be longer than the whole fade.
   await p.evaluate(() => {
-    const w = window as unknown as { first: number | null; last: number | null }
-    w.first = w.last = null
+    const w = window as unknown as { lasts?: number[] }
     new MutationObserver(() => {
-      if (document.querySelector('.sidebar') && w.first === null) w.first = performance.now()
-      if (!document.querySelector('.hub-unreachable') && w.first !== null && w.last === null) w.last = performance.now()
-    }).observe(document.getElementById('root')!, { childList: true, subtree: true })
+      w.lasts ??= document.querySelector('.hub-unreachable.back')?.getAnimations().map((a) => Math.round(Number(a.effect!.getComputedTiming().endTime)))
+    }).observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
   })
   await p.unroute(STATUS)
   await p.getByRole('button', { name: 'Try again' }).tap()
   await p.locator('.sidebar').first().waitFor({ state: 'attached' })
   await p.locator('.hub-unreachable').waitFor({ state: 'detached' })
-  const took = await p.evaluate(() => { const w = window as unknown as { first: number; last: number }; return w.last - w.first })
-  expect(took).toBeLessThan(100)
+  expect(await p.evaluate(() => (window as unknown as { lasts?: number[] }).lasts)).toEqual([0])
   await p.context().close()
 }, 60_000)
 
