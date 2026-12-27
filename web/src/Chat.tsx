@@ -2731,7 +2731,8 @@ const UNDER_PX = 54
 const PAGE = 50
 // What was written longer ago than this was missed, and is there at once.
 const NEWS_MS = 5000
-// So long a chat he has opened comes to rest: a picture that finds its size meanwhile takes it at once.
+// So long a chat he has opened comes to rest: a picture that finds its size meanwhile takes it at once. Once he presses
+// something in it he looks on, and what that brings glides.
 const OPENING_MS = 1000
 
 // `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a glide to a row is a
@@ -3756,10 +3757,12 @@ export function Chat({
     const el = scroller.current
     const inner = content.current
     if (!el || !inner) return
-    const unbind = follow.bind(el)
+    const unbind = follow.bind(el), pane = el.parentElement!
     openedAt.current = performance.now()
+    const presses = () => { openedAt.current = -OPENING_MS }
+    for (const press of ['click', 'contextmenu']) pane.addEventListener(press, presses, { capture: true, once: true })
     const going = go.current = new RowsGo(el, inner)
-    const foot = el.parentElement!.querySelector<HTMLElement>(':scope > .chat-foot')
+    const foot = pane.querySelector<HTMLElement>(':scope > .chat-foot')
     const grown = foot && footGrows(foot, () => (follow.state === 'end' || (follow.state === 'free' && !follow.moves)) && performance.now() - openedAt.current > OPENING_MS && !document.hidden && !el.closest('[aria-hidden="true"], [data-covered]'), () => follow.keep(el))
     spot.note(el)
     underLine(el)
@@ -3818,7 +3821,10 @@ export function Chat({
     const observer = new ResizeObserver(fitted)
     observer.observe(inner)
     observer.observe(el)
-    return () => { folds(); grown?.(); unbind(); observer.disconnect(); inner.removeEventListener('input', types, true); going.gone(); moved.stop() }
+    return () => {
+      for (const press of ['click', 'contextmenu']) pane.removeEventListener(press, presses, true)
+      folds(); grown?.(); unbind(); observer.disconnect(); inner.removeEventListener('input', types, true); going.gone(); moved.stop()
+    }
   }, [])
   // A change of the list that leaves its height as it was (one row taller, another as much shorter)
   // is not seen by the observer: the hold is tried on every change of the messages too.
