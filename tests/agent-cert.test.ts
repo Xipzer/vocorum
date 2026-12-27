@@ -636,7 +636,7 @@ test.skipIf(!linux)('without a service manager too, and nothing in a service the
     fs.writeFileSync(start, fs.readFileSync(start, 'utf8').replace(`:${node}`, ''))
     expect(await hubStarts()).toEqual({ watched: true, after: false })
     expect(pid()).not.toBe(first)
-    expect(fs.readFileSync(`/proc/${pid()}/environ`, 'utf8').split('\0')).toContain(`PATH=${few}:${node}`)
+    await expect.poll(() => fs.readFileSync(`/proc/${pid()}/environ`, 'utf8').split('\0')).toContain(`PATH=${few}:${node}`)
     const second = pid()
     await hubStarts()
     expect(pid()).toBe(second)
