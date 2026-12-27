@@ -305,6 +305,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
 
   await test('three photos, away and back at once, and taken back: nothing of them stays with iOS', async () => {
     const text = 'BACK SOON', way = 'another app in front'
+    const open = async () => (await (A.hub.attachments.parts as unknown as { unfinished(): Promise<Map<string, string>> }).unfinished()).size, had = await open()
     line.is(125_000)
     await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
     await back(way); await sleep(1000)
@@ -312,14 +313,15 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     // They are his again to send or not, and go up while they lie in the box: out of it, nothing is left to send.
     assert.equal(await box.empty(), 3)
     await sleep(3000)
-    const up = line.up()
+    const up = line.up(), then = await open() - had
     // He leaves again: what iOS was to begin half a minute after the first time would show now.
     sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
     await sleep(45_000)
     const more = line.up() - up
     front(); await until('the page', () => on('own', '1'), 30)
     assert.equal(await inChat(text), false)
-    assert.ok(more < 100_000, `${more} bytes went up after he took it back`)
+    assert.ok(more < 100_000, `${more} bytes went up after he took it back; begun at the hub and not over: ${then} as he left`)
+    assert.deepEqual([then, await open() - had], [0, 0], 'begun at the hub and not over, as he left and now')
     assert.equal(sh('find config/away -name "*.rest" 2>/dev/null | wc -l').trim(), '0')
     return `${more} bytes went up in the 45 s after`
   })
@@ -646,7 +648,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         window.__TAURI_INTERNALS__.invoke('photos_upload', { id: '${id}', token: 'ready-${i}', progress: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback(() => {}), parts: 'box:ready-${i}' }).then((d) => { window.__p.done = d }, (e) => { window.__p.failed = JSON.stringify(e) })
         return 1
       })()`)
-      const done = await until('it is whole', () => on<string>('own', `window.__p.failed ? 'failed ' + window.__p.failed : window.__p.done?.id ?? ''`), 60) as string
+      const done = await until('it is whole', () => on<string>('own', `window.__p.failed ? 'failed ' + window.__p.failed : window.__p.done?.id ?? ''`), 300) as string // The way from the Mac itself can be slower than `line`.
       assert.match(done, /^\d+$/)
     }
     const sent = read(); await ready(null); await sleep(4000)
