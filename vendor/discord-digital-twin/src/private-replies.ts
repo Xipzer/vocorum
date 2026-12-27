@@ -5,7 +5,10 @@ import { generateSnowflake } from './snowflake.js'
 import { interactionFields, type StoredInteraction } from './serializers.js'
 
 type Body = { content?: string | null; embeds?: unknown[] | null; components?: unknown[] | null; flags?: number | null }
-type Entry = { interaction: string; user: string; message: APIMessage; timer: NodeJS.Timeout }
+type Kept = { interaction: string; user: string; message: APIMessage }
+type Entry = Kept & { timer: NodeJS.Timeout }
+const KEPT_MS = 15 * 60_000
+const msLeft = (m: APIMessage) => Date.parse(m.timestamp) + KEPT_MS - Date.now()
 export type PrivateEvent = (userId: string, message: APIMessage, removed: boolean) => void
 
 export class PrivateReplies {
@@ -19,11 +22,18 @@ export class PrivateReplies {
       timestamp: new Date().toISOString(), edited_timestamp: null, attachments: [], mentions: [], mention_roles: [], mention_everyone: false, pinned: false, tts: false,
       ...interactionFields(meta),
     } as APIMessage
-    const timer = setTimeout(() => this.remove(id), 15 * 60_000).unref()
-    this.rows.set(id, { interaction: meta.id, user: meta.user.id, message, timer })
+    this.keep({ interaction: meta.id, user: meta.user.id, message })
     this.deliver?.(meta.user.id, message, false)
     return message
   }
+  private keep(row: Kept) {
+    const { id } = row.message
+    const timer = setTimeout(() => this.remove(id), msLeft(row.message)).unref()
+    this.rows.set(id, { ...row, timer })
+  }
+  /** For the host's next process: its users and bots go on with them, each for the time it had left. */
+  leave(): Kept[] { return [...this.rows.values()].map(({ interaction, user, message }) => ({ interaction, user, message })) }
+  hold(rows: Kept[] = []) { for (const row of rows) if (msLeft(row.message) > 0) this.keep(row) }
   list(user: string, channel: string) {
     return [...this.rows.values()].filter((r) => r.user === user && r.message.channel_id === channel).map((r) => r.message)
   }

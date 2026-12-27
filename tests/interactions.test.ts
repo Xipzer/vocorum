@@ -2,15 +2,23 @@
 // "Owner used /model" line: interaction_metadata (and the older interaction
 // field) on the reply, the deferred reply and follow-ups.
 
-import { afterAll, beforeAll, expect, test } from 'vitest'
-import { Client, GatewayIntentBits, MessageFlags, type Interaction, type TextChannel } from 'discord.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { Client, GatewayIntentBits, MessageFlags, type ChatInputCommandInteraction, type Interaction, type TextChannel } from 'discord.js'
 import { P } from '../src/access.ts'
+import { loadConfig } from '../src/config.ts'
+import { Hub } from '../src/hub.ts'
+import { PrivateReplies } from '../vendor/discord-digital-twin/src/private-replies.ts'
 import { pairedDevice, startTestHub, waitFor, TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let bot: Client
 let phone: TestDevice
 let general: TextChannel
+let counting: ChatInputCommandInteraction | undefined
+const checkLogin = [{ type: 1, components: [{ type: 2, style: 3, label: 'Check login', custom_id: 'check-login' }] }] as const
+const signIn = { type: 2, style: 3, label: 'Sign in', custom_id: 'login_start:anthropic' } as const
 
 beforeAll(async () => {
   t = await startTestHub()
@@ -26,15 +34,25 @@ beforeAll(async () => {
   await bot.application!.commands.create({ name: 'model', description: 'pick a model' }, t.config.guildId)
   await bot.application!.commands.create({ name: 'slow', description: 'deferred' }, t.config.guildId)
   await bot.application!.commands.create({ name: 'receipt', description: 'private result' }, t.config.guildId)
+  await bot.application!.commands.create({ name: 'count', description: 'a private result that takes long' }, t.config.guildId)
+  await bot.application!.commands.create({ name: 'login', description: 'a link that lets in' }, t.config.guildId)
   bot.on('interactionCreate', async (interaction) => {
     if (interaction.isButton() && interaction.customId === 'confirm-receipt') return void (await interaction.update({ content: 'Selection saved', components: [] }))
+    if (interaction.isButton() && interaction.customId === 'login_start:anthropic') { await interaction.deferReply({ flags: MessageFlags.Ephemeral }); return void (await interaction.editReply({ content: 'https://example.com/device\nCode: WXYZ-9876', components: checkLogin })) }
+    if (interaction.isButton() && interaction.customId === 'check-login') return void (await interaction.reply({ flags: MessageFlags.Ephemeral, content: 'Not yet. Type ABCD-1234 there.', components: checkLogin }))
     if (interaction.isUserSelectMenu()) return void (await interaction.reply(`picked user ${interaction.users.first()?.username}`))
     if (interaction.isChannelSelectMenu()) return void (await interaction.reply(`picked channel ${interaction.channels.first()?.id}`))
     if (!interaction.isChatInputCommand()) return
     if (interaction.commandName === 'receipt') {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral })
-      await interaction.editReply({ content: 'Account summary', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Confirm', custom_id: 'confirm-receipt' }] }] })
+      await interaction.editReply({ content: 'Account summary', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Confirm', custom_id: 'confirm-receipt' }, signIn] }] })
       await interaction.followUp({ flags: MessageFlags.Ephemeral, content: 'Receipt details' })
+    } else if (interaction.commandName === 'count') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral })
+      counting = interaction
+    } else if (interaction.commandName === 'login') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral })
+      await interaction.editReply({ content: 'https://example.com/device\nCode: ABCD-1234', components: checkLogin })
     } else if (interaction.commandName === 'model') await interaction.reply('Current model: opus')
     else {
       await interaction.deferReply()
@@ -237,3 +255,74 @@ test('command options keep Discord\'s limits, and a user or role option names a 
   await phone.json('/client/interactions', { method: 'POST', json: { type: 'select', channelId: general.id, messageId: sent.id, customId: 'who', values: [stranger] } })
   await waitFor(async () => (await phone.json(`/client/channels/${general.id}/messages`)).messages.find((m: { content: string }) => m.content === 'picked user undefined'))
 })
+
+test('a reply only the caller sees is there for a quarter of an hour, whichever hub has it by then', () => {
+  vi.useFakeTimers()
+  try {
+    const gone: string[] = [], replies = () => new PrivateReplies((_, m, removed) => void (removed && gone.push(m.id)))
+    const user = { id: '7', username: 'reader' } as never, first = replies(), next = replies()
+    const said = first.create({ id: '5', type: 2, name: 'receipt', user }, user, '9', '3', { content: 'Account summary' })
+    vi.advanceTimersByTime(10 * 60_000)
+    next.hold(JSON.parse(JSON.stringify(first.leave())) as ReturnType<PrivateReplies['leave']>)
+    first.clear()
+    vi.advanceTimersByTime(4 * 60_000)
+    expect(next.list('7', '9')).toEqual([said])
+    expect(next.list('8', '9'), 'for nobody else').toEqual([])
+    const rows = next.leave()
+    vi.advanceTimersByTime(61_000)
+    expect(next.list('7', '9')).toEqual([])
+    expect(gone).toEqual([said.id])
+    const late = replies()
+    late.hold(rows)
+    expect(late.list('7', '9'), 'older than that when it is taken').toEqual([])
+  } finally { vi.useRealTimers() }
+})
+
+// Every update restarts the hub, with the bot running on.
+test('replies only the caller sees outlast a restart of the hub: the bot answers one after it, he dismisses another; a login goes', async () => {
+  const mine = async () => (await phone.json<{ privateReplies: Array<{ id: string; flags: number; content: string }> }>(`/client/channels/${general.id}/messages`)).privateReplies
+  const run = (name: string) => phone.json('/client/commands', { method: 'POST', json: { channelId: general.id, name } })
+  const had = (await mine()).length
+  await run('receipt')
+  await waitFor(async () => (await mine()).length === had + 2)
+  await run('login')
+  await waitFor(async () => (await mine()).some((m) => m.content.includes('ABCD-1234')))
+  // "Sign in" under a message for everybody, and in what another command brought.
+  const notice = await general.send({ content: 'A sign-in ends', components: [{ type: 1, components: [signIn] }] })
+  for (const [n, messageId] of [notice.id, (await mine()).findLast((m) => m.content === 'Account summary')!.id].entries()) {
+    await phone.json('/client/interactions', { method: 'POST', json: { type: 'button', channelId: general.id, messageId, customId: signIn.custom_id } })
+    await waitFor(async () => (await mine()).filter((m) => m.content.includes('WXYZ-9876')).length === n + 1)
+  }
+  // A press in it, and one in what that brought.
+  for (const presses of [1, 2]) {
+    await phone.json('/client/interactions', { method: 'POST', json: { type: 'button', channelId: general.id, messageId: (await mine()).findLast((m) => m.content.includes('ABCD-1234'))!.id, customId: 'check-login' } })
+    await waitFor(async () => (await mine()).filter((m) => m.content.startsWith('Not yet')).length === presses)
+  }
+  const counts = async () => { counting = undefined; await run('count'); await waitFor(() => counting); return (await mine()).at(-1)! }
+  const last = await counts(), waits = await counts()
+  expect(last.flags & waits.flags & MessageFlags.Loading).not.toBe(0)
+
+  // The bot's answer to one is among the last requests, which are answered as the doors close.
+  const { port, options: { webDir }, twin } = t.hub, { cookie } = phone, close = twin.closeDoors.bind(twin), replies = twin.privateReplies!
+  twin.closeDoors = async (how) => {
+    if (how?.drainMs) replies.edit(replies.forUser(t.config.ownerUserId, general.id, last.id)!, { content: 'Forty' })
+    await close(how)
+  }
+  const before = (await mine()).filter((m) => !/ABCD-1234|WXYZ-9876/.test(m.content)), summary = before.findLast((m) => m.content === 'Account summary')!
+  expect(before).toHaveLength(had + 4)
+  await t.hub.stop()
+  const left = fs.readFileSync(path.join(t.paths.root, 'carried.json'), 'utf8')
+  expect(left).toContain('Account summary')
+  expect(left, 'a login on the disk').not.toContain('ABCD-1234')
+  expect(left, 'a sign-in from its button on the disk').not.toContain('WXYZ-9876')
+  t.hub = new Hub({ paths: t.paths, config: loadConfig(t.paths)!, port, webDir })
+  await t.hub.start()
+  phone = new TestDevice(t.hub)
+  phone.cookie = cookie
+  expect(await mine()).toEqual(before.map((m) => (m.id === last.id ? { ...m, content: 'Forty', flags: MessageFlags.Ephemeral, edited_timestamp: null } : m)))
+
+  await counting!.editReply('Forty-one')
+  expect((await mine()).find((m) => m.id === waits.id)).toMatchObject({ content: 'Forty-one', flags: MessageFlags.Ephemeral })
+  expect((await phone.fetch(`/client/channels/${general.id}/private-replies/${summary.id}`, { method: 'DELETE' })).ok).toBe(true)
+  expect((await mine()).map((m) => m.id)).toEqual(before.map((m) => m.id).filter((id) => id !== summary.id))
+}, 30_000)

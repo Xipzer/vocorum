@@ -333,8 +333,13 @@ test('vocorum start does what an update left for it before the hub runs: the cop
     const hub = new DatabaseSync(path.join(t.paths.root, 'hub.db'))
     hub.exec(`PRAGMA user_version = ${DATA_SHAPE + 1}`)
     hub.close()
+    // What the hub before left for the next one is off the disk then too, with what was half written.
+    const left = () => fs.readdirSync(t.paths.root).filter((name) => name.startsWith('carried.json'))
+    fs.writeFileSync(path.join(t.paths.root, 'carried.json.1.tmp'), '{"v":2,"replies":[{"mess')
+    expect(left()).toEqual(['carried.json', 'carried.json.1.tmp'])
     expect(await started()).toMatch(/^hub\.db was written by a newer version of the hub \(data shape 2; this version knows up to 1\)\. It does not start on it\./)
     expect(startRefused(t.paths)).toMatchObject({ shape: DATA_SHAPE + 1, knows: DATA_SHAPE })
+    expect(left()).toEqual([])
   } finally {
     await t.cleanup()
   }

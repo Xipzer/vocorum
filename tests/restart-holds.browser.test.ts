@@ -48,6 +48,18 @@ test.skipIf(!ready)('a phone: Back after a restart brings the list a message was
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: a reply only he can see stands in the chat as it did`, async () => {
+  const p = await f.page(size), replies = f.hub.twin.privateReplies!
+  const user = { id: f.owner, username: 'owner' } as never
+  const said = replies.create({ id: '5', type: 2, name: 'tides', user }, f.demo.bot.user!.toJSON() as never, home, f.demo.bot.user!.id, { content: 'High water at six, low water at noon' })
+  try {
+    const hub = await hubGap(f, p)
+    await f.go(p, `#/c/${home}`)
+    await p.locator('.private-reply', { hasText: 'low water at noon' }).waitFor()
+    expect(await hub.restart('.private-reply .ephemeral')).toEqual([expect.stringContaining('Only you can see this')])
+  } finally { replies.remove(said.id); await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('a computer: "Remove previews" asked before a restart is answered after it', async () => {
   const p = await f.page('desktop')
   try {

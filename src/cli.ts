@@ -345,13 +345,15 @@ async function main() {
       // The folder is this start's before an update's databases are copied or put back in it.
       const { holdFolder } = await import('./folder-owner.ts')
       holdFolder(paths)
+      // Before anything that can fail: what the last hub left is off the disk whatever becomes of this start.
+      const left = (await import('./carried.ts')).pickUp(paths)
       // What an update left for this start: copy the databases before a new version opens them,
       // or put them back after one failed. When that cannot be done whole, the hub does not start.
       const { beforeStart, leaveHelper } = await import('./update-stage.ts')
       await leaveHelper(paths).catch((error: Error) => console.error(`vocorum: ${error.message}`))
       for (const line of await beforeStart(paths)) console.log(`vocorum: ${line}`)
       const { Hub } = await import('./hub.ts')
-      const hub = new Hub({ paths, config })
+      const hub = new Hub({ paths, config, left })
       // A bug in one request must not take every bot and device down with it.
       process.on('uncaughtException', (error) => console.error('[vocorum] uncaught', error))
       process.on('unhandledRejection', (error) => console.error('[vocorum] unhandled rejection', error))

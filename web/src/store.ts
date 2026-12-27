@@ -4716,7 +4716,7 @@ class Store {
     for (const id of this.shown.keys()) if (this.data.linked[id] || this.data.links[id]) links.add(id)
     const from = this.data.accessVersion, to = (from ?? 0) + 1
     if (start) this.start = { from, to }
-    this.set({ accessVersion: to, opened: {}, privateReplies: {} })
+    this.set({ accessVersion: to, opened: {} })
     if (!start) this.askBeside()
     const beside = [...this.beside]
     forgetMissingImages()

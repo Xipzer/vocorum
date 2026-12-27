@@ -78,7 +78,7 @@ import { live, startsWithComputer } from './gets.ts'
 import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
-import { Carried } from './carried.ts'
+import { Carried, pickUp, type Left } from './carried.ts'
 import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
 import { MachineLive } from './machine-live.ts'
@@ -195,6 +195,8 @@ export function assertLoopback(host: string) {
 export type HubOptions = {
   paths: HubPaths
   config: HubConfig
+  /** What the last hub left (carried.ts), where its file was picked up before this hub was made. */
+  left?: Left | null
   /** How long what the last hub knew stands for a bot that does not come back (tests). */
   holdMs?: number
   /** How long a silent computer is believed (thread-activity.ts; tests). */
@@ -651,6 +653,7 @@ export class Hub {
     // The folder is this hub's before anything in it is touched (folder-owner.ts): what asks whether
     // a hub runs here finds it while its port is still closed, and a second hub stops here.
     holdFolder(this.options.paths)
+    const left = this.options.left === undefined ? pickUp(this.options.paths) : this.options.left
     fs.mkdirSync(this.options.paths.attachments, { recursive: true, mode: 0o700 })
     // With VOCORUM_DEBUG=1, how long each start step took (remote machines wait for the last one).
     const timed = async (name: string, step: () => unknown) => {
@@ -713,7 +716,7 @@ export class Hub {
     // said, the port stays closed and the start fails.
     const charge = this.charge = Charge.of(this.options.paths)
     this.unguard = charge?.guard() ?? null
-    this.carried.take()
+    this.carried.take(left)
     // Whoever comes back from an update asks at once what runs now, and for its screens.
     await timed('update', () => settled)
     this.uiBundles.start()
@@ -823,6 +826,7 @@ export class Hub {
     // side: a bot drops what it was sending, an app waits its longest retry delay.)
     this.carried.leave()
     await Promise.all([this.privateListener?.pause(DRAIN_MS), this.twin.closeDoors({ drainMs: DRAIN_MS })])
+    this.carried.leaveReplies()
     await Promise.all([this.events.close(GRACE_MS, { update: this.updates.installing() }), this.twin.closeDoors({ graceMs: GRACE_MS })])
     for (const extension of [...this.extensions].reverse()) {
       try {
