@@ -50,7 +50,7 @@ if team:
         },
         NAME: {
             "type": "app-extension", "platform": "iOS",
-            "sources": [{"path": "../../alerts/ios/Service.swift"}, {"path": "../../alerts/ios/Locked.swift"}, {"path": "../../photos/ios/Sources/Kept.swift"}],
+            "sources": [{"path": "../../alerts/ios/Service.swift"}, {"path": "../../photos/ios/Sources/Locked.swift"}, {"path": "../../photos/ios/Sources/Kept.swift"}, {"path": "../../photos/ios/Sources/Number.swift"}],
             "info": {"path": f"{NAME}/Info.plist", "properties": info},
             "entitlements": {"path": f"{NAME}/{NAME}.entitlements", "properties": {"keychain-access-groups": [GROUP]}},
             "settings": {"base": settings},
@@ -59,9 +59,10 @@ if team:
 }, indent=2))
 subprocess.run(["xcodegen", "generate", "--quiet", "--spec", "alerts.json"], cwd=gen, check=True)
 
-# The app says it was built with this by naming the group (Kept.swift).
+# The app says it was built with this by naming the group (Kept.swift), and Apple may wake it for the red number (Push.swift).
 plist = root / "Info.ios.plist"
 words = plistlib.loads(plist.read_bytes())
 words["VocorumAlertGroup"] = GROUP
+words["UIBackgroundModes"] = sorted({*words.get("UIBackgroundModes", []), "remote-notification"})
 plist.write_bytes(plistlib.dumps(words))
 print(f"alerts through Apple: {NAME} added to {app}")

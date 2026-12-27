@@ -223,11 +223,14 @@ impl Shown {
     (new, new && on)
   }
 
-  /// The app's first word on a connection. `badge`: it takes the hub's own number (waits.rs), on a computer.
-  fn hello(&self, kept: Vec<String>) -> Value {
-    let mut d = json!({ "v": 1, "shown": self.with(kept) });
-    if cfg!(desktop) {
+  /// The app's first word on a connection.
+  fn hello(&self, kept: Kept) -> Value {
+    let mut d = json!({ "v": 1, "shown": self.with(kept.ids) });
+    if kept.badge {
       d["badge"] = json!(1);
+    }
+    if !kept.numbers.is_empty() {
+      d["numbers"] = json!(kept.numbers);
     }
     json!({ "op": "alerts.hello", "d": d })
   }
@@ -239,6 +242,17 @@ impl Shown {
     ids.extend(self.0.iter().cloned());
     ids.split_off(ids.len().saturating_sub(Self::MOST))
   }
+}
+
+/// What this device tells a hub of its alerts as a connection begins.
+#[derive(Default)]
+pub struct Kept {
+  /// Alerts shown, by the hub's ids, that are kept outside the app.
+  pub ids: Vec<String>,
+  /// It shows the hub's own number (waits.rs).
+  pub badge: bool,
+  /// When it set each number that came through Apple: its place in the hub's row, and milliseconds.
+  pub numbers: Vec<[i64; 2]>,
 }
 
 /// Alerts are shown in the order they came, also when one waits for its picture: "Missed call" takes the place of the call.
@@ -506,6 +520,7 @@ impl Events {
     if let Some(outbox) = &self.0.lock().await.outbox {
       let _ = outbox.send(json!({ "op": "alerts.address", "d": address }).to_string());
     }
+    crate::photos::icon_number(&home.app);
   }
 
   // The window was closed to the tray (true) or opened again.
@@ -806,9 +821,9 @@ impl Events {
     let doubt = Arc::new(Notify::new());
     // First of all what this device has shown: the first focus is what makes the hub tell what it still owes.
     #[cfg(target_os = "ios")]
-    let kept = crate::photos::alerts_shown(&home.app).await;
+    let kept = crate::photos::alerts_kept(home).await;
     #[cfg(not(target_os = "ios"))]
-    let kept = Vec::new();
+    let kept = Kept { badge: cfg!(desktop), ..Default::default() };
     {
       let mut inner = self.0.lock().await;
       let _ = tx.send(inner.shown.hello(kept).to_string());
@@ -950,6 +965,10 @@ impl Events {
     }
     if kind == "BADGE" {
       drop(inner);
+      #[cfg(target_os = "ios")]
+      if let Ok(mut order) = home.order.lock() {
+        *order = frame.pointer("/d/order").and_then(Value::as_i64);
+      }
       if let Some(count) = frame.pointer("/d/count").and_then(Value::as_u64) {
         waits::heard(home, Said::Hub(count.min(1_000_000) as u32));
       }
@@ -1399,7 +1418,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, rest, retry, set_alerts, still_restarting, toast_place, toast_xml, way_out, Events, Heard, Inner, Message, Notify, Outage, Shown, Turns, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY, reads};
+  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, rest, retry, set_alerts, still_restarting, toast_place, toast_xml, way_out, Events, Heard, Inner, Kept, Message, Notify, Outage, Shown, Turns, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY, reads};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
@@ -2049,10 +2068,14 @@ mod tests {
   }
 
   #[test]
-  fn a_computers_app_asks_for_the_hubs_number() {
+  fn an_app_says_whether_it_shows_the_hubs_number_and_when_it_set_those_from_apple() {
     let mut shown = Shown::default();
     shown.add("a");
-    assert_eq!(shown.hello(Vec::new()), json!({ "op": "alerts.hello", "d": { "v": 1, "shown": ["a"], "badge": 1 } }));
+    let hello = |kept| shown.hello(kept)["d"].clone();
+    assert_eq!(hello(Kept { badge: true, ..Default::default() }), json!({ "v": 1, "shown": ["a"], "badge": 1 }));
+    assert_eq!(hello(Kept::default()), json!({ "v": 1, "shown": ["a"] }));
+    let numbers = vec![[1_766_784_000_001, 1_766_784_000_500]];
+    assert_eq!(hello(Kept { ids: vec!["b".into()], badge: true, numbers }), json!({ "v": 1, "shown": ["b", "a"], "badge": 1, "numbers": [[1_766_784_000_001_i64, 1_766_784_000_500_i64]] }));
   }
 
   #[test]

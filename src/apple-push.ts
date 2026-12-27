@@ -168,7 +168,7 @@ export class ApplePush {
   }
 }
 
-// The locked part of an alert (alerts/ios/Locked.swift opens it), always as long as any other. Every one
+// The locked part of an alert (photos/ios/Sources/Locked.swift opens it), always as long as any other. Every one
 // has an id, by which the app knows it when it comes another way too; one that is not owed gets its own.
 export function lock(payload: Record<string, unknown>, target: { p256dh: string; auth: string }) {
   const words = { v: 1, alert_id: crypto.randomUUID(), sound: 'default', ...payload }

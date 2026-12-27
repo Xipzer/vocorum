@@ -18,7 +18,12 @@ final class Service: UNNotificationServiceExtension {
     content.title = words.title
     content.body = words.body
     content.threadIdentifier = words.place ?? ""
-    if let badge = words.badge { content.badge = NSNumber(value: badge) }
+    // An older one than what stands there leaves the icon as it is; the alert itself is shown.
+    var number = kept.number()
+    if let badge = words.badge, let order = words.order, number.came(badge, order: order) {
+      kept.keep(number)
+      content.badge = number.inAlert.map { NSNumber(value: $0) }
+    }
     // Where a tap goes and what it is about, in the place AlertTaps.swift reads it for the app's own alerts.
     var extra: [String: String] = ["alert_id": words.alert_id, "kind": words.kind]
     extra["tag"] = words.tag

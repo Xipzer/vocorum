@@ -25,7 +25,7 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
     #if targetEnvironment(simulator)
     // For tests (tests/apps-e2e/ios-alerts.ts): alerts allowed without the question, which no script can answer.
     if ProcessInfo.processInfo.environment["VOCORUM_E2E_ALERTS"] != nil {
-      center.requestAuthorization(options: [.provisional, .alert, .sound]) { _, _ in }
+      center.requestAuthorization(options: [.provisional, .badge, .alert, .sound]) { _, _ in }
     }
     #endif
     if center.delegate === self { return }
@@ -73,6 +73,20 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
     center.getDeliveredNotifications { there in
       let its = there.filter { (Self.extra($0, of: hub)?["alert_id"] as? String).map(ids.contains) ?? false }
       if !its.isEmpty { center.removeDeliveredNotifications(withIdentifiers: its.map { $0.request.identifier }) }
+    }
+  }
+
+  // What he has read of his own hub's chats, on whichever device: {chat: message}. One that names no message stays.
+  func over(read: [String: String], done: @escaping () -> Void) {
+    if read.isEmpty { return done() }
+    let center = UNUserNotificationCenter.current()
+    center.getDeliveredNotifications { there in
+      let its = there.filter {
+        guard let extra = Self.extra($0, of: ""), let chat = extra["channel_id"] as? String, let upTo = read[chat] else { return false }
+        return Number.over(extra["message_id"] as? String, read: upTo)
+      }
+      if !its.isEmpty { center.removeDeliveredNotifications(withIdentifiers: its.map { $0.request.identifier }) }
+      done()
     }
   }
 

@@ -54,7 +54,25 @@ struct Kept {
 
   // Alerts turned off on this device, or the hub forgotten.
   func forget() {
-    for account in ["device", "shown"] { SecItemDelete(query(account) as CFDictionary) }
+    for account in ["device", "shown", "number"] { SecItemDelete(query(account) as CFDictionary) }
+  }
+
+  // The red number, as it was set last (Number.swift).
+  func number() -> Number { read("number").flatMap { try? JSONDecoder().decode(Number.self, from: $0) } ?? Number() }
+
+  func keep(_ number: Number) {
+    if let data = try? JSONEncoder().encode(number) { write("number", data) }
+  }
+
+  // When the numbers from Apple were set, once: the hub is told now.
+  func numberTimes() -> [[Int]] {
+    var number = self.number()
+    let times = number.times
+    if !times.isEmpty {
+      number.times = []
+      keep(number)
+    }
+    return times
   }
 
   // Ids of alerts already shown, newest last. The app tells the hub, which stops owing them.

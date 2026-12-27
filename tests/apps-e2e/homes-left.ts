@@ -15,8 +15,9 @@ import { his, line } from './homes-away.ts'
 import { IOS_SAID } from './ios.ts'
 import { photoSays } from './photo-says.ts'
 import type { Kit } from './homes.ts'
+import { HAND, startHand } from './ios-hand.ts'
 
-const mac = process.env['VOCORUM_E2E_MAC'] ?? 'mac', HAND = '/tmp/vocorum-ios-hand'
+const mac = process.env['VOCORUM_E2E_MAC'] ?? 'mac'
 /** 1 Mbit/s, a phone's line on a bad day; and one for a film. */
 const WEAK = 125_000, GOOD = 4_000_000
 type Way = 'another app in front' | 'the phone locked'
@@ -28,10 +29,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]!.split('|') : ['']
 
   // The phone's side button (ios-hand).
-  execFileSync('ssh', [mac, `rm -rf ${HAND}; mkdir -p ${HAND}/asks; tar -xf - -C ${HAND}`], { input: execFileSync('tar', ['-cf', '-', '-C', path.join(import.meta.dirname, 'ios-hand'), '.']) })
-  sh(`export PATH=/opt/homebrew/bin:$PATH; cd ${HAND}; xcodegen generate -q </dev/null
-    /usr/bin/lockf -k "$HOME/vocorum-staging.noindex/heavy.lock" xcodebuild build-for-testing -project Hand.xcodeproj -scheme Hand -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO </dev/null >build.log 2>&1 || { grep error: build.log | head -5 >&2; exit 1; }
-    TEST_RUNNER_HAND=${HAND}/asks xcodebuild test-without-building -project Hand.xcodeproj -scheme Hand -destination "id=$udid" -derivedDataPath dd </dev/null >test.log 2>&1 &`)
+  startHand(sh, mac)
   await until('the hand', () => sh(`ls ${HAND}/asks`).includes('ready'), 180)
   const locked = () => sh('xcrun simctl spawn "$udid" notifyutil -g com.apple.springboard.lockstate').endsWith(' 1')
 

@@ -115,8 +115,16 @@ struct AlertsThere: Encodable {
   let alerts: [[String: String]]
 }
 
-struct AlertIds: Encodable {
+struct AlertsKept: Encodable {
+  let built: Bool
   let ids: [String]
+  let numbers: [[Int]]
+}
+
+struct NumberArgs: Decodable {
+  let own: Int?
+  let others: Int?
+  let order: Int?
 }
 
 struct AlertNew: Encodable {
@@ -222,8 +230,20 @@ class PhotosPlugin: Plugin {
     invoke.resolve(AlertPlace(built: true, address: nil))
   }
 
-  @objc public func alertsShown(_ invoke: Invoke) {
-    invoke.resolve(AlertIds(ids: Kept()?.shown() ?? []))
+  // For the hub, as a connection begins. `on`: it is his own hub's, which alone is told when its numbers were set.
+  @objc public func alertsShown(_ invoke: Invoke) throws {
+    let own = try invoke.parseArgs(AlertArgs.self).on ?? false
+    // Where the number is set too (Icon.swift): each reads what is kept and writes it back.
+    DispatchQueue.main.async {
+      let kept = Kept()
+      invoke.resolve(AlertsKept(built: kept != nil, ids: kept?.shown() ?? [], numbers: own ? kept?.numberTimes() ?? [] : []))
+    }
+  }
+
+  @objc public func iconNumber(_ invoke: Invoke) throws {
+    let number = try invoke.parseArgs(NumberArgs.self)
+    Icon.known(own: number.own, others: number.others, order: number.order)
+    invoke.resolve()
   }
 
   @objc public func alertShown(_ invoke: Invoke) throws {
@@ -857,5 +877,6 @@ func initPlugin() -> Plugin {
   Glides.beforeWebViews()
   // Before the app has finished starting, so the tap that started it is heard (AlertTaps.swift).
   AlertTaps.shared.install()
+  Push.shared.start()
   return PhotosPlugin()
 }

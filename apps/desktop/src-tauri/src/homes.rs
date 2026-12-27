@@ -160,6 +160,10 @@ impl Home {
       title: Mutex::new(None),
       unread: Default::default(),
       told: Mutex::new(None),
+      #[cfg(target_os = "ios")]
+      counted: Default::default(),
+      #[cfg(target_os = "ios")]
+      order: Mutex::new(None),
       says_stays: Mutex::new(None),
       left_at: Mutex::new(None),
       #[cfg(desktop)]

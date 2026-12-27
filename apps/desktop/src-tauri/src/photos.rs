@@ -535,13 +535,40 @@ mod ios {
     answer.map_err(|e| e.to_string()).and_then(|a| a).map_err(|e| eprintln!("[vocorum] {command}: {e}")).ok()
   }
 
-  /// The alerts shown on this device, by the hub's ids, oldest first.
-  pub async fn alerts_shown(app: &AppHandle) -> Vec<String> {
+  /// What the hub is told as a connection begins.
+  pub async fn alerts_kept(home: &crate::homes::Home) -> crate::events::Kept {
     #[derive(Deserialize)]
-    struct Ids {
+    struct There {
+      built: bool,
       ids: Vec<String>,
+      numbers: Vec<[i64; 2]>,
     }
-    soon::<Ids>(app, "alertsShown", json!({})).await.map(|i| i.ids).unwrap_or_default()
+    let there = soon::<There>(&home.app, "alertsShown", json!({ "on": home.is_own() })).await;
+    // No answer in time: a hub that once heard "no number" would forget what this device's page has said.
+    there.map_or(crate::events::Kept { badge: true, ..Default::default() }, |t| crate::events::Kept { badge: t.built, ids: t.ids, numbers: t.numbers })
+  }
+
+  /// The red number on the icon: what waits at all hubs, as it is when its turn comes.
+  pub fn icon_number(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+      let _turn = TURN.lock().await;
+      // None: not known yet since the start, so what stood there stays.
+      let (mut own, mut others, mut order) = (Some(0), Some(0u32), None);
+      for home in crate::homes::shell(&app).all().into_iter().filter(|home| home.signed_in().is_some()) {
+        let waits = home.counted.load(Ordering::Acquire).then(|| home.unread.load(Ordering::Acquire));
+        if home.is_own() {
+          (own, order) = (waits, home.order.lock().ok().and_then(|mut order| order.take()));
+        } else {
+          others = others.zip(waits).map(|(others, waits)| others.saturating_add(waits));
+        }
+      }
+      if let Err(error) = call::<Value>(&app, "iconNumber", json!({ "own": own, "others": others, "order": order })).await {
+        eprintln!("[vocorum] the number on the icon: {error}");
+      }
+    });
   }
 
   /// Takes the id as shown. False when Apple brought this alert already.
@@ -691,7 +718,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_over, alerts_read, alerts_shown, alerts_there, memory_warnings, ready};
+pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_over, alerts_read, alerts_kept, alerts_there, icon_number, memory_warnings, ready};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

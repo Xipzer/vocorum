@@ -148,6 +148,12 @@ pub struct State {
   unread: std::sync::atomic::AtomicU32,
   // The number this hub said last, on the connection there is now (waits.rs).
   told: Mutex<Option<u32>>,
+  // Whether the page or the hub has said a number since the start, and the place of the hub's last one in its row, until the
+  // icon has it (photos.rs icon_number).
+  #[cfg(target_os = "ios")]
+  counted: std::sync::atomic::AtomicBool,
+  #[cfg(target_os = "ios")]
+  order: Mutex<Option<i64>>,
   says_stays: Mutex<Option<hubs::Stays>>,
   left_at: Mutex<Option<std::time::Instant>>,
   // Its page has a file on the way to the hub (closing.rs).

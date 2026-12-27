@@ -1,6 +1,8 @@
 // Where Apple reaches this device, for alerts that come while Vocorum sleeps. The app asks Apple for the
 // address at each start, as Apple advises, and the hub is told it with the key alerts are locked to
-// (events.rs tell_address). The alerts themselves are opened by the extension (alerts/ios/Service.swift).
+// (events.rs tell_address). The alerts themselves are opened by the extension (alerts/ios/Service.swift). A red number with
+// nothing to show wakes the app itself, also one that iOS had ended: then no page and no connection are made (crates/tao
+// waits until the app comes to the front), and what is below here does it alone.
 //
 // Only an app built with that extension does any of this: its Info.plist names the Keychain group the two
 // share (Kept.swift). Any other app answers "not built", and asks Apple nothing.
@@ -46,11 +48,28 @@ final class Push {
     }
   }
 
+  // As the app starts, whoever starts it.
+  func start() {
+    guard Kept() != nil else { return }
+    NotificationCenter.default.addObserver(forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: nil) { _ in
+      _ = self.hear()
+      // Without a page yet, a tap on an alert may be what brings the app to the front.
+      AlertTaps.shared.install()
+      #if targetEnvironment(simulator)
+      // For tests (tests/apps-e2e/ios-alerts.ts): no push that shows nothing reaches an app there, so it comes with the start.
+      if let text = ProcessInfo.processInfo.environment["VOCORUM_E2E_PUSH"], let push = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] {
+        UIApplication.shared.delegate?.application?(UIApplication.shared, didReceiveRemoteNotification: push) { _ in NSLog("[vocorum] the push was seen to") }
+      }
+      #endif
+    }
+  }
+
   func stop(_ kept: Kept) {
     DispatchQueue.main.async {
       UIApplication.shared.unregisterForRemoteNotifications()
       self.answer(nil)
       kept.forget()
+      Icon.clear()
     }
   }
 
@@ -70,7 +89,7 @@ final class Push {
   }
 
   // Apple gives the address to the app delegate only, and that is the window library's own object, which
-  // does not take it: it is given the two methods here.
+  // does not take it: it is given the three methods here.
   private func hear() -> Bool {
     if ready { return true }
     guard let delegate = UIApplication.shared.delegate, let kind = object_getClass(delegate) else { return false }
@@ -81,9 +100,17 @@ final class Push {
       NSLog("[vocorum] Apple gives no address for alerts: \(error.domain) \(error.code)")
       self.answer(nil)
     }
+    let woken: @convention(block) (AnyObject, UIApplication, NSDictionary, @escaping (UInt) -> Void) -> Void = { _, _, info, done in
+      let answer = { DispatchQueue.main.async { done(UIBackgroundFetchResult.newData.rawValue) } }
+      guard let text = info["w"] as? String, let message = Data(base64Encoded: text) else { return answer() }
+      Icon.came(message, done: answer)
+    }
     ready =
       class_addMethod(kind, #selector(UIApplicationDelegate.application(_:didRegisterForRemoteNotificationsWithDeviceToken:)), imp_implementationWithBlock(got), "v@:@@")
       && class_addMethod(kind, #selector(UIApplicationDelegate.application(_:didFailToRegisterForRemoteNotificationsWithError:)), imp_implementationWithBlock(failed), "v@:@@")
+      && class_addMethod(kind, #selector(UIApplicationDelegate.application(_:didReceiveRemoteNotification:fetchCompletionHandler:)), imp_implementationWithBlock(woken), "v@:@@@?")
+    // UIKit asks a delegate what it takes as it is set.
+    if ready { UIApplication.shared.delegate = delegate }
     return ready
   }
 

@@ -222,6 +222,8 @@ pub fn changed(app: &AppHandle) {
       home.eval("window.dispatchEvent(new Event('vocorum-hubs'))");
     }
   }
+  #[cfg(target_os = "ios")]
+  crate::photos::icon_number(app);
 }
 
 /// Shows `home`'s page: loads it if it has none, and lets the others rest or run behind it.

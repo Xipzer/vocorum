@@ -78,10 +78,19 @@ pub fn heard(home: &Home, said: Said) {
     let now = home.unread.load(Ordering::Acquire);
     let next = next(now, &mut told, said, counts, home.signed_in().is_some());
     home.unread.store(next, Ordering::Release);
+    #[cfg(target_os = "ios")]
+    if matches!(said, Said::Page(_) | Said::Hub(_)) {
+      home.counted.store(true, Ordering::Release);
+    }
     next != now
   };
   if changed {
-    crate::hubs::changed(&home.app);
+    return crate::hubs::changed(&home.app);
+  }
+  // While the app slept Apple may have put another number on the icon.
+  #[cfg(target_os = "ios")]
+  if matches!(said, Said::Page(_) | Said::Hub(_)) {
+    crate::photos::icon_number(&home.app);
   }
 }
 

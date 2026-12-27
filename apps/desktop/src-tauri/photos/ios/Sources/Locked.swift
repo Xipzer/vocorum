@@ -17,6 +17,7 @@ struct AlertWords: Decodable, Equatable {
   let message_id: String?
   let url: String?
   let badge: Int?
+  let order: Int?
   let sound: String?
 
   // Where a tap goes: its chat, or the page it names where it is about none ("/#/x/usage" is "x:usage", place.rs).
@@ -54,6 +55,11 @@ enum Locked {
     // The words end at the last byte that is not zero, which is 2 in a message's last record; zeros fill it up.
     guard let end = plain.lastIndex(where: { $0 != 0 }), plain[end] == 2 else { return nil }
     return Data(plain[..<end])
+  }
+
+  static func number(_ message: Data, device: P256.KeyAgreement.PrivateKey, secret: Data) -> NumberWords? {
+    guard let plain = open(message, device: device, secret: secret), let words = try? JSONDecoder().decode(NumberWords.self, from: plain), words.v == version else { return nil }
+    return words
   }
 
   static func words(_ message: Data, device: P256.KeyAgreement.PrivateKey, secret: Data) -> AlertWords? {
