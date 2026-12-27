@@ -16,7 +16,7 @@ function fixture() {
     iconNumbers: { heard: () => {}, beside: async () => new Map(), showed() {}, took: () => {} },
     guests: { is: () => false, tells: () => true, alerted: () => [], place: (_: string, where: unknown) => where },
     access: { listed: vi.fn(async () => true), view: async () => ({ listed: new Map([['101', 1n]]) }), isCurrent: () => true },
-    store: { notificationSettings: async () => ({}), notificationSettingsNow: () => ({}),
+    store: { proveAlert: async () => {}, notificationSettings: async () => ({}), notificationSettingsNow: () => ({}),
       currentAppSession: () => true, currentSubscription: (s: typeof subscriptions[number]) => subscriptions.includes(s),
       pushSubscriptions: async () => subscriptions, listDevices: async () => listed, db: { execute: async () => ({}), batch: async () => ({}) } },
   } as unknown as Hub
