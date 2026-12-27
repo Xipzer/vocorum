@@ -10,10 +10,11 @@ import { hubReached, letGoAside, putAside } from './away-files.ts'
 import { hold } from './busy.ts'
 import { onBytesLost } from './device-db.ts'
 import { byName, leaves, leftMoved } from './left-behind.ts'
-import { createDraftFiles, uploadedAs, uploadName, type DraftFile, type Fetched } from './draft.ts'
+import { createDraftFiles, sends, uploadedAs, uploadName, type DraftFile, type Fetched } from './draft.ts'
 import { haptic } from './haptics.ts'
 import { holdPlace, ended, keepVoice } from './voice-outbox.ts'
 import * as outbox from './outbox.ts'
+import { atRest, goesSmall, isLarge, isPhoto, lineSpeed, LONGEST, onSizeChange, shrunk, WEAK, wentUp } from './photo-size.ts'
 import { photoLibrary, THUMB } from './photos.ts'
 import { cameUp, forgetSent, goingUp, keepPicture, letGo, seenSize, uploadId, uploadKey } from './sent-files.ts'
 import { store } from './store.ts'
@@ -34,9 +35,9 @@ const takenOut = (what: Parameters<typeof api.letGo>[0]) => {
   owed.add(what)
   void api.letGo(what).then(() => owed.delete(what), (e) => { if (!outbox.unreached(e)) owed.delete(what) })
 }
-// Bytes in a second. Below it, or not known yet, a photo that lies in the box goes only while he waits for nothing else.
-const WEAK = 1_000_000
-let line: number | undefined
+// On a line below WEAK, or not known yet, a photo that lies in the box goes only while he waits for nothing else.
+let edits = false
+let sizes = false
 let readies = false
 let keeps = false
 const AGAIN_AFTER = 400
@@ -48,21 +49,43 @@ const measured = (progress: (part: number) => void) => {
   let at = performance.now(), had = 0
   return (part: number, bytes: number) => {
     const now = performance.now(), more = part * bytes - had
-    if (had && more > 0) line = more / Math.max(1, now - at) * 1000
+    if (had && more > 0) wentUp(more, now - at)
     at = now
     had = part * bytes
     progress(part)
   }
 }
 
+const LONG_ENOUGH = 256 * 1024
+const timed = async <T>(bytes: number, up: () => Promise<T>) => {
+  const from = performance.now(), answer = await up()
+  if (bytes > LONG_ENOUGH) wentUp(bytes, performance.now() - from)
+  return answer
+}
+
+// A picture the page has says no size of its own before it is read: a small one is none of these.
+const HEAVY = 1_500_000
+// One that is only in iCloud is fetched first: past this it goes as it is, and the next one is made.
+const MADE_MS = 10_000
+const small = {
+  wants: (u: DraftFile) => (u.library ? (edits || sizes) && u.library.kind === 'image' && isLarge(u.library) && isPhoto(u.name) : Boolean(u.file && u.file.size > HEAVY && isPhoto(u.file.name))) && goesSmall(),
+  by: (u: DraftFile) => sizes && Boolean(u.library),
+  make: async (u: DraftFile) => {
+    if (u.file) return shrunk(u.file, u.name, true)
+    await atRest(() => [...carried.values()].some((c) => c.files.some((f) => f.key === u.key)))
+    const picture = await (await photoLibrary())?.edit?.(u.library!.id, u.name, LONGEST, AbortSignal.timeout(MADE_MS))
+    return picture ? await shrunk(picture, u.name) ?? picture : null
+  },
+}
+
 const inParts = (key: string, name: string) => (store.data.state?.features?.includes(PARTS) ? partsKey(key, name) : undefined)
 
 export const draftFiles = createDraftFiles({
   uploaded: () => haptic('soft'),
-  upload: (file, filename, progress, stop, key, begun, note) => api.upload(file, filename, note, progress, stop, note && !store.data.state?.features?.includes(VOICE_IN_PARTS) ? undefined : inParts(key, filename), (upload, have) => {
+  upload: (file, filename, progress, stop, key, begun, note) => timed(file.size, () => api.upload(file, filename, note, progress, stop, note && !store.data.state?.features?.includes(VOICE_IN_PARTS) ? undefined : inParts(key, filename), (upload, have) => {
     hubReached(upload, have)
     begun(upload)
-  }),
+  })),
   freed: (key) => freed(outbox.sender(), key) ?? sentMeanwhile(key),
   fetchBack: async (a, bytes): Promise<Fetched> => {
     try {
@@ -88,9 +111,10 @@ export const draftFiles = createDraftFiles({
   },
   gone: tellFilesGone,
   rests: () => keeps,
+  small,
   // The app hears first what lies in the boxes, and prepares it (`tellReady`).
   later: (run) => void window.setTimeout(run, SETTLED_AFTER),
-  ahead: () => readies && letsGo() && store.data.online && !document.hidden && !(waitedFor() && (line ?? 0) < WEAK),
+  ahead: () => readies && letsGo() && store.data.online && !document.hidden && !(waitedFor() && (lineSpeed() ?? 0) < WEAK),
   letGo: (what) => { if (letsGo()) takenOut(what) },
   stale: (a) => Date.now() - snowflakeTime(a.id) > STALE_AFTER,
   // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
@@ -106,7 +130,7 @@ export const draftFiles = createDraftFiles({
   unreached: outbox.unreached,
   library: async () => {
     const library = await photoLibrary()
-    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key, begun) => library.upload(id, filename, measured(progress), inParts(key, filename), begun) }
+    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key, begun, less) => library.upload(id, filename, measured(progress), inParts(key, filename), begun, less) }
   },
 })
 
@@ -119,25 +143,31 @@ function tellReady() {
   telling = true
   void photoLibrary().then((library) => {
     telling = false
+    if (library && !edits && !sizes) {
+      edits = Boolean(library.edit)
+      sizes = Boolean(library.sizes)
+      if (edits || sizes) draftFiles.ahead()
+    }
     if (!readies && library?.ready) {
       readies = true
       keeps = Boolean(library.keeps)
       draftFiles.ahead()
     }
-    const ids = draftFiles.libraryIds(), is = JSON.stringify(ids)
+    const ids = draftFiles.libraryIds(), less = sizes && goesSmall(), is = JSON.stringify([less, ids])
     if (!library?.ready || is === ready) return
     ready = is
-    return library.ready(ids)
+    return library.ready(ids, less)
   }).catch(() => { telling = false })
 }
 draftFiles.subscribe(tellReady)
+onSizeChange(tellReady)
 tellReady()
 
 let again: number | undefined
 onWaitedFor(() => {
   window.clearTimeout(again)
   if (!waitedFor()) again = window.setTimeout(draftFiles.ahead, AGAIN_AFTER)
-  else if ((line ?? 0) < WEAK) draftFiles.rest()
+  else if ((lineSpeed() ?? 0) < WEAK) draftFiles.rest()
 })
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => (document.hidden ? draftFiles.leave() : draftFiles.ahead()))
 onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
@@ -153,7 +183,7 @@ const sizeOf = (u: DraftFile) => {
   return at && { width: at.width!, height: at.height! }
 }
 const sent = (u: DraftFile): outbox.SentFile => ({
-  key: u.key, filename: uploadName(u), size: u.file?.size ?? u.there?.at.size ?? 0,
+  key: u.key, filename: uploadName(u), size: sends(u)?.size ?? u.there?.at.size ?? 0,
   ...((u.file?.type || u.there?.file.type || u.library) && { content_type: u.file?.type || u.there?.file.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
   ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }),
   ...sizeOf(u), ...(u.note && { duration_secs: u.note.durationSecs, waveform: u.note.waveform }),
@@ -222,7 +252,8 @@ leaves('typed', () => {
     return u && (u.attachment?.id ?? byName(nameOf(u)))
   }).map(({ keys, ...m }) => ({ ...m, files: keys.flatMap((key) => {
     const u = draftFiles.find(key)
-    return u?.file && !u.attachment ? [{ key: nameOf(u), filename: uploadName(u), type: u.file.type || 'application/octet-stream', bytes: u.file, ...(u.note && { voice: u.note }) }] : []
+    const bytes = u && sends(u)
+    return bytes && !u.attachment ? [{ key: nameOf(u), filename: uploadName(u), type: bytes.type || 'application/octet-stream', bytes, ...(u.note && { voice: u.note }) }] : []
   }) }))
 })
 
@@ -344,8 +375,9 @@ function tell(nonce: string, c: Carried, now: DraftFile[]) {
 }
 // What the page sends itself, the app sends on when the page stands still.
 function aside(c: Carried, now: DraftFile[]) {
-  for (const { upload, attachment, file } of now) {
+  for (const { upload, attachment, ...u } of now) {
     if (!upload) continue
+    const file = sends(u)
     if (attachment) {
       if (c.aside?.delete(upload)) void letGoAside(upload).catch(() => {})
     } else if (file) {
@@ -448,8 +480,8 @@ function stateOf(m: Message): SendingFiles | null {
   const was = states.get(m.attachments)
   if (was && was.files.length === files.length && was.files.every((u, i) => u === files[i])) return was
   // A photo of the phone's library says how far it is, not how big.
-  const size = files.every((u) => u.file) ? files.reduce((n, u) => n + u.file!.size, 0) : 0
-  const sent = files.reduce((n, u) => n + (u.file?.size ?? 0) * progressOf(u), 0)
+  const size = files.every(sends) ? files.reduce((n, u) => n + sends(u)!.size, 0) : 0
+  const sent = files.reduce((n, u) => n + (sends(u)?.size ?? 0) * progressOf(u), 0)
   const left = files.filter((u) => !u.attachment)
   const state = {
     files, size, sent, total: files.length, done: files.length - left.length,

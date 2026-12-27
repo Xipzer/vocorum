@@ -14,6 +14,7 @@ import { CreateChannelDialog } from './CreateChannel.tsx'
 import { useWorksIn } from './channel-agent.ts'
 import { joiningOffered } from './busy-contract.ts'
 import { joinsSends, setJoinsSends } from './join.ts'
+import { setUploadQuality, uploadQuality, type UploadQuality } from './photo-size.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Outlines } from './Outlines.tsx'
@@ -1884,6 +1885,11 @@ function KeybindsPage() {
   )
 }
 
+const UPLOAD_QUALITIES: Array<{ id: UploadQuality; label: string }> = [
+  { id: 'auto', label: 'Automatic' },
+  { id: 'best', label: 'Best quality' },
+  { id: 'saver', label: 'Data saver' },
+]
 function AdvancedPage() {
   const [on, setOn] = useState(developerMode)
   const noAgents = useStore(agentless)
@@ -1891,6 +1897,8 @@ function AdvancedPage() {
   const [joins, setJoins] = useState(joinsSends)
   const held = useHeldCount()
   const joining = useStore((d) => joiningOffered(d.state))
+  const touch = useMediaQuery('(pointer: coarse)')
+  const [quality, setQuality] = useState(uploadQuality)
   return (
     <Page title="Advanced">
       <Group>
@@ -1902,6 +1910,9 @@ function AdvancedPage() {
         </Item>}
         {joining && !noAgents && <Item label="Join messages sent within seconds" note="Read together after the agent’s current step. Only the Stop button stops it at once.">
           <Switch label="Join messages sent within seconds" checked={joins} onChange={(v) => { setJoinsSends(v); setJoins(v) }} />
+        </Item>}
+        {touch && <Item stack label="Image Upload Quality" note="Automatic sends large photos smaller on mobile data, and as they are on Wi-Fi.">
+          <Radios name="image-quality" label="Image Upload Quality" value={quality} options={UPLOAD_QUALITIES} onChange={(q) => { setUploadQuality(q); setQuality(q) }} />
         </Item>}
         <Item label="Developer Mode" note="Adds Copy Message ID and the like to menus.">
           <Switch label="Developer Mode" checked={on} onChange={(v) => { setDeveloperMode(v); setOn(v) }} />
@@ -1927,7 +1938,7 @@ const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink activity colours working waiting dots blurple amber chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations tips hints help visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push notifications this device test custom settings mute' },
-  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'send unsent messages when the hub is back waiting retry automatically offline hold join messages sent within seconds developer mode copy message id' },
+  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'send unsent messages when the hub is back waiting retry automatically offline hold join messages sent within seconds image upload quality photo data saver mobile data developer mode copy message id' },
   { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'voice calls mute microphone deafen noise suppression input audio output sound speaker headphones play videos when opened playback' },
   { id: 'keybinds', label: 'Keybinds', icon: 'keyboard', keywords: 'keyboard shortcuts keys hotkeys' },
   { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update the hub automatically version' },

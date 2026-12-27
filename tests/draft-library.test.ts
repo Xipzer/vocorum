@@ -3,20 +3,33 @@
 // the hub and says how far it is, one removed on its way is stopped, and after a relaunch they
 // come back by id if the library still has them.
 import { expect, test } from 'vitest'
-import { awaitsSend, createDraftFiles, uploading, type Fetched, type KeptFile } from '../web/src/draft.ts'
+import { awaitsSend, createDraftFiles, uploading, type DraftFile, type Fetched, type KeptFile } from '../web/src/draft.ts'
 import type { Attachment } from '../web/src/api.ts'
 
 const photo = (id: string, name = `${id}.jpg`) => ({ id, kind: 'image' as const, width: 3024, height: 4032, name })
 
-function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null; offline?: boolean; ahead?: { may: boolean; rests?: boolean } } = {}) {
+function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null; offline?: boolean; ahead?: { may: boolean; rests?: boolean }; mobile?: { on: boolean; app?: true } } = {}) {
   const disk = opts.disk ?? new Map<string, KeptFile[]>()
   const hub = opts.hub ?? new Set<string>()
   const there = opts.library === undefined ? new Set(['a', 'b', 'c']) : opts.library
-  const going: Array<{ id: string; filename: string; progress: (part: number) => void; finish: () => void; fail: (reason: string) => void; cancelled: boolean; kept?: boolean; end: () => void }> = [], slow = { on: false }
+  const going: Array<{ id: string; filename: string; key: string; less: boolean; progress: (part: number) => void; finish: () => void; fail: (reason: string) => void; cancelled: boolean; kept?: boolean; end: () => void }> = [], slow = { on: false }
   const lost: string[] = [], letGo: unknown[] = [], stale = new Set<string>()
+  const pages: Array<{ size: number; filename: string; key: string; finish: () => void }> = [], makes: Array<{ id: string; done: (size: number) => void }> = []
   let n = 0
   const files = createDraftFiles({
-    upload: async () => { throw new Error('no file is uploaded from the page here') },
+    upload: async (file, filename, _progress, _stop, key, begun) => {
+      if (!opts.mobile) throw new Error('no file is uploaded from the page here')
+      await Promise.resolve()
+      begun(`page-${key}`)
+      const at = await new Promise<string>((finish) => pages.push({ size: file.size, filename, key, finish: () => finish(String(++n)) }))
+      hub.add(at)
+      return { id: at, filename, size: file.size, url: `/attachments/${at}/${filename}` }
+    },
+    ...(opts.mobile && { small: {
+      wants: () => opts.mobile!.on,
+      by: () => Boolean(opts.mobile!.app),
+      make: (u: DraftFile) => new Promise<File | null>((resolve) => makes.push({ id: u.library!.id, done: (size) => resolve(size ? new File([new Uint8Array(size)], u.name, { type: 'image/jpeg', lastModified: 7 }) : null) })),
+    } }),
     fetchBack: async (a): Promise<Fetched> => (hub.has(a.id) ? new Blob() : null),
     keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) },
     onLost: (_d, name) => lost.push(name),
@@ -25,7 +38,7 @@ function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; librar
     library: async () => there && {
       thumb: (id) => `/app/photos/thumb/${id}?w=256`,
       still: async (ids) => ids.filter((id) => there.has(id)),
-      upload: (id, filename, progress, _key, begun) => {
+      upload: (id, filename, progress, key, begun, less) => {
         let finish = () => {}, fail = (_reason: string) => {}
         const done = new Promise<Attachment>((resolve, reject) => {
           finish = () => { const at = String(++n); hub.add(at); resolve({ id: at, filename, size: 1, url: `/attachments/${at}/${filename}` }) }
@@ -33,7 +46,7 @@ function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; librar
         })
         let end = () => {}
         const ended = slow.on ? new Promise<void>((resolve) => { end = resolve }) : undefined
-        const entry: (typeof going)[number] = { id, filename, progress, finish, fail, cancelled: false, end }
+        const entry: (typeof going)[number] = { id, filename, key, less, progress, finish, fail, cancelled: false, end }
         going.push(entry)
         begun(`up-${id}`)
         return { done, ...(ended && { ended }), cancel: (keep) => { Object.assign(entry, { cancelled: true, kept: Boolean(keep) }); fail('cancelled') } }
@@ -41,7 +54,7 @@ function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; librar
     },
   })
   const settle = () => new Promise((r) => setTimeout(r, 0))
-  return { files, disk, hub, going, lost, letGo, stale, slow, settle }
+  return { files, disk, hub, going, lost, letGo, stale, slow, settle, pages, makes }
 }
 
 test('progress belongs only to the live upload, never a failed, retried or completed attempt', async () => {
@@ -509,4 +522,122 @@ test('while the app is not through with a try, neither the next one of that file
   s.going[1]!.end()
   await s.settle()
   expect(s.letGo).toEqual([{ upload: 'up-a' }])
+})
+
+test('on mobile data a photo is made smaller as it is picked, one after the other, and goes up from the page', async () => {
+  const s = setup({ mobile: { on: true }, ahead: { may: false } })
+  s.files.addLibraries('draft:a', [{ item: photo('a'), preview: 't' }, { item: photo('b'), preview: 't' }])
+  await s.settle()
+  expect(s.makes.map((m) => m.id)).toEqual(['a'])
+  // The app need not get the originals ready.
+  expect(s.files.libraryIds()).toEqual([])
+  s.makes[0]!.done(900)
+  await s.settle()
+  expect(s.makes.map((m) => m.id)).toEqual(['a', 'b'])
+  const [a] = s.files.list('draft:a')
+  expect([a!.library?.id, a!.small?.size, a!.preview, awaitsSend(a!)]).toEqual(['a', 900, 't', true])
+  s.files.begin('draft:a')
+  await s.settle()
+  s.makes[1]!.done(800)
+  await s.settle()
+  expect(s.pages.map(({ size, filename, key }) => [size, filename, key])).toEqual([[900, 'a.jpg', `${a!.key}:7`], [800, 'b.jpg', `${s.files.list('draft:a')[1]!.key}:7`]])
+  s.pages.forEach((p) => p.finish())
+  await s.settle()
+  expect(s.files.list('draft:a').map((u) => u.attachment?.size)).toEqual([900, 800])
+  expect(s.going).toEqual([])
+})
+
+test('sent, and he leaves before a photo is smaller: the app has it as it is; one that is, goes on as such', async () => {
+  const s = setup({ mobile: { on: true }, ahead: { may: false } })
+  s.files.addLibraries('draft:a', [{ item: photo('a'), preview: 't' }, { item: photo('b'), preview: 't' }, { item: photo('c'), preview: 't' }])
+  await s.settle()
+  s.makes[0]!.done(900)
+  await s.settle()
+  void s.files.move('draft:a', 'send:1', s.files.list('draft:a'))
+  s.files.begin('send:1')
+  await s.settle()
+  s.files.leave()
+  await s.settle()
+  expect(s.pages.map((p) => p.size)).toEqual([900])
+  expect(s.going.map((g) => g.id).sort()).toEqual(['b', 'c'])
+  expect(s.files.libraryIds()).toEqual(['b', 'c'])
+  // What was still being made changes nothing any more.
+  s.makes[1]!.done(800)
+  await s.settle()
+  expect(s.files.list('send:1').map((u) => u.small?.size)).toEqual([900, undefined, undefined])
+  expect(s.pages.length).toBe(1)
+})
+
+test('one still in the box when he leaves is made smaller all the same', async () => {
+  const s = setup({ mobile: { on: true }, ahead: { may: false } })
+  s.files.addLibrary('draft:a', photo('a'), 't')
+  await s.settle()
+  s.files.leave()
+  s.makes[0]!.done(900)
+  await s.settle()
+  expect(s.files.list('draft:a')[0]!.small?.size).toBe(900)
+  expect(s.going).toEqual([])
+})
+
+test('a photo goes on as it began, whatever the network is by then, also after a restart', async () => {
+  const mobile = { on: false }, s = setup({ mobile, ahead: { may: true } })
+  s.files.addLibrary('draft:a', photo('a'), 't')
+  await s.settle()
+  expect(s.going.map((g) => g.id)).toEqual(['a'])
+  mobile.on = true
+  s.files.rest()
+  s.files.ahead()
+  await s.settle()
+  await s.files.flushed()
+  expect([s.makes.length, s.pages.length]).toEqual([0, 0])
+  const after = setup({ disk: s.disk, mobile, ahead: { may: true } })
+  await after.files.restore('draft:a')
+  await after.settle()
+  expect([after.makes.length, after.going.map((g) => g.id)]).toEqual([0, ['a']])
+})
+
+test('a smaller one is kept with its bytes and goes on under the same name after a restart', async () => {
+  const mobile = { on: true }, s = setup({ mobile, ahead: { may: false } })
+  s.files.addLibrary('draft:a', photo('a'), 't')
+  await s.settle()
+  s.makes[0]!.done(900)
+  await s.settle()
+  await s.files.flushed()
+  const { key } = s.files.list('draft:a')[0]!
+  mobile.on = false
+  const after = setup({ disk: s.disk, mobile, ahead: { may: false } })
+  await after.files.restore('draft:a')
+  expect(after.files.list('draft:a').map((u) => [u.library?.id, u.small?.size])).toEqual([['a', 900]])
+  after.files.begin('draft:a')
+  await after.settle()
+  expect(after.pages.map((p) => p.key)).toEqual([`${key}:7`])
+  expect(after.going).toEqual([])
+})
+
+test('one that cannot be made smaller goes as it is, and one taken out meanwhile not at all', async () => {
+  const s = setup({ mobile: { on: true }, ahead: { may: false } })
+  s.files.addLibraries('draft:a', [{ item: photo('a'), preview: 't' }, { item: photo('b'), preview: 't' }])
+  await s.settle()
+  s.files.begin('draft:a')
+  s.files.remove('draft:a', [s.files.list('draft:a')[1]!.key])
+  s.makes[0]!.done(0)
+  await s.settle()
+  expect(s.going.map((g) => g.id)).toEqual(['a'])
+  s.makes[1]?.done(800)
+  await s.settle()
+  expect([s.pages.length, s.files.list('draft:a').length]).toEqual([0, 1])
+})
+
+test('an app that makes them smaller itself is asked to, under a name of its own, and the same again after a restart', async () => {
+  const mobile = { on: true, app: true as const }, s = setup({ mobile, ahead: { may: true } })
+  s.files.addLibrary('draft:a', photo('a'), 't')
+  await s.settle()
+  const { key } = s.files.list('draft:a')[0]!
+  expect([s.makes.length, s.going.map((g) => [g.less, g.key])]).toEqual([0, [[true, `${key}:less`]]])
+  expect(s.files.libraryIds()).toEqual(['a'])
+  await s.files.flushed()
+  const after = setup({ disk: s.disk, mobile: { on: false }, ahead: { may: true } })
+  await after.files.restore('draft:a')
+  await after.settle()
+  expect(after.going.map((g) => [g.less, g.key])).toEqual([[true, `${key}:less`]])
 })

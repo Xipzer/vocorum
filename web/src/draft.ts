@@ -146,12 +146,12 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  `retryAt`: while it waits, when its timer tries again by itself (performance.now(): a clock corrected meanwhile moves nothing).
  *  `upload`: the hub's name for its upload on its way, where it has one (upload-parts.ts).
  *  `there`: what it is and where the hub has it, for one whose bytes could not be asked for yet, or that goes up again under a new name. */
-export type DraftFile = { key: string; file?: File; there?: { file: NonNullable<KeptFile['file']>; at: Attachment }; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; upload?: string; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean; /** A voice note, which its message sends with its other files. */ note?: Spoken }
+export type DraftFile = { key: string; file?: File; /** The same picture made smaller, which goes up in its place (photo-size.ts). */ small?: File; /** The app makes it smaller on its way. */ less?: true; /** Goes up as it is: begun so, or it could not be made smaller. */ whole?: true; there?: { file: NonNullable<KeptFile['file']>; at: Attachment }; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; upload?: string; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean; /** A voice note, which its message sends with its other files. */ note?: Spoken }
 /** What a reload finds of it. No bytes: no room to keep them, it comes back from the hub. */
-export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; /** The device has its bytes, also while it does not give them. */ ref?: string; attachment?: Attachment; /** The hub has it under the name from before: it goes up again. */ renamed?: true; library?: LibraryItem; note?: Spoken }
+export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; /** The device has its bytes, also while it does not give them. */ ref?: string; attachment?: Attachment; /** The hub has it under the name from before: it goes up again. */ renamed?: true; library?: LibraryItem; less?: true; whole?: true; note?: Spoken }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
  *  still there, and the upload of one, with a way to stop it. */
-export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void, key: string, begun: (upload: string) => void) => { done: Promise<Attachment>; /** When nothing of it is under way any more, which can be after `done`. */ ended?: Promise<void>; /** `keep`: it goes on later. */ cancel: (keep?: boolean) => void } }
+export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void, key: string, begun: (upload: string) => void, less: boolean) => { done: Promise<Attachment>; /** When nothing of it is under way any more, which can be after `done`. */ ended?: Promise<void>; /** `keep`: it goes on later. */ cancel: (keep?: boolean) => void } }
 /** `mine`: whether this page has had that file in the draft. One it never had is another window's, and stays. */
 export type FileKeep = {
   load: (draft: string) => Promise<KeptFile[] | undefined>
@@ -167,8 +167,10 @@ export const DRAFT_KEPT_MAX = 25 * 1024 * 1024
 
 /** What an upload of it is known by on this device: an edited picture keeps its key, and with the time of its bytes one never
  *  goes on where another stopped. A photo of the phone's library the app names by its bytes as well. */
-export const uploadedAs = (u: Pick<DraftFile, 'key' | 'library' | 'file' | 'there'>) => (u.library ? u.key : `${u.key}:${(u.file ?? u.there!.file).lastModified}`)
-export const uploadName = (u: Pick<DraftFile, 'name' | 'spoiler'>) => (u.spoiler ? `SPOILER_${u.name}` : u.name)
+export const uploadedAs = (u: Pick<DraftFile, 'key' | 'library' | 'file' | 'small' | 'less' | 'there'>) => (u.library && !u.small ? u.key + (u.less ? ':less' : '') : `${u.key}:${(sends(u) ?? u.there!.file).lastModified}`)
+export const uploadName = ({ name, spoiler, small }: Pick<DraftFile, 'name' | 'spoiler' | 'small'>) => (spoiler ? 'SPOILER_' : '') + (small ? name.replace(/\.hei[cf]$/i, '.jpg') : name)
+/** The bytes of it that this page has and sends. */
+export const sends = (u: Pick<DraftFile, 'file' | 'small'>) => u.small ?? u.file
 /** image, video, or what its type says. */
 export const fileKind = (u: DraftFile) => u.library?.kind ?? (u.file ?? u.there?.file)?.type.split('/')[0] ?? ''
 /** A library item the box says nothing of: not at the hub yet, and nobody waits for it before Send. */
@@ -214,6 +216,8 @@ export function createDraftFiles(deps: {
   letGo?: (what: { attachment: string } | { upload: string }) => void
   /** Whether the hub may have forgotten a photo that lay in a box as long as this one. */
   stale?: (a: Attachment) => boolean
+  /** Pictures that go up smaller: whether this one would now, and the smaller one, or nothing where that does not work out. */
+  small?: { wants: (u: DraftFile) => boolean; make: (u: DraftFile) => Promise<File | null>; /** Whether the app makes this one smaller itself. */ by?: (u: DraftFile) => boolean }
   /** The bytes the device can still give to kept files; undefined where it does not say. */
   room?: () => Promise<number | undefined>
 }) {
@@ -236,9 +240,10 @@ export function createDraftFiles(deps: {
   // The bytes of a file that waits for the hub: by its next try the picked one may be moved, deleted or written
   // to (a screenshot dragged from its corner, a log an agent still writes), and then it cannot be read any more.
   const copies = new Map<string, Blob>()
-  const copy = (draft: string, { key, file }: DraftFile) => {
+  const copy = (draft: string, u: DraftFile) => {
+    const { key } = u, file = sends(u)
     if (!file || file.size > FILE_KEPT_MAX || copies.has(key)) return
-    void file.arrayBuffer().then((bytes) => { if (list(home(draft, key)).some((u) => u.key === key && u.file === file && !u.attachment)) copies.set(key, new Blob([bytes], { type: file.type })) }, () => {})
+    void file.arrayBuffer().then((bytes) => { if (list(home(draft, key)).some((u) => u.key === key && sends(u) === file && !u.attachment)) copies.set(key, new Blob([bytes], { type: file.type })) }, () => {})
   }
   // The draft each file is in now: one that moves takes its upload along, which is told of there.
   const homes = new Map<string, string>()
@@ -281,16 +286,18 @@ export function createDraftFiles(deps: {
     const fitting = new Set<string>()
     // The ones the hub does not have yet first: another can come back from there.
     for (const u of [...files.filter((u) => !u.attachment), ...files.filter((u) => u.attachment)]) {
-      if (!u.file || u.file.size > cap.file || total + u.file.size > cap.total) continue
-      total += u.file.size
+      const bytes = sends(u)
+      if (!bytes || bytes.size > cap.file || total + bytes.size > cap.total) continue
+      total += bytes.size
       fitting.add(u.key)
     }
     return files.flatMap((u): KeptFile[] => {
-      const fits = fitting.has(u.key)
+      const fits = fitting.has(u.key), bytes = sends(u)
       if (!fits && !u.library && u.there) return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: u.there.file, attachment: u.attachment ?? u.there.at, ...(!u.attachment && { renamed: true as const }) }]
-      if (!u.file) return u.library ? [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, library: u.library, ...(u.attachment && { attachment: u.attachment }) }] : []
+      if (u.library) return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, library: u.library, ...(u.less && { less: u.less }), ...(u.whole && { whole: u.whole }), ...(u.small && fits && { file: whatOf(u.small), blob: u.small }), ...(u.attachment && { attachment: u.attachment }) }]
+      if (!bytes) return []
       if (!fits && !u.attachment) return []
-      return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: whatOf(u.file), ...(fits && { blob: u.file }), ...(u.attachment && { attachment: u.attachment }), ...(u.note && { note: u.note }) }]
+      return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: whatOf(bytes), ...(fits && { blob: bytes }), ...(u.attachment && { attachment: u.attachment }), ...(u.note && { note: u.note }) }]
     })
   }
   // One write at a time per draft, in order, each with the draft as it is by then; never
@@ -357,13 +364,40 @@ export function createDraftFiles(deps: {
     }
   }
 
+  // The pictures being made smaller, one after the other. `stop`: it goes as it is instead.
+  type Making = { small: Promise<File | null>; stop: () => void }
+  const making = new Map<string, Making>()
+  let made: Promise<unknown> = Promise.resolve()
+  const getsSmall = (u: DraftFile) => !u.small && !u.whole && !u.less && !u.attachment && !u.upload && Boolean(deps.small?.wants(u) && !deps.small.by?.(u))
+  const makeSmall = (draft: string, u: DraftFile) => {
+    const has = making.get(u.key)
+    if (has) return has.small
+    let stop = () => {}
+    const stopped = new Promise<null>((resolve) => { stop = () => resolve(null) })
+    const here = (): boolean => making.get(u.key) === one
+    const turn: Promise<File | null> = made.then(() => (here() ? deps.small!.make(u) : null)).catch(() => null)
+    made = turn
+    const one: Making = { stop, small: Promise.race([turn, stopped]).then((small) => {
+      if (!here()) return null
+      making.delete(u.key)
+      patch(home(draft, u.key), u.key, small ? { small } : { whole: true })
+      return small
+    }) }
+    making.set(u.key, one)
+    return one.small
+  }
+  // At once, not first at Send: he may put the phone away right after it.
+  const prepare = () => {
+    if (deps.small) for (const [draft, files] of drafts) if (!foreign(draft)) for (const u of files) if (u.library && getsSmall(u)) void makeSmall(draft, u)
+  }
+
   // One at a time, a photo before a film and the newest first, as the app prepares them, and nothing beside what he sends
   // or has just added.
   const next = () => {
     if (ahead.size || !deps.ahead?.()) return
     const mine = [...drafts].flatMap(([draft, files]) => (foreign(draft) ? [] : files.map((u) => ({ draft, u }))))
     if (mine.some(({ u }) => uploading(u) || u.waiting)) return
-    const lying = mine.filter(({ draft, u }) => draft.startsWith('draft:') && awaitsSend(u) && !jobs.has(u.key) && !refused.has(u.key))
+    const lying = mine.filter(({ draft, u }) => draft.startsWith('draft:') && awaitsSend(u) && !jobs.has(u.key) && !refused.has(u.key) && !making.has(u.key))
     const one = lying.findLast(({ u }) => u.library!.kind === 'image') ?? lying.at(-1)
     if (one) start(one.draft, one.u.key, true, true)
   }
@@ -371,7 +405,7 @@ export function createDraftFiles(deps: {
   const soon = () => {
     if (coming || !deps.ahead) return
     coming = true
-    ;(deps.later ?? queueMicrotask)(() => { coming = false; next() })
+    ;(deps.later ?? queueMicrotask)(() => { coming = false; prepare(); next() })
   }
 
   // How far an upload has gone, shown on its file (by the whole percent) and not kept, while
@@ -389,7 +423,7 @@ export function createDraftFiles(deps: {
     if (still() && files.some((x) => x.key === key && x.upload !== upload)) set(draft, files.map((x) => (x.key === key ? { ...x, upload } : x)), false)
   }
   // A library item goes from the app straight to the hub: its progress shows, and is not kept.
-  const fromLibrary = (draft: string, key: string, item: LibraryItem, filename: string): Promise<Attachment> => {
+  const fromLibrary = (draft: string, key: string, item: LibraryItem, filename: string, less: boolean): Promise<Attachment> => {
     let stopped = false
     let stop: ((keep?: boolean) => void) | undefined
     const cancel = (how?: 'gone' | 'rest') => { stopped = true; stop?.(how === 'rest') }
@@ -403,7 +437,7 @@ export function createDraftFiles(deps: {
       await deps.freed?.(key)
       await over(key)
       if (stopped) throw new Error('cancelled')
-      const up = library.upload(item.id, filename, sent, uploadedAs({ key, library: item }), namer(draft, key, still))
+      const up = library.upload(item.id, filename, sent, uploadedAs({ key, library: item, ...(less && { less }) }), namer(draft, key, still), less)
       const ended = (up.ended ?? up.done.then(() => {}, () => {})).then(() => { if (ending.get(key) === ended) ending.delete(key) })
       ending.set(key, ended)
       stop = up.cancel
@@ -444,9 +478,11 @@ export function createDraftFiles(deps: {
     const u = list(draft).find((x) => x.key === key)
     if (!u) return
     halt(key)
+    // Decided once: what the hub has of it is of the one or of the other.
+    const small = getsSmall(u), less = Boolean(u.library && !u.small && !u.whole && (u.less || (deps.small?.wants(u) && deps.small.by?.(u))))
     const waited = timers.get(key)
     if (waited) { clearTimeout(waited.timer); waited.early = false }
-    patch(draft, key, { attachment: undefined, upload: undefined, error: undefined, final: undefined, waiting: undefined, retryAt: undefined, progress: u.library && !lying ? 0 : undefined })
+    patch(draft, key, { attachment: undefined, upload: undefined, error: undefined, final: undefined, waiting: undefined, retryAt: undefined, progress: u.library && !lying ? 0 : undefined, ...(less ? { less: true as const } : deps.small && !u.small && !small && { whole: true as const }) })
     // Nothing is lost with one that lies in the box: it goes on after a restart.
     let release = lying ? undefined : deps.hold?.()
     const mine = { part: 0, sent: () => {
@@ -458,17 +494,22 @@ export function createDraftFiles(deps: {
     if (lying) ahead.set(key, mine)
     const still = () => jobs.get(key) === job, sent = reporter(draft, key, still)
     const stop = new AbortController()
-    if (!u.library) stops.set(key, (how) => stop.abort(how === 'gone' ? DROPPED : undefined))
-    const go = (bytes: Blob) => deps.upload(bytes, uploadName(u), sent, stop, uploadedAs(u), namer(draft, key, still), u.note)
-    const send = (bytes: Blob) => {
+    if (!u.library || u.small || small) stops.set(key, (how) => stop.abort(how === 'gone' ? DROPPED : undefined))
+    const going = () => { if (stop.signal.aborted) throw new Error('cancelled') }
+    const go = (bytes: Blob, as: DraftFile) => deps.upload(bytes, uploadName(as), sent, stop, uploadedAs(as), namer(draft, key, still), u.note)
+    const send = (bytes: Blob, as = u) => {
       const freed = deps.freed?.(key)
-      return freed ? freed.then(() => { if (stop.signal.aborted) throw new Error('cancelled'); return go(bytes) }) : go(bytes)
+      return freed ? freed.then(() => { going(); return go(bytes, as) }) : go(bytes, as)
     }
-    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : u.file ? send(copies.get(key) ?? u.file) : fetched(draft, key).then((bytes) => {
-      if (stop.signal.aborted) throw new Error('cancelled')
+    const whole = () => u.library ? fromLibrary(draft, key, u.library, uploadName(u), less) : u.file ? send(copies.get(key) ?? u.file) : fetched(draft, key).then((bytes) => {
+      going()
       if (!bytes) throw bytes === null ? new Error('The original attachment is no longer available.') : AWAY
       return send(bytes)
-    })).then(
+    })
+    const job: Promise<Attachment | null> = (u.small ? send(copies.get(key) ?? u.small) : small ? makeSmall(draft, u).then((file) => {
+      going()
+      return file ? send(file, { ...u, small: file }) : whole()
+    }) : whole()).then(
       (attachment) => {
         release?.()
         if (jobs.get(key) !== job) return null
@@ -495,7 +536,7 @@ export function createDraftFiles(deps: {
         if (e === AWAY || deps.unreached?.(e)) {
           // Not failed: it waits, and goes again when the hub can be reached. A send waiting on
           // this upload waits on the next one.
-          copy(draft, u)
+          copy(draft, list(home(draft, key)).find((x) => x.key === key) ?? u)
           const was = timers.get(key), now = performance.now()
           // A try an answer brought early has failed too: the timer's own next try stays where it was
           // (and never sooner than the first wait after this one), and no answer brings another before
@@ -511,9 +552,16 @@ export function createDraftFiles(deps: {
           patch(home(draft, key), key, { error: (e instanceof Error && e.message) || 'Upload failed', final: e instanceof UnreadableFile, progress: undefined })
           return null
         }
-        if (!(e instanceof UnreadableFile) || !u.file) return failed()
+        const bytes = sends(list(home(draft, key)).find((x) => x.key === key) ?? u)
+        if (!(e instanceof UnreadableFile) || !bytes) return failed()
+        if (u.library) {
+          // The library has it still.
+          patch(home(draft, key), key, { small: undefined, upload: undefined })
+          start(home(draft, key), key, quiet)
+          return jobs.get(key)!
+        }
         // What the page holds of it cannot be read: the device keeps it too.
-        return keptCopy(home(draft, key), key, copies.get(key) ?? u.file).then((blob) => {
+        return keptCopy(home(draft, key), key, copies.get(key) ?? bytes).then((blob) => {
           if (jobs.get(key) !== job) return null
           if (!blob) return failed()
           copies.set(key, blob)
@@ -537,7 +585,7 @@ export function createDraftFiles(deps: {
     const at = home(draft, key)
     await writes.get(at)
     // Of an edited picture only the bytes of that edit: one that could not be stored left those from before it there.
-    const edit = list(at).find((u) => u.key === key)?.file?.lastModified
+    const now = list(at).find((u) => u.key === key), edit = now && sends(now)?.lastModified
     const blob = (await deps.keep.load(at))?.find((k) => k.key === key && k.file?.lastModified === edit)?.blob
     if (home(draft, key) !== at) return undefined
     if (!blob || (file.size && blob.size !== file.size)) return null
@@ -561,24 +609,27 @@ export function createDraftFiles(deps: {
         return null
       }
       if (attachment && (await deps.fetchBack(attachment, false)) === null) attachment = undefined
-      return { key: k.key, library: k.library, name: k.name, description: k.description, spoiler: k.spoiler, preview: library.thumb(k.library.id), ...(attachment && { attachment }) }
+      const small = blob && k.file && !attachment && !await damaged(blob).catch(() => true) ? fileOf(blob, k.file) : undefined
+      return { key: k.key, library: k.library, name: k.name, description: k.description, spoiler: k.spoiler, preview: library.thumb(k.library.id), ...(small && { small }), ...(k.less && { less: k.less }), ...(k.whole && { whole: k.whole }), ...(attachment && { attachment }) }
     }
     if (!k.file) return null
-    if (k.renamed && attachment) return { key: k.key, there: { file: k.file, at: attachment }, name: k.name, description: k.description, spoiler: k.spoiler }
+    // Its upload may have begun.
+    const whole = deps.small && { whole: true as const }
+    if (k.renamed && attachment) return { ...whole, key: k.key, there: { file: k.file, at: attachment }, name: k.name, description: k.description, spoiler: k.spoiler }
     if (attachment) {
       const gone = !blob || await damaged(blob).catch(() => true)
       const back = await deps.fetchBack(attachment, gone)
       if (back === null) attachment = undefined
       else if (back && gone) blob = back
       // No answer says nothing about the file: it stays, and its bytes come when the hub does.
-      else if (!blob) return { key: k.key, there: { file: k.file, at: attachment }, name: k.name, description: k.description, spoiler: k.spoiler, attachment }
+      else if (!blob) return { ...whole, key: k.key, there: { file: k.file, at: attachment }, name: k.name, description: k.description, spoiler: k.spoiler, attachment }
     }
     if (!blob) {
       deps.onLost?.(draft, k.name)
       return null
     }
     const file = fileOf(blob, k.file)
-    return { key: k.key, file, name: k.name, description: k.description, spoiler: k.spoiler, ...(visual(file.type) && { preview: URL.createObjectURL(file) }), ...(attachment && { attachment }) }
+    return { ...whole, key: k.key, file, name: k.name, description: k.description, spoiler: k.spoiler, ...(visual(file.type) && { preview: URL.createObjectURL(file) }), ...(attachment && { attachment }) }
   }
 
   const api = {
@@ -586,7 +637,7 @@ export function createDraftFiles(deps: {
     find: (key: string) => list(homes.get(key) ?? '').find((u) => u.key === key),
     /** The library's photos that are not at the hub yet, in a box or in a message that goes. The one picked last is last. */
     libraryIds(): string[] {
-      const at = new Map([...drafts].flatMap(([draft, files]) => (foreign(draft) ? [] : files.flatMap((u) => (u.library && !u.attachment ? [[u.key, u.library.id] as const] : [])))))
+      const at = new Map([...drafts].flatMap(([draft, files]) => (foreign(draft) ? [] : files.flatMap((u) => (u.library && !u.attachment && !u.small && !getsSmall(u) ? [[u.key, u.library.id] as const] : [])))))
       return [...new Set([...had].reverse().flatMap((key) => at.get(key) ?? []))].reverse()
     },
     subscribe(listener: () => void) {
@@ -670,8 +721,9 @@ export function createDraftFiles(deps: {
       if (u.file && u.preview) URL.revokeObjectURL(u.preview)
       const name = u.file && file.name !== u.file.name ? file.name : u.name
       copies.delete(key)
+      making.delete(key)
       drop(u)
-      patch(draft, key, { file, there: undefined, library: undefined, name, preview, attachment: undefined, error: undefined, final: undefined, progress: undefined })
+      patch(draft, key, { file, small: undefined, less: undefined, whole: undefined, upload: undefined, there: undefined, library: undefined, name, preview, attachment: undefined, error: undefined, final: undefined, progress: undefined })
       start(draft, key)
     },
     /** Sending: every library item that has not gone up yet starts now, and what goes up already is said from here on.
@@ -699,18 +751,22 @@ export function createDraftFiles(deps: {
     ahead: soon,
     /** It makes room, and goes on from there later. `but`: not one that lies in this draft. */
     rest(but?: string) {
-      if (!deps.rests?.()) return
       for (const key of [...ahead.keys()]) {
         const [draft, files] = [...drafts].find(([, files]) => files.some((u) => u.key === key)) ?? []
-        if (draft !== undefined && draft === but) continue
+        const u = files?.find((u) => u.key === key)
+        // What the page sends itself always can.
+        if ((draft !== undefined && draft === but) || !(deps.rests?.() || u?.small)) continue
         halt(key, 'rest')
-        if (files?.find((u) => u.key === key)?.library?.kind === 'video') refused.add(key)
+        if (u?.library?.kind === 'video') refused.add(key)
       }
     },
     /** He has left without sending: none of it goes on unseen. Where one cannot go on later, a photo well under way goes to
      *  its end, and a film goes at Send. */
     leave() {
-      if (deps.rests?.()) return api.rest()
+      // Sent, and not smaller yet: the app can only go on with it as it is.
+      for (const [key, one] of [...making]) if (homes.get(key)?.startsWith('send:')) one.stop()
+      api.rest()
+      if (deps.rests?.()) return
       for (const key of [...ahead.keys()]) if ([...drafts.values()].flat().find((u) => u.key === key)?.library?.kind === 'video') {
         halt(key)
         refused.add(key)
@@ -723,7 +779,7 @@ export function createDraftFiles(deps: {
       const going = files.map((u) => list(from).find((x) => x.key === u.key) ?? u)
       // A message's own files begin here; a box may have some of its own still to be read back.
       if (!restored.has(to)) to.startsWith('send:') ? restored.set(to, Promise.resolve()) : void api.restore(to)
-      const bytes = going.reduce((sum, u) => sum + (u.file && !u.unsaved ? u.file.size : 0), 0)
+      const bytes = going.reduce((sum, u) => sum + (u.unsaved ? 0 : sends(u)?.size ?? 0), 0)
       // After what each had to write before, and before what each has to write now.
       const next = Promise.all([from, to].flatMap((d) => [writes.get(d), restored.get(d)])).then(() => deps.keep.move?.(from, to, keys)).then(() => {
         held.set(from, Math.max(0, (held.get(from) ?? 0) - bytes))
@@ -778,7 +834,7 @@ export function createDraftFiles(deps: {
         patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, upload: undefined, error: undefined, final: undefined, progress: undefined, waiting: undefined, retryAt: undefined }) })
         return
       }
-      patch(draft, key, { ...change, ...(renamed && u.file && u.attachment && { there: { file: whatOf(u.file), at: u.attachment } }) })
+      patch(draft, key, { ...change, ...(renamed && u.file && u.attachment && { there: { file: whatOf(sends(u)!), at: u.attachment } }) })
       if (renamed) halt(key, 'gone')
       if (renamed || u.error) start(draft, key)
     },

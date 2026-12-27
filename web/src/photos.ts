@@ -35,13 +35,15 @@ export type PhotoLibrary = {
   video?: (id: string) => string
   /** A photo at a size to edit (up to 4096 on its long side), as a file the page holds: only in
    *  an app that lists `photos-edit`. */
-  edit?: (id: string, name: string) => Promise<File>
+  edit?: (id: string, name: string, longest?: number, signal?: AbortSignal) => Promise<File>
   /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1, and of how many bytes. `parts`: as in api.ts `upload`; an app
    *  that cannot go on with one sends it whole. */
-  upload(id: string, filename: string, progress?: (part: number, bytes: number) => void, parts?: string, begun?: (upload: string) => void): PhotoUpload
+  upload(id: string, filename: string, progress?: (part: number, bytes: number) => void, parts?: string, begun?: (upload: string) => void, less?: boolean): PhotoUpload
   /** Told which of them he may send next, the newest last, each time that changes: all, so one not named any more is let
    *  go of. A film is copied and read before its first byte goes, which takes too long for one who leaves as he sends. */
-  ready?: (ids: string[]) => Promise<void>
+  ready?: (ids: string[], less?: boolean) => Promise<void>
+  /** The app itself sends a photo smaller where `less` is asked for, straight from the library. */
+  sizes?: true
   /** An upload stopped to go on later can be begun again at once, and cancelled for good in between. */
   keeps?: true
   /** iOS's own picker, any number; resolves when it closes with what was chosen (none if
@@ -62,6 +64,8 @@ const COMMANDS = {
   ready: 'photos_ready',
 } as const
 const thumbUrl = (id: string, size: number) => `/app/photos/thumb/${encodeURIComponent(id)}?w=${Math.min(512, Math.max(1, Math.round(size)))}`
+/** What a photo is made smaller to on mobile data (photo-size.ts), by the page or by the app. */
+export const SMALLER = { longest: 3840, quality: 0.8 }
 const CANCELLED = 'cancelled'
 
 /** A cancelled upload: nothing to tell the person. */
@@ -118,18 +122,19 @@ function library(features?: string[]): PhotoLibrary {
     recent: async ({ limit, before }) => photos(await invoke(COMMANDS.recent, { limit, ...(before !== undefined && { before }) })),
     get: async (ids) => (ids.length ? photos(await invoke(COMMANDS.get, { ids })) : []),
     ...(features?.includes('photos-pick') && { pick: async () => photos(await invoke(COMMANDS.pick)) }),
-    ...(features?.includes('photos-ready') && { ready: (ids: string[]) => invoke<void>(COMMANDS.ready, { ids }) }),
+    ...(features?.includes('photos-ready') && { ready: (ids: string[], less?: boolean) => invoke<void>(COMMANDS.ready, { ids, ...(less && SMALLER) }) }),
     ...(features?.includes('photos-keep') && { keeps: true }),
+    ...(features?.includes('photos-size') && { sizes: true }),
     thumb: thumbUrl,
     ...(features?.includes('photos-video') && { video: (id: string) => `/app/photos/video/${encodeURIComponent(id)}` }),
     ...(appCan('photos-edit') && {
-      async edit(id: string, name: string) {
-        const r = await fetch(`/app/photos/thumb/${encodeURIComponent(id)}?edit=1&w=4096`)
+      async edit(id: string, name: string, longest = 4096, signal?: AbortSignal) {
+        const r = await fetch(`/app/photos/thumb/${encodeURIComponent(id)}?edit=1&w=${longest}`, { signal })
         if (!r.ok) throw new Error('This photo could not be opened for editing.')
         return new File([await r.blob()], name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() })
       },
     }),
-    upload(id, filename, progress, parts, begun) {
+    upload(id, filename, progress, parts, begun, less) {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
       let stopped = false, still = false, again: boolean | undefined
       // `keep`: it goes again, on from what the hub has of it. Not so when he takes it back.
@@ -155,7 +160,7 @@ function library(features?: string[]): PhotoLibrary {
         }
         if (stopped) throw new Error(CANCELLED)
         asked = true
-        const answer = invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel, ...(parts && { parts }) })
+        const answer = invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel, ...(parts && { parts }), ...(less && SMALLER) })
         void answer.then(over, over)
         return answer
       }).catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : uploadFailure(e) })
