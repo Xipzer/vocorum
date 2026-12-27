@@ -16,7 +16,11 @@ function newest(entry: string): number {
 
 // A run that names its test files and names no browser test does not use the build.
 const named = process.argv.slice(2).filter((arg) => /\.test\.ts$|^tests\//.test(arg))
+const usesRestic = named.length === 0 || named.some((file) => file.includes('night-copy.test'))
 const usesBuild = named.length === 0 || named.some((file) => file.includes('.browser.'))
+
+// The real one, for the nightly backup. No test fetches it: put there once, from its own release page (src/restic.ts names it).
+export const RESTIC = path.join(root, 'node_modules/.cache/restic/restic-0.20.0')
 
 // A tree whose node_modules are borrowed from another one may run that one's Discord server, older or newer than
 // its own: a test then fails, or passes, for code that is not here.
@@ -33,6 +37,7 @@ export default function setup() {
   const borrowed = borrowedTwin(root)
   // The cache keeps where a module was found, also after the link is right again.
   if (borrowed) throw new Error(`node_modules/discord-digital-twin leads to ${borrowed}, which is not the same as vendor/discord-digital-twin here. Link it to ../vendor/discord-digital-twin and delete node_modules/.vitest-cache.`)
+  if (usesRestic && !fs.existsSync(RESTIC)) console.warn(`\nNo restic at ${RESTIC}: the tests of the nightly backup will skip, and nothing of it is tested.\n`)
   if (!usesBuild) return
   const sources = newest(path.join(root, 'web'))
   for (const dir of builds) {

@@ -18,14 +18,14 @@ import { stillRuns } from '../src/folder-owner.ts'
 import { Hub } from '../src/hub.ts'
 import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, readState, tonight, unpack, writeState } from '../src/night-copy.ts'
 import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
+import { RESTIC } from './global-setup.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-night-'))
 const at = (...parts: string[]) => path.join(work, ...parts)
-// The real one, never fetched by a test: put there once, from its own release page (src/restic.ts names it).
-const program = path.resolve(import.meta.dirname, '../node_modules/.cache/restic/restic-0.20.0')
+const program = RESTIC
 const ready = fs.existsSync(program)
 /** A computer that has the program already, and nothing else of a hub. */
 const computer = (root: string) => {
