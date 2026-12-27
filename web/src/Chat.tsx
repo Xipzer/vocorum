@@ -3053,7 +3053,9 @@ export function Chat({
   // Nor across a hole that could not be read, until he moves on himself (left).
   const awaited = useRef(isWaiting)
   awaited.current = (page) => isWaiting(page) || (entering.current && !told) || Boolean(alone.current && page && !reaches(page, onEntry.after!))
-  const left = () => { entering.current = alone.current = false }
+  // He came for one message, and has not moved since. If it is gone, he enters as one who came for none.
+  const cameFor = useRef(hasDestination)
+  const left = () => { entering.current = alone.current = cameFor.current = false }
   const drawn = useRef(false)
   const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && beyond(entry, bound) && !entry.list.some((m) => m.id === bound)))
   // Nothing older or missing is asked for until he is at his place.
@@ -3940,8 +3942,10 @@ export function Chat({
   // One jump at a time: it ends when another starts or the chat closes.
   const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false, opened = false) => {
     if (scroller.current) unfolded(scroller.current)
+    const came = opened && cameFor.current
     left()
     stopGlide(undefined, true)
+    cameFor.current = came
     if (opened) opensAt.current ??= 'place'
     const unseen = opened && !drawn.current
     const mine = jumping.current
@@ -3962,6 +3966,14 @@ export function Chat({
       if (store.data.pendingAccess) waitingJump.current = again
       else again()
       return true
+    }
+    const notHere = (why: string) => {
+      if (cameFor.current) {
+        left()
+        entering.current = !output
+        setOnEntry((now) => ({ ...now }))
+      }
+      failHere(why)
     }
     const page = store.data.messages[channel.id]
     // An incomplete first page says nothing about whether the message exists.
@@ -4021,7 +4033,7 @@ export function Chat({
       } catch (error) {
         if (!retired() && current()) {
           const deniedReply = error instanceof ApiError && error.status === 403 && page.list.some(m => replyTarget(m) === id)
-          failHere(deniedReply ? 'You do not have access to that message.' : 'Could not load that message. Try again.')
+          notHere(deniedReply ? 'You do not have access to that message.' : 'Could not load that message. Try again.')
         }
         return
       }
@@ -4034,9 +4046,9 @@ export function Chat({
       // The chat's first message has no row in this view (a board's carrier, a private reply to
       // someone else): its start is loaded, and the top of it is the first one that is drawn.
       if (top && revealing) return onTop()
-      if (revealing) return failHere('That message is hidden in this view.')
-      if (waits >= 10) return failHere('Could not reach that message. Try again.')
-      return failHere('That message is no longer here')
+      if (revealing) return notHere('That message is hidden in this view.')
+      if (waits >= 10) return notHere('Could not reach that message. Try again.')
+      return notHere('That message is no longer here')
     }
     const pane = scroller.current
     if (!pane?.contains(el)) return
@@ -4053,7 +4065,7 @@ export function Chat({
     const [row, under] = landing(el)
     // The moment is in view with the chat at its newest: he is there.
     if (isMoment(to) && row.getBoundingClientRect().top - pane.getBoundingClientRect().top - fromEnd(pane) >= under) atNewest(unseen)
-    else follow.show(pane, row, under, () => { arrived(opened); opens.current() }, unseen ? 'here' : !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
+    else follow.show(pane, row, under, () => { cameFor.current = false; arrived(opened); opens.current() }, unseen ? 'here' : !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
   useEffect(() => {

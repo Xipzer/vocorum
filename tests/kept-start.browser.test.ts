@@ -346,6 +346,20 @@ test.skipIf(!behaviour)('the message of an alert is waited for while the read th
   expect(await told).toBe('nothing')
 }, 90_000)
 
+test.skipIf(!behaviour)('an alert whose message was taken back says so once the hub is there, and the chat stands at its newest', async () => {
+  const { p, lose, back } = await kept('phone')
+  await p.goto('about:blank'); await lose()
+  const m = await say('Taken back again'), last = await say('The last words')
+  await pairedDevice(f.hub, 'other').then((d) => d.json(`/client/channels/${f.demo.thread.id}/messages/${m.id}`, { method: 'DELETE' }))
+  await p.goto(`${f.origin}/#/c/${f.demo.thread.id}/${m.id}`)
+  await note(p).filter({ hasText: 'Last updated' }).waitFor({ timeout: 9000 })
+  await p.waitForTimeout(1500)
+  await back()
+  await p.getByText('That message is no longer here').first().waitFor({ timeout: 20_000 })
+  await expect.poll(() => p.locator(`#m-${last.id}`).evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight }), { timeout: 6000 }).toBe(true)
+  await p.context().close()
+}, 90_000)
+
 test.skipIf(!behaviour)('an alert of a chat the device does not know yet opens it once the hub is there', async () => {
   const { p, lose, back } = await kept('phone')
   await p.goto('about:blank'); await lose()
