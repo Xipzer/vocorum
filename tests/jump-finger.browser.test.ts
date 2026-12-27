@@ -142,9 +142,9 @@ for (const by of ['finger', 'mouse'] as const) test.skipIf(!behaviour)(`the arro
     await p.waitForTimeout(1500)
     await p.goto('about:blank')
     // Most are steps in one line: the hundred he lands among and the fifty newest are less than a screen, the outlines
-    // that stand for the ones between a little more.
-    await post(100, 15)
-    await post(50)
+    // that stand for the ones between a little more. The newest fold to a screen of rows, or the hub sends the ones above as well.
+    await post(100, 25)
+    await post(50, 5)
     await p.route((url) => url.pathname === `/client/channels/${thread.id}/messages`, async (route) => {
       const asked = new URL(route.request().url()).searchParams
       if (asked.has('before') || asked.has('after')) await landing
