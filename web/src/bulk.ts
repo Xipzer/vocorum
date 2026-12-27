@@ -52,8 +52,8 @@ export const selection = {
     set({ kind, ids: [...new Set([...(state.kind === kind ? state.ids : []), ...order.slice(a, b! + 1)])], anchor })
   },
   /** Rows that left the list (archived, deleted) leave the selection. */
-  keep(ids: Set<string>) {
-    if (state.ids.some((id) => !ids.has(id))) set({ ids: state.ids.filter((id) => ids.has(id)) })
+  keep(there: (id: string) => boolean) {
+    if (!state.ids.every(there)) set({ ids: state.ids.filter(there) })
   },
   clear() {
     if (state.kind) set({ kind: null, ids: [], anchor: null, touch: false })

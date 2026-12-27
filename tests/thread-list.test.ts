@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Channel, SessionSummary } from '../web/src/api.ts'
-import { indexThreads, isActiveThread, RECENT_MINUTES } from '../web/src/thread-list.ts'
+import { indexThreads, isActiveThread, needyThreads, RECENT_MINUTES } from '../web/src/thread-list.ts'
 
 const hour = 3_600_000
 const now = Date.UTC(2025, 5, 1)
@@ -53,4 +53,11 @@ test('active is busy or waiting as the row reads it, not the hub guessing busy f
   expect(isActiveThread(session('idle', { working: true, workers: false, source: 'agent' }))).toBe(true)
   expect(isActiveThread(session('busy', { working: false, workers: false, source: 'agent' }))).toBe(false)
   expect(isActiveThread(session('busy'))).toBe(false)
+})
+
+test('a folded row asks for the threads that wait for him and those that failed, and for no others', () => {
+  const sessions = { a: session('waiting'), b: session('busy'), c: session('failed'), d: session('waiting'), e: session('idle') }
+  expect(needyThreads(sessions)).toEqual({ waiting: ['a', 'd'], failed: ['c'] })
+  expect(needyThreads(sessions)).toBe(needyThreads(sessions))
+  expect(needyThreads({ ...sessions, a: session('idle') })).toEqual({ waiting: ['d'], failed: ['c'] })
 })

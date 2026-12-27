@@ -60,6 +60,7 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
     drag.current = null
   }
   useLayoutEffect(() => clear, [previous.join(), scope, grant, editable, desktop])
+  const made = useRef(new Map<string, { of: unknown[]; pin: Pin }>())
 
   // Ordinary siblings retain their own order. Use this after the list's
   // visibility and folding rules, never as an independent source of rows.
@@ -81,8 +82,17 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
       const live = store.channel(c.id)
       return live && live.parent_id === c.parent_id && live.guild_id === c.guild_id && live.type === c.type
     })
+    // A pin stays the same object while it stands for the same, so a memoised row is not drawn for another's change.
+    const of = [previous, grant, editable, desktop, ...pinned.flatMap(c => [c.id, c.parent_id, c.guild_id, c.type])]
     return (id: string): Pin | undefined => {
       if (!rank.has(id)) return
+      const kept = made.current.get(id)
+      if (kept?.of.length === of.length && kept.of.every((x, i) => x === of[i])) return kept.pin
+      const pin = pinFor(id)
+      made.current.set(id, { of, pin })
+      return pin
+    }
+    function pinFor(id: string): Pin {
       const at = peers.indexOf(id)
       const moves: SheetAction[] = []
       const props: HTMLAttributes<HTMLButtonElement> = {}

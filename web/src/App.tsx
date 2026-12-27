@@ -140,7 +140,7 @@ import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from 
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
 import { foldEnded, lineText, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
-import { activeThreads, indexThreads, isActiveThread, newestThreadFirst, snowflakeTime } from './thread-list.ts'
+import { activeThreads, indexThreads, isActiveThread, newestThreadFirst, snowflakeTime, needyThreads } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
 import { useMessageAge, useThreadAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
@@ -965,6 +965,7 @@ const byFinger = () => finger.matches
 // Memoised: a message anywhere replaces the workspace state and redraws the sidebar, and
 // each row should redraw only when its own thread, session, unread or mention count does.
 const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, pin, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; pin?: Pin; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
+  drawn('list-row')
   // Its own session: one changes with every message of its agent, and only this row shows it.
   const session = useSession(thread.id)
   // Working as the chat says it (working.ts): the run, its live steps or the agent typing. The
@@ -1298,15 +1299,17 @@ function FrameRow({ name }: { name: string }) {
   return <div className="channel frame-row" role="heading" aria-level={4}><span className="hash">#</span><span className="channel-name"><E>{name}</E></span></div>
 }
 
-function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet, onCreate, onMany }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void; onCreate: (spec: Creating) => void; onMany: (scope: Scope) => void }) {
-  const guildId = channel.guild_id ?? store.data.state?.guild.id
-  const manage = can(P.MANAGE_CHANNELS, channel)
-  const parentCategory = channel.parent_id ? store.channel(channel.parent_id) ?? undefined : undefined
+// Memoised as a thread's row is, so what it shows of his rights and his pointer is given to it. Its threads only its menu
+// needs, and asks for then.
+const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, manage, invite, finger, threadsOf, mentions, pin, drag, onOpen, onSheet, onCreate, onMany }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; manage: boolean; invite: boolean; finger: boolean; threadsOf: (channelId: string) => Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void; onCreate: (spec: Creating) => void; onMany: (scope: Scope) => void }) {
+  drawn('list-row')
   const press = usePress((at) => {
+    const guildId = channel.guild_id ?? store.data.state?.guild.id, threads = threadsOf(channel.id)
+    const parentCategory = channel.parent_id ? store.channel(channel.parent_id) ?? undefined : undefined
     const read = readAction(channel.id, threads)
     // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
     const share: SheetAction[] = [
-      ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, leads: true, run: () => sessionActions.settings?.('invite') }] : []),
+      ...(invite ? [{ label: W.inviteToServer, icon: 'invite' as const, leads: true, run: () => sessionActions.settings?.('invite') }] : []),
       ...favouriteActions(channel, pin),
       ...shareAction('channel', channel),
       { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
@@ -1356,13 +1359,13 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   return (
     <button ref={row} data-nav={channel.id} {...(session ? mark : { 'aria-description': mark['aria-description'] })} aria-current={current ? 'page' : undefined} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
-        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
+        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{finger && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {session && state === 'busy' && <BusyHalo />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
-      {canInvite(channel.guild_id) && <span
+      {invite && <span
         className="row-invite"
         role="button"
         tabIndex={-1}
@@ -1375,7 +1378,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
       >
         <Icon name="invite" size={16} />
       </span>}
-      {can(P.MANAGE_CHANNELS, channel) && <span
+      {manage && <span
         className="row-gear"
         role="button"
         tabIndex={-1}
@@ -1390,7 +1393,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
       </span>}
     </button>
   )
-}
+})
 
 // The draggable right edge of a column: invisible until hovered, a hairline while dragging.
 // It lies over the first pixels of the next column, so only a drag and a double click are its own:
@@ -1599,7 +1602,8 @@ function ThreadStarter({ thread }: { thread: Channel }) {
 // Hovering "N older", or a text channel with active threads, previews those threads, as
 // Discord's "More Active Threads" popout does, with See All opening the channel's threads.
 // Pointer devices only; Escape, a scroll or a press closes it. `limit`: Discord's popout lists three.
-function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpen, onSeeAll, children }: { threads: Channel[]; lasts: Record<string, string>; title?: string; limit?: number; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
+// `threads`: one or more, asked for while they are shown.
+function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpen, onSeeAll, children }: { threads: () => Channel[]; lasts: Record<string, string>; title?: string; limit?: number; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
   const [at, setAt] = useState<HTMLElement | null>(null)
   const timer = useRef(0)
   const wrap = useRef<HTMLDivElement>(null)
@@ -1620,7 +1624,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
   const enter = (e: React.MouseEvent) => {
     const on = e.target as Node
     if (!wrap.current?.contains(on) && !pop.current?.contains(on)) return
-    if (!threads.length || !hovers(e.currentTarget)) return
+    if (!hovers(e.currentTarget)) return
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setAt(wrap.current), at ? 0 : 220)
   }
@@ -1631,7 +1635,6 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
     timer.current = window.setTimeout(() => setAt(null), 150)
   }
   useEffect(() => () => clearTimeout(timer.current), [])
-  const list = threads.slice(0, limit)
   return (
     <div ref={wrap} onMouseEnter={enter} onMouseLeave={leave} onPointerDown={(e) => wrap.current?.contains(e.target as Node) && close()}>
       {children}
@@ -1639,7 +1642,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
         createPortal(
           <div ref={pop} className="threads-popout" role="dialog" aria-label={title} onMouseEnter={enter} onMouseLeave={leave}>
             <div className="threads-popout-title">{title}</div>
-            {list.map((t) => (
+            {threads().slice(0, limit).map((t) => (
               <button key={t.id} data-opens={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
                 <ThreadStarter thread={t} />
                 <span className="threads-popout-name">{plain(t.name ?? '')}</span>
@@ -1668,11 +1671,11 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
 // "N older", folded: marked as its threads' own rows would be when it hides one that waits on
 // him or failed (the status mark), is unread (bright) or mentions him (the count).
 function OlderRow({ threads, unread, mentions, onClick, where }: { threads: Channel[]; unread: (t: Channel) => boolean; mentions: number; onClick: () => void; where?: string }) {
-  const states = useStore((d) => Object.fromEntries(threads.map((t) => [t.id, d.sessions[t.id]?.state])), sameValues)
-  const all = Object.values(states)
-  const needs = all.includes('waiting') ? 'waiting' : all.includes('failed') ? 'failed' : undefined
+  const ids = useMemo(() => new Set(threads.map((t) => t.id)), [threads]), ours = (list: string[]) => list.filter((id) => ids.has(id)).length
+  const waiting = useStore((d) => ours(needyThreads(d.sessions).waiting)), failed = useStore((d) => ours(needyThreads(d.sessions).failed))
+  const needs = waiting ? 'waiting' : failed ? 'failed' : undefined
   const fresh = threads.filter(unread).length
-  const tell = [needs && `${all.filter((x) => x === needs).length} ${STATE_LABEL[needs]}`, fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
+  const tell = [needs && `${waiting || failed} ${STATE_LABEL[needs]}`, fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
   return (
     <button className={`channel older${fresh ? ' unread' : ''}`} data-thread-row="" data-thread-activity={needs} onClick={onClick} aria-label={`${threads.length} older ${threads.length === 1 ? 'thread' : 'threads'}${where ? ` in #${where}` : ''}${tell ? `: ${tell}` : ''}`}>
       <span className="channel-name">{`${threads.length} older`}</span>
@@ -2207,6 +2210,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     for (const [parent, list] of listedNow.byParent) byParent.set(parent, list.filter((t) => kept.ids.has(t.id) || t.id === current))
     return { byParent, visible: kept.visible, opened: kept.opened, closed: kept.closed, nextExpiry: listedNow.nextExpiry }
   }, [listedNow, holding, sessionsRead, current])
+  const threadsOf = useSteady((id: string) => threadList.byParent.get(id) ?? [])
   const holdHandlers = {
     // The ground under and between the rows, as Discord's: a short menu of the server's own.
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
@@ -2243,9 +2247,9 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   }
   // A text channel with active threads previews them on hover, newest activity first.
   const active = (channel: Channel, threads: Channel[], node: ReactNode) => {
-    const live = channel.type === 0 || channel.type === 5 ? threads.filter((t) => !t.thread_metadata?.archived) : []
-    if (!live.length) return node
-    const recent = [...live].sort((a, b) => (snowflakeGt(lasts[b.id] ?? b.id, lasts[a.id] ?? a.id) ? 1 : -1))
+    const live = (t: Channel) => !t.thread_metadata?.archived
+    if ((channel.type !== 0 && channel.type !== 5) || !threads.some(live)) return node
+    const recent = () => threads.filter(live).sort((a, b) => (snowflakeGt(lasts[b.id] ?? b.id, lasts[a.id] ?? a.id) ? 1 : -1))
     return (
       <OlderThreads title="More Active Threads" limit={3} threads={recent} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
         {node}
@@ -2269,16 +2273,23 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const ended = () => (setDrag(null), setDrop(null))
   useLayoutEffect(() => { ended() }, [scope, arrange, menuGrant])
-  const source = (c: Channel): React.HTMLAttributes<HTMLElement> => arrange && can(P.MANAGE_CHANNELS, c) ? {
-    draggable: true,
-    onDragStart: (e) => {
-      e.stopPropagation()
-      e.dataTransfer.effectAllowed = 'move'
-      e.dataTransfer.setData('application/x-vocorum-channel', c.id)
-      setDrag({ id: c.id, category: c.type === 4 })
-    },
-    onDragEnd: ended,
-  } : {}
+  // One for each channel's object: a row that did not change keeps its own.
+  const sources = useMemo(() => new WeakMap<Channel, React.HTMLAttributes<HTMLElement>>(), [])
+  const source = (c: Channel) => {
+    if (!arrange || !can(P.MANAGE_CHANNELS, c)) return undefined
+    let made = sources.get(c)
+    if (!made) sources.set(c, made = {
+      draggable: true,
+      onDragStart: (e) => {
+        e.stopPropagation()
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('application/x-vocorum-channel', c.id)
+        setDrag({ id: c.id, category: c.type === 4 })
+      },
+      onDragEnd: ended,
+    })
+    return made
+  }
   const takesDrop = (id: string) => {
     const to = channels.find((c) => c.id === id)
     if (!to || !drag) return false
@@ -2326,7 +2337,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   }
   const line = (id: string) => (drop?.id === id ? (drop.after ? ' drop-after' : ' drop-before') : '')
   // Picked threads that left the hub leave the selection.
-  useEffect(() => selection.keep(new Set(state.threads.map((t) => t.id))), [state.threads])
+  useEffect(() => selection.keep((id) => Boolean(byId(state.threads, id))), [state.threads])
 
   // A server's menu: from the list's title, and from its icon in the rail (a right click; on a
   // phone "More Options" of what a long press on the icon shows). Settings are the open server's,
@@ -2509,7 +2520,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
             if (hidden && !needsRow(channel) && visible.length === 0) return []
             if (!kept(channel) && visible.length === 0) return []
             const unfolded = !hidden && foldable.length > 0 && showOlder[channel.id]
-            const heading = frames.includes(channel) ? <FrameRow name={channel.name ?? ''} /> : active(channel, threads, <ProjectRow channel={channel} current={channel.id === marked} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} onMany={setMany} />)
+            const heading = frames.includes(channel) ? <FrameRow name={channel.name ?? ''} /> : active(channel, threads, <ProjectRow channel={channel} current={channel.id === marked} unread={unread(channel)} muted={muted(channel)} manage={can(P.MANAGE_CHANNELS, channel)} invite={canInvite(channel.guild_id)} finger={byFinger()} threadsOf={threadsOf} mentions={channel.id === marked && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} onMany={setMany} />)
             const fold = (e: React.MouseEvent) => {
               const button = e.currentTarget, list = listRef.current
               const block = button.closest<HTMLElement>('[data-unfolded]')
@@ -2536,7 +2547,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
                     {/* Folded: "N older" with its hover preview. Unfolded: the threads, then
                         "Hide older" under them (no preview: they are all in view). */}
                     {!hidden && older.length > 0 && !showOlder[channel.id] && (
-                      <OlderThreads threads={older} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
+                      <OlderThreads threads={() => older} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
                         <OlderRow threads={older} where={channel.name ?? undefined} unread={unread} mentions={older.reduce((n, t) => n + (mentionCounts[t.id] ?? 0), 0)} onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })} />
                       </OlderThreads>
                     )}

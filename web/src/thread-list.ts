@@ -23,6 +23,17 @@ export function activeThreads(sessions: Record<string, SessionSummary>) {
   return ids
 }
 
+/** The ids of those that wait for him, or that failed: a handful, of which a folded row counts its own. */
+const needy = new WeakMap<Record<string, SessionSummary>, { waiting: string[]; failed: string[] }>()
+export function needyThreads(sessions: Record<string, SessionSummary>) {
+  let ids = needy.get(sessions)
+  if (!ids) {
+    const all = Object.keys(sessions), of = (state: SessionSummary['state']) => all.filter((id) => sessions[id]!.state === state)
+    needy.set(sessions, ids = { waiting: of('waiting'), failed: of('failed') })
+  }
+  return ids
+}
+
 // How long a thread stays listed after its last activity when it names no window of its own: a day,
 // Discord's default auto-archive duration. Discord keeps a thread in its list until it archives,
 // whether he has read it or not.
@@ -42,19 +53,29 @@ export function recentUntil(thread: Channel, newest: string | undefined) {
 // channel's "N older" row. Whether a thread is listed never decides where it appears. `nextExpiry`
 // is when the first recent thread stops being recent, so the list is drawn again then.
 export function indexThreads(threads: Channel[], lasts: Record<string, string>, now: number, listed: (thread: Channel) => boolean) {
-  const byParent = new Map<string, Channel[]>()
+  const { byParent, open } = placed(threads)
   const visible = new Set<string>()
   let nextExpiry = Infinity
-  for (const thread of threads) {
-    if (!thread.parent_id) continue
-    let siblings = byParent.get(thread.parent_id)
-    if (!siblings) byParent.set(thread.parent_id, siblings = [])
-    siblings.push(thread)
-    if (thread.thread_metadata?.archived) continue
+  for (const thread of open) {
     const until = recentUntil(thread, lasts[thread.id])
     if (until > now) nextExpiry = Math.min(nextExpiry, until)
     if (until > now || listed(thread)) visible.add(thread.id)
   }
-  for (const siblings of byParent.values()) siblings.sort(newestThreadFirst)
   return { byParent, visible, nextExpiry }
+}
+/** Each channel's threads, and those not archived. A message or a read changes none of it: worked out once for each list. */
+const places = new WeakMap<Channel[], { byParent: Map<string, Channel[]>; open: Channel[] }>()
+function placed(threads: Channel[]) {
+  let found = places.get(threads)
+  if (found) return found
+  places.set(threads, found = { byParent: new Map(), open: [] })
+  for (const thread of threads) {
+    if (!thread.parent_id) continue
+    const siblings = found.byParent.get(thread.parent_id)
+    if (siblings) siblings.push(thread)
+    else found.byParent.set(thread.parent_id, [thread])
+    if (!thread.thread_metadata?.archived) found.open.push(thread)
+  }
+  for (const siblings of found.byParent.values()) siblings.sort(newestThreadFirst)
+  return found
 }
