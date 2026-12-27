@@ -378,7 +378,7 @@ export const STATES: Surface[] = [
     const { p, press, look, screen } = at, row = (id: string, more: object) => ({ id, group: 'hub', state: 'todo', title: 'Alerts on iPhone and iPad', line: 'Apple gives no key for them yet.', ...more })
     await rewriteState(p, (state) => ({ ...state, hub_owner: true, features: [...new Set([...(state.features ?? []), 'setup-health'])] }))
     await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), rows: [
-      row('level', { group: 'security', title: 'Who reaches the hub', line: 'Every program on this computer can.', commands: ['vocorum config set localAccess off', 'vocorum restart'] }), row('apple-push', { ignorable: true, commands: ['vocorum apple-key add <AuthKey.p8>'] }),
+      row('level', { group: 'security', title: 'Who reaches the hub', line: 'Every program on this computer can.', commands: ['vocorum config set localAccess off', 'vocorum restart'] }), row('apple-push', { ignorable: true, commands: ['vocorum apple-key add <AuthKey.p8>'] }), row('comes-back', { title: 'After a restart', line: 'The hub does not come back by itself.', commands: ['crontab -e, then add: @reboot VOCORUM_DIR=/srv/vocorum/state /usr/local/lib/node/bin/node /srv/vocorum/share/releases/latest/bin/vocorum.js restart'] }),
       row('tailscale', { group: 'machines', state: 'problem', title: 'Tailscale', line: 'It does not run on this computer.', fix: 'Repair' }), row('bots', { group: 'machines', state: 'done', title: 'Agents', line: 'All of them answer.' }), row('old', { group: 'discord', ignored: true, title: 'Old Server', line: 'Not brought over.' }),
     ] } }))
     await settings(at)
