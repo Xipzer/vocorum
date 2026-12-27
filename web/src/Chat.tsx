@@ -163,7 +163,7 @@ import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arr
 import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { Fetching, LoadingRows, useWait, type OutlineRow } from './LoadingRows.tsx'
+import { Fetching, LoadingRows, Unread, useWait, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
 import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { pressable } from './pressable.ts'
@@ -2630,8 +2630,10 @@ function OnlineHere({ channel }: { channel: Channel }) {
   const kept = useStore((d) => d.keptAt !== undefined)
   const presence = usePresences()
   const state = useStore((d) => d.state)
-  // Drawn from what the device kept, nobody is known to be online.
-  if (!state || kept) return null
+  const away = useAwaySaid(kept)
+  if (!state) return null
+  // Drawn from what the device kept, nobody is known to be online: the line holds its place, or the name above it would move.
+  if (kept) return <span className="chat-sub sub-online" aria-hidden="true">{away ? '\u00a0' : <Unread of="12 Online" />}</span>
   const { rows, isOn } = memberRows(state, channel, presence)
   const n = rows.filter(isOn).length
   return <span className="chat-sub sub-online"><i className="presence online" aria-hidden />{n} Online</span>

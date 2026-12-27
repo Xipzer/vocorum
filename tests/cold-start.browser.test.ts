@@ -48,7 +48,14 @@ for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind
   let away = false
   await p.routeWebSocket('**/client/events', (client) => { if (away) void client.close(); else client.connectToServer() })
   await f.go(p, `#/c/${f.demo.website.id}`)
-  await expect.poll(() => p.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === 'vocorum-start')), { timeout: 15_000 }).toBe(true)
+  // Its last entry stands once all of it is written.
+  await expect.poll(() => p.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === 'vocorum-start') && new Promise((done) => {
+    const open = indexedDB.open('vocorum-start')
+    open.onsuccess = () => {
+      const last = open.result.transaction('start').objectStore('start').getKey('last')
+      last.onsuccess = () => { open.result.close(); done(last.result !== undefined) }
+    }
+  })), { timeout: 30_000 }).toBe(true)
   await p.waitForTimeout(1800)
   away = true
   await p.route((u) => u.origin === f.origin && u.pathname !== '/' && !/^\/(assets|emoji|fonts)\//.test(u.pathname), (r) => r.abort())
@@ -60,6 +67,8 @@ for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind
     await p.waitForTimeout(400)
     await open()
     await p.waitForTimeout(1200)
+    // It stands on what it kept at once; that the hub is away is said from two seconds on.
+    await p.waitForFunction(() => performance.now() > 2500)
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${kind}-${name}.png` })
     const seen = await p.evaluate(() => {
       const shown = (at: string) => [...document.querySelectorAll<HTMLElement>(at)].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height > 0)

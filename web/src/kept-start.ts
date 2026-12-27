@@ -73,16 +73,13 @@ export async function keepStart(owner: string, { rest, count, rows }: StartParts
   } finally { db?.close() }
 }
 
-async function headFor(db: IDBDatabase, owner: string, days: number) {
-  const head = await settled(db.transaction(STORE).objectStore(STORE).get('last') as IDBRequest<Head | undefined>)
-  return head?.owner === owner && Date.now() - head.at <= days * 86_400_000 ? head : undefined
-}
+const fits = (head: Head | undefined, owner: string, days: number) => (head?.owner === owner && Date.now() - head.at <= days * 86_400_000 ? head : undefined)
 
 /** Whether there is anything kept for `owner`, without reading it. */
 export async function hasStart(owner: string | null, days: number) {
   if (!owner || !available()) return false
   let db: IDBDatabase | undefined
-  try { return !!(await headFor((db = await database()), owner, days)) } catch { return false } finally { db?.close() }
+  try { return !!fits(await settled((db = await database()).transaction(STORE).objectStore(STORE).get('last')), owner, days) } catch { return false } finally { db?.close() }
 }
 
 /** What was kept for `owner`, not older than `days`: all of it, or nothing. */
@@ -92,9 +89,13 @@ export async function keptStart(owner: string | null, days: number): Promise<Kep
   let db: IDBDatabase | undefined
   try {
     db = await database()
-    const head = await headFor(db, owner, days)
-    if (!head) return null
-    const pieces = await settled(db.transaction(STORE).objectStore(STORE).getAll(IDBKeyRange.bound([head.write], [head.write, []])) as IDBRequest<Array<{ list: List; rows: any[] }>>)
+    // In one look: the page before this one may be keeping a newer start as it goes, which takes these pieces away.
+    const store = db.transaction(STORE).objectStore(STORE), last = store.get('last') as IDBRequest<Head | undefined>
+    let read: IDBRequest<Array<{ list: List; rows: any[] }>> | undefined
+    last.onsuccess = () => { if (fits(last.result, owner, days)) read = store.getAll(IDBKeyRange.bound([last.result!.write], [last.result!.write, []])) }
+    await written(store.transaction)
+    const head = last.result, pieces = read?.result
+    if (!head || !pieces) return null
     if (mine !== generation || pieces.length !== head.pieces) return null
     const of = (list: List) => pieces.flatMap((piece) => (piece.list === list ? piece.rows : []))
     return { at: head.at, state: { ...head.rest, channels: of('channels'), threads: of('threads'), users: of('users') } }

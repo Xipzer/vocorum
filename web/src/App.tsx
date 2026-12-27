@@ -19,7 +19,7 @@ import { api, ApiError, connectEvents, onTryFailed, reconnectNow, reportWaits, s
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
 import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
-import { orNotDone, START_SAID_MS, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped, useSaidThere } from './hub-away.ts'
+import { orNotDone, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped, useSaidThere } from './hub-away.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
@@ -2246,10 +2246,13 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     return () => window.clearTimeout(timer)
   }, [nextChange, clock])
   // A machine that's down dims its category; the reason lives in the status light.
+  const machineNameOf = (category: Channel) => machineNamed(state, category.name ?? '') ?? categoryMachine(category.name ?? '', machines.map((x) => x.name))
   const machineOf = (category: Channel) => {
-    const machine = (machineNamed(state, category.name ?? '') ?? categoryMachine(category.name ?? '', machines.map((x) => x.name)))?.toLowerCase()
+    const machine = machineNameOf(category)?.toLowerCase()
     return machines.find((x) => x.name.toLowerCase() === machine)
   }
+  // The state names it before anything is known of what the machine does.
+  const categoryIcon = (category: Channel) => machineIcon(state.machine_icons, machineNameOf(category) ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')
   // A text channel with active threads previews them on hover, newest activity first.
   const active = (channel: Channel, threads: Channel[], node: ReactNode) => {
     const live = (t: Channel) => !t.thread_metadata?.archived
@@ -2608,7 +2611,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
                   {...source(category)}
                 >
                   <Icon name="down" size={14} />
-                  {desktop && machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <MarkIcon className="category-icon" src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} />}
+                  {desktop && categoryIcon(category) && <MarkIcon className="category-icon" src={categoryIcon(category)} />}
                   {category.name}
                 </PressButton>
                 </h3>
@@ -4289,14 +4292,14 @@ function Main() {
  *  or removed from the hub. Any other refusal can pass, and takes nothing from him. */
 const removed = (e: unknown) => e instanceof ApiError && e.reason === 'not-a-member'
 const turnedAway = (e: unknown) => removed(e) || (e instanceof ApiError && e.status === 401)
+// So long the hub has to itself as the app starts: where it answers by then, what the device kept is not drawn first.
+const KEPT_AFTER_MS = 150
 const OUT_MS = 15_000
 /** What answers holds another certificate than the one this app was paired with (the app checks it): the hub moved to
  *  another address or was set up anew, or it is not his hub. Waiting ends neither. Apps up to 0.2.98 say it in words only. */
 const strange = (e: unknown) => e instanceof ApiError && (e.reason === 'certificate' || /certificate has changed since this app/.test(e.message))
-// A bare 401 can be a refusal that passes: it counts, and takes the kept chats, once it was said twice, this far apart.
+// A bare 401 can be a refusal that passes: it counts, and takes the kept chats, once it is said again so long after the first.
 const AGAIN_MS = 10_000
-// A hub that is near has said its first word by then.
-const SILENT_MS = 900
 // One that has not answered by then has its card.
 const CARD_MS = 3000
 
@@ -4324,15 +4327,16 @@ export function App() {
   const checking = useRef<Promise<void> | null>(null)
   // He left the card to add this device again: no answer or refusal of the hub takes the page he types in away.
   const adding = useRef(false)
-  const refusedOnce = useRef(false)
-  // The hub has said something to this start, if not yet all of it: it is there.
-  const answered = useRef(false)
+  // Since when the hub refuses this device in a way that can pass (AGAIN_MS).
+  const refusedSince = useRef<number>(undefined)
   // A try is out (the first, at launch, too): the card's ring turns instead of counting.
   const [trying, setTrying] = useState(true)
   // Open on what this device kept (kept-start.ts) until the hub answers, which is asked for all the while.
   const kept = useStore((d) => d.keptAt !== undefined)
-  const openKept = () => store.openKept().then((open) => {
-    if (open) setPhase((now) => (now === 'loading' || now === 'error' ? 'ready' : now))
+  // The hub's own state on its way, and whether the hub or this device's key said no before what was kept was read.
+  const coming = useRef<Promise<unknown>>(undefined), refused = useRef(false)
+  const openKept = () => store.openKept(coming.current).then((open) => {
+    if (open && !refused.current) setPhase((now) => (now === 'loading' || now === 'error' ? 'ready' : now))
     return open
   }, () => false)
   // True once he is in. `seen`: he has just signed in, and what comes next waits until he has seen that. A hub slow to
@@ -4350,20 +4354,20 @@ export function App() {
       // The state is asked for with the sign-in check, not after its answer: nothing in the request
       // depends on it, and the hub refuses a device that is not signed in (so nothing of the hub's
       // reaches a signed-out one; the check then says which screen to show).
-      let state = store.loadState()
+      let state = coming.current = store.loadState()
       state.catch(() => {})
+      refused.current = false
       // So is the chat in the address: his place in it would wait a whole answer more.
       const chat = /^#\/c\/(\d+)$/.exec(location.hash)?.[1]
       if (chat) store.askFirst(chat, state)
       let away: unknown = null
       const ask = () => api.status().catch((e) => { away = e; if (turnedAway(e)) return { signedIn: false, device: null, open: false, local: false }; throw e })
       let status: Awaited<ReturnType<typeof api.status>> = await ask()
-      answered.current = true
       if (!status.signedIn && status.open) {
         await api.openSignIn()
         status = await ask()
         // Signed in only now: the state asked before was refused.
-        state = store.loadState()
+        state = coming.current = store.loadState()
         state.catch(() => {})
       }
       if (adding.current || loggingOut()) return
@@ -4371,18 +4375,22 @@ export function App() {
         // A revoked device keeps none of the person's chats.
         // Removed from the hub, it keeps nothing of his at all: he will not send what waits here.
         const gone = removed(away) || (status.reason === 'not-a-member' && (Boolean(store.data.state) || await store.hasKept()))
-        const sure = !away || gone || Boolean(store.data.state) || refusedOnce.current
-        refusedOnce.current = Boolean(away)
+        // What this device kept does not say that he was in: one that can pass leaves him on it, and the next try asks again.
+        const kept = store.data.keptAt !== undefined, now = performance.now()
+        const sure = !away || gone || (Boolean(store.data.state) && !kept) || now - (refusedSince.current ?? now) >= AGAIN_MS
+        refusedSince.current = away ? refusedSince.current ?? now : undefined
+        if (kept && !sure) return
         const cleared = gone ? clearDevice() : sure ? forgetMessages() : undefined
         if (gone) setWhyOut('You no longer have access here.')
         else if (away || store.data.state) setWhyOut('This device was signed out.')
+        refused.current = true
         if (!store.data.state) return setPhase('login')
         // Nor are they left on the screen.
         await cleared
         return location.reload()
       }
       signedIn.local = Boolean(status.local)
-      refusedOnce.current = false
+      refusedSince.current = undefined
       setWhyOut(null)
       await state
       await seen
@@ -4397,6 +4405,7 @@ export function App() {
       // kept back is his to free: the card says so, which what was kept would hide.
       if (!key && !strange(e) && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
       if (hubAway(e)) unanswered(e instanceof ApiError ? e.why : null, performance.now() - began)
+      refused.current = true
       setError(failureText(e))
       setKeyKept(key)
       setNewCert(strange(e))
@@ -4412,14 +4421,11 @@ export function App() {
   useEffect(() => {
     if (phase !== 'loading') return setSlow(false)
     let over = false
-    // What this device kept is there before the card would be: soon where the hub has said nothing at all, and after 2 s
-    // where only the rest of its answer is late. The card comes after 3 s where it kept nothing.
-    let timer = window.setTimeout(() => {
-      if (!answered.current) void openKept()
-      timer = window.setTimeout(() => void openKept().then((open) => {
-        if (!open && !over) timer = window.setTimeout(() => setSlow(true), CARD_MS - START_SAID_MS)
-      }), START_SAID_MS - SILENT_MS)
-    }, SILENT_MS)
+    // What this device kept is there at once, and what is new lands on it as on a return. The card comes after 3 s where it
+    // kept nothing.
+    let timer = window.setTimeout(() => void openKept().then((open) => {
+      if (!open && !over) timer = window.setTimeout(() => setSlow(true), CARD_MS - KEPT_AFTER_MS)
+    }), KEPT_AFTER_MS)
     return () => { over = true; window.clearTimeout(timer) }
   }, [phase])
   // The hub ends the line of a device it lets in no more, and to the page that looks like a hub out of reach. So while

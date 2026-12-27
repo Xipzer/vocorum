@@ -88,6 +88,8 @@ const changesOf = (history: HubState['history'], channelId: string) => (history 
 // tried again (doubling up to the last).
 const HOLD_MS = 5000
 const CATCH_UP_MS = 10_000
+// How long a chat opened on what the device kept waits with its newest messages for the hub's first state (openKept).
+const FIRST_STATE_MS = 5000
 const RETRY_MS = [2000, 30_000] as const
 
 // Messages a channel keeps once no view shows it, and once its reader is back at the newest.
@@ -928,11 +930,22 @@ class Store {
 
   hasKept = () => hasStart(lastOwner(), KEEP_DAYS)
 
-  /** The app opens on what this device kept (kept-start.ts), with no answer from the hub. False: it kept nothing. */
-  async openKept() {
+  // Opened on what the device kept while the hub's first state is still on its way: a chat's newest messages land once that
+  // is in, as they do after a gap (askBeside). Before it they stood beyond a hole, in a chat whose state did not know them.
+  private firstState: Promise<void> | undefined
+  /** The app opens on what this device kept (kept-start.ts), with no answer from the hub. False: it kept nothing.
+   *  `state`: the hub's own, on its way. Asked twice at once, by the clock and by the try the hub refused, it opens once. */
+  openKept(state?: Promise<unknown>): Promise<boolean> {
+    return this.opening ??= this.openOnKept(state).finally(() => { this.opening = undefined })
+  }
+  private opening: Promise<boolean> | undefined
+  private async openOnKept(state?: Promise<unknown>) {
     const [kept] = await Promise.all([keptStart(lastOwner(), KEEP_DAYS), facesRead()])
     // The hub may have answered while the device was read.
     if (!kept || this.data.state) return false
+    if (state) {
+      const first: Promise<void> = this.firstState = Promise.race([state.catch(() => {}), new Promise((done) => setTimeout(done, FIRST_STATE_MS))]).then(() => { if (this.firstState === first) this.firstState = undefined })
+    }
     await this.loadState(false, undefined, kept)
     return true
   }
@@ -957,8 +970,16 @@ class Store {
     const whole = (c: Channel): ChannelIn => ({ ...c, last_message_id: newest[c.id] ?? null, last_author_id: writers[c.id], last_message: previews[c.id],
       lifecycle: lives[c.id], message_count: counts[c.id]?.count, count_epoch: counts[c.id]?.epoch, count_revision: counts[c.id]?.revision })
     // A closed thread is kept by its name and place, so a link to it reads as it should: a hub has thousands, and
-    // without the hub only one whose messages this device has can be read.
-    const brief = (c: Channel): ChannelIn => (!c.thread_metadata?.archived || keptPage(c.id) ? whole(c) : {
+    // without the hub only one whose messages this device has can be read. One whose card stands in a chat kept here is
+    // whole too: the card says who wrote last in it. A thread has the id of the message it was started from, or is named by
+    // the line that says so.
+    const started = new Map<string, Set<string | undefined>>()
+    const card = ({ id, parent_id: parent }: Channel) => {
+      if (!parent) return false
+      if (!started.has(parent)) started.set(parent, new Set(keptPage(parent)?.flatMap((m) => [m.id, m.message_reference?.channel_id])))
+      return started.get(parent)!.has(id)
+    }
+    const brief = (c: Channel): ChannelIn => (!c.thread_metadata?.archived || keptPage(c.id) || card(c) ? whole(c) : {
       id: c.id, type: c.type, guild_id: c.guild_id, parent_id: c.parent_id, name: c.name, owner_id: c.owner_id, permissions: c.permissions,
       thread_metadata: c.thread_metadata, last_message_id: newest[c.id] ?? null,
     })
@@ -968,7 +989,7 @@ class Store {
       rest: {
         ...rest,
         // Direct messages stand among the channels already (loadState): only that there are any is said here. Who is in a call is not kept: it is over by then.
-        private_channels: state.private_channels && [], voice_states: [], dm_calls: [], talk: null,
+        private_channels: state.private_channels && [], voice_states: [], dm_calls: [],
         // Only what the hub confirmed: a read it has not had yet is still to be told.
         read: { ...this.remote }, mentions, links, output, favourites, closed_dms: closedDms, server_order: serverOrder?.kept,
       },
@@ -1763,9 +1784,9 @@ class Store {
       this.first = this.first === undefined && !this.data.eventsClosed
       this.onlineAt = performance.now()
       // Asked for before this line spoke, and its chat not open yet: from here on what changes in it is told.
-      const early = this.early
-      if (early && this.first && this.channel(early.id)) early.begun = { history: this.beginHistory(early.id), access: this.data.accessVersion }
-      else this.dropEarly()
+      if (!this.first) this.dropEarly()
+      for (const [id, early] of this.early) if (this.channel(id)) early.begun = { history: this.beginHistory(id), access: this.data.accessVersion }
+      else this.dropEarly(id)
       this.set({ online, presencePending: true, ...(!this.first && { stateHeard: false }) })
       return lineBack()
     }
@@ -1955,13 +1976,16 @@ class Store {
     return true
   }
 
-  // The chat in the address, asked for beside the first state, until it opens.
-  private early?: { id: string; page: ReturnType<typeof api.messages>; stop: AbortController; cards?: PageCards; begun?: { history: ReturnType<Store['beginHistory']>; access?: number } }
-  private dropEarly() {
-    this.early?.stop.abort()
-    this.early?.begun?.history.finish()
-    this.early?.cards?.drop()
-    this.early = undefined
+  // The chat in the address, asked for beside the first state, until it opens. And each he opens before that is in.
+  private early = new Map<string, { page: ReturnType<typeof api.messages>; stop: AbortController; cards?: PageCards; begun?: { history: ReturnType<Store['beginHistory']>; access?: number } }>()
+  private dropEarly(...ids: string[]) {
+    for (const id of ids.length ? ids : [...this.early.keys()]) {
+      const early = this.early.get(id)
+      early?.stop.abort()
+      early?.begun?.history.finish()
+      early?.cards?.drop()
+      this.early.delete(id)
+    }
   }
   /** As the app starts: the chat it opens on is asked for with the state, not a whole answer after it. */
   askFirst(channelId: string, state: Promise<unknown>) {
@@ -1969,10 +1993,13 @@ class Store {
     this.dropEarly() // Of a try before, whose state never came.
     let read: string | undefined
     try { read = JSON.parse(localStorage.getItem(`seen:${lastOwner()}`) ?? '{}')?.[channelId] } catch { /* the hub knows */ }
-    const cards = this.cardsOf(channelId), stop = new AbortController(), page = api.messages(channelId, undefined, stop.signal, false, undefined, read ?? '0', Boolean(cards))
+    chatsFirst([channelId], [state, this.askEarly(channelId, read ?? '0')])
+  }
+  private askEarly(channelId: string, read?: string) {
+    const cards = this.cardsOf(channelId), stop = new AbortController(), page = api.messages(channelId, undefined, stop.signal, false, undefined, read, Boolean(cards))
     page.catch(() => {})
-    chatsFirst([channelId], [state, page])
-    this.early = { id: channelId, page, stop, cards }
+    this.early.set(channelId, { page, stop, cards })
+    return page
   }
   // After a gap the chats he is looking at are asked for with the state, not a whole answer after it. They land once the
   // state is in, which knows what he read elsewhere meanwhile. Asked for since the line spoke, a page is whole: what
@@ -2002,6 +2029,23 @@ class Store {
   // shows. Only the newest page is fetched, and if it does not reach the loaded messages the
   // space between them is a gap, which the open chat then loads by itself (fillGap).
   loadMessages(channelId: string, options: { older?: boolean; refresh?: boolean; inPlace?: boolean } = {}): Promise<void> {
+    const first = !options.older && !options.refresh
+    const waits = first ? this.firstState : undefined
+    if (waits && (this.early.has(channelId) || keptPage(channelId))) {
+      if (!this.early.has(channelId)) void this.askEarly(channelId, this.data.seen[channelId])
+      // Its kept page is drawn with the chat (Chat.tsx) where it is in memory by then, else as soon as it is. One of which
+      // nothing shows, as nothing is kept or not as far as he had read, has nothing to stand beside: it lands as it comes.
+      const epoch = this.accountEpoch, still = () => this.firstState === waits && epoch === this.accountEpoch
+      const bare = messagesRead(0).then(async (read) => {
+        if (!read) await keptRead().then(() => { if (still()) this.showKept(channelId) })
+        const kept = keptPage(channelId), seen = this.data.seen[channelId], page = { list: kept ?? [], hasMore: !keptWhole(channelId), loading: false }
+        if (!still() || !this.channel(channelId) || (kept?.length && (!seen || !snowflakeGt(this.last(channelId), seen) || reaches(page, seen)))) return waits
+      })
+      return bare.then(() => this.landMessages(channelId, this.data.messages[channelId]?.kept ? { refresh: true, inPlace: true } : options))
+    }
+    return this.landMessages(channelId, options)
+  }
+  private landMessages(channelId: string, options: { older?: boolean; refresh?: boolean; inPlace?: boolean }): Promise<void> {
     const first = !options.older && !options.refresh
     const running = first ? this.firstReads.get(channelId) : undefined
     if (running && !firstPageIn(this.data.messages[channelId])) return running
@@ -2103,9 +2147,9 @@ class Store {
     if (reading) this.currentReads.set(channelId, reading)
     const above = older && current?.list[0] ? this.pageBefore(channelId, current.list[0].id) : undefined
     // Asked for as the app started, unless the state read at the greeting is in: all was asked for again with that.
-    if (this.early?.begun && this.data.presencePending === false) this.dropEarly()
-    const asked = !older && this.early?.id === channelId ? this.early : undefined
-    if (asked) this.early = undefined
+    if (this.data.presencePending === false) for (const [id, early] of this.early) if (early.begun) this.dropEarly(id)
+    const asked = older ? undefined : this.early.get(channelId)
+    if (asked) this.early.delete(channelId)
     // Opened with something new in it, it opens at the message he read last. Where that lies above the newest page, the
     // stretch round it comes with that page: asked for after it, it was a second wait. An output feed opens at its end.
     const seen = this.data.seen[channelId], chat = this.channel(channelId)
@@ -2176,6 +2220,9 @@ class Store {
       // owns the page, its private replies, or the replacement's loading bit.
       if (retired()) return
       catchUp?.signal.throwIfAborted()
+      // Ahead of the hub's state only this answer knows how far he read on another device: that is where he enters.
+      const to = page.read?.id ?? page.read_to
+      if (this.firstState && asked && to && snowflakeGt(to, this.data.seen[channelId])) this.apply('MESSAGE_ACK', { channel_id: channelId, message_id: to })
       const now = this.data.messages[channelId]
       if (page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
       // A page cut off by Jump to present cannot acknowledge anything.

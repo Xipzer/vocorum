@@ -58,6 +58,8 @@ test('read= brings the stretch round the message he read last with the newest pa
   const { instance, versions } = (await owner.json('/client/state')).history
   expect(up.read?.history).toEqual({ instance, versions: { [channel]: versions[channel] } })
   expect(await asked(`limit=2&read=${ids[3]}`)).not.toHaveProperty('read')
+  // How far he had read is said all the same: a start draws the chat before the state that has it for all.
+  expect(await asked(`limit=2&read=${ids[3]}`)).toMatchObject({ read_to: ids[3] })
   expect(await asked(`limit=50&read=${ids[0]}`)).not.toHaveProperty('read')
   expect(await asked(`limit=2&before=${ids[3]}&read=${ids[0]}`)).not.toHaveProperty('read')
   expect((await owner.fetch(`/client/channels/${channel}/messages?read=x`)).status).toBe(400)

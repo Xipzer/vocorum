@@ -938,7 +938,7 @@ export const api = {
   /** `read`: how far he has read, 0 for what the hub knows. Where that lies above the newest page, the stretch round it
    *  comes with it. `jobs`: and the jobs whose cards stand on these messages. */
   messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50, read?: string, jobs = false) =>
-    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> }; jobs?: Job[] }>(
+    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read_to?: string; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> }; jobs?: Job[] }>(
       `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}${read ? `&read=${read}` : ''}${jobs ? '&jobs=1' : ''}`,
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200)),
   newest: (channelId: string, limit: number) =>

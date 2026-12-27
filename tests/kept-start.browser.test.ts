@@ -134,14 +134,13 @@ test.skipIf(!behaviour)('a line that says nothing is not waited for: what is kep
       if (document.querySelector('.offline-age')) seen.kept ??= performance.now()
     }).observe(document, { childList: true, subtree: true })
   })
-  const slow = (ms: number) => p.route(HUB, async (r) => { await new Promise((done) => setTimeout(done, ms)); await r.fallback() })
-  // An answer that is only late opens the app once, on the hub's own word.
-  await slow(500)
+  // An answer that is only late, and one that never comes. One way in for both: WebKit's test browser sends a request without its cookie as one is taken away.
+  let silent = false
+  await p.route(HUB, async (r) => { if (!silent) { await new Promise((done) => setTimeout(done, 500)); await r.fallback() } })
   await p.reload()
   await p.locator('.footer textarea').waitFor({ timeout: 15_000 })
   expect((await seen()).kept).toBe(undefined)
-  await p.unroute(HUB)
-  await p.route(HUB, () => {})
+  silent = true
   await p.reload()
   await chat(p).waitFor({ timeout: 9000 })
   await note(p).filter({ hasText: /^The connection is slow\.? Last updated \d/ }).waitFor()
@@ -484,6 +483,33 @@ test.skipIf(!behaviour)('adding the device again is left in peace, and takes the
   expect(await start(p)).not.toBe(null)
   await p.context().close()
 }, 90_000)
+
+// The app's shell says 401 for a refusal that passes too. What the device kept stands by then, and does not say that he was in.
+for (const passes of [true, false]) test.skipIf(!behaviour)(`a start the hub refuses ${passes ? 'once for a moment keeps what the device has' : 'for good leaves none of it, once it is said again'}`, async () => {
+  const { p } = await kept()
+  const { write } = (await start(p))!
+  await p.goto('about:blank')
+  let refusals = 0, loads = 0
+  await p.route(HUB, async (r) => {
+    if (passes && (refusals >= 2 || !/auth\/status|client\/state$/.test(r.request().url()))) return r.continue()
+    refusals++
+    await new Promise((on) => setTimeout(on, 500))
+    await r.fulfill({ status: 401, json: { error: 'This device was signed out of the hub. Pair it again.' } })
+  })
+  p.on('load', () => { loads++ })
+  await p.goto(`${f.origin}/#/c/${f.demo.thread.id}`)
+  await chat(p).waitFor()
+  await expect.poll(() => refusals).toBeGreaterThanOrEqual(2)
+  await p.waitForTimeout(3000)
+  expect({ chat: await chat(p).count(), page: await pageKept(p), start: (await start(p))?.write, loads }).toEqual({ chat: 1, page: true, start: write, loads: 1 })
+  if (!passes) {
+    await p.getByText('Sign in with passkey').waitFor({ timeout: 20_000 })
+    await p.getByText('This device was signed out.', { exact: true }).waitFor()
+    await p.waitForTimeout(1500)
+    expect({ chat: await chat(p).count(), page: await pageKept(p), start: await start(p), loads }).toEqual({ chat: 0, page: false, start: null, loads: 2 })
+  }
+  await p.context().close()
+}, 60_000)
 
 // Last here: the window's device, which every test above shares, is gone after it.
 test.skipIf(!behaviour)('an open window whose device is signed out from another one leaves the chat at once, and keeps none of it', async () => {

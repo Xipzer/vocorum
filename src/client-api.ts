@@ -1757,7 +1757,8 @@ export class ClientApi {
     if (!/^\d{1,20}$/.test(told)) throw new HttpError(400, 'read must be a message id')
     const history = this.hub.events.history((id) => id === channelId, v.userId), page = await this.filled(v, channelId, query)
     const kept = (await this.hub.store.readIn(v.userId, channelId)) ?? '0', read = compareSnowflakes(kept, told) > 0 ? kept : told
-    if (BigInt(read) === 0n || !page.hasMore || compareSnowflakes(page.messages[0]?.id ?? read, read) <= 0) return page
+    if (BigInt(read) === 0n) return page
+    if (!page.hasMore || compareSnowflakes(page.messages[0]?.id ?? read, read) <= 0) return { ...page, read_to: read }
     const side = async (query: Record<string, string>) => {
       const { messages, hasMore } = await this.page(v, channelId, new URLSearchParams(query))
       return { messages, hasMore }
