@@ -7,7 +7,7 @@ The quickest way to see Vocorum. No certificate, no pairing code, no passkey.
 **Linux and macOS:**
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
+command -v curl >/dev/null && curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 ```
 
 **Windows** (PowerShell):

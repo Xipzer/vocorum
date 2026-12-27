@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Vocorum on Linux or macOS and opens it in the browser:
 #
-#   curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
+#   command -v curl >/dev/null && curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 #
 # It asks for no administrator. Where this computer has no Node.js or no git that Vocorum can use, it gets
 # one into a folder of its own (~/.vocorum-node, ~/.vocorum-git), checked against the checksum below. It

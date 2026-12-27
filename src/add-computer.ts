@@ -227,7 +227,7 @@ export class AddComputer {
     const to = `${address.includes(':') ? `[${address}]` : address}:${listener.httpPort}/${fingerprint(listener.files.caCert).replace(/:/g, '').toLowerCase()}`
     return {
       id, code, expires_at: now + LINE_MS,
-      unix: `curl -fsSLO ${SCRIPTS}/install.sh || wget -qO install.sh ${SCRIPTS}/install.sh && sh install.sh --join ${to}`,
+      unix: `command -v curl >/dev/null && curl -fsSLO ${SCRIPTS}/install.sh || wget -qO install.sh ${SCRIPTS}/install.sh && sh install.sh --join ${to}`,
       windows: `irm ${SCRIPTS}/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -Join ${to}`,
     }
   }

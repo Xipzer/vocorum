@@ -40,7 +40,7 @@ command: download it, read the whole file, then run it.
 
 ```bash
 # Linux and macOS
-curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh
+command -v curl >/dev/null && curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh
 cat install.sh                      # read it before the next line
 sh install.sh --no-browser
 ```

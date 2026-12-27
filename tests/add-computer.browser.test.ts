@@ -25,7 +25,7 @@ async function page(size: Size, at: Computers = none, more: Partial<ComputersPag
     const { pathname } = new URL(r.request().url()), method = r.request().method()
     asked.push(`${method} ${pathname}${r.request().postData() ?? ''}`)
     if (method === 'GET') return r.fulfill({ json: { ...now.list, reach: true, tailscale: true, again: [], confirm: false, ...more } })
-    if (pathname.endsWith('/line') && method === 'POST') return r.fulfill({ json: { id: 'l1', code: 'K7MPQ4', expires_at: Date.now() + 30 * 60_000, unix: `curl -fsSLO ${SCRIPTS}/install.sh || wget -qO install.sh ${SCRIPTS}/install.sh && sh install.sh --join ${to}`, windows: `irm ${SCRIPTS}/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -Join ${to}` } })
+    if (pathname.endsWith('/line') && method === 'POST') return r.fulfill({ json: { id: 'l1', code: 'K7MPQ4', expires_at: Date.now() + 30 * 60_000, unix: `command -v curl >/dev/null && curl -fsSLO ${SCRIPTS}/install.sh || wget -qO install.sh ${SCRIPTS}/install.sh && sh install.sh --join ${to}`, windows: `irm ${SCRIPTS}/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -Join ${to}` } })
     return r.fulfill({ status: 204 })
   })
   await f.go(p, size === 'phone' ? '' : `#/c/${f.demo.thread.id}`)
