@@ -320,7 +320,7 @@ for (const where of ['phone', 'small', 'side'] as const)
       const free = 2 * Math.min(read - (arrow?.right ?? 4) - 8, width - 12 - read)
       if (box.right - box.left < free) expect(Math.abs((box.left + box.right) / 2 - read), name).toBeLessThanOrEqual(0.5)
     }
-    const scan = async (why: string | null, gives: unknown = null) => { await press(p, 'Scan QR code'); await p.waitForFunction(() => (window as unknown as App).asked.at(-1)?.[0].startsWith('scan')); await answer(p, why, gives) }
+    const scan = async (why: string | null, gives: unknown = null) => { await press(p, 'Scan QR Code'); await p.waitForFunction(() => (window as unknown as App).asked.at(-1)?.[0].startsWith('scan')); await answer(p, why, gives) }
     await scan(null, 'See you at ten, Sam')
     await stands('one line, no arrow')
     await scan('NO_CAMERA: x')
