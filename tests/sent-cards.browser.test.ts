@@ -81,3 +81,17 @@ test.skipIf(!ready)('nothing of a long list shows under the buttons at its foot'
     expect(channels.map((c) => c.max - c.min)).toEqual(channels.map(() => 0))
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('the button of a file field is one of ours', async () => {
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  try {
+    await p.route('**/client/interactions', (r) => r.fulfill({ json: { acknowledged: true, type: 9, interactionId: '701', data: { custom_id: 'form', title: 'The report', components: [{ type: 18, label: 'File', component: { type: 19, custom_id: 'file', required: false } }] } } }))
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator(`#m-${ids['form']} .button`).tap()
+    const field = p.locator('.modal-body input[type=file]')
+    await field.waitFor()
+    // Safari's engine answers with the field's own style here, so there only the height tells.
+    if (process.env['FOLD_ENGINE'] !== 'webkit') expect(await field.evaluate((e) => { const s = getComputedStyle(e, '::file-selector-button'); return { height: s.height, border: s.borderTopWidth, font: s.fontFamily.includes('Inter') } })).toEqual({ height: '32px', border: '0px', font: true })
+    expect(Math.round((await field.boundingBox())!.height)).toBe(40)
+  } finally { await p.context().close() }
+}, 60_000)

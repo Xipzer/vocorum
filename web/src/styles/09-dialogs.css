@@ -149,6 +149,19 @@
   max-width: none;
   margin: 0;
 }
+/* A bot modal's file field: the browser's own button in it is one of ours. */
+.field input[type='file'] { padding: 4px; color: var(--text-muted); font-family: var(--font); }
+.field input::file-selector-button {
+  height: var(--button-h-inline);
+  margin: 0 12px 0 0;
+  padding: 0 var(--button-pad);
+  border: 0;
+  border-radius: var(--r-inline);
+  background: var(--fill-control-hover);
+  color: var(--text-strong);
+  font: var(--button-font);
+  cursor: pointer;
+}
 /* A bot modal's checkbox: the settings radio row with a 20px rounded square. */
 .modal-check .settings-dot {
   display: grid;
