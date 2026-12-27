@@ -10,7 +10,7 @@ is said there, a pasted password included, is then on Discord's servers too.
 - **Only the hub's owner turns it on or off,** in **Server Settings**, once a machine is connected and something of Discord is on the hub: the copy goes through the owner's
   own Discord bots.
 - With the copy off, the machines' Kimaki posts nothing of the hub's to Discord. What comes from
-  Discord is still taken in.
+  Discord is still taken in, and what is written there is answered there, in that thread alone.
 - A channel or thread that is turned off by itself is private: nothing goes out, and nothing comes in.
 
 ## Routes
