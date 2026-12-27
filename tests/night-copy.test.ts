@@ -109,7 +109,7 @@ test.skipIf(!ready)('put back over the hub it is of, a night without stored file
   const root = at('same')
   await restore(hubPaths(root), dir)
   initHub(hubPaths(root), { port: 1 })
-  for (const [file, text] of [['attachments/9/new.txt', 'newer than the night'], ['kimaki-data/attachments/2/sent.png', 'sent later'], ['backups/nightly/config', 'a store']] as const) {
+  for (const [file, text] of [['attachments/9/new.txt', 'newer than the night'], ['kimaki-data/attachments/2/sent.png', 'sent later'], ['media/avatars/sam.png', 'a face'], ['backups/nightly/config', 'a store']] as const) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
     fs.writeFileSync(path.join(root, file), text)
   }
@@ -118,7 +118,12 @@ test.skipIf(!ready)('put back over the hub it is of, a night without stored file
   expect(fs.readFileSync(path.join(root, 'attachments/9/new.txt'), 'utf8')).toBe('newer than the night')
   expect(fs.existsSync(path.join(root, 'kimaki-data/attachments/2/sent.png'))).toBe(true)
   expect(fs.existsSync(path.join(root, 'backups/nightly/config'))).toBe(true)
-  expect(fs.existsSync(path.join(back.moved_aside!, 'attachments/9/new.txt'))).toBe(true)
+  // What is never written again is one file for both; what is written in place is not, or the hub that was here would change with it.
+  expect(inode(root, 'attachments/9/new.txt')).toBe(inode(back.moved_aside!, 'attachments/9/new.txt'))
+  for (const file of ['media/avatars/sam.png', 'kimaki-data/attachments/2/sent.png']) {
+    fs.writeFileSync(path.join(root, file), 'changed')
+    expect(fs.readFileSync(path.join(back.moved_aside!, file), 'utf8'), file).not.toBe('changed')
+  }
 
   const other = at('other')
   initHub(hubPaths(other), { port: 1 })

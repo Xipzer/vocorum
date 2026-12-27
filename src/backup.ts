@@ -350,7 +350,7 @@ export function addStored(paths: HubPaths, dir: string) {
   for (const name of storedIn(paths.root)) if (name !== 'apps') manifest.files += linkStored(name, paths.root, dir)
   writeManifest(dir, manifest)
 }
-const linkStored = (name: string, from: string, to: string) => copyTree(path.join(from, name), path.join(to, name), { link: () => true, unfinished: LINKED.get(name) })
+const linkStored = (name: string, from: string, to: string, link = true) => copyTree(path.join(from, name), path.join(to, name), { link: () => link, unfinished: LINKED.get(name) })
 
 async function ownTalkBot(paths: HubPaths): Promise<string | null> {
   const { talkPaths } = await import('./talk-setup.ts')
@@ -495,14 +495,15 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     }
     // The agent of this computer runs from there, and they are in no backup.
     if (movedAside) carry(movedAside, root, PROGRAMS)
-    // An earlier night of the hub that was here: its nights go on, and the files that night is without are those of today.
+    // An earlier night of the hub that was here: its nights go on, and the files that night is without are those of today:
+    // links, but for those written in place, which the hub that was moved aside keeps as it had them.
     const same = movedAside !== null && loadConfig(hubPaths(movedAside))?.botUserId === loadConfig(paths)?.botUserId
     if (same) {
       carry(movedAside!, root, NIGHTLY)
       // As he has it today: a folder that was chosen after that night opens with this key alone.
       for (const name of ['backup.json', 'backup-key']) if (fs.existsSync(path.join(movedAside!, name))) fs.copyFileSync(path.join(movedAside!, name), path.join(root, name))
     }
-    if (manifest?.stored === false && same) for (const name of storedIn(movedAside!)) files += linkStored(name, movedAside!, root)
+    if (manifest?.stored === false && same) for (const name of storedIn(movedAside!)) files += linkStored(name, movedAside!, root, LINKED.has(name))
     else withoutFiles = manifest?.stored === false
     // What setup switched on here stays its own to take back.
     if (movedAside && fs.existsSync(path.join(movedAside, 'lingers'))) fs.copyFileSync(path.join(movedAside, 'lingers'), path.join(root, 'lingers'))
