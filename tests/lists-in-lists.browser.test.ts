@@ -80,6 +80,27 @@ check('what finds no room in its line any more goes to the next one from where i
   expect(longer.ends.says[0]).toBeLessThan(longer.stood.says[0]! - 20)
 })
 
+check('what comes in by a way of its own is no row that moved: a sign and its sparks stand still as its words change, and a row that came so goes on from its place', async () => {
+  const p = await browser.newPage()
+  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<style>@keyframes flies { from { translate: 18px 16px; scale: 0 } } #spark, #came { animation: flies 200ms 100ms backwards }</style>
+    <div id="list"><div id="room"></div><div id="sign" style="position: relative; width: 72px; height: 72px"><i id="spark" style="position: absolute; top: 0; left: 0; width: 8px; height: 8px"></i></div><b id="says">No bookmarks</b><p id="came">One row</p></div>` }))
+  await p.goto('http://127.0.0.1:9877/')
+  await p.addScriptTag({ content: script })
+  const went = await p.evaluate(async () => {
+    const el = (id: string) => document.getElementById(id)!, frame = () => new Promise(requestAnimationFrame), wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+    // As the list is drawn for the first time.
+    const list = el('list'), parent = list.parentElement!
+    list.remove(); parent.append(list)
+    ;(window as unknown as { rowsGlide: (list: HTMLElement) => () => void }).rowsGlide(list)
+    const change = async (act: () => void) => { act(); await wait(0); return ['spark', 'came'].map((id) => el(id).getAnimations().filter((a) => !(a instanceof CSSAnimation)).map((a) => (a.effect as KeyframeEffect).getKeyframes()[0]!['transform'])) }
+    const coming = await change(() => { el('says').textContent = 'No reminders' })
+    while (el('spark').getAnimations().length || el('came').getAnimations().length) await frame()
+    await wait(100)
+    return { coming, there: await change(() => { el('says').textContent = 'No bookmarks' }), moved: await change(() => { el('room').style.height = '40px'; el('says').textContent = 'No reminders' }) }
+  })
+  expect(went).toEqual({ coming: [[], []], there: [[], []], moved: [[], ['translate(0px, -40px)']] })
+})
+
 // The screen goes on with a glide without the page, and what a busy page says of its place is that of the last frame it drew.
 for (const [how, first, more] of [
   ['rows', '<div id="list"><div id="room"></div><p id="goes">It goes</p><p id="says">Read</p></div>', 'const room = document.getElementById("room"); room.style.height = "300px"; room.append("More")'],

@@ -33,24 +33,29 @@ const both = (a: Way, b: Way | undefined): Way => (b ? { x: a.x + b.x, y: a.y + 
 /** How far aside it went. Where one of its sides or its middle stands it went nowhere: it only got longer or shorter. */
 const aside = (left: number, wider: number) => (Math.min(Math.abs(left), Math.abs(left - wider), Math.abs(left - wider / 2)) < 1 ? 0 : left)
 const NONE: Way = { x: 0, y: 0 }
+/** What comes in by a CSS way of its own, a sign with its sparks, is drawn elsewhere and smaller until it has come. */
+const comes = (a: Animation) => a instanceof CSSAnimation && a.playState === 'running' && a.effect instanceof KeyframeEffect && !a.effect.pseudoElement
+  && a.effect.getComputedTiming().endTime !== Infinity && a.effect.getKeyframes().some((k) => 'transform' in k || 'translate' in k || 'scale' in k || 'rotate' in k)
 /** What is only drawn, a picture and its parts, is one thing: they move as it has them move. */
 const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !el.matches('button, a, svg, [aria-hidden=true]')
 
 export function rowsGlide(list: HTMLElement): () => void {
   lists.add(list)
-  // Where each stood in the list, and how far the list was scrolled.
-  let stood = new Map<Element, Place>(), scrolled = list.scrollTop
+  // Where each stood in the list, and how far the list was scrolled. What still comes in stands nowhere yet (null).
+  let stood = new Map<Element, Place | null>(), scrolled = list.scrollTop, came: Promise<unknown> | undefined
   // A sheet, a menu or a dialog of a row is drawn beside it in the page and lies over all of it: none of the rows. It comes and
   // stands by its own rules. Taken for a new row it faded in, the only sheets of the app that did.
   let over = new Set<Element>()
   const runs = new Map<Element, Animation>()
   const note = () => {
-    const edge = list.getBoundingClientRect(), from = edge.top - list.scrollTop, now = new Map<Element, Place>()
+    const edge = list.getBoundingClientRect(), from = edge.top - list.scrollTop, now = new Map<Element, Place | null>()
+    const coming = new Map(list.getAnimations({ subtree: true }).filter(comes).map((a) => [(a.effect as KeyframeEffect).target!, a.finished]))
     over = new Set()
     const each = (box: Element, deep: number, drawn: Way) => {
       for (const el of box.children) {
         const { position, translate } = getComputedStyle(el)
         if (position === 'fixed') { over.add(el); continue }
+        if (coming.has(el)) { now.set(el, null); continue }
         // Its place in the layout, also while some are on their way: what folds or grows meanwhile moves the others by itself.
         // Asked right beside its box: WebKit goes on with a glide between the two.
         const by = both(both(drawn, gliding.has(el) ? drawnOff(el) : undefined), drawnBy(translate))
@@ -65,6 +70,8 @@ export function rowsGlide(list: HTMLElement): () => void {
     each(list, 1, NONE)
     stood = now
     scrolled = list.scrollTop
+    const all = came = Promise.allSettled(coming.values())
+    if (coming.size) void all.then(() => { if (!away && came === all) note() })
   }
   note()
   const sizes = new ResizeObserver(note)
@@ -108,6 +115,7 @@ export function rowsGlide(list: HTMLElement): () => void {
           if (goesIn(el, deep)) go(el, deep + 1, led, drawn)
           continue
         }
+        if (!now || old === null) continue
         if (old === undefined) {
           if (now.y - scrolled < high && now.y - scrolled > -high && !holds(el)) run(el, [{ opacity: 0 }, {}])
           continue
