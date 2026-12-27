@@ -148,6 +148,9 @@ const parents = new WeakMap<Element, Kept>()
 let leaving: Kept | null = null
 let shown: HTMLElement | null = null
 const unshow = () => { shown?.remove(); shown = null }
+/** While a page goes off the one it was opened from, only a copy of that one lies beneath: where what he sees of it at `x` stands
+ *  once that is over, and it is itself again. Null: no copy, what he sees is itself. */
+export const copyRests = (x: number) => (shown ? x - new DOMMatrix(getComputedStyle(shown).transform).m41 : null)
 /** A page is about to be taken away: the one drawn in its place in this moment may be its own, or what it was opened from. */
 export function pageLeaves(page: HTMLElement) {
   const now = leaving = { page, scrolls: [...page.querySelectorAll('.panel-body')].map((el): [Element, number] => [el, el.scrollTop]) }

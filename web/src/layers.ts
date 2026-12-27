@@ -424,6 +424,14 @@ export function openerNow(opener: HTMLElement): HTMLElement | null {
 }
 /** A press made again, on `on`: the same one, where that is still in the page. */
 export const pressAgain = (press: MouseEvent, on: Element) => on.isConnected && on.dispatchEvent(new (press.constructor as typeof MouseEvent)('click', press))
+// The last two presses, wherever they were, the latest first.
+let presses: Array<{ x: number; y: number; at: number }> = []
+if (typeof window !== 'undefined') window.addEventListener('click', (e) => { presses = [{ x: e.clientX, y: e.clientY, at: e.timeStamp }, ...presses.slice(0, 1)] }, true)
+/** The latest press is the second tap of a quick double one: meant for what the first was on, never for what that uncovered. */
+export const secondTap = () => {
+  const [now, was] = presses
+  return Boolean(now && was && now.at - was.at < 400 && Math.hypot(now.x - was.x, now.y - was.y) < 24)
+}
 /** What opened a layer, pressed again while that is still on its way out: the press waits until it is gone, and is made then.
  *  (The app hears that it is closed only then. Until then it had it for open, and the press came to nothing.) Returns what ends
  *  the wait: with it `gone`, the press is made. */

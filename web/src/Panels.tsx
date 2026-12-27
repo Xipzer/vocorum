@@ -36,7 +36,7 @@ import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
 import { focusWhenBack, MentionNotification, NotificationItem, Previewed, readOrNot } from './Notifications.tsx'
-import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, pressAgain, useBackEntry, useLayer, useFocusKept } from './layers.ts'
+import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, pressAgain, secondTap, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { useLineGlide } from './line-glide.ts'
@@ -67,7 +67,7 @@ import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
-import { pageDrawn, pageLeaves, pageOff, pageRests, pageSlide } from './nav-slide.ts'
+import { copyRests, pageDrawn, pageLeaves, pageOff, pageRests, pageSlide } from './nav-slide.ts'
 import { readFleetAgain, useFleetFailed } from './fleet.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
@@ -403,19 +403,22 @@ export const OverPage = createContext(false)
 // The panel moves, its hit surface stays put. A tablet popout dismisses
 // on the outside tap's click, never on the press that starts it.
 // It stays until the panel is gone: the app knows one panel at a time, and has this one for open until then. What he presses
-// behind it meanwhile is pressed at that moment. (Not the second tap of a quick double one, nor one it stayed open after.)
+// behind it meanwhile is pressed at that moment. (Not the second tap of a quick double one, also where the first was on the
+// panel's own Back, nor one it stayed open after.)
 function PanelShield({ dashboard, close, at }: { dashboard?: boolean; /** Sends the panel off. False: it was on its way already. */ close?: () => boolean; at?: Ref<HTMLDivElement> }) {
-  const last = useRef<{ press: MouseEvent; behind?: Element } | null>(null)
+  const last = useRef<{ press: MouseEvent; behind: () => Element | null } | null>(null)
   useEffect(() => () => {
     const { press, behind } = last.current ?? {}
-    if (press && behind && performance.now() - press.timeStamp < 5000) setTimeout(() => pressAgain(press, behind))
+    if (press && behind && performance.now() - press.timeStamp < 5000) setTimeout(() => { const on = behind(); if (on) pressAgain(press, on) })
   }, [])
   return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => {
     e.stopPropagation()
-    const press = e.nativeEvent, was = last.current?.press
-    const twice = was && press.timeStamp - was.timeStamp < 300 && Math.hypot(press.clientX - was.clientX, press.clientY - was.clientY) < 24
-    last.current = { press }
-    if (!close?.() && !twice) last.current.behind = document.elementsFromPoint(press.clientX, press.clientY).find((el) => el !== e.currentTarget)
+    const press = e.nativeEvent, { clientX: x, clientY: y } = press
+    last.current = null
+    if (close?.() || secondTap()) return
+    // Only a copy of the page lies there (Notifications under its Bookmarks): the press is for the page, in the same place.
+    const place = copyRests(x), on = document.elementsFromPoint(x, y).find((el) => el !== e.currentTarget) ?? null
+    last.current = { press, behind: () => (place === null ? on : document.elementFromPoint(place, y)) }
   }} />
 }
 const drawers = new Set<() => void>()

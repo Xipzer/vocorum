@@ -260,6 +260,69 @@ test.skipIf(!behaviour)('what he presses behind a panel that goes is pressed onc
   } finally { await p.context().close() }
 }, 60_000)
 
+/** What the app is pressed on from now on, the clear shield behind a panel left out: by a finger, or again once it may be. */
+const hears = (p: Page) => p.evaluate(() => {
+  const heard: string[] = []
+  Object.assign(window, { heard })
+  addEventListener('click', (e) => {
+    const on = (e.target as Element).closest('[data-mention], [data-nav], button, a[href]')
+    if (!(e.target as Element).matches('.panel-shield')) heard.push(on ? `${on.closest('.side-panel') ? 'page' : 'app'}: ${on.getAttribute('data-mention') ?? on.getAttribute('data-nav') ?? on.getAttribute('aria-label')}` : 'nothing')
+  }, true)
+})
+const heardOf = (p: Page) => p.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0))
+
+test.skipIf(!behaviour)('as a page goes, the second tap of a quick double one on its Back is none, and a press on the page beneath is that page’s', async () => {
+  const p = await f.page(SCREENS.phone, { theme: 'dark' }, { touch: true, ios: true, motion: true })
+  const press = async (l: Locator) => { await l.first().waitFor(); await settle(p); await l.first().tap() }
+  const at: At = { p, f, s, screen: 'phone', touch: true, press, look: async () => {} }, over = (name: string) => OVERS.find((o) => o.name === name)!
+  const rest = async () => { await settle(p); await p.waitForTimeout(250); await settle(p) }
+  try {
+    for (const name of ['Notifications', 'Search']) {
+      const one = over(name)
+      await p.goto('about:blank')
+      await one.from(at)
+      await hears(p)
+      await press(one.by(at))
+      await p.locator(one.is).first().waitFor()
+      await rest()
+      await heardOf(p)
+      const box = (await p.locator(one.is).locator('.panel-back').first().boundingBox())!
+      // The second as soon as the page is off that place. The finger's own times say how quick the two are, not this computer's.
+      await p.evaluate(async ({ is, x, y }) => {
+        const tap = (at: number) => document.elementFromPoint(x, y)!.dispatchEvent(Object.defineProperty(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }), 'timeStamp', { value: at }))
+        const from = performance.now()
+        tap(from)
+        while ((document.querySelector(is)?.getBoundingClientRect().left ?? innerWidth) <= x) await new Promise((done) => requestAnimationFrame(done))
+        tap(from + 150)
+      }, { is: one.is, x: box.x + box.width / 2, y: box.y + box.height / 2 })
+      await p.locator(one.is).waitFor({ state: 'detached' })
+      await rest()
+      expect(await heardOf(p), `${name}: Back, tapped twice`).toEqual(['page: Close panel'])
+    }
+
+    const one = over('Bookmarks in Notifications')
+    await p.goto('about:blank')
+    await one.from(at)
+    const row = p.locator('.inbox-panel [data-mention]').first(), id = (await row.getAttribute('data-mention'))!, place = (await row.boundingBox())!
+    await hears(p)
+    await slower(p, 8)
+    await press(one.by(at))
+    await p.locator(one.is).waitFor()
+    await rest()
+    await heardOf(p)
+    await p.evaluate(() => history.back())
+    expect(await midway(p, one.is, 0.3)).toBe(true)
+    await stopped(p, async () => {
+      const left = (await p.locator(one.is).boundingBox())!.x, y = place.y + place.height / 2
+      expect(left, 'beside it the page beneath shows').toBeGreaterThan(80)
+      await p.touchscreen.tap(left - 30, y)
+    })
+    await p.locator(one.is).waitFor({ state: 'detached' })
+    await rest()
+    expect(await heardOf(p), 'the row of Notifications he saw').toEqual([`page: ${id}`])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a page of Settings as it goes: a finger on what still shows of it presses nothing, nor the row it hides', async () => {
   const one = OVERS.find((o) => o.name === 'a section of Settings')!, p = await f.page(SCREENS.phone, { theme: 'dark' }, { touch: true, ios: true, motion: true })
   const press = async (l: Locator) => { await l.first().waitFor(); await settle(p); await l.first().tap() }
