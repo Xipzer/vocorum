@@ -2,7 +2,7 @@
 // computer what only that had stands in the thread's menu: its model, reasoning and context first, Wake while it sleeps, and
 // Stop at the end while it works.
 import { ChannelType } from 'discord.js'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 import { heardText, pairedDevice, rewriteState, seenText, shownText, shownTexts, waitFor } from './helpers.ts'
@@ -193,11 +193,8 @@ test.skipIf(!behaviour)('a computer: no button and no column; model, reasoning a
     expect(new Set(agent.map((r) => r.more!.right)).size).toBe(1)
     for (const r of agent) expect(Math.abs(r.value!.middle - r.words.middle)).toBeLessThan(1)
     expect(agent.map((r) => r.cut)).toEqual([false, false, false])
-    // Its sign is full to that share, in a colour that is no grey.
-    const ring = item(p, 'Context').locator('.usage-ring')
-    expect(await ring.locator('circle').last().getAttribute('stroke-dasharray')).toBe('62 100')
-    const [r, g, b] = (await ring.evaluate((el) => getComputedStyle(el).stroke)).match(/\d+/g)!.map(Number)
-    expect(Math.max(r!, g!, b!) - Math.min(r!, g!, b!)).toBeGreaterThan(40)
+    // Its sign is full to that share.
+    expect(await item(p, 'Context').locator('.usage-ring circle').last().getAttribute('stroke-dasharray')).toBe('62 100')
     await p.waitForTimeout(700)
     expect(await stands(p)).toEqual(opened)
     await p.keyboard.press('Escape')
@@ -401,9 +398,50 @@ test.skipIf(!behaviour)('what is not known is no row, what cannot be compacted n
     expect(new Set(values.map((v) => v.right)).size).toBe(1)
     expect(values.map((v) => v.cut)).toEqual([true, false, false])
     expect((await menu(q).boundingBox())!.width).toBeLessThanOrEqual(280)
-    expect(await context.locator('.usage-ring').getAttribute('class')).toContain('close')
   } finally { await q.context().close() }
 }, 90_000)
+
+/** What a share is drawn in, by the name of that colour in the theme. */
+const paint = (drawn: Locator) => drawn.evaluate((el) => {
+  const probe = document.body.appendChild(document.createElement('i'))
+  const colour = (name: string) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color }
+  const own = el.matches('svg') ? getComputedStyle(el).stroke : getComputedStyle(el.querySelector('i')!).backgroundImage
+  const names = ['--measure-context', '--warn-text', '--danger-icon', '--text-muted'].filter((name) => own.includes(colour(name)))
+  probe.remove()
+  return names
+})
+const inkOf = (words: Locator) => words.evaluate((el) => getComputedStyle(el).color)
+
+test.skipIf(!behaviour)('how full a context is has one colour on the phone and in the menu: its own, amber near the end, red at it; its words keep theirs', async () => {
+  const full = await f.demo.kimaki.threads.create({ name: 'The last lamp' })
+  await full.send('-# *using anthropic/claude-opus-5-6 high ⋅ build*')
+  await full.send('No more room.\n-# *harbour ⋅ main ⋅ 52m 8s ⋅ 100% ⋅ claude-opus-5-6#high ⋅ build*')
+  await waitFor(() => f.hub.sessions.summaryOf(full.id)?.machine)
+  for (const theme of [{}, { theme: 'light' }] as Array<Record<string, string>>) {
+    const p = await f.page('phone', theme, { touch: true }), seen: Array<[string[], boolean]> = []
+    try {
+      for (const id of [pier, long, full.id]) {
+        await f.go(p, `#/c/${id}`)
+        await p.locator('.chat-header .chat-title').tap()
+        await row(p, 'Context').waitFor()
+        seen.push([await paint(row(p, 'Context').locator('.usage-bar')), await inkOf(row(p, 'Context').locator('.agent-value')) === await inkOf(row(p, 'Model').locator('.agent-value'))])
+      }
+    } finally { await p.context().close() }
+    expect(seen).toEqual([[['--measure-context'], true], [['--warn-text'], true], [['--danger-icon'], true]])
+    const q = await f.page('desktop', theme), menus: typeof seen = []
+    try {
+      for (const id of [pier, long, full.id]) {
+        await f.go(q, `#/c/${id}`)
+        await bar(q, 'More').click()
+        await item(q, 'Context').waitFor()
+        menus.push([await paint(item(q, 'Context').locator('.usage-ring')), await inkOf(item(q, 'Context').locator('.sheet-value')) === await inkOf(item(q, 'Model').locator('.sheet-value'))])
+        await q.keyboard.press('Escape')
+        await menu(q).waitFor({ state: 'detached' })
+      }
+    } finally { await q.context().close() }
+    expect(menus).toEqual(seen)
+  }
+}, 120_000)
 
 test.skipIf(!behaviour)('in a narrow window they stand in More with the Workspace; in a low one the menu scrolls to its last row', async () => {
   const p = await computer({ width: 900, height: 800 })

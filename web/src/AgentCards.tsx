@@ -132,7 +132,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
             <span className="agent-name" dir="auto">{label}</span>
             <span className="agent-value num">{value}</span>
             {!disabled && <button className="button" onClick={(e) => contextAction(id, from(e))[0]?.run()}>Compact</button>}
-            <UsageBar value={used} label="Context in use" />
+            <UsageBar value={used} measure="context" label="Context in use" />
           </div>
         ))}
       </div>

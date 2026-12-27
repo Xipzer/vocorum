@@ -24,10 +24,8 @@
 .db-meter-value { color: var(--text-strong); font-weight: 600; text-align: right; }
 .db-meter-track, .usage-bar { position: relative; height: 4px; border-radius: 2px; background: var(--fill-control-hover); overflow: hidden; }
 .usage-bar { --state: var(--text-muted); display: block; }
-.usage-ring { --state: var(--measure-context, var(--accent-mark)); flex: none; stroke: var(--state); stroke-width: 3.5; }
-.usage-ring > :first-child { opacity: 0.28; }
-:is(.usage-bar, .usage-ring).close { --state: var(--warn-text); }
-:is(.usage-bar, .usage-ring).stopped { --state: var(--danger-text); }
+.usage-bar.close { --state: var(--warn-text); }
+.usage-bar.stopped { --state: var(--danger-text); }
 /* Under a list's title, over the list. */
 .db-accounts-past { margin: 0; padding: 0 0 8px; font: 400 13px/18px var(--font); color: var(--text); }
 /* His own limit on it, over both its edges. */

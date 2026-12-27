@@ -19,11 +19,18 @@
 [data-measure][data-wrong] { --hue: var(--danger-icon); --measure-deep: var(--hue); }
 [data-measure][data-wrong='warn'] { --hue: var(--warn-text); }
 
-/* How much of something (--part, 0 to 1), lying. Its track has a breath of the hue: an empty one is still that measure's. */
-.measure-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--hue) 17%, transparent); overflow: hidden; }
-.measure-bar > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part, 0) * 100%); min-width: 6px; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklab, var(--hue) 38%, var(--measure-deep)), var(--hue)); transition: width calc(var(--move) * 3) ease-out; }
-.measure-bar[data-none] { background: var(--fill-control-hover); }
+/* How much of something, lying: a drawing (--part, 0 to 1), or the bar of a limit that says what it measures (UsageBar.tsx).
+   Its track has a breath of the hue. */
+.measure-bar { position: relative; display: block; height: 6px; border-radius: 3px; overflow: hidden; }
+.measure-bar, .usage-bar[data-measure] { background: color-mix(in srgb, var(--hue) 17%, transparent); }
+.measure-bar > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part, 0) * 100%); min-width: 6px; border-radius: inherit; transition: width calc(var(--move) * 3) ease-out; }
+:is(.measure-bar, .usage-bar[data-measure]) > i { background: linear-gradient(90deg, color-mix(in oklab, var(--hue) 38%, var(--measure-deep)), var(--hue)); }
+:is(.measure-bar, .usage-bar)[data-none] { background: var(--fill-control-hover); }
 .measure-bar[data-none] > i { display: none; }
+/* The same in an icon's place, as heavy as the icons over it. */
+.usage-ring { flex: none; stroke: var(--hue); stroke-width: 3.5; }
+.usage-ring > :first-child { opacity: 0.26; }
+.usage-ring[data-none] { --hue: var(--text-faint); }
 /* By the scale of a speed: the colour of a place on it is that place's own, however much of it is filled. */
 .measure-bar[data-scale] > i { background: linear-gradient(90deg, var(--measure-deep), var(--hue)) 0 / calc(100% / max(var(--part, 0), 0.01)) 100%; }
 

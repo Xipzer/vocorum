@@ -26,7 +26,7 @@ export function lastFooter(list: Message[] | undefined): { used?: number; took?:
 export function contextAction(id: string, openSheet: (spec: SheetSpec) => void): SheetAction[] {
   const { used } = lastFooter(store.data.messages[id]?.list)
   if (used === undefined) return []
-  const row = { label: 'Context', value: `${used}% used`, art: <UsageRing value={used} /> }
+  const row = { label: 'Context', value: `${used}% used`, art: <UsageRing value={used} measure="context" /> }
   if (!store.commandsFor(id).some((c) => c.name === 'compact')) return [{ ...row, disabled: true, run: () => {} }]
   const ask = (): SheetSpec => ({
     title: 'Compact the context?', confirm: true,
