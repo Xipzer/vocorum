@@ -33,6 +33,8 @@ async function up(p: Page, panes: number) {
   for (let left = panes; left > 0; left -= 0.8) {
     await pane(p).evaluate((el, by) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true })); el.scrollTop -= el.clientHeight * by }, Math.min(0.8, left))
     await p.waitForTimeout(60)
+    // On a busy computer the older messages come after the next step: at the very top each page that comes calls for one more.
+    await expect.poll(() => pane(p).evaluate((el) => el.scrollTop > el.clientHeight || !!el.querySelector('.channel-start')), { timeout: 15_000 }).toBe(true)
   }
   await rest(p)
 }
