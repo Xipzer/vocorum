@@ -80,6 +80,7 @@ import { LocalAccessRoutes } from './local-access.ts'
 import { AgentCertificates } from './agent-cert.ts'
 import { AgentUpdate } from './agent-update.ts'
 import { live, startsWithComputer } from './gets.ts'
+import { othersStay } from './memory-short.ts'
 import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
@@ -760,6 +761,7 @@ export class Hub {
     this.updates.start()
     this.agentUpdate.start()
     void startsWithComputer(this.options.paths).catch((error: Error) => console.error('[start]', error.message))
+    void othersStay(this.options.paths).catch((error: Error) => console.error('[memory]', error.message))
     this.voiceNotes.start()
     this.nightCopies.start()
     this.portWatch = watchPort(this.options.paths)

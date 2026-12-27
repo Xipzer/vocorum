@@ -225,6 +225,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   // First what sets something up: it would start what is stopped below. Its own list of agents is read after that.
   const working = await workingJobs(paths)
   if (working.length) await step('process', `stop what works in the background (${working.join(', ')})`, () => endJobs(paths))
+  const { noMoreBeside } = await import('./memory-short.ts')
   const hubUnit = serviceName(paths)
   const units = [hubUnit, hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`, `kimaki-${hubUnit}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')]
   if (!stopOnly) units.push(`${hubUnit}-awake`)
@@ -253,6 +254,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       if (fs.existsSync(file)) await step('service', `stop and remove ${file}`, async () => {
         await run('systemctl', ['--user', 'disable', '--now', unit])
         fs.rmSync(file)
+        noMoreBeside(unit)
         await run('systemctl', ['--user', 'daemon-reload'])
         if (unit === hubUnit && !stopOnly && fs.existsSync(lingerMark(paths))) {
           // Another service of this account, a second hub or one of his own, may count on it by now.
