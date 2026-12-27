@@ -111,11 +111,11 @@ for (const phone of [false, true]) {
       // A machine can finish setup without supporting project creation.
       assigned = true
       await check.click()
-      await expect.poll(() => bots.innerText()).toContain('desk is offline')
+      await expect.poll(() => bots.innerText()).toContain('Desk is offline')
       expect(await bots.innerText()).not.toContain('Set up Kimaki')
       expect(await p.locator('.start-project button').count()).toBe(0)
       announce(machine('desk', true), machine('other', true))
-      await expect.poll(() => bots.innerText()).toContain('desk is online')
+      await expect.poll(() => bots.innerText()).toContain('Desk is online')
       expect(await bots.innerText()).toContain('#general')
       expect(await bots.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       if (phone) {
