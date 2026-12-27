@@ -10,6 +10,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { slower, thinSoFar, watchFlashes } from './flash-kit.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { liftOff, settle, stroke } from './touch-kit.ts'
 
 let f: Fold, script: string, css: string
@@ -148,7 +149,10 @@ const comes = (p: Page, { el, along }: Part, home: number, [least, most]: [numbe
 
 /** Past its place by a few px and back: how a sheet comes in. */
 const NEAR = 12
-for (const [what, part] of Object.entries(PARTS)) for (const way of part.ways) for (const no of ['its owner says no', ...(part.asks ? ['the history never answers'] : [])] as No[]) test.skipIf(!behaviour)(`${what}, closed ${way === 'Escape' ? 'with Escape' : way}, and ${no}: it comes back in one move, and can be closed again`, async () => {
+// All of them each night, and by hand; a round before a release has some of each kind (inTurn), others each time.
+const EACH = Object.entries(PARTS)
+const REFUSED = EACH.flatMap(([what, part]) => part.ways.flatMap((way) => ['its owner says no', ...(part.asks ? ['the history never answers'] : [])].map((no) => [what, part, way, no as No] as const)))
+for (const [what, part, way, no] of inTurn(REFUSED, 3)) test.skipIf(!behaviour)(`${what}, closed ${way === 'Escape' ? 'with Escape' : way}, and ${no}: it comes back in one move, and can be closed again`, async () => {
   const p = await app()
   try {
     await open(p, part)
@@ -177,7 +181,7 @@ for (const [what, part] of Object.entries(PARTS)) for (const way of part.ways) f
   } finally { await p.context().close() }
 }, 60_000)
 
-for (const [what, part] of Object.entries(PARTS)) test.skipIf(!behaviour)(`${what}, closed while it still comes, goes from where it is`, async () => {
+for (const [what, part] of inTurn(EACH, 2)) test.skipIf(!behaviour)(`${what}, closed while it still comes, goes from where it is`, async () => {
   const p = await app()
   try {
     await open(p, part)
@@ -200,12 +204,12 @@ for (const [what, part] of Object.entries(PARTS)) test.skipIf(!behaviour)(`${wha
 }, 60_000)
 
 test.skipIf(!behaviour)('each of them is all there from the first frame he sees of it: he does not look through it', async () => {
-  const p = await app(), seen: Record<string, string[]> = {}
+  const p = await app(), seen: Record<string, string[]> = {}, due = inTurn(EACH, 2)
   try {
     await slower(p)
     // The eye is tried on each: one that does come up by a fade is told.
     await p.addStyleTag({ content: '@keyframes fades { from { opacity: 0 } } [data-fades] :is(.sheet-layer, .overlay, .settings-layer, .settings-push, .side-panel) { animation: fades 900ms !important }' })
-    for (const [what, part] of Object.entries(PARTS)) for (const fades of [false, true]) {
+    for (const [what, part] of due) for (const fades of [false, true]) {
       if (part.then) { await show(p, part.show); await settle(p) }
       await p.evaluate((fades) => document.documentElement.toggleAttribute('data-fades', fades), fades)
       await watchFlashes(p)
@@ -215,7 +219,7 @@ test.skipIf(!behaviour)('each of them is all there from the first frame he sees 
       seen[`${what}${fades ? ', made to fade' : ''}`] = (await thinSoFar(p, part.el)).filter((x) => x.itself).map((x) => x.what)
       for (let i = 0; i < 3 && (await p.locator('.sheet-layer, .overlay, .settings-layer, .side-panel').count()); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(300); await settle(p) }
     }
-    for (const what of Object.keys(PARTS)) {
+    for (const [what] of due) {
       expect(seen[what], what).toEqual([])
       expect(seen[`${what}, made to fade`], `the eye, on ${what}`).toHaveLength(1)
     }
@@ -224,7 +228,7 @@ test.skipIf(!behaviour)('each of them is all there from the first frame he sees 
 
 /** The dark behind it, where that fades by itself. */
 const DARK: Record<string, [el: string, part?: '::before']> = { 'a menu': ['.sheet-layer', '::before'], 'a dialog': ['.overlay', '::before'], 'Settings': ['.settings-dim'], 'a panel': ['.panel-shield'] }
-for (const [what, dark] of Object.entries(DARK)) test.skipIf(!behaviour)(`the dark behind ${what}, closed while it still comes, only clears from then on`, async () => {
+for (const [what, dark] of inTurn(Object.entries(DARK), 1)) test.skipIf(!behaviour)(`the dark behind ${what}, closed while it still comes, only clears from then on`, async () => {
   const p = await app()
   try {
     await slower(p, 6)
@@ -293,8 +297,9 @@ const keyOnBusyPage = (p: Page, el: string, along: Edge, { home }: Comes, at: nu
   return { from, key, until }
 }, [el, along, home, at, asked] as const)
 
-for (const [when, share] of [['on its way in', 0.3], ['in the moment it has come', 1]] as const) {
-  for (const [what, part] of Object.entries(PARTS)) test.skipIf(!behaviour)(`${what}, closed on a busy page ${when}, goes from where he sees it`, async () => {
+const MOMENTS = [['on its way in', 0.3], ['in the moment it has come', 1]] as const
+for (const [what, part, when, share] of inTurn(EACH.flatMap(([what, part]) => MOMENTS.map(([when, share]) => [what, part, when, share] as const)), 3))
+  test.skipIf(!behaviour)(`${what}, closed on a busy page ${when}, goes from where he sees it`, async () => {
     const p = await app()
     try {
       await open(p, part)
@@ -312,6 +317,7 @@ for (const [when, share] of [['on its way in', 0.3], ['in the moment it has come
     } finally { await p.context().close() }
   }, 60_000)
 
+for (const [when, share] of inTurn(MOMENTS, 1))
   test.skipIf(!behaviour)(`the message box over the emoji drawer, closed on a busy page ${when}, goes from where he sees it`, async () => {
     const p = await f.page({ width: 393, height: 852 }, { theme: 'dark' }, { touch: true, ios: true, motion: true, scale: 1 }), box = '.app > .chat .chat-foot'
     try {
@@ -334,9 +340,8 @@ for (const [when, share] of [['on its way in', 0.3], ['in the moment it has come
       }
     } finally { await p.context().close() }
   }, 60_000)
-}
 
-for (const what of ['a menu', 'a dialog', 'a panel', 'Settings']) test.skipIf(!behaviour)(`${what}, taken by a finger on a busy page on its way in, is in his hand where he sees it`, async () => {
+for (const what of inTurn(['a menu', 'a dialog', 'a panel', 'Settings'], 1)) test.skipIf(!behaviour)(`${what}, taken by a finger on a busy page on its way in, is in his hand where he sees it`, async () => {
   const p = await app(), part = PARTS[what]!
   try {
     await slower(p, 6)
@@ -436,6 +441,7 @@ test.skipIf(!behaviour)('what sets off in the moment its last move is over has i
 test.skipIf(!behaviour)('a menu on its way back from a finger, closed at once, goes from where it is', async () => {
   const p = await app(), part = PARTS['a menu']!
   try {
+    await slower(p)
     await open(p, part)
     await settle(p)
     const home = await place(p, part)
@@ -464,7 +470,7 @@ test.skipIf(!behaviour)('a menu on its way back from a finger, closed at once, g
   } finally { await p.context().close() }
 }, 60_000)
 
-for (const screen of ['phone', 'computer'] as const) for (const when of ['on its way in', 'at rest'] as const) test.skipIf(!behaviour)(`${screen}: a dialog that comes in another one's place, ${when}, goes on from where that stands`, async () => {
+for (const [screen, when] of inTurn([['phone', 'on its way in'], ['computer', 'at rest'], ['computer', 'on its way in'], ['phone', 'at rest']] as const, 2)) test.skipIf(!behaviour)(`${screen}: a dialog that comes in another one's place, ${when}, goes on from where that stands`, async () => {
   const p = await app(screen === 'phone')
   try {
     await slower(p, 6)
@@ -493,7 +499,7 @@ for (const screen of ['phone', 'computer'] as const) for (const when of ['on its
   } finally { await p.context().close() }
 }, 60_000)
 
-for (const [when, first] of [['once it goes', false], ['in the moment before', true]] as const) for (const way of ['Escape', 'Back'] as const) test.skipIf(!behaviour)(`a menu whose rows come ${when}, closed with ${way}, goes off as he left it`, async () => {
+for (const [when, first, way] of inTurn([['once it goes', false, 'Escape'], ['in the moment before', true, 'Back'], ['once it goes', false, 'Back'], ['in the moment before', true, 'Escape']] as const, 2)) test.skipIf(!behaviour)(`a menu whose rows come ${when}, closed with ${way}, goes off as he left it`, async () => {
   const p = await app(), part = PARTS['a menu']!
   try {
     await slower(p, 4)
@@ -535,6 +541,8 @@ test.skipIf(!behaviour)('a menu whose rows come as it goes, and it is not let go
     await p.locator('.sheet-layer[data-leaving]').waitFor()
     await p.evaluate(() => (window as unknown as { come: () => void }).come())
     await p.getByText('Seven').waitFor()
+    // (Between its way out and its way back nothing moves for a moment: a busy computer looked just then.)
+    await p.locator('.sheet-layer[data-leaving]').waitFor({ state: 'detached' })
     await settle(p)
     expect(Math.round(await p.locator(part.el).evaluate((el) => el.getBoundingClientRect().bottom))).toBe(852)
   } finally { await p.context().close() }
