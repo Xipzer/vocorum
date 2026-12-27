@@ -155,8 +155,8 @@ for (const [title, key, selector] of surfaces) for (const how of ['thrown', 'dra
         const read = p.waitForResponse(r => r.url().includes(key === 'inbox' ? '/client/inbox' : '/client/overview'))
         answer()
         await (await read).finished()
-        // The rows stand where the outlines were, with the finger still down. Notifications waits for the lift (StillRows).
-        if (key !== 'inbox') await drawer.locator('.outlines').first().waitFor({ state: 'detached' })
+        // The rows stand where the outlines were, with the finger still down. Notifications and Agents wait for the lift (StillRows).
+        if (key === 'machines') await drawer.locator('.outlines').first().waitFor({ state: 'detached' })
       }
       if (how === 'tapped') {
         // On the dim above it.
