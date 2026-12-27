@@ -5,7 +5,7 @@
 // What is recorded: the kind of view he is on (a channel, a thread, the Inbox ... never which), and
 // taps, long presses, swipes, scrolls, focus, key presses as counts, layers opening (menus, sheets,
 // dialogs), the app going to the back and coming to the front, the keyboard, the network and the
-// window's size, and what could not be drawn (its error's name and where in the app's code). A control is named by what the source calls it: tags, class names and roles of
+// window's size, what could not be drawn (its error's name and where in the app's code), and that a red note came up (a number for its words). A control is named by what the source calls it: tags, class names and roles of
 // itself and of what it sits in (`div.composer > button.icon-button.mic`). Never text, labels,
 // titles or ids: a label can hold a thread's or a person's name. Where: as a share of the window.
 //
@@ -22,6 +22,7 @@ import { onHistory, type HistoryRecord } from './history-record.ts'
 import { onFilmPlayed } from './film-watch.ts'
 import { onDeadTap, type DeadTap } from './dead-taps.ts'
 import { onLoadRecord, type LoadRecord } from './load-record.ts'
+import { noteNumber, onRedNote } from './red-notes.ts'
 import { forgetStart, onOpened, type OpenRecord } from './chat-open.ts'
 import { onRead, type ReadRecord } from './read-moved.ts'
 import { watchStrokes, type Cause, type Stroke } from './strokes.ts'
@@ -34,7 +35,7 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecor
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw. A stroke over a list (strokes.ts) keeps what the list did under it and what
 // happened to the list on the way (`by`), a write of its place with where in the app's code it was.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | 'haptic' | 'mic-live' | 'voice-cut' | 'voice-gap' | 'film' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | HistoryRecord['k'] | LoadRecord['k'] | DeadTap['k'] | OpenRecord['k'] | ReadRecord['k'] | 'native-glide' | 'fault'
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | 'haptic' | 'mic-live' | 'voice-cut' | 'voice-gap' | 'film' | 'notice' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | HistoryRecord['k'] | LoadRecord['k'] | DeadTap['k'] | OpenRecord['k'] | ReadRecord['k'] | 'native-glide' | 'fault'
 export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Array<Omit<Cause, 'stack'> & { at?: Spot[] }>; took?: Record<string, number> }
 
 /** What the namer reads of an element: nothing that holds content. */
@@ -125,6 +126,8 @@ const WAITING_MOST = 2000
 const SCROLL_END_MS = 150
 // How long after his touch, wheel, press or key a scroll that starts is still his (a flick runs on).
 const OWN_SCROLL_MS = 1500
+// How long after a finger, a mouse button or a key of his went down a red note is still the answer to it.
+const OWN_NOTE_MS = 3000
 const KEYS_END_MS = 1000
 const LAYERS = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"]'
 // What a "felt wrong" mark takes: the gestures of the seconds before it.
@@ -322,7 +325,11 @@ export class Recorder {
     const scrolling = new Map<EventTarget, { n: string | undefined; top: number; left: number; t: number; end: number }>()
     const place = (target: EventTarget) => (target instanceof Element ? { top: target.scrollTop, left: target.scrollLeft } : { top: scrollY, left: scrollX })
     let input: { at: number; target: EventTarget | null } = { at: -1e9, target: null }
-    const his = (e: Event) => void (input = { at: e.timeStamp, target: e.type === 'keydown' ? document.activeElement : e.target })
+    let pressed = -1e9
+    const his = (e: Event) => {
+      input = { at: e.timeStamp, target: e.type === 'keydown' ? document.activeElement : e.target }
+      if (e.type !== 'wheel') pressed = e.timeStamp
+    }
     for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const) on(type, his)
     const ownList = (target: EventTarget, at: number) => {
       if (at - input.at > OWN_SCROLL_MS) return false
@@ -387,6 +394,9 @@ export class Recorder {
       const { el, ...told } = 'el' in r ? r : { ...r, el: undefined }
       this.add({ ...told, ...(el && { n: nameOf(el as unknown as Named) }), t: Math.round(Date.now() - (performance.now() - at)), m: Math.round(at) })
     }))
+
+    // A red note came up (red-notes.ts): after a press of his, or by itself. Never its words.
+    this.off.push(onRedNote((words) => this.add({ k: 'notice', s: performance.now() - pressed <= OWN_NOTE_MS ? 'pressed' : 'self', c: noteNumber(words) })))
 
     // A tap that came to nothing (dead-taps.ts): kept as the finger came down.
     this.off.push(onDeadTap(({ at, el, ...told }) => this.add({ ...told, n: nameOf(el as unknown as Named), t: Math.round(Date.now() - (performance.now() - at)), m: Math.round(at) })))

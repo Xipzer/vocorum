@@ -87,6 +87,10 @@ test('what happened is told in words, the same in a row as one line, sixty at a 
   const first = await lines(id, 12 * HOUR, 12 * HOUR + 10 * MIN), last = await lines(id, 12 * HOUR, 12 * HOUR + 10 * MIN, 120)
   expect([first.lines.length, first.total, last.lines.length]).toEqual([60, 130, 10])
   expect(await lines('unknown', 0, HOUR)).toEqual({ lines: [], total: 0 })
+  // Red notes are told apart by whether they came by themselves, and are no use of the app.
+  keep(id, 16 * HOUR, [ev(16 * HOUR, 'notice', { s: 'self', c: 299_244 }), ev(16 * HOUR + MIN, 'notice', { s: 'self', c: 12 }), ev(16 * HOUR + 2 * MIN, 'notice', { s: 'pressed', c: 12 })])
+  expect(await text(16 * HOUR, 16 * HOUR + 3 * MIN)).toEqual(['A red note by itself, 2 times', 'A red note'])
+  expect(spans((await day()).lanes[0]!.used).filter(([from]) => from! >= 15 * HOUR && from! < 17 * HOUR)).toEqual([])
 })
 
 test('no path of class names is ever among the words', async () => {

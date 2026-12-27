@@ -25,7 +25,7 @@ const IDLE = 5 * MINUTE
 const DAYS_MOST = 31, LINES = 60, MOST = 8, PART = 50
 const REMOVED = 'Removed device'
 // What the app tells by itself, also with nobody there.
-const BY_ITSELF = new Set<string>(['network', 'resize', 'run-line', 'voice-gap', 'load-wait', 'load-error', 'line-gap', 'dead-tap', 'history-wait', 'history-landing', 'read-moved', 'read-held', 'fault'])
+const BY_ITSELF = new Set<string>(['network', 'resize', 'run-line', 'voice-gap', 'load-wait', 'load-error', 'line-gap', 'dead-tap', 'history-wait', 'history-landing', 'read-moved', 'read-held', 'fault', 'notice'])
 // The first change of these waits for the half second of a long press.
 const HELD = new Set<string>(['press-sheet', 'sheet-open'])
 const GESTURES = new Set<string>([...HELD, 'mic-hold', 'mic-lock', 'mic-cancel', 'drawer-open', 'drawer-close', 'kb-dismiss-scroll', 'sheet-drag', 'list-scroll'])
@@ -162,7 +162,8 @@ export function told(events: Ev[], wrong: number[]): TimelineLine[] {
       else add(e.t, NETWORK[e.s] ?? 'The network changed')
     } else if (e.k === 'dead-tap') {
       if (!e.c) add(e.t, `Nothing came of a tap on ${controlWords(e.n)}`)
-    } else if (PLAIN[e.k]) add(e.t, PLAIN[e.k]!)
+    } else if (e.k === 'notice') add(e.t, e.s === 'self' ? 'A red note by itself' : 'A red note')
+    else if (PLAIN[e.k]) add(e.t, PLAIN[e.k]!)
   })
   mark(Infinity)
   return out.map(({ at, say, n, tone }) => ({ at, text: say(n), ...(tone && { tone }) }))

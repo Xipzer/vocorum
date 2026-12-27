@@ -12,6 +12,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { LOGIN, pairedDevice, visit, waitFor, type TestDevice } from './helpers.ts'
 import type { Hub } from '../src/hub.ts'
 import type { TelemetryBatch, TelemetryEvent } from '../src/telemetry.ts'
+import { noteNumber } from '../web/src/red-notes.ts'
 import { composerScene } from './composer-insets.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -205,6 +206,44 @@ test.skipIf(!ready)('the line that says who works tells when it went and came ag
   expect(fault!.c).toBeGreaterThanOrEqual(10)
   expect(raw()).not.toContain(scene.busy)
 }, 90_000)
+
+// One that comes up with no press is known from here only.
+test.skipIf(!ready)('a red note tells that it came up, by itself or after a press of his, and never its words', async () => {
+  await hub.telemetry.set(true)
+  await hub.telemetry.erase()
+  const share = "That share didn't arrive. Please share it again.", full = 'The garden has no room for another channel.'
+  const notes = () => events().flatMap(({ k, t, m, v, ...rest }) => (k === 'notice' ? [rest] : []))
+  const p = await open('desktop', scene.plain), sent: string[] = []
+  const refused = (route: string, error: string) => p.route(route, (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 403, json: { error } }) : r.fallback()))
+  // What the hub answers to something shared from another app that did not reach this one.
+  const lost = () => p.evaluate((chat) => { for (const at of ['/share-again', `/c/${chat}`]) { location.hash = at; window.dispatchEvent(new Event('hashchange')) } }, scene.plain)
+  p.on('request', (r) => { if (r.url().endsWith('/client/telemetry')) sent.push(r.postData() ?? '') })
+  try {
+    await lost()
+    await p.locator('.snackbar.bad', { hasText: share }).waitFor()
+    await refused('**/client/channels/*/messages', 'You cannot send messages here')
+    await p.locator('.composer textarea').fill('Lunch at noon?')
+    await p.keyboard.press('Enter')
+    await p.locator('.send-failed-note').waitFor()
+    await refused('**/client/guilds/*/channels', full)
+    await p.locator('.channel-list .category-name').first().dispatchEvent('contextmenu', { bubbles: true, clientX: 60, clientY: 200 })
+    await p.getByText('Create Channel', { exact: true }).first().click()
+    const card = p.getByRole('dialog', { name: 'Create Channel' })
+    await card.getByPlaceholder('new-channel').fill('plans')
+    await card.getByRole('button', { name: 'Create Channel' }).click()
+    await p.locator(`.error-pill [data-words="${full}"]`).waitFor()
+    await p.waitForTimeout(3100)
+    // A turn of the wheel is no press.
+    await p.mouse.wheel(0, 40)
+    await lost()
+    await waitFor(async () => { await sendNow(p); return notes().length > 3 })
+  } finally {
+    await p.context().close()
+  }
+  expect(notes()).toEqual([{ s: 'self', c: noteNumber(share) }, { s: 'pressed', c: noteNumber('Can’t be sent: You can’t post here.') }, { s: 'pressed', c: noteNumber(full) }, { s: 'self', c: noteNumber(share) }])
+  expect(sent.join()).toContain('"k":"notice"')
+  for (const all of [sent.join(), raw()]) expect(all).not.toMatch(/share|arrive|post here|garden|room|Lunch|plans/)
+}, 60_000)
 
 test.skipIf(!ready)('erased on the hub, an open page drops what it had waiting and goes on recording', async () => {
   await hub.telemetry.set(true)

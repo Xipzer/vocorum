@@ -8,6 +8,7 @@ import { FILM_PLACES, FILM_STEPS } from '../web/src/film-watch.ts'
 import { GAP_STEPS } from '../web/src/load-record.ts'
 import { join, leave, sinceCall } from '../web/src/voice.ts'
 import { HELD_AT, MOVED_BY } from '../web/src/read-moved.ts'
+import { noteNumber, onRedNote, redNote } from '../web/src/red-notes.ts'
 import { GESTURE_KINDS, landed, LANDING, LANDING_OUTCOMES, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
 import { faultOf, faultText, Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
 
@@ -138,6 +139,30 @@ test('a fault is told by its name and its places in the app, and nothing of its 
   // Anything can be thrown.
   for (const odd of ['the words of Sam', null, undefined, { name: 'Sam' }]) expect(faultOf('app', odd)).toEqual({ s: 'app', e: 'other', at: [], in: [] })
   expect(cleanEvent({ k: 'fault', t: Date.now(), m: 1, ...f }, new Set(), new Set(), () => true)).toMatchObject(f)
+})
+
+test('a red note is a number of its first sentence, the same whatever comes after that', () => {
+  // Counted the same way by who looks for the sentence in the source: these stay.
+  expect(noteNumber("That share didn't arrive. Please share it again.")).toBe(299_244)
+  expect(noteNumber('Can’t be sent: You can’t post here.')).toBe(155_352)
+  expect(noteNumber('Not saved')).toBe(45_179)
+  // A reason, or his own words.
+  expect(noteNumber('Message not sent: Lunch at noon?')).toBe(noteNumber('Message not sent.'))
+  expect(noteNumber(' Not saved.\nThe file is too large. ')).toBe(noteNumber('Not saved'))
+  // With a name in it one end is as the source has it: its last two words, or its first three.
+  const ends = (words: string) => [Math.floor(noteNumber(words) / 1000), noteNumber(words) % 1000]
+  expect(ends('photo.jpg was not uploaded.')[1]).toBe(ends('A long name.pdf was not uploaded.')[1])
+  expect(ends('Not received by Studio: it is off')[0]).toBe(ends('Not received by the old laptop')[0])
+  for (const words of ['', ' ', '…', '?', 'Привет', '😀 was not added.', 'x'.repeat(5000)]) {
+    expect(Number.isInteger(noteNumber(words)), words.slice(0, 9)).toBe(true)
+    expect(noteNumber(words)).toBeGreaterThanOrEqual(0)
+    expect(noteNumber(words)).toBeLessThan(1e6)
+  }
+  const told: string[] = [], off = onRedNote((words) => told.push(words))
+  redNote('Not saved.')
+  off()
+  redNote('Not sent.')
+  expect(told).toEqual(['Not saved.'])
 })
 
 test('a film can say how long ago a call ended: none yet, one that goes on, one that is over', () => {

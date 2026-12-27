@@ -7,9 +7,10 @@
 // when it changes what he would do; a raw reason (an HTTP status, a server's sentence) is not that, and
 // stays out of the line (it is the note's title, for a pointer resting on it).
 
-import type { MouseEvent, ReactNode } from 'react'
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { ErrorPill } from './ErrorPill.tsx'
 import { Icon } from './icons.tsx'
+import { redNote } from './red-notes.ts'
 import { Waits } from './WaitRing.tsx'
 
 export { reasonFor } from './failure.ts'
@@ -33,11 +34,19 @@ export function ErrorNote({ children, retry, actions = [], detail, className, ro
   /** A note he can put away: its X. */
   onDismiss?: () => void
 }) {
+  const text = useRef<HTMLSpanElement>(null), noted = useRef('')
+  useEffect(() => {
+    const words = text.current!.textContent
+    if (words === noted.current) return
+    noted.current = words
+    // Under a message on a phone the mark stands alone.
+    if (text.current!.offsetHeight) redNote(words)
+  })
   const all: ErrorAction[] = [...(retry ? [{ label: 'Retry', run: retry, disabled: busy }] : []), ...actions]
   return (
     <div className={`error-note${className ? ` ${className}` : ''}`} data-edge="failed" role={role === 'none' ? undefined : role} title={detail}>
       <Icon name="warn" size={16} className="error-note-icon" />
-      <span className="error-note-text">{children}</span>
+      <span ref={text} className="error-note-text">{children}</span>
       {all.length > 0 && (
         <span className="error-note-acts">
           {all.map((a) => a.href

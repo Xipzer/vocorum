@@ -16,11 +16,12 @@ import { Icon } from './icons.tsx'
 import { clearFoot } from './keyboard.ts'
 import { restsAt } from './layers.ts'
 import { useFades } from './LineParts.tsx'
+import { redNote } from './red-notes.ts'
 import { Waits } from './WaitRing.tsx'
 
 const SAID_MS = 8000
 
-type Said = { of: ReactNode; words: string; retry?: () => void; act?: string; press: () => void; away: () => void; busy?: boolean; detail?: string; at: HTMLElement }
+type Said = { of: ReactNode; words: string; noted?: string; retry?: () => void; act?: string; press: () => void; away: () => void; busy?: boolean; detail?: string; at: HTMLElement }
 let said: Said[] = []
 const told = new Set<() => void>()
 const tell = () => { for (const heard of told) heard() }
@@ -48,6 +49,7 @@ export function ErrorPill({ children, retry, act, busy, detail, onDismiss }: {
     const now: Said = { of: children, words: mark.current!.textContent, busy, detail, at: mark.current!, act: label, press: () => live.current.act?.run(), away: () => live.current.onDismiss?.(), ...(tries && { retry: () => live.current.retry?.() }) }
     const was = mine.current
     // The same one with a turning ring is no newer than it was; one he put away comes back when it has failed again.
+    if (was && said.includes(was)) now.noted = was.noted
     said = was && said.includes(was) ? said.map((s) => (s === was ? now : s)) : busy || (was?.of === children && !was?.busy) ? said : [...said, now]
     mine.current = now
     tell()
@@ -84,6 +86,12 @@ export function ErrorPills() {
   const last = useRef<({ one: Said } & ReturnType<typeof placeOf>) | null>(null)
   if (now && last.current?.one !== now) last.current = { one: now, ...placeOf(now.at) }
   const shown = useFades(Boolean(now), pill)
+  // Told as it comes up: not again as its ring turns, or as a newer one over it has gone.
+  useEffect(() => {
+    if (!now || now.noted === now.words) return
+    now.noted = now.words
+    redNote(now.words)
+  }, [now])
   const [held, setHeld] = useState(false)
   useEffect(() => {
     if (!now || now.retry || now.act || held) return

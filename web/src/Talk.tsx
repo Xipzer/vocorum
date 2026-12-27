@@ -25,6 +25,7 @@ import { wordsInto } from './outbox.ts'
 import { endedTalk, heldWords, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
+import { redNote } from './red-notes.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { SpeedButton } from './VoiceSpeed.tsx'
 import { useGuest } from './guests/frames.ts'
@@ -186,6 +187,7 @@ function atRest(face: HTMLElement | null) {
 // Why the talk ended, when the hub or the network ended it: until he dismisses it or calls again.
 function TalkEnded() {
   const why = useVoice().talkEnded
+  useEffect(() => { if (why) redNote(why) }, [why])
   if (!why) return null
   return createPortal(
     <div className="snackbar bad over-layer talk-ended" data-row-action="" role="alert" {...focusHome}>

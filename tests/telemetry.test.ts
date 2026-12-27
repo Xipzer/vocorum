@@ -214,6 +214,17 @@ test('a fault keeps the name of its error and where in the app it was, never its
   expect(cleanEvent({ k: 'tap', t, m: 5, e: 'TypeError', at: [spot], in: [spot], s: 'app' }, new Set(), new Set(), ours)).toEqual({ k: 'tap', t, m: 5 })
 })
 
+test('a red note keeps whether he had just pressed something and the number for its words, never a word', () => {
+  const t = Date.now()
+  expect(KINDS).toContain('notice')
+  for (const s of ['pressed', 'self']) expect(cleanEvent({ k: 'notice', t, m: 5, v: 'thread', s, c: 299_244, n: 'div.composer', x: 0.5, dy: 4, ms: 9, e: 'TypeError', text: 'Could not save the plan', id: '1400000000000000123' }, new Set(['composer'])), s).toEqual({ k: 'notice', t, m: 5, v: 'thread', s, c: 299_244 })
+  // A word in the place of either is left out, and a number out of bounds.
+  for (const word of ['Could not save the plan', 'app', 'left', '299244', ['self'], { self: 1 }]) expect(cleanEvent({ k: 'notice', t, m: 5, s: word, c: word }), JSON.stringify(word)).toEqual({ k: 'notice', t, m: 5 })
+  for (const c of [-1, 1e6 + 1, Infinity, null]) expect(cleanEvent({ k: 'notice', t, m: 5, s: 'self', c }), String(c)).toEqual({ k: 'notice', t, m: 5, s: 'self' })
+  // Its words are its own.
+  expect(cleanEvent({ k: 'app', t, m: 5, s: 'self' })).toEqual({ k: 'app', t, m: 5 })
+})
+
 describe('on a hub', () => {
   let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, member: TestDevice
   const event = (extra: Record<string, unknown> = {}) => ({ k: 'tap', t: Date.now(), m: 100, v: 'thread', n: 'div.composer > button.mic', x: 0.9, y: 0.9, ms: 80, ...extra })

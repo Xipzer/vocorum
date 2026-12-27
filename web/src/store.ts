@@ -26,6 +26,7 @@ import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Av
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { forgetRuns, watchRun } from './run-watch.ts'
 import { because, failureText } from './failure.ts'
+import { redNote } from './red-notes.ts'
 import { notDoneFor, orNotDone } from './writes.ts'
 import { categoryMachine } from '../../src/category-machine.ts'
 import { previewText } from '../../src/preview-text.ts'
@@ -4354,6 +4355,7 @@ class Store {
     const last = this.data.notice
     if (last?.bad && last.action) this.covered = last
     this.set({ notice })
+    if (notice.bad) redNote(notice.text)
     return () => this.clearNotice(notice)
   }
   /** What failed in this chat is done after all. */
