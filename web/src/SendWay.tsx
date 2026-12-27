@@ -35,7 +35,7 @@ import { onLayer, useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useGrant, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
 import { failureText } from './failure.ts'
-import { clock, plain } from './text.ts'
+import { clock, lineOf, plain } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
@@ -593,7 +593,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
                         {fork && <span className="queue-label">fork</span>}
                         {item.add && <span className="queue-label">after this step</span>}
                         {phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
-                        {text === null ? <LoadingMark size={16} label="Loading this message" /> : <span className="queue-text">{text}</span>}
+                        {text === null ? <LoadingMark size={16} label="Loading this message" /> : <span className="queue-text">{lineOf(text)}</span>}
                         {!phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
                       </span>
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
@@ -651,7 +651,7 @@ function QueueParts({ parts, me }: { parts: QueuePart[]; me: string | undefined 
           <li key={part.id} className="queue-part">
             <span className="queue-who">{part.from?.userId === me ? 'You' : (queueName(part.from) ?? 'Message')}</span>
             <span className="queue-ago num">{clock(new Date(part.queuedAt).toISOString())}</span>
-            <span className="queue-text">{plain(part.text ?? '') || 'Attachment'}</span>
+            <span className="queue-text">{lineOf(plain(part.text ?? '') || 'Attachment')}</span>
           </li>
         ))}
       </ol>

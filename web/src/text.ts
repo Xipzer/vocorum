@@ -148,6 +148,15 @@ export function summary(message: Pick<Message, 'content' | 'attachments' | 'flag
   return plain(lineWords(message.content, message.author?.writer), userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message)
 }
 
+/** What a line that ends in "…" is given of `text`: more than any screen shows, not all of it, and some words at a time. The
+ *  browser measures every letter in it, also the thousands past its end, and Safari's engine finds the place of the "…" by
+ *  measuring the piece it falls in again and again: in one piece, a chat's folded lines cost it more than all the rest. */
+export function lineOf(text: string) {
+  const most = Math.ceil(Math.max(screen.width, screen.height) / 3)
+  const words = text.length > most ? `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…` : text
+  return words.match(/.{40}\S*\s*|.+/gs) ?? []
+}
+
 // A project's wallpaper hue, from a fixed set that keeps clear of the status colours.
 const HUES = ['0 210 255', '255 46 136', '64 224 160', '255 140 50', '120 140 255', '255 92 92', '230 200 60', '80 170 255']
 export function wallHue(name: string): string {

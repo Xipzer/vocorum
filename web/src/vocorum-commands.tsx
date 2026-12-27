@@ -27,7 +27,7 @@ import { agentTalks, authorName, machineOf, snowflakeGt, store, THREAD_TYPES, us
 import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
-import { clock, summary, untilTime } from './text.ts'
+import { clock, lineOf, summary, untilTime } from './text.ts'
 
 /** `args`: what was typed after the command's name ("/add-device iPad" gives "iPad"), or ''. */
 type Ctx = { channelId: string; close: () => void; args: string }
@@ -161,7 +161,7 @@ function PinsCard({ channelId, close }: Ctx) {
             }}
           >
             <b className="vcard-name">{name(m)}</b>
-            <span className="vcard-text">{summary(m, () => null)}</span>
+            <span className="vcard-text">{lineOf(summary(m, () => null))}</span>
             <span className="vcard-meta num">{clock(m.timestamp)}</span>
           </button>
         </li>

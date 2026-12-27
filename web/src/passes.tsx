@@ -17,7 +17,7 @@ import { below, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.t
 import { Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { store, THREAD_TYPES } from './store.ts'
 import { Switch } from './Switch.tsx'
-import { fromTime, untilTime } from './text.ts'
+import { fromTime, lineOf, untilTime } from './text.ts'
 
 export const COPY_PASS = 'Copy pass'
 const PRIVATE_THREAD = 12
@@ -171,7 +171,7 @@ function Talk({ pass, asked }: { pass: Pass; asked: PassQuestion[] }) {
     <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))}>
       <Icon name="chevron" size={14} />
       <AgentName>{pass.calls}’s agent</AgentName>
-      {!open && <span className="what" dir="auto">{asked.length > 1 && `${asked.length} questions · `}{last.text}{last.answer && ` → ${last.answer}`}</span>}
+      {!open && <span className="what" dir="auto">{asked.length > 1 && `${asked.length} questions · `}{lineOf(last.text)}{last.answer && lineOf(` → ${last.answer}`)}</span>}
       {last.state === 'thinking' && <span className="working-dots" aria-label="Being answered"><i /><i /><i /></span>}
     </button>
     {open && <div className="unfolds"><div className="relayed">

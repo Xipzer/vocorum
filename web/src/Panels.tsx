@@ -59,7 +59,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { askWords, clock, saidIn, dateTime, dayMonth, dayYear, longDay, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
+import { askWords, clock, saidIn, dateTime, dayMonth, dayYear, lineOf, longDay, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -1085,7 +1085,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
           <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
           <b className="cm-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</b>
           {!desktop && meta}
-          <span className="cm-text">{firstLine(m.message.content) || summary(m.message)}</span>
+          <span className="cm-text">{lineOf(firstLine(m.message.content) || summary(m.message))}</span>
         </button>
         {desktop && meta}
       </NotificationRow>

@@ -75,7 +75,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, dayMonth, fullStamp, headDay, headTime, lineText, longDay, messageWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, dayMonth, fullStamp, headDay, headTime, lineOf, lineText, longDay, messageWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
@@ -1015,7 +1015,7 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
       <button type="button" aria-expanded={open} aria-labelledby={id} onClick={(e) => unfold(e.currentTarget.parentElement!, () => onOpen(!open))} />
       {thread ? <WriterThread id={from!} at={said.at ?? momentOf(message.id)} ctx={ctx} /> : <AgentName><E>{name}</E></AgentName>}
       {thread && several && <b>{several}</b>}
-      {!open && <span className="what" dir="auto">{words}</span>}
+      {!open && <span className="what" dir="auto">{lineOf(words)}</span>}
     </div>
     {open && <div className="unfolds"><div className="relayed">{children}</div></div>}
   </>
@@ -1880,7 +1880,7 @@ const MessageItem = memo(function MessageItem({
                 <Avatar id={reference.author.id} name={authorName(bots, reference.author, writerMachine(reference.author, botName))} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} machine={writerMachine(reference.author, botName)} />
               </span>
               {named(reference.author.id, <>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, writerMachine(reference.author, botName))}</>, writerMachine(reference.author, botName))}
-              <span className="reply-text">{summary(reference, ctx.userName, ctx.channelName)}</span>
+              <span className="reply-text">{lineOf(summary(reference, ctx.userName, ctx.channelName))}</span>
               {isVoiceNote(reference) ? <Icon name="mic" size={16} className="reply-media" /> : !reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
             </span>
           </div>

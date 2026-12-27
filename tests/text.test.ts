@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { plain, summary, topicText, untilTime } from '../web/src/text.ts'
+import { lineOf, plain, summary, topicText, untilTime } from '../web/src/text.ts'
 import { isSpoiler, shownFileName } from '../web/src/spoiler-file.ts'
 import { PREVIEW_MAX, previewText } from '../src/preview-text.ts'
 
@@ -342,4 +342,19 @@ test('a time ahead says its day only where the hour alone would read as another 
 test('a preview names what a file is: an M4A a bot sent as video/mp4 is a sound', () => {
   const line = (filename: string, content_type?: string) => summary({ content: '', attachments: [{ id: '1', filename, content_type, size: 9, url: '/x' }], flags: 0, components: [] } as never)
   expect([line('episode.M4A', 'video/mp4'), line('clip.mp4', 'video/mp4'), line('song.mp3', 'audio/mpeg'), line('plan.png', 'image/png'), line('notes.pdf', 'application/pdf')]).toEqual(['Audio', 'Video', 'Audio', 'Image', 'notes.pdf'])
+})
+
+test('a line that ends in "…" is given what a screen can show, some words at a time', () => {
+  vi.stubGlobal('screen', { width: 390, height: 900 })
+  try {
+    const words = 'one word after the other and then some more '.repeat(200).trim(), line = lineOf(words)
+    expect(line.join('')).toBe(`${words.slice(0, 300)}…`)
+    expect(Math.max(...line.map((piece) => piece.length))).toBeLessThan(60)
+    // Between words only: letters belong together, and so does an emoji made of several.
+    for (const piece of line.slice(0, -1)) expect(piece).toMatch(/\s$/)
+    expect(lineOf('Short.')).toEqual(['Short.'])
+    expect(lineOf('')).toEqual([])
+    const rocket = `${'a'.repeat(299)}🚀 and on`
+    expect(lineOf(rocket).join('')).toBe(`${'a'.repeat(299)}…`)
+  } finally { vi.unstubAllGlobals() }
 })
