@@ -6,6 +6,8 @@ import type http2 from 'node:http2'
 /** Fills a line of 10 MB a second at a round trip of 200 ms. What comes faster than the disk takes it lies in memory, up to this for each upload. */
 export const WIDE = 2 << 20
 const NARROW = 64 * 1024 - 1
+/** Requests open at once on one connection; the app and a browser let the others wait. A sender may fill WIDE for each before it has heard of a smaller one. */
+export const AT_ONCE = 128
 /** So many uploads at once on one connection are taken wide; with more, all on it go on as with Node's own until half of them are done. */
 export const WIDE_UPLOADS = 16
 

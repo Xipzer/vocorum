@@ -201,6 +201,17 @@ test('the pace of a line can be left out with a setting read as the hub starts',
   }
 })
 
+test('more requests at once than one connection may have wait for their turn, and all are answered', async () => {
+  const s = connect()
+  try {
+    const replies = await Promise.all(Array.from({ length: 300 }, () => h2(s, '/healthz')))
+    expect(s.remoteSettings.maxConcurrentStreams).toBe(128)
+    expect(new Set(replies.map((reply) => reply.status)).size).toBe(1)
+  } finally {
+    s.destroy()
+  }
+})
+
 test('a far sender is not stopped after each 64 KB, and the hub holds no more than so much of what it cannot write yet', async () => {
   const open: http2.ServerHttp2Stream[] = []
   const listener = new PrivateListener({ address: '127.0.0.1', port: 0, httpPort: null, names: [NAME], allowedCidrs: ['127.0.0.0/8'] }, t.paths.ca, {
