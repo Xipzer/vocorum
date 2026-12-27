@@ -21,6 +21,7 @@ import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
 import { withoutPlace } from './photo-place.ts'
 import { writeWhole } from './whole-file.ts'
+import { cutTo } from './signs.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible'])
@@ -48,11 +49,13 @@ const text = (value: unknown, field: string, max: number) => {
   return value.trim()
 }
 
-// Discord's text channel names: lower case, no spaces.
+// Discord's text channel names: lower case, no spaces. Letters of every script with their marks (without them a Thai or a
+// Hindi word is another one), and emoji.
 export function channelName(name: string, type: number) {
   if (type === 4 || type === 2) return name
-  const clean = name.toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '').replace(/-{2,}/g, '-').slice(0, 100)
-  if (!clean) throw new HttpError(400, 'name has no usable characters')
+  const clean = cutTo(name.toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200c\u200d_-]/gu, '').replace(/-{2,}/g, '-'), 100)
+  // A joiner or a mark by itself is no name: nobody sees it.
+  if (!/[^\p{M}\u200c\u200d]/u.test(clean)) throw new HttpError(400, 'name has no usable characters')
   return clean
 }
 

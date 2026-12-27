@@ -7,7 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, onTestFinished, test } from 'vitest'
 import { AttachmentStore, safeFilename } from '../src/attachments.ts'
+import { channelName } from '../src/settings.ts'
 import type { AttachmentRow, HubStore } from '../src/store.ts'
+import { itemId } from '../web/src/Workspace.tsx'
 
 const NAMES = ['تقرير المرفأ.pdf', 'דוח 7.pdf', 'รายงานผู้ใหญ่.txt', '港口报告（一）.pdf', 'दस्तावेज़.csv', 'Ærø Öl ğ ł.txt', '👨‍👩‍👧‍👦 boat.txt', 'می‌خواهم.md']
 
@@ -32,6 +34,18 @@ test('a long name keeps its ending and fits in a folder', () => {
     expect(Buffer.byteLength(name)).toBeLessThan(256)
     expect(safeFilename(name)).toBe(name)
   }
+})
+
+test('a channel keeps the marks that make its word, and its emoji', () => {
+  for (const [name, want] of [['ผู้ใหญ่ บ้าน', 'ผู้ใหญ่-บ้าน'], ['हिन्दी चैनल', 'हिन्दी-चैनल'], ['Café Münster', 'café-münster'], ['مُهِمّ جدا', 'مُهِمّ-جدا'], ['港口 报告', '港口-报告'], ['🚢 boats', '🚢-boats'], ['👨‍👩‍👧‍👦 🇹🇭 👍🏽', '👨‍👩‍👧‍👦-🇹🇭-👍🏽'], ['Plan (new)! #2', 'plan-new-2']] as const) expect(channelName(name, 0)).toBe(want)
+  expect(channelName('👍🏽'.repeat(40), 0).length).toBeLessThan(101)
+  for (const unseen of ['!!!', '\u200d', '\u0301', '\ufe0f\u200d']) expect(() => channelName(unseen, 0)).toThrow('no usable characters')
+})
+
+test('two documents are two pages of the Workspace, and versions of one are one', () => {
+  expect(itemId('خريطة المرفأ.png')).not.toBe(itemId('تقرير.png'))
+  expect(itemId('港口报告-2.pdf')).toBe(itemId('港口报告.pdf'))
+  expect(itemId('Hero Shot (1).png')).toBe('hero-shot.png')
 })
 
 test('the file comes down under its name', async () => {

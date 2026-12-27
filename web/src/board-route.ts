@@ -49,7 +49,7 @@ const ownEntry = (account: string, thread: string) => route()?.id === thread && 
 
 /** Show another item: a step Back returns to the one before (`push`), or in its place. */
 export function setWorkspaceItem(account: string, thread: string, item: string, push: boolean) {
-  const url = `#/c/${thread}?w=${item}`
+  const url = `#/c/${thread}?w=${encodeURI(item)}`
   writeEntry(() => {
     if (location.hash === url || !ownEntry(account, thread)) return null
     const depth = (history.state?.vocorumWs ?? 0) + (push ? 1 : 0)
@@ -77,7 +77,7 @@ export function setBoardLocation(account: string, thread: string, open: boolean,
     if (open) localStorage.setItem(key(account, thread), 'open')
     else localStorage.removeItem(key(account, thread))
   }
-  const base = `#/c/${thread}`, url = open ? `${base}?w=${item}` : base
+  const base = `#/c/${thread}`, url = open ? `${base}?w=${encodeURI(item)}` : base
   writeEntry(() => {
     // Returning Back to the entry preceding Open must really close the board,
     // even though opening it just set the desktop preference for this thread.

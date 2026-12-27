@@ -52,6 +52,8 @@ export const stem = (name: string) =>
     .replace(/^spoiler_/, '')
     .replace(/\.[a-z0-9]+$/, '')
     .replace(/(?:[-_ ](?:v?\d{1,3}|copy|final|new)|\s\(\d+\))+$/, '')
+/** An output's name in an address, the same for all its versions, in letters of every script. */
+export const itemId = (name: string) => `${stem(name).replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'file'}.${name.split('.').pop()?.toLowerCase() ?? ''}`
 
 const time = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 

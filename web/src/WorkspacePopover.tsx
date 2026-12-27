@@ -36,7 +36,7 @@ import { asSeen, popSheetMotion } from './motion.ts'
 import { sizeGlides, sizeOf } from './size-glide.ts'
 import { displayName, leave, shortAgo } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
-import { forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
+import { forgetScrolls, itemId, kindOf, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
 import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './WorkspaceList.tsx'
 import { pickedHere, usePage } from './WorkspacePage.tsx'
 import { MailFrame, mailRow } from './WorkspaceMail.tsx'
@@ -97,9 +97,6 @@ function lookOf(i: Item, covered: (a: Attachment) => boolean): ListRow['look'] {
 }
 
 const ext = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
-const slug = (s: string) => s.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'file'
-// An item is named by its file without the version marks (hero-2.png is hero.png).
-const itemId = (o: Output) => `${slug(stem(o.name))}.${ext(o.name)}`
 const shown = (o: Output) => o.kind !== 'file' && o.kind !== 'code' ? true : ext(o.name) === 'json'
 
 const widthKey = (kind: Shown) => `ws-width:${kind}`
@@ -221,7 +218,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   const items = useMemo<Item[]>(
     () => [
       ...published.filter((i) => i.versions.length || i.site).map((i) => ({ id: i.id, title: i.title, hub: i, ...(i.kind === 'doc' && { output: hubOutput(i) }) })),
-      ...outputs.filter(shown).map((o) => ({ id: itemId(o), title: o.label, output: o })),
+      ...outputs.filter(shown).map((o) => ({ id: itemId(o.name), title: o.label, output: o })),
     ],
     [outputs, published],
   )
