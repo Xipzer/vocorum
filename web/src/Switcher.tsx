@@ -19,6 +19,7 @@ import { native } from './native.ts'
 import { askWords, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { useTip } from './tips.tsx'
+import { sideBySide } from './direction.ts'
 import { asTyped } from '../../src/letters.ts'
 
 type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; of?: Channel; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
@@ -126,7 +127,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const needs = session?.state === 'waiting' || session?.state === 'failed'
         const reason = session?.state === 'waiting' ? askWords(session.ask) : session?.state === 'failed' ? failureLine(session, session.error) : undefined
         // As Discord: the parent beside the name in small type, the server at the right edge.
-        const sub = [voice ? 'Voice' : '', parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
+        const sub = sideBySide([voice ? 'Voice' : '', parent?.name, archived ? 'archived' : ''])
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined
         // Navigation opens the room preview. Joining stays a separate action there.
         add({ id: c.id, kind: thread ? 'thread' : 'channel', label: q ? name(c) : '', of: c, sub, side: guildName(c.guild_id), why, icon: thread ? 'thread' : channelIcon(c), unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: shownState(session), needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
@@ -175,6 +176,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       <h2 className="switcher-title">Search for servers, channels or DMs</h2>
       <div className="switcher-field">
         <input
+          dir="auto"
           ref={input}
           value={query}
           onChange={(e) => { if (/^[#!*@]./.test(e.target.value)) store.countTip('find', true); setQuery(e.target.value); select(null); setMoved(false) }}
@@ -211,12 +213,12 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
             onBlur={e => { if (e.relatedTarget) focused.current = null }}
             onClick={() => choose(item)}>
             {item.guild ? <GuildMark guild={item.guild} className="switcher-guild" /> : item.icon && <Icon name={item.icon} size={16} />}
-            <span className="switcher-label">{item.label}</span>
+            <span className="switcher-label" dir="auto">{item.label}</span>
             {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
-            {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub">{item.handle ? `@${item.handle}` : item.sub}</span>}
-            {item.why ? <span className="switcher-why">{item.why}</span> : <span className="switcher-gap" />}
+            {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub" dir="auto">{item.handle ? `@${item.handle}` : item.sub}</span>}
+            {item.why ? <span className="switcher-why" dir="auto">{item.why}</span> : <span className="switcher-gap" />}
             {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={STATE_WORDS[item.state]} />}
-            {item.side && <span className="switcher-side">{item.side}</span>}
+            {item.side && <span className="switcher-side" dir="auto">{item.side}</span>}
           </button>
           </Fragment>
         ))}

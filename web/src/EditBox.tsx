@@ -40,6 +40,7 @@ export function EditBox({ text, busy, canSave = true, foot, before, onText, onCo
   useLayoutEffect(() => () => goes.current?.(), [])
   const field = (
     <textarea
+      dir="auto"
       ref={box}
       aria-label={W.editMessage}
       autoFocus

@@ -9,6 +9,7 @@
 .panel-title {
   display: flex;
   align-items: center;
+  justify-content: left;
   gap: 8px;
   min-width: 0;
   font: 700 16px/20px var(--font);

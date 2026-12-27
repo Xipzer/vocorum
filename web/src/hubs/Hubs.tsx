@@ -16,6 +16,7 @@ import { store } from '../store.ts'
 import { addHub, dropNewHub, hubFailure, hubOfLink, nameHub, onOtherCall, showHub, useHubs, useOtherHubs, type HubPlace } from './hubs.ts'
 import { E } from '../emoji.tsx'
 import { signsOf } from '../../../src/signs.ts'
+import { inSentence } from '../direction.ts'
 
 export const ADD_HUB = 'Add another Vocorum'
 
@@ -60,11 +61,11 @@ function HubTile({ hub: h, onPress }: { hub: HubPlace; onPress: (el: HTMLElement
       title={h.name} aria-label={`${h.name}${other && h.unread ? `, ${h.unread} unread` : ''}${other && h.call ? ', in a call' : ''}`} {...press} onClick={() => other && goTo(h.id)}>
       <span className="rail-hub-tile">
         {other && <i className="rail-pip"><i /></i>}
-        <span className="rail-guild" data-long={initials(h.name).length > 2 || undefined}>{initials(h.name)}</span>
+        <span className="rail-guild" dir="auto" data-long={signsOf(initials(h.name)).length > 2 || undefined}><E>{initials(h.name)}</E></span>
         {other && h.call && <span className="rail-speaker" aria-hidden><Icon name="speaker" size={14} /></span>}
         {other && <CountBadge count={h.unread} className="rail-badge" />}
       </span>
-      <span className="rail-hub-name" aria-hidden>{h.name}</span>
+      <span className="rail-hub-name" dir="auto" aria-hidden>{h.name}</span>
     </button>
   )
 }
@@ -75,7 +76,7 @@ function RemoveHub({ onClose }: { onClose: () => void }) {
   const { busy, error, run } = useAsk('It was not removed.')
   if (!here) return null
   return (
-    <Dialog title={`Remove ${here.name}?`} className="hub-name" onClose={onClose} footer={(close) => <>
+    <Dialog title={`Remove ${inSentence(here.name)}?`} className="hub-name" onClose={onClose} footer={(close) => <>
       <button type="button" className="button" onClick={close}>Cancel</button>
       <button type="button" className="button danger" disabled={busy} onClick={() => void run(signOut, () => {})}><Waits on={busy} failed={!!error}>Remove</Waits></button>
     </>}>
@@ -99,7 +100,7 @@ function Way({ icon, disabled, go, failed, children }: { icon?: IconName; disabl
 
 /** The ways out of a page that has no rail to show, as rows of its card: the first screen, no servers, a hub out of reach. */
 export function OtherHubs({ disabled }: { disabled?: boolean }) {
-  return <>{useOtherHubs().map((h) => <Way key={h.id} icon="join" disabled={disabled} go={() => showHub(h.id)} failed="That hub could not be opened.">Go to {h.name}</Way>)}</>
+  return <>{useOtherHubs().map((h) => <Way key={h.id} icon="join" disabled={disabled} go={() => showHub(h.id)} failed="That hub could not be opened.">Go to {inSentence(h.name)}</Way>)}</>
 }
 
 /** The first screen's ways out: back from adding a hub (`fresh`: nothing is added in this place yet), or on from one this device is no longer signed in to, which takes no other hub's code. */
@@ -112,7 +113,7 @@ export function LeaveFirstScreen({ fresh, busy }: { fresh: boolean; busy: boolea
     <Rows>
       <OtherHubs disabled={busy} />
       <Way icon="plus" disabled={busy} go={addHub} failed="Another Vocorum could not be added.">{ADD_HUB}</Way>
-      {others.length > 0 && <Row icon="signout" red disabled={busy} onClick={() => setRemoving(true)}>Remove {here?.name} from this app</Row>}
+      {others.length > 0 && <Row icon="signout" red disabled={busy} onClick={() => setRemoving(true)}>Remove {inSentence(here?.name)} from this app</Row>}
       {removing && <RemoveHub onClose={() => setRemoving(false)} />}
     </Rows>
   )
@@ -125,7 +126,7 @@ export function OtherCallHost() {
   if (!at) return null
   // The press itself joins: an iPhone plays sound only from a tap.
   return (
-    <Dialog title={`Leave the call at ${at.name}?`} onClose={() => setAt(null)} footer={(close) => <>
+    <Dialog title={`Leave the call at ${inSentence(at.name)}?`} onClose={() => setAt(null)} footer={(close) => <>
       <button type="button" className="button" onClick={close}>Cancel</button>
       <button type="button" className="button success" onClick={() => { at.join(); close() }}>Leave and join</button>
     </>}>
@@ -176,23 +177,23 @@ export function HubLink({ link, beside: here, add, mine, onClose }: { link: stri
   if (known && !known.changed) return (
     <Dialog title="Already added" className="pair-link-notice" onClose={onClose} footer={(close) => <>
       <button type="button" className="button" onClick={close}>Close</button>
-      <button type="button" className="button primary" onClick={() => { close(); goTo(known.id) }}>Go to {known.name}</button>
+      <button type="button" className="button primary" onClick={() => { close(); goTo(known.id) }}>Go to {inSentence(known.name)}</button>
     </>}>
-      <p>{known.name} is in this app already.</p>
+      <p>{inSentence(known.name)} is in this app already.</p>
     </Dialog>
   )
   const ready = Boolean(name.trim()) && !busy
   return (
-    <Dialog title={`Add ${called} beside ${here}?`} className="hub-name" onClose={onClose} onSubmit={(close) => ready && void run(() => add(name.trim()), close)}
+    <Dialog title={`Add ${inSentence(called)} beside ${inSentence(here)}?`} className="hub-name" onClose={onClose} onSubmit={(close) => ready && void run(() => add(name.trim()), close)}
       footer={(close) => <>
         <button type="button" className="button" onClick={close}>Cancel</button>
         <button type="submit" className="button success" disabled={!ready}><Waits on={busy} failed={!!error}>Add</Waits></button>
       </>}>
       <p className="hub-address">{[there, part(link, 'a')].filter(Boolean).join(', ')}</p>
       {known && <>
-        <p>{known.name} has this address too, but another certificate.</p>
+        <p>{inSentence(known.name)} has this address too, but another certificate.</p>
         <p>If it was set up again, add this device again there.</p>
-        <Rows><Row icon="join" onClick={() => { onClose(); goTo(known.id) }}>Go to {known.name}</Row></Rows>
+        <Rows><Row icon="join" onClick={() => { onClose(); goTo(known.id) }}>Go to {inSentence(known.name)}</Row></Rows>
       </>}
       <HubName value={name} onChange={setName} />
       <FormError>{error}</FormError>
@@ -204,7 +205,7 @@ function HubName({ value, onChange }: { value: string; onChange: (name: string) 
   return (
     <label className="field">
       <span className="field-label">Name in this app</span>
-      <input value={value} maxLength={NAME_MAX} autoFocus autoComplete="off" onChange={(e) => onChange(e.target.value)} />
+      <input dir="auto" value={value} maxLength={NAME_MAX} autoFocus autoComplete="off" onChange={(e) => onChange(e.target.value)} />
     </label>
   )
 }

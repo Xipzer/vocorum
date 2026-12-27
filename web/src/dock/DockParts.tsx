@@ -4,6 +4,7 @@ import { Icon, type IconName } from '../icons.tsx'
 import { dateTime } from '../text.ts'
 import { deviceName, KINDS, nameOf, readsAlong, SAS } from './dock.ts'
 import type { Codes, Device, Dock } from './shapes.ts'
+import { inSentence } from '../direction.ts'
 
 const FACES: Record<string, IconName> = { iphone: 'handset', android: 'handset', ipad: 'tablet' }
 
@@ -19,11 +20,11 @@ export function CodeGrid({ codes }: { codes: Codes }) {
 
 export function DeviceRow({ device, dock, first, children }: { device: Device; dock?: Dock; first?: string | false; children?: React.ReactNode }) {
   const kind = KINDS[device.kind ?? 'unknown']
-  const facts = [kind, device.me && 'this device', device.since && `since ${dateTime(device.since)}`, dock && nameOf(dock, device.approvedBy) && `approved on ${nameOf(dock, device.approvedBy)}`, first]
+  const facts = [kind, device.me && 'this device', device.since && `since ${dateTime(device.since)}`, dock && nameOf(dock, device.approvedBy) && `approved on ${inSentence(nameOf(dock, device.approvedBy))}`, first]
   return (
     <li className="dock-device">
       <Icon name={FACES[device.kind ?? ''] ?? 'monitor'} size={20} />
-      <span><b>{deviceName(device)}</b><span>{facts.filter(Boolean).join(' · ')}</span></span>
+      <span><b dir="auto">{deviceName(device)}</b><span>{facts.filter(Boolean).join(' · ')}</span></span>
       {children}
     </li>
   )

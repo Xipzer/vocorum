@@ -28,6 +28,7 @@ import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { send } from './outbox.ts'
 import { FormError } from './ErrorNote.tsx'
+import { inSentence, sideBySide } from './direction.ts'
 
 export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void; go?: boolean }
@@ -127,7 +128,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         ...(machine ? [{ dot: status, text: machineLabel(machine) }] : []),
         { dot: working || running?.activity || p?.activity ? 'busy' : 'none', text: working ? 'Working here' : (running?.activity ?? (machine ? null : p?.activity) ?? (user.discord ? 'On Discord' : status === 'offline' ? awaySince(computer) : 'Idle')) },
       ]
-    : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: [`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)].filter(Boolean).join(' · ') }))
+    : (p?.devices ?? []).map((d) => ({ id: d.id, dot: d.visible ? 'online' : 'idle', text: sideBySide([`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)]) }))
   const statusText = pending ? 'Status unavailable' : STATUS_TEXT[status]
   const onDiscord = user.discord ? p?.discord_status : undefined
   const presence = user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord${user.bot ? '' : ', not yet on Vocorum'}` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
@@ -163,7 +164,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const devices = chips.length > 0 && (
     <div className="profile-chips" aria-label={user.bot ? 'Machine and state' : 'Devices'}>
       {chips.map((c) => (
-        <span key={c.id ?? c.text} className="profile-chip"><i className={`chip-dot ${c.dot}`} />{c.text}</span>
+        <span key={c.id ?? c.text} className="profile-chip"><i className={`chip-dot ${c.dot}`} /><bdi>{c.text}</bdi></span>
       ))}
     </div>
   )
@@ -185,17 +186,17 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           : !user.discord && <StatusDot status={pending ? 'unknown' : status} typing={working} label={statusText} />}
       </div>
       {self && (
-        <button className="profile-bubble" onClick={self.onCustom}>
+        <button className="profile-bubble" dir="auto" onClick={self.onCustom}>
           {custom ? <E>{custom.text}</E> : <><Icon name="plus" size={16} /><span>Set Custom Status</span></>}
         </button>
       )}
       <div className="profile-body">
-        <div className="profile-name"><E>{name}</E></div>
+        <div className="profile-name" dir="auto"><E>{name}</E></div>
         <div className="profile-user">
-          {user.username}
+          <bdi>{user.username}</bdi>
           {user.bot && <BotTag />}
         </div>
-        {custom && !self && <div className="profile-custom"><E>{custom.text}</E></div>}
+        {custom && !self && <div className="profile-custom" dir="auto"><E>{custom.text}</E></div>}
         {presence && (self ? (
           <button className="profile-presence" aria-haspopup="menu" title="Change Online Status" onClick={self.onStatus}>
             <i className={`status-icon ${pending ? 'unknown' : status}`} aria-hidden="true" />{presence}<Icon name="down" size={14} />
@@ -279,7 +280,7 @@ function MessageField({ name, to, finish, allowed }: { name: string; to: string;
         setBusy(false)
       }
     }}>
-      <input readOnly={busy} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message @${name}`} aria-label={`Message @${name}`} enterKeyHint="send" />
+      <input dir="auto" readOnly={busy} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message ${inSentence(`@${name}`)}`} aria-label={`Message @${name}`} enterKeyHint="send" />
       <FormError>{error}</FormError>
     </form>
   )

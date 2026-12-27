@@ -9,6 +9,7 @@ import { dragging, SLOP, swallowRelease } from './gesture.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { listen } from './perf.ts'
 import { explain } from './Tooltip.tsx'
+import { inSentence } from './direction.ts'
 
 /** Where it would land: beside a server or a folder (`in`: within that open folder), or `on` one: into the folder, or
  *  with that server in a new one. */
@@ -216,7 +217,7 @@ export function useRailDrag(rail: RefObject<HTMLElement | null>, given: {
   // there and Escape leaves it where it was.
   const where = (place: Place | null) => {
     if (!place) return 'where it was'
-    const of = name(place.of), inside = place.in && `in ${name(place.in)}, `
+    const of = name(place.of), inside = place.in && `in ${inSentence(name(place.in))}, `
     return place.side !== 'on' ? `${inside ?? ''}${place.side} ${of}` : isFolderId(place.of) ? `into ${of}` : `with ${of} in a new folder`
   }
   const onKeyDown = (id: string, e: React.KeyboardEvent<HTMLElement>) => {

@@ -116,7 +116,7 @@ function Shoved({ on, mark, part, says, children }: { on: boolean; mark: Wait; p
   return (
     <span className="waits" data-mark={mark ?? undefined} data-on={on || undefined} data-shoved={shown || undefined} data-bad={bad || undefined}>
       <i className="waits-red" />
-      <span ref={words} className="waits-words">{out ? kept.current.children : children}</span>
+      <span ref={words} className="waits-words" dir="auto">{out ? kept.current.children : children}</span>
       {drawn && <span ref={ring} className="waits-ring" data-hit={(pressed && drawn === 'failed') || undefined}><Mark mark={drawn} part={part} size={18} /></span>}
     </span>
   )

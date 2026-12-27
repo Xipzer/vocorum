@@ -33,6 +33,7 @@ import { relative } from './time-format.ts'
 import { VoiceNotesGroup } from './VoiceNotesHere.tsx'
 import { Waits } from './WaitRing.tsx'
 import { openOutside } from './outside.ts'
+import { inSentence } from './direction.ts'
 
 const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
   { id: 'discord', title: 'Discord' },
@@ -79,7 +80,7 @@ function useMachineCheck(): SetupHealthRow {
   if (!home) return row(`Online: ${list(online)}. None is assigned to Home yet. Let setup finish, then choose Check now.`)
   if (!visible) return row(`${named(home.machine)} is online. The Home channel is unavailable. Check again when setup finishes.`)
   const others = online.filter(name => name !== home.machine)
-  const lines = [channel && channel !== 'general' ? `${named(home.machine)} is online and answers in #${channel}.` : `${named(home.machine)} is online and assigned to Home #general.`]
+  const lines = [channel && channel !== 'general' ? `${named(home.machine)} is online and answers in ${inSentence(`#${channel}`)}.` : `${named(home.machine)} is online and assigned to Home #general.`]
   if (others.length) lines.push(`Also online: ${list(others)}.`)
   if (offline.length) lines.push(`Offline: ${list(offline)}.`)
   return row(lines.join(' '), 'done')

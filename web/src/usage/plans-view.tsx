@@ -117,7 +117,7 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
         <span className="pl-mark" aria-hidden="true">
           <ProviderMark model={{ id: account.provider.toLowerCase(), provider: account.provider.toLowerCase() }} size={18} />
         </span>
-        {!away && <h3 className="pl-name" title={name}>
+        {!away && <h3 className="pl-name" dir="auto" title={name}>
           {name}
         </h3>}
         <span className={`pl-state ${state}`}>{stateText(account, now)}</span>

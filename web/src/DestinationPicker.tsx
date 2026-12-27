@@ -6,6 +6,7 @@ import { DmAvatar } from './Avatar.tsx'
 import { useDestinations } from './destinations.ts'
 import { Icon, Tick } from './icons.tsx'
 import { channelIcon } from './perms.ts'
+import { sideBySide } from './direction.ts'
 
 export function DestinationPicker({ picked, one, disabled, onPick }: { picked: string[]; /** It goes to a single place: a pick takes the last one's place. */ one?: boolean; disabled?: boolean; onPick: (id: string) => void }) {
   const [query, setQuery] = useState('')
@@ -27,7 +28,7 @@ export function DestinationPicker({ picked, one, disabled, onPick }: { picked: s
   }
   return (
     <>
-      <input ref={search} className="forward-search" value={query} placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => { setQuery(e.target.value); setAt(null) }}
+      <input dir="auto" ref={search} className="forward-search" value={query} placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => { setQuery(e.target.value); setAt(null) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') go(e, stop)
           else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (rows[0] && !disabled) onPick(rows[0].channel.id) }
@@ -35,13 +36,13 @@ export function DestinationPicker({ picked, one, disabled, onPick }: { picked: s
       <div ref={list} className="forward-list" {...(rows.length ? { role: one ? 'radiogroup' : 'listbox', 'aria-multiselectable': one ? undefined : true, 'aria-label': 'Destinations' } : {})}>
         {rows.map(({ channel, label, parent, server, dm, thread }, i) => {
           const on = picked.includes(channel.id)
-          const place = dm ? 'Direct Message' : [thread && parent, server].filter(Boolean).join(' · ')
+          const place = dm ? 'Direct Message' : sideBySide([thread && parent, server])
           return (
             <button type="button" key={channel.id} {...(one ? { role: 'radio', 'aria-checked': on } : { role: 'option', 'aria-selected': on })} disabled={disabled} tabIndex={i === stop ? 0 : -1} className={`forward-item${on ? ' on' : ''}`}
               onFocus={() => setAt(channel.id)} onKeyDown={(e) => walk(e, i)} onClick={() => onPick(channel.id)}>
               {dm ? <DmAvatar channel={channel} size="inline" /> : <Icon name={thread ? 'thread' : channelIcon(channel)} size={18} />}
-              <span className="forward-label">{label}</span>
-              {place && <span className="forward-sub">{place}</span>}
+              <span className="forward-label" dir="auto">{label}</span>
+              {place && <span className="forward-sub" dir="auto">{place}</span>}
               <span className="forward-check">{on && <Tick />}</span>
             </button>
           )

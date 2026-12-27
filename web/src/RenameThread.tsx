@@ -186,7 +186,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
       <label className="field">
         <span className="field-label">Thread Name</span>
         <span className="rename-row">
-          <input ref={field} value={name} maxLength={100} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
+          <input dir="auto" ref={field} value={name} maxLength={100} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
           <button type="button" className="button" disabled={ask.state === 'thinking'} onClick={() => void suggest()}>
             Suggest
           </button>

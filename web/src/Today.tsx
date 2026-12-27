@@ -30,6 +30,7 @@ import { RunTime, Tally } from './Tally.tsx'
 import { ageIn, plain } from './text.ts'
 import { clock } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
+import { directionOf, sideBySide } from './direction.ts'
 
 export const hasToday = () => store.data.state?.features?.includes('today') === true
 
@@ -109,8 +110,8 @@ const Row = memo(function Row({ dot, title, text, time, tag, unread, opens, onOp
     <div className="today-row" data-row-action="" data-unread={unread ? '' : undefined}>
       <button className="today-main" data-opens={opens} onClick={onOpen}>
         <i className={`st ${dot}`} aria-hidden="true" />
-        <span className="today-head"><span className="today-title">{title}</span><span className="today-time num">{time}</span></span>
-        <span className="today-text">{tag && <span className={`today-tag ${tag}`}>{tag}</span>}{text}</span>
+        <span className="today-head"><span className="today-title" dir="auto">{title}</span><span className="today-time num">{time}</span></span>
+        <span className="today-text" dir={typeof text === 'string' ? directionOf(text) : undefined}>{tag && <span className={`today-tag ${tag}`}>{tag}</span>}{text}</span>
       </button>
       {more && <button className="icon-button today-more" aria-label={`Earlier today in ${title}`} title="Earlier today" aria-expanded={more.open} onClick={more.toggle}><Icon name="down" /></button>}
     </div>
@@ -157,7 +158,7 @@ const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unrea
       {runs === 'failed' && <NotLoaded line reads={() => void ask()} meanwhile={<Outlines of="earlier" rows={Math.max(1, t.runs - 1)} label="Loading" />}>Couldn&apos;t load the rest.</NotLoaded>}
       {Array.isArray(runs) && !earlier.length && <p className="today-none">Nothing more to show</p>}
       {earlier.map((r) => <button key={`${r.at}${r.message_id ?? ''}`} className="today-main" onClick={() => jump(r)}>
-        <span className="today-text">{r.state && <span className={`today-tag ${r.state}`}>{r.state}</span>}{go.names(r.text)}</span><span className="today-time num">{clock(r.at)}</span>
+        <span className="today-text" dir={directionOf(go.names(r.text))}>{r.state && <span className={`today-tag ${r.state}`}>{r.state}</span>}{go.names(r.text)}</span><span className="today-time num">{clock(r.at)}</span>
       </button>)}
     </div>}
   </>
@@ -200,7 +201,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
       {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today" />}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
         {waits.length > 0 && <section aria-label={STATE_WORDS.waiting}><Head count={waits.length}>{STATE_WORDS.waiting}</Head><div className="db-card">
-          {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? `${form.title} · ${formAsks(form)}` : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
+          {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? sideBySide([form.title, formAsks(form)]) : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
         </div></section>}
         {broken.length > 0 && <section aria-label="Failed"><Head count={broken.length}>Failed</Head><div className="db-card">{broken.map((s) => <FailedRow key={s.id} s={s} go={go} />)}</div></section>}
         {working.length > 0 && <section aria-label="Working now"><Head count={working.length}>Working now</Head><div className="db-card">{working.map((s) => <WorkRow key={s.id} s={s} job={day?.jobs[s.id]} go={go} />)}</div></section>}

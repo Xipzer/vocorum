@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
 import { onCut } from './hub-away.ts'
 import { store, useStore } from './store.ts'
+import { inSentence } from './direction.ts'
 
 export type PassQuestion = { id: string; text: string; state: 'waits' | 'thinking' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; by_itself?: true; answer: string | null; reason?: string; asked_at: number; ended_at: number | null }
 export type Pass = { id: string; thread: string; name: string; calls: string | null; from: number | null; made_at: number; unused_until: number; ends_at: number; used_at: number | null; ended_at: number | null; why: string | null; by_itself?: boolean; kind?: 'model'; minutes?: number; used_ms?: number; log: Array<{ at: number; what: string; text?: string }>; questions: PassQuestion[] }
@@ -62,5 +63,5 @@ export const passNow = (id: string) => list?.passes.find((p) => p.id === id)
 /** How a friend's thread is called in a message that names it, or null: no pass of his. */
 export function friendName(id: string): string | null {
   const known = list?.friends.find((f) => f.id === id) ?? store.data.state?.passes?.[id]
-  return known ? `${known.name}${known.owner ? `, at ${known.owner}’s` : ''}` : null
+  return known ? `${known.name}${known.owner ? `, at ${inSentence(known.owner)}’s` : ''}` : null
 }

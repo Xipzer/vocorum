@@ -18,6 +18,7 @@ import { Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { store, THREAD_TYPES } from './store.ts'
 import { Switch } from './Switch.tsx'
 import { fromTime, lineOf, untilTime } from './text.ts'
+import { inSentence } from './direction.ts'
 
 export const COPY_PASS = 'Copy Pass'
 const PRIVATE_THREAD = 12
@@ -118,7 +119,7 @@ function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spe
     <Act label="End" run={() => void end(pass.id).catch(orSay('The pass was not ended.'))} />
   </>} note={first && 'What your friend’s agent reads goes to its model, and stays with them afterwards.'}>
     {pass.used_at
-      ? <><strong>{pass.calls}</strong>’s agent may read this thread until {untilTime(pass.ends_at)}{read && <span className="pass-quiet"> · read {fromTime(read.at)}</span>}</>
+      ? <><strong dir="auto">{pass.calls}</strong>’s agent may read this thread until {untilTime(pass.ends_at)}{read && <span className="pass-quiet"> · read {fromTime(read.at)}</span>}</>
       : <>A pass for this thread is out. Unused, it lasts until {untilTime(pass.unused_until)}</>}
   </Line>
 }
@@ -138,17 +139,17 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
   }, [own])
   return (
     <section ref={card} className="pass-question" aria-label={`A question from ${who}`}>
-      <p className="pass-who"><strong>{who}</strong> asks.{q.state === 'waits' && !q.reason && ' Your agents don’t see this until you say so.'}</p>
+      <p className="pass-who"><strong dir="auto">{who}</strong> asks.{q.state === 'waits' && !q.reason && ' Your agents don’t see this until you say so.'}</p>
       <p className="pass-words" dir="auto">{q.text}</p>
       {draft !== null && <>
-        <textarea className="settings-input" aria-label={`Your answer to ${who}`} rows={4} value={draft} onChange={(e) => setText(e.target.value)} />
+        <textarea className="settings-input" dir="auto" aria-label={`Your answer to ${who}`} rows={4} value={draft} onChange={(e) => setText(e.target.value)} />
         <p className="pass-note">{q.state === 'draft' ? 'Your agent wrote this. Nothing has left yet.' : 'Nothing has left yet.'}</p>
       </>}
       {q.state === 'working' && draft === null && <p className="pass-note"><span className="working-dots" aria-hidden="true"><i /><i /><i /></span> Your agent is writing an answer. You see it before it leaves.</p>}
       {q.state === 'waits' && q.reason && draft === null && <p className="pass-note">{q.reason === 'unsaid' ? 'This thread doesn’t say it.' : q.reason === 'away' ? 'No model could be reached to answer.' : 'Your agent did not answer. You can ask it again.'}</p>}
       <div className="pass-buttons">
         {draft !== null
-          ? <PressButton key="send" className="button primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {who}</PressButton>
+          ? <PressButton key="send" className="button primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {inSentence(who)}</PressButton>
           : q.state === 'waits' && <PressButton key="agent" className="button success" disabled={beside('agent')} onPress={() => say({ act: 'agent' })}>Let my agent answer</PressButton>}
         {draft === null && <button className="button" disabled={busy !== null} onClick={() => setText('')}>Answer myself</button>}
         {text !== null && q.state !== 'draft' && <button className="button" disabled={busy !== null} onClick={() => setText(null)}>Back</button>}
@@ -164,7 +165,7 @@ function Talk({ pass, asked }: { pass: Pass; asked: PassQuestion[] }) {
   return <div className="pass-talk">
     <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))}>
       <Icon name="chevron" size={14} />
-      <AgentName>{pass.calls}’s agent</AgentName>
+      <AgentName>{inSentence(pass.calls)}’s agent</AgentName>
       {!open && <span className="what" dir="auto">{asked.length > 1 && `${asked.length} questions · `}{lineOf(last.text)}{last.answer && lineOf(` → ${last.answer}`)}</span>}
       {last.state === 'thinking' && <span className="working-dots" aria-label="Being answered"><i /><i /><i /></span>}
     </button>
@@ -175,10 +176,10 @@ function Talk({ pass, asked }: { pass: Pass; asked: PassQuestion[] }) {
 }
 
 const stopUse = (f: FriendPass) => void end(f.id).catch(orSay('The pass was not stopped.'))
-const thread = (f: FriendPass) => <strong>{f.name}{f.owner ? `, at ${f.owner}’s` : ''}</strong>
+const thread = (f: FriendPass) => <strong>{inSentence(f.name)}{f.owner && <>, at {inSentence(f.owner)}’s</>}</strong>
 function FriendLine({ friend: f, first }: { friend: FriendPass; first: boolean }) {
-  return <Line acts={<Act label="Stop" run={() => stopUse(f)} />} note={first && `Your agent will read what ${f.owner || 'your friend'}’s thread says. Use passes only from people you trust.`}>
-    {f.state === 'reaching' ? <>{f.owner ? `${f.owner}’s` : 'Your friend’s'} Vocorum can’t be reached yet. It is tried again by itself</> : <>Your agent here may read and ask {thread(f)}, until {untilTime(f.ends_at)}</>}
+  return <Line acts={<Act label="Stop" run={() => stopUse(f)} />} note={first && <>Your agent will read what {inSentence(f.owner || 'your friend')}’s thread says. Use passes only from people you trust.</>}>
+    {f.state === 'reaching' ? <>{f.owner ? <>{inSentence(f.owner)}’s</> : 'Your friend’s'} Vocorum can’t be reached yet. It is tried again by itself</> : <>Your agent here may read and ask {thread(f)}, until {untilTime(f.ends_at)}</>}
   </Line>
 }
 
@@ -202,7 +203,7 @@ export function PassRows({ chat, open, follow }: { chat: string; open: (spec: Sh
 export function FriendThread({ id }: { id: string }) {
   usePasses()
   const name = useSyncExternalStore(store.subscribe, () => friendName(id))
-  return <span className="mention muted-mention">{name ? <><Icon name="linked" size={14} /> {name}</> : '#unknown'}</span>
+  return <span className="mention muted-mention">{name ? <><Icon name="linked" size={14} /> <bdi>{name}</bdi></> : '#unknown'}</span>
 }
 
 // --- Settings
@@ -216,7 +217,7 @@ export function PassesPage() {
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
     {!p.ended_at && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
   </Item>
-  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${f.owner}’s ${f.name}` : `${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use while free. What they send goes to ${f.owner || 'your friend'}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
+  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${inSentence(f.owner)}’s ${f.name}` : `${f.name}${f.owner ? `, at ${inSentence(f.owner)}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use while free. What they send goes to ${inSentence(f.owner || 'your friend')}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
     {f.state !== 'ended' && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
   </Item>
   return (
@@ -225,7 +226,7 @@ export function PassesPage() {
         <Item label="Passes" note={all.on || all.switched ? 'Friends with a link reach the one thread you chose. Off ends them all.' : 'Off. Nobody can use a pass.'}>
           <Switch label="Passes" checked={all.on} onChange={(on) => feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
         </Item>
-        {all.on && all.lends && <Item label={`Lend ${all.lends.name}`} note={`One friend, ${all.lends.minutes} minutes a day, while you don’t need it. You see how much, not what.`}>
+        {all.on && all.lends && <Item label={`Lend ${inSentence(all.lends.name)}`} note={`One friend, ${all.lends.minutes} minutes a day, while you don’t need it. You see how much, not what.`}>
           <PressButton className="button" onPress={() => feedback.run(copyModelPass, 'Pass copied. Send it to one friend.')}>Copy pass</PressButton>
         </Item>}
         <Feedback text={feedback.text} />

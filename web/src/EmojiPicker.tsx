@@ -534,7 +534,7 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
       <div className="emoji-head">
         <label className="search">
           <Icon name="search" size={18} />
-          <input data-autofocus value={q} onChange={(e) => search(e.target.value)} placeholder="Find the perfect emoji" aria-label="Search emoji" />
+          <input dir="auto" data-autofocus value={q} onChange={(e) => search(e.target.value)} placeholder="Find the perfect emoji" aria-label="Search emoji" />
         </label>
         {!isPhone() && <button className="icon-button emoji-tone" aria-label="Skin tone" title="Skin tone" aria-haspopup="menu" aria-expanded={!!toneMenu}
           onClick={e => setToneMenu({ title: 'Skin tone', at: below(e.currentTarget), groups: [TONES.map(([value, label]) => ({

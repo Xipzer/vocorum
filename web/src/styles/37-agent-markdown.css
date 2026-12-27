@@ -256,8 +256,10 @@
   height: var(--mention-glyph);
   /* On the middle of the capitals beside it; `middle` is that of the small letters, 1 to 2 px low. */
   vertical-align: calc((.727em - var(--mention-glyph)) / 2);
-  margin-right: var(--mention-glyph-gap);
+  margin-inline-end: var(--mention-glyph-gap);
 }
+/* In a name from right to left the arrow to the message leads on the way it is read. */
+.markdown .channel-chip[dir='rtl'] .chip-lead > svg:nth-last-of-type(2) { scale: -1 1; }
 .markdown code {
   border: 1px solid var(--code-line, var(--line-raised));
   padding: 0 3px;

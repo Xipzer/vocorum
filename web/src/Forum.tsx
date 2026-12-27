@@ -24,6 +24,7 @@ import { useRowsGlide } from './rows-glide.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
+import { inSentence, sideBySide } from './direction.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -40,7 +41,7 @@ export function TagChip({ tag, pressed, disabled, onClick }: { tag: ForumTag; pr
   const inner = (
     <>
       {tagArt(tag)}
-      <span className="forum-tag-name">{tag.name}</span>
+      <span className="forum-tag-name" dir="auto">{tag.name}</span>
     </>
   )
   if (!onClick) return <span className="forum-tag">{inner}</span>
@@ -97,7 +98,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
           <div className="crumbs">
             <span className="chat-title">
               <Icon name="threads" size={18} className="title-icon" />
-              <span className="title-text">
+              <span className="title-text" dir="auto">
                 <E>{channel.name}</E>
               </span>
             </span>
@@ -158,14 +159,14 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
                     ))}
                   </span>
                 )}
-                <span className="forum-post-title">
+                <span className="forum-post-title" dir="auto">
                   <E>{post.name}</E>
                 </span>
                 <span className="forum-post-meta">
                   {owner && (
                     <span className="forum-post-owner">
                       <AuthorAvatar author={owner} channel={post} name={shownAuthor(state, post.id, owner)} size="inline" />
-                      <E>{shownAuthor(state, post.id, owner)}</E>
+                      <bdi><E>{shownAuthor(state, post.id, owner)}</E></bdi>
                     </span>
                   )}
                   <span className="forum-post-count num">
@@ -232,18 +233,19 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
       }}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
-      <input className="settings-input forum-new-title" readOnly={busy} autoFocus maxLength={100} placeholder="Post title" aria-label="Post title" value={name} onChange={(e) => change({ name: e.target.value })} />
+      <input dir="auto" className="settings-input forum-new-title" readOnly={busy} autoFocus maxLength={100} placeholder="Post title" aria-label="Post title" value={name} onChange={(e) => change({ name: e.target.value })} />
       {!forum.permissions ? (
         <div className="forum-tags">{selected.map(tag => <TagChip key={tag.id} tag={tag} />)}</div>
       ) : <TagPicker forum={forum} picked={tags} disabled={busy || !canPost} onChange={(tags) => change({ tags })} />}
       {restricted.length > 0 && (
         <div role="status" data-row-action="">
-          Only moderators can apply {restricted.map(t => t.name).join(', ')}.{' '}
+          Only moderators can apply {sideBySide(restricted.map(t => t.name), ', ')}.{' '}
           {restricted.map(t => <button key={t.id} type="button" className="link-button" disabled={busy || !canPost}
-            onClick={() => change({ tags: tags.filter(id => id !== t.id) })}>Remove {t.name}</button>)}
+            onClick={() => change({ tags: tags.filter(id => id !== t.id) })}>Remove {inSentence(t.name)}</button>)}
         </div>
       )}
       <textarea
+        dir="auto"
         readOnly={busy}
         className="settings-input"
         rows={4}
@@ -339,6 +341,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
         <div key={t.id} className="forum-tag-row" data-row-action="">
           {emojiButton(t, t.id, `Emoji for ${t.name}`)}
           <input
+            dir="auto"
             className="settings-input"
             aria-label="Tag Name"
             maxLength={20}
@@ -352,7 +355,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           />
           <label className="forum-tag-moderated">
-            <Switch label={`Only moderators apply ${t.name}`} checked={t.moderated} disabled={disabled} onChange={(on) => edit(t.id, { moderated: on })} />
+            <Switch label={`Only moderators apply ${inSentence(t.name)}`} checked={t.moderated} disabled={disabled} onChange={(on) => edit(t.id, { moderated: on })} />
             <span>Moderators only</span>
           </label>
           <button type="button" className="icon-button" aria-label={`Remove ${t.name}`} disabled={disabled} onClick={() => void save((now) => now.filter((x) => x.id !== t.id))}>
@@ -369,7 +372,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
           }}
         >
           {emojiButton(emoji, null, 'Emoji for the new tag')}
-          <input className="settings-input" aria-label="New tag name" placeholder="Tag Name" maxLength={20} readOnly={adding} value={name} onChange={(e) => setName(e.target.value)} />
+          <input dir="auto" className="settings-input" aria-label="New tag name" placeholder="Tag Name" maxLength={20} readOnly={adding} value={name} onChange={(e) => setName(e.target.value)} />
           <button type="submit" className="button" disabled={!name.trim() || adding}>
             Add tag
           </button>

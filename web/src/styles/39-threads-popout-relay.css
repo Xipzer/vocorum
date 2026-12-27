@@ -83,7 +83,7 @@
 :is(.relay, .relayed) .markdown ul,
 :is(.relay, .relayed) .markdown ol {
   margin: 2px 0;
-  padding-left: 16px;
+  padding-inline-start: 16px;
 }
 :is(.relay, .relayed) .markdown li + li {
   margin-top: 2px;

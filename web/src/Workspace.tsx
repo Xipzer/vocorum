@@ -186,7 +186,7 @@ function Table({ rows }: { rows: string[][] }) {
   }) : visible, [visible, sort, numeric])
   return (
     <>
-    <div className="look-filter"><label><Icon name="search" size={16}/><input type="search" aria-label="Filter table rows" placeholder="Filter rows" value={query} onChange={e => setQuery(e.target.value)}/></label><span className="ws-meta num" role="status">{sorted.length > 500 ? `First 500 of ${sorted.length} rows` : `${sorted.length} of ${body.length} rows`}</span></div>
+    <div className="look-filter"><label><Icon name="search" size={16}/><input dir="auto" type="search" aria-label="Filter table rows" placeholder="Filter rows" value={query} onChange={e => setQuery(e.target.value)}/></label><span className="ws-meta num" role="status">{sorted.length > 500 ? `First 500 of ${sorted.length} rows` : `${sorted.length} of ${body.length} rows`}</span></div>
     <div className="ws-table-wrap">
       <table className="ws-table">
         <thead>
@@ -396,7 +396,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
         {output.kind === 'file' && (
           <WorkspaceLink file={attachment.id} className="look-file" href={url} download={attachment.filename}>
             <Icon name="file" size={28} />
-            <span>{output.name}</span>
+            <span dir="auto">{output.name}</span>
           </WorkspaceLink>
         )}
         {text === null && textKinds.includes(output.kind) && <TextWait {...reading} />}

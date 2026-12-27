@@ -134,7 +134,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                   )}
                 </span>
                 <span className="db-machine-words">
-                  <b className="db-machine-name" style={{ color: state ? authorColor(state, undefined, '', m.name) : undefined }}>
+                  <b className="db-machine-name" dir="auto" style={{ color: state ? authorColor(state, undefined, '', m.name) : undefined }}>
                     {name}
                   </b>
                   <span className="db-machine-state">

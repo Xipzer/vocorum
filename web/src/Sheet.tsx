@@ -696,9 +696,9 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         }}
       >
         {action.art ?? (action.icon ? <Icon name={action.icon} size={isPhone ? 22 : 18} full={isPhone || pop} /> : lined && <svg aria-hidden="true" />)}
-        <span className="sheet-item-text">
+        <span className="sheet-item-text" dir="auto">
           {action.label}
-          {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
+          {action.sub && <span className="sheet-sub-label" dir="auto">{action.sub}</span>}
         </span>
         {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}
         {box && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked === 'mixed' ? <span className="sheet-check-some" /> : action.checked && <Tick />}</i>}
@@ -829,8 +829,8 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           {whole && <SheetDismiss mode="pushed" className="panel-back" onClick={close} label={`Close ${spec.title}`} />}
           {spec.badge && <div className="sheet-badge">{spec.badge}</div>}
           <div className="sheet-titles">
-            <div className="sheet-title">{spec.title}</div>
-            {spec.subtitle && <div className="sheet-sub">{spec.subtitle}</div>}
+            <div className="sheet-title" dir="auto">{spec.title}</div>
+            {spec.subtitle && <div className="sheet-sub" dir="auto">{spec.subtitle}</div>}
           </div>
           {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}>Close</button>}
         </div>}

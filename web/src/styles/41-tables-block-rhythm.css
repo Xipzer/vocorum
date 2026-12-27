@@ -268,7 +268,7 @@
 .message-body .markdown > ul:first-child,
 .message-body .markdown > ol:first-child {
   margin: 4px 0 0;
-  padding-left: 16px;
+  padding-inline-start: 16px;
 }
 .markdown li {
   margin-bottom: 4px;
@@ -277,7 +277,7 @@
 .message-body .markdown > blockquote:first-child,
 .message-body .markdown > blockquote:last-child {
   margin: 4px 0;
-  padding-left: 16px;
+  padding-inline-start: 16px;
 }
 .message-body .attachments,
 .message-body .embeds {
@@ -351,7 +351,7 @@
 .markdown blockquote::before {
   content: '';
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 0;
   bottom: 0;
   width: 4px;
@@ -441,7 +441,7 @@
    takes the control states of an icon button as an overlay on its own colour. */
 button.model-name, button.model-effort {
   position: relative;
-  text-align: start;
+  text-align: left;
   transition: background-color var(--t-fast);
 }
 button.model-name { border-radius: 3px 0 0 3px; }
@@ -493,7 +493,7 @@ button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px s
 /* Numbered lists: the number sits on the content edge, text after it. */
 .message-body .markdown > ol,
 .message-body .markdown > ol:first-child {
-  padding-left: 0;
+  padding-inline-start: 0;
   list-style-position: inside;
 }
 .meta-line,

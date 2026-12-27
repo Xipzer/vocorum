@@ -59,7 +59,7 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
       </select>
       {values.length > 0 && <div className="search-filter-picks" {...focusHome} data-row-action="">{values.map((v, i) => {
         const label = choices.find(c => c.value === v)?.label ?? (/^\d{15,}$/.test(v) ? (key === 'in' ? 'Channel' : 'Member') : v)
-        return <button type="button" key={v} aria-label={`Remove ${label}`} onClick={() => update(key, values.filter((_, at) => i !== at))}>{label}<Icon name="close" size={14} /></button>
+        return <button type="button" key={v} aria-label={`Remove ${label}`} onClick={() => update(key, values.filter((_, at) => i !== at))}><bdi>{label}</bdi><Icon name="close" size={14} /></button>
       })}</div>}
     </div>
   }

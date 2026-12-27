@@ -288,7 +288,7 @@ export function LinkRows({ results, onOpen }: { results: SearchResult[]; onOpen:
           <button key={`${r.message.id} ${link.url}`} data-place={r.message.id} data-opens={r.channel.id} className="find-row" onClick={() => onOpen(r)}>
             <LinkMark link={link} />
             <span className="find-text">
-              <b>{link.title ?? host(link.url)}</b>
+              <b dir="auto">{link.title ?? host(link.url)}</b>
               <span className="find-sub">{link.url}</span>
             </span>
           </button>
@@ -309,7 +309,7 @@ export function FileRows({ results, onOpen }: { results: SearchResult[]; onOpen:
           </span>
           <span className="find-text">
             {/* A spoilered file's name is what its spoiler hides: the row says so, and still opens the message. */}
-            <b>{shownFileName(a)}</b>
+            <b dir="auto">{shownFileName(a)}</b>
             <span className="find-sub num">
               {bytes(a.size)} · {when(r.message.timestamp)}
             </span>

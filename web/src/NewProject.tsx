@@ -16,6 +16,7 @@ import { grantOf, machineName, machineNamed, store, useGrant, useStore } from '.
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { projectSlug } from '../../src/project-slug.ts'
+import { inSentence } from './direction.ts'
 
 // The hub's refusals in his words.
 function why(error: unknown, on: string, name: string) {
@@ -25,7 +26,7 @@ function why(error: unknown, on: string, name: string) {
   // Kimaki was asked and failed: only it knows why.
   if (/^Kimaki /.test(said)) return `${machine} could not add it. ${said}`
   if (status === 400) return name ? 'Use letters, numbers and dashes for the name.' : `That folder is not on ${machine} any more.`
-  if (status === 409 && name) return `There is already a project called ${name} on ${machine}.`
+  if (status === 409 && name) return `There is already a project called ${inSentence(name)} on ${machine}.`
   if (/ is inside another /.test(said)) return 'That folder is inside another project. Connect it where it is.'
   if (/^A folder named /.test(said)) return 'That name is taken in the projects folder. Connect it where it is.'
   if (status === 409) return `${machine} could not add that folder.`
@@ -234,7 +235,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
     >
       <label className="field">
         <span className="field-label">Project name</span>
-        <input value={name} maxLength={64} autoFocus spellCheck={false} placeholder="my-project" readOnly={!target || busy || !!pending} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" value={name} maxLength={64} autoFocus spellCheck={false} placeholder="my-project" readOnly={!target || busy || !!pending} onChange={(e) => setName(e.target.value)} />
       </label>
       <p className="new-project-where">
         {pending ? (
@@ -329,7 +330,7 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
       {folders.map((folder) => (
         <div key={folder.path} className="project-folder">
           <div className="project-folder-text">
-            <b>{folder.name}</b>
+            <b dir="auto">{folder.name}</b>
             <code>{folder.path}</code>
           </div>
           <div className="project-folder-actions">
@@ -379,7 +380,7 @@ export function ProjectsRootDialog({ machine, path, onClose }: { machine: string
     )}>
       <label className="field">
         <span className="field-label">New projects go in</span>
-        <input value={folder} autoFocus maxLength={1024} spellCheck={false} autoCapitalize="none" autoCorrect="off" readOnly={busy} onChange={(e) => setFolder(e.target.value)} />
+        <input dir="auto" value={folder} autoFocus maxLength={1024} spellCheck={false} autoCapitalize="none" autoCorrect="off" readOnly={busy} onChange={(e) => setFolder(e.target.value)} />
       </label>
       <FormError>{error}</FormError>
     </Dialog>

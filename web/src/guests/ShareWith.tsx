@@ -19,10 +19,11 @@ import { numberText } from '../time-format.ts'
 import { Waits } from '../WaitRing.tsx'
 import { GuestCode } from './GuestCode.tsx'
 import { mayShare, shareApi, shareHost, type Found, type NewGuest, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
+import { inSentence } from '../direction.ts'
 
 const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`
 const both = (parts: Array<string | false>, last = 'and') => {
-  const said = parts.filter(Boolean)
+  const said = parts.filter((part) => part !== false && part !== '').map((part) => inSentence(part as string))
   return said.length < 2 ? said.join('') : `${said.slice(0, -1).join(', ')} ${last} ${said.at(-1)}`
 }
 const sum = <T,>(rows: T[], of: (row: T) => number) => rows.reduce((n, row) => n + of(row), 0)
@@ -57,7 +58,7 @@ function useAnswer<T>(ask: ((signal: AbortSignal) => Promise<T>) | null) {
 
 function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: string; onClose: () => void }) {
   const [look, again] = useAnswer((signal) => shareApi.look(target, signal))
-  const title = `Share ${target.kind === 'thread' && target.ids.length > 1 ? target.name : `“${target.name}”`}`
+  const title = `Share ${target.kind === 'thread' && target.ids.length > 1 ? target.name : `“${inSentence(target.name)}”`}`
   if (look && look.items.length) return <Choices key={target.ids.join()} target={target} title={title} look={look} userId={userId} onClose={onClose} />
   return (
     <Dialog title={title} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button" onClick={close}>Close</button>}>
@@ -129,24 +130,24 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
     <>
       <Dialog title={title} className="share-with" onClose={onClose} onSubmit={(close) => void share(close)} footer={(close) => <>
         <button type="button" className="button" onClick={close}>Cancel</button>
-        <button type="submit" className="button success" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${person.name}` : 'Share'}</Waits></button>
+        <button type="submit" className="button success" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${inSentence(person.name)}` : 'Share'}</Waits></button>
       </>}>
         <People people={people} who={who} onPick={setWho} />
         {look.refused.length > 0 && <p>{count(look.refused.length, 'private thread')} left out: {look.refused.length > 1 ? 'they cannot' : 'it cannot'} be shared.</p>}
         {fresh && (
           <label className="field">
             <span className="field-label">Name</span>
-            <input value={name} maxLength={32} autoFocus autoComplete="off" onChange={(e) => setName(e.target.value)} />
-            {taken && <span className="field-description" role="status">{typed} is here already.</span>}
+            <input dir="auto" value={name} maxLength={32} autoFocus autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            {taken && <span className="field-description" role="status">{inSentence(typed)} is here already.</span>}
           </label>
         )}
-        {!person ? null : sees ? <p>{person.name} sees {things ? 'these' : 'this'} already.</p> : <>
+        {!person ? null : sees ? <p>{inSentence(person.name)} sees {things ? 'these' : 'this'} already.</p> : <>
           {target.kind === 'category' && (
             <div className="share-part" role="group" aria-label={`Channels in ${target.name}`}>
-              <h3>Channels in {target.name}</h3>
+              <h3>Channels in {inSentence(target.name)}</h3>
               {look.items.map((i) => {
                 const keys = from === 'start' && found ? found.items.find((f) => f.id === i.id)?.keys : 0
-                return <Tick key={i.id} label={`# ${i.name}`} note={[count(i.threads ?? 0, 'thread'), keys ? `${count(keys, 'key')} found` : ''].filter(Boolean).join(' · ')} on={!left.has(i.id)}
+                return <Tick key={i.id} label={`# ${inSentence(i.name)}`} note={[count(i.threads ?? 0, 'thread'), keys ? `${count(keys, 'key')} found` : ''].filter(Boolean).join(' · ')} on={!left.has(i.id)}
                   onChange={(on) => setLeft((was) => { const now = new Set(was); if (on) now.delete(i.id); else now.add(i.id); return now })} />
               })}
             </div>
@@ -164,7 +165,7 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
             {from === 'start' && <InIt found={inIt} who={person.name} messages={messages} onLook={() => setLooking(true)} onAgain={search} />}
           </div>
           <div className="share-row">
-            <span><b>Files and pictures</b>{files && <small>{person.name} sees them whole</small>}</span>
+            <span><b>Files and pictures</b>{files && <small>{inSentence(person.name)} sees them whole</small>}</span>
             <Switch label="Files and pictures" checked={files} onChange={setFiles} />
           </div>
           {target.kind !== 'thread' && <p>{target.kind === 'category' ? 'Channels and threads' : 'Threads'} added later stay hidden until you say yes.</p>}
@@ -183,7 +184,7 @@ function People({ people, who, onPick }: { people: SharePerson[]; who: string; o
         <label key={p.id} className="share-person">
           <input type="radio" name="share-who" value={p.id} checked={who === p.id} onChange={() => { haptic('selection'); onPick(p.id) }} />
           <Avatar id={p.id} name={p.name} size="inline" />
-          <span>{p.name}</span>
+          <span dir="auto">{p.name}</span>
         </label>
       ))}
       <label className="share-person">
@@ -199,7 +200,7 @@ function Tick({ label, note, on, onChange }: { label: string; note: string; on: 
   return (
     <label className={`share-row settings-radio modal-check${on ? ' on' : ''}`}>
       <input type="checkbox" checked={on} onChange={(e) => { haptic('selection'); onChange(e.target.checked) }} />
-      <span><b>{label}</b><small>{note}</small></span>
+      <span><b dir="auto">{label}</b><small>{note}</small></span>
       <i className="settings-dot" aria-hidden="true">{on && <Icon name="tick" size={14} />}</i>
     </label>
   )
@@ -212,7 +213,7 @@ function InIt({ found, who, messages, onLook, onAgain }: { found: Total | null |
   const covered = found && found.keys > 0 && ` ${count(found.keys, 'key')} ${found.keys === 1 ? 'stays' : 'stay'} covered.`
   return (
     <div className={`share-found${warns || found === false ? ' warns' : ''}`} role="status">
-      <span>{found === false ? 'It could not be looked through.' : <>{who} gets {messages === 1 ? 'the one message' : `all ${count(messages, 'message')}`}{warns && `, with ${warns}`}.{covered}</>}</span>
+      <span>{found === false ? 'It could not be looked through.' : <>{inSentence(who)} gets {messages === 1 ? 'the one message' : `all ${count(messages, 'message')}`}{warns && `, with ${warns}`}.{covered}</>}</span>
       {found === false ? <button type="button" className="button" onClick={onAgain}>Try again</button> : (warns || covered) && <button type="button" className="button" onClick={onLook}>Look</button>}
     </div>
   )
@@ -220,7 +221,7 @@ function InIt({ found, who, messages, onLook, onAgain }: { found: Total | null |
 
 /** What the search found, by kind. Nothing is chosen here. */
 function Look({ name, who, found, messages, attached, files, onClose }: { name: string; who: string; found: Total; messages: number; attached: number; files: boolean; onClose: () => void }) {
-  const seen = `${who} will see these`
+  const seen = `${inSentence(who)} will see these`
   const rows: Array<[string, string, string] | false> = [
     found.keys > 0 && ['Keys and passwords', count(found.keys, 'place'), 'Covered'],
     found.places > 0 && ['Addresses, phone and email', count(found.places, 'place'), seen],
@@ -228,7 +229,7 @@ function Look({ name, who, found, messages, attached, files, onClose }: { name: 
     attached > 0 && ['Files and pictures', count(attached, 'file'), files ? seen : 'Hidden'],
   ]
   return (
-    <Dialog title={`What is in ${name}`} sub={`Found in ${count(messages, 'message')}.`} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
+    <Dialog title={`What is in ${inSentence(name)}`} sub={`Found in ${count(messages, 'message')}.`} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
       {rows.map((row) => row && <div key={row[0]} className="share-row"><span><b>{row[0]}</b><small>{row[1]}</small></span><small>{row[2]}</small></div>)}
       <p>This finds the usual shapes, not everything. Files are not looked into.</p>
     </Dialog>

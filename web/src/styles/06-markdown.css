@@ -4,6 +4,23 @@
   overflow-wrap: anywhere;
   max-width: var(--measure);
 }
+.markdown :is(.paragraph, .subtext, .status-text, h1, h2, h3, h4, h5, h6)[dir] {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+.markdown :is(ul, ol)[dir] {
+  text-align: start;
+}
+.markdown [dir] :is(a, time, .mention) {
+  unicode-bidi: plaintext;
+}
+.markdown [dir] code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.markdown [dir] > .markdown {
+  direction: ltr;
+}
 .paragraph {
   white-space: pre-wrap;
 }
@@ -41,11 +58,11 @@
 .markdown ul,
 .markdown ol {
   margin: 4px 0;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 .markdown blockquote {
   margin: 4px 0;
-  padding-left: 12px;
+  padding-inline-start: 12px;
 }
 .markdown code {
   background: var(--code-bg, var(--bg-3));

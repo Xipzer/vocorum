@@ -14,6 +14,8 @@ import { below, Sheet, type SheetAt } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { ageIn, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
+import { Led } from './Led.tsx'
+import { inSentence } from './direction.ts'
 
 /** `thread` is null where he has none to open. */
 export type Started = { key: string; name: string; count: number; age: number; memory: number; ports: number[]; thread: string | null; from: string; closed: boolean; /** What to stop, or null where that is not for the app. */ ids: string[] | null }
@@ -57,7 +59,7 @@ export function useStartedPrograms(): { rows: Started[] | null; told: (programs:
 export function askAbout(p: Started): Ask {
   const many = p.count > 1, it = many ? 'them' : 'it'
   // A closed thread is not written to, so another agent reads this.
-  const whose = !p.thread ? '' : p.closed ? `, started in “${p.from}”,` : ' from this thread'
+  const whose = !p.thread ? '' : p.closed ? `, started in “${inSentence(p.from)}”,` : ' from this thread'
   return {
     threads: p.thread ? [p.thread] : [],
     text: `${many ? `${p.count} × ${p.name}` : p.name}${p.ports.length ? ` on port ${p.ports.join(', ')}` : ''}${whose} still ${many ? 'run' : 'runs'} after ${lasted(p.age * 1000)}. If nothing needs ${it} any more, stop ${it}.`,
@@ -92,11 +94,11 @@ export function StartedRows({ rows, onOpen, onAsk, onStop }: { rows: Started[]; 
       <button type="button" className="service-row started" data-opens={p.thread || undefined} disabled={!p.thread} onClick={() => p.thread && onOpen(p.thread)}>
         <span className="service-line">
           <i className={`st ${p.closed ? 'left' : 'ok'}`} role="img" aria-label={p.closed ? 'Left running' : 'Running'} />
-          <b>{p.name}</b>
+          <b dir="auto">{p.name}</b>
           <span className="service-meta num">{[p.count > 1 && `${p.count}×`, p.ports.length > 0 && `port ${p.ports.join(', ')}`, ageIn(p.age * 1000)].filter(Boolean).join(' · ')}</span>
           <span className="service-memory num">{room(p.memory)}</span>
         </span>
-        <span className="service-from">{p.closed && 'Closed thread · '}{p.from}</span>
+        <span className="service-from"><Led lead={p.closed && 'Closed thread · '} text={p.from} /></span>
       </button>
     </HoldRow>
   ))

@@ -301,7 +301,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       {error && <NotLoaded line reads={() => setReads(n => n + 1)} meanwhile={list ? null : <Outlines of="model" label="Loading models" />}>{error}</NotLoaded>}
       <div className="field">
       <div className="field-label" id="bulk-model-list">Model</div>
-      <input type="search" className="input" placeholder="Search by model or provider" aria-label="Search models" value={query} disabled={locked}
+      <input dir="auto" type="search" className="input" placeholder="Search by model or provider" aria-label="Search models" value={query} disabled={locked}
         onChange={e => { setPick(null); setCategory(''); setList(null); setQuery(e.target.value) }} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
       {categories.length > 1 && <select className="input" aria-label="Model category" disabled={locked} value={category}
         onChange={e => { setPick(null); setCategory(e.target.value) }}>

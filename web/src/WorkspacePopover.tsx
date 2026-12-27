@@ -611,7 +611,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
       {phone && <div className="wsp-grab" aria-hidden="true" />}
       <header className="panel-head wsp-head" onDoubleClick={(e) => { if (phone || (e.target as Element).closest('button, a')) return; grow(mode === 'panel' ? 'cover' : 'panel') }}>
         <button className="wsp-title" onClick={(e) => openMenu(e.currentTarget)} aria-haspopup="dialog" aria-label={`${item ? called(item, v) : 'Workspace'}: the thread's files`} disabled={!items.length && !more}>
-          <span className="look-name">{item ? called(item, v) : 'Workspace'}</span>
+          <span className="look-name" dir="auto">{item ? called(item, v) : 'Workspace'}</span>
           <Icon name="down" size={16} />
           {item && !item.hub?.site && !item.hub?.mail && <span className="ws-meta num wsp-meta">{bytes(item.output ? item.output.versions[v]!.attachment.size : item.hub!.versions[v]!.size)} · {shortAgo(item.output ? item.output.versions[v]!.at : Date.parse(item.hub!.versions[v]!.at))}</span>}
         </button>

@@ -35,6 +35,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { keepPlace, takePlace } from './list-place.ts'
 import { useLineGlide } from './line-glide.ts'
 import { restTop, useRowsGlide } from './rows-glide.ts'
+import { inSentence, sideBySide } from './direction.ts'
 import { cutTo } from '../../src/signs.ts'
 import { asTyped } from '../../src/letters.ts'
 
@@ -460,7 +461,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           const unique = name && !/^#|"/.test(name) && !places.some(c => c.id !== t.id && called(c, key))
           const parent = parentName(state, t)
           const server = !guildId && store.guilds().find(g => g.id === t.guild_id)?.name
-          return { value: unique ? name : t.id, label: plain(name), hint: [parent, server].filter(Boolean).join(' · ') }
+          return { value: unique ? name : t.id, label: plain(name), hint: sideBySide([parent, server]) }
         })]
       }
       case 'has':
@@ -597,7 +598,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   useLineGlide(line, '.search-chip, input')
   useRowsGlide(body, `${tab}:${query}`)
   const measure = useRef<CanvasRenderingContext2D | null>(null)
-  const placeholder = dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${guildName}` : 'Search messages'
+  const placeholder = dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${inSentence(guildName)}` : 'Search messages'
   const chip = Boolean(inChannel && !dm)
   const bare = text ? undefined : tab === 'pins' ? { icon: 'pin' as const, title: 'No pinned messages', line: 'Pin a message to keep it here.' } : tab === 'media' || tab === 'links' || tab === 'files' ? EMPTY[tab] : undefined
   const fit = () => {
@@ -651,10 +652,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         {chip && (
           <span className="search-chip">
             <span>in:</span>
-              <span className="search-chip-name">{channel ? where({ id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }) : 'Unknown channel'}</span>
+              <span className="search-chip-name" dir="auto">{channel ? where({ id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }) : 'Unknown channel'}</span>
           </span>
         )}
         <input
+          dir="auto"
           ref={input}
           value={q}
           onPointerDown={claimField}
@@ -691,7 +693,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       <button key={c.id} data-opens={thread ? c.id : undefined} data-chat-of={c.id} className="search-place" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
         <Icon name={thread ? 'threadCrumb' : channelIcon(c)} />
         <span>
-          <b>{plain(c.name ?? '')}</b>
+          <b dir="auto">{plain(c.name ?? '')}</b>
           {lasts[c.id] && <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>}
         </span>
       </button>
@@ -714,19 +716,19 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     // snippet and plain() say Spoiler), and a spoilered file's name reads the same.
     const excerpt = r.snippet
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
-      : <span className="snippet">{plain(messageWords(m), nameOfUser, channelName).slice(0, cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
+      : <span className="snippet" dir="auto">{cutTo(plain(messageWords(m), nameOfUser, channelName), cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
     return <TextRow as="button" key={m.id} says={() => wordsOf(m)} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>
         <Icon name={thread ? 'thread' : channelIcon(latest)} size={16} />
-        <b>{plain(place.name ?? '') || 'Conversation'}</b>
+        <b dir="auto">{plain(place.name ?? '') || 'Conversation'}</b>
         {parent && <span><Icon name={above ? channelIcon(above) : 'hash'} size={14} />{plain(parent)}</span>}
       </> : context}</span>
       <span className="search-message">
         {cards && avatar}
         <span className="result-head">
           {!cards && avatar}
-          <b style={{ color: messageAuthorColor(state, store.channel(place.id), m.author) }}>{name}</b>
+          <b dir="auto" style={{ color: messageAuthorColor(state, store.channel(place.id), m.author) }}>{name}</b>
           {cards && m.author.bot && <BotTag />}
           <time className="num" dateTime={m.timestamp}>{cards ? fromTime(Date.parse(m.timestamp)) : when(m.timestamp)}</time>
           {cards && m.pinned && <Icon name="pin" size={14} />}
@@ -766,7 +768,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               <button key={s.value} role="option" aria-selected={false} className={`search-place${s.user ? ' search-person' : ''}`} onClick={() => takeSuggestion(s.value)}>
                 {s.user && <Avatar id={s.user} name={s.label} size="inline" />}
                 <span>
-                  <b>{s.label}</b>
+                  <b dir="auto">{s.label}</b>
                   {s.hint && <span className="search-sub">{s.hint}</span>}
                 </span>
               </button>
@@ -793,7 +795,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                     setQ(s)
                   }}>
                       <i className="search-recent-mark"><Icon name="search" size={16} /></i>
-                      <span>{s}</span>
+                      <span dir="auto">{s}</span>
                     </button>
                   </HoldRow>
                 ))}
@@ -827,8 +829,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                   <button key={r.key} className="search-place" onClick={() => applyFilter(`from:${u.username} `)}>
                     <Avatar id={u.id} name={name} size="panel" machine={r.machine?.machine} />
                     <span>
-                      <b>{name}</b>
-                      {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="search-sub">{u.username}</span>}
+                      <b dir="auto">{name}</b>
+                      {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="search-sub" dir="auto">{u.username}</span>}
                     </span>
                   </button>
                 )
@@ -852,8 +854,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                           {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
                         </span>
                         <span className="member-name">
-                          <span className="member-line"><b>{name}</b>{(u.bot || r.machine) && <BotTag />}</span>
-                          {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="member-note">{u.username}</span>}
+                          <span className="member-line"><b dir="auto">{name}</b>{(u.bot || r.machine) && <BotTag />}</span>
+                          {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="member-note" dir="auto">{u.username}</span>}
                         </span>
                       </button>
                     )

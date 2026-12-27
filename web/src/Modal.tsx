@@ -167,10 +167,10 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   const head = (field: Labelled & { required?: boolean }) => (
     <>
       {said(field) ? <span className="visually-hidden">{field.label}</span> : <span className="field-label">
-        {field.label}
+        <bdi>{field.label}</bdi>
         {field.required && <span className="required" aria-hidden="true">*</span>}
       </span>}
-      {field.description && <span className="field-description">{field.description}</span>}
+      {field.description && <span className="field-description" dir="auto">{field.description}</span>}
     </>
   )
 
@@ -240,7 +240,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
           <div key={field.customId} className="field">
             <label className="field-head" htmlFor={id}>{head(field)}</label>
             {field.style === 2 ? (
-              <textarea id={id} rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
+              <textarea dir="auto" id={id} rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             ) : (
               <PasteField id={id} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             )}
@@ -258,8 +258,8 @@ export function Check({ label, note, checked, disabled, onChange }: { label: str
       <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />
       <i className="settings-dot" aria-hidden="true">{checked && <Tick />}</i>
       <span className="settings-radio-text">
-        <span>{label}</span>
-        {note && <small>{note}</small>}
+        <span dir="auto">{label}</span>
+        {note && <small dir="auto">{note}</small>}
       </span>
     </label>
   )

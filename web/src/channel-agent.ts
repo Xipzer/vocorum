@@ -7,6 +7,7 @@ import { projectSlug } from '../../src/project-slug.ts'
 import { api, ApiError, type AgentFolder, type Channel, type FolderLook, type MachineProjects, type MachineSummary, type Overwrite } from './api.ts'
 import { useWhenBack } from './hub-away.ts'
 import { agentIn, machineName, machineOf, nameOfChannel, nameOfUser, store, useStore } from './store.ts'
+import { inSentence } from './direction.ts'
 
 /** What he changed himself. `null`: nothing, so the computer comes from the category (without one, from #general) and the folder from the name. */
 export type AgentPlan = { machine: string | null; folder: AgentFolder | null } | null
@@ -151,7 +152,7 @@ export function shares(folder: AgentFolder | null, look: FolderLook | undefined,
     people.length ? `${and(people)} can then work in it.` : '',
     readers.length ? `${and(readers)} can read along.` : '',
     // Private, and still copied: said also where nobody else is known to read it there.
-    look.copied && (hidden || look.copied.readers.length) ? `Also copied to ${look.copied.name ? `#${look.copied.name} on ` : ''}Discord${look.copied.readers.length ? `, where ${and(look.copied.readers.map((id) => nameOfUser(id) ?? 'Someone'))} can read it` : ''}.` : '',
+    look.copied && (hidden || look.copied.readers.length) ? `Also copied to ${look.copied.name ? `${inSentence(`#${look.copied.name}`)} on ` : ''}Discord${look.copied.readers.length ? `, where ${and(look.copied.readers.map((id) => nameOfUser(id) ?? 'Someone'))} can read it` : ''}.` : '',
   ].filter(Boolean)
   return said.length ? said.join(' ') : null
 }

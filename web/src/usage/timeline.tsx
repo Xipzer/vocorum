@@ -90,7 +90,7 @@ function Lane({ lane, from, to, ticks, open, onOpen }: { lane: TimelineLane; fro
   const stop = Math.max(0, all.findIndex(is))
   return (
     <div className="tl-lane" role="group" aria-label={lane.name}>
-      <div className="tl-name"><span title={lane.name}>{lane.name}</span><small className="num">{long(lane.minutes)}</small></div>
+      <div className="tl-name"><span title={lane.name} dir="auto">{lane.name}</span><small className="num">{long(lane.minutes)}</small></div>
       <div className="tl-track" onClick={press} onKeyDown={(e) => arrows(e, false)}>
         {ticks.map((t) => <i key={t} className="tl-hour" style={at(x(t))} />)}
         {all.map((s, i) => s.wrong === undefined
@@ -154,7 +154,7 @@ function Counts({ title, of, bars }: { title: string; of: TimelineCount[]; bars?
     <section className="ov-section" aria-label={title}>
       <h3>{title}</h3>
       <ol className="tl-counts">{of.map((c) => (
-        <li key={c.what}><span title={c.what}>{c.what}</span><b className="num">{c.n}</b>{bars && <span className="us-bar" aria-hidden="true"><i style={{ width: `${(c.n / of[0]!.n) * 100}%` }} /></span>}</li>
+        <li key={c.what}><span title={c.what} dir="auto">{c.what}</span><b className="num">{c.n}</b>{bars && <span className="us-bar" aria-hidden="true"><i style={{ width: `${(c.n / of[0]!.n) * 100}%` }} /></span>}</li>
       ))}</ol>
     </section>
   )

@@ -21,6 +21,7 @@ import { sessionActions } from './Sheet.tsx'
 import { THREAD_TYPES, useStore } from './store.ts'
 import { displayName } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
+import { inSentence } from './direction.ts'
 
 export function ChannelStart({ channel, title, topic, startedBy, started, parentName, firstRun }: { channel: Channel; title: string; topic?: string | null; startedBy?: ReactNode; started?: string; parentName?: string; firstRun: boolean }) {
   const thread = THREAD_TYPES.has(channel.type)
@@ -46,10 +47,10 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       <span className="start-icon">
         <Icon name={thread ? 'threadCrumb' : channelIcon(channel)} size={thread ? 38 : 28} />
       </span>
-      <h2>{thread ? title : `Welcome to ${name}!`}</h2>
+      <h2 dir={thread ? 'auto' : undefined}>{thread ? title : <>Welcome to {inSentence(name)}!</>}</h2>
       <p>
-        {startedBy ? <>Started by {startedBy}</> : thread ? `Started${started ? ` ${started}` : ''}${parentName ? ` in #${parentName}` : ''}.` : locked ? <>This is the start of the {name} <b>private</b> channel.</> : `This is the start of the ${name} channel.`}
-        {!thread && topic ? ` ${topic}` : ''}
+        {startedBy ? <>Started by {startedBy}</> : thread ? <>Started{started && ` ${started}`}{parentName && <> in #{inSentence(parentName)}</>}.</> : locked ? <>This is the start of the {inSentence(name)} <b>private</b> channel.</> : <>This is the start of the {inSentence(name)} channel.</>}
+        {!thread && topic && <> {inSentence(topic)}</>}
       </p>
       {manage && (
         <div className="start-actions">
@@ -189,7 +190,7 @@ function WhoCanSee({ channel }: { channel: Channel }) {
       {roles.map((r) => (
         <span key={r.id} className="start-who-role" data-seer="" title={r.implicit ? 'Can see this channel through Administrator on the server' : undefined} style={r.color ? ({ '--role': r.color } as CSSProperties) : undefined}>
           <i aria-hidden="true" />
-          <span>{r.name}</span>
+          <span dir="auto">{r.name}</span>
         </span>
       ))}
       {fit !== null && fit < seers.length && <span className="start-who-more">+{seers.length - fit}</span>}

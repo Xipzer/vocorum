@@ -20,6 +20,7 @@ import { deviceName, gone, keepDraft, KINDS, nameOf, openAsk, OWN, parts, person
 import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
 import { E } from '../emoji.tsx'
 import { firstSign } from '../../../src/signs.ts'
+import { directionOf, inSentence, sideBySide } from '../direction.ts'
 
 export function DockPage({ onMenu }: { onMenu: () => void }) {
   const { open, list, picked } = useDock((d) => d)
@@ -33,7 +34,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
     <section className="chat dock-page" onPointerDown={stillHere} onKeyDown={stillHere} onWheel={handling('wheel', stillHere)}>
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
-        <div className="chat-titles"><span className="chat-title"><Icon name="shield" size={20} className="title-icon" /><span className="title-text">{title}</span></span></div>
+        <div className="chat-titles"><span className="chat-title"><Icon name="shield" size={20} className="title-icon" /><span className="title-text" dir="auto">{title}</span></span></div>
         {open && dock?.compared && dock.state !== 'undocked' && (
           <div className="chat-actions">
             <button className="icon-button" onClick={() => openAsk({ kind: 'people', dock: dock.id })} aria-label="Who can read this" title="Who can read this"><Icon name="members" /></button>
@@ -184,7 +185,7 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
       <b>{`${name.trim() || 'They'} can read this on ${other.map((d) => `${deviceName(d)} (${KINDS[d.kind ?? 'unknown']})`).join(', ')}`}</b>
       {lines.length === 2 ? <p>On Windows and Linux, programs of yours or theirs, agents included, can read this open chat.</p> : lines.map((l) => <p key={l}>{l}</p>)}
       <div>
-        <label className="field"><span className="field-label">Their name, for you</span><input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span className="field-label">Their name, for you</span><input dir="auto" value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
         <button className="button success">Start writing</button>
       </div>
     </form>
@@ -268,11 +269,11 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
       if (el.scrollTop < 400) void readOlder(dock.id)
       seen()
     })}>
-      {!said.more && <div className="dock-start"><span className="avatar panel" aria-hidden="true">{person.slice(0, 1).toUpperCase()}</span><h1>{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
+      {!said.more && <div className="dock-start"><span className="avatar panel" aria-hidden="true"><E>{firstSign(person)}</E></span><h1 dir="auto">{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
       {rows}
       {missing > 0 && <p className="dock-note" role="status">{missing === 1 ? 'A message is missing. It was asked for again.' : `${missing} messages are missing. They were asked for again.`}</p>}
       {dock.hidden > 0 && <p className="dock-note">{`${dock.hidden} ${dock.hidden === 1 ? 'message' : 'messages'} from a removed device not shown`}</p>}
-      {dock.fault?.code === 'newer-version' && <p className="dock-note" role="status">{`${nameOf(dock, dock.fault.by) ?? 'A device'} wrote with a newer Vocorum. Update this app to read it.`}<button type="button" onClick={() => void run('seen', { of: dock.id })}>OK</button></p>}
+      {dock.fault?.code === 'newer-version' && <p className="dock-note" role="status">{`${inSentence(nameOf(dock, dock.fault.by) ?? 'A device')} wrote with a newer Vocorum. Update this app to read it.`}<button type="button" onClick={() => void run('seen', { of: dock.id })}>OK</button></p>}
       {dock.behind && !stopOf(dock) && <p className="dock-note" role="status">A change is still on its way. Newer messages wait for it.</p>}
     </div>
   )
@@ -288,7 +289,7 @@ const LINES: Record<Line['line'], { icon: IconName; words: (who: string, device:
 }
 function ChatLine({ line, person }: { line: Line; person: string }) {
   const { icon, words } = LINES[line.line]
-  return <TextRow says={drawnWords} className="message system"><Icon name={icon} size={18} /><span>{words(line.mine ? 'You' : person, line.name ?? 'one without a name')}</span><time className="message-time num">{clock(line.at)}</time></TextRow>
+  return <TextRow says={drawnWords} className="message system"><Icon name={icon} size={18} /><span>{words(line.mine ? 'You' : inSentence(person), inSentence(line.name ?? 'one without a name'))}</span><time className="message-time num">{clock(line.at)}</time></TextRow>
 }
 
 function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: Message; name: string; compact: boolean; onSheet: (spec: SheetSpec) => void }) {
@@ -310,12 +311,12 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
       <div className="message-body">
         {!compact && (
           <div className="message-head">
-            <span className="author-avatar"><span className="avatar inline" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span></span>
-            <span className="author" title={device}>{name}</span>
+            <span className="author-avatar"><span className="avatar inline" aria-hidden="true"><E>{firstSign(name)}</E></span></span>
+            <span className="author" dir="auto" title={device}>{name}</span>
             <span className="message-time"><span className="head-day">{headDay(stamp)}</span>{clock(message.at)}</span>
           </div>
         )}
-        <div className="dock-text">{parts(message.text).map((p, i) => p.url
+        <div className="dock-text" dir={directionOf(message.text)}>{parts(message.text).map((p, i) => p.url
           ? <button key={i} type="button" className="dock-link" onClick={() => openAsk({ kind: 'link', url: p.url! })}>{p.text}</button>
           : <span key={i}>{p.text}</span>)}</div>
         {waits && <span className="dock-waits"><Icon name={dock.state === 'undocked' ? 'warn' : 'clock'} size={12} />{dock.state === 'undocked' ? 'Not delivered' : 'Not delivered yet'}</span>}
@@ -349,7 +350,7 @@ function Box({ dock }: { dock: Dock }) {
     <div className="footer dock-box">
       {error && <ErrorNote className="in-full">{error}</ErrorNote>}
       <div className="composer-box"><div className="composer">
-        <textarea ref={field} rows={1} value={text} placeholder={`Message ${person}`} aria-label={`Message ${person}`} autoComplete="off" onChange={(e) => change(e.target.value)}
+        <textarea dir="auto" ref={field} rows={1} value={text} placeholder={`Message ${inSentence(person)}`} aria-label={`Message ${person}`} autoComplete="off" onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && isDesktop()) { e.preventDefault(); void go() } }} />
         {(text.trim() || !isDesktop()) && <button type="button" className="icon-button send" disabled={!text.trim()} onClick={() => void go()} aria-label="Send" title="Send"><Icon name="sendKey" /></button>}
       </div></div>
@@ -361,7 +362,7 @@ function Box({ dock }: { dock: Dock }) {
 
 // Named as he knows it: the job has the ids the chats use.
 function jobTitle(job: Job, group: Dock | undefined) {
-  const names = job.devices.map((id) => nameOf(group, id) ?? 'a device').join(' and ')
+  const names = sideBySide(job.devices.map((id) => nameOf(group, id) ?? 'a device'), ' and ')
   return job.action === 'add' ? `Add ${names} to your docked chats?` : job.action === 'remove' ? `Remove ${names} from your docked chats?` : 'Make the chat anew?'
 }
 
@@ -403,7 +404,7 @@ function OwnDevices() {
         const warning = list.warnings?.[`own:${d.device}`]
         return warning && (
           <div className="dock-card" key={`w${d.device}`} role="alert">
-            <b>{DIFFERED.has(warning.why) ? `The codes with ${d.name} did not match` : `The code with ${d.name} was stopped`}</b>
+            <b>{DIFFERED.has(warning.why) ? `The codes with ${inSentence(d.name)} did not match` : `The code with ${inSentence(d.name)} was stopped`}</b>
             <span>{warning.dead ? 'Sign it out and pair it again.' : `${triesLeft(warning.runs)}`}</span>
             <div><button className="button" onClick={() => void run('seen', { of: `own:${d.device}` })}>OK</button></div>
           </div>
@@ -411,14 +412,14 @@ function OwnDevices() {
       })}
       {!job && list.own.absent.map((a) => (
         <div className="dock-card" key={`a${a.device}`}>
-          <b>{`${nameOf(group, a.device) ?? 'A device'} is missing ${a.docks.length === 1 ? 'a chat' : `${a.docks.length} chats`}`}</b>
-          <span>{a.docks.map((id) => { const d = list.docks.find((x) => x.id === id); return d ? personOf(d) : 'A chat' }).join(', ')}</span>
+          <b>{`${inSentence(nameOf(group, a.device) ?? 'A device')} is missing ${a.docks.length === 1 ? 'a chat' : `${a.docks.length} chats`}`}</b>
+          <span>{sideBySide(a.docks.map((id) => { const d = list.docks.find((x) => x.id === id); return d ? personOf(d) : 'A chat' }), ', ')}</span>
           <div><PressButton className="button success" busy={busy} onPress={() => run('bring', { device: a.device })}>Add</PressButton></div>
         </div>
       ))}
       {large.map((l) => (
         <div className="dock-card" key={l.dock + l.device}>
-          <b>{`Copy ${Math.round(l.bytes / 1e6)} MB of chats to ${nameOf(group, l.device) ?? 'a device'}?`}</b>
+          <b>{`Copy ${Math.round(l.bytes / 1e6)} MB of chats to ${inSentence(nameOf(group, l.device) ?? 'a device')}?`}</b>
           <div><PressButton className="button success" busy={busy} onPress={() => run('copyLarge', { dock: l.dock, device: l.device })}>Copy</PressButton></div>
         </div>
       ))}

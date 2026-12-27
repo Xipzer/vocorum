@@ -230,7 +230,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
       {!none && <div className="log-tools">
         <label className="service-search">
           <Icon name="search" size={18} />
-          <input value={query} placeholder="Find in the log" aria-label="Find in the log" spellCheck={false} onChange={(e) => { setQuery(e.target.value); setAt(null) }}
+          <input dir="auto" value={query} placeholder="Find in the log" aria-label="Find in the log" spellCheck={false} onChange={(e) => { setQuery(e.target.value); setAt(null) }}
             onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } else if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? 1 : -1) } }} />
           {words && <span className="log-found num" role="status">{hits.length ? `${hitAt + 1} of ${hits.length}` : 'Nothing'}</span>}
           {words && hits.length > 0 && <>

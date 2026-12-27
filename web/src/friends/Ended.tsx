@@ -9,6 +9,7 @@ import { FormError } from '../ErrorNote.tsx'
 import { longDay } from '../time-format.ts'
 import { Waits } from '../WaitRing.tsx'
 import { openOutside } from '../outside.ts'
+import { inSentence } from '../direction.ts'
 
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const TAILSCALE = 'https://login.tailscale.com/admin/machines'
@@ -57,28 +58,28 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
     else setFailed(`${a.name} was not removed. Try again.`)
   }
   if (undo === 'done' && guest) return (
-    <Dialog title={`${who.name} is back`} className="access-sheet" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
+    <Dialog title={`${inSentence(who.name)} is back`} className="access-sheet" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
       <p>Everything is shared again as it was. Their devices need a new code.</p>
     </Dialog>
   )
   if (undo === 'done') return (
-    <Dialog title={`${who.name} is back in your servers`} className="access-sheet" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
+    <Dialog title={`${inSentence(who.name)} is back in your servers`} className="access-sheet" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
       <p>What was stopped does not go on, and their devices stay signed out.</p>
       <NewCode who={who} />
     </Dialog>
   )
   const added = ended?.added.filter((a) => !gone.has(a.kind + a.id)) ?? []
   return (
-    <Dialog title={out ? `${who.name} is out` : `${who.name} may still have access`} className="access-sheet" onClose={onClose} footer={(close) => <>
+    <Dialog title={out ? `${inSentence(who.name)} is out` : `${inSentence(who.name)} may still have access`} className="access-sheet" onClose={onClose} footer={(close) => <>
       {(undo === 'may' || undo === 'asks') && <button type="button" className="button" disabled={undo === 'asks'} onClick={() => void back()}>Undo</button>}
       <button type="button" className={`button${ended && !left.length ? ' primary' : ''}`} onClick={close}>{ended && !left.length ? 'Done' : 'Close'}</button>
       {(!ended || left.length > 0) && <button type="button" className="button success" disabled={busy} onClick={onAgain}><Waits on={busy} failed={null}>Try again</Waits></button>}
     </>}>
       {!ended ? <p role="status">The hub did not say that it ended.</p> : <>
-        {ended.already ? <p>{who.name} was out already.</p>
+        {ended.already ? <p>{inSentence(who.name)} was out already.</p>
           : out && <p>{guest ? `Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}. ${count(step('servers')!.count ?? 0, 'share')} closed.` : `Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}, taken out of ${count(step('servers')!.count ?? 0, 'server')}.`}</p>}
         {left.length > 0 && <p role="status">{`Not done: ${left.join(', ')}.`}</p>}
-        {notBack && <FormError>{undo ? 'That was not undone. Try again.' : guest ? 'That could not be undone. Share with… makes a new guest.' : `That could not be undone. Invite ${who.name} again in Settings, Members.`}</FormError>}
+        {notBack && <FormError>{undo ? 'That was not undone. Try again.' : guest ? 'That could not be undone. Share with… makes a new guest.' : `That could not be undone. Invite ${inSentence(who.name)} again in Settings, Members.`}</FormError>}
         {out && guest && ended.tailscale && <ul className="access-list">
           <li><span>Stop sharing in Tailscale too</span><button type="button" className="button" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
         </ul>}
@@ -88,9 +89,9 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
             <li><span>Stop sharing this computer in Tailscale</span><button type="button" className="button" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
             {ended.from_discord && <li><span>Take the role away on Discord too</span></li>}
           </ul>
-          <h3>{`Added while ${who.name} had access`}</h3>
+          <h3>{`Added while ${inSentence(who.name)} had access`}</h3>
           {added.length > 0 && <ul className="access-list">
-            {added.map((a) => <li key={a.kind + a.id}><span>{a.name}<small>{KINDS[a.kind]}</small></span><button type="button" className="button" onClick={() => void remove(a)}>Remove</button></li>)}
+            {added.map((a) => <li key={a.kind + a.id}><span><bdi>{a.name}</bdi><small>{KINDS[a.kind]}</small></span><button type="button" className="button" onClick={() => void remove(a)}>Remove</button></li>)}
           </ul>}
           <FormError>{failed}</FormError>
           <p>{[

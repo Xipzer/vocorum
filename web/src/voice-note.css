@@ -1,6 +1,6 @@
 .voice-note-label { display: flex; align-items: center; gap: 6px; color: var(--text-strong); font: 600 14px/20px var(--font); }
 .voice-note-label svg { color: var(--accent-mark); flex: none; }
-.voice-transcript, .voice-unavailable { margin-top: 2px; color: var(--text-muted); font: 400 13px/18px var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.voice-transcript, .voice-unavailable { margin-top: 2px; text-align: start; color: var(--text-muted); font: 400 13px/18px var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A fold as the others in a chat (.steps): their chevron, which turns, not the browser's own triangle. */
 .voice-words summary { width: fit-content; cursor: pointer; list-style: none; padding-block: 6px; font-weight: 500; color: var(--text); }
 .voice-words summary svg { color: var(--text-muted); }

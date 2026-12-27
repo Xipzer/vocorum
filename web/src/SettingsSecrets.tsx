@@ -132,7 +132,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
   return (
     <Group title="Add a secret" note="Use the name your tools expect, like GITHUB_TOKEN.">
       <div className="settings-secret-edit">
-        <input className="settings-input" autoComplete="off" spellCheck={false} placeholder="NAME" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" className="settings-input" autoComplete="off" spellCheck={false} placeholder="NAME" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">

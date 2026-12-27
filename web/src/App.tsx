@@ -129,6 +129,7 @@ import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill 
 import { LoadingMark, Splash } from './LoadingRows.tsx'
 import { columnSlides } from './column-slides.ts'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
+import { Led } from './Led.tsx'
 import { asTyped } from '../../src/letters.ts'
 
 initColumns()
@@ -170,6 +171,7 @@ import { Tally } from './Tally.tsx'
 import { haptic } from './haptics.ts'
 import { usePlaces, type Spot } from './notice-spot.ts'
 import { openOutside } from './outside.ts'
+import { inSentence, sideBySide } from './direction.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -257,7 +259,7 @@ function BrowserLogin({ onDone, gone, onGone }: SignIn) {
           </Field>
           {named !== null && (
             <Field label="This device's name" htmlFor="device-name">
-              <input id="device-name" value={named} maxLength={64} placeholder={deviceName()} onChange={(e) => setNamed(e.target.value)} autoComplete="off" />
+              <input dir="auto" id="device-name" value={named} maxLength={64} placeholder={deviceName()} onChange={(e) => setNamed(e.target.value)} autoComplete="off" />
             </Field>
           )}
         </Rows>
@@ -605,12 +607,12 @@ function UserPanel({ state }: { state: HubState }) {
         </span>
         <span className="user-panel-name">
           <span className="user-panel-line">
-            <span>{name}</span>
+            <span dir="auto">{name}</span>
             {phone && <Icon name="down" size={16} />}
             {/* Shown only while this page records how he uses the app (telemetry.ts marks the page's root). */}
             <i className="recording-mark" role="img" aria-label="Recording how you use the app" title="Recording how you use the app, on your hub only. Settings, Privacy turns it off." />
           </span>
-          <small>{custom?.text ?? (pending || status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
+          <small dir="auto">{custom?.text ?? (pending || status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
         </span>
       </button>
       {statusSheet && createPortal(<Sheet spec={statusSheet} opening={statusOpen!} onClose={() => setStatusOpen(null)} />, document.body)}
@@ -1013,7 +1015,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       of: thread.id,
       at,
       title,
-      subtitle: [session?.project, session?.machine && machineName(session.machine), mark['data-thread-activity'] === 'background' ? stateWord('background') : state && state !== 'idle' ? (retrying ? 'waiting to retry' : stateWord(state)) : null].filter(Boolean).join(' · '),
+      subtitle: sideBySide([session?.project, session?.machine && machineName(session.machine), mark['data-thread-activity'] === 'background' ? stateWord('background') : state && state !== 'idle' ? (retrying ? 'waiting to retry' : stateWord(state)) : null]),
       badge: <><GuildBadge channel={thread} />{mark['data-thread-activity'] && <i className={`st ${mark['data-thread-activity']}`} />}</>,
       // A finger's sheet has what is done most, all of it in reach without a scroll, and the rest under More. Stop is
       // on top while there is something to stop, away from Delete. A finger has no Ctrl or Shift, so Select starts
@@ -1051,12 +1053,12 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       onOpen(thread.id)
     }} {...press} {...card.hover} {...pin?.props}>
       {state === 'busy' && <BusyHalo />}
-      <span className="channel-name"><E>{title}</E></span>
+      <span className="channel-name" dir="auto"><E>{title}</E></span>
       {pin && <PinMark />}
       <DraftMark channelId={thread.id} />
       {thread.routine && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
-      {role && <span className="channel-role">{role}</span>}
+      {role && <span className="channel-role" dir="auto">{role}</span>}
       {card.at && <ThreadCard at={card.at} out={card.out} title={title} role={role} was={was} session={session} state={state} />}
     </button>
   )
@@ -1211,7 +1213,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
               return (
                 <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && stateWord(state)].filter(Boolean).join('\n')}>
                   <Icon name="link" size={16} />
-                  <span className="threads-popout-name"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
+                  <span className="threads-popout-name" dir="auto"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
                   {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={stateWord(state)} />}
                 </button>
               )
@@ -1240,7 +1242,7 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
       {state === 'busy' && <BusyHalo />}
       <Icon name="link" size={14} />
-      <span className="channel-name"><E>{name}</E></span>
+      <span className="channel-name" dir="auto"><E>{name}</E></span>
       <DraftMark channelId={link.id} />
       {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}
     </button>
@@ -1303,7 +1305,7 @@ const firstChat = (state: HubState, here: (c: Channel) => boolean) => state.chan
 
 /** The channel of threads he has without it: their heading, and nothing to press. */
 function FrameRow({ name }: { name: string }) {
-  return <div className="channel frame-row" role="heading" aria-level={4}><span className="hash">#</span><span className="channel-name"><E>{name}</E></span></div>
+  return <div className="channel frame-row" role="heading" aria-level={4}><span className="hash">#</span><span className="channel-name" dir="auto"><E>{name}</E></span></div>
 }
 
 // Memoised as a thread's row is, so what it shows of his rights and his pointer is given to it. Its threads only its menu
@@ -1367,7 +1369,7 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
     <button ref={row} data-nav={channel.id} {...(session ? mark : { 'aria-description': mark['aria-description'] })} aria-current={current ? 'page' : undefined} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
         <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private Channel (locked)' : undefined}>{finger && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
-      <span className="channel-name"><E>{channel.name}</E></span>
+      <span className="channel-name" dir="auto"><E>{channel.name}</E></span>
       {session && state === 'busy' && <BusyHalo />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
@@ -1652,7 +1654,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
             {threads().slice(0, limit).map((t) => (
               <button key={t.id} data-opens={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
                 <ThreadStarter thread={t} />
-                <span className="threads-popout-name">{plain(t.name ?? '')}</span>
+                <span className="threads-popout-name" dir="auto">{plain(t.name ?? '')}</span>
                 <span className="threads-popout-dot" aria-hidden="true">•</span>
                 <ThreadAge at={snowflakeTime(lasts[t.id] ?? t.id)} />
               </button>
@@ -2474,7 +2476,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
         >
           <span className="side-title-pill">
             {guild === state.admin_guild_id && <Icon name="shield" size={16} className="admin-mark" />}
-            <span>{guildName}</span>
+            <span dir="auto">{guildName}</span>
             {/* Discord's iOS chevron leads on; a computer's opens a menu under the name. */}
             <Icon name={desktop ? 'down' : 'chevron'} size={desktop ? 16 : 13} />
           </span>
@@ -2487,7 +2489,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
         )}
         <div className="thread-search-tools"><label className="search">
           <Icon name="search" size={18} />
-          <input ref={search} {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Search" aria-label="Search sessions" />
+          <input dir="auto" ref={search} {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Search" aria-label="Search sessions" />
           {query && (
             <button className="icon-button" onClick={(e) => {
               // The clear button disappears. Keep keyboard navigation in the field.
@@ -2616,13 +2618,13 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
                   className={`category-name${hidden ? ' collapsed' : ''}${machineOf(category)?.online === false ? ' down' : ''}${drag && !drag.category ? line(category.id) : ''}`}
                   onClick={() => toggle(category.id)}
                   aria-expanded={!hidden}
-                  title={machineOf(category)?.online === false ? `${category.name}: machine offline` : undefined}
+                  title={machineOf(category)?.online === false ? `${inSentence(category.name)}: machine offline` : undefined}
                   onDragOver={drag && !drag.category ? (e) => over(e, category.id, e.currentTarget, true) : undefined}
                   {...source(category)}
                 >
                   <Icon name="down" size={14} />
                   {desktop && categoryIcon(category) && <MarkIcon className="category-icon" src={categoryIcon(category)} />}
-                  {category.name}
+                  <bdi>{category.name}</bdi>
                 </PressButton>
                 </h3>
               )}
@@ -2755,10 +2757,10 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   if (!last) return null
   const name = (id: string) => { const u = users && userById(users, id); return u ? displayName(u) : null }
   const who = last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')
-  if (last.call) return <span className="dm-last"><E>{missed(last.call, me) ? `You missed a call from ${who}` : `${who} started a call`}</E></span>
+  if (last.call) return <span className="dm-last">{missed(last.call, me) ? <Led lead="You missed a call from " text={who}><E>{who}</E></Led> : <E>{`${inSentence(who)} started a call`}</E>}</span>
   const text = lineText(last)
   if (!text) return null
-  return <span className="dm-last"><E>{`${who}: ${text}`}</E></span>
+  return <span className="dm-last"><Led by={who} lead=": " text={text}><E>{text}</E></Led></span>
 }
 
 function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }: { state: HubState; current: string | null; marked: string | null; onOpen: (id: string) => void; onSwitch: () => void; searchState: ReturnType<typeof useListSearch>; /** Not beneath a phone's chat. */ shown: boolean }) {
@@ -2823,7 +2825,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
           <div key="find" className="dm-search-row">
             <label className="search">
               <Icon name="search" size={18} />
-              <input {...composition} autoFocus={finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
+              <input dir="auto" {...composition} autoFocus={finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
             </label>
             <button className="dm-cancel" onClick={() => { setQuery(''); setFinding(false) }}>Cancel</button>
           </div>
@@ -2863,14 +2865,14 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
                   // Discord's iPhone row: the name and how long ago, then who said what last.
                   <span className="dm-text">
                     <span className="dm-line">
-                      <span className="channel-name"><E>{name}</E></span>
+                      <span className="channel-name" dir="auto"><E>{name}</E></span>
                       {(c.machine || user?.bot) && <BotTag />}
                       <DmAgo channelId={c.id} />
                     </span>
                     <DmLastLine channelId={c.id} me={me} />
                   </span>
                 ) : <>
-                  <span className="channel-name"><E>{name}</E></span>
+                  <span className="channel-name" dir="auto"><E>{name}</E></span>
                   {(c.machine || user?.bot) && <BotTag />}
                 </>}
                 {pins.rank.has(c.id) && <PinMark />}
@@ -2944,7 +2946,7 @@ function Welcome({ name }: { name: string }) {
       <h1>
         Welcome to
         <br />
-        {name}
+        {inSentence(name)}
       </h1>
       <AskInGeneral />
       <FirstSteps />
@@ -3087,7 +3089,7 @@ function DeleteNotices() {
           {e.failure}
         </ErrorNote>
       : <div key={e.id} className="snackbar" role="status">
-          <span>Deleting a message in {store.channel(e.channel)?.name || 'another chat'}.</span>
+          <span>Deleting a message in {inSentence(store.channel(e.channel)?.name || 'another chat')}.</span>
           <button className="link-button" onClick={() => undoDelete(e.id)}>Undo</button>
         </div>)}
   </div>, document.body)

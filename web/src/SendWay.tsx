@@ -45,6 +45,8 @@ import { pressable } from './pressable.ts'
 import { useRan } from './message-age.ts'
 import { fits } from './window-fits.ts'
 import { every } from './seconds.ts'
+import { inSentence } from './direction.ts'
+import { Led } from './Led.tsx'
 
 // The third way. `false` leaves Interrupt and Queue.
 export const FORK = true
@@ -472,7 +474,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
       return { who: mine ? 'You' : message.author.writer ? queueName({ kind: 'agent', name: '', writer: message.author.writer })! : authorName(bots, message.author, machine), label: message.author.bot ? 'agent' : undefined, text: plain(message.content) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork', ...(!message.author.bot && !message.author.writer && { by: message.author.id }) }
     }
     const from = item.from
-    const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${from.name}` : queueName(from)
+    const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${inSentence(from.name)}` : queueName(from)
     // A merged item says what it holds; its parts are listed under it.
     if (item.parts?.length) return { who, label: 'merged', text: `${item.parts.length} messages as one`, person: from?.kind === 'person', fork: false, by: from?.userId }
     return { who, label: from?.kind === 'agent' ? 'agent' : from?.kind === 'button' ? 'button' : undefined, text: plain(item.text ?? ''), person: from?.kind === 'person', fork: false, by: from?.userId }
@@ -588,12 +590,12 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
           const main = (
                     <div className="queue-main" {...(jump && { title: 'Jump to this message', ...pressable(jump) })}>
                       <span className="queue-line">
-                        <span className="queue-who">{who}</span>
+                        <span className="queue-who" dir="auto">{item.from?.kind === 'routine' && !item.messageId ? <Led lead="Routine: " text={item.from.name} /> : who}</span>
                         {label && <span className="queue-label">{label}</span>}
                         {fork && <span className="queue-label">fork</span>}
                         {item.add && <span className="queue-label">after this step</span>}
                         {phone && <span className="queue-ago num">{ageIn(Date.now() - item.queuedAt)}</span>}
-                        {text === null ? <LoadingMark size={16} label="Loading this message" /> : <span className="queue-text">{lineOf(text)}</span>}
+                        {text === null ? <LoadingMark size={16} label="Loading this message" /> : <span className="queue-text" dir="auto">{lineOf(text)}</span>}
                         {!phone && <span className="queue-ago num">{ageIn(Date.now() - item.queuedAt)}</span>}
                       </span>
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
@@ -650,9 +652,9 @@ function QueueParts({ parts, me }: { parts: QueuePart[]; me: string | undefined 
       <ol className="queue-parts" aria-label="Merged from">
         {shown.map((part) => (
           <li key={part.id} className="queue-part">
-            <span className="queue-who">{part.from?.userId === me ? 'You' : (queueName(part.from) ?? 'Message')}</span>
+            <span className="queue-who" dir="auto">{part.from?.userId === me ? 'You' : (queueName(part.from) ?? 'Message')}</span>
             <span className="queue-ago num">{clock(new Date(part.queuedAt).toISOString())}</span>
-            <span className="queue-text">{lineOf(plain(part.text ?? '') || 'Attachment')}</span>
+            <span className="queue-text" dir="auto">{lineOf(plain(part.text ?? '') || 'Attachment')}</span>
           </li>
         ))}
       </ol>

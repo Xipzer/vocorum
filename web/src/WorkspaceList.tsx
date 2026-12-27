@@ -14,6 +14,7 @@ import { clock, headDay, nearDay } from './text.ts'
 import { formatted, longDay } from './time-format.ts'
 import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { sideBySide } from './direction.ts'
 
 export type ListKind = 'form' | 'email' | 'page' | 'site' | 'document' | 'picture' | 'video' | 'sound' | 'table' | 'code'
 /** How a form stands: `picked` of `asks` are answered here and not sent. */
@@ -152,11 +153,11 @@ function Row({ row, finish }: { row: ListRow; finish: (run: () => void) => void 
     <div className={`wsl-row${f?.state === 'waiting' ? ' waiting' : ''}`}>
       <button className="sheet-item two-line wsl-item" role="menuitemradio" aria-checked={row.checked} onClick={() => finish(row.run)}>
         <Look row={row} />
-        <span className="sheet-item-text">
+        <span className="sheet-item-text" dir="auto">
           {row.title}
-          <span className="sheet-sub-label">
+          <span className="sheet-sub-label" dir="ltr">
             {f && <span className={`wsl-form is-${f.state}`}>{f.state === 'sent' && <Icon name="check" size={14} />}{formWords(f)}</span>}
-            <span>{[KINDS[row.kind][0], row.who, row.live ?? row.age, row.v > 1 && `v${row.v}`].filter(Boolean).join(' · ')}</span>
+            <span>{sideBySide([KINDS[row.kind][0], row.who, row.live ?? row.age, row.v > 1 && `v${row.v}`])}</span>
           </span>
         </span>
         {row.fresh && <i className="wsl-new" role="img" aria-label="New" />}
@@ -214,7 +215,7 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
       {long && <div className="wsl-tools">
         <label className="search">
           <Icon name="search" size={18} />
-          <input ref={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the Workspace" />
+          <input dir="auto" ref={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the Workspace" />
           {query && <button className="icon-button" onClick={() => { setQuery(''); field.current?.focus({ preventScroll: true }) }} aria-label="Clear search"><Icon name="close" /></button>}
         </label>
         {kinds.length > 1 && <div className="wsl-kinds" role="group" aria-label="Kind">

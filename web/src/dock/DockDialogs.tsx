@@ -15,6 +15,7 @@ import { DeviceRow, whoReads } from './DockParts.tsx'
 import { act, deviceName, linkHub, openAsk, personOf, pick, rename, run, said, show, startAnew, theirs, useDock, useDocked, watch } from './dock.ts'
 import type { Dock, Invite } from './shapes.ts'
 import { openOutside } from '../outside.ts'
+import { inSentence } from '../direction.ts'
 
 const close = () => openAsk(null)
 
@@ -43,7 +44,7 @@ export function DockDialogs({ onOpen }: { onOpen: (route: string) => void }) {
     </Confirm>
   )
   return dock.compared ? (
-    <Confirm title={`Undock from ${personOf(dock)}?`} action="Undock" danger onCancel={close} onConfirm={() => { close(); void run('undock', { dock: dock.id }) }}>
+    <Confirm title={`Undock from ${inSentence(personOf(dock))}?`} action="Undock" danger onCancel={close} onConfirm={() => { close(); void run('undock', { dock: dock.id }) }}>
       <p>Nobody can write here after that. What was written stays on your devices and on theirs.</p>
     </Confirm>
   ) : (
@@ -145,7 +146,7 @@ function PeopleDialog({ dock }: { dock: Dock }) {
   const save = () => { if (name.trim() !== (dock.label ?? '')) rename(dock.id, name.trim()) }
   return (
     <Dialog title={personOf(dock)} className="dock-dialog" onClose={close} onSubmit={(leave) => { save(); leave() }} footer={<button className="button success">Done</button>}>
-      <label className="field"><span className="field-label">Their name, for you</span><input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
+      <label className="field"><span className="field-label">Their name, for you</span><input dir="auto" value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
       <h3>Their devices</h3>
       <ul>{other.map((d) => <DeviceRow key={d.id} device={d} dock={dock} />)}</ul>
       <h3>Yours</h3>
@@ -163,7 +164,7 @@ function RepairDialog({ dock }: { dock: Dock }) {
     <Confirm title="Make this chat anew?" action="Make anew" onCancel={close} onConfirm={() => { close(); void run('repair', { dock: dock.id, without }) }}>
       <p>What was written stays. No new code is needed.</p>
       {mine.length > 0 && <ul className="dock-without">{mine.map((d) => (
-        <li key={d.id}><label><input type="checkbox" checked={!without.includes(d.id)} onChange={() => toggle(d.id)} />{`Keep ${deviceName(d)} in it`}</label></li>
+        <li key={d.id}><label><input type="checkbox" checked={!without.includes(d.id)} onChange={() => toggle(d.id)} />{`Keep ${inSentence(deviceName(d))} in it`}</label></li>
       ))}</ul>}
     </Confirm>
   )

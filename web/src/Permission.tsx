@@ -11,6 +11,7 @@ import { numberText } from './time-format.ts'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { ALWAYS, CUT, OUTSIDE, permissionButtons, permissionTitle, type PermissionAsk } from '../../src/permission-ask.ts'
 import { useGuest } from './guests/frames.ts'
+import { inSentence } from './direction.ts'
 
 const ICONS: Record<string, IconName> = {
   edit: 'pencil', write: 'pencil', read: 'file', external_directory: 'warn', webfetch: 'external', websearch: 'search', task: 'robot', subagent: 'robot', doom_loop: 'warn',
@@ -46,7 +47,7 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       <div className="approval-head">
         <Icon name={ICONS[ask.type] ?? 'key'} size={16} />
         <b>{permissionTitle(ask.type)}</b>
-        {ask.from && <span className="approval-from">for {ask.from}</span>}
+        {ask.from && <span className="approval-from">for {inSentence(ask.from)}</span>}
       </div>
       {ask.outside && <p className="approval-note">{OUTSIDE}</p>}
       {text && (

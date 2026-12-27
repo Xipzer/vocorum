@@ -29,8 +29,8 @@ function Quote({ message, name, ctx }: { message: Message; name: string; ctx: Ma
   const text = plain(messageWords(message), ctx.userName, ctx.channelName) || (message.attachments.length ? `${message.attachments.length} attachment${message.attachments.length > 1 ? 's' : ''}` : '')
   return (
     <div className="message-quote">
-      <strong>{name}</strong>
-      <span>{text}</span>
+      <strong dir="auto">{name}</strong>
+      <span dir="auto">{text}</span>
     </div>
   )
 }
@@ -85,7 +85,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
       <Quote message={message} name={name} ctx={ctx} />
       <label className="field">
         <span className="field-label">Thread Name</span>
-        <input value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => change({ title: e.target.value })} />
+        <input dir="auto" value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => change({ title: e.target.value })} />
       </label>
       <FormError>{error}</FormError>
     </Dialog>
@@ -182,7 +182,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       onSubmit={(close) => void send(close)}
       footer={
         <>
-          <input className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
+          <input dir="auto" className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
           <SendButton disabled={!picked.length || busy} on={busy} failed={!!error} />
         </>
       }

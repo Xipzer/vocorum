@@ -8,7 +8,7 @@ import { nameOfChannel, nameOfUser, roleById } from './store.ts'
 // A backslash takes what follows it for its letters, here as in the chat.
 const TOKEN = /\\[^]|<(@[!&]?|#)(\d+)>/g
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/
-const LETTER = /[\p{L}\p{N}_]/u
+const LETTER = new RegExp(SAME_WORD, 'u')
 /** Name to `<@id>`, the one picked longest ago first. */
 type Names = Map<string, string>
 
@@ -49,7 +49,7 @@ function identified(text: string, names: Names) {
   const words = [...names.keys()].filter((word) => text.includes(word)).sort((a, b) => b.length - a.length)
   if (!words.length) return text
   // Not in the middle of a word, nor "#web" in "#web-site".
-  const all = new RegExp(`\\\\[^]|(?<![\\p{L}\\p{N}_<])(?:${words.map((word) => `${literal(word)}(?![\\p{L}\\p{N}_${word[0] === '#' ? '\\-' : ''}])`).join('|')})`, 'gu')
+  const all = new RegExp(`\\\\[^]|(?<!<|${SAME_WORD})(?:${words.map((word) => `${literal(word)}(?!${word[0] === '#' ? '-|' : ''}${SAME_WORD})`).join('|')})`, 'gu')
   return text.split(CODE).map((part, i) => (i % 2 ? part : part.replace(all, (word) => names.get(word) ?? word))).join('')
 }
 /** With names for ids, between what stands `before` and `after` it. An id that touches a letter stays one, and all of

@@ -10,6 +10,7 @@ import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
+import { inSentence } from './direction.ts'
 
 export const STATUS_TEXT: Record<PresenceStatus, string> = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', invisible: 'Invisible', offline: 'Offline' }
 export const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
@@ -54,7 +55,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
       <div className="status-custom" {...focusHome} data-row-action="">
         <button className="menu-item" role="menuitem" onClick={() => (onDone(), onCustom())}>
           <Icon name="smile" size={20} />
-          <span className="status-item-text">{custom ? custom.text : 'Set Custom Status'}</span>
+          <span className="status-item-text" dir="auto">{custom ? custom.text : 'Set Custom Status'}</span>
         </button>
         {custom && (
           <button className="icon-button" aria-label="Clear Custom Status" title="Clear Custom Status" onClick={() => void store.setUserStatus({ custom_status: null }).catch(store.failed)}>
@@ -127,8 +128,8 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
       )}
     >
       <label className="field">
-        <span className="field-label">What's cookin', {me?.global_name ?? me?.username ?? 'you'}?</span>
-        <input value={text} maxLength={128} autoFocus placeholder="Support has arrived!" onChange={(e) => { edits.current++; setText(e.target.value) }} />
+        <span className="field-label">What's cookin', {inSentence(me?.global_name ?? me?.username ?? 'you')}?</span>
+        <input dir="auto" value={text} maxLength={128} autoFocus placeholder="Support has arrived!" onChange={(e) => { edits.current++; setText(e.target.value) }} />
       </label>
       <label className="field">
         <span className="field-label">Clear after</span>

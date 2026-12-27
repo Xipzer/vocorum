@@ -283,7 +283,7 @@ function Devices({ status }: { status: Updates }) {
         return <details key={d.id}>
           <summary>
             <Icon name={deviceIcon(d.name, d.app?.platform)} />
-            <span className="update-name">{d.name}{d.current && <small>This device</small>}{open && <small className="update-last">Last open {relative(open)}</small>}</span>
+            <span className="update-name"><bdi>{d.name}</bdi>{d.current && <small>This device</small>}{open && <small className="update-last">Last open {relative(open)}</small>}</span>
             <span className="update-state" data-tone={tone}>{mark && <Icon name={mark} size={16} />}{label}</span>
             <Icon name="chevron" size={16} />
           </summary>

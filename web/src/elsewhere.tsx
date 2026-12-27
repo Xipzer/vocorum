@@ -12,9 +12,10 @@ import { focusHome } from './live-rows.ts'
 import { unavailable, waiting } from './ModelMenus.tsx'
 import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { byId, dmName, isDm, store, useStore } from './store.ts'
-import { plain } from './text.ts'
+import { plain, together } from './text.ts'
 import { isPhone } from './viewport.ts'
 import { Waits } from './WaitRing.tsx'
+import { inSentence, sideBySide } from './direction.ts'
 
 const TITLE = 'Open on Another Device'
 
@@ -46,8 +47,8 @@ function elsewhereSheet(url: string, at?: SheetSpec['at']): SheetSpec {
 }
 
 const CONFIRMS = /^#\/(requests\/[0-9a-f]{12}|x\/terminal|settings\/(?:secrets|backup))$/
-const either = (names: string[]) => names.length > 2 ? 'another device' : names.join(' or ')
-const every = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!
+const either = (names: string[]) => names.length > 2 ? 'another device' : sideBySide(names, ' or ')
+const every = (names: string[]) => together(names.map(inSentence))
 
 /** Whether this device has a passkey or a key of its own to confirm with, and which others of his have. An older hub does not say: then as before. */
 export function useConfirmers(): { here: boolean; others: string[] } {
@@ -121,8 +122,8 @@ export function ConfirmHereNotice() {
     <div key={offer.key} className="notice open-here" {...focusHome} data-row-action="" data-edge="waiting" role="status" aria-live="polite">
       <Icon name={deviceIcon(from.name, from.platform)} size={24} />
       <button type="button" className="notice-body" onClick={() => { close(); goTo(url) }}>
-        <span className="notice-head"><b>From {from.name}</b></span>
-        <span className="notice-text">{kind === 'request' ? `Approve: ${plain(title)}` : `Open ${title}`}</span>
+        <span className="notice-head"><b>From {inSentence(from.name)}</b></span>
+        <span className="notice-text" dir="ltr">{kind === 'request' ? `Approve: ${inSentence(plain(title))}` : `Open ${inSentence(title)}`}</span>
       </button>
       <button type="button" className="notice-close" aria-label="Dismiss" onClick={close}><Icon name="close" size={16} /></button>
     </div>
@@ -149,8 +150,8 @@ export function OpenHereNotice() {
     <div key={offer.key} className="notice open-here" {...focusHome} data-row-action="" data-edge="info" role="status" aria-live="polite">
       <Icon name={deviceIcon(from.name, from.platform)} size={24} />
       <button type="button" className="notice-body" onClick={() => { close(); goTo(url) }}>
-        <span className="notice-head"><b>From {from.name}</b></span>
-        <span className="notice-text">Open {kind === 'message' ? `a message in ${name}` : name}</span>
+        <span className="notice-head"><b>From {inSentence(from.name)}</b></span>
+        <span className="notice-text" dir="ltr">Open {kind === 'message' && 'a message in '}{inSentence(name)}</span>
       </button>
       <button type="button" className="notice-close" aria-label="Dismiss" onClick={close}><Icon name="close" size={16} /></button>
     </div>

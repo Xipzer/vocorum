@@ -68,6 +68,7 @@
 }
 /* His words, whole: nothing folded away. */
 .pass-words {
+  text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--message-text, var(--text));

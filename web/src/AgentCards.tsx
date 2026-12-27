@@ -87,7 +87,7 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
       <span className="agent-words">
         {sleep && (state === 'idle' || state === 'done') ? <Icon name="moon" size={16} className="agent-moon" /> : <i className={`st ${state}`} />}
         <b className="num">{title}</b>
-        {under && <span className="agent-under">{under}</span>}
+        {under && <span className="agent-under" dir="auto">{under}</span>}
       </span>
       {working ? supportsStop(session) && <button className="button" onClick={() => stopOrSay(session)}>Stop</button>
         : sleep && speaks && <button className="button" onClick={wake}>Wake</button>}
@@ -100,7 +100,7 @@ function Row({ mark, name, value, onClick }: { mark?: ReactNode; name: ReactNode
   return (
     <button className="agent-row" onClick={onClick}>
       {mark}
-      <span className="agent-name">{name}</span>
+      <span className="agent-name" dir="auto">{name}</span>
       {value && <span className="agent-value num">{value}</span>}
       {!mark && <Icon name="chevron" size={16} className="agent-go" />}
     </button>

@@ -30,6 +30,7 @@ import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
 import { clock, lineOf, summary, untilTime } from './text.ts'
+import { inSentence } from './direction.ts'
 
 /** `args`: what was typed after the command's name ("/add-device iPad" gives "iPad"), or ''. */
 type Ctx = { channelId: string; close: () => void; args: string }
@@ -163,8 +164,8 @@ function PinsCard({ channelId, close }: Ctx) {
               goTo(`#/c/${channelId}/${m.id}`)
             }}
           >
-            <b className="vcard-name">{name(m)}</b>
-            <span className="vcard-text">{lineOf(summary(m, () => null))}</span>
+            <b className="vcard-name" dir="auto">{name(m)}</b>
+            <span className="vcard-text" dir="auto">{lineOf(summary(m, () => null))}</span>
             <span className="vcard-meta num">{clock(m.timestamp)}</span>
           </TextRow>
         </li>
@@ -268,7 +269,7 @@ function InviteCard({ channelId, close }: Ctx) {
   }
   return (
     <>
-      <p className="vcard-line">To invite someone to <strong><bdi>{guild.name}</bdi></strong> with their own account, choose “Invite a person” in Members.</p>
+      <p className="vcard-line">To invite someone to <strong>{inSentence(guild.name)}</strong> with their own account, choose “Invite a person” in Members.</p>
       <div className="vcard-actions" onClickCapture={guard} onChangeCapture={guard} onSubmitCapture={guard}>
         <button type="button" className="button" onClick={() => setMembers(true)}>Open members</button>
         {members && <InvitePending.Provider value={setConfirming}><Settings initial="members" onClose={close} /></InvitePending.Provider>}
@@ -357,7 +358,7 @@ function ThreadsCard({ channelId, close }: Ctx) {
             <li key={t.id}>
               <button type="button" className="vcard-row" onClick={() => (close(), sessionActions.openThread?.(t.id))}>
                 <Icon name="thread" size={16} />
-                <span className="vcard-text">{t.name}</span>
+                <span className="vcard-text" dir="auto">{t.name}</span>
                 {lasts[t.id] && <span className="vcard-meta num">{clock(new Date(Number((BigInt(lasts[t.id]!) >> 22n) + 1420070400000n)).toISOString())}</span>}
               </button>
             </li>
@@ -393,7 +394,7 @@ function WorkspaceCard({ channelId, close }: Ctx) {
             <li key={i.id}>
               <button type="button" className="vcard-row" onClick={() => open(i)}>
                 <Icon name={i.kind === 'site' ? 'external' : i.kind === 'html' ? 'sidebar' : 'file'} size={16} />
-                <span className="vcard-text">{i.title}</span>
+                <span className="vcard-text" dir="auto">{i.title}</span>
                 <span className="vcard-meta">{i.kind === 'site' ? (i.site?.status === 'running' ? 'Running' : 'Stopped') : `${KIND_WORDS[i.kind]} · v${i.v}`}</span>
               </button>
             </li>
@@ -428,7 +429,7 @@ function LinksCard({ channelId, close }: Ctx) {
               <li key={l.id}>
                 <button type="button" className="vcard-row" onClick={() => (close(), goTo(`#/c/${l.id}`))}>
                   <i className={`st ${state ?? 'idle'}`} />
-                  <span className="vcard-text">{chatOf(l.id)?.name ?? 'A thread you cannot see'}</span>
+                  <span className="vcard-text" dir="auto">{chatOf(l.id)?.name ?? 'A thread you cannot see'}</span>
                   {state && <span className="vcard-meta">{STATE_WORDS[state]}</span>}
                 </button>
               </li>

@@ -24,6 +24,7 @@ import { inBackground } from './background.ts'
 import { Beside } from './Tally.tsx'
 import { selectedModel } from './models.ts'
 import { every } from './seconds.ts'
+import { Led } from './Led.tsx'
 
 // As the sidebar's tooltips: rows wait, so running the pointer down the list stays quiet, and
 // moving to the next row soon after keeps the card up without waiting again.
@@ -163,8 +164,7 @@ function Step({ text }: { text: string }) {
     <div className={`thread-peek-step tool-${kind}`}>
       <Icon name={TOOL_ICON[kind]} size={14} className="thread-peek-step-glyph" />
       <span className="thread-peek-step-text">
-        {tool && <span className="thread-peek-step-tool">{tool} </span>}
-        {tool ? m![2] : text}
+        <Led lead={tool && <span className="thread-peek-step-tool">{tool} </span>} text={tool ? m![2]! : text} />
       </span>
     </div>
   )
@@ -210,9 +210,9 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
   const model = checked && checked.session === session ? checked.model : session?.model
   return createPortal(
     <div ref={card} className={`thread-peek${out ? ' out' : ''}`} role="tooltip">
-      <div className="thread-peek-title"><E>{words(title) ?? 'Thread'}</E></div>
-      {role && <div className="thread-peek-role">{words(role)}</div>}
-      {former && <div className="thread-peek-was">Was: {former}</div>}
+      <div className="thread-peek-title" dir="auto"><E>{words(title) ?? 'Thread'}</E></div>
+      {role && <div className="thread-peek-role" dir="auto">{words(role)}</div>}
+      {former && <div className="thread-peek-was"><Led lead="Was: " text={former} /></div>}
       {status && (
         <div className="thread-peek-state">
           <span className="thread-peek-chip" data-state={beside ? 'background' : state}>
@@ -224,13 +224,13 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
       )}
       {beside && <div className="thread-peek-step"><Beside session={beside} /></div>}
       {step && <Step text={step} />}
-      {detail && <div className="thread-peek-detail">{detail}</div>}
+      {detail && <div className="thread-peek-detail" dir="auto">{detail}</div>}
       {model && (
         <div className="thread-peek-model" title={`${makerName(model) ? `${makerName(model)}: ` : ''}${model.provider ? `${model.provider}/` : ''}${model.id}`}>
           <ProviderMark model={model} size={14} />
           <span className="thread-peek-model-name">{modelName(model)}</span>
           {level(model.effort) && <span className="thread-peek-level">{level(model.effort)}</span>}
-          {model.agent && <span className="thread-peek-agent">{model.agent}</span>}
+          {model.agent && <span className="thread-peek-agent" dir="auto">{model.agent}</span>}
         </div>
       )}
       {model?.next && <div className="thread-peek-quiet">From its next step</div>}

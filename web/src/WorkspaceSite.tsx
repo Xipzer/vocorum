@@ -160,7 +160,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       <label className="wss-path">
         {/* Where it runs on the agent's machine, as he would know it; the hub's own address is in Open in the browser. */}
         <span className="wss-origin num">localhost:{site.port}</span>
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={go} spellCheck={false} autoCapitalize="off" aria-label="Path" />
+        <input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={go} spellCheck={false} autoCapitalize="off" aria-label="Path" />
       </label>
       <button className="icon-button" onClick={() => setLoads((n) => n + 1)} aria-label="Reload the site" title="Reload" disabled={site.status === 'stopped'}>
         <Icon name="retry" />

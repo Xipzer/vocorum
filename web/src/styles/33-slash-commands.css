@@ -348,6 +348,8 @@
   pointer-events: none;
 }
 .slash-backdrop[data-native-ink] { visibility: hidden; }
+/* Each line runs as in the field over it, which takes its direction from what is written in it (dir="auto"). */
+.slash-backdrop > div { unicode-bidi: plaintext; text-align: start; }
 /* Mirror the editor's normal advances even inside code. Changing the font
    on either layer rewraps unrelated prose or displaces the native caret. */
 .draft-fence { color: var(--text-faint); }

@@ -15,6 +15,7 @@ import { takeReturn } from './focus-return.ts'
 import { readItem, W } from './menu-words.ts'
 import { useMessageAge } from './message-age.ts'
 import { drawn } from './perf.ts'
+import { inSentence, sideBySide } from './direction.ts'
 export { focusWhenBack } from './focus-return.ts'
 
 export type NotificationProps = {
@@ -55,10 +56,10 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, wo
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}>
           <span className="notif-avatar" aria-hidden="true">{avatar}</span>
           <span className="notif-head">
-            <span className="notif-line">{who} <b>{did}</b>{where ? <> {where}</> : null}{wordless ? '' : ':'}</span>
+            <span className="notif-line">{inSentence(who)} <b>{did}</b>{where ? <> {inSentence(where)}</> : null}{wordless ? '' : ':'}</span>
             {age && <time className="notif-ago num" dateTime={typeof at === 'number' ? new Date(at).toISOString() : at}>{age}</time>}
           </span>
-          {wordless ? children : <span className="notif-quote">{children}</span>}
+          {wordless ? children : <span className="notif-quote" dir="auto">{children}</span>}
         </div>
       </HoldRow>
     </TextRow>
@@ -69,12 +70,12 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, wo
 export function mentionPlace(m: Mention) {
   if (isDm(m.channel)) {
     const dm = store.channel(m.channel.id)
-    return dm ? `a DM with ${dmName(dm, store.data.state?.me.id ?? '')}` : 'a DM'
+    return dm ? `a DM with ${inSentence(dmName(dm, store.data.state?.me.id ?? ''))}` : 'a DM'
   }
   const guild = store.guilds().find((g) => g.id === store.guildOf(m.channel.id))
   const name = plain(m.channel.name ?? '')
   const place = THREAD_TYPES.has(m.channel.type) ? name : `#${name}`
-  return guild && guild.id !== DM_GUILD ? `${guild.name} - ${place}` : place
+  return sideBySide([guild && guild.id !== DM_GUILD && guild.name, place], ' - ')
 }
 
 /** Inside a row that shows this message whole: its notice goes, and no notice comes for it. */

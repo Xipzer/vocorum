@@ -17,6 +17,7 @@ import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
 import { together } from './text.ts'
 import { couldNotRead } from './failure.ts'
+import { inSentence } from './direction.ts'
 
 export type ReactionSummary = { emoji: string; count: number; me: boolean }
 
@@ -78,12 +79,12 @@ export function ReactionTip({ channelId, messageId, reaction, anchor }: { channe
   if (!users || !name) return null
   const shown = users.map((u) => who(u).name)
   const others = reaction.count - shown.length
-  const people = together(others > 0 ? [...shown, `${others} other${others === 1 ? '' : 's'}`] : shown)
+  const people = together((others > 0 ? [...shown, `${others} other${others === 1 ? '' : 's'}`] : shown).map(inSentence))
   return createPortal(
     <div ref={ref} className="tip reaction-tip" role="tooltip" style={{ left: anchor.left + anchor.width / 2, top: anchor.top }}>
       <span className="reaction-tip-emoji">{emojify(reaction.emoji, 't')}</span>
       <span>
-        {people} reacted with {name}
+        {people} reacted with {inSentence(name)}
       </span>
     </div>,
     document.body,
@@ -157,8 +158,8 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           return (
             <li key={u.id} className="reactions-user">
               <Avatar id={u.id} name={name} size="inline" version={avatar} machine={machine} />
-              <span className="reactions-name">{name}</span>
-              {u.bot ? <BotTag /> : name !== u.username && <span className="reactions-username">{u.username}</span>}
+              <span className="reactions-name" dir="auto">{name}</span>
+              {u.bot ? <BotTag /> : name !== u.username && <span className="reactions-username" dir="auto">{u.username}</span>}
             </li>
           )
         })}

@@ -271,8 +271,8 @@
   touch-action: auto;
 }
 .sheet-layer.phone.tablet.whole-page .sheet-head > .panel-back { display: inline-grid; }
-.sheet-layer.phone.tablet.whole-page .sheet-head { justify-content: flex-start; text-align: start; }
-.sheet-layer.phone.tablet.whole-page .sheet-titles { flex: 1; min-width: 0; text-align: start; }
+.sheet-layer.phone.tablet.whole-page .sheet-head { justify-content: flex-start; text-align: left; }
+.sheet-layer.phone.tablet.whole-page .sheet-titles { flex: 1; min-width: 0; text-align: left; }
 /* A card as a page: its Back stands still in the head and the card scrolls under it, edge to edge. */
 .sheet-layer.phone.tablet.whole-page .sheet[role=dialog] {
   display: flex;

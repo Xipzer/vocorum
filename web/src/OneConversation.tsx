@@ -9,6 +9,7 @@ import { Feedback, Group, Item, useFeedback } from './SettingsKit.tsx'
 import { machineName } from './store.ts'
 import { Switch } from './Switch.tsx'
 import { hubAway } from './writes.ts'
+import { inSentence } from './direction.ts'
 
 const LABEL = 'One conversation'
 
@@ -29,7 +30,7 @@ export function OneConversation({ channel }: { channel: Channel }) {
   useWhenBack(unread, read)
   if (!now?.machine) return null
   const name = machineName(now.machine)
-  const why = now.state === 'away' ? `${name} is off or not connected.` : now.state === 'old' ? `Update ${name} to use this.` : null
+  const why = now.state === 'away' ? `${inSentence(name)} is off or not connected.` : now.state === 'old' ? `Update ${inSentence(name)} to use this.` : null
   const choose = async (on: boolean) => {
     setSaving(true)
     await feedback.run(async () => {

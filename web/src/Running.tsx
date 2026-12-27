@@ -47,9 +47,9 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
         <i className="st busy" /><span className="run-box">{selected && <Icon name="tick" size={14} />}</span>
       </button>
       <button className="ov-main" data-opens={selecting ? undefined : s.id} {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
-        <span className="ov-title">{title}</span>
+        <span className="ov-title" dir="auto">{title}</span>
         {!desktop && clock}
-        <span className="ov-line">{s.lastStep ? names(s.lastStep) : 'Working'}</span>
+        <span className="ov-line" dir="auto">{s.lastStep ? names(s.lastStep) : 'Working'}</span>
       </button>
       <div className="run-model">
         <button aria-label={`Change model for ${title}`} title="Change model" disabled={busy} onClick={e => act('Model', [s], e.currentTarget)}>
@@ -164,7 +164,7 @@ export function Running({ items, known, ...row }: Props) {
       return <Fragment key={key}>
         <button className="run-group" role="checkbox" aria-label={`Select ${project} group`} aria-checked={count === runs.length ? true : count ? 'mixed' : false} onClick={() => toggle(runs)}>
           {selecting ? <span className="run-box">{count > 0 && (count === runs.length ? <Icon name="tick" size={14} /> : '−')}</span> : <Icon name="hash" size={16} />}
-          <b>{project}</b><span>{runs.length}</span>{first.machine && <span>{machine(first.machine)}</span>}
+          <b dir="auto">{project}</b><span>{runs.length}</span>{first.machine && <span>{machine(first.machine)}</span>}
         </button>
         {runs.map(s => <Fragment key={runKey(s)}>
           <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} doing={doing?.runs.has(runKey(s)) ? doing.kind : null} toggle={toggle} act={act} arriving={known !== null && !known.has(s.id)} />

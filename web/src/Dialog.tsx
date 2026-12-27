@@ -133,7 +133,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
           <>
             {grab && <div className="grab" />}
             <div className="modal-header">
-              <h2>{heading ?? title}</h2>
+              <h2 dir="auto">{heading ?? title}</h2>
               <SheetDismiss mode="modal" onClick={close} label="Close" />
             </div>
             {sub && <p className="modal-sub">{sub}</p>}

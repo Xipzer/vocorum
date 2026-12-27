@@ -13,10 +13,10 @@ export function SelfCard({ name, handle, device, status, mark, custom, face, pre
       <div className="self-body">
       <div className="self-banner" />
       <div className="self-face member-avatar">{face}</div>
-      <div className="self-name"><strong>{name}</strong>{handle && <span>@{handle}</span>}<small>{device}</small></div>
+      <div className="self-name"><strong dir="auto">{name}</strong>{handle && <span>@{handle}</span>}<small>{device}</small></div>
       <div className="self-group">
         <button className="menu-item" aria-label={`Status: ${status}`} aria-expanded={section === 'status'} onClick={() => setSection(section === 'status' ? null : 'status')}>
-          <i className={`status-icon ${mark}`} /><span className="self-presence">{status}{custom && <small>{custom}</small>}</span><Icon name="chevron" size={16} />
+          <i className={`status-icon ${mark}`} /><span className="self-presence">{status}{custom && <small dir="auto">{custom}</small>}</span><Icon name="chevron" size={16} />
         </button>
         <button className="menu-item" aria-expanded={section === 'colour'} onClick={() => setSection(section === 'colour' ? null : 'colour')}>
           <i className="swatch" style={{background: 'var(--accent)'}} />Accent Colour<Icon name="chevron" size={16} />

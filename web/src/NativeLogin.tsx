@@ -302,7 +302,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
         <p className="settings-note" role="status">More than one hub answered. Which one is your code from?</p>
         <Rows>
           {hubs.map(([called, at]) => (
-            <Row key={at} icon="join" onClick={() => (step === 'advanced' ? (setHub(at), advanced(at)) : (picked.current = [called, at], setHub(called), quick(at)))}>{called}</Row>
+            <Row key={at} icon="join" onClick={() => (step === 'advanced' ? (setHub(at), advanced(at)) : (picked.current = [called, at], setHub(called), quick(at)))}><bdi>{called}</bdi></Row>
           ))}
         </Rows>
       </div>
@@ -320,7 +320,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
   return (
     <First
       state={added ? 'added' : busy ? 'adding' : failed ? 'failed' : 'open'}
-      name={signIn ? <h1>{called || 'Vocorum'}</h1> : undefined}
+      name={signIn ? <h1 dir="auto">{called || 'Vocorum'}</h1> : undefined}
       line={signIn ? (phone && now) || (whyOut() ?? new URL(paired).hostname) : undefined}
       named={step === 'start' && !alone}
       alone={alone}
@@ -429,7 +429,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
               </>
             )}
             <Field label="This device's name" htmlFor="adv-name">
-              <input id="adv-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Its own name" maxLength={64} autoComplete="off" />
+              <input dir="auto" id="adv-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Its own name" maxLength={64} autoComplete="off" />
             </Field>
           </Rows>
           {add(Boolean(link || (typed.length >= PLACES && (hub ?? '').trim())))}

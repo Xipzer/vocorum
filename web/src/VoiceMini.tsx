@@ -74,8 +74,8 @@ export function VoiceMini({ channelId, title, jump }: { channelId: string; title
         <Icon name={paused ? 'play' : 'pause'} size={16} />
       </button>
       <button type="button" className="voice-mini-source" aria-label="Show voice note" title={`${sender} · ${title}`} onClick={() => jump(messageId)}>
-        <strong>{sender}</strong>
-        <span>{title}</span>
+        <strong dir="auto">{sender}</strong>
+        <span dir="auto">{title}</span>
       </button>
       <button type="button" className="voice-mini-close" onClick={() => closeNote(audio)} aria-label="Close player"><Icon name="close" size={18} /></button>
     </div>

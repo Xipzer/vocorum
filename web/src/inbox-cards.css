@@ -145,6 +145,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   min-width: 0;
   position: relative;
   padding-left: 12px;
+  text-align: start;
   font: 400 16px/22px var(--font);
   color: var(--text);
   overflow-wrap: anywhere;

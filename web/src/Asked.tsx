@@ -20,6 +20,7 @@ import { STATE_WORDS } from './state-words.ts'
 import { machineName, nameVersion, store, useStore } from './store.ts'
 import { ageIn, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
+import { Led } from './Led.tsx'
 import { asTyped } from '../../src/letters.ts'
 
 export const hasAsked = () => store.data.state?.features?.includes('asks') === true
@@ -74,15 +75,15 @@ const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a:
   const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => ageIn(Date.now() - t))
   // Being worked on says little once nothing has changed for days.
   const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? lasted(silent) : ''
-  const from = `${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}${here ? '' : go.names(a.title)}`
+  const about = `${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}`, from = here ? '' : go.names(a.title)
   const words = go.names(a.words) || 'A picture or a file', what = closed ? 'Still open' : 'Done'
   return (
     <div className="today-row asked-row" data-row-action="">
       <button className="today-main" onClick={() => go.jump(a)}>
         <i className={`st ${dot}`} aria-hidden="true" />
-        <span className="today-head"><span className="asked-words">{words}</span><span className="today-time num">{time}</span></span>
-        {note && <span className="asked-note">{go.names(note)}</span>}
-        {(said || from) && <span className="asked-from">{said && 'Your own word. '}{from}</span>}
+        <span className="today-head"><span className="asked-words" dir="auto">{words}</span><span className="today-time num">{time}</span></span>
+        {note && <span className="asked-note" dir="auto">{go.names(note)}</span>}
+        {(about || from) && <span className="asked-from"><Led lead={about} text={from} /></span>}
       </button>
       <button className="icon-button asked-settle" disabled={busy} aria-label={`${what}: ${words}`} title={what} onClick={() => go.settle(a, closed ? 'open' : 'done')}><Icon name={closed ? 'undo' : 'tick'} /></button>
     </div>
@@ -119,7 +120,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
   return (
     <div className="today asked">
       {failed && <NotLoaded line reads={again} meanwhile={null}>Couldn&apos;t load what you asked.</NotLoaded>}
-      {reply.asks.length > SHOWN && <label className="asked-find"><Icon name="search" size={16} /><input type="search" className="settings-input" placeholder="Find what you asked" aria-label="Find what you asked" value={query} onChange={(e) => setQuery(e.target.value)} /></label>}
+      {reply.asks.length > SHOWN && <label className="asked-find"><Icon name="search" size={16} /><input dir="auto" type="search" className="settings-input" placeholder="Find what you asked" aria-label="Find what you asked" value={query} onChange={(e) => setQuery(e.target.value)} /></label>}
       <div className={earlier || away ? 'earlier' : undefined} inert={earlier}>
         {GROUPS.map(({ title, dot, of }) => {
           const rows = list.filter((a) => of.includes(a.state)).sort((a, b) => (of.includes('done') ? b.changed - a.changed : b.at - a.at))

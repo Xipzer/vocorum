@@ -18,6 +18,7 @@ import type { ListForm } from './WorkspaceList.tsx'
 import { answerTargetReady, decideMail, type MailDecision, type WorkspaceItem } from './workspace-items.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
+import { directionOf, inSentence } from './direction.ts'
 
 const nameOf = (mailbox: string) => mailbox.charAt(0).toUpperCase() + mailbox.slice(1)
 
@@ -56,7 +57,7 @@ function People({ people, wrote }: { people: MailPerson[]; /** Marks those who a
       {people.map((p, i) => (
         <li key={i}>
           <span className="wsm-address">{p.address}</span>
-          {p.name && p.name !== p.address && <span className="wsm-name">{p.name}</span>}
+          {p.name && p.name !== p.address && <span className="wsm-name" dir="auto">{p.name}</span>}
           {elsewhere && <span className="wsm-mark">Not the address that wrote to you</span>}
           {p.new && <span className="wsm-mark">New address</span>}
           {/[^\x21-\x7e]/.test(p.address) && <span className="wsm-mark">Unusual letters</span>}
@@ -164,17 +165,17 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
         {says && <p className={`wsm-says${says.tone ? ` is-${says.tone}` : ''}`} role="status">{says.waits ? <WaitLine>{says.words}</WaitLine> : says.words}</p>}
         {!draft && reading.text === null ? <TextWait {...reading} /> : !draft ? <NotLoaded>This draft could not be read, so it cannot be sent.</NotLoaded> : (
           <div className="wsm-scroll" tabIndex={0} role="region" aria-label="The email">
-            {draft.why && mail?.state === 'waiting' && <p className="wsm-why"><b>Why it asks:</b> {draft.why}</p>}
+            {draft.why && mail?.state === 'waiting' && <p className="wsm-why"><b>Why it asks:</b> <bdi>{draft.why}</bdi></p>}
             <dl className="wsm-head">
               <dt>To</dt><dd><People people={draft.to} wrote={writer(draft)} /></dd>
               {draft.cc.length > 0 && <><dt>Cc</dt><dd><People people={draft.cc} /></dd></>}
               <dt>From</dt><dd className="wsm-address">{draft.from}</dd>
               {draft.reply_to && draft.reply_to.toLowerCase() !== draft.from.toLowerCase() && <><dt>Replies go to</dt><dd><span className="wsm-address">{draft.reply_to}</span> <span className="wsm-mark">Not the sender</span></dd></>}
-              <dt>Subject</dt><dd className="wsm-subject">{draft.subject || 'No subject'}</dd>
-              {draft.answers && <><dt>Answers</dt><dd>{draft.answers.from}{Number.isNaN(Date.parse(draft.answers.at)) ? '' : `, ${headDay(draft.answers.at).trim()}`}</dd></>}
+              <dt>Subject</dt><dd className="wsm-subject" dir="auto">{draft.subject || 'No subject'}</dd>
+              {draft.answers && <><dt>Answers</dt><dd><bdi>{draft.answers.from}</bdi>{Number.isNaN(Date.parse(draft.answers.at)) ? '' : `, ${headDay(draft.answers.at).trim()}`}</dd></>}
             </dl>
-            <div className="wsm-text">{draft.text}</div>
-            {draft.quote && <p className="wsm-aside">{mailbox} adds the earlier email below this.</p>}
+            <div className="wsm-text" dir={directionOf(draft.text)}>{draft.text}</div>
+            {draft.quote && <p className="wsm-aside">{inSentence(mailbox)} adds the earlier email below this.</p>}
             {draft.files.length > 0 && (
               <section className="wsm-files" aria-label="Attachments">
                 <h3>{draft.files.length === 1 ? '1 attachment' : `${draft.files.length} attachments`}</h3>
@@ -182,7 +183,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
                   <Attachments attachments={pictures} />
                   {files.filter((a) => !pictures.includes(a)).map((a) => <FileCard key={a.id} url={a.url} name={a.filename} size={a.size} />)}
                   {files.length !== draft.files.length && <p className="wsm-says is-warn">Not every attachment could be shown.</p>}
-                </> : draft.files.map((x, i) => <p key={i} className="wsm-aside">{x.name}</p>)}
+                </> : draft.files.map((x, i) => <p key={i} className="wsm-aside" dir="auto">{x.name}</p>)}
               </section>
             )}
           </div>
@@ -193,7 +194,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
             {!owner ? <p className="wsm-aside">Only the owner of this hub can decide on this email.</p>
               : asking && mail.state === 'waiting' ? (
                 <form className="field" onSubmit={(e) => (e.preventDefault(), words.trim() && void decide('change', words.trim()))}>
-                  <textarea rows={3} autoFocus value={words} maxLength={16_000} aria-label="What to change" placeholder="What should be different?" onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => {
+                  <textarea dir="auto" rows={3} autoFocus value={words} maxLength={16_000} aria-label="What to change" placeholder="What should be different?" onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => {
                     if (e.key === 'Escape') (e.stopPropagation(), setAsking(false))
                     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && words.trim()) void decide('change', words.trim())
                   }} />

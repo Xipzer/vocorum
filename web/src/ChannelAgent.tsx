@@ -95,6 +95,7 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
                 <span className="channel-agent-folder">
                   <span>{root}/</span>
                   <input
+                    dir="auto"
                     value={find ?? (directory ? folderName(directory) : '')} maxLength={64} spellCheck={false} autoCapitalize="none" autoCorrect="off"
                     onFocus={(e) => e.currentTarget.select()}
                     onChange={(e) => setFind(e.target.value)}
@@ -114,7 +115,7 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
                 {fresh && <button type="button" onClick={() => pick({ new: fresh })}><Icon name="plus" size={18} /><span>{fresh}</span><small>New folder</small></button>}
                 {hits.map((f) => (
                   <button type="button" key={f.path} title={f.path} onClick={() => pick({ path: f.path })}>
-                    <Icon name="folder" size={18} /><span>{f.name}</span>{f.channel && nameOfChannel(f.channel) && <small>#{nameOfChannel(f.channel)}</small>}
+                    <Icon name="folder" size={18} /><span dir="auto">{f.name}</span>{f.channel && nameOfChannel(f.channel) && <small>#<bdi>{nameOfChannel(f.channel)}</bdi></small>}
                   </button>
                 ))}
               </div>

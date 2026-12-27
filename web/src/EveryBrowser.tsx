@@ -112,7 +112,7 @@ function Question({ at, onCancel, onDone }: { at: LocalAccess; onCancel: () => v
   return (
     <Confirm title="Ask every browser to pair?" action="Ask every browser" onCancel={onCancel} onConfirm={press}>
       {at.here
-        ? <p ref={said}>This browser asks for a code too. You get it on <b>{at.device!.name}</b>: Settings, Devices, Add a device.</p>
+        ? <p ref={said}>This browser asks for a code too. You get it on <b dir="auto">{at.device!.name}</b>: Settings, Devices, Add a device.</p>
         : <p>The hub's computer asks for a code too. Get it here: Settings, Devices, Add a device.</p>}
       {stays && <p className="every-browser-stays">{stays} here will be out of reach. Copy {left!.drafts + left!.failed === 1 ? 'it' : 'them'} first.</p>}
       <FormError>{problem}</FormError>

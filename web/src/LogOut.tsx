@@ -9,6 +9,7 @@ import { useHubName, useOtherHubs } from './hubs/hubs.ts'
 import { PressButton } from './PressButton.tsx'
 import { signOut } from './signout.ts'
 import { store, useStore } from './store.ts'
+import { sideBySide } from './direction.ts'
 
 let open: (() => void) | null = null
 export const askLogOut = () => open?.()
@@ -44,7 +45,7 @@ export function LogOutHost() {
     >
       <p>Are you sure you want to log out{here && ` of ${here}`}?</p>
       <FormError>{error}</FormError>
-      {here && <p>{others.map((h) => h.name).join(' and ')} {others.length > 1 ? 'stay' : 'stays'} in this app.</p>}
+      {here && <p>{sideBySide(others.map((h) => h.name), ' and ')} {others.length > 1 ? 'stay' : 'stays'} in this app.</p>}
     </Dialog>
   )
 }

@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 import { Icon } from '../icons.tsx'
 import { nameOfUser, useStore } from '../store.ts'
 import { view } from './view.ts'
+import { inSentence } from '../direction.ts'
 
 export function ViewBar() {
   const over = useSyncExternalStore((f) => view!.onOver(f), () => view!.over)
@@ -10,7 +11,7 @@ export function ViewBar() {
   return (
     <div className="view-bar" role="status">
       <Icon name="eye" size={18} />
-      <span>{over ? 'This view has ended' : name ? `What ${name} sees` : 'What they see'}</span>
+      <span>{over ? 'This view has ended' : name ? `What ${inSentence(name)} sees` : 'What they see'}</span>
       <button type="button" onClick={view!.done}>Done</button>
     </div>
   )

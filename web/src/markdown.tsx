@@ -15,6 +15,7 @@ import { apostrophes } from '../../src/apostrophes.ts'
 import { COVERED, coverFile, coveredNumber, coverSecrets, displayText, DOTS, uncovered } from '../../src/hidden-words.ts'
 import { cutWords, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { agentWords, hourCycle, plain } from './text.ts'
+import { directionOf } from './direction.ts'
 import { relativeTime, timestampDate } from '../../src/relative-time.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel } from './ModelBadge.tsx'
@@ -97,7 +98,7 @@ export function CommandName({ name, title, className, children }: { name: string
 // A person's mention opens their profile card, by click, Enter or Space; one the hub cannot name is plain text.
 function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
   const name = ctx.userName(id)
-  if (!name || !ctx.openUser) return <span className={`mention${name ? '' : ' muted-mention'}`} data-tag={`<@${id}>`}>@{name ?? 'unknown-user'}</span>
+  if (!name || !ctx.openUser) return <span className={`mention${name ? '' : ' muted-mention'}`} data-tag={`<@${id}>`} dir={directionOf(name)}>@{name ?? 'unknown-user'}</span>
   const open = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
     if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return
     if (!ctx.openUser!(id, e.currentTarget)) return
@@ -105,7 +106,7 @@ function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
     e.stopPropagation()
   }
   return (
-    <span className="mention" data-tag={`<@${id}>`} role="button" tabIndex={0} onClick={open} onKeyDown={open} onContextMenu={nameMenu(ctx.userMenu && ((at, el) => ctx.userMenu!(id, at, el)))}>
+    <span className="mention" data-tag={`<@${id}>`} dir={directionOf(name)} role="button" tabIndex={0} onClick={open} onKeyDown={open} onContextMenu={nameMenu(ctx.userMenu && ((at, el) => ctx.userMenu!(id, at, el)))}>
       @{name}
     </span>
   )
@@ -192,6 +193,9 @@ export const FileWords = memo(function FileWords({ lang, text }: { lang: string;
 })
 const PLAIN: MarkdownContext = { userName: () => null, channelName: () => null }
 
+/** Words of somebody after the app's own on one line: what they end with stays with them. */
+const apart = (text: string, words: ReactNode) => directionOf(text) ? <bdi>{words}</bdi> : words
+
 const firstWord = (text: string) => text.match(/^\S*/)![0]
 const restWords = (text: string) => text.slice(firstWord(text).length)
 const lastWord = (text: string) => signsOf(text.match(/\S*$/)![0]).slice(-12).join('')
@@ -211,6 +215,7 @@ function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name:
       href={`#/c/${id}${message ? `/${message}` : ''}`}
       className="mention channel-chip"
       data-tag={message ? url : `<#${id}>`}
+      dir={directionOf(name)}
       title={title ?? url}
       onClick={(e) => {
         e.preventDefault()
@@ -454,7 +459,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     // Rich labels can contain emphasis, emoji, names and apparent addresses,
     // but only the outer link owns navigation, long press and the link menu.
     else if (ctx.inLink && url) out.push((linkText ?? url).replace(COVERS, DOTS))
-    else if (ctx.inLink && channel) out.push(<span key={k} className="mention">#{plain(ctx.channelName(channel) ?? 'unknown')}</span>)
+    else if (ctx.inLink && channel) out.push(<span key={k} className="mention" dir={directionOf(ctx.channelName(channel))}>#{plain(ctx.channelName(channel) ?? 'unknown')}</span>)
     else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={place?.message} />)
     else if (sessionId) out.push(sessionChannel && ctx.channelName(sessionChannel) ? <ChannelChip key={k} id={sessionChannel} name={ctx.channelName(sessionChannel)!} url={`${location.origin}/#/c/${sessionChannel}`} ctx={ctx} title={sessionId} /> : <span key={k} className="sem-id">{sessionId}</span>)
     else if (linkUrl?.startsWith('/') && !validAttachmentName(linkUrl)) out.push(m[0])
@@ -462,7 +467,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     else if (user) out.push(<UserMention key={k} id={user} ctx={ctx} />)
     else if (role) {
       const rgb = roleInfo?.color ? `${(roleInfo.color >> 16) & 255} ${(roleInfo.color >> 8) & 255} ${roleInfo.color & 255}` : null
-      out.push(<span key={k} {...(roleInfo && ctx.openRole && button((at) => ctx.openRole!(role, at)))} className={`mention${rgb ? ' role-mention' : roleInfo ? '' : ' muted-mention'}`} data-tag={`<@&${role}>`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
+      out.push(<span key={k} {...(roleInfo && ctx.openRole && button((at) => ctx.openRole!(role, at)))} className={`mention${rgb ? ' role-mention' : roleInfo ? '' : ' muted-mention'}`} data-tag={`<@&${role}>`} dir={directionOf(roleInfo?.name)} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
     } else if (channel) out.push(ctx.channelName(channel) ? <ChannelChip key={k} id={channel} name={ctx.channelName(channel)!} url={`${location.origin}/#/c/${channel}`} ctx={ctx} /> : <FriendThread key={k} id={channel} />)
     else if (ts) {
       const date = timestampDate(ts)
@@ -558,10 +563,10 @@ function StatusRow({ tone, mark, text, ctx, id }: { tone: Tone; mark: string; te
   return (
     <div className={`status-row ${tone}`}>
       <i aria-label={TONE_LABEL[tone]} data-glyph={mark} />
-      <span className="status-text">
+      <span className="status-text" dir={named ? undefined : directionOf(body)}>
         {named ? (
           <>
-            <span className="tool-name">{named[1]}</span> {inline(named[2]!, ctx, id)}
+            <span className="tool-name">{named[1]}</span> {apart(named[2]!, inline(named[2]!, ctx, id))}
           </>
         ) : (
           inline(body, ctx, id)
@@ -952,7 +957,7 @@ export function StepTitle({ tool, text, ctx, live = false }: { tool: string; tex
       return <> <code>{withHidden(command)}</code></>
     }
   }
-  return live ? <> <em>{inline(text, ctx)}</em></> : <>{inline(text, ctx)}</>
+  return live ? <> <em>{apart(text, inline(text, ctx))}</em></> : <>{apart(text, inline(text, ctx))}</>
 }
 
 // A compact preview can keep a footer italic without making any part of it interactive.
@@ -1019,7 +1024,7 @@ function Relay({ lines, ctx, id }: { lines: string[]; ctx: MarkdownContext; id: 
         </button>
       )}
       <div className="relay-text">
-        {open ? <Markdown text={lines.join('\n')} ctx={ctx} /> : <div ref={preview} className="relay-preview">{inline(first, ctx, `${id}-0`)}</div>}
+        {open ? <Markdown text={lines.join('\n')} ctx={ctx} /> : <div ref={preview} className="relay-preview" dir="auto">{inline(first, ctx, `${id}-0`)}</div>}
       </div>
     </div>
   )
@@ -1054,12 +1059,12 @@ export function AgentWords({ text, ctx }: { text: string; ctx: MarkdownContext }
 function KeyValues({ block, ctx, id }: { block: Block & { kind: 'kv' }; ctx: MarkdownContext; id: string }) {
   return (
     <div className="kv">
-      {block.title && <div className="kv-title">{inline(block.title, ctx, `${id}-t`)}</div>}
+      {block.title && <div className="kv-title" dir={directionOf(block.title)}>{inline(block.title, ctx, `${id}-t`)}</div>}
       <dl>
         {block.rows.map(([label, value], j) => (
           <div key={j} className="kv-row">
-            <dt>{inline(label, ctx, `${id}-${j}l`)}</dt>
-            <dd>{inline(value, ctx, `${id}-${j}v`)}</dd>
+            <dt dir={directionOf(label)}>{inline(label, ctx, `${id}-${j}l`)}</dt>
+            <dd dir={directionOf(value)}>{inline(value, ctx, `${id}-${j}v`)}</dd>
           </div>
         ))}
       </dl>
@@ -1151,7 +1156,7 @@ export function MdTable({ block, ctx, id, boxed = false }: { block: { head: stri
           <thead>
             <tr>
               {block.head.map((h, j) => (
-                <th key={j} scope="col" className={[kinds[j] === 'num' && 'num', cellText(h).length <= SHORT_HEADER && 'fit'].filter(Boolean).join(' ') || undefined} style={{ textAlign: align(j) }}>
+                <th key={j} scope="col" dir={directionOf(h)} className={[kinds[j] === 'num' && 'num', cellText(h).length <= SHORT_HEADER && 'fit'].filter(Boolean).join(' ') || undefined} style={{ textAlign: align(j) }}>
                   {inline(h, ctx, `${id}-h${j}`)}
                 </th>
               ))}
@@ -1165,7 +1170,7 @@ export function MdTable({ block, ctx, id, boxed = false }: { block: { head: stri
                   const Cell = j === 0 && block.head.length > 1 ? 'th' : 'td'
                   return (
                     <Cell key={j} scope={Cell === 'th' ? 'row' : undefined} className={cellClass(j, r[j] ?? '')} style={{ textAlign: align(j) }} data-label={Cell === 'td' ? labels[j] : undefined}>
-                      <span className="md-cell">{inline(r[j] ?? '', ctx, `${id}-${ri}-${j}`)}</span>
+                      <span className="md-cell" dir={directionOf(r[j])}>{inline(r[j] ?? '', ctx, `${id}-${ri}-${j}`)}</span>
                     </Cell>
                   )
                 })}
@@ -1196,7 +1201,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
   if (!props.text) return null
   // Not readable as Markdown: its words, as they were typed.
   return (
-    <Failsafe of={props.text} instead={() => <div className="markdown"><div className="paragraph">{hideSpoilers(displayText(props.text)).slice(0, props.limit)}</div></div>}>
+    <Failsafe of={props.text} instead={() => <div className="markdown"><div className="paragraph" dir={directionOf(props.text)}>{hideSpoilers(displayText(props.text)).slice(0, props.limit)}</div></div>}>
       <MarkdownBody {...props} />
     </Failsafe>
   )
@@ -1219,13 +1224,13 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
             return <CodeBlock key={key} lang={block.lang} code={block.code} />
           case 'quote':
             return (
-              <blockquote key={key}>
-                {depth < DEEPEST ? <Markdown text={block.text} ctx={ctx} runFooter={runFooter} depth={depth + 1} document={document} /> : <div className="paragraph">{hideSpoilers(block.text)}</div>}
+              <blockquote key={key} dir={directionOf(block.text)}>
+                {depth < DEEPEST ? <Markdown text={block.text} ctx={ctx} runFooter={runFooter} depth={depth + 1} document={document} /> : <div className="paragraph" dir={directionOf(block.text)}>{hideSpoilers(block.text)}</div>}
               </blockquote>
             )
           case 'heading': {
             const Tag = `h${block.level}` as 'h1'
-            return <Tag key={key}>{inline(block.text, ctx, key)}</Tag>
+            return <Tag key={key} dir={directionOf(block.text)}>{inline(block.text, ctx, key)}</Tag>
           }
           case 'spoiler':
             return (
@@ -1249,7 +1254,7 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
             return <hr key={key} className="md-rule" />
           case 'meta': {
             const model = runFooter ? footerModel(block.items) : null, using = runFooter ? usingItem(block.items[0] ?? '') : null
-            const say = (item: string, j: number) => inline(item, ctx, `${key}-${j}`), mention = block.mention && <span>{inline(` ${block.mention}`, ctx, `${key}-mention`)}</span>
+            const say = (item: string, j: number) => apart(item, inline(item, ctx, `${key}-${j}`)), mention = block.mention && <span>{inline(` ${block.mention}`, ctx, `${key}-mention`)}</span>
             if (model) return <RunFooter key={key} items={block.items} model={model} say={say} mention={mention} />
             return (
               <div key={key} className="meta-line">
@@ -1277,23 +1282,23 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
             return <KeyValues key={key} block={block} ctx={ctx} id={key} />
           case 'subtext':
             return (
-              <div key={key} className="subtext">
+              <div key={key} className="subtext" dir={directionOf(block.text)}>
                 {inline(block.text, ctx, key)}
               </div>
             )
           case 'list': {
-            const Tag = block.ordered ? 'ol' : 'ul'
+            const Tag = block.ordered ? 'ol' : 'ul', direction = directionOf(block.items.map((item) => item.text).join('\n'))
             return (
-              <Tag key={key} start={block.ordered ? block.start : undefined}>
+              <Tag key={key} start={block.ordered ? block.start : undefined} dir={direction}>
                 {block.items.map((item, j) => (
                   // A bullet nested under a numbered item stays a bullet and does not take a number;
                   // each numbered item shows the number typed, where Discord counts on from the first.
                   <li
                     key={j}
-                    style={{ marginLeft: item.depth * 16, listStyleType: block.ordered && item.n === null ? 'disc' : undefined }}
+                    style={{ marginInlineStart: item.depth * 16, listStyleType: block.ordered && item.n === null ? 'disc' : undefined }}
                     value={block.ordered && item.n !== null ? item.n : undefined}
                   >
-                    {inline(item.text, ctx, `${key}-${j}`)}
+                    {direction ? <bdi>{inline(item.text, ctx, `${key}-${j}`)}</bdi> : inline(item.text, ctx, `${key}-${j}`)}
                   </li>
                 ))}
               </Tag>
@@ -1307,12 +1312,16 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
                 ))}
               </div>
             )
-          case 'text':
+          case 'text': {
+            // Each of its lines goes the way of its first letter (37-agent-markdown.css), and that is not the Q of an agent's question.
+            const direction = directionOf(block.text), asks = direction === 'rtl' ? /^\*{0,2}Question:\*{0,2}/.exec(block.text)?.[0] : undefined
             return (
-              <div key={key} className="paragraph">
-                {inline(block.text, ctx, key)}
+              <div key={key} className="paragraph" dir={direction}>
+                {asks && <bdi>{inline(asks, ctx, `${key}-asks`)}</bdi>}
+                {inline(block.text.slice(asks?.length ?? 0), ctx, key)}
               </div>
             )
+          }
         }
       })}
     </div>

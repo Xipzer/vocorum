@@ -33,6 +33,7 @@ import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { Frame } from './Frame.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
 import { openOutside } from './outside.ts'
+import { inSentence } from './direction.ts'
 
 const PROTOCOL = '2026-01-26'
 const SANDBOX = 'allow-scripts allow-forms allow-modals'
@@ -420,7 +421,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           <p>This version of the app cannot show pages.</p>
           <p className="ws-meta">Update the app, or download the page and open it in a browser.</p>
           <WorkspaceLink file={from} className="button success wsp-download" href={version.url} download={version.filename}>
-            Download {version.filename}
+            Download {inSentence(version.filename)}
           </WorkspaceLink>
         </div>
       ) : src ? (
@@ -456,7 +457,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           }
         >
           <p className="wsp-link-ask">
-            The page <b>{item.title}</b> wants to open
+            The page <b dir="auto">{item.title}</b> wants to open
           </p>
           <p className="wsp-link-url">{asked.url.href}</p>
         </Dialog>

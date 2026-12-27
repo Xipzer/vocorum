@@ -33,6 +33,7 @@ import { focusHome } from './live-rows.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { archOf, downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
 import { fits } from './window-fits.ts'
+import { inSentence } from './direction.ts'
 import { asTyped } from '../../src/letters.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
@@ -309,7 +310,7 @@ export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: s
         {typeof navigator.share === 'function' && <button className="button" onClick={() => void share(link)}><Icon name="share" size={16} /> Share invite</button>}
         <button className="button" onClick={() => void copy(link)}><Icon name="link" size={16} /> {W.copyLink}</button>
       </div>}
-      <div className="settings-item-note">{link ? <>For {to}, until {fmtTime(expires)}.{ways && ` Hub: ${ways.hub.short}.`}</> : ONLY_HERE}</div>
+      <div className="settings-item-note">{link ? <>For {inSentence(to)}, until {fmtTime(expires)}.{ways && ` Hub: ${ways.hub.short}.`}</> : ONLY_HERE}</div>
     </div>
   )
 }
@@ -398,7 +399,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
                 <div key={m.user_id} className="settings-list-row">
                   <Avatar id={m.user_id} name={named(m.user_id)} size="panel" version={user(m.user_id)?.avatar} />
                   <div className="settings-item-text">
-                    <div className="settings-label">{named(m.user_id)}</div>
+                    <div className="settings-label" dir="auto">{named(m.user_id)}</div>
                   </div>
                   {editable && ctx.reachable(m) && (
                     <button className="button soft-danger" disabled={ctx.sendingRoles(m)} onClick={() => setHolder(m, false)}>
@@ -426,7 +427,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         {!everyone && editable && (
           <Group title="Delete Role" note="Members lose what this role gave them. Channel overrides for it go too.">
             {deleting ? (
-              <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
+              <Confirm text={`Delete ${inSentence(role.name)}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
             ) : (
               <button className="button soft-danger" onClick={() => setDeleting(role)}>
                 Delete Role
@@ -553,7 +554,7 @@ export function RolesPage({ state }: { state: HubState }) {
     <RoleRow onPress={(at) => roleMenu(at, r)}>
       <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
       <div className="settings-item-text">
-        <div className="settings-label">{r.name}</div>
+        <div className="settings-label" dir="auto">{r.name}</div>
         <div className="settings-item-note">
           {count(r)} {count(r) === 1 ? 'member' : 'members'}
           {(bits(r.permissions) & P.ADMINISTRATOR) !== 0n ? ' · Administrator' : ''}
@@ -575,7 +576,7 @@ export function RolesPage({ state }: { state: HubState }) {
         </button>
       </div>
     </RoleRow>
-    {deleting === r && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />}
+    {deleting === r && <Confirm text={`Delete ${inSentence(r.name)}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />}
     </Fragment>
   )
   return (
@@ -817,7 +818,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
         </button>
       )}
     >
-      {result && confirmed && (joined ? <p className="settings-added" role="status">{result.name} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} />)}
+      {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} />)}
       {open ? (
         <form
           className="settings-create"
@@ -830,17 +831,17 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
           <div className="settings-two">
             <label className="settings-field">
               <span className="settings-label">Username</span>
-              <input className="settings-input" value={username} autoFocus={typing} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
+              <input dir="auto" className="settings-input" value={username} autoFocus={typing} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
               <span className="settings-item-note">Letters, digits, dots and underscores.</span>
             </label>
             <label className="settings-field">
               <span className="settings-label">Display Name</span>
-              <input className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
+              <input dir="auto" className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
             </label>
           </div>
           {unnamed(state) && <p className="settings-item-note">They will see you as "owner". <button type="button" className="link-button" onClick={() => sessionActions.settings?.('account')}>Add your name</button></p>}
           <Feedback text={feedback.text} />
-          {known && <p className="settings-item-note" role="status">You invited {known.name} before.</p>}
+          {known && <p className="settings-item-note" role="status">You invited {inSentence(known.name)} before.</p>}
           <div className="settings-actions">
             <button type="button" className="button" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
               Cancel
@@ -894,7 +895,7 @@ export function RoleChips({ ctx, member, name, label, run }: { ctx: GuildCtx; me
       {held.map((r) => (
         <li key={r.id} className="role-chip" data-row-action="">
           <i className="role-chip-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
-          <span>{r.name}</span>
+          <span dir="auto">{r.name}</span>
           {takes(r) && (
             <button type="button" disabled={ctx.sendingRoles(member)} onClick={() => setRoles(member.roles.filter((x) => x !== r.id))} aria-label={`Remove ${r.name} from ${name}`} title="Remove role">
               <Icon name="close" size={14} />
@@ -996,12 +997,12 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
         </span>
         <div className="settings-item-text">
           <div className="settings-label" style={{ color: memberColor(ctx, member, user) }}>
-            {member.nick ?? name}
+            <bdi>{member.nick ?? name}</bdi>
             {isOwner && <span className="settings-tag">Owner</span>}
             {user?.bot && <BotTag />}
             {me && <span className="settings-tag">You</span>}
           </div>
-          <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username}</div>
+          <div className="settings-item-note">{user?.pending ? `${inSentence(user.username)} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username}</div>
         </div>
         {canWelcome && !welcome && (
           <button className="button" disabled={welcoming} onClick={() => sendCode()}>
@@ -1026,10 +1027,10 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
         />
       )}
       {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={name} onAnew={() => sendCode()} />}
-      {stillOn !== null && <Confirm text={`${name} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
+      {stillOn !== null && <Confirm text={`${inSentence(name)} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
       {removing && (
         <Confirm
-          text={me ? `Leave ${ctx.guild.name}? You will need an invite to come back.` : `Remove ${name} from ${ctx.guild.name}? They lose access to its channels.`}
+          text={me ? `Leave ${inSentence(ctx.guild.name)}? You will need an invite to come back.` : `Remove ${inSentence(name)} from ${inSentence(ctx.guild.name)}? They lose access to its channels.`}
           action={me ? 'Leave' : 'Remove'}
           onCancel={() => setRemoving(null)}
           onConfirm={remove}
@@ -1055,7 +1056,7 @@ export function MembersPage({ state, invite }: { state: HubState; invite?: Invit
       <Group title={`Members · ${sorted.length}`}>
         <label className="settings-search settings-members-search">
           <Icon name="search" size={16} />
-          <input type="search" value={query} placeholder="Search members" aria-label="Search members" onChange={(e) => setQuery(e.target.value)} />
+          <input dir="auto" type="search" value={query} placeholder="Search members" aria-label="Search members" onChange={(e) => setQuery(e.target.value)} />
         </label>
         {q && shown.length === 0 && <p className="settings-search-empty">No members match.</p>}
         <div className="settings-list">
@@ -1097,7 +1098,7 @@ export function ServerPermissionsPage({ state }: { state: HubState }) {
                 <div key={r.id} className="settings-list-row">
                   <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
                   <div className="settings-item-text">
-                    <div className="settings-label">{r.name}</div>
+                    <div className="settings-label" dir="auto">{r.name}</div>
                     <div className="settings-item-note">{(bits(r.permissions) & P.ADMINISTRATOR) !== 0n ? 'Administrator: every permission' : names.map((p) => p.label).join(', ') || 'Nothing beyond @everyone'}</div>
                   </div>
                 </div>
@@ -1205,10 +1206,10 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     return (
       <Page title="Permissions">
         <ReadersRows id={channel.id} />
-        <Group note={`Threads follow the permissions of ${parent ? `#${parent.name}` : 'their channel'}.`}>
+        <Group note={`Threads follow the permissions of ${parent ? inSentence(`#${parent.name}`) : 'their channel'}.`}>
           {parent && (
             <button className="button" onClick={() => sessionActions.channelSettings?.(parent.id, 'permissions')}>
-              Open #{parent.name} permissions
+              Open #{inSentence(parent.name)} permissions
             </button>
           )}
         </Group>
@@ -1361,10 +1362,10 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   return (
     <Page title="Permissions">
       <ReadersRows id={channel.id} />
-      {canSync && <Group title="Category permissions" note={matches ? `Permissions match ${category.name}. Future changes are separate.` : `Copy permissions from ${category.name} to #${channel.name} once. Future changes are separate.`}>
+      {canSync && <Group title="Category permissions" note={matches ? `Permissions match ${inSentence(category.name)}. Future changes are separate.` : `Copy permissions from ${inSentence(category.name)} to ${inSentence(`#${channel.name}`)} once. Future changes are separate.`}>
         {!matches && (review && review.current() && editable ? <>
           {changes()}
-          <Confirm text={`Replace all overrides on #${channel.name}? People may gain access to it and its history.`} action="Sync permissions" onCancel={() => setReview(null)} onConfirm={() => sync(true)} />
+          <Confirm text={`Replace all overrides on ${inSentence(`#${channel.name}`)}? People may gain access to it and its history.`} action="Sync permissions" onCancel={() => setReview(null)} onConfirm={() => sync(true)} />
         </> : <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
       </Group>}
       <Group>
@@ -1381,7 +1382,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
             {targets.map((t) => (
               <button key={subjectKey(t)} role="option" aria-selected={t === target} className="settings-target" onClick={() => choose(subjectKey(t))}>
                 {t.type === 0 ? <i className="settings-role-dot" style={{ background: roleColor(roles.find((r) => r.id === t.id)) ?? 'var(--text-faint)' }} aria-hidden="true" /> : <Avatar id={t.id} name={label(t)} size="inline" version={user(t.id)?.avatar} />}
-                <span>{label(t)}</span>
+                <span dir="auto">{label(t)}</span>
               </button>
             ))}
             {scope.editable && (missingRoles.length > 0 || missingMembers.length > 0) && (
@@ -1410,7 +1411,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
           </div>
           {!target ? <p className="settings-note">Choose a role or member.</p> : <div>
             <div className="settings-overwrite-head">
-              <span className="settings-heading">{label(target)}</span>
+              <span className="settings-heading" dir="auto">{label(target)}</span>
               {scope.reachable(target) && target.id !== guildId && (
                 <button className="button soft-danger" disabled={!scope.editable || !scope.grant(deny)} aria-disabled={!editable || undefined} onClick={() => run(async () => {
                   await write(target, null)
@@ -1468,7 +1469,7 @@ function AdvancedPairing({ qr, name, setName, copied, onCopy, onRename }: { qr: 
             onRename()
           }}
         >
-          <input className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-label="Device name" onChange={(e) => setName(e.target.value)} />
+          <input dir="auto" className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-label="Device name" onChange={(e) => setName(e.target.value)} />
           <button type="submit" className="button" disabled={!name.trim()}>
             Use this name
           </button>
@@ -1718,7 +1719,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
         </button>
       )}
     >
-      {added && <p className="settings-added" role="status">{added} was added.</p>}
+      {added && <p className="settings-added" role="status">{inSentence(added)} was added.</p>}
       {!added && !code && made && !making && <p className="settings-item-note" role="status">{dismissed ? 'Setup closed. The code can still be used until it expires.' : 'The code expired. Add a device to try again.'}</p>}
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
       {code?.qr && (

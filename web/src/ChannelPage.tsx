@@ -22,6 +22,7 @@ import { channelSettingsFrom } from './Settings.tsx'
 import { parentName } from './guests/frames.ts'
 import { store, useStore } from './store.ts'
 import { plain, topicText } from './text.ts'
+import { inSentence } from './direction.ts'
 
 const CHANNEL_KIND: Record<number, string> = { 2: 'Voice Channel', 5: 'Announcement Channel', 15: 'Forum Channel' }
 const FINDS = new Set<ChannelTab>(['media', 'links', 'files'])
@@ -75,9 +76,9 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
       <div className="channel-page-id">
         <span className="channel-page-mark"><Icon name={mark} size={mark.startsWith('hash') ? 27 : 24} full /></span>
         <div className="channel-page-names">
-          <h2 className="channel-page-name"><E>{thread ? plain(channel.name ?? '') : (channel.name ?? '')}</E></h2>
+          <h2 className="channel-page-name" dir="auto"><E>{thread ? plain(channel.name ?? '') : (channel.name ?? '')}</E></h2>
           <div className={`channel-page-kind${thread ? ' thread' : ''}`}>
-            {thread ? <>Thread in {parent ? <button className="link-button" onClick={() => onOpen(parent.id)}>#{parent.name}</button> : inName ? `#${inName}` : 'a channel'}</> : (CHANNEL_KIND[channel.type] ?? 'Text Channel')}
+            {thread ? <>Thread in {parent ? <button className="link-button" onClick={() => onOpen(parent.id)}>{inSentence(`#${parent.name}`)}</button> : inName ? inSentence(`#${inName}`) : 'a channel'}</> : (CHANNEL_KIND[channel.type] ?? 'Text Channel')}
           </div>
         </div>
       </div>

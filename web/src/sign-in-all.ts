@@ -9,6 +9,7 @@
 
 import { ApiError, call } from './api.ts'
 import { awayNow } from './computer-away.ts'
+import { inSentence } from './direction.ts'
 import { failureText } from './failure.ts'
 import { appCan, invoke, iosApp } from './native.ts'
 import { openOutside } from './outside.ts'
@@ -151,14 +152,14 @@ export class SignInRun {
   answer = async (text: string) => {
     const { at, page } = this.state
     if (!at || !page || this.state.rows.get(at)?.sign !== 'asks') return
-    if (ofAnother(text, page.url)) return this.set({ error: `That is not the page for ${machineName(at)}`, catching: false })
+    if (ofAnother(text, page.url)) return this.set({ error: `That is not the page for ${inSentence(machineName(at))}`, catching: false })
     const said = call<Ended>(`${PATH}/${page.id}/answer`, { method: 'POST', json: { answer: text.trim() }, limit: 40_000 })
     // He refused it there: his computer is told, and nothing else is to come.
     if (parsed(text.trim())?.has('error')) { void said.catch(() => {}); return this.end(at, page, { state: 'failed', error: 'stopped' }) }
     this.row(at, { sign: 'checks' }, { error: null })
     try {
       const reply = await said
-      if (reply.state === 'waiting' && reply.error) this.row(at, { sign: 'asks' }, { catching: false, error: `${machineName(at)} did not answer. Try again.` })
+      if (reply.state === 'waiting' && reply.error) this.row(at, { sign: 'asks' }, { catching: false, error: `${inSentence(machineName(at))} did not answer. Try again.` })
       else this.end(at, page, reply)
     } catch (e) {
       // Handed on before: how it ended comes by itself.

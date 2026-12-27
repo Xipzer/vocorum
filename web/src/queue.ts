@@ -7,6 +7,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { ApiError, type Message } from './api.ts'
 import { authorName, store, writerThread } from './store.ts'
 import { deliveryOf, fetchQueue, forkThreadOf, mergedOf, outcomeOf, readQueueEvent, sendQueueAction, type QueueAction, type QueueFrom, type QueueItem, type QueueMerge, type QueueResult, type ThreadQueue } from './busy-contract.ts'
+import { sideBySide } from './direction.ts'
 
 const queues = new Map<string, ThreadQueue>()
 const listeners = new Map<string, Set<() => void>>()
@@ -200,7 +201,7 @@ export function forkToOpen(channelId: string, messageId: string, here: string | 
 export function queueName(from: QueueFrom | undefined): string | undefined {
   if (!from?.writer) return from?.name
   const { state } = store.data, thread = writerThread(state, from.writer)
-  return [authorName(state?.machine_bots, { bot: true, username: from.name, writer: from.writer }, null), thread].filter(Boolean).join(' · ')
+  return sideBySide([authorName(state?.machine_bots, { bot: true, username: from.name, writer: from.writer }, null), thread])
 }
 
 const flat = (text: string) => text.replace(/^-# /gm, '').replace(/[*_`~\s]+/g, ' ').trim()

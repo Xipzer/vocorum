@@ -269,7 +269,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
         <button ref={first} className="icon-button" onClick={onClose} aria-label="Minimise" title="Minimise">
           <Icon name="down" />
         </button>
-        <span className="talk-screen-title">{call.name}</span>
+        <span className="talk-screen-title" dir="auto">{call.name}</span>
         <button className="icon-button" onClick={() => go(true, onThread)} aria-label={`Open ${call.name}`} title="Open the thread">
           <Icon name="threads" />
         </button>
@@ -322,7 +322,7 @@ function Words({ view, agent }: { view: TalkView; agent: string }) {
         <Tail>{view.heard ?? ''}</Tail>
         {/* Its name, unseen, keeps his words where they stand once they are sent. */}
         <b style={view.open ? { visibility: 'hidden' } : undefined}>{agent}</b>
-        {!view.open && <Tail>{view.said ? <p className="talk-said">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>}
+        {!view.open && <Tail>{view.said ? <p className="talk-said" dir="auto">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>}
       </div>
     </div>
   )

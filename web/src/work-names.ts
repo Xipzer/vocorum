@@ -1,3 +1,4 @@
+import { inSentence } from './direction.ts'
 // A background shell is named by its agent. One that got no name comes with its raw command for a name ("cd ~/code/map;
 // sed -i 's/…"): the row says the short sense of it, what runs and in which folder. The command itself is in the opened row.
 
@@ -80,5 +81,5 @@ export function workName(title: string): string {
   const main = does.find(({ words }) => !SMALL.has(base(words[0]!))) ?? does[0]
   const name = (main && runs(main.words)) ?? (waits ? 'Waiting' : 'Command')
   const where = main?.folder ?? folder
-  return where && !/[$*]/.test(where) ? `${name} in ${where}` : name
+  return where && !/[$*]/.test(where) ? `${inSentence(name)} in ${inSentence(where)}` : name
 }

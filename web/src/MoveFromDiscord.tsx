@@ -14,6 +14,7 @@ import { sessionActions } from './Sheet.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { numberText } from './time-format.ts'
 import { E } from './emoji.tsx'
+import { sideBySide } from './direction.ts'
 
 const WORKING = new Set(['look', 'switch', 'history', 'back'])
 const STAGE = {
@@ -24,7 +25,7 @@ const STAGE = {
 }
 const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`
 
-const some = (all: string[]) => (all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', '))
+const some = (all: string[]) => (all.length > 4 ? `${sideBySide(all.slice(0, 3), ', ')} and ${all.length - 3} more` : sideBySide(all, ', '))
 
 type Row = { id: string; title: string; line: string; icon: IconName; state: 'done' | 'todo' | 'problem'; /** Nothing to see to: among the fine ones. */ quiet?: boolean; actions: ReactNode }
 export type Moving = { /** For the first steps. */ line: string; press: (() => void) | null; rows: Row[]; needs: number; servers: string[]; question: ReactNode }
@@ -102,8 +103,8 @@ function MoveSheet({ found, onClose, onMove }: { found: NonNullable<Move['found'
       <ul className="move-servers">
         {found.servers.map((g) => (
           <li key={g.id}>
-            <span className="move-server-icon" aria-hidden="true">{g.icon ? <img src={g.icon} alt="" /> : initials(g.name)}</span>
-            <span>{g.name}</span>
+            <span className="move-server-icon" dir="auto" aria-hidden="true">{g.icon ? <img src={g.icon} alt="" /> : <E>{initials(g.name)}</E>}</span>
+            <span dir="auto">{g.name}</span>
           </li>
         ))}
       </ul>

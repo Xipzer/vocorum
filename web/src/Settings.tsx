@@ -83,6 +83,7 @@ import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
 import { E } from './emoji.tsx'
 import { firstSign } from '../../src/signs.ts'
+import { directionOf, inSentence, sideBySide } from './direction.ts'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: LEVEL_TEXT.all, note: 'Every new message notifies you.' },
@@ -122,7 +123,7 @@ function SubNav({ label, names, at, still, go }: { label: string; names: string[
       <i className="settings-beam" aria-hidden="true" />
       {shown.map((name, i) => (
         <button key={`${i}${name}`} className="settings-subnav-item" aria-current={open && i === at ? 'location' : undefined} onClick={() => go(i)}>
-          <span>{name}</span>
+          <span dir="auto">{name}</span>
         </button>
       ))}
     </div>
@@ -367,6 +368,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     <label className="settings-search">
       <Icon name="search" size={16} />
       <input
+        dir="auto"
         type="search"
         value={query}
         placeholder="Search"
@@ -579,7 +581,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           <div className={`settings-push list${section !== null ? ` under${rooted ? ' root' : ''}` : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} data-away={section !== null || undefined} aria-hidden={section !== null || undefined}>
             <header className="settings-phone-head">
               {goesBack ? dismiss : <span />}
-              <h1 tabIndex={-1}>{label}</h1>
+              <h1 tabIndex={-1} dir="auto">{label}</h1>
               {goesBack ? <span /> : dismiss}
             </header>
             <div className="settings-phone-list">
@@ -615,7 +617,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
                   if (inner !== null || (stacked && !pageEntry.isTop())) history.back()
                   else returnToList()
                 }} label="Back" />
-                <h1>{inner ?? items.find((i) => i.id === top)?.label ?? title}</h1>
+                <h1 dir="auto">{inner ?? items.find((i) => i.id === top)?.label ?? title}</h1>
                 {compactFrame ? dismiss : <span />}
               </header>
               <PageHead.Provider value={setInner}>
@@ -637,12 +639,12 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         {shown.length === 0 && empty}
         {shown.map((group, i) => (
           <div key={i} className="settings-nav-group" role={group.heading ? 'group' : undefined} aria-label={group.heading}>
-            {group.heading && <div className="settings-nav-head">{group.heading}</div>}
+            {group.heading && <div className="settings-nav-head" dir="auto">{group.heading}</div>}
             {group.items.map((item) => (
               <Fragment key={item.id}>
                 <button className={`settings-nav-item${item.red ? ' red' : ''}`} data-icon={item.icon} aria-current={item.id === section ? 'page' : undefined} onClick={() => pick(item)}>
                   {item.icon && <Icon name={item.icon} size={20} />}
-                  <span>{item.label}</span>
+                  <span dir="auto">{item.label}</span>
                 </button>
                 <SubNav label={item.label} names={item.id === section ? subs : NONE} at={at} still={section === firstSection.current} go={goSub} />
               </Fragment>
@@ -662,7 +664,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           {side}
           <div className="settings-main">
             <header className="settings-head">
-              <h2>{items.find((i) => i.id === section)?.label ?? title}</h2>
+              <h2 dir="auto">{items.find((i) => i.id === section)?.label ?? title}</h2>
               <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
                 <Icon name="close" />
               </button>
@@ -782,9 +784,9 @@ function AccountPage({ state }: { state: HubState }) {
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
         </span>
         <span className="settings-profile-name">
-          <b style={me?.color != null ? { color: hex(me.color) } : undefined}>{name}</b>
+          <b dir="auto" style={me?.color != null ? { color: hex(me.color) } : undefined}>{name}</b>
           <small>
-            {me?.username} · {state.device.name}
+            {sideBySide([me?.username, state.device.name])}
           </small>
         </span>
       </div>
@@ -826,7 +828,7 @@ function MachineColour({ name, machine, colour, children }: { name: string; mach
   const choice = useId()
   return (
     <div className="settings-machine">
-      <Item label={<span style={colour ? { color: colour } : undefined}>{name}</span>} note={machineLabel(machine)}>
+      <Item label={<span dir="auto" style={colour ? { color: colour } : undefined}>{name}</span>} note={machineLabel(machine)}>
         <button type="button" className="settings-machine-colour" aria-label={`${name}: change colour`} aria-expanded={open} aria-controls={choice} onClick={() => setOpen(!open)}>
           <span style={{ background: colour ?? '#99aab5' }} />
           <Icon name="down" size={16} />
@@ -944,10 +946,10 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} logged out.${invited(others)}`)
   // Nothing of his is left then to make a code with.
   const only = devices?.length === 1, owner = store.data.state?.hub_owner !== false
-  const from = (d: DeviceInfo) => { const by = devices?.find((x) => x.id === d.added_on); return by ? ` on ${by.name}` : '' }
+  const from = (d: DeviceInfo) => { const by = devices?.find((x) => x.id === d.added_on); return by ? ` on ${inSentence(by.name)}` : '' }
   // Whoever held a lost device could have let another one in.
   const named = (names: string[]) => `${new Intl.ListFormat('en').format(names)} ${names.length === 1 ? 'was' : 'were'}`
-  const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${named(names)} added on it: log ${names.length === 1 ? 'that' : 'those'} out too if ${d.name} is lost.` : '' }
+  const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${named(names)} added on it: log ${names.length === 1 ? 'that' : 'those'} out too if ${inSentence(d.name)} is lost.` : '' }
   const invited = (from: DeviceInfo[]) => {
     const names = [...new Set(from.flatMap((d) => d.invited ?? []))], passes = from.reduce((n, d) => n + (d.passes ?? 0), 0), on = from.length === 1 ? 'it' : 'them'
     return (names.length ? ` ${named(names)} invited on ${on}: if that wasn’t you, remove them.` : '') +
@@ -973,14 +975,14 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           </button>
         </div>
       ) : revoking === d.id ? (
-        <Confirm text={d.current ? only ? `Log out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Log out this device? You will need a new pairing code.' : `Log out ${d.name}? It will need a new pairing code.`} action="Log Out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is logged out.${letIn(d)}${invited([d])}`)} >
+        <Confirm text={d.current ? only ? `Log out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Log out this device? You will need a new pairing code.' : `Log out ${inSentence(d.name)}? It will need a new pairing code.`} action="Log Out" onCancel={dismiss} onConfirm={() => revoke([d], `${inSentence(d.name)} is logged out.${letIn(d)}${invited([d])}`)} >
           {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
         </Confirm>
       ) : (
         <>
           <i className={`settings-online${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} />
           <div className="settings-item-text">
-            <div className="settings-label">{d.name}</div>
+            <div className="settings-label" dir="auto">{d.name}</div>
             <div className="settings-item-note">
               {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${relative(d.last_seen_at)}` : 'Not used yet'} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${relative(d.created_at)}${from(d)}`}
             </div>
@@ -1039,7 +1041,7 @@ function ServerDefault({ state, guildId, guildName }: { state: HubState; guildId
   const feedback = useFeedback({ latestOnly: true, target: `level:${guildId}` })
   const level = n?.settings[guildId]?.level ?? n?.default_level ?? 'mentions'
   return (
-    <Group title="Server default" note={`Channels and threads in ${guildName} without their own setting use this.`}>
+    <Group title="Server default" note={`Channels and threads in ${inSentence(guildName)} without their own setting use this.`}>
       <Radios name={`level-${guildId}`} label="Server default" value={level} options={LEVELS} onChange={(l) => void feedback.run(() => store.setNotification(guildId, { level: l }))} disabled={!n} />
       <Feedback text={feedback.text} />
     </Group>
@@ -1052,7 +1054,7 @@ function scopeName(state: HubState, id: string): { name: string; where?: string 
   const c = store.channel(id)
   // The hub names only chats that are there: one the app does not hold is a thread closed long ago.
   if (!c) return { name: 'A closed thread' }
-  if (THREAD_TYPES.has(c.type)) return { name: plain(c.name ?? '') || 'untitled', where: `Thread in #${parentName(store.data.state, c) ?? 'channel'}` }
+  if (THREAD_TYPES.has(c.type)) return { name: plain(c.name ?? '') || 'untitled', where: `Thread in ${inSentence(`#${parentName(store.data.state, c) ?? 'channel'}`)}` }
   if (c.type === 4) return { name: c.name ?? '', where: 'Category' }
   return { name: `#${c.name}`, where: 'Channel' }
 }
@@ -1075,8 +1077,8 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
             return (
               <div key={id} className="settings-list-row">
                 <div className="settings-item-text">
-                  <div className="settings-label">{scope.name}</div>
-                  <div className="settings-item-note">{[scope.where, s.level ? LEVEL_TEXT[s.level] : null, mutedText(s.muted_until)].filter(Boolean).join(' · ')}</div>
+                  <div className="settings-label" dir="auto">{scope.name}</div>
+                  <div className="settings-item-note">{sideBySide([scope.where, s.level ? LEVEL_TEXT[s.level] : null, mutedText(s.muted_until)])}</div>
                 </div>
                 <div className="settings-actions">
                   <button className="button" onClick={() => void feedback.run(() => store.setNotification(id, { level: null, muted_until: null }))} aria-label={`Reset ${scope.name}`}>
@@ -1404,7 +1406,7 @@ function Preview({ state }: { state: HubState }) {
           <span className="author-avatar">
             <Avatar id={state.me.id} name={name} size="inline" version={me?.avatar} />
           </span>
-          <span className="author" style={me?.color != null ? { color: hex(me.color) } : undefined}>
+          <span className="author" dir="auto" style={me?.color != null ? { color: hex(me.color) } : undefined}>
             {name}
           </span>
           <span className="message-time">{time}</span>
@@ -1487,7 +1489,7 @@ function PrivacyPage({ state, server, onLeave }: { state: HubState; server?: str
   const feedback = useFeedback()
   return (
     <Page title={server ? W.privacySettings : 'Privacy'}>
-      <Group note={server ? `These apply on every server on this hub, ${server} included.` : 'For other people on this hub. Bots and the hub owner’s services are not affected.'}>
+      <Group note={server ? `These apply on every server on this hub, ${inSentence(server)} included.` : 'For other people on this hub. Bots and the hub owner’s services are not affected.'}>
         <Item label="Show my status" note="Off, you always look offline.">
           <Switch label="Show my status" checked={privacy.show_presence} saving={draft?.show_presence !== undefined} disabled={!state.privacy} onChange={(v) => void feedback.run(() => store.setPrivacy('show_presence', v))} />
         </Item>
@@ -1721,7 +1723,7 @@ function ChannelsPage({ state }: { state: HubState }) {
       const index = list.findIndex(c => c.id === source.id)
       if (index < 0) return
       // Another move may have put it at the end first: say so, not nothing.
-      if (!list[index + by]) throw new Error(`${source.name} is already ${by < 0 ? 'first' : 'last'}. Nothing was moved.`)
+      if (!list[index + by]) throw new Error(`${inSentence(source.name)} is already ${by < 0 ? 'first' : 'last'}. Nothing was moved.`)
       list.splice(index, 1)
       list.splice(index + by, 0, source)
       return list.map((c, position) => ({ id: c.id, position }))
@@ -1733,8 +1735,8 @@ function ChannelsPage({ state }: { state: HubState }) {
     <div key={c.id} className={`settings-channel${c.type === 4 ? ' category' : ''}`}>
       {c.type !== 4 && <Icon name={channelIcon(c)} size={18} />}
       <div className="settings-item-text">
-        <div className="settings-label">{c.name}</div>
-        {topicText(c.topic) && <div className="settings-item-note">{topicText(c.topic)}</div>}
+        <div className="settings-label" dir="auto">{c.name}</div>
+        {topicText(c.topic) && <div className="settings-item-note" dir={directionOf(c.topic)}>{topicText(c.topic)}</div>}
       </div>
       <div className="settings-row-tools">
         <button className="icon-button" disabled={checking || index === 0 || !canArrange(list)} onClick={() => move(c, -1)} aria-label={`Move ${c.name} up`} title="Move up">
@@ -1752,7 +1754,7 @@ function ChannelsPage({ state }: { state: HubState }) {
   return (
     <Page title="Channels">
       <Group
-        note={`Channels and categories in ${guild.name}.`}
+        note={`Channels and categories in ${inSentence(guild.name)}.`}
         action={(
           <>
             <button className="button" onClick={() => setCreating('category')}>
@@ -1903,7 +1905,7 @@ function KeybindsPage() {
   return (
     <Page title="Keybinds" stacked>
       <Group title="Keyboard shortcuts">
-        <input type="search" className="settings-input" aria-label="Filter shortcuts" placeholder="Filter by key or action" value={query} onChange={e => setQuery(e.target.value)} />
+        <input dir="auto" type="search" className="settings-input" aria-label="Filter shortcuts" placeholder="Filter by key or action" value={query} onChange={e => setQuery(e.target.value)} />
         <ShortcutRows query={query} />
       </Group>
     </Page>
@@ -2453,7 +2455,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
       <Group note={editable ? undefined : `You need ${thread ? 'Manage Threads' : 'Manage Channels'} to change these.`}>
         <TextSetting target={target} grantGuild={guild} saveMode="recover" label={thread ? 'Thread Name' : category ? 'Category Name' : 'Channel Name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
         {/* The first title under the name, unless the list of earlier names below already says it. */}
-        {thread && was && earlier.length <= 1 && <div className="settings-was">was: {was}</div>}
+        {thread && was && earlier.length <= 1 && <div className="settings-was">was: {inSentence(was)}</div>}
         {thread && named && (
           <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Role" note="Shown under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={checking || !mayEdit(channel, true)} placeholder="What this thread is for" onSave={(v) => saveField('role_line', v || null)} />
         )}
@@ -2462,7 +2464,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
             <ol className="settings-names">
               {earlier.map((t) => (
                 <li key={t.at + t.name}>
-                  <span>{plain(t.name)}</span>
+                  <span dir="auto">{plain(t.name)}</span>
                   <time className="num" dateTime={t.at} title={`${shortDate(new Date(t.at))}, ${clockSeconds(t.at)}`}>{dayMonth(t.at)}</time>
                 </li>
               ))}
@@ -2609,13 +2611,13 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
           <Icon name="warn" size={20} />
           <p>
             {kind === 'category'
-              ? `Deleting ${name} keeps its channels; they move out of the category.`
-              : `Deleting ${thread ? plain(name) : `#${name}`} removes it and all its messages${threads.length ? `, and its ${threads.length} ${threads.length === 1 ? 'thread' : 'threads'}` : ''}, for everyone and every bot. This can’t be undone.`}
+              ? `Deleting ${inSentence(name)} keeps its channels; they move out of the category.`
+              : `Deleting ${inSentence(thread ? plain(name) : `#${name}`)} removes it and all its messages${threads.length ? `, and its ${threads.length} ${threads.length === 1 ? 'thread' : 'threads'}` : ''}, for everyone and every bot. This can’t be undone.`}
           </p>
         </div>
         <label className="settings-field">
           <span className="settings-label">Type the {kind} name to confirm</span>
-          <input className="settings-input" value={typed} placeholder={name} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed === name && remove()} />
+          <input dir="auto" className="settings-input" value={typed} placeholder={name} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed === name && remove()} />
         </label>
         <Feedback text={feedback.text} />
         <div className="settings-actions">

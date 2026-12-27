@@ -177,10 +177,10 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
   const where = isDm(channel) ? null : thread ? (
     <>
       <Icon name="thread" size={14} />
-      <span className="notice-clip">{emojify(plain(channel.name ?? ''))}</span>
+      <span className="notice-clip" dir="auto">{emojify(plain(channel.name ?? ''))}</span>
     </>
   ) : (
-    <span className="notice-clip">
+    <span className="notice-clip" dir="auto">
       #{channel.name}, {guildName}
     </span>
   )
@@ -241,15 +241,15 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
       </span>
       <span className="notice-body">
         <span className="notice-head">
-          <b style={color != null ? { color: `#${color.toString(16).padStart(6, '0')}` } : undefined}>{isDm(channel) ? dmName(channel, state.me.id) : emojify(name)}</b>
+          <b dir="auto" style={color != null ? { color: `#${color.toString(16).padStart(6, '0')}` } : undefined}>{isDm(channel) ? dmName(channel, state.me.id) : emojify(name)}</b>
           {where && (
             <>
               <span className="notice-dot">·</span>
-              <span className="notice-where">{where}</span>
+              <span className="notice-where" dir="auto">{where}</span>
             </>
           )}
         </span>
-        <span className="notice-text">{emojify(text)}</span>
+        <span className="notice-text" dir="auto">{emojify(text)}</span>
       </span>
       <button
         className="notice-close"

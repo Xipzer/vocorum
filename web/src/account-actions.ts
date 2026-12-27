@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
 import { awayNow } from './computer-away.ts'
+import { sideBySide } from './direction.ts'
 import { failureText } from './failure.ts'
 import { signInAt } from './login.tsx'
 import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
@@ -17,7 +18,7 @@ import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 export { PLAN_ACCOUNT_FEATURE } from './dashboard-reports.ts'
 import { openOutside } from './outside.ts'
 
-export const listed = (machines: string[], word = ', ') => machines.map(machineName).join(word)
+export const listed = (machines: string[], word = ', ') => sideBySide(machines.map(machineName), word)
 
 /** `moved_to`: over his own limit there, so that machine went on at once with this one. */
 type Result = { machine: string; ok: boolean; error?: string; moved_to?: string }

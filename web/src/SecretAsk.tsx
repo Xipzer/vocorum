@@ -16,9 +16,10 @@ import { displayName } from './text.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { unfold } from './unfold.ts'
 import { Waits } from './WaitRing.tsx'
+import { inSentence } from './direction.ts'
 
 const keys = (n: number) => (n === 1 ? '1 key' : `${n} keys`)
-const purpose = (why: string | null) => (!why ? '' : /^(?:for|to)\b/i.test(why) ? ` ${why}` : ` for ${why}`)
+const purpose = (why: string | null) => (!why ? '' : /^(?:for|to)\b/i.test(why) ? ` ${inSentence(why)}` : ` for ${inSentence(why)}`)
 
 const Names = ({ names }: { names: string[] }) => <span className="secret-ask-names">{names.map((name) => <code key={name}>{name}</code>)}</span>
 
@@ -104,7 +105,7 @@ export function SecretAskCard({ threadId, ask }: { threadId: string; ask: Secret
       {open && (mine ? <Form threadId={threadId} ask={ask} busy={busy} error={error} onError={setError} act={act} /> : (
         <div className="unfolds"><div className="secret-ask-body">
           <Names names={ask.names} />
-          <p className="secret-ask-note">{asked ? `Waits for ${displayName(asked)}` : 'Waits for the owner'}</p>
+          <p className="secret-ask-note">{asked ? `Waits for ${inSentence(displayName(asked))}` : 'Waits for the owner'}</p>
         </div></div>
       ))}
       {!open && listed && <div className="unfolds"><div className="secret-ask-body"><Names names={names} /></div></div>}
@@ -185,7 +186,7 @@ function Form({ threadId, ask, busy, error, onError, act }: { threadId: string; 
             const note = said ?? (r.kept || !had ? null : !r.value.trim() ? 'You already have this one.' : here ? 'You already have this one. Save replaces it, with your passkey.' : 'You already have this one. Give it another name.')
             return (
               <div className="secret-ask-row" key={r.asked ?? `+${i}`} role="group" aria-label={r.asked ?? r.name}>
-                <label className="secret-ask-named"><input className="settings-input secret-ask-name" aria-label={`Name of key ${i + 1}`} value={r.name} spellCheck={false} autoCapitalize="characters" autoCorrect="off" autoComplete="off" enterKeyHint="next" disabled={Boolean(busy)}
+                <label className="secret-ask-named"><input dir="auto" className="settings-input secret-ask-name" aria-label={`Name of key ${i + 1}`} value={r.name} spellCheck={false} autoCapitalize="characters" autoCorrect="off" autoComplete="off" enterKeyHint="next" disabled={Boolean(busy)}
                   onChange={(e) => setRow(i, { name: nameOf(e.target.value), kept: undefined })} onKeyDown={onKey} /><Icon name="pencil" size={12} /></label>
                 {r.kept || long ? (
                   <div className="settings-input secret-ask-set">

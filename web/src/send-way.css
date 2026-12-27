@@ -50,7 +50,7 @@
 .strip-gap { flex: 1 1 0; min-width: 0; margin-left: -8px; }
 /* As tall as the line to press, and in its place. Where it has no room for all it says the words go first (giveWay in
    SendWay.tsx), and only what still has none goes into a row above, in one piece: what stands stays, the dots and the count too. */
-.strip-open { position: relative; flex: 0 1 auto; display: flex; flex-wrap: wrap-reverse; align-items: baseline; gap: 0 8px; min-width: 0; padding-block: 3px; border-radius: var(--r-inline); text-align: start; }
+.strip-open { position: relative; flex: 0 1 auto; display: flex; flex-wrap: wrap-reverse; align-items: baseline; gap: 0 8px; min-width: 0; padding-block: 3px; border-radius: var(--r-inline); text-align: left; }
 .strip-open > strong { flex: none; white-space: nowrap; }
 /* Who hears the line still has them. */
 .strip-open > [data-out] { position: absolute; inset: auto auto 3px 0; opacity: 0; pointer-events: none; }
@@ -191,7 +191,7 @@
 .wait-section + .wait-section { border-top: 1px solid transparent; background: linear-gradient(var(--line-card) 0 0) 100% 0 / calc(100% - var(--lane)) 1px no-repeat border-box; }
 .queue-head { display: flex; align-items: center; gap: 8px; min-height: calc(var(--button-h-inline) + 2 * var(--wait-inset)); padding-inline-end: var(--wait-end); }
 .wait-heading { display: contents; font: inherit; }
-.wait-name { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 6px; padding-inline: 16px 8px; text-align: start; }
+.wait-name { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 6px; padding-inline: 16px 8px; text-align: left; }
 .wait-name > * { flex: none; }
 .wait-name > svg { color: var(--text-muted); transition: rotate var(--fold-turn) ease; }
 .wait-name[aria-expanded='false'] > svg { rotate: -90deg; }
@@ -297,7 +297,7 @@
    it, as wide as both, a merged item's parts. */
 .queue-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .queue-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.queue-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0; border-radius: var(--r-inline); text-align: start; }
+.queue-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0; border-radius: var(--r-inline); text-align: left; }
 .queue-cell:has(> .queue-parts-box) .queue-main { padding-bottom: 4px; }
 .queue-main[role='button'] { cursor: pointer; }
 .queue-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; font: 400 14px/20px var(--font); }

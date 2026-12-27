@@ -24,6 +24,7 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 import { useCallChannel } from './voice.ts'
 import { E } from './emoji.tsx'
 import { signsOf } from '../../src/signs.ts'
+import { inSentence } from './direction.ts'
 
 export function initials(name: string) {
   const words = name.replace(/[^\p{L}\p{M}\p{N}&\s]/gu, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}&]/u.test(w))
@@ -34,13 +35,13 @@ export function initials(name: string) {
 /** A server as its picture, or its initials where it has none or it did not load. */
 export function GuildMark({ guild, className }: { guild: Guild; className?: string }) {
   const [src, failed] = usePicture(guildPicture(guild)), letters = initials(guild.name)
-  return <span className={`rail-guild${className ? ` ${className}` : ''}${src ? ' has-icon' : ''}`} data-long={(!src && [...letters].length > 2) || undefined}>{src ? <img src={src} alt="" onError={failed} /> : letters}</span>
+  return <span dir="auto" className={`rail-guild${className ? ` ${className}` : ''}${src ? ' has-icon' : ''}`} data-long={(!src && signsOf(letters).length > 2) || undefined}>{src ? <img src={src} alt="" onError={failed} /> : <E>{letters}</E>}</span>
 }
 
 /** A server small, on a closed folder. */
 function Mini({ guild }: { guild: Guild }) {
   const [src, failed] = usePicture(guildPicture(guild))
-  return <span className="rail-mini">{src ? <img src={src} alt="" onError={failed} /> : [...initials(guild.name)].slice(0, 2).join('')}</span>
+  return <span className="rail-mini" dir="auto">{src ? <img src={src} alt="" onError={failed} /> : <E>{signsOf(initials(guild.name)).slice(0, 2).join('')}</E>}</span>
 }
 const folderColour = (folder: ServerFolder) => ({ '--folder': folder.color === null ? undefined : hex(folder.color) }) as CSSProperties
 /** Closed: its first four servers. Open: a folder in its colour. */
@@ -207,7 +208,7 @@ export const ServerRail = memo(function ServerRail({ current, open, clock, onGui
         onPress={(el, at) => { onPress(g.id, el, at); if (g !== admin) held(g.id) }}
         className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${g === admin ? ' admin' : ''}`}
         onClick={() => onGuild(g.id)}
-        title={g === admin ? `${g.name}: only you and your admin agent` : g.name}
+        title={g === admin ? `${inSentence(g.name)}: only you and your admin agent` : g.name}
         aria-label={tell(g.name, count, muted, inVoice, callers)}
         aria-description={unread ? 'Unread messages' : undefined}
         data-muted={muted || undefined}

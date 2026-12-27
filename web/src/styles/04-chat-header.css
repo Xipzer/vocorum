@@ -119,7 +119,7 @@ button.sub-topic {
   text-overflow: ellipsis;
 }
 button.channel-page-topic {
-  text-align: start;
+  text-align: left;
 }
 @media (hover: hover) {
   button.sub-topic:hover, button.channel-page-topic:hover {

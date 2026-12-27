@@ -33,6 +33,7 @@ import { WaitLine } from './WaitRing.tsx'
 import { refusesMessage } from './takes-message.ts'
 import { headTime } from './text.ts'
 import { snowflakeTime } from './thread-list.ts'
+import { inSentence, sideBySide } from './direction.ts'
 
 export const GIVE = 'Give to My Agent…'
 const TITLE = 'Give to my agent'
@@ -94,7 +95,7 @@ type Giving = { to: string; about: string; words: string; queue: boolean; /** Ma
 type Held = Giving & { until: number }
 let giving: { it: Giving; timer: number; viewer: () => boolean } | null = null
 const show = (id: string) => ({ label: 'Open', run: () => { leave(); sessionActions.openThread?.(id) } })
-const called = (id: string) => { const c = placeOf(id); return c ? isThread(c) ? c.name ?? 'the thread' : `a new chat in #${c.name}` : 'the thread' }
+const called = (id: string) => { const c = placeOf(id); return c ? isThread(c) ? c.name ?? 'the thread' : `a new chat in ${inSentence(`#${c.name}`)}` : 'the thread' }
 function post({ to, about, words, queue, nonce, note, done }: Giving): string | null {
   const name = called(to)
   if (note) {
@@ -170,11 +171,11 @@ function Agent({ channel, about, on, pick, tab }: { channel: Channel; about: str
   const name = machine && machineName(machine), there = reads(about, channel)
   const words = there
     ? [thread ? parent && `#${parent}` : `#${channel.name}`, name, thread && (STATE[session?.state ?? ''] ?? 'idle'), twin && headTime(new Date(snowflakeTime(store.last(channel.id) ?? channel.id)).toISOString())]
-    : [`${name} can’t read this thread yet`]
+    : [`${inSentence(name)} can’t read this thread yet`]
   return (
     <button type="button" role="option" className={`give-row${on ? ' on' : ''}`} aria-selected={on} aria-disabled={!there || undefined} tabIndex={tab ? 0 : -1} onClick={() => there && pick()}>
       {guild && <GuildMark guild={guild} className="give-mark" />}
-      <span className="give-named"><b>{thread ? channel.name : 'New chat'}</b><span>{words.filter(Boolean).join(' · ')}</span></span>
+      <span className="give-named"><b dir="auto">{thread ? channel.name : 'New chat'}</b><span dir="auto">{sideBySide(words)}</span></span>
       <i className="give-dot" aria-hidden="true" />
     </button>
   )
@@ -183,7 +184,7 @@ function Step({ mark, name, under, onOpen, tab }: { mark: Guild | null; name: st
   return (
     <button type="button" role="option" aria-selected={false} className="give-row" tabIndex={tab ? 0 : -1} onClick={onOpen}>
       {mark ? <GuildMark guild={mark} className="give-mark" /> : <Icon name="hash" size={20} />}
-      <span className="give-named"><b>{name}</b>{under && <span>{under}</span>}</span>
+      <span className="give-named"><b dir="auto">{name}</b>{under && <span dir="auto">{under}</span>}</span>
       <Icon name="chevron" size={16} />
     </button>
   )
@@ -288,8 +289,8 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
   if (!thread) return <p className="switcher-empty">This thread is no longer there.</p>
   return (
     <form ref={card} className="give-card" onSubmit={(e) => { e.preventDefault(); go() }}>
-      <div className="give-head"><h2>{TITLE}</h2><p><Icon name="thread" size={16} /><span>{thread.name}</span></p></div>
-      <input className="forward-search" value={query} placeholder="Search" aria-label="Search agents" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
+      <div className="give-head"><h2>{TITLE}</h2><p><Icon name="thread" size={16} /><span dir="auto">{thread.name}</span></p></div>
+      <input dir="auto" className="forward-search" value={query} placeholder="Search" aria-label="Search agents" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const hit = shown.find((c) => reads(about, c)); if (query && hit && !e.repeat) pick(hit.id) } else move(e) }} />
       <div ref={box} className="give-pick" inert={recording || Boolean(note)}>
         {back && !query && <button type="button" className="give-back" aria-label={`Back from ${back.says}`} onClick={() => open(back.to)}><Icon name="backArrow" size={18} />{back.says}</button>}
@@ -312,7 +313,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
                 : <><Icon name="mic" size={18} /><span>Voice note {clockSecs(note!.seconds)}</span></>}
             </div>
           </div>
-        ) : <div className="give-box"><textarea className="give-words" value={words} rows={2} data-autofocus aria-label="What should it do?" onChange={(e) => type(e.target.value)}
+        ) : <div className="give-box"><textarea dir="auto" className="give-words" value={words} rows={2} data-autofocus aria-label="What should it do?" onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!e.repeat) go() } }} />
           {speaks && <button type="button" className="icon-button" aria-label="Record Voice Message" title="Record Voice Message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" /></button>}
         </div>}

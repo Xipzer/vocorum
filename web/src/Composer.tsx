@@ -79,6 +79,7 @@ import { WaitLine } from './WaitRing.tsx'
 import { Tip } from './tips.tsx'
 import { fits } from './window-fits.ts'
 import { media } from './breakpoints.ts'
+import { directionOf, sideBySide } from './direction.ts'
 import { TYPED_NAME, asTyped } from '../../src/letters.ts'
 
 const NO_FILES = 'You can’t attach files here'
@@ -206,7 +207,7 @@ function UploadTile({ upload, marking, onSpoiler, onEdit, onRemove, onRetry }: {
         {upload.preview && kind === 'image' && !upload.waiting && !upload.error && <ReviewImage url={upload.preview} name={upload.name} alt={upload.description} />}
         {(busy || up) && <UploadProgress upload={upload} up={!busy} />}
       </div>
-      <span className="upload-tile-name" title={upload.name}>
+      <span className="upload-tile-name" dir="auto" title={upload.name}>
         {upload.name}
       </span>
       {marking ? <button className="upload-mark" aria-label={`Point at ${marking.n}, ${upload.name}`} aria-pressed={marking.lit} {...press}><span className="upload-number num">{marking.n}</span></button> : (
@@ -302,7 +303,7 @@ function UploadThumb({ upload, leaving, marking, onOpen, onRetry, onRemove }: { 
         ) : (
           <>
             <Icon name="file" size={24} />
-            <span className="upload-thumb-name">{upload.name}</span>
+            <span className="upload-thumb-name" dir="auto">{upload.name}</span>
           </>
         )}
         {upload.error ? (
@@ -458,6 +459,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
       <label className="field">
         <span className="field-label">File name</span>
         <input
+          dir="auto"
           value={name}
           maxLength={200}
           autoFocus={focus !== 'description'}
@@ -471,7 +473,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
       <label className="field">
         <span className="field-label">Description</span>
         <span className="field-description">Alt text for people using screen readers.</span>
-        <input value={description} placeholder="Add a description" autoFocus={focus === 'description'} onChange={(e) => setDescription(e.target.value)} />
+        <input dir="auto" value={description} placeholder="Add a description" autoFocus={focus === 'description'} onChange={(e) => setDescription(e.target.value)} />
       </label>
     </Dialog>
   )
@@ -495,7 +497,7 @@ function placesNamed(hub: NonNullable<typeof store.data.state>, guildId: string 
     return fits > 0 ? [{ c, here, guild, fits }] : []
   }).sort((a, b) => b.fits - a.fits || Number(b.here) - Number(a.here) || (q ? (snowflakeGt(store.lasts[b.c.id] ?? b.c.id, store.lasts[a.c.id] ?? a.c.id) ? 1 : -1) : 0))
     .slice(0, 10)
-    .map(({ c, here, guild }) => ({ key: c.id, label: plain(c.name ?? ''), hint: [threads.has(c) && projects.get(c.parent_id ?? ''), !here && servers.get(guild)].filter(Boolean).join(' · ') || undefined, insert: `<#${c.id}> `, glyph: threads.has(c) ? <Icon name="thread" size={16} /> : '#' }))
+    .map(({ c, here, guild }) => ({ key: c.id, label: plain(c.name ?? ''), hint: sideBySide([threads.has(c) && projects.get(c.parent_id ?? ''), !here && servers.get(guild)]) || undefined, insert: `<#${c.id}> `, glyph: threads.has(c) ? <Icon name="thread" size={16} /> : '#' }))
 }
 
 // The @, # or : word the caret is in, if any.
@@ -2011,7 +2013,8 @@ export function Composer({
     pickWay(channelId, next)
   }
   const modeWords = modeNow && { add: 'Add a message for', queue: 'Queue a message to', fork: 'Ask in a fork of' }[modeNow]
-  const fittedPlaceholder = useFittedLine(modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder, textarea, phone)
+  // Its edge would take the first letters of a name from right to left, and not the last.
+  const fittedPlaceholder = useFittedLine(modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder, textarea, phone || !!directionOf(placeholder))
 
   // The + menu: attach, schedule and record from one place, like Discord's.
   const attach = useRef<HTMLButtonElement>(null)
@@ -2565,7 +2568,7 @@ export function Composer({
       )}
       {uploads.some((u) => u.unsaved) && (
         <ul className="upload-reasons" role="status" aria-label="Unsaved attachments">
-          {uploads.filter((u) => u.unsaved).map((u) => <li key={u.key}><Icon name="warn" size={14} /><span><strong>{u.name}</strong>: Not yet saved. Keep this window open.</span></li>)}
+          {uploads.filter((u) => u.unsaved).map((u) => <li key={u.key}><Icon name="warn" size={14} /><span><strong dir="auto">{u.name}</strong>: Not yet saved. Keep this window open.</span></li>)}
         </ul>
       )}
       {/* Why each failed file failed, in the hub's words: a finger has no hover to read it from. */}
@@ -2575,7 +2578,7 @@ export function Composer({
             <li key={u.key}>
               <Icon name="warn" size={14} />
               <span>
-                <strong>{u.name}</strong>: {u.error}
+                <strong dir="auto">{u.name}</strong>: {u.error}
               </span>
             </li>
           ))}
@@ -2605,7 +2608,7 @@ export function Composer({
         {replyTo && (
           <div className="footer-line reply-bar" data-row-action="">
             <span>
-              Replying to <strong style={{ color: messageAuthorColor(hub, store.channel(channelId), replyTo.author) }}>{shownAuthor(hub, channelId, replyTo.author)}</strong>
+              Replying to <strong dir="auto" style={{ color: messageAuthorColor(hub, store.channel(channelId), replyTo.author) }}>{shownAuthor(hub, channelId, replyTo.author)}</strong>
             </span>
             {replyTo.author.id !== hub?.me.id && (
               <button className={`reply-ping${replyPing ? ' on' : ''}`} aria-pressed={replyPing} onClick={() => onReplyPing(!replyPing)} title={replyPing ? 'Click to disable pinging the original author.' : 'Click to enable pinging the original author.'}>
@@ -2632,8 +2635,8 @@ export function Composer({
             {suggestions.map((s, index) => (
               <button key={s.key} role="option" aria-selected={index === suggestPick} className={`slash-item${index === suggestPick ? ' on' : ''}`} onMouseEnter={() => setSuggestPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseSuggestion(s)}>
                 {s.glyph && <span className={`suggest-glyph${token?.trigger === ':' ? ' emoji' : ''}`}>{token?.trigger === ':' ? emojify(String(s.glyph)) : s.glyph}</span>}
-                <span className="slash-name">{s.label}</span>
-                {s.hint && <span className="muted">{s.hint}</span>}
+                <span className="slash-name" dir="auto">{s.label}</span>
+                {s.hint && <span className="muted" dir="auto">{s.hint}</span>}
               </button>
             ))}
           </div>
@@ -2776,6 +2779,7 @@ export function Composer({
               // the press, the box fell to the foot under the held finger and the bin went 300 pt from it
               // (the mic from y 570 to 893 within 0.35 s), so a slide to it missed.
               <textarea
+                dir="auto"
                 ref={textarea}
                 data-guild={guildId}
                 data-recording={recording || undefined}

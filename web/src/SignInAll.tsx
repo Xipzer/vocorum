@@ -8,6 +8,7 @@ import { listed } from './account-actions.ts'
 import { awayNow, awayState, useComputer } from './computer-away.ts'
 import { usePlans } from './dashboard-reports.ts'
 import { Dialog } from './Dialog.tsx'
+import { inSentence } from './direction.ts'
 import { FormError } from './ErrorNote.tsx'
 import { useGuest } from './guests/frames.ts'
 import { MachineFace } from './MachineFace.tsx'
@@ -33,7 +34,7 @@ export function signInWhere(a: PlanAccount, name: string) {
   const one = missing.length === 1 ? missing[0]! : undefined
   return {
     missing, there,
-    label: one ? `Sign In on ${machineName(one)}` : 'Sign In on All Computers',
+    label: one ? `Sign In on ${inSentence(machineName(one))}` : 'Sign In on All Computers',
     sub: one ? awayNow(one) : `Not signed in on ${listed(missing)}`,
     run: () => host.open?.({ id: a.id, name, machines, signedIn: machines.filter(signedIn) }),
   }
@@ -76,7 +77,7 @@ function SignInAll({ spec, onClose }: { spec: Open; onClose: () => void }) {
   const field = at !== null && page?.paste !== false && (!catching || iosApp())
   return (
     <Dialog
-      title={missing.length === 1 ? `Sign in on ${nameOf(missing[0]!)}` : 'Sign in on all computers'}
+      title={missing.length === 1 ? `Sign in on ${inSentence(nameOf(missing[0]!))}` : 'Sign in on all computers'}
       sub={name}
       className="key-limit"
       onClose={onClose}
@@ -86,7 +87,7 @@ function SignInAll({ spec, onClose }: { spec: Open; onClose: () => void }) {
         <button type="button" className={`button${opened ? '' : ' success'}`} disabled={!page || !asks} onClick={run.open}>{opened ? 'Open again' : 'Open page'}</button>
       </> : follows ? <>
         <button type="button" className="button" onClick={close}>Done</button>
-        <button type="button" className="button success" onClick={run.on}>{`Go on with ${nameOf(follows)}`}</button>
+        <button type="button" className="button success" onClick={run.on}>{`Go on with ${inSentence(nameOf(follows))}`}</button>
       </> : <button type="button" className="button success" onClick={close}>Done</button>}
     >
       <div className="field usage-limit sign-all">
@@ -105,11 +106,11 @@ function SignInAll({ spec, onClose }: { spec: Open; onClose: () => void }) {
 function SignRow({ machine, row, name, other, again }: { machine: string; row: Row; name: string; other: (id: string) => string | undefined; again?: () => void }) {
   const it = useComputer(machine), off = row.sign === 'next' && it?.online === false
   const bad = row.sign === 'failed' || row.sign === 'other'
-  const why = row.sign === 'other' ? `Signed in as ${(row.account && other(row.account)) ?? 'another account'}` : row.why ?? 'Not signed in'
+  const why = row.sign === 'other' ? `Signed in as ${inSentence((row.account && other(row.account)) ?? 'another account')}` : row.why ?? 'Not signed in'
   return (
     <div className="usage-limit-row" data-sign={off ? 'off' : row.sign}>
       <MachineFace machine={machine} named />
-      <span>{name}{(bad || row.why) && <small className="sign-why">{why}</small>}</span>
+      <span><bdi>{name}</bdi>{(bad || row.why) && <small className="sign-why">{why}</small>}</span>
       {bad ? <button type="button" className="button small" disabled={!again} aria-label={`Try again on ${name}`} onClick={again}>Try again</button>
         : <span className="sign-says" role="status">{off ? awayState(it) : row.sign === 'next' ? 'Next' : <WaitLine done={row.sign === 'done'}>{row.sign === 'done' ? 'Signed in' : row.sign === 'checks' ? 'Signing in' : 'Approve in the browser'}</WaitLine>}</span>}
     </div>

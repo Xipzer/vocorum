@@ -17,6 +17,7 @@ import { notMade, shares, taken, useChannelAgent, type AgentPlan } from './chann
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
+import { inSentence } from './direction.ts'
 
 /** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
@@ -91,7 +92,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
   return (
     <Dialog
       title={`Create ${what}`}
-      sub={given && !category ? `in ${given.name ?? ''}` : undefined}
+      sub={given && !category ? `in ${inSentence(given.name ?? '')}` : undefined}
       className="create-channel"
       onClose={() => { cancel(); onClose() }}
       onSubmit={create}
@@ -114,7 +115,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
       )}
       <label className="field">
         <span className="field-label">{what} Name</span>
-        <input value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
+        <input dir="auto" value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
       </label>
       {!category && categories && (
         <label className="field">

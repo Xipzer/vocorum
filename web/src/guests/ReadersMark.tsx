@@ -8,6 +8,7 @@ import { sessionActions } from '../session-actions.ts'
 import { below, type SheetAction, type SheetSpec } from '../Sheet.tsx'
 import { store } from '../store.ts'
 import { shareApi, useReaders, type Reader } from './guests.ts'
+import { inSentence } from '../direction.ts'
 
 export function ReadersMark({ id, onSheet }: { id: string; onSheet: (spec: SheetSpec) => void }) {
   const readers = useReaders(id)
@@ -24,7 +25,7 @@ export function ReadersMark({ id, onSheet }: { id: string; onSheet: (spec: Sheet
   }
   const [first, ...more] = readers
   if (!first) return null
-  const label = more.length === 0 ? `${first.name} reads this` : more.length === 1 ? `${first.name} and ${more[0]!.name} read this` : `${first.name} and ${more.length} others read this`
+  const label = more.length === 0 ? `${inSentence(first.name)} reads this` : more.length === 1 ? `${inSentence(first.name)} and ${inSentence(more[0]!.name)} read this` : `${inSentence(first.name)} and ${more.length} others read this`
   const page = sessionActions.person
   const pages: SheetAction[] = page ? readers.map((r) => ({ label: r.name, art: <Avatar id={r.user_id} name={r.name} size="inline" />, chevron: true, run: () => page(r.user_id) })) : []
   const stops: SheetAction[] = readers.map((r) => ({ label: `Stop Sharing with ${r.name}`, icon: 'eyeOff', red: true, run: () => void stop(r) }))
@@ -44,7 +45,7 @@ export function ReadersRows({ id }: { id: string }) {
   return (
     <div className="settings-list readers-rows">
       {readers.map((r) => {
-        const inside = <><Avatar id={r.user_id} name={r.name} size="inline" /><span className="settings-label">{r.name} reads this</span></>
+        const inside = <><Avatar id={r.user_id} name={r.name} size="inline" /><span className="settings-label">{inSentence(r.name)} reads this</span></>
         return page ? <button key={r.user_id} type="button" className="settings-list-row" onClick={() => page(r.user_id)}>{inside}<Icon name="chevron" size={18} /></button>
           : <div key={r.user_id} className="settings-list-row">{inside}</div>
       })}

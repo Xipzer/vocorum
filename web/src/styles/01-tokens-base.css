@@ -819,6 +819,8 @@ html {
    under it Chromium loads no picture that waits until it is near the screen.) */
 body {
   position: relative;
+  /* The page stays from left to right: a name from right to left (dir="auto") keeps its place in its row, at its icon. */
+  text-align: left;
 }
 button {
   font: inherit;

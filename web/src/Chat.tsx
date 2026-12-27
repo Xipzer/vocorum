@@ -104,6 +104,7 @@ import { parsePermission } from '../../src/permission-ask.ts'
 import { memberRows, RequestCard } from './Panels.tsx'
 import type { HubRequest } from './api.ts'
 import { haptic } from './haptics.ts'
+import { Led } from './Led.tsx'
 import { cutTo } from '../../src/signs.ts'
 
 const NO_REQUESTS: HubRequest[] = []
@@ -172,6 +173,7 @@ import { pressable } from './pressable.ts'
 import { MessagePlace } from './video-copy.ts'
 import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 import { fits } from './window-fits.ts'
+import { directionOf, inSentence, sideBySide } from './direction.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -518,7 +520,7 @@ function ThoughtLine({ thought, children }: { thought: ThoughtStep; children?: R
     <div className={`subtext step-line step-thought${thought.live ? ' live' : ''}`} onClick={byWords}>
       <span className="step-glyph"><Icon name="bulb" size={14} />{' '}</span>
       {time && <><span className="step-tool">{time}</span>{' '}</>}
-      <em>{thought.headline || (thought.live ? 'Thinking' : 'Thought')}</em>
+      <em dir={directionOf(thought.headline)}>{thought.headline || (thought.live ? 'Thinking' : 'Thought')}</em>
       {children}
     </div>
   )
@@ -533,7 +535,7 @@ function VoiceWords({ words, files = 0 }: { words: string; files?: number }) {
   return (
     <details ref={details} className="voice-words">
       <summary className="steps" onClick={foldTheirs}><Icon name="chevron" size={14} />Transcript</summary>
-      <div className="unfolds"><div className="voice-transcript"><SpokenWords text={words} files={files} /></div></div>
+      <div className="unfolds"><div className="voice-transcript" dir={directionOf(words)}><SpokenWords text={words} files={files} /></div></div>
     </details>
   )
 }
@@ -692,7 +694,7 @@ const Steps = memo(function Steps({ messages, after, before, ctx: given, render,
         <b>
           {lines.length} {lines.length === 1 ? 'step' : 'steps'}
         </b>
-        <span className="what">{summary}</span>
+        <span className="what" dir="auto">{summary}</span>
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
         <div className="unfolds">
@@ -754,16 +756,16 @@ function systemLine(message: Message, who: ReactNode, otherName: ReactNode, plac
     case 10:
     case 11: {
       const times = Number(message.content) > 1 ? <> <strong>{message.content}</strong> times</> : null
-      const tier = message.type > 8 ? <> {guildName} has achieved <strong>Level {message.type - 8}!</strong></> : null
+      const tier = message.type > 8 ? <> {inSentence(guildName)} has achieved <strong>Level {message.type - 8}!</strong></> : null
       return { icon: 'boost', tone: 'boost', text: <>{who} just boosted the server{times}!{tier}</> }
     }
     case 12:
-      return { icon: 'join', text: <>{who} has added <strong>{plain(message.content, ctx.userName, ctx.channelName)}</strong> to this channel. Its most important updates will show up here.</> }
+      return { icon: 'join', text: <>{who} has added <strong dir="auto">{plain(message.content, ctx.userName, ctx.channelName)}</strong> to this channel. Its most important updates will show up here.</> }
     case 46: {
       const field = (key: string) => message.embeds[0]?.fields?.find((f) => f.name === key)?.value
       const question = field('poll_question_text')
       const victor = field('victor_answer_text')
-      return { icon: 'poll', text: <>{who}'s poll <strong>{question ?? ''}</strong> has closed.{victor ? <> <strong>{victor}</strong> won.</> : null}</> }
+      return { icon: 'poll', text: <>{who}'s poll <strong dir="auto">{question ?? ''}</strong> has closed.{victor ? <> <strong dir="auto">{victor}</strong> won.</> : null}</> }
     }
   }
   return null
@@ -999,7 +1001,7 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
 function WriterThread({ id, at, ctx }: { id: string; at: string; ctx?: MarkdownContext }) {
   const name = useStore((d) => writerThread(d.state, { thread: id })), press = useLinkPress(ctx, { url: `${location.origin}/#/c/${id}/${at}`, channelId: id })
   if (!name) return null
-  return <a className="mention writer-thread" data-tag={`<#${id}>`} href={`#/c/${id}/${at}`} title={`From ${plain(name)}, at that time`} dir="auto" {...press}><Icon name="linked" size={12} /><span>{emojify(plain(name))}</span></a>
+  return <a className="mention writer-thread" data-tag={`<#${id}>`} href={`#/c/${id}/${at}`} title={`From ${plain(name)}, at that time`} dir="auto" {...press}><Icon name="linked" size={12} /><span dir="auto">{emojify(plain(name))}</span></a>
 }
 
 // One that calls him is for him: it stands whole, as any message.
@@ -1053,7 +1055,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
       <span className="author-avatar" onClick={author ? openProfile : undefined} onContextMenu={openMenu}>
         <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} machine={writerMachine(message.author, botName)} />
       </span>
-      <span className="author" onContextMenu={openMenu} {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={writerMachine(message.author, botName) ? (message.author.global_name ?? message.author.username) : undefined}>
+      <span className="author" dir="auto" onContextMenu={openMenu} {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={writerMachine(message.author, botName) ? (message.author.global_name ?? message.author.username) : undefined}>
         <E>{name}</E>
       </span>
       {message.author.bot && <BotTag />}
@@ -1479,7 +1481,7 @@ const MessageItem = memo(function MessageItem({
   // is about): in their name's colour here, as the message head's. A bot's is its machine's.
   const named = (id: string, text: ReactNode, machine?: string | null) => {
     const color = facts.nameColor(id, machine)
-    return <strong style={color ? { color } : undefined}>{text}</strong>
+    return <strong dir="auto" style={color ? { color } : undefined}>{text}</strong>
   }
   const who = named(message.author.id, name, writerMachine(message.author, botName))
   // The reply to a command a control ran for him: its picker opens by itself, once.
@@ -1848,7 +1850,7 @@ const MessageItem = memo(function MessageItem({
       onText={(text) => { invalidateApproval(); setEditing(text); keepTyping(text) }}
       onSave={() => void saveEdit(editing)} onCancel={() => void cancelEdit()} before={<>
       {otherEdit && <div className="send-waiting" role="status">
-        <span>Message changed. Current text: {displayText(message.content)}</span>
+        <span>Message changed. Current text: {inSentence(displayText(message.content))}</span>
         <button type="button" className="link-button" disabled={saving || !writable} onClick={() => { setEditBase(revision); invalidateApproval() }}>Keep my correction</button>
       </div>}
       {!writable && <div className="subtext" role="status">{unseen ? 'Another correction is saved. Copy your words before cancelling to review it.' : replaced ? 'This queue item is no longer available to edit. Your words are kept here.' : 'You can’t save this edit here right now.'}</div>}
@@ -1874,7 +1876,7 @@ const MessageItem = memo(function MessageItem({
                 <Avatar id={reference.author.id} name={authorName(bots, reference.author, writerMachine(reference.author, botName))} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} machine={writerMachine(reference.author, botName)} />
               </span>
               {named(reference.author.id, <>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, writerMachine(reference.author, botName))}</>, writerMachine(reference.author, botName))}
-              <span className="reply-text">{lineOf(summary(reference, ctx.userName, ctx.channelName))}</span>
+              <span className="reply-text" dir="auto">{lineOf(summary(reference, ctx.userName, ctx.channelName))}</span>
               {isVoiceNote(reference) ? <Icon name="mic" size={16} className="reply-media" /> : !reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
             </span>
           </div>
@@ -1901,7 +1903,7 @@ const MessageItem = memo(function MessageItem({
         {spoken && <div className="voice-note-label"><VoiceMark key={message.id} message={message} />Voice note</div>}
         <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} went={wentOn(message.content)} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript" dir={directionOf(message.content)}><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} went={wentOn(message.content)} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <RelayedWords said={said} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -1914,13 +1916,13 @@ const MessageItem = memo(function MessageItem({
         {player && !message.voice_note && message.content && <Markdown text={message.content} ctx={ctx} />}
         {player && <NotePlayer of={JSON.stringify([channelId, rowKey(message.id), message.author.id, sentPicture(player.url) ?? player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
         {/* Under the note, so the words that come later do not move it. */}
-        {player && message.voice_note && !foldTranscript && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>}
+        {player && message.voice_note && !foldTranscript && message.content && <div className="voice-transcript" dir={directionOf(message.content)}><PlainWords text={message.content} /></div>}
         {foldTranscript && <VoiceWords words={message.content} />}
         {spoken && !player && (message.voice_note || attachments.length > 0) && (
           <div className="voice-unavailable" role="status">Recording unavailable</div>
         )}
         {message.not_shared?.length ? <NotShared what={message.not_shared} /> : null}
-        {message.heard && (message.heard.length > HEARD_WHOLE ? <VoiceWords words={message.heard} files={withNote?.length} /> : <div className="voice-transcript"><SpokenWords text={message.heard} files={withNote?.length ?? 0} /></div>)}
+        {message.heard && (message.heard.length > HEARD_WHOLE ? <VoiceWords words={message.heard} files={withNote?.length} /> : <div className="voice-transcript" dir={directionOf(message.heard)}><SpokenWords text={message.heard} files={withNote?.length ?? 0} /></div>)}
         <Attachments numbered={(message.voice_marks?.length && withNote) || undefined} attachments={withNote ?? (spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments)} ctx={ctx} posted={posted} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
         {message.poll && <PollCard key={message.id} initial={message.poll} channel={message.channel_id} message={message.id} readOnly={reads || !!message.origin || !!message.discord_echo} />}
@@ -1946,7 +1948,7 @@ const MessageItem = memo(function MessageItem({
         {mine && (message.local ? message.local_failed === undefined && !waits && !goesUp && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {(components || ask || resume || note) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {away && <AnswersAway machine={away} />}
-        {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <ErrorNote className="interaction-failed">{pressFailed.why ?? `${name} didn't respond in time`}</ErrorNote>}
+        {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <ErrorNote className="interaction-failed">{pressFailed.why ?? `${inSentence(name)} didn't respond in time`}</ErrorNote>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void orNotDone(api.dismissReply(channelId, message.id), 'Not dismissed.').then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
           <div ref={pills} className="reactions" {...focusHome}>
@@ -2184,7 +2186,7 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
       <button className="link-button" onClick={() => setOpen(reviewing ? null : { id, saved, unfinished })}>{reviewing ? 'Close' : 'Review edit'}</button>
       {reviewing && <button className="link-button" onClick={() => void discard()}>Discard edit</button>}
       </div>
-      {reviewing && <div className="edit-box"><textarea aria-label="Saved correction" readOnly rows={Math.min(8, words.text.split('\n').length + 1)} value={words.text} /></div>}
+      {reviewing && <div className="edit-box"><textarea dir="auto" aria-label="Saved correction" readOnly rows={Math.min(8, words.text.split('\n').length + 1)} value={words.text} /></div>}
       {reviewing && open.failed && <ErrorNote {...(open.failed === 'kept' && { retry: () => void discard() })}>{open.failed === 'kept' ? 'Couldn’t discard the saved edit' : 'Not discarded: it changed in another window'}</ErrorNote>}
     </div>
   })
@@ -2217,8 +2219,8 @@ function PlainMessage({ message, name }: { message: Message; name: string }) {
     <LineRow message={message} className="message system">
       <Icon name="warn" size={16} />
       <span className="system-rename">
-        <strong>{name}</strong>{' '}
-        <span style={{ whiteSpace: 'pre-wrap' }}>{hideSpoilers(displayText(messageWords(message)))}</span>{' '}
+        <strong dir="auto">{name}</strong>{' '}
+        <span dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{hideSpoilers(displayText(messageWords(message)))}</span>{' '}
         <em>Some of this message could not be shown.</em>
       </span>
       <SystemTime timestamp={message.timestamp} />
@@ -2259,7 +2261,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
       <Icon name="threadCrumb" size={14} />
       <div className="clip">
         <span>
-          {who} started a thread{threadName && <>: <strong>{threadName}</strong></>}.<SeeAll what="threads" open={() => sessionActions.threads?.(message.channel_id)} />
+          {who} started a thread{threadName && <>: <strong dir="auto">{threadName}</strong></>}.<SeeAll what="threads" open={() => sessionActions.threads?.(message.channel_id)} />
         </span>
         <SystemTime timestamp={message.timestamp} />
         {id && (thread || !known) && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
@@ -2318,7 +2320,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
     >
       <span className="thread-card-name">
         <i className={`st ${shownState(session)}`} />
-        <span>{name}</span>
+        <span dir="auto">{name}</span>
         {/* Discord's "37 Messages ›"; its iPhone app shows the number alone, and says the word to a reader. */}
         <span className="thread-card-count num" aria-label={count ? `${count} ${count === 1 ? 'Message' : 'Messages'}` : undefined}>
           <span>{count ? <>{count}<span className="thread-card-word"> {count === 1 ? 'Message' : 'Messages'}</span></> : 'Open'}</span>
@@ -2329,10 +2331,10 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
         {author && state && <span className="thread-card-author" style={{ color: authorColor(state, thread, author.id, machine) }}>
           <Avatar id={author.id} name={label} machine={machine} size="inline" version={author.avatar} />
           {author.bot && <BotTag />}
-          <span>{label}</span>
+          <span dir="auto">{label}</span>
         </span>}
         {/* Discord's: the newest message's words; an agent's last step when the hub gave none. */}
-        {words && <span className="thread-card-last">{isRunFooter(content) ? <em>{words}</em> : words}</span>}
+        {words && <span className="thread-card-last" dir={directionOf(words)}>{isRunFooter(content) ? <em>{words}</em> : words}</span>}
         {age && <span className="muted num">{age}</span>}
         {!words && !last && <span className="thread-card-last quiet">There are no recent messages in this thread.</span>}
       </span>
@@ -2350,7 +2352,7 @@ export function SearchField({ onSearch, guildId }: { onSearch: () => void; guild
     // The search panel puts its field over this one while it is open (SearchPage.tsx).
     <div className="header-search desk-only">
       <button className="search-field" onClick={onSearch} aria-label="Search messages" title={`Search (${isMac ? '⌘F' : 'Ctrl F'})`}>
-        <span className="search-label">{guild ? `Search ${guild}` : 'Search'}</span>
+        <span className="search-label">{guild ? <Led lead="Search " text={guild} /> : 'Search'}</span>
         <Icon name="search" size={16} />
       </button>
     </div>
@@ -2537,7 +2539,7 @@ function feedItems(list: Message[]): FeedItem[] {
 
 const clip = (text: string, n: number) => (text.length > n ? `${cutTo(text, n - 1).trimEnd()}…` : text)
 // Discord's iPhone app names a thread in quotes; a long name loses its end and the closing quote.
-const threadQuote = (title: string) => `"${title.length > 22 ? clip(title, 22) : `${title}"`}`
+const threadQuote = (title: string) => `"${title.length > 22 ? inSentence(clip(title, 22)) : `${inSentence(title)}"`}`
 
 // The output panel: the newest pinned bot message, kept on top and updated in place.
 function usePanel(channelId: string, output: boolean) {
@@ -2560,7 +2562,7 @@ function ClickedMarker({ label, style, at, arriving, pressed }: { label: string;
     <div className={`clicked-marker ${tone}${arriving ? ' arriving' : ''}${arriving && pressed ? ' pressed' : ''}`}>
       <Icon name="check" size={14} />
       <span>Chose</span>
-      <span className="clicked-label">{label}</span>
+      <span className="clicked-label" dir="auto">{label}</span>
       {at && <time className="clicked-at" dateTime={at} title={stamp(at)}>{clock(at)}</time>}
     </div>
   )
@@ -2604,7 +2606,7 @@ function Thinking({ name, since }: { name: string; since: string }) {
   }, [late, deadline])
   return late
     ? <div className="thinking failed"><Icon name="warn" size={16} />The application did not respond</div>
-    : <div className="thinking" role="status"><WorkingDots /><em>{name} is thinking…</em></div>
+    : <div className="thinking" role="status"><WorkingDots /><em>{inSentence(name)} is thinking…</em></div>
 }
 
 // How long the run has gone, from its own start (working.ts), never from its last message or
@@ -2665,13 +2667,13 @@ function RunPart({ work, says, watch, sleep, ends }: { work: Work; says: Says; w
   return <>
     <span className="run-mark" data-tip={says === 'background' ? 'In the background' : undefined}><WorkingDots />{isMark(says) && <svg className={`run-end ${says}`} viewBox="0 0 18 14"><path pathLength="1" d={RUN_END[says]} /></svg>}</span>
     {says === 'background' ? <BackgroundWords sleep={sleep} ends={ends} /> : <span className="num run-words">
-      <strong>{together(names.current)}</strong> {are(names.current)} working<WorkingFor work={work} line={watch} going={going} />
+      <strong>{together(names.current.map(inSentence))}</strong> {are(names.current)} working<WorkingFor work={work} line={watch} going={going} />
       {drawn && <span ref={also} className="fades" data-gone={!typing || undefined}> · {typed.current}</span>}
     </span>}
   </>
 }
 const are = (names: string[]) => (names.length > 1 ? 'are' : 'is')
-const whoTypes = (names: string[]) => (names.length > 3 ? 'Several people are typing' : <><strong>{together(names)}</strong> {are(names)} typing</>)
+const whoTypes = (names: string[]) => (names.length > 3 ? 'Several people are typing' : <><strong>{together(names.map(inSentence))}</strong> {are(names)} typing</>)
 
 // Above the message box: who is working or typing, else when the agent sleeps until, else what is
 // scheduled here. The line lies over room the chat keeps for it at its end (.status-room), so it
@@ -2758,7 +2760,7 @@ function stillList(pane: HTMLElement, done: () => void) {
 
 const undrawn = (m: Message) => Boolean(m.board_carrier) || (m.type === 21 && !m.content)
 
-const CrumbName = ({ name, channel }: { name: string; channel?: Channel }) => <><Icon name={channel ? channelIcon(channel) : 'hash'} size={18} /><span className="crumb-parent-label">{name}</span></>
+const CrumbName = ({ name, channel }: { name: string; channel?: Channel }) => <><Icon name={channel ? channelIcon(channel) : 'hash'} size={18} /><span className="crumb-parent-label" dir="auto">{name}</span></>
 
 export function Chat({
   channel,
@@ -2953,7 +2955,7 @@ export function Chat({
       at,
       plain: true,
       title,
-      subtitle: [inName ? `#${inName}` : null, topic].filter(Boolean).join(' · ') || undefined,
+      subtitle: sideBySide([inName ? `#${inName}` : null, topic]) || undefined,
       groups: [
         [
           ...(isThread && !dm ? [...giveAction(channel, at, open), ...passAction(channel, at, open)] : []),
@@ -4242,6 +4244,7 @@ export function Chat({
         <div className="chat-titles">
           {renaming !== null ? (
             <input
+              dir="auto"
               ref={nameField}
               className="rename"
               maxLength={100}
@@ -4267,7 +4270,7 @@ export function Chat({
               {inName && !split && (
                 <>
                   {parent
-                    ? <a className="crumb-parent desk-only wide-only" href={`#/c/${parent.id}`} title={`Go to #${inName}`}><CrumbName name={inName} channel={parent} /></a>
+                    ? <a className="crumb-parent desk-only wide-only" href={`#/c/${parent.id}`} title={`Go to ${inSentence(`#${inName}`)}`}><CrumbName name={inName} channel={parent} /></a>
                     : <span className="crumb-parent desk-only wide-only"><CrumbName name={inName} /></span>}
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
@@ -4294,7 +4297,7 @@ export function Chat({
                 ) : (
                   <Icon name={isThread ? 'threadCrumb' : channelIcon(channel)} size={isThread ? 20 : 18} className="title-icon" />
                 )}
-                <span className="title-text"><E>{title}</E></span>
+                <span className="title-text" dir="auto"><E>{title}</E></span>
                 {/* A phone's header, as Discord's: "# motion-test ›", a tap opens the options. */}
                 <Icon name="chevron" size={16} className="title-more" />
               </button>
@@ -4304,10 +4307,10 @@ export function Chat({
           {!topic && !isThread && !dm && <OnlineHere channel={channel} />}
           {((topic && !isThread) || (isThread && (inName || channel.role_line))) && (
             <span className="chat-sub">
-              {isThread && inName && <span className="sub-parent">{inName}</span>}
+              {isThread && inName && <span className="sub-parent" dir="auto">{inName}</span>}
               {topic && !isThread && <ChannelTopic topic={topic} />}
               {/* A thread's role line stands where a channel's topic does. */}
-              {isThread && channel.role_line && <span className="sub-topic sub-role">{channel.role_line}</span>}
+              {isThread && channel.role_line && <span className="sub-topic sub-role" dir="auto">{channel.role_line}</span>}
             </span>
           )}
         </div>
@@ -4493,16 +4496,16 @@ export function Chat({
           {entry && !entry.initialPending && !entry.initialFailed && !entry.hasMore && dm && (
             <div className="channel-start dm-start">
               <DmAvatar channel={channel} size="panel" />
-              <h2>{title}</h2>
-              <span className="dm-start-user">{channel.machine ? 'Agent' : dmWith?.username}</span>
+              <h2 dir="auto">{title}</h2>
+              <span className="dm-start-user" dir="auto">{channel.machine ? 'Agent' : dmWith?.username}</span>
               <p>
                 {channel.machine ? (
                   <>
-                    Direct messages from the agent on <b>{title}</b> show here.
+                    Direct messages from the agent on <b dir="auto">{title}</b> show here.
                   </>
                 ) : (
                   <>
-                    This is the beginning of your direct message history with <b>{title}</b>.
+                    This is the beginning of your direct message history with <b dir="auto">{title}</b>.
                   </>
                 )}
               </p>
@@ -4511,7 +4514,7 @@ export function Chat({
           {entry && !entry.initialPending && !entry.initialFailed && !entry.hasMore && !dm && (
             <ChannelStart channel={channel} title={title} topic={topic} parentName={inName ?? undefined} firstRun={firstRun && !split?.headless}
               started={list[0] && !owner ? when(list[0].timestamp) : undefined}
-              startedBy={owner && <b style={{ color: facts.nameColor(owner.id, writerMachine(owner, botName)) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
+              startedBy={owner && <b dir="auto" style={{ color: facts.nameColor(owner.id, writerMachine(owner, botName)) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
           )}
           {gapBars.get(-1)?.map(gapBar)}
           </>}
@@ -4628,7 +4631,7 @@ export function Chat({
             <Profiler id="composer" onRender={rendered}>
               <Composer
                 channelId={channel.id}
-                placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? (isPhone() ? threadQuote(title) : `"${title}"`) : `#${channel.name ?? ''}`}`}
+                placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? inSentence(`@${title}`) : isThread ? (isPhone() ? threadQuote(title) : `"${inSentence(title)}"`) : inSentence(`#${channel.name ?? ''}`)}`}
                 commands={commands}
                 channels={state.channels.filter((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === (channel.guild_id ?? state.guild.id) && can(P.VIEW_CHANNEL, c)).map((c) => ({ id: c.id, name: c.name ?? '' }))}
                 replyTo={replyTo}

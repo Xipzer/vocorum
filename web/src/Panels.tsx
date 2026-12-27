@@ -98,6 +98,7 @@ import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
 import { fits } from './window-fits.ts'
 import { cutTo, firstSign } from '../../src/signs.ts'
+import { directionOf, inSentence, sideBySide } from './direction.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -116,7 +117,7 @@ export function useWhere() {
     const channel = store.channel(found.id) ?? found
     const parent = channel.parent_id ? state?.channels.find((c) => c.id === channel.parent_id) : undefined
     const name = plain(channel.name ?? '')
-    return parent && parent.type !== 4 ? `#${parent.name} › ${name}` : `#${name}`
+    return parent && parent.type !== 4 ? sideBySide([`#${parent.name}`, name], ' › ') : `#${name}`
   }
 }
 
@@ -168,7 +169,7 @@ export function Snippet({ text, source, userName, channelName }: { text: string;
     return i % 2 ? <mark key={i}>{value}</mark> : value
   }
   return (
-    <span className="snippet">
+    <span className="snippet" dir="auto">
       {parts.map(render)}
     </span>
   )
@@ -386,7 +387,7 @@ export function Panel({ back, ...rest }: Parameters<typeof PanelFrame>[0] & { ba
       <button type="button" className="icon-button" onClick={back.run} aria-label={back.label} title={back.label}>
         <Icon name="back" />
       </button>
-      <span className="panel-here-name" title={typeof rest.title === 'string' ? rest.title : undefined}>{rest.title}</span>
+      <span className="panel-here-name" dir="auto" title={typeof rest.title === 'string' ? rest.title : undefined}>{rest.title}</span>
     </span>
   ) : rest.title
   const props = { ...rest, title }
@@ -720,7 +721,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
               <div className="result-head">
                 <AuthorAvatar author={m.author} channel={store.channel(channelId)} name={author} size="inline" />
                 <span className="pin-by">
-                  <b style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
+                  <b dir="auto" style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
                   <span className="num">{when(m.timestamp)}</span>
                 </span>
                 <span className="pin-actions">
@@ -733,7 +734,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
               {/* As Discord's: the words, then what the message carries, shown and not named. */}
               <div className="pin-body">
                 {m.content && <div className="pin-text"><Markdown text={m.content} limit={600} ctx={ctx} /></div>}
-                {!m.content && (messageWords(m) || !(m.attachments?.length || m.embeds?.length)) && <span className="muted">{summary(m)}</span>}
+                {!m.content && (messageWords(m) || !(m.attachments?.length || m.embeds?.length)) && <span className="muted" dir="auto">{summary(m)}</span>}
                 {Boolean(m.attachments?.length || m.embeds?.length) && (
                   <div className="pin-media">
                     <Attachments attachments={listedFiles(m)} flags={m.flags} ctx={ctx} single={PIN_PICTURE} />
@@ -1040,13 +1041,13 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
             <i className={`st ${unread ? 'waiting' : 'idle'}`} />
             <span className="ov-title">
               <span className="mention-by">
-                <span className="ov-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</span>
+                <span className="ov-author" dir="auto" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</span>
                 <time className="ov-age title-age num" dateTime={m.message.timestamp}>{when(m.message.timestamp)}</time>
               </span>
-              <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
+              <span className="ov-where">{sideBySide([server, where(m.channel)])}</span>
             </span>
           </span>
-          <span className="ov-line">{summary(m.message)}</span>
+          <span className="ov-line" dir="auto">{summary(m.message)}</span>
         </button>
       </NotificationRow>
     </TextRow>
@@ -1115,22 +1116,22 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
       ]}>
         <button className="cm-main" aria-expanded={open} onClick={() => setOpen(!open)}>
           <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
-          <b className="cm-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</b>
+          <b className="cm-author" dir="auto" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</b>
           {!desktop && meta}
-          <span className="cm-text">{lineOf(firstLine(m.message.content) || summary(m.message))}</span>
+          <span className="cm-text" dir="auto">{lineOf(firstLine(m.message.content) || summary(m.message))}</span>
         </button>
         {desktop && meta}
       </NotificationRow>
       {open && (
         <div className="cm-full">
-          <p className="cm-body">{fullText(m.message)}</p>
+          <p className="cm-body" dir="auto">{fullText(m.message)}</p>
           {fold.rest.length > 0 && (
             <ul className="cm-repeats" aria-label="Earlier">
               {fold.rest.map((x) => (
                 <li key={x.message.id}>
                   <TextRow as="button" says={() => wordsOf(x.message)} className="cm-repeat" onClick={() => jump(x)} onContextMenu={menuOf(x, unread(x))}>
                     <time className="num" dateTime={x.message.timestamp}>{when(x.message.timestamp)} {clock(x.message.timestamp)}</time>
-                    <span>{firstLine(x.message.content)}</span>
+                    <span dir="auto">{firstLine(x.message.content)}</span>
                   </TextRow>
                 </li>
               ))}
@@ -1166,8 +1167,8 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
           onDismiss && { id: 'dismiss', label: 'Dismiss All', icon: 'close', tone: 'destructive', run: () => onDismiss(items) },
         ]}>
           <span className="cm-where">
-            <span className="cm-place">{isDm(channel) ? `@${dmName(store.channel(channel.id) ?? (channel as Channel), store.data.state?.me.id ?? '')}` : where(channel)}</span>
-            {server && <span className="cm-server">{server}</span>}
+            <span className="cm-place" dir="auto">{isDm(channel) ? `@${dmName(store.channel(channel.id) ?? (channel as Channel), store.data.state?.me.id ?? '')}` : where(channel)}</span>
+            {server && <span className="cm-server" dir="auto">{server}</span>}
           </span>
           {/* Before Mark read, which stands at the end also while this one is hidden. */}
           {dismiss}
@@ -1321,11 +1322,11 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
                   groups: [[{ label: 'All Servers', radio: true, checked: !picked, run: () => setOnly(null) }], places.map((g) => ({ label: g.name, radio: true, checked: picked?.id === g.id, run: () => setOnly(g.id) }))],
                 })}
               >
-                {picked?.name ?? 'All Servers'}
+                <bdi>{picked?.name ?? 'All Servers'}</bdi>
                 <Icon name="down" size={14} />
               </button>
             ) : (
-              picked?.name ?? guilds[0]?.name
+              <bdi>{picked?.name ?? guilds[0]?.name}</bdi>
             )}
             {' · last 14 days'}
           </div>
@@ -1347,7 +1348,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
             </div>
           )}
           {list?.length === 0 && filteredOut && <Empty icon="at" title="No mentions match your filters" />}
-          {list?.length === 0 && !filteredOut && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${picked.name} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
+          {list?.length === 0 && !filteredOut && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${inSentence(picked.name)} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
           {asking.length > 0 && (
             <section className="cm-section needs" aria-label={STATE_WORDS.waiting}>
               <h3 className="cm-section-head">
@@ -1424,7 +1425,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const more = total - messages.length
   const capped = !mentions && lines?.capped === true
   const parent = state?.channels.find(c => c.id === channel.parent_id)
-  const path = [server, parent && (parent.type === 4 ? parent.name : `#${parent.name}`)].filter(Boolean).join(' › ')
+  const path = sideBySide([server, parent && (parent.type === 4 ? parent.name : `#${parent.name}`)], ' › ')
   const count = mentions ? mentions.filter(m => unread?.(m)).length : total + Number(capped)
   const found = { id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }
   const readTo = mentions?.[0]?.message.id ?? last
@@ -1450,10 +1451,10 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           <span className="inbox-server"><GuildPicture guild={guild}><E>{firstSign(server ?? '')}</E></GuildPicture></span>
           {desktop && <Icon name="chevron" size={12} />}
           <span className="cm-where">
-            <span className="inbox-title"><span className="inbox-name" title={name}>{name}</span>
+            <span className="inbox-title"><span className="inbox-name" dir="auto" title={name}>{name}</span>
               <CountBadge count={count} />
             </span>
-            {path && <span className="cm-server">{path}</span>}
+            {path && <span className="cm-server" dir="auto">{path}</span>}
           </span>
           </button>
         </NotificationRow>
@@ -1471,7 +1472,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{dayLine(m.timestamp)}</span></div>}
           <div className="cm-main" data-opens={channel.id} role={desktop ? undefined : 'button'} tabIndex={desktop ? undefined : 0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
             <AuthorAvatar author={m.author} channel={channel} name={shownAuthor(state, channel.id, m.author)} size="inline" />
-            <span className="inbox-by"><b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
+            <span className="inbox-by"><b className="cm-author" dir="auto" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
             {desktop && m.author.bot && <BotTag />}
             <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
             {desktop && <button className="button cm-jump" onClick={() => onJump(channel.id, m.id)}>Jump</button>}
@@ -1519,7 +1520,7 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
     <div className="cm-text" ref={body} data-expanded={desktop || expanded}>
       <Markdown text={message.content} ctx={ctx} />
       {!message.content && (messageWords(message) || !message.attachments?.length) && summary(message, ctx.userName)}
-      {listedFiles(message).map(a => <div className="inbox-file" key={a.id}>{shownFileName(a)}</div>)}
+      {listedFiles(message).map(a => <div className="inbox-file" dir="auto" key={a.id}>{shownFileName(a)}</div>)}
     </div>
     {!desktop && long && <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
   </div>
@@ -1881,7 +1882,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
     return m ? [[s!.id, m] as const] : []
   }))
   const askedIds = new Set([...asked.values()].map(m => m.message.id))
-  const whereOf = (project: string | null | undefined, machine: string | null | undefined) => [project && `#${project}`, machine && machineName(machine)].filter(Boolean).join(' · ')
+  const whereOf = (project: string | null | undefined, machine: string | null | undefined) => sideBySide([project && `#${project}`, machine && machineName(machine)])
   const needRow = (need: Need): { title: string; state: SessionSummary['state']; asks: string; says: Says; failed?: boolean; where: string; opens?: string; open: () => void } => {
     switch (need.kind) {
     case 'session': {
@@ -1889,8 +1890,8 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       return { title: plain(s.title), state: s.state, asks: askWords(s.ask) || s.error ? plain(askWords(s.ask) || failureLine(s, s.error) || '') : '', says: () => wordsIn(askWords(s.ask) || failureLine(s, s.error)), failed: !s.ask, where: whereOf(s.project, s.machine), opens: s.id, open: () => onOpen(s.id) }
     }
     case 'form': {
-      const { form } = need, asks = `${form.title} · ${formAsks(form)}`
-      return { title: plain(formThread(store.data, form)), state: 'waiting', asks, says: () => justText(asks), where: whereOf(store.data.sessions[form.thread_id]?.project, form.machine), open: () => onForm(form) }
+      const { form } = need, asks = [form.title, formAsks(form)]
+      return { title: plain(formThread(store.data, form)), state: 'waiting', asks: sideBySide(asks), says: () => justText(asks.join(' · ')), where: whereOf(store.data.sessions[form.thread_id]?.project, form.machine), open: () => onForm(form) }
     }
     }
   }
@@ -2060,20 +2061,20 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
           <button className="result thread-row" data-opens={n.opens} onClick={n.open}>
             <span className="link-title">
               <i className={`st ${n.state}`} />
-              <b>{n.title}</b>
+              <b dir="auto">{n.title}</b>
               <span className="ov-age title-age num">{ageIn(Date.now() - Date.parse(needAt(need)))}</span>
             </span>
             {/* What it needs of him comes first, in up to two lines; where it is, under that. */}
-            {n.asks && <span className={`needs-ask${n.failed ? ' failed' : ''}`}>{n.asks}</span>}
-            <span className="result-where">{n.where}</span>
+            {n.asks && <span className={`needs-ask${n.failed ? ' failed' : ''}`} dir={directionOf(n.asks)}>{n.asks}</span>}
+            <span className="result-where" dir="auto">{n.where}</span>
           </button>
         ) })}
         {alerts.sections.map(section => section.rows.length > 0 && <Fragment key={section.id}>
           <div className="panel-section">{section.title} <span className="num">{section.rows.length}</span></div>
           {section.rows.map(a => alertRow(a.identity, a.title, () => (a.text ? justText(a.text) : null),
             <button className="result thread-row" onClick={() => onOpen(`x:${section.id}`)}>
-              <span className="link-title"><i className={`st ${a.failed ? 'failed' : 'waiting'}`} /><b>{a.title}</b></span>
-              <span className="result-where">{a.text}</span>
+              <span className="link-title"><i className={`st ${a.failed ? 'failed' : 'waiting'}`} /><b dir="auto">{a.title}</b></span>
+              <span className="result-where" dir="auto">{a.text}</span>
             </button>
           ))}
         </Fragment>)}
@@ -2160,14 +2161,14 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
         { id: 'remove', label: 'Remove Bookmark', icon: 'bookmarked', tone: 'destructive', quick: true, run: removeBookmark },
       ]}>
         <button className="reminder-main" data-opens={b.channel.id} onClick={(e) => { if (!current()) return; keepFrom('bookmarks', e.currentTarget, b.message.id); onJump(b.channel.id, b.message.id) }}>
-          <span className="reminder-text">
-            <b>{name}: </b>
-            {text.slice(0, 140)}
+          <span className="reminder-text" dir="auto">
+            <b>{inSentence(name)}: </b>
+            {cutTo(text, 140)}
           </span>
           <span className="reminder-when num">
             <Icon name="bookmark" size={14} />
             <time dateTime={b.message.timestamp}>{when(b.message.timestamp)}</time>
-            <span className="reminder-where">{isDm(b.channel) ? `@${dmName(store.channel(b.channel.id) ?? (b.channel as Channel), store.data.state?.me.id ?? '')}` : where(b.channel)}</span>
+            <span className="reminder-where" dir="auto">{isDm(b.channel) ? `@${dmName(store.channel(b.channel.id) ?? (b.channel as Channel), store.data.state?.me.id ?? '')}` : where(b.channel)}</span>
           </span>
           {error && <span className="reminder-error">{error}</span>}
         </button>
@@ -2204,11 +2205,11 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
         !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, disabled: busy, run: done },
       ]}>
         <button className="reminder-main" data-opens={r.channel_id} disabled={!channel} onClick={go}>
-          {text && <span className="reminder-text">{message?.author && !r.note ? <b>{authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel))}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
+          {text && <span className="reminder-text" dir={directionOf(text)}>{message?.author && !r.note ? <b>{inSentence(authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel)))}: </b> : null}{fullText ? text : cutTo(text, 140)}</span>}
           <span className="reminder-when num">
             <Icon name="bell" size={14} />
             <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
-            <span className="reminder-where">{where}</span>
+            <span className="reminder-where" dir="auto">{where}</span>
           </span>
           {note && (note.changed ? <span className="reminder-note" role="status">{note.text}</span> : <span className="reminder-error">{note.text}</span>)}
         </button>
@@ -2304,7 +2305,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         {/* Sent or cancelled while he was typing: his words stay until he puts them away. */}
         {status === 'ready' && edits.gone().filter(e => !channelId || e.channel === channelId).map(e => <div key={e.id} className="reminder-row scheduled">
           <div className="reminder-main">
-            <span className="reminder-when">No longer scheduled{!channelId && <span className="reminder-where">{where(e.channel)}</span>}</span>
+            <span className="reminder-when">No longer scheduled{!channelId && <span className="reminder-where" dir="auto">{where(e.channel)}</span>}</span>
             <ScheduledEdit edit={e} canSave={false} />
           </div>
         </div>)}
@@ -2313,7 +2314,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           const head = <span className="reminder-when num">
             <Icon name={s.cron ? 'repeat' : 'clock'} size={14} />
             {s.status === 'failed' ? 'Not sent' : s.cron ? cronLabel(s.cron, s.next_at) : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : ''}
-            {!channelId && <span className="reminder-where">{where(s.channel_id)}</span>}
+            {!channelId && <span className="reminder-where" dir="auto">{where(s.channel_id)}</span>}
           </span>
           if (edit) return <div key={s.id} className="reminder-row scheduled">
             <div className="reminder-main">
@@ -2335,10 +2336,10 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             ]}>
               <button className="reminder-main" data-opens={s.channel_id} disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
                 {head}
-                {s.content && <span className="reminder-text">{plain(s.content)}</span>}
-                {s.files?.map((f) => <span key={f.id} className="scheduled-file"><Icon name="paperclip" size={14} /><span>{f.filename.replace(/^SPOILER_/, '')}</span></span>)}
+                {s.content && <span className="reminder-text" dir="auto">{plain(s.content)}</span>}
+                {s.files?.map((f) => <span key={f.id} className="scheduled-file"><Icon name="paperclip" size={14} /><span dir="auto">{f.filename.replace(/^SPOILER_/, '')}</span></span>)}
                 {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
-                {missed(s) && <span className="reminder-error">Not sent {remindSaid(s.last_run_at!)}: {s.last_result}</span>}
+                {missed(s) && <span className="reminder-error">Not sent {remindSaid(s.last_run_at!)}: {inSentence(s.last_result)}</span>}
                 {action.error && <span className="reminder-error" role="alert">{action.error}</span>}
               </button>
             </NotificationRow>
@@ -2376,9 +2377,9 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                     <span className="reminder-when num">
                       <Icon name={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} size={14} />
                       {Number.isFinite(next) ? remindTime(next) : cadence(r.schedule)}
-                      {!channelId && target && <span className="reminder-where">{where(target)}</span>}
+                      {!channelId && target && <span className="reminder-where" dir="auto">{where(target)}</span>}
                     </span>
-                    <span className="reminder-text">{r.prompt}</span>
+                    <span className="reminder-text" dir="auto">{r.prompt}</span>
                     <span className="routine-meta" title={r.schedule}>
                       {Number.isFinite(next) && cadence(r.schedule, undefined, next)}
                       {state && (
@@ -2428,7 +2429,7 @@ function InviteOutcome({ request, invite }: { request: HubRequest; invite: Invit
   if (invite.code && invite.expires_at) return <CodeCard code={invite.code} expires={invite.expires_at} ways={invite.ways} to={name} />
   return (
     <div className="request-outcome">
-      {invite.pairing === 'used' ? `${name} has joined.` : invite.pairing === 'expired' ? 'This code expired. Make a new one in Members.' : `${name} was added to ${guild}. Nothing to send.`}
+      {invite.pairing === 'used' ? `${inSentence(name)} has joined.` : invite.pairing === 'expired' ? 'This code expired. Make a new one in Members.' : `${inSentence(name)} was added to ${inSentence(guild)}. Nothing to send.`}
     </div>
   )
 }
@@ -2499,7 +2500,7 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
       {request.reason && (
         <div className="request-reason">
           <span className="request-reason-label">In their words</span>
-          {request.reason}
+          <bdi>{request.reason}</bdi>
         </div>
       )}
       <div className="request-meta">
@@ -2629,19 +2630,19 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                     <button className="link-open" data-opens={link.id} onClick={() => onOpen(link.id)}>
                       <span className="link-title">
                         <i className={`st ${shownState(session)}`} />
-                        <b>{name}</b>
+                        <b dir="auto">{name}</b>
                       </span>
-                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
+                      <span className="link-where">{[project && inSentence(`#${project}`), session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
                       {status.text && (
-                        <span className="link-status">
+                        <span className="link-status" dir={directionOf(names(status.text))}>
                           {names(status.text)}
                           {'ledger' in status && <span className="link-source"> · from its request ledger</span>}
                         </span>
                       )}
                       {x ? (
                         said && (
-                          <span className="link-last">
-                            <span className="link-who">{who} wrote, {relative(x.at)}:</span> <span className="link-said">{names(bare(x.text))}</span>
+                          <span className="link-last" dir={directionOf(names(bare(x.text)))}>
+                            <span className="link-who">{inSentence(who)} wrote, {relative(x.at)}:</span> <span className="link-said">{names(bare(x.text))}</span>
                           </span>
                         )
                       ) : (
@@ -2779,11 +2780,11 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   return (
     <TextRow ref={root} says={() => (raw ? justText(line) : first ? wordsOf(first) : null)} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" data-opens={thread.id} aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
-        <b>{plain(thread.name ?? '')}</b>
+        <b dir="auto">{plain(thread.name ?? '')}</b>
         {life && <span className={`life ${life}`} title={LIFECYCLE_NOTE[life]}>{LIFECYCLE_TEXT[life]}</span>}
       </button>
-      {thread.role_line && <span className="ov-line thread-role">{thread.role_line}</span>}
-      {line ? <span className="ov-line">{line}</span> : !raw && first === undefined && <Outline label="Loading its first message" className="ov-line"><Unread of="What it was asked to do at first" /></Outline>}
+      {thread.role_line && <span className="ov-line thread-role" dir="auto">{thread.role_line}</span>}
+      {line ? <span className="ov-line" dir="auto">{line}</span> : !raw && first === undefined && <Outline label="Loading its first message" className="ov-line"><Unread of="What it was asked to do at first" /></Outline>}
       {session?.state === 'waiting' && <ThreadAnswer key={session.ask?.messageId} session={session} onOpen={onOpen} />}
       <span className="result-where">
         <span className="thread-count num">
@@ -2859,7 +2860,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
     <div className="thread-search-tools">
       <label className="search">
         <Icon name="search" size={18} />
-        <input ref={threadField} autoFocus={!fits('(pointer: coarse)')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
+        <input dir="auto" ref={threadField} autoFocus={!fits('(pointer: coarse)')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
       </label>
       <ThreadFilter mask={mask} change={setMask} />
     </div>
@@ -2889,7 +2890,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
         ) : q ? (
           <Empty icon="search" title="No matching threads" />
         ) : (
-          <Empty icon="threads" title="No threads yet">{noAgents ? 'Threads in this channel show here.' : `A message in ${channel ? `#${channel.name}` : 'this channel'} starts one.`}</Empty>
+          <Empty icon="threads" title="No threads yet">{noAgents ? 'Threads in this channel show here.' : `A message in ${channel ? inSentence(`#${channel.name}`) : 'this channel'} starts one.`}</Empty>
         ))}
       {open.length > 0 && (
         <div className="panel-section">
@@ -3189,7 +3190,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     // machine's passive activity belongs in the expanded profile there.
     if (compact) return notes
     if (u.bot && p?.activity && !p.machines?.length) notes.push(p.activity)
-    for (const d of p?.devices ?? []) notes.push([`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)].filter(Boolean).join(' · '))
+    for (const d of p?.devices ?? []) notes.push(sideBySide([`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)]))
     if (u.bot && p?.machines?.length) notes.push(p.machines.map((m) => `${machineName(m.machine)}${m.online ? '' : ' (offline)'}`).join(', '))
     return notes
   }
@@ -3204,7 +3205,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         </span>
         <span className="member-name">
           <span className="member-line">
-            <b style={{ color: nameColor(state, here, u.id) }}><E>{u.global_name ?? u.username}</E></b>
+            <b dir="auto" style={{ color: nameColor(state, here, u.id) }}><E>{u.global_name ?? u.username}</E></b>
             {u.bot && <BotTag />}
             {u.guest && mayShare() && <GuestTag />}
             {u.id === owner && (
@@ -3213,7 +3214,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
               </span>
             )}
           </span>
-          {notes.length > 0 && <span className="member-note">{notes[0]}{notes.length > 1 ? `, +${notes.length - 1}` : ''}</span>}
+          {notes.length > 0 && <span className="member-note" dir="auto">{notes[0]}{notes.length > 1 ? `, +${notes.length - 1}` : ''}</span>}
         </span>
       </button>
     )
@@ -3250,7 +3251,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
             <b style={{ color: authorColor(state, here, u.id, r.machine.machine) }}>{machineName(r.machine.machine)}</b>
             <BotTag />
           </span>
-          {notes.length > 0 && <span className="member-note">{notes[0]}{notes.length > 1 ? `, +${notes.length - 1}` : ''}</span>}
+          {notes.length > 0 && <span className="member-note" dir="auto">{notes[0]}{notes.length > 1 ? `, +${notes.length - 1}` : ''}</span>}
         </span>
       </button>
     )
@@ -3284,7 +3285,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
             <Fragment key={role.id}>
               <div className="panel-section">
                 {/* Discord's member group heads: "Online — 2". */}
-                {role.name} — <span className="num">{held.length}</span>
+                <bdi>{role.name}</bdi> — <span className="num">{held.length}</span>
               </div>
               {group(held)}
             </Fragment>

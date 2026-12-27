@@ -8,6 +8,7 @@ import type { Dock } from './shapes.ts'
 import { listAgo } from '../time-format.ts'
 import { E } from '../emoji.tsx'
 import { firstSign } from '../../../src/signs.ts'
+import { Led } from '../Led.tsx'
 
 /** What stands between him and writing there, in a word or two for the row. */
 function waits(d: Dock) {
@@ -62,13 +63,13 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
             {touch ? (
               <span className="dm-text">
                 <span className="dm-line">
-                  <span className="channel-name">{personOf(d)}</span>
+                  <span className="channel-name" dir="auto">{personOf(d)}</span>
                   {last && <time className="dm-ago num">{listAgo(last.at)}</time>}
                 </span>
-                {(word || last) && <span className="dm-last">{word ?? `${last!.mine ? 'You: ' : ''}${last!.text}`}</span>}
+                {(word || last) && <span className="dm-last">{word ?? <Led lead={last!.mine && 'You: '} text={last!.text} />}</span>}
               </span>
             ) : <>
-              <span className="channel-name">{personOf(d)}</span>
+              <span className="channel-name" dir="auto">{personOf(d)}</span>
               {word && <span className={`dock-word${['undocked', 'out'].includes(standing(d) ?? '') ? ' over' : ''}`}>{word}</span>}
             </>}
             {d.unread > 0 && !here(d.id) && <span className="badge num">{d.unread > 99 ? '99+' : d.unread}</span>}

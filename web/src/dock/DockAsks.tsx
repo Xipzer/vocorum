@@ -10,13 +10,14 @@ import { confirmed } from '../step-up.ts'
 import { store, useStore } from '../store.ts'
 import { dateTime, machineLabel } from '../text.ts'
 import { Waits } from '../WaitRing.tsx'
+import { inSentence, sideBySide } from '../direction.ts'
 
 type Facts = { id: string; name: string; kind: string; signed_in: number }
 export type Page = { act: string; hub?: string; makes_own?: true; docks?: Array<{ own: true } | { hub: string | null }>; devices?: Array<Facts & { in_dock: boolean }>; unknown?: number; left_out?: Facts[] }
 export type Asked = { id: string; from: Facts; page: Page; seconds: number }
 
 // Named, never "this device": that would be the one he holds.
-const named = (page: Page) => page.devices?.map((d) => d.name).join(' and ') || 'a device'
+const named = (page: Page) => sideBySide((page.devices ?? []).map((d) => d.name), ' and ') || 'a device'
 
 const ACTS: Record<string, (from: string, page: Page) => string> = {
   key: (from) => `Set up docked chats on ${from}`,
@@ -35,7 +36,7 @@ const ACTS: Record<string, (from: string, page: Page) => string> = {
 export function askLines(page: Page): string[] {
   const out: string[] = []
   const docks = page.docks?.map((d) => 'own' in d ? 'your own devices' : `the chat with ${d.hub ?? 'a hub without an address'}`)
-  if (docks?.length) out.push(`In: ${docks.join(', ')}.`)
+  if (docks?.length) out.push(`In: ${sideBySide(docks, ', ')}.`)
   if (page.unknown) {
     const n = page.unknown === 1 ? 'One device' : `${page.unknown} devices`
     out.push(page.act === 'remove' ? `${n} named here ${page.unknown === 1 ? 'is' : 'are'} not known to this hub.` : page.act === 'repair' ? `${n} of the other person or signed out.` : `${n} not known to this hub.`)
@@ -45,7 +46,7 @@ export function askLines(page: Page): string[] {
 }
 
 const Device = ({ d, out }: { d: Facts; out?: boolean }) => (
-  <li className="dock-device"><span><b>{d.name}</b><span>{`${machineLabel(d.kind)} · signed in ${dateTime(d.signed_in)}${out ? ' · left out' : ''}`}</span></span></li>
+  <li className="dock-device"><span><b dir="auto">{d.name}</b><span>{`${machineLabel(d.kind)} · signed in ${dateTime(d.signed_in)}${out ? ' · left out' : ''}`}</span></span></li>
 )
 
 export function DockAsks() {
@@ -103,7 +104,7 @@ function AskDialog({ ask, kept, onDone }: { ask: Asked; kept: React.RefObject<st
     }
   }
   return (
-    <Dialog title={`${from.name} asks you to confirm`} className="dock-dialog dock-ask" onClose={over ? onDone : no} onSubmit={() => { if (!over && digits.length === 2 && !busy) void yes() }}
+    <Dialog title={`${inSentence(from.name)} asks you to confirm`} className="dock-dialog dock-ask" onClose={over ? onDone : no} onSubmit={() => { if (!over && digits.length === 2 && !busy) void yes() }}
       footer={over ? <button type="button" className="button" onClick={onDone}>Close</button> : <>
         <button type="button" className="button danger" disabled={busy} onClick={no}>That wasn’t me</button>
         <button className="button success" disabled={digits.length !== 2} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Confirm</Waits></button>
@@ -114,10 +115,10 @@ function AskDialog({ ask, kept, onDone }: { ask: Asked; kept: React.RefObject<st
         {page.devices?.map((d) => <Device key={d.id} d={d} />)}
         {page.left_out?.map((d) => <Device key={d.id} d={d} out />)}
       </ul>
-      {!over && <label className="field"><span className="field-label">{`The number on ${from.name}`}</span>
+      {!over && <label className="field"><span className="field-label">{`The number on ${inSentence(from.name)}`}</span>
         <input className="num" inputMode="numeric" autoFocus autoComplete="off" value={digits} onChange={(e) => setDigits(e.target.value.replace(/\D/g, '').slice(0, 2))} />
       </label>}
-      <p className="dock-from">{`${from.name}: ${machineLabel(from.kind)}, signed in ${dateTime(from.signed_in)}`}</p>
+      <p className="dock-from">{`${inSentence(from.name)}: ${machineLabel(from.kind)}, signed in ${dateTime(from.signed_in)}`}</p>
       <FormError>{error}</FormError>
     </Dialog>
   )

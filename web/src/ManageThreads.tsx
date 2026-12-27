@@ -19,6 +19,7 @@ import { message } from './SettingsKit.tsx'
 import { useStore } from './store.ts'
 import { closeThreads, threadsOf } from './thread-bulk.ts'
 import { relative } from './time-format.ts'
+import { inSentence, sideBySide } from './direction.ts'
 
 const DAY = 86_400_000
 const VIEWS = [
@@ -75,7 +76,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
   return (
     <Dialog
       title={writing ? `Message ${threadsOf(reached.length)}` : MANY}
-      sub={`in ${name}`}
+      sub={`in ${inSentence(name)}`}
       onClose={onClose}
       onSubmit={submit}
       footer={(close) => writing ? (
@@ -95,7 +96,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
       {error !== null ? <NotLoaded reads={read} detail={error} meanwhile={<Outlines of="thread" label="Loading the threads" />}>Couldn't load the threads.</NotLoaded> : !touched ? <Outlines of="thread" label="Loading the threads" /> : writing ? (
         <label className="field">
           <span className="field-label">Message</span>
-          <textarea rows={5} autoFocus value={draft.value.text} onChange={(e) => draft.change({ text: e.target.value })} />
+          <textarea dir="auto" rows={5} autoFocus value={draft.value.text} onChange={(e) => draft.change({ text: e.target.value })} />
           <span className="field-description">Each gets it once, a busy agent after its run.</span>
         </label>
       ) : (
@@ -108,7 +109,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
           {list.length ? (
             <div className="settings-radios many-threads" role="group" aria-label="Threads">
               <Check label={ids.length === list.length ? `All ${list.length} selected` : `${ids.length} of ${list.length} selected`} checked={ids.length === list.length} onChange={() => flip(ids.length === list.length ? ids : list.map((t) => t.thread.id).filter((id) => !on(id)))} />
-              {list.map((t) => <Check key={t.thread.id} label={title(t.thread)} note={[!scope.channelId && where(t.thread, channels), t.why ?? relative(t.at)].filter(Boolean).join(' · ')} checked={on(t.thread.id)} onChange={() => flip([t.thread.id])} />)}
+              {list.map((t) => <Check key={t.thread.id} label={title(t.thread)} note={sideBySide([!scope.channelId && where(t.thread, channels), t.why ?? relative(t.at)])} checked={on(t.thread.id)} onChange={() => flip([t.thread.id])} />)}
             </div>
           ) : <p className="field-description">{VIEWS.find((v) => v.id === view)!.none}</p>}
         </>
@@ -130,7 +131,7 @@ function Sent({ name, title, onClose, sent }: Props & { sent: ReturnType<typeof 
   const count = (...states: Post['state'][]) => posts.filter((p) => states.includes(p.state)).length
   const left = count('sending')
   return (
-    <Dialog title={sent.kind === 'continue' ? left ? `Continuing ${threadsOf(posts.length)}` : `Continued ${count('arrived', 'queued')} of ${threadsOf(posts.length)}` : left ? `Sending to ${threadsOf(posts.length)}` : `Sent to ${count('arrived', 'queued')} of ${threadsOf(posts.length)}`} sub={`in ${name}`} onClose={onClose}
+    <Dialog title={sent.kind === 'continue' ? left ? `Continuing ${threadsOf(posts.length)}` : `Continued ${count('arrived', 'queued')} of ${threadsOf(posts.length)}` : left ? `Sending to ${threadsOf(posts.length)}` : `Sent to ${count('arrived', 'queued')} of ${threadsOf(posts.length)}`} sub={`in ${inSentence(name)}`} onClose={onClose}
       footer={(close) => <button type="button" className="button success" onClick={close}>Done</button>}>
       <ul className="many-posts" aria-label="Threads" aria-live="polite">
         {posts.map((p) => (

@@ -14,7 +14,7 @@
   z-index: -1;
   width: 100%;
   padding: 0;
-  text-align: start;
+  text-align: left;
   touch-action: pan-y;
 }
 /* In the middle of the message's first line, however far down its words begin. */

@@ -51,6 +51,7 @@ import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { useGuest } from './guests/frames.ts'
 import { fits } from './window-fits.ts'
+import { inSentence } from './direction.ts'
 
 const IS_VOICE = 1 << 13
 const SUPPRESS_EMBEDS = 1 << 2
@@ -643,11 +644,11 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
         {posted && (
           <span className="lightbox-by desk-only">
             {posted.avatar}
-            <span className="lightbox-author">{posted.name}</span>
+            <span className="lightbox-author" dir="auto">{posted.name}</span>
             <time className="num" dateTime={new Date(posted.at).toISOString()}>{stamp(posted.at)}</time>
           </span>
         )}
-        <span className="lightbox-name">{item.name}</span>
+        <span className="lightbox-name" dir="auto">{item.name}</span>
         <span className="lightbox-meta num">
           {items.length > 1 && `${index + 1} of ${items.length}`}
           {items.length > 1 && item.size != null && ' · '}
@@ -726,7 +727,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
       )}
       {mobile && posted && <div className="lightbox-foot" onClick={stop}>
         {posted.avatar}
-        <span className="lightbox-author">{posted.name}</span>
+        <span className="lightbox-author" dir="auto">{posted.name}</span>
         <time className="num" dateTime={new Date(posted.at).toISOString()}>{stamp(posted.at)}</time>
         {posted.react && <button type="button" className="lightbox-react" onClick={e => { const at = (tiles ?? e.currentTarget).getBoundingClientRect(); closed(current.current); posted.react!(at) }}>
           <Icon name="smile" size={20} /> React
@@ -1356,7 +1357,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
       <div ref={errorSeen} data-n={item.n || undefined} className="media-cell failed" style={style}>
         <a href={item.url} target="_blank" rel="noreferrer noopener" title={item.name} aria-description={description} {...image.press}>
           <Icon name="image" size={28} />
-          <span>{item.name}</span>
+          <span dir="auto">{item.name}</span>
         </a>
         {item.fileId && <UploadMark id={item.fileId} file={upload} name={item.name} />}
         {description && <ImageDescription text={description} />}
@@ -1427,7 +1428,7 @@ function UploadRow({ a }: { a: Attachment }) {
       <div className="file-row">
         <FileGlyph kind={kindOf(a) === 'audio' ? 'audio' : 'file'} />
         <div className="file-meta">
-          <span className="file-link" title={name}>{name}</span>
+          <span className="file-link" dir="auto" title={name}>{name}</span>
           {a.size > 0 && <span className="file-bytes num">{bytes(a.size)}</span>}
         </div>
         <UploadMark id={a.id} file={file} name={name} />
@@ -1519,7 +1520,7 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
       <div className="file-row">
         <FileGlyph kind={kind === 'html' ? 'page' : 'file'} />
         <div className="file-meta">
-          {guest ? <span className="file-link">{title}</span> : <button className="file-link" data-opens-workspace="" onClick={open} title={title}>
+          {guest ? <span className="file-link" dir="auto">{title}</span> : <button className="file-link" dir="auto" data-opens-workspace="" onClick={open} title={title}>
             {title}
           </button>}
           <span className="file-bytes num">
@@ -1544,11 +1545,11 @@ function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string;
       <FileGlyph kind={kind} />
       <div className="file-meta">
         {shown ? (
-          <button type="button" className="file-link" data-opens-workspace="" {...press} onClick={shown} title={a.filename}>
+          <button type="button" className="file-link" dir="auto" data-opens-workspace="" {...press} onClick={shown} title={a.filename}>
             {a.filename}
           </button>
         ) : (
-          <a className="file-link" {...press} href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>
+          <a className="file-link" dir="auto" {...press} href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>
             {a.filename}
           </a>
         )}
@@ -1621,7 +1622,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
         <div className="file-row">
           <FileGlyph kind="file" />
           <div className="file-meta">
-            <span title={a.filename}>{a.filename}</span>
+            <span dir="auto" title={a.filename}>{a.filename}</span>
             <span className="file-bytes num">{bytes(a.size)}</span>
           </div>
         </div>
@@ -1653,9 +1654,9 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
         )}
         <span className="text-file-meta">
           {shownThere ? (
-            <button type="button" className="text-file-name" data-opens-workspace="" {...press} onClick={shownThere} title={a.filename}>{a.filename}</button>
+            <button type="button" className="text-file-name" dir="auto" data-opens-workspace="" {...press} onClick={shownThere} title={a.filename}>{a.filename}</button>
           ) : (
-            <a className="text-file-name" {...press} href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>{a.filename}</a>
+            <a className="text-file-name" dir="auto" {...press} href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>{a.filename}</a>
           )}
           <span className="file-bytes num">
             {bytes(a.size)}
@@ -1742,10 +1743,10 @@ function MissingFile({ a, caption = a.description, spoiler }: { a: Attachment; c
   return (
     <div className="missing-file" title={a.filename}>
       <Icon name="file" size={20} />
-      <span className="missing-name">{a.filename}</span>
+      <span className="missing-name" dir="auto">{a.filename}</span>
       <span className="missing-note">
         {what} no longer available{a.size ? ` · ${bytes(a.size)}` : ''}
-        {caption && !spoiler && !isSpoiler(a) && <><br />{caption}</>}
+        {caption && !spoiler && !isSpoiler(a) && <><br /><bdi>{caption}</bdi></>}
       </span>
     </div>
   )
@@ -1973,14 +1974,14 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   return (
     <article className={`embed-card${thumb ? ' has-thumb' : ''}${video ? ' has-video' : ''}${hug ? ' hugs-image' : ''}`} style={{ '--embed-color': hex(e.color), ...(hug && { '--embed-width': `${hug}px` }) } as CSSProperties}>
       {maker && <PreviewInfo maker={maker} />}
-      {e.provider?.name && <div className="embed-provider">{web(e.provider.url) ? <a href={web(e.provider.url)} target="_blank" rel="noreferrer noopener">{e.provider.name}</a> : e.provider.name}</div>}
+      {e.provider?.name && <div className="embed-provider" dir="auto">{web(e.provider.url) ? <a href={web(e.provider.url)} target="_blank" rel="noreferrer noopener">{e.provider.name}</a> : e.provider.name}</div>}
       {author && (
         <div className="embed-author">
           {authorIcon && <img src={authorIcon} alt="" />}
-          <span>{author}</span>
+          <span dir="auto">{author}</span>
         </div>
       )}
-      {title && <div className="embed-heading">{title}</div>}
+      {title && <div className="embed-heading" dir="auto">{title}</div>}
       {e.description && (
         <div className="embed-description">
           <Markdown text={e.description} ctx={ctx} under={e.title} />
@@ -1990,7 +1991,7 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
         <div className="embed-fields">
           {e.fields.map((f, i) => (
             <div key={i} className="embed-field" style={{ gridColumn: cols[i] }}>
-              <div className="embed-field-label">{displayText(f.name)}</div>
+              <div className="embed-field-label" dir="auto">{displayText(f.name)}</div>
               <Markdown text={f.value} ctx={ctx} under={f.name} />
             </div>
           ))}
@@ -2014,7 +2015,7 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
         <div className="embed-footer">
           {footerIcon && <img src={footerIcon} alt="" />}
           <span>
-            {e.footer?.text}
+            {inSentence(e.footer?.text)}
             {e.footer?.text && when && <span className="embed-dot"> • </span>}
             {when}
           </span>
@@ -2165,7 +2166,7 @@ function Sticker({ item, reduced }: { item: StickerItem; reduced: boolean }) {
   const [open, setOpen] = useState(false)
   const name = item.name?.trim() || 'Sticker'
   // A missing sticker is still a sticker, not a double-tap on the message.
-  if (failed || item.format_type === 3) return <span className="sticker missing" role="img" aria-label={name} title={name} onClick={e => e.stopPropagation()}>{name}</span>
+  if (failed || item.format_type === 3) return <span className="sticker missing" dir="auto" role="img" aria-label={name} title={name} onClick={e => e.stopPropagation()}>{name}</span>
   const file = item.format_type === 4 ? 'gif' : 'png'
   const src = `https://media.discordapp.net/stickers/${item.id}.${file}?size=320`
   const still = reduced && (item.format_type === 2 || item.format_type === 4)
@@ -2291,7 +2292,7 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
   const top = Math.max(0, ...[...counts.values()].map((c) => c.count))
   return (
     <div className={`poll${closed ? ' closed' : ''}`}>
-      <div className="poll-question">{poll.question.text}</div>
+      <div className="poll-question" dir="auto">{poll.question.text}</div>
       <div className="poll-hint">{closed ? 'Final results' : readOnly ? 'Read-only poll' : !mayVote ? 'You can’t vote here' : poll.allow_multiselect ? 'Select one or more answers' : 'Select one answer'}</div>
       {error && <ErrorNote className="in-full">{error}</ErrorNote>}
       <div className="poll-answers">
@@ -2302,7 +2303,7 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
             <button type="button" key={a.answer_id} disabled={busy || closed || readOnly || !mayVote} aria-pressed={!!c?.me_voted} onClick={e => { e.stopPropagation(); void vote(a.answer_id) }} className={`poll-answer${c?.me_voted ? ' mine' : ''}${closed && top > 0 && c?.count === top ? ' winner' : ''}`} style={{ '--pct': `${pct}%` } as CSSProperties}>
               <span className="poll-fill" />
               {a.poll_media.emoji?.name && !a.poll_media.emoji.id && <span>{a.poll_media.emoji.name}</span>}
-              <span className="poll-text">{a.poll_media.text}</span>
+              <span className="poll-text" dir="auto">{a.poll_media.text}</span>
               {c?.me_voted && <Icon name="check" size={18} className="poll-mine" />}
               <span className="poll-count num">
                 {c?.count ?? 0} {c?.count === 1 ? 'vote' : 'votes'} <b>{pct}%</b>

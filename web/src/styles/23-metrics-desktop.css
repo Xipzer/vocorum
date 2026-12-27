@@ -196,10 +196,10 @@
   margin-left: 2px;
   vertical-align: -3px;
 }
-/* A quote's text keeps Discord's 8px inside its right edge. */
+/* A quote's text keeps Discord's 8px inside its far edge. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message-body > .markdown > blockquote {
-    padding-right: 8px;
+    padding-inline-end: 8px;
   }
 }
 .message.system {

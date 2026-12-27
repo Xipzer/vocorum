@@ -75,6 +75,7 @@
 .today-text { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 .today-time { grid-area: time; font-size: 12px; line-height: 16px; color: var(--note-text); }
 .today-tag { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-inline); font: 500 12px/16px var(--font); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
+.today-text[dir='rtl'] > .today-tag { margin: 0 0 0 6px; }
 .today-tag.live { background: color-mix(in srgb, var(--ok) 20%, transparent); }
 /* Over the line's own end, so that the times stand in one column also where a thread has nothing earlier. */
 section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
@@ -171,7 +172,7 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 .ov-where {
   font: 400 12px/16px var(--font);
   color: var(--note-text);
-  margin-left: 8px;
+  margin-inline-start: 8px;
 }
 .ov-age {
   font: 400 12px/16px var(--font);

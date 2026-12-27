@@ -126,7 +126,7 @@
 }
 /* A place another device of his sent here (elsewhere.tsx): it stays, so a finger has its X too. */
 .open-here .notice-body {
-  text-align: start;
+  text-align: left;
   cursor: pointer;
 }
 .open-here > svg {

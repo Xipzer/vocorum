@@ -24,6 +24,7 @@ import { useVoice } from '../voice.ts'
 import { GuestCode } from './GuestCode.tsx'
 import { viewAs } from './view.ts'
 import { personApi, type Later, type PersonShare, type PersonShares, type Undoing } from './person.ts'
+import { inSentence, sideBySide } from '../direction.ts'
 
 /** Mounted once. `sessionActions.person(id)` opens it, from wherever a name stands. */
 export function PersonHost() {
@@ -101,22 +102,22 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
     <Dialog title={name} className="person-page" onClose={onClose} heading={
       <span className="person-head">
         <Avatar id={id} name={name} size="panel" />
-        <span>{name}<small>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here\u00a0${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</small></span>
+        <span><bdi>{name}</bdi><small>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here\u00a0${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</small></span>
       </span>
     }>
       <div className="person-does">
-        {guest && <button type="button" className="button primary" onClick={() => void looksAway().then(() => viewAs(id, readsHere(id)))}>View as {name}{talking && ' (ends your call)'}</button>}
+        {guest && <button type="button" className="button primary" onClick={() => void looksAway().then(() => viewAs(id, readsHere(id)))}>View as {inSentence(name)}{talking && ' (ends your call)'}</button>}
         {guest && <button type="button" className="button" disabled={making === true} onClick={() => { if (!devices.length) return void make(); setMaking(false); setStillOn(devices.length) }}><Waits on={making === true} failed={null}>New code</Waits></button>}
         <button type="button" className="button soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
       </div>
-      {stillOn !== null && <Confirm text={`${name} is signed in on ${count(stillOn, 'device')}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onConfirm={() => void make(true)} onCancel={() => setStillOn(null)} />}
+      {stillOn !== null && <Confirm text={`${inSentence(name)} is signed in on ${count(stillOn, 'device')}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onConfirm={() => void make(true)} onCancel={() => setStillOn(null)} />}
       {making === null && <FormError>There is no new code. Try again.</FormError>}
       {person.later.length > 0 && <New id={id} later={person.later} onDone={read} />}
       {/* Drawn for an empty list too: the last line he stopped still offers Undo in it. */}
       <Shares shares={person.shares} read={read}>
-        <p>Nothing is shared with {name}. Share with… is in the menu of a thread or channel.</p>
+        <p>Nothing is shared with {inSentence(name)}. Share with… is in the menu of a thread or channel.</p>
       </Shares>
-      {person.shares.length > 0 && <p>{name} can only read. What was read cannot be taken back.</p>}
+      {person.shares.length > 0 && <p>{inSentence(name)} can only read. What was read cannot be taken back.</p>}
     </Dialog>
   )
 }
@@ -148,7 +149,7 @@ function New({ id, later, onDone }: { id: string; later: Later[]; onDone: () => 
         {later.map((l) => (
           <li key={l.id} className="person-row">
             <Icon name={l.kind === 'channel' ? 'hash' : 'thread'} size={18} />
-            <span><b>{l.name}</b>{l.in && <small>In {l.in}</small>}</span>
+            <span><b dir="auto">{l.name}</b>{l.in && <small>In {inSentence(l.in)}</small>}</span>
             {press(`yes ${l.id}`, [l], true, 'Share', l.name)}{press(`no ${l.id}`, [l], false, 'No', l.name)}
           </li>
         ))}
@@ -211,8 +212,8 @@ function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: 
   const [open, setOpen] = useState(false)
   // Down to one thread, an open list stays open: the Undo of those he stopped stands in it.
   const items = s.items && (s.items.length > 1 || open) ? s.items : null
-  const words = [s.in && `In ${s.in}`, s.count !== null && s.of !== null && `${s.count} of ${count(s.of, 'channel')}`, since(s.from), s.files ? 'with files' : 'no files'].filter(Boolean).join(' · ')
-  const said = <><b>{s.name}</b><small>{words.charAt(0).toUpperCase() + words.slice(1)}</small></>
+  const words = sideBySide([s.in && `In ${s.in}`, s.count !== null && s.of !== null && `${s.count} of ${count(s.of, 'channel')}`, since(s.from), s.files ? 'with files' : 'no files'])
+  const said = <><b dir="auto">{s.name}</b><small>{words.charAt(0).toUpperCase() + words.slice(1)}</small></>
   return (
     <li>
       <div className="person-row">
@@ -222,7 +223,7 @@ function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: 
           <button type="button" className="button" aria-label={`Stop sharing: ${s.name}`} disabled={busy} onClick={onStop}><Waits on={busy} failed={null}>Stop sharing</Waits></button>
         </>}
       </div>
-      {failed && <FormError>{s.name} is still shared. Try again.</FormError>}
+      {failed && <FormError>{inSentence(s.name)} is still shared. Try again.</FormError>}
       {items && open && !kept && <Items share={s.id} items={items} read={read} onLast={onStop} />}
     </li>
   )
@@ -239,11 +240,11 @@ function Items({ share, items, read, onLast }: { share: string; items: { id: str
           <li key={i.id}>
             <div className="person-row">
               {k ? <Stopped name={i.name} kept={k} onOver={() => void over(i.id)} /> : <>
-                <span><b>{i.name}</b></span>
+                <span><b dir="auto">{i.name}</b></span>
                 <button type="button" className="button" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => (items.length > 1 ? void stop(i) : onLast())}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>
               </>}
             </div>
-            {failed.has(i.id) && <FormError>{i.name} is still shared. Try again.</FormError>}
+            {failed.has(i.id) && <FormError>{inSentence(i.name)} is still shared. Try again.</FormError>}
           </li>
         )
       })}
@@ -258,7 +259,7 @@ function Stopped<T>({ name, kept, onOver }: { name: string; kept: Kept<T>; onOve
   useEffect(() => { if (document.activeElement === document.body) button.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => { if (undo === 'done' || (undo === null && !notBack)) onOver() }, [undo, notBack])
   return <>
-    <span role="status"><b>{name}</b><small>{notBack ? (undo ? 'That was not undone. Try again.' : 'That could not be undone. Share it again.') : 'No longer shared'}</small></span>
+    <span role="status"><b dir="auto">{name}</b><small>{notBack ? (undo ? 'That was not undone. Try again.' : 'That could not be undone. Share it again.') : 'No longer shared'}</small></span>
     {undo !== null && <button ref={button} type="button" className="button" aria-label={`Undo: ${name}`} disabled={undo !== 'may'} onClick={() => void back()}>Undo</button>}
   </>
 }

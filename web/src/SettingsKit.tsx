@@ -223,7 +223,7 @@ export function Item({ label, note, children, stack, foot }: { label: ReactNode;
   return (
     <div className={`settings-item${stack ? ' stack' : ''}`}>
       <div className="settings-item-text">
-        <div className="settings-label">{label}</div>
+        <div className="settings-label" dir="auto">{label}</div>
         {note && <div className="settings-item-note" id={id}>{note}</div>}
       </div>
       {children && <div className="settings-item-control"><ItemNote value={note ? id : undefined}>{children}</ItemNote></div>}
@@ -560,14 +560,14 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
       {note && <div className="settings-item-note" id={`${id}-note`}>{note}</div>}
       <div className="settings-field-row">
         {multiline ? (
-          <textarea {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
+          <textarea dir="auto" {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
         ) : counted ? (
           <span className="settings-counted">
             <textarea {...props} dir="auto" rows={5} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
             <span className="settings-left" aria-label={`${max - draft.length} characters left`}>{max - draft.length}</span>
           </span>
         ) : (
-          <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
+          <input dir="auto" {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
         )}
         {(changed || pending !== null) && (
           <button className="button success" data-save={id} disabled={!valid || disabled} onClick={() => void save()}>

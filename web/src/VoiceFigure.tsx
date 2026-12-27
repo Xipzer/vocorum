@@ -216,5 +216,5 @@ export function Tail({ children }: { children: ReactNode }) {
     measure()
     return () => observer.disconnect()
   }, [])
-  return <div className="figure-tail" ref={ref}><div>{children}</div></div>
+  return <div className="figure-tail" ref={ref}><div dir="auto">{children}</div></div>
 }

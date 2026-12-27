@@ -32,7 +32,7 @@ function To({ id, label, onChange }: { id: string; label: string; onChange: () =
   return (
     <button type="button" className="ask-to" onClick={onChange} aria-label={`To ${label}. Change`}>
       <Icon name="thread" size={16} />
-      <b>{label}</b>
+      <b dir="auto">{label}</b>
       <span>{words}</span>
       <Icon name="chevron" size={16} />
     </button>
@@ -64,13 +64,13 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
   if (picking || !id) return (
     <>
       <div className="ask-title">{id ? 'Ask another agent' : 'Ask an agent'}</div>
-      <input className="forward-search" value={query} data-autofocus placeholder="Find a thread" aria-label="Find a thread" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+      <input dir="auto" className="forward-search" value={query} data-autofocus placeholder="Find a thread" aria-label="Find a thread" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
       <div className="forward-list ask-list" role="listbox" aria-label="Threads">
         {rows.map(({ channel, label, parent }) => (
           <button type="button" key={channel.id} role="option" aria-selected={channel.id === id} className="forward-item" onClick={() => { setChosen(channel.id); setPicking(false) }}>
             <Icon name="thread" size={18} />
-            <span className="forward-label">{label}</span>
-            {parent && <span className="forward-sub">{parent}</span>}
+            <span className="forward-label" dir="auto">{label}</span>
+            {parent && <span className="forward-sub" dir="auto">{parent}</span>}
           </button>
         ))}
         {!rows.length && <div className="switcher-empty">Nothing matches.</div>}
@@ -81,7 +81,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
     <form className="ask-form" onSubmit={(e) => { e.preventDefault(); go() }}>
       <div className="ask-title">Ask an agent</div>
       <To id={id} label={name ?? 'Thread'} onChange={() => { setQuery(''); setPicking(true) }} />
-      <textarea className="ask-text" value={text} rows={4} data-autofocus aria-label="Message" onChange={(e) => setText(e.target.value)}
+      <textarea dir="auto" className="ask-text" value={text} rows={4} data-autofocus aria-label="Message" onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); go() } }} />
       {ask.read && <p className="ask-read"><Icon name="feed" size={16} />{ask.read}</p>}
       {queue && <p className="ask-read"><Icon name="clock" size={16} />It is running now, so this waits until it is done.</p>}

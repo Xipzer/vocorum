@@ -6,6 +6,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
+import { inSentence } from './direction.ts'
 
 const carriesFiles = (e: DragEvent) => Boolean(e.dataTransfer && [...e.dataTransfer.types].includes('Files'))
 /** The files of a drop or a paste. A folder comes as a file that cannot be read: it is left out, and that is said. */
@@ -88,7 +89,7 @@ export function DropNotice({ to }: { to: string | null }) {
     <div className="drop-notice" role="status">
       <div className="drop-card">
         <Icon name="attach" size={32} />
-        <b>{to ? `Upload to ${to}` : 'Upload a File'}</b>
+        <b>{to ? `Upload to ${inSentence(to)}` : 'Upload a File'}</b>
         <span>You can add comments before uploading.</span>
       </div>
     </div>,

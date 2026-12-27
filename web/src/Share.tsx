@@ -169,7 +169,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
               {files.map((f, i) => {
                 const name = <>
                   {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
-                  <span title={f.name}>{f.name}</span>
+                  <span dir="auto" title={f.name}>{f.name}</span>
                 </>
                 const remove = <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(list => list.filter(file => file !== f))}>
                   <Icon name="close" />
@@ -180,7 +180,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
               })}
           </ul>
         )}
-        <textarea value={text} readOnly={frozen} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
+        <textarea dir="auto" value={text} readOnly={frozen} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
           // The composer's rule: on a touch keyboard Enter is a new line and the button sends.
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !fits('(pointer: coarse)')) {
             e.preventDefault()

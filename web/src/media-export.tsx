@@ -9,6 +9,7 @@ import { handToApp } from './outside.ts'
 import { showCopyResult } from './clipboard.tsx'
 import { grantGuard, store, useAccessScope } from './store.ts'
 import { room } from './service-words.ts'
+import { inSentence } from './direction.ts'
 
 export function attachmentPath(url: string) {
   const at = new URL(url, location.href)
@@ -243,7 +244,7 @@ export function MediaExport() {
   }, [])
   if (coming) {
     const { name, got, total, stop } = coming
-    return <Dialog layer="media-export" title={`Saving ${name}`} onClose={stop} footer={(close) => <button className="button" onClick={close}>Cancel</button>}>
+    return <Dialog layer="media-export" title={`Saving ${inSentence(name)}`} onClose={stop} footer={(close) => <button className="button" onClick={close}>Cancel</button>}>
       {total ? `${room(got)} of ${room(total)}` : 'Asking your hub for it'}
       <div className="job-track" role="progressbar" aria-label={`Saving ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={total ? Math.round(got / total * 100) : 0}><i style={{ width: `${total ? got / total * 100 : 0}%` }} /></div>
     </Dialog>

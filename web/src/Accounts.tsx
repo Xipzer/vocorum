@@ -18,6 +18,7 @@ import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useStore } from './store.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
+import { inSentence } from './direction.ts'
 
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 || !Number.isInteger(n) ? 2 : 0 })}` : `${n} ${unit}`)
 /** An amount that was typed: cents only where there are some. */
@@ -122,7 +123,7 @@ export function AccountLine({ a, name, label, now, open, machine, on, said, onOp
   const inner = (
     <>
       <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>
-      <span className="db-account-name">{name}</span>
+      <span className="db-account-name" dir="auto">{name}</span>
       {on && <MachineFaces machines={on} />}
       <UsageBar value={used} tone={toneOf(a)} marks={l && l === week(a) ? (machine ? [ownLimit(a, machine) ?? []].flat() : ownLimits(a)) : undefined} className="db-account-track" />
       {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
@@ -243,7 +244,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
   const more = (a: PlanAccount, at: SheetAt) => {
     const controls = begin(a.id, accountScope(a.id))
     const name = named(a, accounts)
-    controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a), sign(a)) })
+    controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b dir="auto">{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a), sign(a)) })
   }
   const room = accounts.filter(hasRoom).length, past = pastOwnLimits(accounts, machineName)
   return (
@@ -261,7 +262,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
                 return (
                   <li key={row}>
                     <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(s.maker)} on ${machineName(machine)}: ${title(a)}`} now={now} machine={machine} open="down" said={answer(row, a)} onOpen={acts ? (at) => pick(row, machine, s, a, at) : undefined} />
-                    {offer && <button className="button success db-switch" onClick={() => use(row, offer, machine)}><span className="button-words">Switch {machineName(machine)} to {title(offer)}</span></button>}
+                    {offer && <button className="button success db-switch" onClick={() => use(row, offer, machine)}><span className="button-words">Switch {machineName(machine)} to {inSentence(title(offer))}</span></button>}
                   </li>
                 )
               }))}

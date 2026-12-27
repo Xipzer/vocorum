@@ -14,7 +14,7 @@ export function PasteField({ children, ...field }: InputHTMLAttributes<HTMLInput
   const pastes = useCanPaste() && !field.value
   return (
     <span className={`paste-field${pastes ? ' pastes' : ''}`}>
-      <input ref={box} spellCheck={false} {...field} />
+      <input dir="auto" ref={box} spellCheck={false} {...field} />
       {pastes ? <PasteButton into={box} disabled={field.disabled} /> : children}
     </span>
   )

@@ -227,7 +227,7 @@
 
 /* What goes on beside the agent (WorkLine in JobCard.tsx), drawn as a job's row: its name, since when, its latest line. */
 .job-line-title > .job-label { flex: 0 1 auto; font: var(--fw-medium) var(--fs-small) / 20px var(--font); }
-.job-line > .work-age { grid-column: 3; min-width: 4ch; text-align: end; color: var(--text-muted); }
+.job-line > .work-age { grid-column: 3; min-width: 4ch; text-align: right; color: var(--text-muted); }
 .job-line > .work-line { color: var(--text-faint); }
 /* A phone gives what is known of it now a line of its own, in the same height for every row. */
 .wait-panel[data-phone] .job-line {

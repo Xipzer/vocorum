@@ -14,6 +14,7 @@ import { useKept } from './kept.ts'
 import { IMAGE_LIMIT, IMAGE_TYPES } from './SettingsKit.tsx'
 import { nameOfUser, store } from './store.ts'
 import { Waits } from './WaitRing.tsx'
+import { inSentence } from './direction.ts'
 
 export const ADD_SERVER = 'Add a Server'
 
@@ -76,7 +77,7 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
       }} />
       <label className="field">
         <span className="field-label">Server Name</span>
-        <input value={name} maxLength={100} autoFocus onChange={(e) => change({ name: e.target.value })} />
+        <input dir="auto" value={name} maxLength={100} autoFocus onChange={(e) => change({ name: e.target.value })} />
       </label>
       <FormError>{error}</FormError>
       {appCan('two-hubs') && <button type="button" className="link-button add-hub" disabled={busy} onClick={() => { cancel(); onClose(); newHub() }}>{ADD_HUB}</button>}
@@ -90,7 +91,7 @@ export function LeaveServer({ guild, onClose }: { guild: { id: string; name: str
     return me ? orNotDone(api.removeMember(guild.id, me), `You did not leave ${guild.name}.`).catch(store.failed).finally(onClose) : onClose()
   }
   return (
-    <Confirm title={`Leave '${guild.name}'`} action="Leave Server" danger onCancel={onClose} onConfirm={leave}>
+    <Confirm title={`Leave '${inSentence(guild.name)}'`} action="Leave Server" danger onCancel={onClose} onConfirm={leave}>
       <p>You need a new invite to come back.</p>
     </Confirm>
   )

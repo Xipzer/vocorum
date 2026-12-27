@@ -120,10 +120,10 @@ export function OtherServices({ name, services, earlier, all, onAsk }: { name: s
                 <i className={`st ${SERVICE_DOT[s.status]}`} role="img" aria-label={SERVICE_LABEL[s.status]} />
                 <b>{short(s.unit)}</b>
                 <span className="service-meta num">{whenOf(s)}</span>
-                <span className="service-about">{s.description}</span>
+                <span className="service-about" dir="auto">{s.description}</span>
                 {s.memory ? <span className="service-memory num">{room(s.memory)}</span> : null}
               </span>
-              {s.error && serviceBroken(s.status) && <span className="service-why">{s.error}</span>}
+              {s.error && serviceBroken(s.status) && <span className="service-why" dir="auto">{s.error}</span>}
             </div>
           </HoldRow>
         ))}

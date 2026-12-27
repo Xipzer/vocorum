@@ -81,7 +81,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
     return (
       <a className="button" href={safeUrl(c['url'])} target="_blank" rel="noreferrer noopener">
         {emojiLabel(c['emoji'])}
-        <span className="button-words">{c['label']}</span> <Icon name="external" size={14} />
+        <span className="button-words" dir="auto">{c['label']}</span> <Icon name="external" size={14} />
       </a>
     )
   void first
@@ -109,7 +109,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
     >
       <Waits on={busy} failed={failed} after={ANSWER_AFTER}>
         {emojiLabel(c['emoji'])}
-        {c['emoji'] ? <span className="button-words">{c['label']}</span> : c['label']}
+        {c['emoji'] ? <span className="button-words" dir="auto">{c['label']}</span> : c['label']}
       </Waits>
     </button>
   )
@@ -198,7 +198,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
       <button type="button" ref={trigger} className="select-trigger" data-off={off || undefined} aria-haspopup="dialog" aria-expanded={Boolean(at)} aria-busy={busy} aria-label={label && `${label}: ${shown || title}`} disabled={disabled} onClick={(e) => {
         if (!busy) open(e.currentTarget)
       }}>
-        <span className={shown ? '' : 'muted'}>{shown || title}</span>
+        <span className={shown ? '' : 'muted'} dir="auto">{shown || title}</span>
         <Icon name="down" size={16} />
       </button>
       {spec && trigger.current && createPortal(<Sheet spec={spec} onClose={() => setAt(null)} picker={{ trigger: trigger.current, body: (finish, cancel) => <>
@@ -214,9 +214,9 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
                   else setDraft(on ? draft.filter((v) => v !== option.value) : [...draft, option.value])
                 }}
               >
-                <span className="sheet-item-text">
+                <span className="sheet-item-text" dir="auto">
                   <span>{emojiLabel(option.emoji)}{option.label}</span>
-                  {option.description && <span className="sheet-sub-label">{option.description}</span>}
+                  {option.description && <span className="sheet-sub-label" dir="auto">{option.description}</span>}
                 </span>
                 {on && <Icon name="check" size={16} />}
               </button>
@@ -235,7 +235,7 @@ export function FileCard({ url, name, size }: { url: string; name: string; size?
   return (
     <a className="file-card" href={safeUrl(url)} target="_blank" rel="noreferrer noopener" download={name}>
       <Icon name="file" size={18} />
-      <span className="file-name">{name}</span>
+      <span className="file-name" dir="auto">{name}</span>
       {size != null && <span className="file-size">{size < 1024 ? `${size} B` : size < 1048576 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1048576).toFixed(1)} MB`}</span>}
       <span className="file-open">Open</span>
     </a>

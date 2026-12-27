@@ -29,6 +29,7 @@ import { RingAgain } from './friends/RingAgain.tsx'
 import { SpeedButton } from './VoiceSpeed.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
+import { sideBySide } from './direction.ts'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
 const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting' : v.listenOnly ? 'Voice Connected · Listen-only' : 'Voice Connected'
@@ -64,7 +65,7 @@ export function VoicePeople({ state, channel }: { state: HubState; channel: Chan
         <span key={v.user_id} className={`voice-person${voice.speaking[v.user_id] ? ' speaking' : ''}`}>
           <Avatar id={v.user_id} name={nameOf(state, v.user_id)} size="inline" version={state.users.find((u) => u.id === v.user_id)?.avatar} />
           <span className="voice-person-name">
-            <span className="voice-person-label">
+            <span className="voice-person-label" dir="auto">
               <E>{nameOf(state, v.user_id)}</E>
             </span>
             <Activity state={state} id={v.user_id} speaking={Boolean(voice.speaking[v.user_id])} />
@@ -89,7 +90,7 @@ function Activity({ state, id, speaking, tile }: { state: HubState; id: string; 
         <b />
         <b />
       </i>
-      <span className="clip">{text}</span>
+      <span className="clip" dir="auto">{text}</span>
     </span>
   )
 }
@@ -250,7 +251,7 @@ export function RoomTiles({ channel, state, here }: { channel: Channel; state: H
           <Activity state={state} id={v.user_id} speaking={Boolean(voice.speaking[v.user_id])} tile />
           <span className="voice-tile-name">
             {!v.ringing && <StateIcons v={v} tile />}
-            <span className="clip"><E>{nameOf(state, v.user_id)}</E></span>
+            <span className="clip" dir="auto"><E>{nameOf(state, v.user_id)}</E></span>
             {v.ringing && rings && <span className="voice-tile-rings">Ringing</span>}
           </span>
         </div>
@@ -302,7 +303,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
           <div className="crumbs">
             <span className="chat-title">
               <Icon name="speaker" size={18} className="title-icon" />
-              <span className="title-text">
+              <span className="title-text" dir="auto">
                 <E>{name}</E>
               </span>
             </span>
@@ -312,12 +313,12 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
         {/* Phones: Discord's call header, a row of chips over the call. */}
         {!isDm(channel) && can(P.MANAGE_CHANNELS, channel) ? (
           <button className="voice-chip voice-name-chip phone-only-button" onClick={() => sessionActions.channelSettings?.(channel.id)} aria-label={`${channel.name} settings`}>
-            <span className="title-text"><E>{channel.name}</E></span>
+            <span className="title-text" dir="auto"><E>{channel.name}</E></span>
             <Icon name="chevron" size={16} />
           </button>
         ) : (
           <span className="voice-chip voice-name-chip phone-only-button">
-            <span className="title-text"><E>{name}</E></span>
+            <span className="title-text" dir="auto"><E>{name}</E></span>
           </span>
         )}
         <span className="voice-chips phone-only-button">
@@ -366,7 +367,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
           <header className="panel-head">
             <SheetDismiss mode="pushed" className="panel-back" onClick={() => showChat(false)} label="Close panel" />
             <Icon name="speaker" size={20} className="panel-icon" />
-            <div className="panel-title" role="heading" aria-level={2}>
+            <div className="panel-title" dir="auto" role="heading" aria-level={2}>
               <E>{name}</E>
             </div>
             <button className="icon-button panel-close" onClick={() => showChat(false)} aria-label="Close">
@@ -411,8 +412,8 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
       <button className="voice-strip-where" data-opens={channel?.id} onClick={() => channel && onOpen(channel.id)}>
         <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}><WaitLine done={voice.status !== 'connecting'}>{connectionLabel(voice)}</WaitLine></span>
         <span className="voice-strip-channel">
-          <span className="voice-strip-place">
-            <E>{channel ? roomName(channel, state.me.id) : 'Voice'}</E>{!isDm(channel) && ` / ${guild}`}
+          <span className="voice-strip-place" dir="auto">
+            <E>{sideBySide([channel ? roomName(channel, state.me.id) : 'Voice', !isDm(channel) && guild], ' / ')}</E>
           </span>
           {voice.since && <span className="voice-strip-time">· <Elapsed start={voice.elapsedSince} /></span>}
         </span>
@@ -458,7 +459,7 @@ function Pill({ id, name, dm, onOpen }: { id: string; name: string; dm?: boolean
   return (
     <div className="voice-strip call-pill" role="group" aria-label="Voice call" data-swipe="off">
       <button className="voice-strip-where" data-opens={id} onClick={() => onOpen(id)} aria-label={`Return to ${name}`}>
-        <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}>
+        <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`} dir="auto">
           <E>{name}</E>
         </span>
         {voice.since && (

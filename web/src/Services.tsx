@@ -33,6 +33,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { useAwaySaid } from './hub-away.ts'
 import { because, couldNotRead } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
+import { inSentence, sideBySide } from './direction.ts'
 
 const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 
@@ -50,7 +51,7 @@ function scheduleLine(timer: Service, job: Service | undefined) {
   if (job?.status === 'running' || job?.status === 'starting') return { tone: 'ok', text: `${head} · running now` }
   const last = job?.lastRun ?? (job && job.since && (job.status === 'failed' || job.status === 'waiting' || job.status === 'stopped') ? { at: job.since, ok: job.status !== 'failed', error: null } : null)
   if (!last) return { tone: timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · has not run yet` }
-  const tail = last.ok ? `last run passed ${relative(last.at)}` : `last run failed ${relative(last.at)}${last.error ? `: ${last.error}` : ''}`
+  const tail = last.ok ? `last run passed ${relative(last.at)}` : `last run failed ${relative(last.at)}${last.error ? `: ${inSentence(last.error)}` : ''}`
   return { tone: !last.ok ? 'bad' : timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · ${tail}` }
 }
 
@@ -138,10 +139,10 @@ function SiteRow({ site }: { site: LaunchedSite }) {
     <button className="result service-row" onClick={() => openSiteInWorkspace(site.thread, site.id)}>
       <span className="link-title">
         <i className={`st ${site.site.status === 'running' ? 'ok' : 'idle'}`} role="img" aria-label={state} />
-        <b>{site.title}</b>
+        <b dir="auto">{site.title}</b>
         <span className="service-meta num">{state.toLowerCase()} · port {site.site.port}</span>
       </span>
-      <span className="result-where">{[site.thread_name, site.machine && machineName(site.machine)].filter(Boolean).join(' · ')}</span>
+      <span className="result-where" dir="auto">{sideBySide([site.thread_name, site.machine && machineName(site.machine)])}</span>
     </button>
   )
 }
@@ -206,7 +207,7 @@ function BrokenService({ service: s, status, tools }: { service: Service; status
     <div className="service-broken" data-only={oneOff(s) || undefined}>
       <button type="button" className="service-row" onClick={() => tools.open(s.unit)}>
         <span className="service-line"><i className="st failed" role="img" aria-label={SERVICE_LABEL[status]} /><b>{short(s.unit)}</b><span className="service-meta num">{whenOf(s, status, tools)}</span></span>
-        {(why ?? s.description) && <span className={why ? 'service-why' : 'service-about'}>{why ?? s.description}</span>}
+        {(why ?? s.description) && <span className={why ? 'service-why' : 'service-about'} dir="auto">{why ?? s.description}</span>}
       </button>
       <span className="service-does" data-row-action="">
         {first && (oneOff(s)
@@ -231,7 +232,7 @@ function ServiceRow({ service: s, status, tools }: { service: Service; status: S
           <i className={`st ${SERVICE_DOT[status]}`} role="img" aria-label={SERVICE_LABEL[status]} />
           <b>{short(s.unit)}</b>
           <span className="service-meta num">{whenOf(s, status, tools)}</span>
-          <span className="service-about">{s.description}</span>
+          <span className="service-about" dir="auto">{s.description}</span>
           {memory ? <span className="service-memory num">{room(memory)}</span> : null}
         </span>
       </button>
@@ -426,7 +427,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {(unread || list.length + started.length + away.length > 0) && (
           <div className="service-find">
-            <label className="service-search"><Icon name="search" size={18} /><input value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
+            <label className="service-search"><Icon name="search" size={18} /><input dir="auto" value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
             <div className="service-counts" role="group" aria-label={`Services: ${[failing && `${failing} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') || 'none running'}`}>
               {FILTERS.filter((f) => counts[f] > 0).map((f) => (
                 <button type="button" key={f} className={`service-filter ${f.replace(' ', '-')}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>
@@ -459,7 +460,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                     return (
                       <Fragment key={name}>
                         <button type="button" className="service-project" aria-expanded={shown} onClick={() => fold(name, shown)}>
-                          <Icon name="chevron" size={16} /><b>{name}</b><span className="num">{items.length}</span>{memory > 0 && <span className="service-memory num">{room(memory)}</span>}
+                          <Icon name="chevron" size={16} /><b dir="auto">{name}</b><span className="num">{items.length}</span>{memory > 0 && <span className="service-memory num">{room(memory)}</span>}
                         </button>
                         {shown && <div className="service-project-rows">{rows(items)}</div>}
                       </Fragment>
@@ -511,7 +512,7 @@ function Outcome({ did, service, job }: { did: ServiceOutcome; service: Service;
   return (
     <div className={`service-outcome${bad ? ' bad' : ''}`} role="status">
       <Icon name={bad ? 'warn' : 'check'} size={18} />
-      <span><b>{title}</b>{detail && <small>{detail}</small>}</span>
+      <span><b>{title}</b>{detail && <small dir="auto">{detail}</small>}</span>
     </div>
   )
 }
@@ -630,7 +631,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
                 </div>
               </div>
             )}
-            {service.description && <p className="service-desc">{service.description}</p>}
+            {service.description && <p className="service-desc" dir="auto">{service.description}</p>}
             <div className="service-actions">
               {presses.map((d) => (
                 <button key={d.verb + d.target} type="button" className={`button${d.verb === 'start' ? ' success' : ''}`} disabled={busy || d.disabled} onClick={(e) => act(d, below(e.currentTarget, 'start'))}>
@@ -653,7 +654,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
                   {i < 2 && <h3 className="db-list-head service-head">{i === 0 ? 'Agent' : 'Also worked on it'}</h3>}
                   <button type="button" className="service-agent linked-row" data-opens={id} onClick={() => onOpen(id)} title={i === 0 ? 'The agent that last started, restarted or changed this service' : undefined}>
                     <Icon name="thread" size={16} />
-                    <span className="channel-name">{thread ? plain(thread.name ?? '') : 'A thread that is not in your list'}</span>
+                    <span className="channel-name" dir="auto">{thread ? plain(thread.name ?? '') : 'A thread that is not in your list'}</span>
                     <Icon name="chevron" size={14} />
                   </button>
                 </Fragment>
@@ -671,7 +672,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
               <span>
                 {e.count > 1 ? `${e.count} new versions` : e.kind === 'appeared' && events.some((o) => o.unit === e.unit && o.kind === 'removed' && o.at < e.at) ? 'Seen again' : (EVENT_TEXT[e.kind] ?? e.kind)}
                 {e.unit !== unit && e.unit !== service?.runs ? ` (${short(e.unit)})` : ''}
-                {e.kind === 'failed' ? (e.detail && !SYSTEMD_RESULT.test(e.detail) ? `: ${e.detail}` : null) : e.kind === 'awaits' ? ` ${machineName(e.detail ?? '')}` : e.detail ? <span className="muted"> · {e.detail}</span> : null}
+                {e.kind === 'failed' ? (e.detail && !SYSTEMD_RESULT.test(e.detail) ? `: ${inSentence(e.detail)}` : null) : e.kind === 'awaits' ? ` ${machineName(e.detail ?? '')}` : e.detail ? <span className="muted"> · <bdi>{e.detail}</bdi></span> : null}
               </span>
             </li>
           ))}

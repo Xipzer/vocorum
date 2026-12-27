@@ -228,7 +228,7 @@ export function Tooltips() {
   const [main, keys] = m ? [tip.text.slice(0, m.index), m[1]] : [tip.text, undefined]
   return createPortal(
     <div className="tip-layer">
-      <div ref={ref} className={`tip${tip.beside ? ' beside' : ''}${tip.wide ? ' wide' : ''}${tip.out ? ' out' : ''}`} role="tooltip">
+      <div ref={ref} className={`tip${tip.beside ? ' beside' : ''}${tip.wide ? ' wide' : ''}${tip.out ? ' out' : ''}`} dir="auto" role="tooltip">
         {main}
         {keys && <span className="tip-keys">{keys.split(/\s*\+\s*|\s+/).map((key, i) => <kbd key={i}>{key}</kbd>)}</span>}
         {tip.anchor.dataset['server'] && <InCall guild={tip.anchor.dataset['server']} />}

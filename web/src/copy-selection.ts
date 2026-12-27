@@ -4,6 +4,7 @@
 // a table's cells and a link's address in it. Outside of what was written to him the browser copies as it always did.
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { copiedHere, copyWords, justText, type Words } from './clipboard.tsx'
+import { asNamed } from './direction.ts'
 import { emojiSelection } from './emoji.tsx'
 import type { SheetSpec } from './Sheet.tsx'
 
@@ -18,7 +19,7 @@ const LEFT_OUT = [
 const APART = '.container, .separator, .embed-card, .day-divider'
 const ROW = '.message, .day-divider', WRITTEN = '.message, .markdown', FIELD = 'input, textarea, select, [contenteditable]'
 // What can stand within a line, whatever the stylesheet makes of it.
-const PHRASE = /^(?:a|b|br|button|code|dd|dt|em|i|img|kbd|label|mark|s|small|span|strong|sub|sup|time|u|wbr)$/
+const PHRASE = /^(?:a|b|bdi|br|button|code|dd|dt|em|i|img|kbd|label|mark|s|small|span|strong|sub|sup|time|u|wbr)$/
 const LOOK: Record<string, string> = { b: 'strong', strong: 'strong', dt: 'strong', em: 'em', i: 'em', u: 'u', s: 's', code: 'code' }
 
 type Piece = Required<Words> & { /** It in a selection of its own: no bullet, no mark of a quote, no table of one cell. */ alone?: Piece }
@@ -47,7 +48,7 @@ function together(all: Piece[]): Piece {
 
 /** The lists of a message lie flat, each item as far in as it is deep: put into each other again. */
 function listed(items: Array<{ li: HTMLLIElement; words: Piece; begun: boolean }>): Piece {
-  const deep = ({ li }: { li: HTMLLIElement }) => Math.round(parseFloat(li.style.marginLeft) / 16) || 0, least = Math.min(...items.map(deep))
+  const deep = ({ li }: { li: HTMLLIElement }) => Math.round(parseFloat(li.style.marginInlineStart) / 16) || 0, least = Math.min(...items.map(deep))
   const open: string[] = []
   let html = ''
   const lines = items.map((item) => {
@@ -79,7 +80,11 @@ function tabled(rows: Array<{ head: boolean; cells: Piece[] }>): Piece {
 /** Reads what a range covers of the page. */
 function reader(range: Range) {
   const lit = (node: Node) => range.intersectsNode(node)
-  const letters = (text: Text) => text.data.slice(text === range.startContainer ? range.startOffset : 0, text === range.endContainer ? range.endOffset : undefined)
+  const letters = (text: Text) => {
+    const lit = text.data.slice(text === range.startContainer ? range.startOffset : 0, text === range.endContainer ? range.endOffset : undefined)
+    // What a person wrote keeps every sign; a line of the app has some of its own around a name.
+    return text.parentElement?.closest('.markdown') ? lit : asNamed(lit)
+  }
   // What of it stands before the selection, and after.
   const before = (el: Element) => {
     const cut = new Range()
@@ -203,7 +208,7 @@ export function selected(range: Range): Words | null {
   const rows = el.closest(WRITTEN) ? [] : lit(ROW).filter((row) => !row.parentElement!.closest('.message'))
   if (!el.closest(WRITTEN) && !rows.length && !lit('.markdown').length) {
     const drawn = emojiSelection(range)
-    return drawn && { ...justText(drawn.text), html: drawn.html }
+    return drawn && { ...justText(asNamed(drawn.text)), html: drawn.html }
   }
   // A part of a link is a link, and a part of a code block is code.
   while (PHRASE.test(el.localName)) el = el.parentElement!
@@ -226,7 +231,7 @@ export function selectionMenu(e: { clientX: number; clientY: number; currentTarg
   if (!selection?.rangeCount || selection.isCollapsed) return null
   const range = selection.getRangeAt(0), hit = (r: DOMRect) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
   if (!range.intersectsNode(e.currentTarget) || ![...range.getClientRects()].some(hit)) return null
-  const words = selected(range) ?? justText(selection.toString())
+  const words = selected(range) ?? justText(asNamed(selection.toString()))
   return words.text ? { at: { x: e.clientX, y: e.clientY }, title: 'Selected text', groups: [[{ label: 'Copy Selection', icon: 'copy', duringTap: true, run: () => void copyWords(words) }]] } : null
 }
 
@@ -235,7 +240,11 @@ export function installCopy() {
     const selection = getSelection()
     if (!selection?.rangeCount || selection.isCollapsed || !e.clipboardData || (e.target instanceof Element && e.target.closest(FIELD))) return
     const words = selected(selection.getRangeAt(0))
-    if (!words) return
+    if (!words) {
+      const text = selection.toString(), named = asNamed(text)
+      if (named !== text) e.clipboardData.setData('text/plain', named), e.preventDefault()
+      return
+    }
     e.clipboardData.setData('text/plain', words.text)
     e.clipboardData.setData('text/html', words.html!)
     e.preventDefault()

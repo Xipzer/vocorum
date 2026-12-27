@@ -38,7 +38,7 @@ export function FullAccessLine() {
       {there && <>
         <button type="button" className="access-line-who" title="Full access" onClick={() => setShown({ of: 'list' })}>
           <Icon name="monitor" size={20} />
-          <span>{one ? <><b>{one.name}</b> {one.devices ? 'has full access to this computer' : 'will have full access once signed in'}</> : <><b>{people.length} people</b> have full access</>}</span>
+          <span>{one ? <><b dir="auto">{one.name}</b> {one.devices ? 'has full access to this computer' : 'will have full access once signed in'}</> : <><b>{people.length} people</b> have full access</>}</span>
         </button>
         {one ? <button type="button" className="button" disabled={!!busy} onClick={() => void end(one)}><Waits on={!!busy} failed={null}>End access</Waits></button>
           : <button type="button" className="button" onClick={() => setShown({ of: 'list' })}>Show</button>}
@@ -58,7 +58,7 @@ function People({ people, busy, onEnd, onClose }: { people: FullAccess[]; busy: 
       <ul className="access-list">
         {people.map((p) => (
           <li key={p.id}>
-            <span><b>{p.name}</b><small>{p.devices ? `Signed in on ${count(p.devices, 'device')}` : 'Not signed in yet'}</small></span>
+            <span><b dir="auto">{p.name}</b><small>{p.devices ? `Signed in on ${count(p.devices, 'device')}` : 'Not signed in yet'}</small></span>
             <button type="button" className="button" disabled={!!busy} onClick={() => onEnd(p)}><Waits on={busy === p.id} failed={null}>End access</Waits></button>
           </li>
         ))}

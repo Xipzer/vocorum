@@ -38,6 +38,8 @@ import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { RunTime, Tally } from './Tally.tsx'
+import { directionOf, sideBySide } from './direction.ts'
+import { Leads } from './Led.tsx'
 
 export const STYLE: Record<number, string> = { 1: ' primary', 3: ' success', 4: ' danger' }
 
@@ -153,20 +155,20 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
     <Icon name="close" />
   </button>
   // On touch the place is a line of its own under the title, so the time stands straight after the title's words (running.css).
-  const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
+  const where = <span className="ov-where">{sideBySide([session.project, session.machine && machineName(session.machine)])}</span>
   const body = (
     <>
       <button className="ov-main" data-opens={formsOnly ? undefined : session.id} data-chat-of={session.id} onClick={open}>
         <i className={`st ${session.state}`} />
-        <span className="ov-title">
-          {title}
+        <span className="ov-title" dir={desktop ? undefined : directionOf(title)}>
+          {desktop ? <Leads text={title} /> : title}
           {desktop && <><span className="visually-hidden">, </span>{where}</>}
         </span>
         <span className="ov-age num">{ago}</span>
         {!desktop && where}
       </button>
       {desktop && dismiss}
-      {line && <div className="ov-line">{line}</div>}
+      {line && <div className="ov-line" dir={typeof line === 'string' ? directionOf(line) : 'auto'}>{line}</div>}
       {extensions.map((e) => e.OverviewNote && <e.OverviewNote key={e.id} session={session} />)}
       {session.state === 'waiting' && !formsOnly &&
         (session.ask?.choices ? (
@@ -184,7 +186,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
         ))}
       {forms.map((form) => (
         <button key={form.id} className="ov-form" onClick={() => onForm(form)}>
-          <span>{form.title}</span> <small>{formAsks(form)}</small> <Icon name="chevron" size={14} />
+          <span dir="auto">{form.title}</span> <small>{formAsks(form)}</small> <Icon name="chevron" size={14} />
         </button>
       ))}
       {session.ask && <PressesWaiting channelId={session.id} messageId={session.ask.messageId} />}
@@ -211,13 +213,13 @@ const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowPr
   const desktop = useDesktop()
   // Beside the name and the count a time would take the name's room, and the count's place, as it comes: on touch it ends the line
   // under the name, on a computer it stands at the end of the name's last line, or under that where it has no room.
-  const place = [session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · '), ends = sampledEnds(session)
+  const place = sideBySide([session.project, session.machine && machineName(session.machine)]), ends = sampledEnds(session)
   const time = ends && <> <RunTime {...ends} /></>
   const where = <span className="ov-where">{time && !desktop ? <><span>{place}</span>{time}</> : place}</span>
   const title = names(session.title)
   const row = <button className="ov-main" data-opens={session.id} onClick={() => onOpen(session.id)}>
     <BackgroundSign />
-    <span className="ov-title">{desktop ? <span className="ov-words">{title}<span className="visually-hidden">, </span>{where}{time}</span> : title}</span>
+    <span className="ov-title" dir={desktop ? undefined : directionOf(title)}>{desktop ? <span className="ov-words"><Leads text={title} /><span className="visually-hidden">, </span>{where}{time}</span> : title}</span>
     <span className="ov-age"><Tally of="running" n={backgroundOf(session)} /></span>
     {!desktop && where}
   </button>

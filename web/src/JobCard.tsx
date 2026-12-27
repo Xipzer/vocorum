@@ -91,7 +91,7 @@ function CancelJob({ job, children }: { job: Job; children?: ReactNode }) {
   const pending = job.cancel?.state === 'requested' || request === 'sending'
   const error = failed ? job.cancel?.error || 'Cancellation failed' : request === 'failed' ? 'Cancellation not confirmed' : null
   const control = <div className="job-cancel" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-    {error && <span role="alert" className="job-error">{error}</span>}
+    {error && <span role="alert" className="job-error" dir="auto">{error}</span>}
     {!failed && <button type="button" className="job-stop" disabled={!online || pending}
       aria-label={`${pending ? 'Cancellation requested for' : 'Cancel'} ${job.label}${online ? '' : ' (offline)'}`}
       onClick={send}>{online || pending ? <Waits on={pending} failed={!!error}>Cancel</Waits> : 'Offline'}</button>}
@@ -114,7 +114,7 @@ function ActiveJob({ job, stamp, children }: { job: Progress; stamp: string | nu
   )
 }
 
-const Name = ({ job, id }: { job: Progress; id?: string }) => <span className="job-label" id={id} title={job.label}>{job.label}</span>
+const Name = ({ job, id }: { job: Progress; id?: string }) => <span className="job-label" dir="auto" id={id} title={job.label}>{job.label}</span>
 
 function ProgressHead({ job }: { job: Progress }) {
   const far = amount(job)
@@ -127,7 +127,7 @@ function ProgressHead({ job }: { job: Progress }) {
 function ProgressBody({ job, stamp }: { job: Progress; stamp: string | null }) {
   return <>
     <Bar job={job} />
-    {job.detail && <div className="job-detail">{job.detail}</div>}
+    {job.detail && <div className="job-detail" dir="auto">{job.detail}</div>}
     {stamp && <div className="job-fresh num">
       {job.state === 'stalled' && <Icon name="warn" size={14} />}
       {stamp}
@@ -167,11 +167,11 @@ export function JobOutcome(job: Outcome) {
         <Icon name="down" size={14} />
         <ProgressHead job={job} />
         <span className="job-state">{cancelled ? 'Cancelled' : failed ? 'Failed' : 'Done'}</span>
-        {short && <span className="job-error" title={short}>{short}</span>}
+        {short && <span className="job-error" dir="auto" title={short}>{short}</span>}
       </summary>
       <div className="unfolds"><div className="job-report">
         <ProgressBody job={job} stamp={stamp} />
-        {failed && error && <div className="job-detail job-error">{error}</div>}
+        {failed && error && <div className="job-detail job-error" dir="auto">{error}</div>}
       </div></div>
     </details></div>
   )
@@ -182,7 +182,7 @@ function JobMeter({ job, open }: { job: Job; open: boolean }) {
   if (value === null || max === null || max <= 0) {
     // With no number at all how long it has run is what is known, in the column of the others'.
     if (job.state === 'running' && clocked(job) && !waits(job)) return null
-    return <span className="job-meter num"><span>{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span></span>
+    return <span className="job-meter num"><span dir="auto">{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span></span>
   }
   const left = Number(Math.max(0, max - value).toPrecision(12))
   return <span className="job-meter num">
@@ -248,10 +248,10 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
   }
   return <div className="job-row work-row" data-work={item.kind} data-quiet={quiet || undefined}>
     <OpensInPlace state="running" open={open} onToggle={onToggle} labelId={labelId} head={<>
-      <span className="job-line-title"><span className="job-label" id={labelId} title={item.title}>{name}</span></span>
+      <span className="job-line-title"><span className="job-label" dir="auto" id={labelId} title={item.title}>{name}</span></span>
       {/* Its latest line; opened, that is the last of its output. Long silent, that line is old ("done", and it still goes
           on): how long is said, or nothing where its own time says it. */}
-      {quiet ? silent !== ranFor(Date.now() - item.startedAt).text && <span className="work-line">Nothing new for {silent}</span> : !open && item.line && <span className="work-line num">{item.line}</span>}
+      {quiet ? silent !== ranFor(Date.now() - item.startedAt).text && <span className="work-line">Nothing new for {silent}</span> : !open && item.line && <span className="work-line num" dir="auto">{item.line}</span>}
       <span className="work-age"><RunTime aged from={item.startedAt} to={item.endsAt} /></span>
     </>}>
       <div className="job-report">
@@ -293,7 +293,7 @@ function JobLine({ job, onJump, open, opened, onToggle }: { job: Job; onJump?: (
   </>}>
     <div className="job-report">
       <span className="num">{measured(job) && `${amount(job)} · `}Updated {at(job.updated_at)}</span>
-      {job.detail && <span className="job-detail">{job.detail}</span>}
+      {job.detail && <span className="job-detail" dir="auto">{job.detail}</span>}
       {opened !== null && <Output opened={opened} />}
     </div>
   </OpensInPlace>

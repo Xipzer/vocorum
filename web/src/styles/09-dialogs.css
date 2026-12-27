@@ -425,5 +425,5 @@
 .many-posts li { display: flex; align-items: center; gap: 12px; min-height: 56px; color: var(--text-muted); }
 .many-posts li[data-state='arrived'], .many-posts li[data-state='queued'] { color: var(--ok); }
 .many-posts li[data-state='failed'] { color: var(--danger-icon); }
-.many-posts button { flex: 1; min-width: 0; text-align: start; }
+.many-posts button { flex: 1; min-width: 0; text-align: left; }
 .many-wait { flex: none; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--text-faint); }

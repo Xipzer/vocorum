@@ -19,7 +19,7 @@ if (chrome) document.documentElement.dataset['chrome'] = chrome
 
 function ServerMark({ image, initials }: { image: string | null; initials: string }) {
   const [src, failed] = usePicture(image)
-  return src ? <img className="titlebar-mark" src={src} alt="" onError={failed} /> : <i className="titlebar-mark">{initials}</i>
+  return src ? <img className="titlebar-mark" src={src} alt="" onError={failed} /> : <i className="titlebar-mark" dir="auto">{initials}</i>
 }
 // Where you are (the server, Direct messages, a page), set by the app as you move, with its
 // mark beside it as Discord shows the server's icon: a glyph, the server's image or its initials.
@@ -86,7 +86,7 @@ export function TitleBar() {
       <HistoryButtons mac={chrome === 'mac'} shown={at !== null} />
       {at && <span className="titlebar-place">
         {at.mark && ('glyph' in at.mark ? <Icon name={at.mark.glyph} size={16} /> : <ServerMark {...at.mark} />)}
-        <span>{at.text}</span>
+        <span dir="auto">{at.text}</span>
       </span>}
       <div className="window-tools"><UpdateReadyButton /><div id="desktop-alerts" ref={setAlertsTarget} hidden={!at} /></div>
     </WindowFrame>

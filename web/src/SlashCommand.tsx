@@ -212,7 +212,7 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
           <Fragment key={s.key}>
             <div className="commands-head" role="presentation">
               {s.key === 'frequent' && <Icon name="clock" size={12} />}
-              <span>{s.title}</span>
+              <span dir="auto">{s.title}</span>
             </div>
             {rows.slice(s.start, s.end).map((c, k) => {
               const index = s.start + k
@@ -221,9 +221,9 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
                   <AppMark command={c} app={app} size="panel" />
                   <span className="command-text">
                     <span className="slash-name"><span className="slash-mark">/</span>{c.name}</span>
-                    {c.description && <span className="command-description">{c.description}</span>}
+                    {c.description && <span className="command-description" dir="auto">{c.description}</span>}
                   </span>
-                  <span className="command-app">{appOf(c)}</span>
+                  <span className="command-app" dir="auto">{appOf(c)}</span>
                 </button>
               )
             })}
@@ -857,8 +857,8 @@ export function useSlashCommand({
             {listed.map((choice, index) => (
               <button key={String(choice.value)} type="button" id={`${listId}-${index}`} role="option" aria-selected={index === marked} tabIndex={-1} className={`slash-item${index === marked ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(focused, choice)}>
                 {choice.glyph && <span className="suggest-glyph">{choice.glyph}</span>}
-                <span className="slash-name">{choice.glyph ? choice.name.replace(/^@/, '') : choice.name}</span>
-                {choice.hint && <span className="muted">{choice.hint}</span>}
+                <span className="slash-name" dir="auto">{choice.glyph ? choice.name.replace(/^@/, '') : choice.name}</span>
+                {choice.hint && <span className="muted" dir="auto">{choice.hint}</span>}
               </button>
             ))}
           </div>
@@ -1040,7 +1040,7 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
           )}
           {onCancel && <button type="button" className="icon-button slash-head-x" aria-label="Remove command" onMouseDown={(e) => e.preventDefault()} onClick={onCancel}><Icon name="clear" /></button>}
         </div>
-        {line && <div className={`slash-head-line${miss ? ' missing' : ''}`} role={miss ? 'alert' : 'status'}>{line}</div>}
+        {line && <div className={`slash-head-line${miss ? ' missing' : ''}`} dir="auto" role={miss ? 'alert' : 'status'}>{line}</div>}
         {error && <ErrorNote className="in-full slash-error">{error}</ErrorNote>}
       </div>
       {files}
