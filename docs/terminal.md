@@ -18,6 +18,27 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
 
 ## The rules
 
+### Good to know first
+
+- **A new hub has no terminal yet.** It opens on its own computer without a sign-in, so anyone at that computer could use
+  one. First pair another device, then let every browser pair. In the app, on the hub's computer: **Settings, Devices, Add a
+  device**, finish it on that device, then press **Ask every browser to pair** on the Terminal page. By command: `vocorum setup`
+  (it shows a code for the first device), then `vocorum config set localAccess off` and `vocorum restart`. Both ways refuse
+  until a device has finished pairing.
+- **With one device, nobody else hears of it.** Each time a terminal opens, your other devices are told. With only one
+  there is no other to tell.
+- **Your account is checked only over Tailscale,** and only where your hub knows which one is yours: `vocorum setup` writes it
+  down. Without that, a device that reaches your private network needs its pairing and its passkey, and nothing asks whose
+  account it is on.
+- **On a Mac, a program can stay behind.** One that was started so that it runs on alone goes on after the terminal has
+  ended. The same on a Linux where your user has no systemd. On other Linux computers it ends too.
+- **What runs as you on the hub's computer counts as you.** Any such program, an agent too, can make a pairing code without a
+  passkey, add a device with it, and open a terminal on your computers from there. No notice comes of a new device:
+  **Settings, Devices** lists them all, and signs one out. `kimaki terminal never-from-app` on a computer keeps its switch
+  to that computer alone.
+
+### What holds for every terminal
+
 - **Two switches.** The hub's, per machine (Settings; turning it on needs a fresh passkey or app-key
   confirm), and the machine's own in its Kimaki settings. Either off: no terminal. "Turn on" turns both, with that one
   confirm, where the machine's Kimaki takes it (`terminal-switch`); an older one, and one set to `kimaki terminal
