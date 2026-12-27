@@ -8,7 +8,7 @@
 // The folder's store is locked with a key the hub makes. It is made when the folder is chosen and never at night: a
 // drive that is not plugged in leaves an empty folder behind, and that is not the place.
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs'
@@ -53,6 +53,9 @@ export const writeState = (paths: Root, state: State) => writeWhole(stateFile(pa
 const programs = (paths: Root) => path.join(paths.root, 'restic')
 export const keyFile = (paths: Root) => path.join(paths.root, 'backup-key')
 
+// What a night is read from.
+const treeOf = (paths: Root) => path.join(paths.root, 'backups', 'tonight.partial')
+
 // --- one night
 
 function why(error: unknown): Why {
@@ -86,14 +89,15 @@ async function keep(program: string, store: Store, went: Went, cwd: string, sign
   went.bytes = (JSON.parse(await run('stats', '--mode', 'raw-data', '--json')) as { total_size: number }).total_size
 }
 
-/** `vocorum backup --job`, started by the hub. Ended by `signal`, it leaves no word of itself: it is due as before. */
+/** `vocorum backup --job`, started by the hub. Ended by `signal`, it leaves no word of itself: it is due as before.
+ *  Never in the hub's own process: a database opened and closed there as a file takes the locks the hub has on it. */
 export async function tonight(paths: HubPaths, signal: AbortSignal): Promise<void> {
   const state = readState(paths)
   if (state.run && stillRuns(state.run)) return
   const { off, folder } = readChoice(paths)
   if (off) return
   writeState(paths, { ...state, run: thisProcess() })
-  const cwd = path.join(paths.root, 'backups', 'tonight.partial')
+  const cwd = treeOf(paths)
   const clear = () => fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 })
   let program = '', failed: Why | undefined
   // What fails for one store does not keep the other from its copy.
@@ -256,6 +260,8 @@ export class NightCopies {
   private timer: NodeJS.Timeout | null = null
   private begun = 0
   private stopping = false
+  private starting: Promise<void> | null = null
+  private cleared: Promise<unknown> = Promise.resolve()
 
   /** `command`: the program this hub itself runs. */
   constructor(private readonly hub: Hub, private readonly command: string[] = [process.execPath, ...process.execArgv, process.argv[1]!]) {}
@@ -267,6 +273,9 @@ export class NightCopies {
   start() {
     if (rehearsal()) return
     clearUnpacked(this.paths)
+    // Of one that was ended with the hub. What fails here is said, and keeps no hub from starting.
+    const { run } = readState(this.paths)
+    if (!run || !stillRuns(run)) this.cleared = fs.promises.rm(treeOf(this.paths), { recursive: true, force: true, maxRetries: 5 }).catch((error: Error) => console.error('[backup]', error.message))
     this.timer = setInterval(() => void this.look().catch((error: Error) => console.error('[backup]', error.message)), LOOK_MS).unref()
   }
 
@@ -274,11 +283,15 @@ export class NightCopies {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.stopping = true
+    await this.starting?.catch(() => {})
     const job = this.job
-    if (!job) return
-    // It ends by itself when its line to the hub does, however the hub went.
-    const ended = once(job, 'exit')
-    job.disconnect()
+    if (!job?.pid) return
+    // At once, and the restic it runs with it: what is stored is whole at every moment, and the night is made anew. (A hub
+    // that dies without this ends it too: its line to the job does.)
+    const ended = once(job, 'exit').catch(() => {})
+    if (process.platform === 'win32') execFile('taskkill', ['/PID', String(job.pid), '/T', '/F'], { windowsHide: true }, () => {})
+    else try { process.kill(-job.pid, 'SIGKILL') } catch {}
+    // One that waits for a disk is ended once that answers.
     await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 5000).unref())])
   }
 
@@ -289,8 +302,13 @@ export class NightCopies {
   }
 
   /** Resolves when it has begun. */
-  async run(): Promise<void> {
+  run(): Promise<void> {
+    return this.starting ??= this.begin().finally(() => { this.starting = null })
+  }
+
+  private async begin(): Promise<void> {
     if (this.job) return
+    await this.cleared
     this.begun = Date.now()
     // Not the hub's own surroundings: they may hold secrets.
     const env: NodeJS.ProcessEnv = { VOCORUM_DIR: this.paths.root }
@@ -298,8 +316,9 @@ export class NightCopies {
     // Last in line for processors and disk, which a low priority alone is not beside other services.
     const scope = (await serviceManager()) === 'systemd' ? ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'CPUWeight=1', '-p', 'IOWeight=1'] : []
     const [program, ...args] = [...scope, ...this.command, 'backup', '--job']
+    if (this.stopping) return
     const log = fs.openSync(path.join(this.paths.root, 'backup.log'), 'w', 0o600)
-    const job = spawn(program!, args, { env, stdio: ['ignore', log, log, 'ipc'], windowsHide: true })
+    const job = spawn(program!, args, { env, stdio: ['ignore', log, log, 'ipc'], windowsHide: true, detached: process.platform !== 'win32' })
     fs.closeSync(log)
     this.job = job
     const over = (failed: boolean) => {
@@ -308,7 +327,11 @@ export class NightCopies {
       // It ended without a word of its own (killed, or never started).
       if (failed && !this.stopping) {
         const { run: _, ...state } = readState(this.paths)
-        writeState(this.paths, { ...state, tried: Date.now(), here: { ...state.here, why: 'other' }, failing: state.failing ?? Date.now() })
+        try {
+          writeState(this.paths, { ...state, tried: Date.now(), here: { ...state.here, why: 'other' }, failing: state.failing ?? Date.now() })
+        } catch (error) {
+          console.error('[backup]', (error as Error).message)
+        }
       }
       void this.warn().catch((error: Error) => console.error('[backup]', error.message))
     }
@@ -376,7 +399,10 @@ const UNPACKED = '.vocorum-restore-'
 /** What a restore that was killed left beside the hub's folder: it holds the hub's keys. */
 export function clearUnpacked(paths: Root) {
   const beside = path.dirname(path.resolve(paths.root))
-  for (const name of fs.readdirSync(beside).filter((n) => n.startsWith(UNPACKED))) {
+  let left: string[] = []
+  // It may be one that is entered but not listed. That keeps no hub from starting, and none from being put back.
+  try { left = fs.readdirSync(beside).filter((n) => n.startsWith(UNPACKED)) } catch (error) { console.error('[backup]', (error as Error).message) }
+  for (const name of left) {
     try {
       const its = path.join(beside, name)
       if (!stillRuns(JSON.parse(fs.readFileSync(path.join(its, 'by'), 'utf8')) as { pid: number })) fs.rmSync(its, { recursive: true, force: true, maxRetries: 5 })

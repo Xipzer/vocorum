@@ -1,7 +1,7 @@
 // The hub's own backup each night, with the real restic on a made-up hub: what is in it, what a second night costs, a
 // drive that is away, a full disk, a job that is killed, and the way back.
 
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs'
@@ -10,13 +10,15 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { createClient } from '@libsql/client'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { addStored, backup, night, restore } from '../src/backup.ts'
+import { addStored, restore, type Manifest } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { stillRuns } from '../src/folder-owner.ts'
 import { Hub } from '../src/hub.ts'
-import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, readState, sayThere, tonight, unpack, writeState } from '../src/night-copy.ts'
+import { asKey, chooseFolder, clearUnpacked, due, keyFile, NightCopies, readState, sayThere, unpack, writeState } from '../src/night-copy.ts'
 import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
 import { RESTIC } from './global-setup.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
@@ -34,7 +36,15 @@ const computer = (root: string) => {
   return root
 }
 const unpacked = (beside: string) => fs.readdirSync(beside).filter((name) => name.startsWith('.vocorum-restore-'))
-const go = () => tonight(t.paths, new AbortController().signal)
+// Never in here, where the hub runs: a database that is opened and closed as a file takes every lock this process has on it,
+// and the next one that closes it takes the hub's log for left over.
+async function apart<T>(file: string, name: string, args: unknown[], first = ''): Promise<T> {
+  const script = "const [first, file, name, args] = JSON.parse(process.argv[1]); if (first) await import('data:text/javascript,' + encodeURIComponent(first)); const { hubPaths } = await import(file + 'config.ts'); const said = await (await import(file + name[0]))[name[1]](hubPaths(args[0]), ...(name[1] === 'tonight' ? [new AbortController().signal] : args.slice(1))); process.stdout.write('\\n' + JSON.stringify(said ?? null))"
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', '-e', script, JSON.stringify([first, `${path.join(import.meta.dirname, '../src')}/`, [file, name], args])], { cwd: path.join(import.meta.dirname, '..') })
+  return JSON.parse(stdout.split('\n').at(-1)!) as T
+}
+const go = (first?: string) => apart('night-copy.ts', 'tonight', [t.paths.root], first)
+const night = (dir: string) => apart<Manifest>('backup.ts', 'night', [t.paths.root, dir])
 const here = (): Store => ({ at: path.join(t.paths.root, 'backups/nightly'), key: null })
 const there = (folder: string): Store => ({ at: storeIn(folder)!, key: keyFile(t.paths) })
 const PICTURE = 'a picture of a cat'
@@ -65,6 +75,9 @@ afterAll(async () => {
   fs.rmSync(work, { recursive: true, force: true })
 })
 
+const cli = path.join(import.meta.dirname, '../bin/vocorum.js')
+// As a hub calls itself: it runs behind that one, and has its line to the job without anything between them.
+const JOB = [process.execPath, '--import', pathToFileURL(path.join(import.meta.dirname, '../node_modules/tsx/dist/loader.mjs')).href, path.join(import.meta.dirname, '../src/cli.ts')]
 const inode = (...parts: string[]) => fs.statSync(path.join(...parts)).ino
 async function hubOn<T>(root: string, use: (hub: Hub) => Promise<T>): Promise<T> {
   const hub = new Hub({ paths: hubPaths(root), config: initHub(hubPaths(root)), port: 0, webDir: path.join(t.paths.root, 'web') })
@@ -74,7 +87,7 @@ async function hubOn<T>(root: string, use: (hub: Hub) => Promise<T>): Promise<T>
 
 test.skipIf(!ready)('what a night holds: the whole hub without stored files, linked and not copied, and the search index is made again after a restore', async () => {
   const dir = at('tree')
-  const manifest = await night(t.paths, dir)
+  const manifest = await night(dir)
   expect(manifest).toMatchObject({ stored: false, counts: { messages: 30, devices: 1 } })
   for (const gone of ['attachments', 'media', 'apps', 'kimaki-data/attachments', 'backup-state.json']) expect(fs.existsSync(path.join(dir, gone)), gone).toBe(false)
   for (const kept of ['admin-token', 'signing-key', 'vault-key', 'kimaki-data/projects/site/notes.md']) expect(inode(dir, kept), kept).toBe(inode(t.paths.root, kept))
@@ -98,14 +111,14 @@ test.skipIf(!ready)('what a night holds: the whole hub without stored files, lin
   expect((await restore(hubPaths(at('whole')), dir)).without_files).toBe(false)
 
   // One list says what a hub is: whatever `vocorum backup` takes is in a night too, but for the apps' installers.
-  await backup(t.paths, at('full'))
+  await apart('backup.ts', 'backup', [t.paths.root, at('full')])
   const names = (root: string) => fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(root, path.join(e.parentPath, e.name))).sort()
   expect(names(dir)).toEqual(names(at('full')).filter((name) => !name.startsWith(`apps${path.sep}`)))
 })
 
 test.skipIf(!ready)('put back over the hub it is of, a night without stored files keeps the ones that are there, and the nights go on; over another hub neither comes along', async () => {
   const dir = at('again')
-  await night(t.paths, dir)
+  await night(dir)
   const root = at('same')
   await restore(hubPaths(root), dir)
   initHub(hubPaths(root), { port: 1 })
@@ -213,9 +226,7 @@ test.skipIf(!ready)('also in a folder of his: locked with a key, with the stored
 
 test.skipIf(!ready)('a full disk and a store that cannot be read are said, and what worked before stays; one that works again ends it', async () => {
   const before = readState(t.paths)
-  const statfs = fs.statfsSync
-  const full = vi.spyOn(fs, 'statfsSync').mockImplementation(((dir: string) => ({ ...statfs(dir), bavail: 1000, bsize: 4096 })) as never)
-  try { await go() } finally { full.mockRestore() }
+  await go("import fs from 'node:fs'; const statfs = fs.statfsSync; fs.statfsSync = (dir) => ({ ...statfs(dir), bavail: 1000, bsize: 4096 })")
   const now = readState(t.paths)
   expect(now).toMatchObject({ here: { why: 'full', at: before.here!.at }, there: { why: 'full' }, failing: expect.any(Number) })
   writeState(t.paths, { ...now, failing: 5, said: true })
@@ -244,12 +255,12 @@ test.skipIf(!ready || process.platform === 'win32')('killed in the middle it lea
   expect(fs.existsSync(tree)).toBe(false)
   await restic(program, here(), ['check', '--read-data'])
 
-  const stop = new AbortController()
+  // The hub died: its line to the job is gone, and the job ends itself.
   const was = readState(t.paths)
-  const running = tonight(t.paths, stop.signal)
+  const running = spawn(JOB[0]!, [...JOB.slice(1), 'backup', '--job'], { env: { ...process.env, VOCORUM_DIR: t.paths.root }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
   await vi.waitFor(() => expect(fs.existsSync(path.join(tree, 'manifest.json'))).toBe(true), { timeout: 30_000, interval: 5 })
-  stop.abort()
-  await expect(running).rejects.toThrow()
+  running.disconnect()
+  await once(running, 'exit')
   expect(readState(t.paths)).toEqual(was)
   expect(fs.existsSync(tree)).toBe(false)
 }, 90_000)
@@ -335,6 +346,84 @@ test.skipIf(!ready || process.platform === 'win32')('what a restore that was kil
   expect(left()).toEqual([])
 }, 60_000)
 
+test.skipIf(!ready || process.platform === 'win32')('ended with the hub at one moment and another, restic with it: the store stays good, the hub keeps its log, and the next night is whole', async () => {
+  const own = await startTestHub()
+  try {
+    initHub(own.paths, { port: own.hub.port })
+    const store: Store = { at: path.join(computer(own.paths.root), 'backups/nightly'), key: null }
+    const files = () => ['hub.db', 'hub.db-wal', 'twin.db', 'twin.db-wal'].map((name) => inode(own.paths.root, name))
+    const job = async () => { const copies = new NightCopies(own.hub, JOB); await copies.run(); return copies }
+    const whole = async () => { const copies = await job(); await vi.waitFor(async () => expect((await copies.view()).running).toBe(false), { timeout: 60_000, interval: 50 }) }
+    const before = files()
+    await whole()
+    const locks = () => fs.readdirSync(path.join(store.at, 'locks'))
+    for (const later of [null, 0, 60, 200, 500]) {
+      fs.writeFileSync(path.join(own.paths.root, 'big.bin'), crypto.randomBytes(40_000_000))
+      writeState(own.paths, { ...readState(own.paths), here: { ...readState(own.paths).here, tidied: 0 } })
+      const left = locks(), copies = await job()
+      await vi.waitFor(() => expect(later === null ? readState(own.paths).run : locks().find((lock) => !left.includes(lock))).toBeDefined(), { timeout: 30_000, interval: 5 })
+      await new Promise((resolve) => setTimeout(resolve, later ?? 0))
+      await copies.stop()
+      await vi.waitFor(() => expect(stillRuns(readState(own.paths).run ?? { pid: 0 })).toBe(false))
+      await restic(program, store, ['check', '--read-data', '--no-lock'])
+      await own.hub.store.db.execute('PRAGMA user_version')
+    }
+    const next = new NightCopies(own.hub, JOB)
+    next.start()
+    await vi.waitFor(() => expect(fs.existsSync(path.join(own.paths.root, 'backups/tonight.partial'))).toBe(false))
+    await next.stop()
+    await whole()
+    const { here, run } = readState(own.paths)
+    expect(here!.why ?? run).toBeUndefined()
+    await restic(program, store, ['check', '--read-data'])
+    expect(files()).toEqual(before)
+  } finally { await own.cleanup() }
+}, 200_000)
+
+test.skipIf(!ready || process.platform === 'win32' || process.getuid?.() === 0)('the hub starts, and is put back, where the folder it is in may not be listed', async () => {
+  const beside = at('unlisted'), root = computer(path.join(beside, 'hub'))
+  await restore(hubPaths(root), at('full'), { replace: true })
+  fs.chmodSync(beside, 0o311)
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await hubOn(root, async (hub) => { await fetch(hub.localUrl) })
+    expect(said.mock.calls.flat().join(' ')).toContain('EACCES')
+    const night = await unpack({ root }, path.join(t.paths.root, 'backups/nightly'), { ask: async () => '' })
+    expect(fs.existsSync(path.join(night.dir, 'hub.db'))).toBe(true)
+    night.gone()
+  } finally {
+    said.mockRestore()
+    fs.chmodSync(beside, 0o700)
+  }
+}, 60_000)
+
+test.skipIf(!ready)('a job that dies where nothing can be written any more does not take the hub with it', async () => {
+  const root = at('unwritable'), state = path.join(root, 'backup-state.json')
+  // In the way of what it writes.
+  fs.mkdirSync(path.join(state, 'x'), { recursive: true })
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const copies = new NightCopies({ options: { paths: { root } } } as unknown as Hub, [process.execPath, '-e', 'process.exit(1)', '--'])
+    await copies.run()
+    await vi.waitFor(async () => expect((await copies.view()).running).toBe(false), { timeout: 30_000 })
+    expect(said.mock.calls.flat().join(' ')).toContain('[backup]')
+  } finally { said.mockRestore() }
+}, 60_000)
+
+test.skipIf(process.platform === 'win32')('a stop of the hub ends the job and what it runs at once, also one that hears nothing', async () => {
+  fs.mkdirSync(at('deaf'), { recursive: true })
+  const pids = at('deaf', 'pids')
+  const deaf = "const c = require('node:child_process').spawn('sleep', ['60']); for (const e of ['disconnect', 'SIGTERM', 'SIGINT']) process.on(e, () => {}); require('node:fs').writeFileSync(process.argv[1], process.pid + ' ' + c.pid); setInterval(() => {}, 1000)"
+  const copies = new NightCopies({ options: { paths: { root: at('deaf') } } } as unknown as Hub, [process.execPath, '-e', deaf, pids])
+  await copies.run()
+  await vi.waitFor(() => expect(fs.readFileSync(pids, 'utf8')).toMatch(/^\d+ \d+$/), { timeout: 30_000 })
+  const began = performance.now()
+  await copies.stop()
+  expect(performance.now() - began).toBeLessThan(3000)
+  const lives = (pid: string) => { try { return !/^\S+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')) } catch { return false } }
+  await vi.waitFor(() => expect(fs.readFileSync(pids, 'utf8').split(' ').filter(lives)).toEqual([]))
+}, 60_000)
+
 test.skipIf(process.platform === 'win32')('restic is fetched whole and as it should be, or not at all', async () => {
   const packed = execFileSync('bzip2', ['-c'], { input: '#!/bin/sh\necho made up\n' })
   const answers = { whole: (res: http.ServerResponse) => res.end(packed), other: (res: http.ServerResponse) => res.end(Buffer.alloc(packed.length)), cut: (res: http.ServerResponse) => { res.writeHead(200, { 'content-length': packed.length }); res.write(packed.subarray(0, 20), () => setTimeout(() => res.destroy(), 300)) } }
@@ -371,7 +460,6 @@ test.skipIf(process.platform === 'win32')('restic is fetched whole and as it sho
   expect(fs.readdirSync(at('fetch-none'))).toEqual([])
 }, 60_000)
 
-const cli = path.join(import.meta.dirname, '../bin/vocorum.js')
 const vocorum = (root: string, args: string[], input = '') => spawnSync(process.execPath, [cli, ...args], { env: { ...process.env, VOCORUM_DIR: root }, input, encoding: 'utf8' })
 
 test.skipIf(!ready)('in the terminal: the key is asked for and never said again, restic alone opens it too, and an agent chooses no folder', async () => {
@@ -414,7 +502,7 @@ test.skipIf(!ready)('in the app: the owner alone, the folder and the key only af
   expect(await other.json()).toMatchObject({ error: expect.stringContaining('in the terminal') })
   expect(await owner.json('/client/backup', { method: 'PUT', json: { choice: 'here' } })).toMatchObject({ choice: 'here' })
 
-  const copies = new NightCopies(t.hub, [process.execPath, cli])
+  const copies = new NightCopies(t.hub, JOB)
   const tried = readState(t.paths).tried!
   await copies.look()
   expect((await copies.view()).running).toBe(false)
@@ -437,8 +525,7 @@ test.skipIf(!ready)('in the app: the owner alone, the folder and the key only af
   await owner.json('/client/backup', { method: 'POST' })
   await vi.waitFor(() => expect(readState(t.paths).run).toBeDefined(), { timeout: 30_000, interval: 5 })
   await copies.stop()
-  expect(readState(t.paths).run).toBeUndefined()
-  expect(fs.existsSync(path.join(t.paths.root, 'backups/tonight.partial'))).toBe(false)
+  await vi.waitFor(() => expect(stillRuns(readState(t.paths).run!)).toBe(false))
 
   const told = vi.spyOn(t.hub.notifications, 'tellOwner').mockResolvedValue({ sent: 1, failed: 0 })
   const warn = () => (copies as unknown as { warn(): Promise<void> }).warn()
