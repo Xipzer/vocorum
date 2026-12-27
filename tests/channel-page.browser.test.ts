@@ -143,8 +143,9 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     await page.waitFor()
     expect(await shownText(page.locator('.channel-page-name'))).toBe('Live deal board')
     expect(await shownText(page.locator('.channel-page-kind'))).toBe('Thread in #kimaki')
-    expect(await shownTexts(page.getByRole('tab'))).toEqual(['Agent', 'Media', 'Pins', 'Links', 'Files'])
-    // A thread's members: no Invite Members row and no crown, as Discord's.
+    expect(await shownTexts(page.getByRole('tab'))).toEqual(['Agent', 'Members', 'Media', 'Pins', 'Links', 'Files'])
+    // A thread's members, in the next tab: no Invite Members row and no crown, as Discord's.
+    await page.getByRole('tab', { name: 'Members' }).tap()
     await page.locator('.member').first().waitFor()
     expect(await page.locator('.member').count()).toBe((await f.hub.twin.prisma.threadMember.count({ where: { channelId: thread } })))
     expect(await page.locator('.invite-row').count()).toBe(0)

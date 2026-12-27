@@ -112,6 +112,7 @@ import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionAction
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
 import { typedCommands } from './SlashCommand.tsx'
+import { useHasAgent } from './AgentCards.tsx'
 import { awaitsAnswer, nobodyHere } from './nobody-here.ts'
 import { useHasDraft } from './draft.ts'
 import { swipeToReply } from './swipe-reply.ts'
@@ -2777,6 +2778,7 @@ export function Chat({
   onLinks,
   onThreads,
   onMembers,
+  onAgent,
   onWorkspace,
   split,
   open,
@@ -2793,6 +2795,8 @@ export function Chat({
   onLinks: () => void
   onThreads: () => void
   onMembers: () => void
+  /** The column of its agent, where there is a place for one. */
+  onAgent?: () => void
   onWorkspace?: () => void
   /** Shown beside its channel (Discord's split view): a compact header with open-full and close.
    *  headless: inside a host that has the header already (a voice channel's call screen). */
@@ -2924,6 +2928,7 @@ export function Chat({
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
   const noAgents = useStore(agentless)
   const guest = useGuest()
+  const hasAgent = useHasAgent(channel.id) && !guest && Boolean(onAgent)
   const newPins = usePinNews(channel.id)
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
@@ -2969,13 +2974,15 @@ export function Chat({
               { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) },
               { label: W.pinnedMessages, icon: 'pin', run: onPins },
               { label: 'Members', icon: 'members', run: onMembers },
+              ...(hasAgent ? [{ label: 'Agent', icon: 'robot' as const, run: onAgent! }] : []),
               { label: 'Search', icon: 'search', run: onSearch },
               ]),
             ]
           : []) as SheetAction[],
         schedulesOn && !guest ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, leads: true, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
-          // In a narrow header this leaves the toolbar for this menu, so the title keeps room.
+          // In a narrow header these leave the toolbar for this menu, so the title keeps room.
+          ...(hasAgent && !split && isDesktop() && folded() ? [{ label: 'Agent', icon: 'robot' as const, run: onAgent! }] : []),
           ...(!dm && !guest && onWorkspace && isDesktop() && folded() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []),
           ...(!dm && !guest && !noAgents ? [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, leads: true, run: onLinks }] : []),
           ...(isThread && !guest && hasAsked() ? [{ label: 'What you asked', icon: 'check' as const, leads: true, run: () => sessionActions.asked?.(channel.id) }] : []),
@@ -4317,6 +4324,11 @@ export function Chat({
             {!dm && !guest && (
               <button className="icon-button desk-only" onClick={onMembers} aria-pressed={open === 'members'} aria-label="Members" title="Members">
                 <Icon name="members" />
+              </button>
+            )}
+            {hasAgent && (
+              <button className="icon-button desk-only fold" onClick={onAgent} aria-pressed={open === 'agent'} aria-label="Agent" title="Agent">
+                <Icon name="robot" />
               </button>
             )}
             {workspaceButton('desk-only fold')}

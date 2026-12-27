@@ -20,8 +20,7 @@ for (const kind of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${kin
     const head = p.locator('.chat-header')
     const tab = (name: string) => p.locator('.channel-panel').getByRole('tab', { name }).or(p.locator('.channel-panel').getByRole('button', { name, exact: true })).first()
     const show = async (name: string) => {
-      // A thread with an agent opens on it, with the members under it.
-      if (phone) return tab(name === 'Members' ? 'Agent' : name).tap()
+      if (phone) return tab(name).tap()
       if (name === 'Links') return
       await head.getByRole('button', { name: name === 'Pins' ? 'Pinned Messages' : name }).click()
     }

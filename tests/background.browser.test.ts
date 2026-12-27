@@ -438,7 +438,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   }
   try {
     await f.go(p, `#/c/${at}`)
-    await press(mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Members' }) : p.locator('.chat-header .chat-title'))
+    await press(mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true }) : p.locator('.chat-header .chat-title'))
     await p.locator('.agent-now').waitFor()
     await says('card', p.locator('.agent-now'), ['b', '.tally'])
     if (touch) {
@@ -802,7 +802,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch, motion: true })
   try {
     await f.go(p, `#/c/${at}`)
-    const opens = mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Members' }) : p.locator('.chat-header .chat-title')
+    const opens = mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true }) : p.locator('.chat-header .chat-title')
     await (touch ? opens.tap() : opens.click())
     const card = p.locator('.agent-now'), time = async () => (await timeIn(card)).slice(1).map(([, text]) => text)
     await card.locator('.tally').waitFor()

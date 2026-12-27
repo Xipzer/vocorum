@@ -121,7 +121,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
   font-weight: 600;
   color: var(--text);
 }
-.members-panel .panel-section {
+:is(.members-panel, .agent-panel) .panel-section {
   color: var(--members-head, var(--text-faint));
 }
 /* Desktop, as Discord: the member list beside the chat (an iPad's is a card, Panels.tsx panelForm) is a 264px column with no head of its own; the chat
@@ -129,23 +129,23 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
    is then wider than its chat, so it answers the narrow-header queries (`@container chat`)
    itself: its own width, not the chat's, decides what leaves the toolbar. */
 @media (min-width: 1101px) {
-  .side-panel.members-panel[data-column] {
+  .side-panel:is(.members-panel, .agent-panel)[data-column] {
     width: 264px;
   }
-  .members-panel[data-column] > .panel-head {
+  :is(.members-panel, .agent-panel)[data-column] > .panel-head {
     display: none;
   }
-  .app:has(> .chat > .chat-header) > .members-panel[data-column] {
+  .app:has(> .chat > .chat-header) > :is(.members-panel, .agent-panel)[data-column] {
     padding-top: var(--header);
   }
   /* On its way out it lies over the chat (column-slides.ts), but not over that header. */
-  .app:has(> .chat > .chat-header) > .members-panel[data-column][data-leaves] {
+  .app:has(> .chat > .chat-header) > :is(.members-panel, .agent-panel)[data-column][data-leaves] {
     clip-path: inset(var(--header) 0 0);
   }
-  .app:has(> .chat > .chat-header) > .members-panel[data-column]::before {
+  .app:has(> .chat > .chat-header) > :is(.members-panel, .agent-panel)[data-column]::before {
     top: var(--header);
   }
-  .app:has(> .members-panel[data-column]:not([data-leaves])) > .chat > .chat-header {
+  .app:has(> :is(.members-panel, .agent-panel)[data-column]:not([data-leaves])) > .chat > .chat-header {
     margin-right: -264px;
     container: chat / inline-size;
   }

@@ -98,7 +98,7 @@ const options = async (at: At) => {
   await at.press(at.p.locator('.channel-panel').getByRole('button', { name: 'More options' }))
 }
 const dash = (kind: 'agents' | 'machines', tab: string) => async (at: At) => { await list(website)(at); await at.press(at.p.locator(`.${kind}-button`)); await at.press(at.p.locator(`.${kind}-panel`).getByRole('tab', { name: new RegExp(`^${tab}\\b`) })) }
-const workspace = ({ p }: At) => p.locator('.chat-header .fold, .chat-header [data-opens-workspace], .chat-header [aria-label^="Workspace"]').filter({ visible: true }).first()
+const workspace = ({ p }: At) => p.locator('.chat-header [aria-label^="Workspace"]').filter({ visible: true }).first()
 const picture = ({ p }: At) => p.locator('.app > .chat img[alt="The harbour at dawn"]').first()
 /** Brought into view by his own hand: what a script scrolls the chat takes back. */
 const scrolled = (on: Locator) => on.evaluate((el) => { el.closest('.messages')!.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); el.scrollIntoView({ block: 'center' }) })
@@ -139,6 +139,7 @@ const OVERS: Over[] = [
   { name: 'a channel’s page', few: true, is: '.channel-panel', on: TOUCH, from: chat(website), by: ({ p }) => p.locator('.chat-header .chat-title') },
   { name: 'a thread’s page', is: '.channel-panel', on: TOUCH, from: chat(footer), by: ({ p }) => p.locator('.chat-header .chat-title') },
   { name: 'Members', is: '.members-panel', on: ['computer'], from: chat(website), by: ({ p }) => p.locator('.chat-header').getByRole('button', { name: 'Members', exact: true }) },
+  { name: 'Agent', is: '.agent-panel', on: ['computer'], from: chat(footer), by: ({ p }) => p.locator('.chat-header').getByRole('button', { name: 'Agent', exact: true }) },
   { name: 'Threads', is: '.threads-panel', on: ['computer'], from: chat(kimaki), by: ({ p }) => p.locator('.chat-header').getByRole('button', { name: 'Threads', exact: true }) },
   { name: 'Threads from a channel’s menu', is: '.threads-panel', from: menuOf(kimaki, website), by: (at) => item(at, 'Threads') },
   { name: 'Threads over a thread’s page', is: '.threads-panel', on: ['phone'], from: options, by: (at) => item(at, 'Threads') },

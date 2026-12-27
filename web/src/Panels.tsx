@@ -37,7 +37,7 @@ import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, useBackEnt
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { useLineGlide } from './line-glide.ts'
-import { AgentCards, useHasAgent } from './AgentCards.tsx'
+import { AgentCards } from './AgentCards.tsx'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
@@ -442,7 +442,7 @@ function DrawerPanel({ title, icon, count, children, extra, kind, close }: Param
   )
 }
 
-function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed, whole }: { /** A page pushed inside its popover (the Inbox's Bookmarks on an iPad): Back at the start of its head. */ pushed?: boolean; /** A whole page on an iPad, as Discord's iPad app shows it (panelForm). */ whole?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
+function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed, whole }: { /** A page pushed inside its popover (the Inbox's Bookmarks on an iPad): Back at the start of its head. */ pushed?: boolean; /** A whole page on an iPad, as Discord's iPad app shows it (panelForm). */ whole?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'agent' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const over = useContext(OverPage)
   const tablet = useTablet()
@@ -3018,7 +3018,22 @@ export function useThreadRoster(id: string | undefined, left: boolean) {
   return { ids: now?.ids ?? (!left && id ? rosters.get(id) : undefined) ?? null, retry: now?.retry }
 }
 
-export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string; onClose: () => void; /** A thread its agent works with. */ onOpen: (id: string) => void }) {
+/** A thread's agent (AgentCards.tsx), beside the chat or as the first tab of the thread's page. */
+export function AgentPanel({ channelId, onClose, onOpen }: { channelId: string; onClose: () => void; /** A thread its agent works with. */ onOpen: (id: string) => void }) {
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const viewer = store.settingsViewer()
+  useEffect(() => setSheet(null), [viewer])
+  return (
+    <Panel title="Agent" icon="robot" kind="agent" onClose={onClose}>
+      <div className="panel-body">
+        <AgentCards key={channelId} id={channelId} onOpen={onOpen} onSheet={setSheet} />
+      </div>
+      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
+    </Panel>
+  )
+}
+
+export function MembersPanel({ channelId, onClose }: { channelId: string; onClose: () => void }) {
   const state = useSearchState()
   const fleet = useStore((d) => d.machines)
   const thread = state?.threads.find(t => t.id === channelId)
@@ -3041,7 +3056,6 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
   const cards = !useDesktop()
   const compact = !useDesk()
   const checking = useStore((d) => Boolean(d.pendingAccess))
-  const hasAgent = useHasAgent(channelId)
   if (!state) return null
   // While his access is checked again the list is held back, but the panel and a profile open from it
   // stay: what he opened, and the way back to it, outlast the check. A channel that is gone closes it.
@@ -3051,13 +3065,10 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
       {sheet && <Sheet spec={sheet} onClose={() => (setSheet(null), setOpened(null))} />}
     </Panel>
   ) : null
-  const agent = hasAgent && <AgentCards key={channelId} id={channelId} onOpen={onOpen} onSheet={(spec) => { setOpened(null); setSheet(spec) }} />
-  const asked = sheet && !opened && <Sheet spec={sheet} onClose={() => setSheet(null)} />
   // Not read yet: two groups, as those online and offline come, their heads not yet said.
   if (thread && !left && !participants && !retry) return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">
-        {agent}
         {[3, 2].map((rows, i) => {
           const people = <Outlines of="member" rows={rows} label={i ? undefined : 'Loading members'} />
           return <Fragment key={rows}>
@@ -3066,13 +3077,11 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
           </Fragment>
         })}
       </div>
-      {asked}
     </Panel>
   )
   if (thread && !participants?.size) return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">
-        {agent}
         <div className="panel-section">Thread members</div>
         {/* Most threads: one he has not joined shows no roster. The line stands where the rows would, in their card. */}
         {cards ? (
@@ -3083,7 +3092,6 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
           <RosterNote read={left || Boolean(participants)} retry={retry} />
         )}
       </div>
-      {asked}
     </Panel>
   )
   // A member's profile card, beside the list as Discord's; the row stays lit while it is open.
@@ -3217,14 +3225,7 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
             <Icon name="chevron" size={24} />
           </button>
         )}
-        {agent && <>
-          {agent}
-          <div className="panel-section">
-            Members — <span className="num">{rows.length}</span>
-          </div>
-          {rows.length > 0 && group([...rows.filter(isOn), ...discord, ...offline])}
-        </>}
-        {!agent && hoisted.map((role) => {
+        {hoisted.map((role) => {
           const held = grouped.filter((g) => g.role?.id === role.id).map((g) => g.r)
           return (
             <Fragment key={role.id}>
@@ -3236,13 +3237,13 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
             </Fragment>
           )
         })}
-        {!agent && online.length > 0 && (
+        {online.length > 0 && (
           <div className="panel-section">
             Online — <span className="num">{online.length}</span>
           </div>
         )}
-        {!agent && online.length > 0 && group(online)}
-        {!agent && discord.length > 0 && (
+        {online.length > 0 && group(online)}
+        {discord.length > 0 && (
           <>
             <div className="panel-section">
               On Discord — <span className="num">{discord.length}</span>
@@ -3250,7 +3251,7 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
             {group(discord)}
           </>
         )}
-        {!agent && offline.length > 0 && (
+        {offline.length > 0 && (
           <>
             <div className="panel-section">
               Offline — <span className="num">{offline.length}</span>

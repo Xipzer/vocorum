@@ -1,7 +1,7 @@
 // A channel's own page, as Discord's on a phone and an iPad (a tap on its name in the header): Back;
 // Search, its notifications and its settings at the top right; what it is (its glyph, its name and
 // "Text Channel", or "Thread in #channel"); its topic; then tabs, as Discord's: Members, Media, Pins,
-// Threads, Links, Files (a thread has no Threads, and with an agent it opens on that, AgentCards.tsx).
+// Threads, Links, Files (a thread has no Threads, and one with an agent has that first, AgentCards.tsx).
 // Members, Pins and Threads are the panels themselves, shown without their own frames; Media, Links and
 // Files are the lists Search's tabs of the same names show (Finds.tsx). What else the header's menu held (Workspace, Linked sessions,
 // Scheduled, Select messages and the rest) is under More.
@@ -13,7 +13,7 @@ import { CHANNEL_TAB_LABEL, CHANNEL_TABS, Finds, type ChannelTab, type FindKind 
 import { Icon } from './icons.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { bellSheet } from './notify.ts'
-import { EmbeddedPanels, InDrawer, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
+import { AgentPanel, EmbeddedPanels, InDrawer, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
 import { can, channelIcon, P } from './perms.ts'
 import { below, PageMenus, sessionActions, Sheet, type SheetSpec } from './Sheet.tsx'
@@ -26,23 +26,26 @@ const CHANNEL_KIND: Record<number, string> = { 2: 'Voice Channel', 5: 'Announcem
 const FINDS = new Set<ChannelTab>(['media', 'links', 'files'])
 // The tab a message was opened from: the page Back brings back (App.tsx leftList) opens on it, once, as
 // Discord's details come back on Pins (list-place.ts keeps the row).
-let leftTab: { channelId: string; tab: ChannelTab } | null = null
+type Tab = 'agent' | ChannelTab
+let leftTab: { channelId: string; tab: Tab } | null = null
 store.onViewerChange(() => { leftTab = null })
 
 export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThread, onCreate, onSearch }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; /** From its Threads, which Back brings back. */ onOpenThread: (id: string) => void; onCreate: () => void; onSearch: () => void }) {
   const state = useStore((d) => d.state)
-  const [tab, setTab] = useState<ChannelTab>(() => {
+  const agent = useHasAgent(channelId)
+  // Until he picks one it is the first there is.
+  const [picked, setTab] = useState<Tab | null>(() => {
     const left = leftTab
     leftTab = null
-    return left?.channelId === channelId ? left.tab : 'members'
+    return left?.channelId === channelId ? left.tab : null
   })
-  const jumpFrom = (tab: ChannelTab): Jump => (c, m) => {
+  const tab: Tab = picked && (agent || picked !== 'agent') ? picked : agent ? 'agent' : 'members'
+  const jumpFrom = (tab: Tab): Jump => (c, m) => {
     leftTab = { channelId, tab }
     onJump(c, m)
   }
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const drawer = useContext(InDrawer)
-  const agent = useHasAgent(channelId)
   // The phone's title carries the Workspace's dot here; More, where the Workspace is listed, takes it on.
   const thread = state?.threads.find((t) => t.id === channelId)
   const channel = thread ?? state?.channels.find((c) => c.id === channelId)
@@ -50,7 +53,8 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined, inName = thread && parentName(state, thread)
   const topic = topicText(channel.topic)
   const mark = thread ? 'threadCrumb' : channelIcon(channel)
-  const tabs = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: agent && id === 'members' ? 'Agent' : CHANNEL_TAB_LABEL[id] }))
+  const tabs: Array<{ id: Tab; label: string }> = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: CHANNEL_TAB_LABEL[id] }))
+  if (agent) tabs.unshift({ id: 'agent', label: 'Agent' })
   return (
     <PageMenus.Provider value>
     <Panel
@@ -81,11 +85,12 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
         <PanelTabs tabs={tabs} value={tab} onChange={setTab} label="About this channel" />
       </div>
       <EmbeddedPanels value>
-        {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'members' }; onOpenThread(id) }} />}
+        {tab === 'agent' && <AgentPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'agent' }; onOpenThread(id) }} />}
+        {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} />}
         {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={jumpFrom('pins')} />}
         {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'threads' }; onOpenThread(id) }} onCreate={onCreate} />}
       </EmbeddedPanels>
-      {FINDS.has(tab) && <Finds key={tab} kind={tab as FindKind} channelId={channelId} onOpen={(r) => jumpFrom(tab)(r.channel.id, r.message.id)} />}
+      {tab !== 'agent' && FINDS.has(tab) && <Finds key={tab} kind={tab as FindKind} channelId={channelId} onOpen={(r) => jumpFrom(tab)(r.channel.id, r.message.id)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </Panel>
     </PageMenus.Provider>

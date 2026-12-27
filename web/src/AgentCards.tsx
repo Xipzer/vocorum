@@ -1,5 +1,5 @@
-// What a thread's page opens on: its agent. What it does now, its model, how full its context is, the
-// threads it works with and the pages it made. Whoever is in the thread follows under it (MembersPanel).
+// A thread's agent, in an area of its own (Panels.tsx AgentPanel): what it does now, its model, how full its context is, the
+// threads it works with and the pages it made.
 // Every part is known already or read once as this opens; what is not known is not shown.
 
 import { useEffect, useState, type ReactNode } from 'react'
@@ -22,7 +22,7 @@ import { elapsedRun } from './run-clock.ts'
 import { duration } from '../../src/duration.ts'
 import { ago } from './SettingsKit.tsx'
 import { below, sessionActions, type SheetSpec } from './Sheet.tsx'
-import { store, useLinkedSessions, useStore } from './store.ts'
+import { agentIn, byId, store, useLinkedSessions, useStore } from './store.ts'
 import { askWords, fromTime, linkless, plain, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems } from './workspace-items.ts'
@@ -35,8 +35,12 @@ import { every } from './seconds.ts'
 const LINKED = 4, PAGES = 3
 const WAKE = 'Wake up and go on.'
 
-/** Whether a thread has an agent to open on. */
-export const useHasAgent = (id: string) => useStore((d) => Boolean(d.state?.threads.some((t) => t.id === id) && d.sessions[id]?.machine))
+/** Whether a thread has an agent. Until the sessions are read its place in the list says so, and nothing comes in late. */
+export function hasAgent(d: typeof store.data, id: string) {
+  const thread = d.state && byId(d.state.threads, id)
+  return Boolean(thread && (d.sessions[id]?.machine || (!d.sessionsRead && !isGuest(d.state) && agentIn(d.state!, thread))))
+}
+export const useHasAgent = (id: string) => useStore((d) => hasAgent(d, id))
 
 /** What the newest run footer in sight says: the share of the context in use, and how long the run took. */
 function lastFooter(list: Message[] | undefined) {

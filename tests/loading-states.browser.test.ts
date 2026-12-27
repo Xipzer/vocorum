@@ -141,6 +141,7 @@ test.skipIf(!behaviour)('phone: a chat page\u2019s Members and Links wait as out
     const search = await held(p, /\/client\/search\?/)
     await f.go(p, `#/c/${thread.id}`)
     await p.locator('.chat-header .chat-title').tap()
+    await p.locator('.channel-panel').getByRole('tab', { name: 'Members' }).tap()
     const wait = outline(p, 'Loading members')
     await wait.waitFor()
     // As high as the rows that come.
@@ -162,8 +163,7 @@ test.skipIf(!behaviour)('phone: a chat page\u2019s Members and Links wait as out
     await search.free()
     await p.locator('.find-row:not(.outlines *)').waitFor()
     search.hold()
-    // An agent's thread: its people stand under the agent.
-    await tab('Agent').tap()
+    await tab('Members').tap()
     await member.waitFor()
     expect(await wait.count()).toBe(0)
     await tab('Links').tap()

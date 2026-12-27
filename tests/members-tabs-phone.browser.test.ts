@@ -30,13 +30,14 @@ const read = async (p: Page, id: string) => {
   await joins(id)
   await f.go(p, `#/c/${id}`)
   await p.locator('.chat-header .chat-title').tap()
+  // A thread with an agent opens on that; its members are the tab after it.
+  await p.locator('.channel-panel').getByRole('tab', { name: 'Members' }).tap()
   await p.locator('.channel-panel .member-card').first().waitFor()
   return p.evaluate(() => {
     const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
     const mid = (r: DOMRect) => (r.top + r.bottom) / 2
     // The rule: the tabs' 1px bottom border.
     const line = box('.channel-page-tabs').bottom - 1
-    const agent = [...document.querySelectorAll('.channel-panel .agent-card')].at(-1)?.getBoundingClientRect().bottom
     const on = document.querySelector<HTMLElement>('.channel-page-tabs .tab.on')!
     const label = document.createRange()
     label.selectNodeContents([...on.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!)
@@ -46,8 +47,7 @@ const read = async (p: Page, id: string) => {
       ink: style.color === getComputedStyle(document.querySelector('.channel-page-tabs .panel-tab-beam')!).backgroundColor,
       title: Math.round(mid(label.getBoundingClientRect()) - mid(box('.channel-page-kind'))),
       rule: Math.round(line - mid(label.getBoundingClientRect())),
-      online: Math.round(mid(box('.channel-panel .panel-section')) - (agent ?? line)),
-      agent: agent !== undefined,
+      online: Math.round(mid(box('.channel-panel .panel-section')) - line),
       card: Math.round(box('.channel-panel .member-card').top - mid(box('.channel-panel .panel-section'))),
       head: getComputedStyle(document.querySelector('.channel-panel .panel-section')!).fontSize,
     }
@@ -64,13 +64,13 @@ for (const { name, size, app } of pages)
     const thread = await f.demo.kimaki.threads.create({ name: `Tabs ${name}` })
     const quiet = (await f.demo.website.guild.channels.create({ name: `quiet ${name}`, type: 0 })) as TextChannel
     const plain = await quiet.threads.create({ name: `No agent ${name}` })
-    const measures = { font: '600 14px', ink: true, title: 30, rule: 23, card: 17, head: '16px' }
+    const measures = { font: '600 14px', ink: true, title: 30, rule: 23, card: 17, head: '16px', online: 34 }
     const p = await f.page(size, {}, { touch: true, ...app })
     try {
-      expect(await read(p, thread.id)).toEqual({ ...measures, agent: true, online: 29 })
+      expect(await read(p, thread.id)).toEqual(measures)
     } finally { await p.context().close() }
     const q = await f.page(size, {}, { touch: true, ...app })
     try {
-      expect(await read(q, plain.id)).toEqual({ ...measures, agent: false, online: 34 })
+      expect(await read(q, plain.id)).toEqual(measures)
     } finally { await q.context().close() }
   }, 60_000)

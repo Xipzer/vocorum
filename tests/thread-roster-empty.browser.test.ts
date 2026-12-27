@@ -56,6 +56,7 @@ for (const [mode, app] of MODES) {
     try {
       await f.go(p, `#/c/${id}`)
       await p.locator('.chat-header .chat-title').tap()
+      await p.locator('.channel-panel').getByRole('tab', { name: 'Members' }).tap()
       await p.getByText('Member list unavailable').waitFor()
       expect(await measure(p)).toEqual({ inCard: true, edge: 0, said: ['Member list unavailable'] })
     } finally { await p.context().close() }
@@ -67,6 +68,7 @@ for (const [mode, app] of MODES) {
     try {
       await f.go(p, `#/c/${id}`)
       await p.locator('.chat-header .chat-title').tap()
+      await p.locator('.channel-panel').getByRole('tab', { name: 'Members' }).tap()
       await p.getByText('Member list unavailable').waitFor()
       expect(await measure(p)).toEqual({ inCard: true, edge: 0, said: ['Member list unavailable'] })
     } finally { await p.context().close() }

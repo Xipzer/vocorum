@@ -37,8 +37,10 @@ for (const by of ['Discord', 'Vocorum']) for (const size of ['desktop', 'phone']
     const p = size === 'phone' ? await f.page({ width: 390, height: 844 }, {}, { touch: true }) : await f.page()
     try {
       await f.go(p, `#/c/${threads[by]}`)
-      if (size === 'phone') await p.locator('.chat-header .chat-title').tap()
-      else if (!(await p.locator('.members-panel').isVisible())) await p.locator('.chat-header button[aria-label="Members"]').click()
+      if (size === 'phone') {
+        await p.locator('.chat-header .chat-title').tap()
+        await p.locator('.channel-panel').getByRole('tab', { name: 'Members' }).tap()
+      } else if (!(await p.locator('.members-panel').isVisible())) await p.locator('.chat-header button[aria-label="Members"]').click()
       await expect.poll(() => bots(p)).toEqual([['Workstation PC', false]])
     } finally { await p.context().close() }
   }, 60_000)
