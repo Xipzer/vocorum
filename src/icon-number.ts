@@ -12,6 +12,7 @@ import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
 import { rehearsal } from './rehearsal.ts'
 import { mentionsUser, type Counted } from './red-number.ts'
+import { snowflake } from './today.ts'
 
 // What comes together is counted once.
 const SOON_MS = 500
@@ -132,12 +133,27 @@ export class IconNumbers {
         if (device.userId === userId && device.read.delete(channel_id)) this.keepAlerts(id, device)
         continue
       }
-      if (device.userId !== userId || !(device.alerted.delete(channel_id) || device.read.has(channel_id))) continue
-      device.read.delete(channel_id)
-      device.read.set(channel_id, message_id)
-      if (device.read.size > READ_AT_MOST) device.read.delete(device.read.keys().next().value!)
-      this.keepAlerts(id, device)
+      if (device.userId === userId && (device.alerted.has(channel_id) || device.read.has(channel_id))) this.over(id, device, channel_id, message_id)
     }
+  }
+
+  private over(deviceId: string, device: Device, chat: string, upTo: string) {
+    device.alerted.delete(chat)
+    device.read.delete(chat)
+    device.read.set(chat, upTo)
+    if (device.read.size > READ_AT_MOST) device.read.delete(device.read.keys().next().value!)
+    this.keepAlerts(deviceId, device)
+  }
+
+  // A chat that was deleted, or that he may no longer see, is never read: its alerts are over all the same, up to this moment,
+  // as he may get it back. A list that cannot be read, or one without any server, says nothing of what is gone. Looked at as
+  // a push goes: an open page forgets what is over here, but takes no alert of such a chat away itself.
+  private async gone(deviceId: string, device: Device) {
+    // As of before the list: a chat made meanwhile can have an alert already, and is not in it yet.
+    const had = [...device.alerted]
+    const view = await this.hub.access.view(device.userId).catch(() => null)
+    if (!view?.guilds.size) return
+    for (const chat of had) if (!view.listed.has(chat)) this.over(deviceId, device, chat, snowflake(Date.now() + 1))
   }
 
   /** An app is here again, and whether it shows the number it is told. It adds one for each alert itself until it hears a
@@ -261,10 +277,12 @@ export class IconNumbers {
   /** An alert of this chat went to the app itself: it can still stand there once the app sleeps. */
   showed(deviceId: string, chat: string) {
     const device = this.devices.get(deviceId)
-    if (!chat || !device || device.alerted.has(chat)) return
+    if (!chat || !device) return
+    // The one alerted longest ago goes first, not the one alerted first: that can be a chat he uses daily.
+    const had = device.alerted.delete(chat)
     device.alerted.add(chat)
     if (device.alerted.size > ALERTED_AT_MOST) device.alerted.delete(device.alerted.keys().next().value!)
-    this.keepAlerts(deviceId, device)
+    if (!had) this.keepAlerts(deviceId, device)
   }
 
   /** Apple took an alert of this chat, with this number if it had one. */
@@ -323,6 +341,7 @@ export class IconNumbers {
       if (wait > 0) this.changed(userId, wait)
       else if (store.currentSubscription(target)) {
         device.pushedAt = now
+        await this.gone(id, device)
         const result = await notifications.apple.quietly(target, { ...number, ...(device.read.size && { read: Object.fromEntries(device.read) }) })
         if (result === 'sent') this.brought(id, device, number, 'quiet')
         else if (result === 'gone') await store.dropGoneSubscription(target)

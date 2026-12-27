@@ -427,8 +427,11 @@ test('the red number goes locked with each alert, and quietly when what counts m
   expect(unlock(taken[2]!.body.w)).toMatchObject({ badge: await waiting(), read: { [chat]: id } })
   expect(await waiting()).toBeLessThan(waits)
   // Marked unread again there: what stands on the phone is not over.
+  // Held until all of it is counted: one push, not one for each half.
+  times.gather = 600_000
   t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: true }, { userId: me })
   await silent()
+  minuteIsOver()
   await waitFor(() => taken.length === 4)
   expect(unlock(taken[3]!.body.w)).not.toHaveProperty('read')
   // Each newer than the one before, whatever way it went.
@@ -491,6 +494,102 @@ test('a page that is back before its number was looked up counts itself again; a
   await again.start()
   expect(known.get(phone)!.read.size).toBe(0)
   again.stop()
+})
+
+test('of many alerts the hub remembers those that came last', async () => {
+  const { iconNumbers, store } = t.hub
+  await iconNumbers.here({ deviceId: phone, userId: t.config.ownerUserId } as never, true)
+  const device = (iconNumbers as unknown as { devices: Map<string, { alerted: Set<string> }> }).devices.get(phone)!
+  iconNumbers.showed(phone, chat)
+  for (let n = 1; n < 200; n++) iconNumbers.showed(phone, `other-${n}`)
+  const written = vi.spyOn(store.db, 'execute')
+  iconNumbers.showed(phone, chat)
+  expect(written).not.toHaveBeenCalled()
+  written.mockRestore()
+  iconNumbers.showed(phone, 'one-more')
+  expect(device.alerted.size).toBe(200)
+  expect(device.alerted.has(chat)).toBe(true)
+  expect(device.alerted.has('other-1')).toBe(false)
+})
+
+test('the alert of a chat that is deleted, or that he may no longer see, goes with the next number; a list that cannot be read ends none', async () => {
+  await asked()
+  const { access, iconNumbers, store, twin } = t.hub, me = t.config.ownerUserId
+  await iconNumbers.here({ deviceId: phone, userId: me } as never, true)
+  const { times } = iconNumbers, usual = { ...times }
+  const kept = () => (iconNumbers as unknown as { devices: Map<string, { alerted: Set<string>; read: Map<string, string> }> }).devices.get(phone)!
+  const channel = async (name: string) => (await twin.simulateChannelCreate({ name, guildId: t.config.guildId })).id
+  const stays = await channel('stays'), hidden = await channel('hidden')
+  access.invalidate()
+  // One more waits without an alert, so a number goes by itself; what it says is read.
+  const next = async () => {
+    taken.length = 0
+    await store.setNotificationSetting(me, stays, { level: 'nothing', muted_until: null })
+    await say(`${you()} look`, stays)
+    await store.setNotificationSetting(me, stays, { level: null, muted_until: null })
+    iconNumbers.changed(me, 0)
+    await waitFor(() => taken.length > 0)
+    expect(taken[0]!.headers['apns-push-type']).toBe('background')
+    return { read: unlock(taken[0]!.body.w)['read'] as Record<string, string> | undefined }
+  }
+  const real = access.view.bind(access), view = vi.spyOn(access, 'view')
+  try {
+    Object.assign(times, { gather: 0, apart: 0, beside: 10_000 })
+    const last = await say(`${you()} look`)
+    for (const where of [hidden, stays]) await say(`${you()} look`, where)
+    await waitFor(() => kept().alerted.size === 3)
+    // The number is counted from the true list, and only then the list fails: once with an error, once without a server.
+    const of = iconNumbers.of.bind(iconNumbers)
+    for (const fails of [async () => { throw new Error('changing') }, async () => ({ ...(await real(me)), guilds: new Map(), channels: new Map(), listed: new Map() })]) {
+      const counted = vi.spyOn(iconNumbers, 'of').mockImplementation(async (userId) => {
+        view.mockImplementation(real)
+        const numbers = await of(userId)
+        view.mockImplementation(fails)
+        return numbers
+      })
+      expect((await next()).read).toBeUndefined()
+      counted.mockRestore()
+      view.mockImplementation(real)
+      expect([...kept().alerted]).toEqual([chat, hidden, stays])
+    }
+    await twin.simulateChannelDelete({ channelId: chat })
+    access.invalidate()
+    view.mockImplementation(async (userId) => {
+      const whole = await real(userId)
+      return { ...whole, listed: new Map([...whole.listed].filter(([id]) => id !== hidden)) }
+    })
+    const { read } = await next()
+    expect(Object.keys(read!)).toEqual([chat, hidden])
+    expect([...kept().alerted]).toEqual([stays])
+    // He may get it back: what comes then is not over.
+    const later = await say('later', stays)
+    for (const upTo of Object.values(read!)) {
+      expect(BigInt(upTo)).toBeGreaterThan(BigInt(last))
+      expect(BigInt(upTo)).toBeLessThan(BigInt(later))
+    }
+  } finally {
+    view.mockRestore()
+    Object.assign(times, usual)
+  }
+})
+
+test('an alert of a chat made while the list is read is not taken for one of a chat that is gone', async () => {
+  const { access, iconNumbers } = t.hub, me = t.config.ownerUserId
+  await iconNumbers.here({ deviceId: phone, userId: me } as never, true)
+  type Kept = { alerted: Set<string>; read: Map<string, string> }
+  const its = iconNumbers as unknown as { devices: Map<string, Kept>; gone(id: string, device: Kept): Promise<void> }, device = its.devices.get(phone)!
+  iconNumbers.showed(phone, 'gone')
+  const list = await access.view(me), view = vi.spyOn(access, 'view').mockImplementation(async () => {
+    iconNumbers.showed(phone, 'made-meanwhile')
+    return list
+  })
+  try {
+    await its.gone(phone, device)
+  } finally {
+    view.mockRestore()
+  }
+  expect([...device.alerted]).toEqual(['made-meanwhile'])
+  expect([...device.read.keys()]).toEqual(['gone'])
 })
 
 test('an alert waits for no number that is slow or cannot be told, and what an app has shown is taken in without one', async () => {
