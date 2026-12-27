@@ -22,6 +22,7 @@ import { store, useMachineName, useStore } from './store.ts'
 import { ago, Group, message, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Fold } from './Fold.tsx'
+import { MoveRows, useMove } from './MoveFromDiscord.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { TalkSetup } from './TalkSetup.tsx'
 import { VoiceNotesGroup } from './VoiceNotesHere.tsx'
@@ -49,6 +50,8 @@ function useMachineCheck(): SetupHealthRow {
   const known = useStore(d => !!d.state?.machines.length)
   const home = useStore(d => d.state?.general_agent)
   const visible = useStore(d => !!visibleHome(d.state))
+  // After a move from Discord it is a channel that came from there.
+  const channel = useStore(d => d.state?.channels.find(c => c.id === home?.channel_id)?.name)
   const current = useStore(liveFleet), named = useMachineName()
   const row = (line: string, state: SetupHealthRow['state'] = 'todo'): SetupHealthRow =>
     ({ id: 'bots', group: 'machines', title: 'Machines', line, state })
@@ -69,7 +72,7 @@ function useMachineCheck(): SetupHealthRow {
   if (!home) return row(`Online: ${list(online)}. None is assigned to Home yet. Let setup finish, then choose Check now.`)
   if (!visible) return row(`${named(home.machine)} is online. The Home channel is unavailable. Check again when setup finishes.`)
   const others = online.filter(name => name !== home.machine)
-  const lines = [`${named(home.machine)} is online and assigned to Home #general.`]
+  const lines = [channel && channel !== 'general' ? `${named(home.machine)} is online and answers in #${channel}.` : `${named(home.machine)} is online and assigned to Home #general.`]
   if (others.length) lines.push(`Also online: ${list(others)}.`)
   if (offline.length) lines.push(`Offline: ${list(offline)}.`)
   return row(lines.join(' '), 'done')
@@ -163,6 +166,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   }, [check, servers, back])
   const [showAll, setShowAll] = useState(false)
   const connect = useConnectComputer()
+  const move = useMove()
   const checked = useMachineCheck()
   const none = useStore(noAgentYet)
   // Nothing is connected, or this computer's own agent is down: what this page can do about it, in
@@ -174,7 +178,10 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     action.id === 'project-new' || action.id === 'project-folders'
       ? offersProjects(available?.find(m => m.name === action.machine))
       : SUPPORTED_ACTIONS.has(action.id)
-  const checks = health?.rows.map(r => r.id === 'bots' ? machine : r) ?? []
+  // A server that works together with Discord has its row from there.
+  const together = new Set(move?.servers.flatMap((id) => [`discord-server ${id}`, `discord-side ${id}`, 'discord-import']))
+  if (move?.rows.some((r) => r.id === 'discord-phone')) together.add('devices')
+  const checks = health?.rows.filter((r) => !together.has(r.id)).map(r => r.id === 'bots' ? machine : r) ?? []
   if (health && !checks.some(r => r.id === 'bots')) checks.push(machine)
   const ignore = (row: SetupHealthRow, ignored: boolean) => {
     setFailed(null)
@@ -183,16 +190,20 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   // One that needed him while he looks stays where it is, with its tick.
   const needed = useRef(new Set<string>()).current
   for (const r of checks) if (r.state !== 'done' && !r.ignored) needed.add(r.id)
-  const hidden = checks.filter((r) => r.ignored).length, fine = checks.filter((r) => !r.ignored && !needed.has(r.id)).length
-  const open = checks.filter((r) => r.state !== 'done' && !r.ignored).length
+  // What he just moved ends where he looks, not among the fine ones.
+  if (move?.rows.some((r) => !r.quiet || needed.has(r.id))) for (const r of move.rows) needed.add(r.id)
+  const hidden = checks.filter((r) => r.ignored).length, fine = checks.filter((r) => !r.ignored && !needed.has(r.id)).length + (move?.rows.filter((r) => !needed.has(r.id)).length ?? 0)
+  const open = checks.filter((r) => r.state !== 'done' && !r.ignored).length + (move?.needs ?? 0)
   const summary = !health ? '' : open ? `${open} ${open === 1 ? 'thing needs' : 'things need'} you.` : 'All set.'
   // The Discord comparison stays above the servers it found; what is worst comes first.
-  const groups = (which: (r: SetupHealthRow) => unknown) => GROUPS.map((g) => {
+  const groups = (which: (r: SetupHealthRow) => unknown, up: boolean) => GROUPS.map((g) => {
     const rows = checks.filter((r) => r.group === g.id && which(r)).sort((a, b) => Number(b.id === 'discord-servers') - Number(a.id === 'discord-servers') || ORDER[a.state] - ORDER[b.state])
-    if (!rows.length) return null
+    const moves = g.id === 'discord' ? (move?.rows ?? []).filter((r) => needed.has(r.id) === up) : []
+    if (!rows.length && !moves.length) return null
     return (
-      <Group key={g.id} title={rows.length === 1 && rows[0]!.title === g.title ? undefined : g.title}>
+      <Group key={g.id} title={!moves.length && rows.length === 1 && rows[0]!.title === g.title ? undefined : g.title}>
         <div className="settings-list">
+          <MoveRows rows={moves} />
           {rows.map((r) => (
             <div key={r.id} className={`settings-list-row settings-health-row ${r.state}`} data-check={r.id}>
               <Icon name={MARK[r.state]} size={20} />
@@ -204,6 +215,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
               </div>
               <div className="settings-actions">
                 {r === machine && mends && connect.button}
+                {r.id === 'answers' && r.state !== 'done' && move?.press && <button className="button" onClick={move.press}>Move from Discord</button>}
                 {r.open && (
                   <button className="button" onClick={() => onOpen(r.open!.section)}>
                     {r.open.label}
@@ -248,19 +260,20 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         ? <NotLoaded line retry={failed.retry} meanwhile={<Outlines of="health" label="Checking setup and health" />}>{failed.text}</NotLoaded>
         : <FormError retry={failed.retry}>{failed.text}</FormError>)}
       {!health && checking && <Outlines of="health" label="Checking setup and health" />}
-      {health && groups((r) => !r.ignored && needed.has(r.id))}
+      {health && groups((r) => !r.ignored && needed.has(r.id), true)}
       {health && fine + hidden > 0 && (
         <Group>
           <button type="button" className="settings-health-rest" aria-expanded={showAll} aria-controls="settings-health-rest" onClick={() => setShowAll(!showAll)}>
             <Icon name="down" size={18} />
             {[fine && `${fine} fine`, hidden && `${hidden} ignored`].filter(Boolean).join(', ')}
           </button>
-          <Fold open={showAll} id="settings-health-rest">{groups((r) => r.ignored || !needed.has(r.id))}</Fold>
+          <Fold open={showAll} id="settings-health-rest">{groups((r) => r.ignored || !needed.has(r.id), false)}</Fold>
         </Group>
       )}
       {/* What stands under the checks comes with them: their number is not known before, and they pushed it down. */}
       {(health || !checking) && <><TalkSetup /><VoiceNotesGroup /></>}
       {connect?.question}
+      {move?.question}
       {root && <ProjectsRootDialog {...root} onClose={() => (setRoot(null), check(false))} />}
       {/* Closed: read again, so the row says what changed. */}
       {projects && <ProjectDialogs machine={projects.machine} existing={projects.existing} onClose={() => (setProjects(null), check(false))} />}

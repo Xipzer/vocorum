@@ -2597,3 +2597,12 @@ select.settings-input {
 @media (hover: hover) {
   .settings-health-rest:hover { color: var(--text-strong); }
 }
+
+/* Move from Discord: the servers found, then the one choice. */
+.move-servers { list-style: none; margin: 8px 0 20px; padding: 0; display: grid; gap: 8px; }
+.move-servers li { display: flex; align-items: center; gap: 12px; min-width: 0; font-weight: 500; }
+.move-servers li > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.move-server-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; overflow: hidden; background: var(--line-strong); color: var(--text-strong); font-size: 14px; }
+.move-server-icon img { width: 100%; height: 100%; object-fit: cover; }
+.move-sheet h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.move-theirs { margin: 8px 0 0; color: var(--text-muted); font-size: 14px; }

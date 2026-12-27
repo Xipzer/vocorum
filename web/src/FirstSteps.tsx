@@ -12,6 +12,7 @@ import { useGrows } from './card-grows.ts'
 import { AwakeStep } from './KeepAwake.tsx'
 import { endKept } from './follow.ts'
 import { onlineHome } from './home-machine.ts'
+import { useMove } from './MoveFromDiscord.tsx'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
 import { store, unnamed, userById, useStore } from './store.ts'
@@ -74,6 +75,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
   // Its line and its bar change as it goes on: what stands around it goes along.
   const connects = useGrows<HTMLDivElement>(endKept)
   const nameless = useStore((d) => !!d.state && unnamed(d.state) && !userById(d.state.users, d.state.me.id)?.avatar)
+  const move = useMove()
   const openHealth = () => sessionActions.settings?.('health')
   // Nothing answers before this is done, so it is first where the app can do it. Where it cannot, Setup and
   // health only says what is missing: the first machine is an agent's work there.
@@ -88,7 +90,8 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
       ? [{ icon: 'handset' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('add-device') }]
       : [{ icon: 'handset' as const, title: 'Add your phone', note: 'Use Vocorum on another device too', run: () => sessionActions.settings?.('add-device') }]),
     // The hub reads his server list with a Discord app; without one Setup and health has nothing of Discord.
-    ...(!owner ? [] : health && state.features?.includes('discord-servers')
+    ...(!owner ? [] : move ? [{ icon: 'download' as const, title: 'Move from Discord', note: move.line, run: move.press ?? openHealth }]
+      : health && state.features?.includes('discord-servers')
       ? [{ icon: 'download' as const, title: 'Move from Discord', note: 'Bring your servers over', run: openHealth }]
       : [{ icon: 'download' as const, title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
     ...(nameless ? [{ icon: 'user' as const, title: 'Your name and picture', note: 'You show as "owner"', run: () => sessionActions.settings?.('account') }] : []),
@@ -128,6 +131,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
           {at === 0 && <AwakeStep />}
         </Fragment>
       ))}
+      {move?.question}
       <SkipTips />
     </div>
   )
