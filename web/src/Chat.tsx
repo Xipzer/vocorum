@@ -1339,11 +1339,16 @@ const MessageItem = memo(function MessageItem({
     const row = document.getElementById(`m-${message.id}`)
     // Normal bottom following takes up the space as the controls fold away. A row out of sight just takes its height:
     // one press can answer sixty copies, and each fold lays the whole list out again on every frame.
+    // Measured with room to spare under it: a list that is shorter for that moment is fitted to its end by the browser, and
+    // who stands near the end was moved by it.
+    const rows = row?.closest('.chat-history')?.firstElementChild as HTMLElement | null | undefined
+    if (rows) rows.style.minHeight = '1e6px'
     const top = row?.getBoundingClientRect().top ?? 0
     if (row && height > row.offsetHeight && top < innerHeight && top + height > 0) {
       const { ms, ease } = motionAt(row, '--nav', '--nav-ease')
       if (ms) row.animate([{ minHeight: `${height}px` }, { minHeight: `${row.offsetHeight}px` }], { id: ANSWERED, duration: ms, easing: ease })
     }
+    if (rows) rows.style.minHeight = ''
     if (!button || document.activeElement !== document.body) return
     ;(row?.querySelector<HTMLElement>('.select-trigger:not(:disabled)') ?? row)?.focus({ preventScroll: true })
   }, [message.components, message.id])

@@ -111,10 +111,20 @@ export class ReadingPlace {
   }
 
   /** The list or its pane has changed. True: the view is his to keep here, put back or not to be touched now.
-   *  `list`: also by what changed in the list, not in the pane alone. */
+   *  `list`: also by what changed in the list, not in the pane alone. So too on the scroll its own move is told by: that
+   *  comes after the next change of a row on its way, which was taken for his place. */
   changed(el: HTMLElement, list = true) {
-    const was = this.stood
-    return this.rewrapped(el) || this.resized(el, was) || (list && this.steadied(el, was))
+    const was = this.stood, echo = this.echo
+    if (!list) this.echo = false
+    return this.rewrapped(el) || this.resized(el, was) || ((list || (echo && was !== null && !this.scrolled(el, was))) && this.steadied(el, was))
+  }
+  // A move of its own that no scroll event has told of yet.
+  private echo = false
+  // How far the list has been scrolled since it stood there. One that got shorter than that is fitted to its new end by the
+  // browser: nobody's scroll.
+  private scrolled(el: HTMLElement, was: Stood) {
+    const fitted = !this.follow.handOn() && was.scroll > el.scrollHeight - el.clientHeight && fromEnd(el) <= 1
+    return fitted ? 0 : el.scrollTop - was.scroll
   }
 
   // The first message whose foot is past the line: the one across it, or else the next.
@@ -178,6 +188,7 @@ export class ReadingPlace {
   // here, even before the browser reports the scroll.
   private move(el: HTMLElement, by: number, settle = false) {
     this.follow.scroll(el, el.scrollTop + by)
+    this.echo = true
     // Put back where he reads, even if that is now the end: it is not his arrival at the end.
     if (settle) this.follow.settle(el, 'free')
     this.stand(el, this.atLine(el))
@@ -250,7 +261,7 @@ export class ReadingPlace {
     // A scroll since the note is his or the list's, and nothing is put back over it; but under his hand
     // (a trackpad sends a scroll every frame) a change can land in the same frame as his scroll: what
     // moved beyond his scroll is the change's (reviewer 1d, M1).
-    const scrolled = el.scrollTop - was.scroll
+    const scrolled = this.scrolled(el, was)
     if ((scrolled && !follow.handOn()) || (CSS.supports('overflow-anchor', 'auto') && !coarse())) return false
     // At the very top (he went there, or the status bar's tap took him) the top is what he keeps, as
     // anywhere else a list is at its start: what grows in view runs on below it (reviewer, batch552 R1, R2).
@@ -261,7 +272,11 @@ export class ReadingPlace {
       const row = el.ownerDocument.getElementById(held.id)
       if (!row || !el.contains(row)) continue
       const shift = row.getBoundingClientRect().top - this.off(row) - view - held.top + scrolled
-      if (Math.abs(shift) < 1) return false
+      if (Math.abs(shift) < 1) {
+        // Less than a pixel at a time is still a way.
+        if (!scrolled) this.stood = was
+        return false
+      }
       // His wheel, trackpad or key within the moment: no write now (on iOS it would end his glide). What
       // the change moved is owed, and put back once his hand has gone (reviewer 1d, M1).
       if (follow.moves) {
@@ -271,6 +286,11 @@ export class ReadingPlace {
         return false
       }
       this.move(el, shift, true)
+      // Some engines scroll by whole pixels: what is left over is put right at the next step, and does not add up on a way.
+      for (const row of this.stood?.rows ?? []) {
+        const { top = Infinity } = was.rows.find(({ id }) => id === row.id) ?? {}
+        if (Math.abs(row.top - top) < 1) row.top = top
+      }
       return true
     }
     return false
