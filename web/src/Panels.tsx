@@ -3228,7 +3228,7 @@ export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string
             </Fragment>
           )
         })}
-        {!agent && (online.length > 0 || hoisted.length === 0) && (
+        {!agent && online.length > 0 && (
           <div className="panel-section">
             Online — <span className="num">{online.length}</span>
           </div>

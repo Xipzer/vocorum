@@ -3,7 +3,7 @@
 
 import type { MachineSummary } from './api.ts'
 import { machineName, store, useStore } from './store.ts'
-import { fromTime } from './time-format.ts'
+import { clock, dayMonth } from './time-format.ts'
 
 type Of = Pick<MachineSummary, 'online' | 'away'> | undefined
 
@@ -11,8 +11,9 @@ const found = (machines: readonly MachineSummary[], machine: string) => machines
 
 /** By itself, beside the computer's name. */
 export const awayState = (m: Of) => (m?.away?.why === 'asleep' ? 'Asleep or off' : m?.away?.why === 'stopped' ? 'Agent stopped' : 'Offline')
-/** With when it was there last. */
-export const awaySince = (m: Of) => `${awayState(m)}${m?.away?.since ? `, last seen ${fromTime(m.away.since)}` : ''}`
+const today = (t: number) => new Date(t).toDateString() === new Date().toDateString()
+/** With when it was there last: the time, or on another day the day, so it stays on one line of a phone. */
+export const awaySince = (m: Of) => `${awayState(m)}${m?.away?.since ? `, last seen ${today(m.away.since) ? clock(m.away.since) : dayMonth(m.away.since)}` : ''}`
 /** What stands before the name and after it, in a sentence. */
 export const awayAround = (m: Of): [before: string, after: string] =>
   m?.away?.why === 'asleep' ? ['', ' is asleep or off'] : m?.away?.why === 'stopped' ? ['The agent on ', ' has stopped'] : ['', ' is offline']

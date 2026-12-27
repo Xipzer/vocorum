@@ -32,7 +32,7 @@ async function fixture(ordered: boolean, run: (state: {
     machineInGuild: async () => true,
     machineLive: { helloed() {} }, inbox: { async hello() {} }, questions: { async hello() {} }, channelAgents: { async hello() {} }, agentChats: { async hello() {}, has: () => true }, planUsage: { tellOwnLimits() {} },
     carried: { spoke() {} },
-    sessions: { checkMachines() {}, activity: { forget() {} }, list: () => [], summaryOf: () => ({ machine: 'local' }), queueChanged: (threads: string[]) => changes.push(threads) },
+    sessions: { checkMachines() {}, async learnCategories() {}, activity: { forget() {} }, list: () => [], summaryOf: () => ({ machine: 'local' }), queueChanged: (threads: string[]) => changes.push(threads) },
   } as unknown as Hub
   const events = new ClientEvents(hub)
   Object.assign(hub, { events })

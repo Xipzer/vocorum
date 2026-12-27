@@ -42,7 +42,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`on a 
     if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().click()
     await p.locator('.machines-button').first().click()
     await p.locator('.machines-panel').getByRole('tab', { name: /^Stats/ }).click()
-    await expect.poll(said, { timeout: 20_000 }).toMatch(/^Asleep or off, last seen .*14:02|^Asleep or off, last seen .*2:02/)
+    await expect.poll(said, { timeout: 20_000 }).toBe('Asleep or off, last seen Jan 5')
     expect(await card.getByRole('button', { name: 'Start it' }).count()).toBe(1)
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/${size}-asleep.png`, animations: 'disabled' })
     now({ why: 'stopped', since: seen })
