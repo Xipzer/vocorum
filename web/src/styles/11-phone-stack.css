@@ -173,6 +173,7 @@
   }
   .grab {
     display: block;
+    flex: none;
     width: var(--grab-w);
     height: var(--grab-h);
     border-radius: 2px;

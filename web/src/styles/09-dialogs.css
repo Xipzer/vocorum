@@ -106,6 +106,8 @@
 /* On its way to another height (card-grows.ts) the buttons stay at the card's foot. */
 :is(.modal, .popout)[data-grows] > :is(.modal-body, .panel-body) { flex: 1 1 auto; min-height: 0; }
 :is(.modal, .popout)[data-grows=''] > :is(.modal-body, .panel-body) { overflow-y: hidden; --lane: 0px; }
+/* What opens in it is cut until there is room for it. A button is not: squeezed as well, it took what stands under it along. */
+.modal-body > .button { flex: none; }
 /* With no buttons under it the body keeps the card's foot itself (a picture's description ended on the edge).
    A phone's sheet has its own (11-phone-stack.css). */
 :where(.modal:not(:has(> .modal-footer))) > .modal-body {
