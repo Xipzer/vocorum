@@ -171,15 +171,17 @@ vocorum request raw <METHOD> <route> [json body]
 Files a change for the owner, who approves it in the app's Inbox with a passkey.
 The card describes the change in the hub's words; --reason is shown beside it.
 Requests wait 24 hours. Nothing can change the Admin server this way.`,
-  backup: `vocorum backup [DIR] [--no-files] [--json]
+  backup: `vocorum backup --nightly [here | off | FOLDER | sftp:USER@COMPUTER:/FOLDER] [--json]
+vocorum backup [DIR] [--no-files] [--json]
 
-A consistent copy of the hub while it runs: both databases, the config, the
-secrets and the CA, the hub's Kimaki data (its sessions and their threads), and
-the stored files as hard links when DIR is on the same disk (no extra space;
---no-files leaves them out). Owner only (0600, folders 0700). A manifest lists
-what is in it. Default DIR: <state>/backups/<time>; copy it to another disk or
-machine to survive losing this one. Take one before an import, a purge or an update.
-Restore with: vocorum restore DIR`,
+--nightly: the backup the hub makes each night, by itself. here (from the start): on
+this computer, without the files people sent. A folder, such as a drive, a cloud
+folder or another computer: there as well, with the files, locked with a key that
+is shown once here and in Settings, Backup. Alone it says how the last one went.
+Otherwise one whole copy now, while the hub runs, into DIR (default:
+<state>/backups/<time>). Files people sent are hard links on the same disk
+(no extra space); --no-files leaves them out. Only its owner can read it.
+Put one back with: vocorum restore DIR`,
   export: `vocorum export DIR [--json]
 
 Everything you can read, as plain files that need nothing from Vocorum: every
@@ -194,8 +196,10 @@ processes, and removes the vocorum command setup made. Without --yes it only
 lists what it would do. Data is kept unless --delete-data: export or back it up
 first (vocorum export DIR, vocorum backup DIR). It then lists what to do by hand:
 the certificate and passkey on each device, Tailscale shares, this code folder.`,
-  restore: `vocorum restore DIR [--replace] [--json]
+  restore: `vocorum restore DIR [--night YYYY-MM-DD] [--replace] [--json]
 
+DIR: a backup, or the folder (or sftp: address) nightly ones are in: the newest is
+taken, or that of --night, and the key asked for where it has one.
 Puts a backup back: into an empty hub folder (a new machine: set VOCORUM_DIR or
 use ~/.vocorum), or over the current one with --replace (what is there is moved
 aside, never deleted; a hub that runs is stopped for it, and the restored one is
@@ -279,7 +283,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
+const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -546,6 +550,34 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     })
     return true
   }
+  if (command === 'backup' && flags['job'] === true) {
+    // Started by the hub (night-copy.ts), and over when the hub's line to it is.
+    const { constants, setPriority } = await import('node:os')
+    try { setPriority(constants.priority.PRIORITY_LOW) } catch {}
+    const stop = new AbortController()
+    for (const event of ['disconnect', 'SIGTERM', 'SIGINT']) process.once(event, () => stop.abort())
+    process.channel?.unref()
+    await (await import('./night-copy.ts')).tonight(paths, stop.signal)
+    return true
+  }
+  if (command === 'backup' && flags['nightly'] !== undefined) {
+    requireConfig()
+    const { choose, chooseFolder, readChoice, readState, sayHere, sayThere } = await import('./night-copy.ts')
+    const to = str(flags['nightly'])
+    if (to === 'here' || to === 'off') choose(paths, to)
+    else if (to) {
+      // Its key is for the owner's eyes: an agent's command has no terminal.
+      if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('A folder is chosen by the owner: in the app under Settings, Backup, or by typing this in a terminal.')
+      const key = await chooseFolder(paths, to.startsWith('sftp:') || to.startsWith('~') ? to : path.resolve(to))
+      console.log(`Its key: ${key}\nKeep it somewhere else than on this computer: without it nobody can open that backup.`)
+    }
+    const choice = readChoice(paths), state = readState(paths)
+    await emit({ ...choice, here: state.here, there: state.there }, () => {
+      console.log(choice.off ? 'No backup is made at night.' : `A backup is made each night: on this computer${choice.folder ? `, and in ${choice.folder}` : ''}.`)
+      for (const [name, went, say] of [['On this computer', state.here, sayHere], [state.there?.folder, state.there, sayThere]] as const) if (went) console.log(`${name}: ${went.at ? `last ${new Date(went.at).toLocaleString()}, ${((went.bytes ?? 0) / 1e6).toFixed(0)} MB` : 'none yet'}${went.why ? `. ${say(went.why)}` : ''}`)
+    })
+    return true
+  }
   if (command === 'backup') {
     requireConfig()
     const { backup } = await import('./backup.ts')
@@ -560,9 +592,16 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     return true
   }
   if (command === 'restore') {
-    if (!sub) throw new Error('usage: vocorum restore <backup folder> [--replace]')
+    if (!sub) throw new Error('usage: vocorum restore <backup folder> [--night DATE] [--replace]')
     const { agentWaits, hubAnswers, isBackup, restore } = await import('./backup.ts')
-    isBackup(sub)
+    const { storeIn } = await import('./restic.ts')
+    // A folder of nightly ones: one is laid out first, while a hub that is here still runs.
+    const store = storeIn(sub)
+    if (store) for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(event, () => process.exit(1))
+    const { typed: question } = await import('./ask.ts')
+    const night = store ? await (await import('./night-copy.ts')).unpack(paths, store, { night: str(flags['night']), ask: () => question('Its key: ', { secret: true, output: process.stderr }) }) : null
+    const from = night?.dir ?? sub
+    isBackup(from)
     // A hub that runs here makes room, its agents too; whichever is in the folder afterwards is started.
     const ran = flags['replace'] === true && (await hubAnswers(paths))
     const cli = path.join(repo, 'bin/vocorum.js')
@@ -586,7 +625,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       console.error('Stopping the hub that runs here.')
       await (await import('./leave.ts')).stopAll(loadConfig(paths), paths, repo)
     }
-    const result = await restore(paths, path.resolve(sub), { replace: flags['replace'] === true }).catch((error: unknown) => {
+    const result = await restore(paths, path.resolve(from), { replace: flags['replace'] === true }).catch((error: unknown) => {
       if (ran) {
         // On a full disk the hub still starts, without its agent.
         try { agentWaits(paths) } catch {}
@@ -599,9 +638,11 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const here = Object.values(os2.networkInterfaces()).flat().map((i) => i?.address)
     const elsewhere = result.address && !here.includes(result.address)
     await emit({ ...result, address_on_this_machine: !elsewhere }, () => {
+      if (night) console.log(`The backup of ${night.at.toLocaleString()}.`)
       console.log(`Restored into ${result.root} in ${result.seconds.toFixed(1)} s: ${result.counts.messages} messages, ${result.counts.attachments} stored files, ${result.counts.devices} devices, ${result.counts.bots} bots, ${result.counts.kimaki_sessions} Kimaki sessions. CA ${result.ca_fingerprint?.slice(0, 23)}…`)
       if (result.moved_aside) console.log(`What was there before is in ${result.moved_aside}.`)
-      console.log(`${result.from} still holds the hub's keys: keep it as private as the hub, or delete it once the hub runs.`)
+      if (result.without_files) console.log('Pictures and other files people sent are not in this backup: the one on this computer leaves them out. One in a folder of yours has them.')
+      if (!night) console.log(`${result.from} still holds the hub's keys: keep it as private as the hub, or delete it once the hub runs.`)
       for (const p of result.problems) console.log(`  ! ${p}`)
       if (elsewhere) {
         console.log(`\nThe hub listened on ${result.address}, which is not an address of this machine.`)
