@@ -225,7 +225,7 @@ function Look({ name, who, found, messages, attached, files, onClose }: { name: 
   const rows: Array<[string, string, string] | false> = [
     found.keys > 0 && ['Keys and passwords', count(found.keys, 'place'), 'Covered'],
     found.places > 0 && ['Addresses, phone and email', count(found.places, 'place'), seen],
-    found.friends > 0 && ['Friends by name', `${count(found.friends, 'place')} · ${found.names.join(', ')}`, seen],
+    found.friends > 0 && ['Friends by name', `${count(found.friends, 'place')} · ${found.names.map(inSentence).join(', ')}`, seen],
     attached > 0 && ['Files and pictures', count(attached, 'file'), files ? seen : 'Hidden'],
   ]
   return (

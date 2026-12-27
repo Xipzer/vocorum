@@ -182,7 +182,7 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
   const agree = () => { if (name.trim() && name.trim() !== dock.label) rename(dock.id, name.trim()); onAgree() }
   return (
     <form className="dock-told" onSubmit={(e) => (e.preventDefault(), agree())}>
-      <b>{`${name.trim() || 'They'} can read this on ${other.map((d) => `${deviceName(d)} (${KINDS[d.kind ?? 'unknown']})`).join(', ')}`}</b>
+      <b>{`${inSentence(name.trim()) || 'They'} can read this on ${other.map((d) => `${inSentence(deviceName(d))} (${KINDS[d.kind ?? 'unknown']})`).join(', ')}`}</b>
       {lines.length === 2 ? <p>On Windows and Linux, programs of yours or theirs, agents included, can read this open chat.</p> : lines.map((l) => <p key={l}>{l}</p>)}
       <div>
         <label className="field"><span className="field-label">Their name, for you</span><input dir="auto" value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>

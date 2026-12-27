@@ -115,3 +115,27 @@ test('a name that stands by itself is read from its own first letter', () => {
   expect([...bare].filter((one) => !PLAIN.has(one))).toEqual([])
   expect([...PLAIN].filter((one) => !bare.has(one)), 'no longer there').toEqual([])
 })
+
+/** Lists put together of names that need nothing around them. */
+const LISTED = new Set(Object.entries({
+  'in plain letters: a computer, a plan and who sells it, a permission': ['App.tsx: down', 'SettingsPeople.tsx: names', 'dock/DockPage.tsx: Copied', 'plans.ts: new', 'plans.ts: past', 'plans.ts: names', 'usage/speed.tsx: few'],
+  'set apart before': ['Composer.tsx: heldTarget', 'channel-agent.ts: names'],
+  'never on the page: copied, looked for, or noted': ['copy-selection.ts: button', 'copy-words.ts: emoji', 'layers.ts: at', 'telemetry.ts: document'],
+}).flatMap(([, list]) => list))
+test('the names in a list keep their order', () => {
+  const bare = new Set<string>()
+  for (const file of files.filter((f) => /\.tsx?$/.test(f))) {
+    const source = ts.createSourceFile(file, fs.readFileSync(path.join(dir, file), 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const visit = (node: ts.Node) => {
+      const by = ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join' ? node.arguments[0] : undefined
+      if (by && ts.isStringLiteralLike(by) && by.text.includes(' ')) {
+        const list = ((node as ts.CallExpression).expression as ts.PropertyAccessExpression).expression.getText(source)
+        if (/\b(names?|title|global_name|nameOf\w*)\b/.test(list) && !/inSentence|sideBySide/.test(list)) bare.add(`${file}: ${/\w+/.exec(list)?.[0]}`)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+  }
+  expect([...bare].filter((one) => !LISTED.has(one))).toEqual([])
+  expect([...LISTED].filter((one) => !bare.has(one)), 'no longer there').toEqual([])
+})

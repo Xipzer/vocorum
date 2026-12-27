@@ -24,7 +24,7 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 import { useCallChannel } from './voice.ts'
 import { E } from './emoji.tsx'
 import { signsOf } from '../../src/signs.ts'
-import { inSentence } from './direction.ts'
+import { inSentence, sideBySide } from './direction.ts'
 
 export function initials(name: string) {
   const words = name.replace(/[^\p{L}\p{M}\p{N}&\s]/gu, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}&]/u.test(w))
@@ -173,7 +173,7 @@ export const ServerRail = memo(function ServerRail({ current, open, clock, onGui
   const openFolders = useOpenFolders()
   const folders = items.filter(isFolder)
   const inside = (folder: ServerFolder) => folder.servers.map((id) => guilds.get(id)!)
-  const called = (folder: ServerFolder) => folder.name ?? inside(folder).map((g) => g.name).join(', ')
+  const called = (folder: ServerFolder) => folder.name ?? sideBySide(inside(folder).map((g) => g.name), ', ')
   const rail = useRef<HTMLDivElement>(null)
   const { lift, said, ghost, spot, landed, held, ...drag } = useRailDrag(rail, {
     items, open: openFolders, on: kept !== null && serversOf(items).length > 1, onLift,

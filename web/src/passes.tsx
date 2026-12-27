@@ -82,7 +82,7 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
     } catch (e) {
       if (!(e instanceof Finds)) return void store.fail(because('No pass was made.', e as Error))
       const { places, friends, names } = e.found
-      const says = [places && `Addresses, phone numbers or email stand here ${places === 1 ? 'once' : `${places} times`}.`, friends && `${names.slice(0, 3).join(', ')} ${names.length === 1 ? 'is' : 'are'} named.`].filter(Boolean).join(' ')
+      const says = [places && `Addresses, phone numbers or email stand here ${places === 1 ? 'once' : `${places} times`}.`, friends && `${names.slice(0, 3).map(inSentence).join(', ')} ${names.length === 1 ? 'is' : 'are'} named.`].filter(Boolean).join(' ')
       return open({ at, confirm: true, title: 'Your friend’s agent would read this too', subtitle: says, groups: [[
         { label: 'Copy Pass Anyway', icon: 'copy', run: () => void copyPass(thread, at, open, { sure: true }) },
         { label: 'Only What Is Written from Now On', icon: 'clock', run: () => void copyPass(thread, at, open, { from: 'now' }) },

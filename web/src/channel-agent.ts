@@ -129,12 +129,13 @@ export type ChannelAgentPlan = ReturnType<typeof useChannelAgent>
 /** The folder is there already, though a new one is meant. */
 export const taken = (folder: AgentFolder | null, look: FolderLook | undefined) => !!folder && 'new' in folder && !!look && look.state !== 'free'
 
+const person = (id: string) => inSentence(nameOfUser(id) ?? 'Someone')
 const and = (names: string[]) => (names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(' and '))
 const channels = (list: FolderLook['holds'], guildId: string) => {
   const said = list.map((c) => {
     const name = nameOfChannel(c.channel_id)
     const server = c.guild_id !== guildId && store.data.state?.guilds?.find((g) => g.id === c.guild_id)?.name
-    return name ? `#${name}${server ? ` in ${server}` : ''}` : 'another channel'
+    return name ? `${inSentence(`#${name}`)}${server ? ` in ${inSentence(server)}` : ''}` : 'another channel'
   })
   return and(said)
 }
@@ -142,8 +143,8 @@ const channels = (list: FolderLook['holds'], guildId: string) => {
 export function shares(folder: AgentFolder | null, look: FolderLook | undefined, guildId: string, hidden: boolean): string | null {
   if (!folder || !look) return null
   const there = 'path' in folder
-  const people = there ? look.people.map((id) => nameOfUser(id) ?? 'Someone') : []
-  const readers = there ? look.readers.map((id) => nameOfUser(id) ?? 'Someone') : []
+  const people = there ? look.people.map(person) : []
+  const readers = there ? look.readers.map(person) : []
   const inIt = look.holds.filter((h) => h.how === 'in'), around = look.holds.filter((h) => h.how === 'around')
   const said = [
     there && look.channels.length ? `Same folder as ${channels(look.channels, guildId)}.`
@@ -152,7 +153,7 @@ export function shares(folder: AgentFolder | null, look: FolderLook | undefined,
     people.length ? `${and(people)} can then work in it.` : '',
     readers.length ? `${and(readers)} can read along.` : '',
     // Private, and still copied: said also where nobody else is known to read it there.
-    look.copied && (hidden || look.copied.readers.length) ? `Also copied to ${look.copied.name ? `${inSentence(`#${look.copied.name}`)} on ` : ''}Discord${look.copied.readers.length ? `, where ${and(look.copied.readers.map((id) => nameOfUser(id) ?? 'Someone'))} can read it` : ''}.` : '',
+    look.copied && (hidden || look.copied.readers.length) ? `Also copied to ${look.copied.name ? `${inSentence(`#${look.copied.name}`)} on ` : ''}Discord${look.copied.readers.length ? `, where ${and(look.copied.readers.map(person))} can read it` : ''}.` : '',
   ].filter(Boolean)
   return said.length ? said.join(' ') : null
 }

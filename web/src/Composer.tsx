@@ -79,7 +79,8 @@ import { WaitLine } from './WaitRing.tsx'
 import { Tip } from './tips.tsx'
 import { fits } from './window-fits.ts'
 import { media } from './breakpoints.ts'
-import { directionOf, sideBySide } from './direction.ts'
+import { directionOf, inSentence, sideBySide } from './direction.ts'
+import { cutTo } from '../../src/signs.ts'
 import { TYPED_NAME, asTyped } from '../../src/letters.ts'
 
 const NO_FILES = 'You can’t attach files here'
@@ -2563,7 +2564,7 @@ export function Composer({
             groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => { if (!sending.current && !targetSending(voiceKey)?.going) await releaseTarget(heldTarget.id) } }]],
           }) }]}>
           {outbox.stands(targetFailed) ? 'Message not sent' : 'Message not confirmed'}
-          {text === heldTarget.text ? '.' : `: ${[heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · ').slice(0, 100)}`}
+          {text === heldTarget.text ? '.' : `: ${inSentence(cutTo([heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · '), 100))}`}
         </ErrorNote>
       )}
       {uploads.some((u) => u.unsaved) && (
