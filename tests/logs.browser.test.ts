@@ -160,6 +160,28 @@ test.skipIf(!ready)('it follows the newest line; once he reads further up the li
   } finally { await p.context().close() }
 }, 60_000)
 
+// An iPhone's own glide ends as soon as the list's position is written, also with the one it has.
+test.skipIf(!ready)('while the list still runs, a new line leaves its position alone, and what he reads stays', async () => {
+  const now = logs()
+  now['laptop']!.unshift(...Array.from({ length: 40 }, (_, i) => line(i * 7, `[ONCE] ${letters(i)} line`)))
+  const { p, more } = await open('phone', 'dark', now)
+  try {
+    const list = panel(p).locator('.db-log-body')
+    await list.evaluate((el) => { el.scrollTop = 300 })
+    await p.waitForTimeout(200)
+    const top = () => row(p, '[ONCE] az line').evaluate((el) => el.getBoundingClientRect().top)
+    const before = await top()
+    await list.evaluate((el) => {
+      const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+      Object.defineProperty(el, 'scrollTop', { configurable: true, get() { return own.get!.call(this) }, set(to) { el.dataset['wrote'] = String(Number(el.dataset['wrote'] ?? 0) + 1); own.set!.call(this, to) } })
+    })
+    await more('laptop', line(590, '[ONCE] zz line'))
+    await row(p, '[ONCE] zz line').waitFor({ state: 'attached' })
+    expect(await list.getAttribute('data-wrote')).toBe(null)
+    expect(await top()).toBe(before)
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!ready)('less room for the lines is not his way up; his way up counts before the scroll event that tells it', async () => {
   const many = { studio: Array.from({ length: 180 }, (_, i) => line(i, `[STEP] step ${letters(i)} taken`)), laptop: [line(1, '[EVENTS] up')] }
   const { p, more } = await open('desktop', 'dark', many)
