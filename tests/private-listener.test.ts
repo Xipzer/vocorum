@@ -279,10 +279,13 @@ test('the setup page offers the app for the visitor\'s own system first, the bro
   expect(mac).toContain('Open Anyway')
   expect(mac).toContain('About This Mac')
   expect(mac).not.toContain('setup.exe')
-  // Linux: its two kinds.
-  const linux = lead(page('Mozilla/5.0 (X11; Linux x86_64)'))
-  expect(linux).toContain('Vocorum_0.3.0_amd64.AppImage')
-  expect(linux).toContain('Vocorum_0.3.0_amd64.deb')
+  // Linux: its two kinds, the .deb first, which the button to open the app works for; an AppImage is given the link by hand.
+  const linux = lead(page('Mozilla/5.0 (X11; Linux x86_64)', 'vocorum://pair?c=x&h=box'))
+  before(linux, 'Vocorum_0.3.0_amd64.deb', 'Vocorum_0.3.0_amd64.AppImage')
+  before(linux, 'Open in the Vocorum app', 'With the AppImage, paste this link under <b>Enter code</b>')
+  expect(linux).toContain('<code class="cmd">vocorum://pair?c=x&amp;h=box</code>')
+  before(lead(page('Mozilla/5.0 (X11; Fedora; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')), 'Vocorum_0.3.0_amd64.AppImage', 'Vocorum_0.3.0_amd64.deb')
+  for (const other of [windows, mac]) expect(other).not.toContain('paste this link')
   expect(linux).not.toContain('.dmg')
   // A phone gets no computer download; every system's file is still under Other systems.
   expect(lead(page('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'))).not.toContain('/app/ABC123/')

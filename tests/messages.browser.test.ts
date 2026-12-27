@@ -1441,7 +1441,7 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   // A stale assignment without a matching live machine cannot promise an answer here.
   expect(await p.locator('.channel-start .start-steps > p').count()).toBe(0)
   // A hub open on this computer only: Add a device says no other device can reach it yet, and offers
-  // the app here (its download, then Open in app on the loopback link), never an AI agent's help.
+  // the app here (its download, and the loopback link: where there is only the AppImage, which no link opens, to copy), never an AI agent's help.
   await p.route('**/client/devices/pair', route => route.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABC123', expires_at: Date.now() + 600_000, hub: null, qr: null, app_link: 'vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123',
     downloads: [{ platform: 'linux-x86_64-appimage', file: 'Vocorum-linux.AppImage', url: 'https://example.invalid/latest/Vocorum-linux.AppImage' }] } }))
   await p.locator('.channel-start .welcome-step', { hasText: 'Get the Vocorum app' }).click()
@@ -1449,7 +1449,11 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   await layer.getByText(/Only this computer reaches the hub/).waitFor()
   expect(await layer.getByText(/AI agent/).count()).toBe(0)
   await expect.poll(() => layer.locator('.settings-add-app a').allTextContents()).toEqual(['Linux, AppImage'])
-  expect(await layer.getByRole('link', { name: 'Open in app' }).getAttribute('href')).toBe('vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123')
+  await layer.getByText('download it, open it, then paste the link under Enter code').waitFor()
+  expect(await layer.getByRole('link', { name: 'Open in app' }).count()).toBe(0)
+  await p.evaluate(() => { navigator.clipboard.writeText = async (text) => { (window as { copied?: string }).copied = text } })
+  await layer.getByRole('button', { name: 'Copy Link' }).click()
+  await expect.poll(() => p.evaluate(() => (window as { copied?: string }).copied)).toBe('vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123')
   await p.close()
 }, 60_000)
 

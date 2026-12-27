@@ -6,6 +6,7 @@
 // yourself (the guild owner and Administrators excepted).
 
 import { createHmac, randomBytes } from 'node:crypto'
+import fs from 'node:fs'
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
@@ -16,6 +17,9 @@ import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
 import { codeId, forServer, serverOf, sha256, type Overwrite } from './store.ts'
 import { cutTo } from './signs.ts'
+
+/** What a .deb is installed with. Asked only for the hub's own computer, about which its browser says little. */
+const takesDeb = () => process.platform !== 'linux' || fs.existsSync('/usr/bin/dpkg')
 
 /** A name typed for someone new is that of someone who was here: the owner takes them back by their id, or picks another name. */
 export class KnownPerson extends HttpError {
@@ -61,7 +65,7 @@ export class Members {
   private async route(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<unknown | undefined> {
     const method = req.method ?? 'GET'
     let params: Record<string, string> | null
-    if (pathname === '/client/devices/pair' && method === 'POST') return this.pairOwnDevice(v, await readJson(req))
+    if (pathname === '/client/devices/pair' && method === 'POST') return this.pairOwnDevice(v, await readJson(req), this.hub.atThisComputer(req))
     if (pathname === '/client/devices/pair/outcome' && method === 'POST') return this.pairingOutcome(v, await readJson(req))
     if ((params = match('/client/guilds/:id/invites', pathname)) && method === 'GET') return this.openInvites(v, params['id']!)
     if ((params = match('/client/codes/:id', pathname)) && (method === 'GET' || method === 'DELETE')) return this.madeCode(v, params['id']!, method === 'DELETE')
@@ -101,7 +105,7 @@ export class Members {
   // Add a device: a short code the new device types or scans, ten minutes, once, or by as many as he says. With no name the
   // device names itself. qr and app_link are null when no other device can reach the hub. downloads:
   // what the app is installed from, for the computer this is opened on (Native app first).
-  private async pairOwnDevice(v: Viewer, body: Record<string, unknown>) {
+  private async pairOwnDevice(v: Viewer, body: Record<string, unknown>, here: boolean) {
     const name = typeof body['name'] === 'string' && body['name'].trim() ? cutTo(body['name'].trim(), 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId, places = placesOf(body)
     const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id, places })
@@ -110,7 +114,7 @@ export class Members {
     const own = this.hub.privateListener
     const listener = deviceListener(this.hub.options.config) ? own : null
     const links = own?.pairingLinks(full) ?? { setup: null, app: null }
-    return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places, false), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads() : [] }
+    return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places, false), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads().filter((i) => !here || takesDeb() || !i.platform.endsWith('-deb')) : [] }
   }
 
   // What a page shows of a code besides the code itself, whatever it is for. `link` is what is sent: the hub's setup page with

@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import https from 'node:https'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { deviceListener, initHub, loadConfig, type PrivateListenerConfig } from '../src/config.ts'
 import { securityLevel } from '../src/doctor.ts'
 import { Hub } from '../src/hub.ts'
@@ -131,9 +131,10 @@ test('Add a device on such a hub offers the app on this computer (download, Open
   const origin = `http://localhost:${hub.port}`
   const local = await fetch(`${origin}/client/auth/local`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: '{}' })
   const cookie = local.headers.get('set-cookie')!.split(';')[0]!
-  const response = await fetch(`${origin}/client/devices/pair`, { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie }, body: '{}' })
+  const add = () => fetch(`${origin}/client/devices/pair`, { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie }, body: '{}' })
+  const response = await add()
   expect(response.status).toBe(200)
-  const added = (await response.json()) as { qr: string | null; hub: unknown; app_link: string | null; downloads: unknown[] }
+  const added = (await response.json()) as { qr: string | null; hub: unknown; app_link: string | null; downloads: Array<{ platform: string }> }
   // No QR and no hub name: nothing another device could use.
   expect(added.qr).toBeNull()
   expect(added.hub).toBeNull()
@@ -142,6 +143,14 @@ test('Add a device on such a hub offers the app on this computer (download, Open
   expect(added.app_link).toMatch(/^vocorum:\/\/pair\?/)
   expect([query.get('a'), query.get('h')]).toEqual(['127.0.0.1', 'localhost'])
   expect(added.downloads.length).toBeGreaterThan(0)
+  if (process.platform !== 'linux') return
+  // A .deb only where this computer can install one.
+  const real = fs.existsSync
+  for (const dpkg of [true, false]) {
+    const look = vi.spyOn(fs, 'existsSync').mockImplementation((file) => (file === '/usr/bin/dpkg' ? dpkg : real(file)))
+    const { downloads } = await add().then((r) => r.json() as Promise<typeof added>).finally(() => look.mockRestore())
+    expect(downloads.map((d) => d.platform).filter((name) => name.startsWith('linux')).sort()).toEqual(['linux-x86_64-appimage', ...(dpkg ? ['linux-x86_64-deb'] : [])])
+  }
 })
 
 // Review L1: a later `private setup --address` (say after installing Tailscale) makes a listener for

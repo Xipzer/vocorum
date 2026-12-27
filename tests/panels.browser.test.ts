@@ -818,10 +818,15 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     const layer = p.locator('.settings-layer')
     await layer.getByText('Devices').first().waitFor()
     const downloads = layer.locator('.settings-add-app a')
-    await expect.poll(() => downloads.allTextContents()).toEqual(['Linux, AppImage', 'Linux, .deb'])
-    expect(await downloads.first().getAttribute('href')).toBe('https://example.invalid/latest/Vocorum-linux.AppImage')
-    await layer.getByRole('link', { name: 'Open in app' }).waitFor()
-    if (process.env['APP_FIRST_SHOTS']) await layer.locator('.settings-add').screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/add-a-device.png` })
+    await expect.poll(() => downloads.allTextContents()).toEqual(['Linux, .deb', 'Linux, AppImage'])
+    expect(await downloads.first().getAttribute('href')).toBe('https://example.invalid/latest/Vocorum-linux.deb')
+    const opens = await layer.getByRole('link', { name: 'Open in app' }).getAttribute('href')
+    // No link opens an AppImage: it gets the same one by hand.
+    await layer.getByText('With the AppImage, copy the link and paste it under Enter code in the app.').waitFor()
+    await p.evaluate(() => { navigator.clipboard.writeText = async (text) => { (window as { copied?: string }).copied = text } })
+    await layer.getByRole('button', { name: 'Copy Link' }).click()
+    await expect.poll(() => p.evaluate(() => (window as { copied?: string }).copied)).toBe(opens)
+    if (process.env['APP_FIRST_SHOTS']) await layer.locator('.settings-add-app').locator('..').screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/add-a-device.png` })
   } finally { await ctx.close() }
 }, 60_000)
 

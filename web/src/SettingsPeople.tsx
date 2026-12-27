@@ -26,6 +26,7 @@ import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } 
 import { isPhone } from './viewport.ts'
 import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
+import { PressButton } from './PressButton.tsx'
 import { useWish } from './wish.ts'
 import { clockLeft, dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
@@ -33,7 +34,7 @@ import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
-import { archOf, downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
+import { downloadLabel, filesFor, isAppImage } from '../../src/app-download-label.ts'
 import { fits } from './window-fits.ts'
 import { inSentence } from './direction.ts'
 import { asTyped } from '../../src/letters.ts'
@@ -1516,21 +1517,30 @@ export function thisSystem(userAgent = navigator.userAgent): 'windows' | 'darwin
   if (/iPhone|iPad|iPod|Android/.test(userAgent) || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1)) return null
   return /Windows/.test(userAgent) ? 'windows' : /Macintosh/.test(userAgent) ? 'darwin' : /Linux|X11|CrOS/.test(userAgent) ? 'linux' : null
 }
-function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
+/** The app for this computer and the link that signs it in. */
+function ThisComputerApp({ link, downloads, children }: { link: string; downloads: AppDownload[]; children?: React.ReactNode }) {
   const system = thisSystem()
-  const mine = downloads.filter((i) => i.platform.split('-')[0] === system).sort((a, b) => MAC_ORDER.indexOf(archOf(a.platform, a.file)) - MAC_ORDER.indexOf(archOf(b.platform, b.file)))
-  if (!mine.length) return null
+  const mine = filesFor(downloads, system, navigator.userAgent)
+  const byHand = mine.some(isAppImage), opens = !mine.length || !mine.every(isAppImage)
   return (
-    <div className="settings-add-app">
-      <p>To use the app on this computer, download it, open it, then press Open in app.{system === 'darwin' ? `${mine.length > 1 ? ' Not sure which Mac? About This Mac says Chip for Apple Silicon, Processor for Intel.' : ''} If macOS says it cannot check the app: System Settings, Privacy and Security, Open Anyway.` : system === 'windows' ? ' If Windows says it protected your PC: More info, then Run anyway.' : ''}</p>
+    <>
+      {mine.length > 0 && <div className="settings-add-app">
+        <p>To use the app on this computer, download it, open it, then {opens ? 'press Open in app' : 'paste the link under Enter code'}.{system === 'darwin' ? `${mine.length > 1 ? ' Not sure which Mac? About This Mac says Chip for Apple Silicon, Processor for Intel.' : ''} If macOS says it cannot check the app: System Settings, Privacy and Security, Open Anyway.` : system === 'windows' ? ' If Windows says it protected your PC: More info, then Run anyway.' : ''}</p>
+        <div className="settings-add-actions">
+          {mine.map((i) => (
+            <a key={i.file} className="button" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
+              {downloadLabel(i.platform, i.file)}
+            </a>
+          ))}
+        </div>
+        {byHand && opens && <p>With the AppImage, copy the link and paste it under Enter code in the app.</p>}
+      </div>}
       <div className="settings-add-actions">
-        {mine.map((i) => (
-          <a key={i.file} className="button" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
-            {downloadLabel(i.platform, i.file)}
-          </a>
-        ))}
+        {opens && <a className="button" href={link}>Open in app</a>}
+        {byHand && <PressButton className="button" icon="copy" onPress={() => copyText(link, 'Link copied')}>{W.copyLink}</PressButton>}
+        {children}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -1600,12 +1610,7 @@ function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; do
       <LetDevicesIn onOpen={onOpen} />
       {link && (
         <>
-          <ThisComputerApp downloads={downloads} />
-          <div className="settings-add-actions">
-            <a className="button" href={link}>
-              Open in app
-            </a>
-          </div>
+          <ThisComputerApp link={link} downloads={downloads} />
         </>
       )}
     </div>
@@ -1690,6 +1695,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
   useEffect(() => { if (asked.current && code) end.current?.scrollIntoView({ block: 'nearest' }) }, [code])
   const left = code ? Math.max(0, code.expires_at - now) : 0
   const shown = code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : ''
+  const cancel = inline && code && <button className="link-button settings-quiet" onClick={() => { void api.endCode(code.id).catch(() => {}); inline.onClose() }}>Cancel</button>
   if (inline)
     return (
       <div className="add-device-card">
@@ -1710,17 +1716,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
               No camera? Choose Enter code in its app. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
-            {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
-            <div className="settings-add-actions">
-              {!native && code.app_link && (
-                <a className="button" href={code.app_link}>
-                  Open in app
-                </a>
-              )}
-              <button className="link-button settings-quiet" onClick={() => { void api.endCode(code.id).catch(() => {}); inline.onClose() }}>
-                Cancel
-              </button>
-            </div>
+            {!native && code.app_link ? <ThisComputerApp link={code.app_link} downloads={code.downloads ?? []}>{cancel}</ThisComputerApp> : <div className="settings-add-actions">{cancel}</div>}
             {!more && (
               <button className="link-button settings-item-note" onClick={() => setMore(true)}>
                 Advanced setup
@@ -1756,8 +1752,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
       {(!code || code.qr) && <OneOff of="device" scan="Scan it with the new device’s camera." way={code?.qr ? { link: code.qr, until: code.expires_at, places: code.places, taken } : null} until={`${clockLeft(left)} left`}
         code={<TypedCode code={shown} label="Code" hub={code?.hub?.short} />} onMake={async (places) => start(undefined, places) ?? null} onEnd={async () => { const ended = await api.endCode(code!.id); setDismissed(true); over(ended.taken) }} />}
       {code?.qr && !native && code.app_link && <>
-        <ThisComputerApp downloads={code.downloads ?? []} />
-        <div className="settings-add-actions"><a className="button" href={code.app_link}>Open in app</a></div>
+        <ThisComputerApp link={code.app_link} downloads={code.downloads ?? []} />
       </>}
       {code?.qr && !more && <button className="link-button settings-item-note" onClick={() => setMore(true)}>Advanced setup</button>}
       {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied === (code.app_link ?? code.qr)} onCopy={() => void copy(code.app_link ?? code.qr!)} onRename={() => start(name.trim())} />}

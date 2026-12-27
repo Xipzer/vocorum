@@ -22,7 +22,7 @@ import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, s
 import type { PrivateListenerConfig } from './config.ts'
 import { codeOverPage, firstPage, REFUSAL_HEADERS } from './first-page.ts'
 import { listenAt } from './open-door.ts'
-import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
+import { archOf, downloadLabel, filesFor, isAppImage } from './app-download-label.ts'
 import { AT_ONCE, HELD_MB, WIDE, wideUploads } from './upload-window.ts'
 
 const WILDCARD = new Set(['0.0.0.0', '::', '', '*'])
@@ -236,7 +236,7 @@ const SYSTEMS: Record<string, string> = { windows: 'Windows', darwin: 'macOS', l
 // The desktop apps, for someone holding a valid pairing code.
 const BUNDLES: Record<string, string> = { appimage: 'AppImage', deb: '.deb', rpm: '.rpm', nsis: 'installer', msi: '.msi', app: 'app' }
 
-function installersSection(code: string, installers: Installer[]) {
+function installersSection(code: string, installers: Installer[], userAgent: string) {
   if (installers.length === 0) return ''
   const row = (i: Installer) => {
     const [system = '', , bundle] = i.platform.split('-')
@@ -244,7 +244,7 @@ function installersSection(code: string, installers: Installer[]) {
     const kind = bundle ? `, ${BUNDLES[bundle] ?? bundle}` : ''
     return `<li><a href="/app/${code}/${encodeURIComponent(i.file)}">${xml(SYSTEMS[system] ?? system)} (${xml(arch)})${xml(kind)}, version ${xml(i.version)}</a> <span class="sub">${(i.size / 1_048_576).toFixed(1)} MB</span><code class="cmd">SHA-256 ${i.sha256}</code></li>`
   }
-  return `<h2>Or install the app</h2><p class="sub">Downloads work while your pairing code is valid. Check the SHA&#8209;256 after downloading if you like.</p><ul>${installers.map(row).join('')}</ul>`
+  return `<h2>Or install the app</h2><p class="sub">Downloads work while your pairing code is valid. Check the SHA&#8209;256 after downloading if you like.</p><ul>${[...new Set(installers.map((i) => i.platform.split('-')[0]!))].flatMap((system) => filesFor(installers, system, userAgent)).map(row).join('')}</ul>`
 }
 
 // The app for the visitor's own computer, first on the page (Native app first): its system's files,
@@ -261,16 +261,16 @@ function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
 const OWN_HUB = 'Is your app on a Vocorum of your own already? Then use a browser: follow the steps below.'
 function appFirst(code: string, installers: Download[], userAgent: string, appLink: string | null, guest: boolean) {
   const system = systemOf(userAgent)
-  const mine = installers.filter((i) => i.platform.split('-')[0] === system)
+  const mine = filesFor(installers, system, userAgent)
   if (!mine.length) return ''
-  const order = (i: Download) => (system === 'darwin' ? MAC_ORDER.indexOf(archOf(i.platform, i.file)) : 0)
   const label = (i: Download) => `Download for ${downloadLabel(i.platform, i.file)}`
-  const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i) => `<li><a class="button" href="${xml(i.url ?? `/app/${code}/${encodeURIComponent(i.file)}`)}">${xml(label(i))}</a>${i.version && i.size ? `<span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span>` : ''}</li>`).join('')
+  const buttons = mine.map((i) => `<li><a class="button" href="${xml(i.url ?? `/app/${code}/${encodeURIComponent(i.file)}`)}">${xml(label(i))}</a>${i.version && i.size ? `<span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span>` : ''}</li>`).join('')
   const which = system === 'darwin' && mine.length > 1 ? '<li>Not sure which? Apple menu, <b>About This Mac</b>: a line called Chip means Apple Silicon, Processor means Intel.</li>' : ''
   const unsigned = system === 'darwin' ? '<li>Open it. If macOS says it cannot check the app, open System Settings, Privacy and Security, and choose <b>Open Anyway</b>.</li>'
     : system === 'windows' ? '<li>Open it. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li>' : '<li>Open it.</li>'
   const open = appLink ? `<li><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><span class="sub">The app adds this device in one step.</span></li>` : ''
-  return `<div class="lead"><h2>Get the Vocorum app</h2><ol>${buttons}${which}${unsigned}${open}</ol><p class="sub">${guest ? OWN_HUB : 'Or use a browser instead: follow the steps below.'}</p></div>`
+  const byHand = appLink && mine.some(isAppImage) ? `<li>With the AppImage, paste this link under <b>Enter code</b> in the app:<code class="cmd">${xml(appLink)}</code></li>` : ''
+  return `<div class="lead"><h2>Get the Vocorum app</h2><ol>${buttons}${which}${unsigned}${open}${byHand}</ol><p class="sub">${guest ? OWN_HUB : 'Or use a browser instead: follow the steps below.'}</p></div>`
 }
 
 // A Tailscale name resolves on every device of the tailnet by itself: no hosts file, no DNS profile.
@@ -324,7 +324,7 @@ ${first || (appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}
 ${section(mine)}
 <h2>Then</h2>
 ${code ? `<a class="button" href="${xml(openApp)}">Open Vocorum</a><p class="code">${code}</p><p class="sub">Your pairing code is filled in. Create the passkey when asked.</p>` : `<a class="button" href="${xml(appUrl)}">Open Vocorum</a><p class="sub">Choose <b>Pair this device</b>, enter the code from the hub, and create the passkey.</p>`}
-${code ? installersSection(code, installers) : ''}
+${code ? installersSection(code, installers, agent) : ''}
 <details><summary>Setting up a different kind of device</summary>${others.map(section).join('')}</details>`
     // One green button, the first to press; what comes after it is grey.
     .replace(/class="button"/g, (it) => (buttons++ ? 'class="button second"' : it))
