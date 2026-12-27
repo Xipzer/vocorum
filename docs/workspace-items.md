@@ -185,6 +185,10 @@ needs none. Requests reach the site through the machine's bot (`sites.relay`), n
 else on that machine; WebSockets pass through.
 Another website open in the same browser may open the site (a link, a frame) and nothing more: its
 other requests and its WebSockets are refused (`Sec-Fetch-Site`, else `Origin`).
+Every answer of a site carries a policy of the hub's beside the site's own (`SITE_POLICY`): it may reach any
+http, https, ws or wss address and what it made itself (`data:`, `blob:`), and no scheme of the app that shows
+it. In the Workspace's frame it has no synchronous XMLHttpRequest, and in the apps no service worker (its
+script is answered 403); opened in a browser at its own address it has both.
 
 The site is served on the hub's address, not its names, so the browser takes it for another site:
 the hub's own cookies are never sent to it and it cannot set them (they are also stripped from

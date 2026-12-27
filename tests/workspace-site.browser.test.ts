@@ -127,6 +127,7 @@ test.skipIf(!behaviour && !stills)('a live site runs as itself on its own addres
   expect(asked).toEqual(['/?cap=one-time'])
   // It runs as itself: its own origin, never the app's, with its storage.
   expect(await p.locator('.wss-frame').getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin')
+  expect(await p.locator('.wss-frame').getAttribute('allow')).toBe("clipboard-write; sync-xhr 'none'")
   expect(await inSite(p).locator('html').evaluate(() => self.origin)).toBe(SITE)
   expect(await inSite(p).locator('#kept').innerText()).toBe('1')
   // A path he types opens on its address; Reload asks for it again.

@@ -213,7 +213,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
           className="wsp-frame wss-frame"
           src={src!}
           sandbox={SANDBOX}
-          allow="clipboard-write"
+          allow="clipboard-write; sync-xhr 'none'"
           referrerPolicy="no-referrer"
           title={item.title}
           style={px && room ? { width: px, height: room.h / scale, transform: `scale(${scale})` } : undefined}

@@ -13,7 +13,7 @@ import WebSocket, { WebSocketServer } from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { WorkspaceSites, type SiteRelay } from '../src/workspace-sites.ts'
+import { SITE_POLICY, WorkspaceSites, type SiteRelay } from '../src/workspace-sites.ts'
 import { LOGIN, TestDevice, startTestHub, waitFor } from './helpers.ts'
 
 const machine = 'fixture-runner'
@@ -24,6 +24,7 @@ let allowed = true
 // The agent's dev server, on this machine: what it was sent, and a socket it echoes on.
 const seen: http.IncomingHttpHeaders[] = []
 let site: http.Server, sitePort: number
+const answers: { policy?: string | string[]; status?: number } = {}
 const injected: Array<string | null> = []
 const first = 40000 + Math.floor(Math.random() * 20000)
 
@@ -103,7 +104,8 @@ beforeAll(async () => {
     let received = 0
     req.on('data', (chunk: Buffer) => (received += chunk.length))
     req.on('end', () => {
-      res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', 'app=1; Path=/'] })
+      if (answers.policy) res.setHeader('content-security-policy', answers.policy)
+      res.writeHead(answers.status ?? 200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', 'app=1; Path=/'] })
       res.end(req.method === 'POST' ? `received ${received}` : `<h1>dev app ${req.url}</h1>`)
     })
   })
@@ -162,12 +164,12 @@ test('only the site itself, or a page that opens it, reaches a site from his bro
   const thread = await session('other pages')
   const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }
   const own = new URL(url).origin, elsewhere = 'https://elsewhere.example'
-  const answers = async (headers: Record<string, string>) => (await get(url, headers)).status
+  const status = async (headers: Record<string, string>) => (await get(url, headers)).status
   // A website open in another tab: its reads, its forms and its sockets are turned away.
-  expect(await answers({ origin: elsewhere, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors' })).toBe(403)
-  expect(await answers({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' })).toBe(403)
-  expect(await answers({ origin: elsewhere })).toBe(403)
-  expect(await answers({ origin: 'null' })).toBe(403)
+  expect(await status({ origin: elsewhere, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors' })).toBe(403)
+  expect(await status({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' })).toBe(403)
+  expect(await status({ origin: elsewhere })).toBe(403)
+  expect(await status({ origin: 'null' })).toBe(403)
   const socket = async (origin?: string) => {
     const ws = new WebSocket(`${own.replace('https', 'wss')}/hmr`, { ca: ca(), ...(origin && { origin }) })
     const opened = await once(ws, 'open').then(() => true, () => false)
@@ -176,10 +178,42 @@ test('only the site itself, or a page that opens it, reaches a site from his bro
   }
   expect([await socket(elsewhere), await socket(own), await socket()]).toEqual([false, true, true])
   // A link to it and the Workspace's frame open it; its own requests, and another site's here, pass.
-  expect(await answers({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' })).toBe(200)
-  expect(await answers({ origin: own, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' })).toBe(200)
-  expect(await answers({ origin: 'https://127.0.0.1:1', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors' })).toBe(200)
-  expect(await answers({ origin: own })).toBe(200)
+  expect(await status({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' })).toBe(200)
+  expect(await status({ origin: own, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' })).toBe(200)
+  expect(await status({ origin: 'https://127.0.0.1:1', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors' })).toBe(200)
+  expect(await status({ origin: own })).toBe(200)
+  await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/app`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  await hub.workspace.sites.removed(thread.id)
+})
+
+test("every answer of a site carries the hub's policy beside the site's own, which stays as it is", async () => {
+  const thread = await session('policies')
+  const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }
+  // Each policy is a header of its own: one text would be the site's to read as it likes.
+  const policies = (at: string, headers: Record<string, string> = {}) => new Promise<[number, string[]]>((resolve, reject) => {
+    https.get(new URL(at, url), { ca: ca(), agent: false, headers }, (res) => {
+      const raw = res.rawHeaders
+      res.resume().on('end', () => resolve([res.statusCode!, raw.filter((_, i) => i % 2 === 1 && raw[i - 1]!.toLowerCase() === 'content-security-policy')]))
+    }).on('error', reject)
+  })
+  expect(await policies('/')).toEqual([200, [SITE_POLICY]])
+  answers.policy = "default-src 'self'"
+  expect(await policies('/')).toEqual([200, ["default-src 'self'", SITE_POLICY]])
+  answers.policy = ["default-src 'self'", 'img-src *']
+  expect(await policies('/')).toEqual([200, ["default-src 'self', img-src *", SITE_POLICY]])
+  delete answers.policy
+  // Also one that says a kept page is still good: the browser takes its policy from here.
+  answers.status = 304
+  expect(await policies('/worker.js')).toEqual([304, [SITE_POLICY]])
+  delete answers.status
+  // `*` is the network's schemes; a scheme of the app that shows the site is named nowhere.
+  expect(SITE_POLICY.match(/[a-z]+:/g)).toEqual(['data:', 'blob:', 'data:', 'blob:', 'javascript:', 'mailto:'])
+
+  // A service worker answers in the site's place, without the policy: none where an app shows the site through its proxy.
+  const script = { 'service-worker': 'script', 'sec-fetch-mode': 'same-origin', 'sec-fetch-site': 'same-origin' }
+  expect((await policies('/sw.js', { ...script, host: '127.0.0.1:1' }))[0]).toBe(403)
+  expect((await policies('/sw.js', script))[0]).toBe(200)
+  expect((await policies('/worker.js', { host: '127.0.0.1:1' }))[0]).toBe(200)
   await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/app`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
   await hub.workspace.sites.removed(thread.id)
 })

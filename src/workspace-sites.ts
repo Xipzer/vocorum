@@ -56,6 +56,11 @@ function sent(headers: http.IncomingHttpHeaders): http.IncomingHttpHeaders {
   return out
 }
 
+// A site speaks to the network: http, https and their sockets (`*` is those), and to what it made itself. Schemes that belong
+// to the program that shows it are not its to use. A policy of its own beside the site's: a page keeps to both, so the site's
+// is neither replaced nor loosened.
+export const SITE_POLICY = 'connect-src * data: blob:; form-action * data: blob: javascript: mailto:'
+
 function returned(headers: Record<string, string | string[]>) {
   const out: Record<string, string | string[]> = {}
   for (const [name, value] of Object.entries(headers)) {
@@ -68,6 +73,7 @@ function returned(headers: Record<string, string | string[]>) {
     }
     out[key] = value
   }
+  out['content-security-policy'] = [out['content-security-policy'] ?? [], SITE_POLICY].flat()
   return out
 }
 
@@ -238,6 +244,9 @@ export class WorkspaceSites {
   private async request(port: number, req: http.IncomingMessage, res: http.ServerResponse) {
     const row = await this.current(port, req)
     this.hold(res, req, row.thread)
+    // The answers a service worker makes itself come without SITE_POLICY. In an app a site has none: there it is asked for at
+    // the app's own proxy. In a browser, at its own address, it keeps them.
+    if (req.headers['service-worker'] === 'script' && req.headers.host !== new URL(this.url({ port, path: '/' })!).host) return this.fail(res, 403, 'A site has no service worker in the app')
     if (!this.relay) return this.fail(res, 502, 'The agent machine has not connected its sites yet')
     // A document loaded into a frame (the Workspace's): the bot adds the script that tells the view where the site is.
     const framed = req.headers['sec-fetch-dest'] === 'iframe' && req.method === 'GET'
