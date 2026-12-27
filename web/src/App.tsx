@@ -78,6 +78,7 @@ import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
 import { stateCount, stateWord } from './state-words.ts'
 import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
+import { digitOf, keyOf, writes } from './shortcut-keys.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -3734,13 +3735,13 @@ function Main() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
       const mod = e.metaKey || e.ctrlKey
-      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+      if (mod && !e.shiftKey && !e.altKey && keyOf(e) === 'k') {
         e.preventDefault()
         setSwitcher((s) => (s === 'switcher' ? null : 'switcher'))
-      } else if (mod && e.key === '/') {
+      } else if (mod && keyOf(e) === '/') {
         e.preventDefault()
         setSwitcher((s) => (s === 'shortcuts' ? null : 'shortcuts'))
-      } else if (addShortcut(e) || (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e')) {
+      } else if (addShortcut(e) || (mod && !e.shiftKey && !e.altKey && keyOf(e) === 'e')) {
         const button = messageBox()?.closest('.composer')?.querySelector<HTMLElement>(e.shiftKey ? '.attach' : '.emoji-button')
         if (!button) return
         e.preventDefault()
@@ -3748,8 +3749,8 @@ function Main() {
         if (!layerOpen() || (button.getAttribute('aria-expanded') === 'true' && !button.closest('[inert], [aria-hidden="true"]'))) button.click()
       } else if (layerOpen()) {
         return
-      } else if (mod && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key) && isDesktop() && !typing(e) && !e.isComposing && e.keyCode !== 229) {
-        const target = railStops()[Number(e.key) - 1]
+      } else if (mod && !e.altKey && !e.shiftKey && digitOf(e) && isDesktop() && !typing(e) && !e.isComposing && e.keyCode !== 229) {
+        const target = railStops()[Number(digitOf(e)) - 1]
         if (target) {
           e.preventDefault()
           pickGuildRef.current?.(target)
@@ -3762,21 +3763,21 @@ function Main() {
           e.preventDefault()
           pickGuildRef.current?.(next)
         }
-      } else if (mod && !e.shiftKey && !e.altKey && (e.key === '[' || e.key === ']')) {
+      } else if (mod && !e.shiftKey && !e.altKey && (keyOf(e) === '[' || keyOf(e) === ']')) {
         e.preventDefault()
-        if (e.key === '[') history.back()
+        if (keyOf(e) === '[') history.back()
         else history.forward()
-      } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i' && !typing(e)) {
+      } else if (mod && !e.shiftKey && !e.altKey && keyOf(e) === 'i' && !typing(e)) {
         e.preventDefault()
         setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
-      } else if (mod && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'p' || (e.key.toLowerCase() === 'u' && !typing(e)))) {
+      } else if (mod && !e.shiftKey && !e.altKey && (keyOf(e) === 'p' || (keyOf(e) === 'u' && !typing(e)))) {
         // Ctrl+P pins, Ctrl+U members (in the message box Ctrl+U stays underline).
         const id = routeNow()
         if (!id) return
         e.preventDefault()
-        const kind = e.key.toLowerCase() === 'p' ? 'pins' : 'members'
+        const kind = keyOf(e) === 'p' ? 'pins' : 'members'
         setPanel((p) => (p && shows(p) === kind && 'channelId' in p && p.channelId === id ? null : { kind, channelId: id }))
-      } else if (!mod && !e.altKey && e.key.length === 1 && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message')) {
+      } else if (!mod && !e.altKey && writes(e) && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message')) {
         // Typing anywhere goes to the message box, as in Discord (a paste too: message-box.ts).
         const box = messageBox()
         if (box) focusBox(box)
@@ -3834,7 +3835,7 @@ function Main() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return
       // In a shell Ctrl+F goes forward one letter.
       if (e.ctrlKey && !e.shiftKey && inShell(e.target)) return
-      if (e.key.toLowerCase() === 'f') {
+      if (keyOf(e) === 'f') {
         // Without a search of ours the browser's own finds what is on the page.
         if (isGuest(store.data.state)) return
         e.preventDefault()
@@ -3845,12 +3846,12 @@ function Main() {
           if (!e.shiftKey) return
         }
         setPanel(e.shiftKey ? { kind: 'search', everywhere: true, q: field?.value } : { kind: 'search', ...(searchHere.current && { channelId: searchHere.current }) })
-      } else if (e.key === ',' && !e.shiftKey) {
+      } else if (keyOf(e) === ',' && !e.shiftKey) {
         e.preventDefault()
         sessionActions.settings?.()
-      } else if (e.shiftKey && isDesktop() && (e.key.toLowerCase() === 'm' || e.key.toLowerCase() === 'd')) {
+      } else if (e.shiftKey && isDesktop() && (keyOf(e) === 'm' || keyOf(e) === 'd')) {
         e.preventDefault()
-        if (!e.repeat) (e.key.toLowerCase() === 'm' ? toggleMute : toggleDeaf)()
+        if (!e.repeat) (keyOf(e) === 'm' ? toggleMute : toggleDeaf)()
       }
     }
     window.addEventListener('keydown', onKey, { capture: true })

@@ -130,6 +130,46 @@ test.skipIf(!ready)("Esc closes a message's menu and the arrows move through it,
   await expect(page.evaluate(() => document.activeElement?.tagName)).resolves.not.toBe('TEXTAREA')
 })
 
+// Playwright knows an English keyboard alone: the browser gets these as a Russian and an Arabic one give them.
+test.skipIf(!ready)('the keys are the same ones on a keyboard for another script', async () => {
+  await open()
+  const cdp = await page.context().newCDPSession(page)
+  const press = async (key: string, code: string, modifiers = process.platform === 'darwin' ? 4 : 2) => {
+    const pressed = { key, code, modifiers, windowsVirtualKeyCode: code.startsWith('Key') ? code.charCodeAt(3) : 0 }
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...pressed, ...(modifiers ? {} : { text: key }) })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...pressed })
+  }
+  const box = page.locator('.composer textarea'), switcher = page.locator('.switcher')
+  await press('л', 'KeyK')
+  await switcher.waitFor()
+  await press('ن', 'KeyK')
+  await switcher.waitFor({ state: 'detached' })
+  await page.locator('.messages').focus()
+  await press('з', 'KeyP')
+  await panel('Pinned Messages').waitFor()
+  await press('ح', 'KeyP')
+  await panel('Pinned Messages').waitFor({ state: 'detached' })
+  // Bold in the message box, and R on a message.
+  await box.fill('слово')
+  await box.selectText()
+  await press('и', 'KeyB')
+  await expect.poll(() => box.inputValue()).toBe('**слово**')
+  await box.fill('')
+  await page.locator('.messages').focus()
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('message'))).toBe(true)
+  await press('к', 'KeyR', 0)
+  await page.getByText('Replying to').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByText('Replying to').waitFor({ state: 'detached' })
+  // One key of an Arabic keyboard writes two letters: they go to the message box from anywhere too.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await press('لا', 'KeyB', 0)
+  await expect.poll(() => box.inputValue()).toBe('لا')
+  await box.fill('')
+  await cdp.detach()
+})
+
 test.skipIf(!ready)('typing anywhere goes to the message box', async () => {
   await open()
   await page.locator('.chat-header').click({ position: { x: 5, y: 5 } }).catch(() => {})

@@ -10,6 +10,7 @@ import { haptic, prepareHaptic } from './haptics.ts'
 import { listen } from './perf.ts'
 import { explain } from './Tooltip.tsx'
 import { inSentence } from './direction.ts'
+import { keyOf } from './shortcut-keys.ts'
 
 /** Where it would land: beside a server or a folder (`in`: within that open folder), or `on` one: into the folder, or
  *  with that server in a new one. */
@@ -222,7 +223,7 @@ export function useRailDrag(rail: RefObject<HTMLElement | null>, given: {
   }
   const onKeyDown = (id: string, e: React.KeyboardEvent<HTMLElement>) => {
     const l = lift?.by === 'key' && lift.id === id ? lift : null
-    const take = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd'
+    const take = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && keyOf(e) === 'd'
     if (!on || (!l && !take)) return
     const what = name(id)
     if (!l) {

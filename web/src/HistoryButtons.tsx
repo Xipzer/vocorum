@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './icons.tsx'
 import { inShell } from './terminal-live.ts'
+import { keyOf } from './shortcut-keys.ts'
 
 // Tag only entries visited by this window. history.length also counts earlier pages and
 // forward entries, so it can't tell either button whether it can go anywhere.
@@ -29,10 +30,10 @@ export function HistoryButtons({ mac, shown }: { mac: boolean; /** There is some
       // In a shell Alt with an arrow goes by words.
       if (e.defaultPrevented || e.ctrlKey || e.shiftKey || inShell(e.target)) return
       const pair = mac && e.metaKey && !e.altKey ? ['[', ']'] : !e.metaKey && e.altKey ? ['ArrowLeft', 'ArrowRight'] : []
-      if (!pair.includes(e.key)) return
+      if (!pair.includes(keyOf(e))) return
       e.preventDefault()
       e.stopPropagation()
-      move(e.key === pair[0])
+      move(keyOf(e) === pair[0])
     }
     const side = (e: MouseEvent) => {
       if (e.button !== 3 && e.button !== 4) return

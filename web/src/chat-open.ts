@@ -7,6 +7,7 @@
 
 import { listen } from './perf.ts'
 import type { ChannelMessages } from './store.ts'
+import { writes } from './shortcut-keys.ts'
 
 /** Where the messages came from: in memory as he pressed (`here`), kept on the device (`kept`), or asked for (`hub`).
  *  `left`: he went away before they stood. */
@@ -44,7 +45,7 @@ const lately = () => performance.now() - pressed <= PRESS_MS
 const press = (e: Event) => { pressed = e.timeStamp }
 // Letters are what he writes, and a key held with another leads nowhere by itself.
 const key = (e: KeyboardEvent) => {
-  if (e.key.length > 1 ? !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) : e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) press(e)
+  if (!writes(e) ? !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) : e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) press(e)
 }
 /** He pressed something that is not in the page: an alert, a link in another app. `unless`: it can have been a link in
  *  the page as well, if he has just pressed there. */

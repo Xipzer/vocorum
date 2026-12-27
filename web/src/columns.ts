@@ -7,6 +7,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import { listen } from './perf.ts'
+import { keyOf } from './shortcut-keys.ts'
 
 type Spec = { cssVar: string; min: number; max: number; fallback: number; fold: number }
 export type ColumnId = 'rail' | 'side'
@@ -111,11 +112,10 @@ export function startResize(id: ColumnId, event: React.PointerEvent<HTMLElement>
 }
 
 // Ctrl/Cmd+B folds the channel list, Ctrl/Cmd+Alt(Option)+B the server rail.
-// e.code, not e.key: on a Mac, Option+B types "∫".
 export function useColumnKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.code !== 'KeyB') return
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || keyOf(e) !== 'b') return
       e.preventDefault()
       toggleColumn(e.altKey ? 'rail' : 'side')
     }

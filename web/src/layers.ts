@@ -11,6 +11,7 @@ import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
 import { fits } from './window-fits.ts'
+import { keyOf } from './shortcut-keys.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** Opened by a pointer that rests, not by him (a hover card). */ hover?: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
@@ -201,8 +202,8 @@ if (typeof window !== 'undefined') {
     // History chords belong to the foreground layer even on the first route
     // (no earlier chat) and in viewers that page with the bare arrow keys.
     const mod = e.ctrlKey || e.metaKey
-    const back = !e.shiftKey && (mod && !e.altKey ? e.key === '[' : !mod && e.altKey && e.key === 'ArrowLeft')
-    const forward = !e.shiftKey && (mod && !e.altKey ? e.key === ']' : !mod && e.altKey && e.key === 'ArrowRight')
+    const back = !e.shiftKey && (mod && !e.altKey ? keyOf(e) === '[' : !mod && e.altKey && e.key === 'ArrowLeft')
+    const forward = !e.shiftKey && (mod && !e.altKey ? keyOf(e) === ']' : !mod && e.altKey && e.key === 'ArrowRight')
     if (e.key === 'Escape' || back || forward) {
       e.preventDefault()
       e.stopImmediatePropagation()

@@ -4,6 +4,7 @@
 
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
+import { keyOf } from './shortcut-keys.ts'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal, type ITheme } from '@xterm/xterm'
 // xterm's own rules (sanctioned in tests/stylesheets.test.ts): every one is scoped to .xterm and
@@ -49,8 +50,8 @@ export function mount(el: HTMLElement, { onInput, onResize }: { onInput: (data: 
   // without Shift) is left to the browser, whose paste xterm takes. On a Mac both are Command and never reach here.
   term.attachCustomKeyEventHandler((e) => {
     if (isMac || !e.ctrlKey || e.metaKey || e.altKey) return true
-    if (e.code === 'KeyV') return false
-    if (e.code !== 'KeyC' || !(e.shiftKey || term.hasSelection())) return true
+    if (keyOf(e) === 'v') return false
+    if (keyOf(e) !== 'c' || !(e.shiftKey || term.hasSelection())) return true
     e.preventDefault()
     if (e.type === 'keydown' && term.hasSelection()) {
       void copyText(term.getSelection())

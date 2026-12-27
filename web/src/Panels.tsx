@@ -77,6 +77,7 @@ import { shownState } from './background.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
+import { keyOf, writes } from './shortcut-keys.ts'
 import { allLines, clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
@@ -1849,7 +1850,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'e') return
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || keyOf(e) !== 'e') return
       e.preventDefault()
       if (!e.repeat) top.current()
     }
@@ -2013,7 +2014,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       ]] }} onClose={() => setFilters(null)} />}
       {!page && <div className="panel-meta inbox-tabs" ref={inboxTabs} tabIndex={-1} onKeyDown={e => {
         // Suppress type-anywhere only while focus is parked here.
-        if (e.target === e.currentTarget && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
+        if (e.target === e.currentTarget && writes(e) && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
       }}>
         <PanelTabs instant={desktop} label="Inbox" value={tab} onChange={choose} tabs={[
           { id: 'you', label: 'For you' },

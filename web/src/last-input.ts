@@ -16,6 +16,7 @@
 //               touched: it goes where it always went, for VoiceOver and for the next key.
 
 import { listen } from './perf.ts'
+import { keyOf } from './shortcut-keys.ts'
 
 const root = typeof document === 'undefined' ? null : document.documentElement
 const own = typeof matchMedia === 'undefined' ? null : matchMedia('(hover: hover)')
@@ -45,7 +46,7 @@ const ALWAYS = ['Tab', 'F6', 'ContextMenu'], OUTSIDE = ['ArrowUp', 'ArrowDown', 
 const moves = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && (!e.altKey || e.key === 'Tab') && !e.isComposing &&
   (ALWAYS.includes(e.key) || (e.shiftKey && e.key === 'F10') || (OUTSIDE.includes(e.key) && !typable(e.target)))
 /** Discord's shortcut for a file: it opens a menu from the keyboard. */
-export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
+export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && keyOf(e) === 'u'
 const works = (e: KeyboardEvent) => ['Tab', 'Enter', ' ', 'ContextMenu'].includes(e.key) || e.key.startsWith('Arrow') || (e.shiftKey && e.key === 'F10') || addShortcut(e)
 
 if (root) {

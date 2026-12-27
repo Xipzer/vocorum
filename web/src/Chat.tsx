@@ -172,6 +172,7 @@ import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { pressable } from './pressable.ts'
 import { MessagePlace } from './video-copy.ts'
 import { useOwnSound, useSoundWaits } from './sound-waits.ts'
+import { keyOf } from './shortcut-keys.ts'
 import { fits } from './window-fits.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 
@@ -1776,7 +1777,7 @@ const MessageItem = memo(function MessageItem({
       if (e.shiftKey) return
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'Enter' && !message.local) {
         if (!e.repeat) store.markUnread(channelId, message.id)
-      } else if (!e.altKey && e.key.toLowerCase() === 'c' && window.getSelection()?.isCollapsed) {
+      } else if (!e.altKey && keyOf(e) === 'c' && window.getSelection()?.isCollapsed) {
         if (!e.repeat && !copyMessage(message)) return
       } else return
       e.preventDefault()
@@ -1785,7 +1786,7 @@ const MessageItem = memo(function MessageItem({
     }
     const go = (to: Element | undefined) => to instanceof HTMLElement && (to.focus({ preventScroll: true }), bringIntoView(to))
     const all = () => [...(el.closest('.messages')?.querySelectorAll('.message[tabindex]') ?? [])]
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key, quote = key === 'q' && !e.shiftKey && quoteOf(message)
+    const key = keyOf(e), quote = key === 'q' && !e.shiftKey && quoteOf(message)
     if (key === 'ArrowUp' || key === 'ArrowDown') go(all()[all().indexOf(el) + (key === 'ArrowUp' ? -1 : 1)])
     else if (reads) return
     // Not a message yet: what these would do, its own menu does or nothing can.

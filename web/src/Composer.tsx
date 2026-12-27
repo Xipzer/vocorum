@@ -53,6 +53,7 @@ import { draftFiles, sendFiles, sendNote as sendSpoken, showNote } from './uploa
 import { sizeSeen } from './sent-files.ts'
 import { pressSend } from './join.ts'
 import { matchesSchedule, scheduledFiles, type ScheduleRequest } from './schedule-receipt.ts'
+import { keyOf } from './shortcut-keys.ts'
 import { neverSent } from './writes.ts'
 import { deliveryFields, joiningOffered, speaksWithFiles, threadTakesAdd, threadTakesDelivery, threadTakesMarks, type Delivery, type Going } from './busy-contract.ts'
 import { keepCaret, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
@@ -2897,7 +2898,7 @@ export function Composer({
                     }
                   }
                   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
-                    const f = FORMATS.find((x) => x.key === e.key.toLowerCase() && 'biu'.includes(x.key))
+                    const f = FORMATS.find((x) => x.key === keyOf(e) && 'biu'.includes(x.key))
                     if (f) {
                       e.preventDefault()
                       e.stopPropagation()
