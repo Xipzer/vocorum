@@ -4,6 +4,7 @@
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { HubPaths } from './config.ts'
@@ -40,7 +41,11 @@ export class SleepWatch {
   private get file() { return path.join(this.paths.root, 'slept.json') }
 
   async start() {
-    try { this.slept = Number(JSON.parse(fs.readFileSync(this.file, 'utf8'))) || 0 } catch { /* it never did */ }
+    // The folder can come from another computer (a backup, a move): that one's sleep says nothing of this.
+    try {
+      const { at, on } = JSON.parse(fs.readFileSync(this.file, 'utf8')) as { at?: number; on?: string }
+      if (on === os.hostname()) this.slept = Number(at) || 0
+    } catch { /* it never did */ }
     this.at = this.now()
     this.timer = setInterval(() => this.look(), LOOK_MS)
     this.timer.unref()
@@ -52,7 +57,7 @@ export class SleepWatch {
     this.at = now
     if (late < SLEPT_MS) return
     this.slept = now
-    try { writeWhole(this.file, JSON.stringify(now), { made: true }) } catch (error) { console.error('[hub] that it slept was not noted:', error) }
+    try { writeWhole(this.file, JSON.stringify({ at: now, on: os.hostname() }), { made: true }) } catch (error) { console.error('[hub] that it slept was not noted:', error) }
   }
 
   says(platform: NodeJS.Platform = process.platform): HubComputer {
