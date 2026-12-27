@@ -64,9 +64,11 @@ const offered = (now: Setup) => now.state === 'none' && !now.unwanted && now.opt
 export function TalkSetup() {
   const setup = useTalkSetup()
   const listed = useStore((d) => d.state?.features?.includes('extras') === true)
+  // A hub that can run neither, for the same reason: it is said once, with nothing to choose.
+  const [best, light] = setup?.now.options ?? [], never = setup?.now.state === 'none' && best?.off && best.off === light?.off ? best.off : null
   return setup && !(listed && offered(setup.now)) && (
     <>
-      <Group title="Talk" note={setup.line}>{!setup.now.by_hand && <TalkChoice setup={setup} />}</Group>
+      <Group title="Talk" note={never ?? setup.line}>{!setup.now.by_hand && !never && <TalkChoice setup={setup} />}</Group>
       {setup.now.voice && <Group title="Talk voice"><VoiceChoice now={setup.now.voice} choose={setup.chooseVoice} /></Group>}
     </>
   )

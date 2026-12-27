@@ -216,6 +216,14 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what he h
   await waits.p.context().close()
 }, 60_000)
 
+test.skipIf(!ready || !behaviour)('a hub that can run neither says why once, with nothing to choose', async () => {
+  const off = 'Talk is a preview for Linux.'
+  // (by_hand: looked for by its title.)
+  const { p, layer, group } = await page('desktop', { state: 'none', strength: null, by_hand: false, options: [{ ...best, recommended: false, off }, { ...light, off }] })
+  expect([await layer.getByText(off).count(), await group.getByRole('radio').count()]).toEqual([1, 0])
+  await p.close()
+})
+
 test.skipIf(!ready || !behaviour)('set up by hand: it says so once, and offers no choice that cannot be made', async () => {
   const off = 'Talk was set up by hand on this hub, and is changed there.'
   const { p, group } = await page('desktop', { state: 'on', strength: null, by_hand: true, why: `On. ${off}`, options: [{ ...best, recommended: false, off }, { ...light, off }] })
