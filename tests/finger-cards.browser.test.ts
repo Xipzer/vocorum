@@ -16,6 +16,7 @@ beforeAll(async () => {
   f = await startFold()
   const say = async (name: string, body: Parameters<typeof f.demo.website.send>[0]) => { ids[name] = (await f.demo.website.send(body)).id }
   const png = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
+  await say('ts', { files: [new AttachmentBuilder(Buffer.from(Array.from({ length: 24 }, (_, i) => `export const plank${i} = ${i}`).join('\n')), { name: 'planks.ts' })] })
   await say('code', '```ts\nexport const pier = { planks: 212, sound: true }\nconst b = 2\nconst c = 3\nconst d = 4\n```')
   await say('zip', { files: [new AttachmentBuilder(Buffer.alloc(900, 7), { name: 'pier.zip' })] })
   await say('pdf', { files: [new AttachmentBuilder(Buffer.from('%PDF-1.4 pier'), { name: 'survey-of-the-old-pier.pdf' })] })
@@ -88,3 +89,25 @@ test.skipIf(!ready)('a computer keeps its buttons: on a picture under the pointe
     if (stills) for (const id of ['md', 'pdf']) await p.locator(`#m-${ids[id]}`).screenshot({ path: path.join(stills, `computer-${id}.png`) })
   } finally { await p.context().close() }
 }, 60_000)
+
+// Its arrow comes once the file is read. Set out from 4 px too far, it drew the name back before it pushed it on.
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: the name of a text file stands where it stood as its arrow sets out`, async () => {
+  const p = await f.page(size, {}, { motion: true })
+  try {
+    let read = () => {}
+    const until = new Promise<void>((done) => { read = done })
+    await p.route(/planks\.ts/, async (r) => { await until; await r.continue() })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const card = p.locator(`#m-${ids['ts']} .text-file`), arrow = card.locator('.text-file-toggle'), left = async () => (await card.locator('.text-file-name').boundingBox())!.x
+    await card.waitFor()
+    expect(await arrow.count()).toBe(0)
+    const stood = await left()
+    // Held at its first moment.
+    await card.evaluate((el) => el.addEventListener('animationstart', (e) => { for (const run of (e.target as Element).getAnimations()) { run.pause(); run.currentTime = 0 } }))
+    read()
+    await expect.poll(() => arrow.evaluateAll((all) => all[0]?.getAnimations()[0]?.playState)).toBe('paused')
+    expect(await left()).toBeCloseTo(stood, 0)
+    await arrow.evaluate((el) => { for (const run of el.getAnimations()) run.finish() })
+    expect(await left() - stood, 'the arrow makes itself no room').toBeCloseTo(44, 0)
+  } finally { await p.context().close() }
+}, 40_000)

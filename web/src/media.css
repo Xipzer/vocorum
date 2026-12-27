@@ -682,9 +682,9 @@ button.file-link {
 .text-file-toggle svg {
   transition: rotate var(--t-fast);
 }
-/* It comes once the file is read, and the name beside it makes room. */
+/* It comes once the file is read, and the name beside it makes room: 32 px and what is between the two. */
 :where(html:not([data-motion='reduce'])) .text-file-toggle { animation: file-toggle var(--move) var(--ease-out); }
-@keyframes file-toggle { from { margin-left: -48px; opacity: 0; } }
+@keyframes file-toggle { from { margin-left: -44px; opacity: 0; } }
 .text-file.open .text-file-toggle svg {
   rotate: 180deg;
 }
