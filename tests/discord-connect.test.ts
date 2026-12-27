@@ -15,9 +15,9 @@ import { inStep, moveNow } from '../src/discord/move.ts'
 import { discordPeer, readSide } from '../src/discord/side.ts'
 import { readEnv, runningPid } from '../src/platform.ts'
 import { startTestHub } from './helpers.ts'
-import { BOT, G, madeUpDiscord, routes, SAM, SCHEMA, SHED, STAND_IN, THREAD, usedKimaki } from './move-kit.ts'
+import { BOT, G, madeUpDiscord, onlyOneSetsUp, routes, SAM, SCHEMA, SHED, STAND_IN, THREAD, usedKimaki } from './move-kit.ts'
 
-let t: Awaited<ReturnType<typeof startTestHub>>, fake: http.Server, home: string, port: number
+let t: Awaited<ReturnType<typeof startTestHub>>, fake: http.Server, home: string, port: number, letOthers: (() => void) | undefined
 const saved = { ...process.env }
 const at = (...names: string[]) => path.join(home, ...names)
 const started = () => (fs.existsSync(at('started')) ? fs.readFileSync(at('started'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { theirs: boolean; side: string; args: string[]; key: string | null; garden: string | null }) : [])
@@ -33,6 +33,7 @@ async function startTheirs() {
 }
 
 beforeAll(async () => {
+  letOthers = await onlyOneSetsUp()
   t = await startTestHub()
   home = t.paths.root
   initHub(t.paths, { port: Number(new URL(t.hub.localUrl).port) })
@@ -53,7 +54,7 @@ beforeAll(async () => {
   usedKimaki(at('.kimaki'))
   for (const name of Object.keys(process.env)) if (/^(VOCORUM_DIR|KIMAKI_|OPENCODE_|OPENAI_|GEMINI_)/.test(name)) delete process.env[name]
   Object.assign(process.env, { PATH: `${at('bin')}${path.delimiter}${saved['PATH']}`, HOME: home, SHELL: '/bin/bash', XDG_STATE_HOME: at('state'), VOCORUM_DISCORD_API: `http://127.0.0.1:${(fake.address() as net.AddressInfo).port}/api/v10`, STAND_IN_ROOT: home, STAND_IN_PORT: String(port), STAND_IN_REPO: path.resolve(import.meta.dirname, '..'), STAND_IN_HUB: t.hub.localUrl })
-}, 60_000)
+}, 400_000)
 
 afterAll(async () => {
   for (const pid of [await whoAnswers().catch(() => null), ...['kimaki.pid', 'discord-side.pid'].map((f) => runningPid(at(f)))]) if (pid) try { process.kill(pid) } catch {}
@@ -61,6 +62,7 @@ afterAll(async () => {
   Object.assign(process.env, saved)
   fake?.close()
   await t?.cleanup()
+  letOthers?.()
 })
 
 test('what a person chose at the start of his own Kimaki goes on, and what the hub says does not', () => {

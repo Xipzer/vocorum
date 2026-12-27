@@ -13,9 +13,9 @@ import { joined } from '../src/join-computer.ts'
 import { PROGRAMS } from '../src/kimaki-setup.ts'
 import { readEnv, runningPid } from '../src/platform.ts'
 import { pairedDevice, type TestDevice, startTestHub } from './helpers.ts'
-import { BOT, G, madeUpDiscord, SCHEMA, SHED, STAND_IN, usedKimaki } from './move-kit.ts'
+import { BOT, G, madeUpDiscord, onlyOneSetsUp, SCHEMA, SHED, STAND_IN, usedKimaki } from './move-kit.ts'
 
-let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, fake: http.Server, home: string, port: number, env: NodeJS.ProcessEnv
+let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, fake: http.Server, home: string, port: number, letOthers: (() => void) | undefined, env: NodeJS.ProcessEnv
 const at = (...names: string[]) => path.join(home, ...names)
 const own = () => at('own/dist/cli.js')
 const there = () => hubPaths(at('.vocorum'))
@@ -31,9 +31,12 @@ const line = async (more: object = {}) => {
 const who = async () => ((await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { pid: number }).pid
 const argsOf = (pid: number) => execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)]).toString()
 const agentArgs = () => argsOf(runningPid(at('.vocorum/kimaki.pid'))!)
+/** What it said stands in the failure. */
+const good = async (args: string[], typed?: string) => { const { code, said } = await vocorum(args, typed); expect(code, code ? said + fs.readFileSync(at('.vocorum/kimaki.log'), 'utf8').slice(-3000) : '').toBe(0); return said }
 const guilds = async () => (await t.hub.store.botGuilds()).get(joined(there())!.machine!) ?? []
 
 beforeAll(async () => {
+  letOthers = await onlyOneSetsUp()
   t = await startTestHub({ extensions: [] })
   await t.hub.stop()
   const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } })
@@ -58,19 +61,20 @@ beforeAll(async () => {
   usedKimaki(at('.kimaki'))
   env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(VOCORUM_|KIMAKI_|OPENCODE_|OPENAI_|GEMINI_)/.test(name))), PATH: `${at('bin')}${path.delimiter}${process.env['PATH']}`, HOME: home, SHELL: '/bin/bash', XDG_STATE_HOME: at('state'), VOCORUM_DIR: at('.vocorum'), VOCORUM_DISCORD_API: `http://127.0.0.1:${(fake.address() as net.AddressInfo).port}/api/v10`, STAND_IN_ROOT: home, STAND_IN_PORT: String(port), STAND_IN_HUB: t.hub.localUrl, STAND_IN_REPO: path.resolve(import.meta.dirname, '..') }
   spawn(process.execPath, [own(), '--data-dir', at('.kimaki'), '--machine-name', 'garden-mac'], { env, stdio: 'ignore', detached: true }).unref()
-}, 60_000)
+}, 400_000)
 
 afterAll(async () => {
   for (const pid of [await who().catch(() => null), runningPid(at('.vocorum/kimaki.pid')), runningPid(at('.vocorum/discord-side.pid'))]) if (pid) try { process.kill(pid) } catch {}
   fake?.close()
   await t?.cleanup()
   fs.rmSync(home, { recursive: true, force: true })
+  letOthers?.()
 })
 
 test.skipIf(process.platform !== 'linux')('its Kimaki on Discord answers in the servers the hub has, with a code of the owner, and is given back', async () => {
   await expect.poll(() => who().catch(() => 0), { timeout: 20_000 }).toBeGreaterThan(0)
   const first = await line()
-  expect(await vocorum(['join', first.unix.split('--join ')[1]!], `${first.code}\n`)).toMatchObject({ code: 0 })
+  await good(['join', first.unix.split('--join ')[1]!], `${first.code}\n`)
   const { machine } = joined(there())!, key = readEnv(at(`.vocorum/${machine}.env`))['KIMAKI_BOT_TOKEN']!
   // Nobody was asked who is not at a terminal, and nothing changed.
   expect(argsOf(await who())).toContain(own())
@@ -105,9 +109,7 @@ test.skipIf(process.platform !== 'linux')('its Kimaki on Discord answers in the 
   await t.hub.mirror.machineBot('shed-mac', { discord_user_id: other, name: 'Shed' }, 'owner')
   expect(await named([G], second.code, other)).toMatchObject({ error: expect.any(String) })
   expect(await guilds()).not.toContain(G)
-  const done = await vocorum(['discord', 'connect'], `${second.code}\n`)
-  expect(done.said).toContain('Helper answers on Discord and in Vocorum now: Garden Club.')
-  expect(done.code).toBe(0)
+  expect(await good(['discord', 'connect'], `${second.code}\n`)).toContain('Helper answers on Discord and in Vocorum now: Garden Club.')
   expect(await guilds()).toContain(G)
   expect(await t.hub.mirror.machineBots()).toMatchObject({ [machine!]: { discord_user_id: BOT, name: 'Helper' } })
   expect(readSide(there())).toMatchObject({ stage: 'ready', was: { how: 'command' }, servers: [{ id: G }] })
@@ -124,7 +126,7 @@ test.skipIf(process.platform !== 'linux')('its Kimaki on Discord answers in the 
   // The line run again, which is how it gets new programs, leaves the two together.
   process.kill(runningPid(at('.vocorum/kimaki.pid'))!)
   await expect.poll(async () => (await t.hub.sessions.machines()).some((m) => m.name === machine && m.online), { timeout: 20_000 }).toBe(false)
-  expect(await vocorum(['join'])).toMatchObject({ code: 0 })
+  await good(['join'])
   expect(agentArgs()).toContain(`--peer-data-dir ${at('.kimaki')}`)
   await expect.poll(() => who().then(argsOf, () => ''), { timeout: 20_000 }).toContain('--peer-data-dir')
 
@@ -133,8 +135,8 @@ test.skipIf(process.platform !== 'linux')('its Kimaki on Discord answers in the 
   await expect.poll(() => agentArgs(), { timeout: 20_000 }).not.toContain('--peer-data-dir')
 
   // Gone altogether, his own answers as before.
-  expect((await vocorum(['discord', 'connect'])).code).toBe(0)
-  expect((await vocorum(['uninstall', '--yes'])).code).toBe(0)
+  await good(['discord', 'connect'])
+  await good(['uninstall', '--yes'])
   await expect.poll(() => who().then(argsOf, () => ''), { timeout: 20_000 }).toContain(own())
   expect(fs.existsSync(at('.vocorum/joined.json'))).toBe(false)
 }, 280_000)

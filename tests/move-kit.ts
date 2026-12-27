@@ -1,6 +1,7 @@
 // A made-up Discord of one server, and a stand-in Kimaki, for "Move from Discord" (discord-connect.test.ts, and by hand
 // on computers with a service manager).
 import http from 'node:http'
+import net from 'node:net'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -90,6 +91,15 @@ export const madeUpDiscord = () => http.createServer((req, res) => {
   const archived = url.pathname.includes('/threads/archived/')
   res.writeHead(data === undefined && !archived ? 404 : 200, { 'content-type': 'application/json' })
   res.end(JSON.stringify(archived ? { threads: [] } : Array.isArray(data) && after && after !== '0' ? data.filter((m: { id?: string }) => !m.id || BigInt(m.id) > BigInt(after)) : data ?? { code: 10003 }))
+})
+
+/** An agent takes the first free port at its setup and opens it seconds later, so two being set up on one computer take the
+ *  same. Held by the test that sets one up, in whichever run it is; ends with its process. */
+export const onlyOneSetsUp = () => new Promise<() => void>((resolve) => {
+  const door = net.createServer()
+  const knock = () => door.listen(29971, '127.0.0.1')
+  door.on('error', () => setTimeout(knock, 250)).on('listening', () => resolve(() => door.close()))
+  knock()
 })
 
 /** The database of a Kimaki that has talked on Discord for a while. */
