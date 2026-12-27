@@ -274,6 +274,9 @@
   --mention-text: var(--accent-mark);
   --mention-hover-bg: rgb(var(--accent-rgb) / 0.9);
   --mention-hover-text: var(--accent-ink);
+  /* The chip of a friend's agent (AgentName.tsx), told from his own agents' in every theme, and it alone: --busy means working. */
+  --friend-text: #f0a6e0;
+  --friend-bg: color-mix(in srgb, var(--friend-text) 18%, transparent);
   /* A channel or thread pill's glyph, Discord's: a 1em square with 4px after it. */
   --mention-glyph: 1em;
   --mention-glyph-gap: 4px;
@@ -690,6 +693,7 @@ html:root[data-activity='pink-cyan'],
 }
 :root[data-accent='pink'] .activity-pair[data-pair='usual'] { --busy: var(--cyan); }
 :root[data-theme='light'] {
+  --friend-text: #8a1f78;
   --accent-mark-dark: 0;
   --accent-mark-light: 0.6;
   /* What floats is told by its own light ground, so it needs a third of the shadow a dark theme casts. */
@@ -700,7 +704,11 @@ html:root[data-activity='pink-cyan'],
 :where(:root[data-theme='light'], :root[data-theme='ash']) ::placeholder { color: var(--text-faint); }
 :where(:root[data-theme='ash']) .service-search ::placeholder { color: var(--note-text); }
 /* Ash's cards are its lightest ground of all the dark themes: our notes there take the next of its greys. */
-:root[data-theme='ash'] { --note-text: var(--text-muted); }
+:root[data-theme='ash'] { --note-text: var(--text-muted); --friend-text: #f6bdea; }
+/* With a pink accent it is cyan, so the two chips never read as one. */
+:root:is([data-accent='pink'], [data-accent-near='pink']) { --friend-text: #7fe3f5; }
+:root[data-theme='ash']:is([data-accent='pink'], [data-accent-near='pink']) { --friend-text: #8fe6f6; }
+:root[data-theme='light']:is([data-accent='pink'], [data-accent-near='pink']) { --friend-text: #055a6e; }
 @supports (color: oklch(from red l c h)) {
   /* As light or dark as the theme's surfaces need, as the accent's marks. */
   :root {

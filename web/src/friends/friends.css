@@ -111,6 +111,11 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 /* Whole, with its lines: nothing of a question is folded away. */
 .friend-words { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 15px/20px var(--font); color: var(--text); }
 .friend-question .approval-note + .friend-words { margin-top: 2px; }
+/* The chip of somebody else's agent, in its line (.steps) and in Linked sessions. */
+.mention.of-friend { color: var(--friend-text); background: var(--friend-bg); }
+@media (hover: hover) { a.mention.of-friend:hover { color: var(--friend-text); background: color-mix(in srgb, var(--friend-text) 28%, transparent); } }
+a.mention.of-friend:where(:not([data-dragging] *, html[data-moving] *)):is(:active, [data-down]) { color: var(--friend-text); background: color-mix(in srgb, var(--friend-text) 28%, transparent); }
+.friend-asked { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); }
 .friend-files { flex-direction: column; gap: 2px; margin-bottom: 0; padding: 8px 12px; list-style: none; font: 13px/18px var(--mono); color: var(--text); }
 .friend-files > li { display: flex; gap: 12px; width: 100%; }
 .friend-files span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -19,6 +19,7 @@ import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { relayed, withoutLabel, type Part, type Relayed } from './relayed.ts'
 import { AgentName } from './AgentName.tsx'
+import { AtWork, atWork, friendAgent, FriendJobTold, forgetCards, FriendWriter, staysCard } from './friends/FriendLine.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
@@ -1009,13 +1010,15 @@ function WriterThread({ id, at, ctx }: { id: string; at: string; ctx?: MarkdownC
 }
 
 // One that calls him is for him: it stands whole, as any message.
-const folds = (message: Message) => Boolean(relayed(message)) && !mentionsUser(message, store.data.state!.me.id)
+const folds = (message: Message) => Boolean(relayed(message)) && !staysCard(message.friend_job?.id) && !mentionsUser(message, store.data.state!.me.id)
 /** The line of what another agent wrote, and what a press opens under it. */
 const Folded = ({ said, ...line }: Omit<Parameters<typeof RelayedLine>[0], 'said'> & { said: Relayed | null }) => said ? <RelayedLine said={said} {...line} /> : line.children
 function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: Message; said: Relayed; ctx: MarkdownContext; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
-  const { writer } = message.author, from = writer?.thread ?? said.thread, files = message.attachments.length
+  const { writer } = message.author, job = message.friend_job, from = job?.thread ?? writer?.thread ?? said.thread, files = message.attachments.length
+  // Another person's agent: theirs in the chat with them, and in the thread of his own that asked it.
+  const friend = job ? job.side !== 'asks' && message.author.global_name : writer?.friend?.name
   const thread = useStore((d) => writerThread(d.state, { thread: from })), machine = useStore((d) => writer?.machine ? authorName(d.state?.machine_bots, message.author, writer.machine) : null)
-  const several = said.count ? `${said.count} messages` : undefined, who = thread ?? several ?? said.from ?? machine ?? 'Another agent', id = useId()
+  const several = said.count ? `${said.count} messages` : undefined, who = (friend && friendAgent(friend)) || (thread ?? several ?? said.from) || (machine ?? 'Another agent'), id = useId()
   const name = plain(who, ctx.userName, ctx.channelName)
   const words = withoutLabel(plain(said.first, ctx.userName, ctx.channelName), name) || (files ? `${files} ${files === 1 ? 'file' : 'files'}` : '')
   // A link cannot stand in a button: the button lies over the whole line, and the name of its thread over the button.
@@ -1023,9 +1026,10 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
     <div className={`steps${open ? ' open' : ''}`} id={id} title={fullStamp(message.timestamp)}>
       <Icon name="chevron" size={14} />
       <button type="button" aria-expanded={open} aria-labelledby={id} onClick={(e) => unfold(e.currentTarget.parentElement!, () => onOpen(!open))} />
-      {thread ? <WriterThread id={from!} at={said.at ?? momentOf(message.id)} ctx={ctx} /> : <AgentName><E>{name}</E></AgentName>}
+      {writer?.friend ? <FriendWriter friend={writer.friend} /> : friend ? <AgentName friend><E>{name}</E></AgentName> : thread ? <WriterThread id={from!} at={said.at ?? momentOf(message.id)} ctx={ctx} /> : <AgentName><E>{name}</E></AgentName>}
       {thread && several && <b>{several}</b>}
       {!open && <span className="what" dir="auto">{lineOf(words)}</span>}
+      {atWork(job) && <AtWork />}
     </div>
     {open && <div className="unfolds"><div className="relayed">{children}</div></div>}
   </>
@@ -1529,7 +1533,8 @@ const MessageItem = memo(function MessageItem({
   const attachments = components ? (v2 ? [] : unshown(files, components)) : files
   const spoken = isVoiceNote(message)
   // In a thread: a channel's own posts stand whole, whoever wrote them.
-  const said = inThread && !feed && folds(message) ? relayed(message) : null
+  // What a friend's agent does has the same line in the chat with that friend.
+  const said = (inThread || message.friend_job) && !feed && folds(message) ? relayed(message) : null
   const [whole, setWhole] = useFold(useContext(Found) === 0)
   // A long job's live card, in the place of the bot's text bar for it (jobs.ts).
   const job = useJobFor(channelId, message.id)
@@ -1911,7 +1916,7 @@ const MessageItem = memo(function MessageItem({
         {spoken && <div className="voice-note-label"><VoiceMark key={message.id} message={message} />Voice note</div>}
         <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : message.friend_job ? <FriendJobCard channelId={channelId} was={message.friend_job} /> : spoken ? (!player && message.content && <div className="voice-transcript" dir={directionOf(message.content)}><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} went={wentOn(message.content)} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : message.friend_job ? (said && message.friend_job.line ? <FriendJobTold channelId={channelId} was={message.friend_job} ctx={ctx} /> : <FriendJobCard channelId={channelId} was={message.friend_job} />) : spoken ? (!player && message.content && <div className="voice-transcript" dir={directionOf(message.content)}><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume && !plan ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} went={wentOn(message.content)} machine={writerMachine(message.author, botName)} controls={resume?.controls} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <RelayedWords said={said} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -2509,7 +2514,7 @@ function items(list: Message[], over: ReadonlySet<string>, gaps?: Gap[], reveal?
       continue
     }
     // Another agent's line parts nothing, as the steps do not: what the chat's own agent says goes on after it.
-    if (thread && folds(message)) {
+    if ((thread || message.friend_job) && folds(message)) {
       out.push({ kind: 'message', message, compact: true })
       continue
     }
@@ -3107,7 +3112,7 @@ export function Chat({
     timed('chat-open', now - fetching.current, now - renderedAt)
     fetching.current = 0
   }, [entry])
-  useEffect(() => () => store.release(channel.id), [channel.id])
+  useEffect(() => () => { store.release(channel.id); forgetCards() }, [channel.id])
   const parent = isThread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   // The channel's name alone, where he has the thread and not the channel.
   const inName = isThread ? parentName(state, channel) : null
@@ -4132,7 +4137,8 @@ export function Chat({
     const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(id, onEntry.after) && !snowflakeGt(id, onEntry.through)
     return Boolean(onReturn || (!following && seen && snowflakeGt(id, seen)))
   }
-  const unread = entry?.list.filter((m) => isNew(m.id) && !over.has(m.id) && hasRow(m, entry.list)
+  // A friend's agent that ran without him is no message to him.
+  const unread = entry?.list.filter((m) => isNew(m.id) && !m.friend_job?.line && !over.has(m.id) && hasRow(m, entry.list)
     && Boolean(heldAt || !(m.author.id === state.me.id || calledBy(m, state.me.id))))
   // The oldest loaded message is already new and older history is not loaded, or new messages
   // run into a gap that is not loaded: there are more.

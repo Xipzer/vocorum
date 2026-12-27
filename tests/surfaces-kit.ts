@@ -63,6 +63,8 @@ export async function fillSurfaces(f: Fold) {
   await cards.send({ content: 'To read and to watch', files: [new AttachmentBuilder(Buffer.from('# Release notes\n\nOut on Monday.'), { name: 'notes.md' }), new AttachmentBuilder(Buffer.alloc(64), { name: 'harbour.webm' })] })
   const link = 'https://example.org/reading'
   await hub.twin.simulateUserMessage({ channelId: cards.id, userId: owner, content: `A useful link ${link}`, embeds: [{ title: 'Reading list', description: 'Suggestions for the weekend', url: link }] })
+  // A friend's agent on Trusted, answered and at work (friends/FriendLine.tsx).
+  for (const job of [{ id: 'f1', state: 'ended', question: true, answer: 'At half past six, before the tide turns.' }, { id: 'f2', state: 'open' }]) await hub.twin.simulateUserMessage({ channelId: cards.id, userId: owner, content: 'A friend’s agent', extra: { friend_job: { name: 'harbour', line: true, side: 'gives', what: 'When does the first boat leave?', why: null, ...job } } })
   await cards.send(`\`\`\`ts\n${text}\n\`\`\``)
   await cards.send({ embeds: [{ title: 'Deploy 42 finished', url: 'https://example.com/deploys/42', description: 'Shipped to the hub.', color: 0x00d2ff }], components: [row({ type: 2, style: 5, label: 'Look at it', url: 'https://example.com/deploys/42' })] } as never)
   await cards.send({ flags: 32768, components: [{ type: 17, accent_color: 0xf59e0b, components: [{ type: 9, components: [{ type: 10, content: 'The preview is up.' }], accessory: button('preview', 'Open the preview') }, row(button('keep', 'Keep it', 3), button('throw', 'Throw it away', 4))] }] } as never)

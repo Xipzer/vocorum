@@ -345,12 +345,12 @@ export type SearchWithin = { channel_id: string } | { guild_id: string }
 export type SearchOrder = 'newest' | 'oldest' | 'relevance'
 export type Mention = { message: Message; channel: FoundChannel; read: boolean }
 export type Bookmark = { message: Message; channel: FoundChannel; saved_at: string }
-export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
+export type LinkKind = 'liaison' | 'friend' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
 // The last message between two sessions, one line of it (thread links as <#id>).
 export type LinkExchange = { messageId: string; channelId: string; authorId: string; at: string; text: string }
 // From a session's request ledger, once agents publish one: an ask of one side waiting on the other.
 export type LinkWait = { side: 'here' | 'there'; text: string; since: string }
-export type SessionLink = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: LinkExchange; waits?: LinkWait[] }
+export type SessionLink = { id: string; kind: LinkKind; /** Of a friend's agent, which has no thread here: `id` is the chat with that friend. */ name?: string; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: LinkExchange; waits?: LinkWait[] }
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
 export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; agents?: string[]; timer: string | null; runs: string | null; schedule?: string | null; lastRun?: { at: string; ok: boolean; error: string | null } | null; project?: string | null; memory?: number | null; /** The computer a link waits for, while that is off. */ awaits?: string; keeps?: true }
 /** What an action on a service did (src/services.ts); a hub that says it also takes `clear`. */

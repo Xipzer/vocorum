@@ -203,7 +203,7 @@ export class FriendJobs {
   }
 
   /** Only the hub writes such a field: what comes in over the road can't have it (connect-box.ts). */
-  private card = (j: Job) => JSON.stringify({ friend_job: { id: j.id, side: j.side, name: j.name, what: j.what, state: j.state, why: j.why, taken: j.taken !== null, back: j.back, files: j.files, ...(j.line && { line: true }), ...(j.held !== null && { held: j.held }), ...(j.chat && { chat: true }), ...(j.question && { question: true, answer: j.answer }) } })
+  private card = (j: Job) => JSON.stringify({ friend_job: { id: j.id, side: j.side, name: j.name, what: j.what, state: j.state, why: j.why, taken: j.taken !== null, back: j.back, files: j.files, ...(j.side === 'asks' && j.thread && { thread: j.thread }), ...(j.line && { line: true }), ...(j.held !== null && { held: j.held }), ...(j.chat && { chat: true }), ...(j.question && { question: true, answer: j.answer }) } })
 
   private async save(j: Job, now: Partial<Job>) {
     Object.assign(j, now)
@@ -537,7 +537,7 @@ export class FriendJobs {
   private async putBack(f: Friend, j: Job) {
     if (!j.back || !j.place) throw new HttpError(410, 'There is nothing to put back any more.')
     const { left } = await this.rooms.ask(j.place.machine, 'back', { job: j.id, folder: j.place.folder }) as { left: Left[] }
-    if (!left.length) await this.save(j, { back: false })
+    if (!left.length) await this.save(j, { back: false, files: 0 })
     await this.note(f, j.id, left.length ? `Put back, but not: ${listed(left.map((l) => l.file))}` : 'All of it was put back')
     return left
   }

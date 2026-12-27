@@ -1,8 +1,10 @@
 // A friend's agents (docs/connect.md): what they may do here and in which folders, set on the friend's profile, and the card
-// of one job in the chat: a question, then Stop while it works, then what was changed and Take.
+// of one job in the chat: a question, then Stop while it works, then what was changed and Take. Over and done, it is one line
+// (FriendLine.tsx).
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { api, ApiError, type MachineSummary } from '../api.ts'
+import { api, ApiError, type MachineSummary, type Message } from '../api.ts'
+import { inSentence } from '../direction.ts'
 import { DestinationPicker } from '../DestinationPicker.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
@@ -12,11 +14,13 @@ import { bytes } from '../Media.tsx'
 import { useRan } from '../message-age.ts'
 import { Check } from '../Modal.tsx'
 import { PressButton } from '../PressButton.tsx'
+import { relayed } from '../relayed.ts'
 import { Radios } from '../SettingsKit.tsx'
 import { store, useStore } from '../store.ts'
 import { clock, fromTime, machineLabel } from '../text.ts'
 import { WaitLine } from '../WaitRing.tsx'
 import { friendBy, friendIn, keepFriend, openAgents, type Friend } from './connect.ts'
+import { cardStands } from './FriendLine.tsx'
 import { lineDiff } from './line-diff.ts'
 import { workApi, type Change, type Folder, type FriendJob, type Left, type Level, type SharedChat, type Work } from './work.ts'
 
@@ -52,14 +56,14 @@ export function FriendAgents({ friendId, onClose }: { friendId: string; onClose:
   if (page === 'chat') return <AddChat friend={friend} onClose={() => setPage('main')} />
   if (typeof page === 'object') return <Hidden friend={friend} folder={page} onClose={() => setPage('main')} />
   return (
-    <Dialog title={`${friend.name}’s agents`} className="friend-agents" onClose={onClose}>
+    <Dialog title={`${inSentence(friend.name)}’s agents`} className="friend-agents" onClose={onClose}>
       <p>They work in a closed room: one folder or chat, and nothing else of your computer.</p>
       <Radios name="friend-level" label="What they may do" value={work.level} options={LEVELS} sure onChange={(level) => run(() => workApi.level(friendId, level))} />
       {work.level !== 'off' && <>
         <h3>Folders and chats</h3>
         {work.folders.map((f) => (
           <div key={f.id} className="friend-folder">
-            <div><b>{f.name}</b><small>{isChat(f) ? 'Chat, to read' : `${f.machine ? `${machineLabel(f.machine)} · ` : ''}${f.folder}`}</small></div>
+            <div><b dir="auto">{f.name}</b><small>{isChat(f) ? 'Chat, to read' : `${f.machine ? `${machineLabel(f.machine)} · ` : ''}${f.folder}`}</small></div>
             {!isChat(f) && <button type="button" className="button" aria-label={`Hidden files of ${f.name}`} onClick={() => setPage(f)}>Hidden</button>}
             <PressButton className="button" aria-label={`Remove ${f.name}`} onPress={() => run(() => workApi.unshare(friendId, f.id))}>Remove</PressButton>
           </div>
@@ -89,11 +93,11 @@ function AddFolder({ friend, onAdded, onClose }: { friend: Friend; onAdded: (loo
     return workApi.share(friend.user_id, { machine, folder, name }).then((now) => { keep(friend.user_id, now); onAdded(now.hidden.length + now.keys.length ? now.work.folders.find((f): f is Folder => !isChat(f) && !had.has(f.id)) ?? null : null); return true }, (e: unknown) => { setError(why(e)); return false })
   }
   return (
-    <Dialog title="Add a folder" sub={`for ${friend.name}’s agents`} className="friend-agents" onClose={onClose}>
+    <Dialog title="Add a folder" sub={`for ${inSentence(friend.name)}’s agents`} className="friend-agents" onClose={onClose}>
       {machines.length === 0 && <p>None of your computers that are on can make a closed room yet.</p>}
       {machines.map((m) => <Projects key={m.name} machine={m} titled={machines.length > 1} row={(p) => (
         <div key={p.channel_id} className="friend-folder">
-          <div><b>{p.name}</b><small>{p.directory}</small></div>
+          <div><b dir="auto">{p.name}</b><small>{p.directory}</small></div>
           {shared(m.name, p.directory) ? <span>Added</span> : <PressButton className="button" aria-label={`Add ${p.name}`} onPress={() => add(m.name, p.directory, p.name)}>Add</PressButton>}
         </div>
       )} />)}
@@ -107,7 +111,7 @@ function AddChat({ friend, onClose }: { friend: Friend; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const add = () => { setError(null); return workApi.shareChat(friend.user_id, picked!).then((now) => { keep(friend.user_id, now); onClose(); return true }, (e: unknown) => { setError(why(e)); return false }) }
   return (
-    <Dialog title="Add a chat" sub={`for ${friend.name}’s agents`} className="friend-agents" onClose={onClose} footer={<PressButton className="button success" disabled={!picked} onPress={add}>Add</PressButton>}>
+    <Dialog title="Add a chat" sub={`for ${inSentence(friend.name)}’s agents`} className="friend-agents" onClose={onClose} footer={<PressButton className="button success" disabled={!picked} onPress={add}>Add</PressButton>}>
       <p>In each job they read its words as they are then. Keys are covered.</p>
       <DestinationPicker one label="Your chats" threadsBut={(friend.work?.folders ?? []).filter(isChat).map((c) => c.chat).join()} picked={picked ? [picked] : []} onPick={setPicked} />
       <FormError>{error}</FormError>
@@ -124,9 +128,9 @@ function Hidden({ friend, folder, onClose }: { friend: Friend; folder: Folder; o
   useEffect(() => { void say() }, [])
   const row = (file: string) => <Check key={file} label={file} checked={!show.includes(file)} onChange={() => void say(show.includes(file) ? show.filter((f) => f !== file) : [...show, file])} />
   return (
-    <Dialog title={`Hidden in ${folder.name}`} className="friend-agents" onClose={onClose}>
+    <Dialog title={`Hidden in ${inSentence(folder.name)}`} className="friend-agents" onClose={onClose}>
       {!found && !error && <p role="status"><WaitLine>Looking for secrets</WaitLine></p>}
-      {found && (show.length + found.hidden.length + found.keys.length ? <p>They look like secrets. Those with a tick are empty for {friend.name}’s agents.</p> : <p>Nothing in it looks like a secret.</p>)}
+      {found && (show.length + found.hidden.length + found.keys.length ? <p>They look like secrets. Those with a tick are empty for <bdi>{friend.name}</bdi>’s agents.</p> : <p>Nothing in it looks like a secret.</p>)}
       {found && [...new Set([...show, ...found.hidden])].filter((f) => !found.keys.includes(f)).map(row)}
       {found && found.keys.length > 0 && <><h3>With a key in the text</h3>{found.keys.map(row)}</>}
       <FormError>{error}</FormError>
@@ -154,7 +158,7 @@ function Record({ friend, onClose }: { friend: Friend; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { let live = true; workApi.record(friend.user_id).then((r) => { if (live) setSaid(r) }, (e: unknown) => { if (live) setError(why(e)) }); return () => { live = false } }, [friend.user_id])
   return (
-    <Dialog title="What was done" sub={`with ${friend.name}`} className="friend-agents" onClose={onClose}>
+    <Dialog title="What was done" sub={`with ${inSentence(friend.name)}`} className="friend-agents" onClose={onClose}>
       {!said && !error && <p role="status"><WaitLine>Reading</WaitLine></p>}
       {error && <p role="alert">{error}</p>}
       {said && !said.whole && <p role="alert"><b>An entry was changed or taken out after it was written.</b></p>}
@@ -174,8 +178,10 @@ const commands = (n: number) => `${n} ${n === 1 ? 'command' : 'commands'}`
 export function FriendJobCard({ channelId, was }: { channelId: string; was: Pick<FriendJob, 'id'> & Partial<FriendJob> }) {
   const friend = useStore(() => friendIn(channelId))
   const job = friend?.work?.jobs.find((j) => j.id === was.id), folder = friend?.work?.folders.find((f): f is Folder => !isChat(f) && f.name === (job ?? was).name)
+  const live = !relayed({ friend_job: was } as Message)
+  useEffect(() => { if (live) cardStands(was.id) }, [live, was.id])
   if (was.question) return <Question friend={friend} job={job ?? { ...was, state: was.state === 'ended' ? 'ended' : 'refused', why: was.why ?? 'It is over' }} />
-  if (!friend || !job) return <div className="approval"><div className="approval-head"><Icon name="terminal" size={16} /><b>{was.what ?? 'A job of their agent'}</b></div><p className="approval-note">{was.why ?? 'It is over.'}</p></div>
+  if (!friend || !job) return <div className="approval"><div className="approval-head"><Icon name="terminal" size={16} /><b dir="auto">{was.what ?? 'A job of their agent'}</b></div><p className="approval-note">{was.why ?? 'It is over.'}</p></div>
   return job.state === 'ended' ? <Ended key={job.id} friend={friend} job={job} /> : <Live friend={friend} job={job} folder={folder} />
 }
 
@@ -188,8 +194,8 @@ function Live({ friend, job, folder }: { friend: Friend; job: FriendJob; folder:
     <div className={`approval${job.state === 'asked' ? ' open' : ''}`} data-edge={job.state === 'asked' ? 'waiting' : undefined}>
       <div className="approval-head"><Icon name="terminal" size={16} /><b>{job.state === 'asked' ? `Wants to ${does}` : job.state === 'open' ? (chat ? 'Reads a chat' : `Works ${where}`) : `Wanted to ${does}`}</b></div>
       <Rows rows={[
-        ['For', job.what],
-        [chat ? 'Chat' : 'Folder', job.name],
+        ['For', <bdi>{job.what}</bdi>],
+        [chat ? 'Chat' : 'Folder', <bdi>{job.name}</bdi>],
         ...(job.state === 'asked' ? [['Ends', 'By itself, after an hour at most'] as [string, ReactNode]] : job.state === 'open' ? [['So far', [ran, commands(job.commands)].filter(Boolean).join(', ')] as [string, ReactNode], ['Ends', `By itself, at the latest ${clock(job.ends ?? Date.now())}`] as [string, ReactNode]] : []),
       ]} />
       {job.state === 'refused' && <div className="approval-outcome"><Icon name="close" size={14} />{job.why ?? 'It is over'}</div>}
@@ -211,7 +217,7 @@ function Question({ friend, job }: { friend: Friend | undefined; job: Partial<Fr
   const [error, setError] = useState<string | null>(null)
   const card = useRef<HTMLDivElement>(null), pressed = useRef(false)
   const live = Boolean(friend) && (job.state === 'asked' || job.state === 'draft'), draft = live ? text ?? (job.state === 'draft' ? job.answer ?? '' : null) : null
-  const who = friend?.name ?? 'Your friend', about = job.name ? ` about “${job.name}”` : ''
+  const who = friend?.name ?? 'Your friend', about = job.name ? ` about “${inSentence(job.name)}”` : ''
   const write = (next: string | null) => { if (next === null) written.delete(job.id); else written.set(job.id, next); setText(next) }
   const act = (go: () => Promise<{ work: Work }>) => () => { setError(null); return go().then((r) => { keep(friend!.user_id, r); write(null); return true }, (e: unknown) => { setError(why(e)); return false }) }
   // His own answer: the box takes the keys, and it and its Send stand whole over the message box.
@@ -226,17 +232,18 @@ function Question({ friend, job }: { friend: Friend | undefined; job: Partial<Fr
     <div ref={card} className={`approval friend-question${live ? ' open' : ''}`} data-edge={live ? 'waiting' : undefined}>
       <div className="approval-head"><Icon name="chat" size={16} /><b>{job.state === 'ended' || job.state === 'refused' ? 'Asked' : 'Asks'}{about}</b></div>
       <p className="friend-words" dir="auto">{job.what}</p>
-      {job.state === 'asked' && draft === null && friend?.work?.answers && <p className="approval-note">Your agent would see only “{job.name}”.</p>}
-      {job.state === 'open' && <><p className="approval-note" role="status"><WaitLine>Your agent is looking, for five minutes at most</WaitLine></p><p className="approval-note">It sees only “{job.name}”.</p></>}
+      {job.state === 'asked' && draft === null && friend?.work?.answers && <p className="approval-note">Your agent would see only “<bdi>{job.name}</bdi>”.</p>}
+      {job.state === 'open' && <><p className="approval-note" role="status"><WaitLine>Your agent is looking, for five minutes at most</WaitLine></p><p className="approval-note">It sees only “<bdi>{job.name}</bdi>”.</p></>}
+      {job.held && live && <p className="approval-note">{job.held}</p>}
       {draft !== null && <>
         <textarea className="settings-input" aria-label={`Your answer to ${who}’s agent`} dir="auto" rows={4} maxLength={2000} value={draft} onChange={(e) => write(e.target.value)} />
-        {job.state === 'draft' && <p className="approval-note">{job.answer ? `Your agent wrote this. ${who} has not seen it yet.` : `Your agent has no answer${job.why ? `: ${job.why}` : ''}.`}</p>}
+        {job.state === 'draft' && <p className="approval-note">{job.answer ? `Your agent wrote this. ${inSentence(who)} has not seen it yet.` : `Your agent has no answer${job.why ? `: ${job.why}` : ''}.`}</p>}
       </>}
       {job.state === 'ended' && job.answer && <><p className="approval-note">Answered</p><p className="friend-words" dir="auto">{job.answer}</p></>}
       {(job.state === 'refused' || (job.state === 'ended' && !job.answer)) && <div className="approval-outcome"><Icon name="close" size={14} />{job.why ?? 'It is over'}</div>}
       {live && <div className="approval-actions">
         {draft !== null
-          ? <PressButton key="send" className="button success" disabled={!draft.trim()} onPress={act(() => workApi.reply(friend!.user_id, job.id, draft))}>Send to {who}</PressButton>
+          ? <PressButton key="send" className="button success" disabled={!draft.trim()} onPress={act(() => workApi.reply(friend!.user_id, job.id, draft))}>Send to <bdi>{who}</bdi></PressButton>
           : <>
             {friend!.work?.answers && <PressButton key="agent" className="button success" onPress={act(() => workApi.answer(friend!.user_id, job.id, 'yes'))}>Let my agent answer</PressButton>}
             <button type="button" className="button" onClick={() => { pressed.current = true; write('') }}>Answer</button>
@@ -278,8 +285,9 @@ function Ended({ friend, job }: { friend: Friend; job: FriendJob }) {
   return (
     <div className="approval">
       <div className="approval-head"><Icon name="terminal" size={16} /><b>{job.why ?? 'Done'}</b></div>
+      {job.held && <p className="approval-note">{job.held}</p>}
       <p className="approval-note">{stand}</p>
-      <Rows rows={[['For', job.what], ['Took', `${minutes(job.opened ?? job.asked, job.ended ?? job.asked)}, ${commands(job.commands)}`], ...(open && changes ? [[job.back ? 'Left' : 'Changed', changes.length ? `${files(changes.length)} in ${job.name}` : 'Nothing'] as [string, ReactNode]] : [])]} />
+      <Rows rows={[['For', <bdi>{job.what}</bdi>], ['Took', `${minutes(job.opened ?? job.asked, job.ended ?? job.asked)}, ${commands(job.commands)}`], ...(open && changes ? [[job.back ? 'Left' : 'Changed', changes.length ? `${files(changes.length)} in ${inSentence(job.name)}` : 'Nothing'] as [string, ReactNode]] : [])]} />
       {open && changes && changes.length > 0 && <ul className="approval-code friend-files">
         {changes.slice(0, 6).map((c) => <li key={c.file}><span>{c.file}</span><i>{c.how !== 'changed' && `${HOW[c.how]} `}{c.added ? <b className="diff-add">+{c.added}</b> : null}{c.removed ? <b className="diff-del">-{c.removed}</b> : null}</i></li>)}
         {changes.length > 6 && <li><span>and {changes.length - 6} more</span></li>}

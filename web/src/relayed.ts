@@ -36,7 +36,18 @@ function several({ id, content, unsaid }: Message): Relayed | null {
 /** Nothing of it is new: all that is written out once more in it stands in the chat already. */
 export const repeats = (message: Message) => message.unsaid?.length === 0
 
+/** One job or question between his agents and a friend's (friends/FriendLine.tsx). On Trusted always a line; else a card for as long
+ *  as it asks, works or has something to take, and a line once nothing is left to do: what a press opens is the card then. */
+function friendLine(job: NonNullable<Message['friend_job']>): Relayed | null {
+  const no = job.state === 'refused'
+  if (job.held || !(job.line || no || (job.state === 'ended' && (job.question || job.taken)))) return null
+  const n = job.files ?? 0, what = job.what ?? '', why = job.why ?? 'It is over'
+  const first = job.state !== 'ended' && !no ? what : job.question && job.answer ? job.answer : no || job.question ? `${why}: ${what}` : job.line && n ? `Changed ${n} ${n === 1 ? 'file' : 'files'}` : what
+  return { words: [what, job.question && job.answer].filter(Boolean).join('\n\n'), first }
+}
+
 function read(message: Message): Relayed | null {
+  if (message.friend_job) return friendLine(message.friend_job)
   if (!message.author.bot || message.private_reply || message.poll || message.secret_ask || message.workspace || message.components?.length) return null
   const footer = message.embeds?.find((e) => e.footer?.text?.startsWith(PREFIX))?.footer?.text, written = WRITTEN.exec(message.content)
   if (!footer && !written && !message.author.writer) return null

@@ -2527,6 +2527,7 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
 // The relation, in a word or two, beside each linked session.
 const KIND_TEXT: Record<LinkKind, string> = {
   liaison: 'liaison',
+  friend: 'a friend’s agent',
   parent: 'started this session',
   spawned: 'started from here',
   mentions: 'named here',
@@ -2593,7 +2594,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
     )
   const items = (links ?? []).map((link) => {
     const thread = threads?.find((t) => t.id === link.id)
-    const name = thread ? plain(thread.name ?? '') : 'A thread not on this hub'
+    const name = thread ? plain(thread.name ?? '') : link.name ?? 'A thread not on this hub'
     const session = sessions[link.id]
     return { link, thread, name, session, status: linkStatus(link, session, mine, thread, own, name, lasts) }
   })
@@ -2623,7 +2624,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                   <div key={link.id} className="result link-item" data-tone={status.tone || undefined}>
                     <button className="link-open" data-opens={link.id} onClick={() => onOpen(link.id)}>
                       <span className="link-title">
-                        <i className={`st ${shownState(session)}`} />
+                        {link.kind === 'friend' ? <Icon name="linked-friend" size={14} /> : <i className={`st ${shownState(session)}`} />}
                         <b dir="auto">{name}</b>
                       </span>
                       <span className="link-where">{[project && inSentence(`#${project}`), session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>

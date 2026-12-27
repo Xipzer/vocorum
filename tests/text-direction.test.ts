@@ -94,7 +94,7 @@ const PLAIN = new Set(Object.entries({
     'Profile.tsx: i.name', 'RenameThread.tsx: suggester.name', 'Settings.tsx: i.name', 'WaitSection.tsx: name', 'usage/speed.tsx: name', 'vocorum-commands.tsx: command.description'],
   'a name in plain letters: a computer, a service, a model, a command, a username': ['Logs.tsx: name', 'MachineServices.tsx: name', 'NewThreadModel.tsx: name', 'SendWay.tsx: name', 'Services.tsx: name', 'SettingsPeople.tsx: user?.username',
     'SlashCommand.tsx: c.name', 'SlashCommand.tsx: command.name', 'SlashCommand.tsx: form.name', 'SlashCommand.tsx: o.name', 'SlashCommand.tsx: s.option.name', 'TerminalPage.tsx: name', 'usage/timeline.tsx: open.name', 'vocorum-commands.tsx: command.name'],
-  'the element it is given to has it': ['AgentCards.tsx: l.name', 'Chat.tsx: name', 'Media.tsx: e.author.name', 'Share.tsx: name', 'first/First.tsx: name'],
+  'the element it is given to has it': ['AgentCards.tsx: l.name', 'Chat.tsx: name', 'Media.tsx: e.author.name', 'Share.tsx: name', 'first/First.tsx: name', 'friends/FriendLine.tsx: name'],
 }).flatMap(([, list]) => list))
 test('a name that stands by itself is read from its own first letter', () => {
   const HIS = /(^|[.!])(name|nick|global_name|username|topic|filename|description|detail|custom\.text)$/, bare = new Set<string>()

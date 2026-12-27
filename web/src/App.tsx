@@ -1083,9 +1083,9 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
 const firstThenMore = (title: string, first: SheetAction[][], rest: SheetAction[][]): SheetAction[][] =>
   first.flat().length < 4 ? [...first, ...rest] : [...first, [{ label: 'More', icon: 'more', more: () => ({ title, groups: rest }), run: () => {} }]]
 
-const LINK_LABEL: Record<LinkKind, string> = { liaison: 'liaison', parent: 'started this', spawned: 'started here', mentions: 'mentioned here', mentioned: 'mentions this' }
+const LINK_LABEL: Record<LinkKind, string> = { liaison: 'liaison', friend: 'a friend’s agent', parent: 'started this', spawned: 'started here', mentions: 'mentioned here', mentioned: 'mentions this' }
 const LINKED_ROWS = 4
-const SHORT_KIND: Record<LinkKind, string> = { liaison: 'liaison', parent: 'parent', spawned: 'child', mentions: '', mentioned: '' }
+const SHORT_KIND: Record<LinkKind, string> = { liaison: 'liaison', friend: 'friend', parent: 'parent', spawned: 'child', mentions: '', mentioned: '' }
 type SessionState = SessionSummary['state'] | undefined
 
 // What a folded list hides that needs you: a session waiting for you comes before one that failed.
@@ -1207,7 +1207,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
           <div className="linked" aria-label="Linked sessions">
             {shown.map((link) => {
               const thread = threads?.find((t) => t.id === link.id)
-              return <LinkedRow key={link.id} link={link} name={thread ? title(thread) : 'A thread not on this hub'} unread={Boolean(thread && unread(thread))} summary={states[link.id]} onOpen={onOpen} />
+              return <LinkedRow key={link.id} link={link} name={thread ? title(thread) : link.name ?? 'A thread not on this hub'} unread={Boolean(thread && unread(thread))} summary={states[link.id]} onOpen={onOpen} />
             })}
             {rest.length > 0 && (
               <button className="channel linked-row more-links" onClick={() => sessionActions.links?.(threadId)}>
@@ -1227,8 +1227,8 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
               const quiet = !state || state === 'idle' || state === 'done'
               return (
                 <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && stateWord(state)].filter(Boolean).join('\n')}>
-                  <Icon name="link" size={16} />
-                  <span className="threads-popout-name" dir="auto"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
+                  <Icon name={link.kind === 'friend' ? 'linked-friend' : 'link'} size={16} />
+                  <span className="threads-popout-name" dir="auto"><E>{thread ? title(thread) : link.name ?? 'A thread not on this hub'}</E></span>
                   {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={stateWord(state)} />}
                 </button>
               )
@@ -1256,7 +1256,7 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
   return (
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
       {state === 'busy' && <BusyHalo />}
-      <Icon name="link" size={14} />
+      <Icon name={link.kind === 'friend' ? 'linked-friend' : 'link'} size={14} />
       <span className="channel-name" dir="auto"><E>{name}</E></span>
       <DraftMark channelId={link.id} />
       {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}

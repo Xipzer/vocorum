@@ -59,10 +59,19 @@ export function accentInk(hex: string) {
 /** The send arrow is white on every accent but one so light that white would not be seen. */
 const accentGlyph = (hex: string) => (1.05 / (luminance(hex) + 0.05) < 1.5 ? '#0a0a0d' : '#ffffff')
 
+/** A pink he mixed himself: what is pink beside the accent takes another colour, as with the preset. */
+export function nearPink(hex: string) {
+  const [r, g, b] = channels(hex), most = Math.max(r, g, b), span = most - Math.min(r, g, b)
+  if (span < 32) return false
+  const hue = 60 * (most === r ? ((g - b) / span + 6) % 6 : most === g ? (b - r) / span + 2 : (r - g) / span + 4)
+  return hue >= 290 && hue <= 350
+}
+
 function apply() {
   const root = document.documentElement
   const value = savedAccent()
   for (const t of TOKENS) root.style.removeProperty(t)
+  delete root.dataset['accentNear']
   if (!value) {
     // The older choice, as it always applied: a sheet rule, which only the Vocorum theme leaves standing.
     if (oldAccent()) root.dataset['accent'] = 'pink'
@@ -72,6 +81,7 @@ function apply() {
   const hex = accentHex(value)
   const ink = accentInk(hex)
   root.dataset['accent'] = value in ACCENT_PRESETS ? value : 'custom'
+  if (nearPink(hex)) root.dataset['accentNear'] = 'pink'
   root.style.setProperty('--accent', hex)
   root.style.setProperty('--vocorum-accent', hex)
   root.style.setProperty('--accent-rgb', channels(hex).join(' '))

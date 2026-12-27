@@ -117,6 +117,19 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: a level, a fol
     expect(fs.readFileSync(path.join(shop, 'cart.ts'), 'utf8')).toBe('one\n')
     expect(fs.existsSync(path.join(shop, `new-${size}.txt`))).toBe(false)
 
+    // Over and done, both stay cards while he looks on. When he comes again each is one line, and a press opens the card.
+    expect(await card(first).count()).toBe(1)
+    await f.go(p, `#/c/${f.demo.website.id}`); await p.locator('.composer').waitFor(); await f.go(p, `#/c/${chat}`)
+    const line = (what: string) => p.locator('.steps').filter({ hasText: what })
+    await line(second).waitFor()
+    expect(await p.locator('.message .approval').count()).toBe(0)
+    expect((await line(first).innerText()).replace(/\s+/g, ' ').trim()).toBe(`Robin’s agent You said no: ${first}`)
+    expect((await line(second).innerText()).replace(/\s+/g, ' ').trim()).toBe(`Robin’s agent ${second}`)
+    await shot('over')
+    await line(second).getByRole('button').click({ position: { x: 6, y: 8 } })
+    await card(second).getByText('The room is closed and empty.').waitFor()
+    await shot('over-opened')
+
     await profile()
     await press('What was done')
     await p.getByRole('dialog', { name: 'What was done' }).getByText(/Taken over: cart\.ts/).first().waitFor()
@@ -151,10 +164,10 @@ test.skipIf(!ready)('a folder from the list of projects, Trusted, and a file bot
     await shot('projects')
     await button('Add field').click()
     // Nothing in it is hidden, so he is back at once. What holds a key he learns of when it matters.
-    fs.writeFileSync(path.join(field, 'keys.ts'), `const key = 'ghp_${'a1B2'.repeat(9)}'\n`)
     const box = p.getByRole('dialog', { name: 'Robin’s agents' })
     await box.getByText('field', { exact: true }).waitFor()
     expect(shared).toEqual({ machine: 'laptop', folder: field, name: 'field' })
+    fs.writeFileSync(path.join(field, 'keys.ts'), `const key = 'ghp_${'a1B2'.repeat(9)}'\n`)
     // His Kimaki says it with ~ for his home, the hub with the whole path: it is the same folder.
     said = '~/field'
     await button('Add a folder').click()
@@ -168,12 +181,17 @@ test.skipIf(!ready)('a folder from the list of projects, Trusted, and a file bot
 
     const there = robin.friend(), j = await jobs.begin(there, (await jobs.folders(there)).folders.find((x) => x.name === 'field')!, 'Tidy the field')
     const card = p.locator('.approval').filter({ hasText: 'Tidy the field' })
+    // Without him: one line that says it is at work, and Stop in it.
+    const line = p.locator('.steps').filter({ hasText: 'Tidy the field' })
+    await line.getByRole('img', { name: 'At work' }).waitFor()
+    expect(await card.count()).toBe(0)
+    await line.getByRole('button').click({ position: { x: 6, y: 8 } })
     await button('Stop').waitFor()
-    expect(await card.getByRole('button', { name: 'Yes, this once' }).count()).toBe(0)
     await jobs.command(there, j.id, 'echo theirs >> a.txt; echo theirs >> b.txt; echo theirs >> keys.ts')
     fs.appendFileSync(path.join(field, 'b.txt'), 'mine\n')
     await jobs.finish(there, j.id)
-    // The ordinary one is in the folder by itself; the one he changed too waits.
+    // The ordinary one is in the folder by itself; the one he changed too waits, on a card that says why.
+    await card.getByText('1 file waits: you changed it too').waitFor()
     await card.getByText('Part of it is in your folder.').waitFor()
     await card.getByText('2 files in field').waitFor()
     expect(fs.readFileSync(path.join(field, 'a.txt'), 'utf8')).toBe('one\ntheirs\n')
@@ -333,12 +351,14 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('a question on a %s: his
     await third.getByText('You said no').waitFor()
     await expect.poll(() => heard(n.id)).toEqual(['refused', null])
 
-    // Trusted: it goes by itself, and he reads both.
+    // Trusted: it goes by itself, and is one line.
     await level('trusted')
-    const t = await ask(`Is it in use, ${size}?`), fourth = card('Is it in use').filter({ hasText: size })
-    await fourth.getByText('Your agent is looking').waitFor()
+    const t = await jobs.begin(there, share, `Is it in use, ${size}?`, null, true), fourth = p.locator('.steps').last()
+    await fourth.getByText(`Is it in use, ${size}?`).waitFor()
+    await fourth.getByRole('img', { name: 'At work' }).waitFor()
     says({ text: 'Every day.' })
     await fourth.getByText('Every day.').waitFor()
+    expect(await card(`Is it in use, ${size}?`).count()).toBe(0)
     await expect.poll(() => heard(t.id)).toEqual(['ended', 'Every day.'])
   } finally { Object.assign(mine.helper, was); await level('normal'); await p.context().close() }
 }, 120_000)
