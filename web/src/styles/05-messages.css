@@ -81,15 +81,13 @@
 .message-head > .writer-thread {
   flex: 0 9999 auto;
   /* Its icon stays, also beside a name that takes all the room. */
-  min-width: 14px;
-  gap: 2px;
-  color: var(--text-faint);
+  min-width: 22px;
 }
 .message-time {
   color: var(--time-text, var(--text-faint));
 }
-/* The thread another agent wrote from: beside its name in a head, and as a mention on what it wrote. */
-.writer-thread {
+/* Who another agent's words are from: the thread, beside its name in a head and on what it wrote, or in grey what is known of it. */
+:is(.writer-thread, .writer-name) {
   display: inline-flex;
   align-items: baseline;
   min-width: 0;
@@ -103,12 +101,6 @@
 :is(.writer-thread, .writer-name) > svg {
   flex: none;
   align-self: center;
-}
-@media (hover: hover) {
-  .message-head > .writer-thread:hover {
-    color: var(--text);
-    text-decoration: underline;
-  }
 }
 .silent-mark {
   display: inline-flex;
@@ -254,10 +246,7 @@ div.steps {
 }
 /* Who it is from. Folded, a long name takes at most half of it. */
 .steps > :is(.writer-thread, .writer-name) {
-  display: inline-flex;
-  gap: 4px;
   flex: 0 1 auto;
-  min-width: 0;
 }
 .steps:not(.open) > :is(.writer-thread, .writer-name) {
   flex: none;
@@ -267,7 +256,7 @@ div.steps {
 .relayed { display: grid; justify-items: start; gap: 4px; min-width: 0; padding: 2px 0 6px 20px; }
 .relayed > * { min-width: 0; max-width: 100%; }
 /* Each of several begins with its thread, in the first line of its words. What Kimaki says of them all is as far from the last as they are from each other. */
-.relayed-part > .writer-thread { margin-right: 2px; }
+.relayed-part > :is(.writer-thread, .writer-name) { margin-right: 2px; }
 .relayed-part > .markdown,
 .relayed-part > .markdown > .paragraph:first-child { display: inline; }
 .relayed-part > .markdown > :not(.subtext) + .subtext { margin-top: 4px; }

@@ -989,12 +989,12 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
 
 // A group's first line: picture, name, BOT tag and time. The name or picture opens the
 // author's profile beside it, as in Discord.
-// The thread another agent wrote from, and the way to where it stood at that moment (moment.ts). Beside the name in a message's
-// head it is as quiet as the time. On what it wrote (`ctx`) it is a mention of the thread, and is held and right-clicked as one.
+// The thread another agent wrote from, and the way to where it stood at that moment (moment.ts): a mention of that thread, beside
+// the name in a message's head and on what it wrote. There (`ctx`) it is held and right-clicked as one too.
 function WriterThread({ id, at, ctx }: { id: string; at: string; ctx?: MarkdownContext }) {
   const name = useStore((d) => writerThread(d.state, { thread: id })), press = useLinkPress(ctx, { url: `${location.origin}/#/c/${id}/${at}`, channelId: id })
   if (!name) return null
-  return <a className={ctx ? 'mention writer-thread' : 'writer-thread'} href={`#/c/${id}/${at}`} title={`From ${plain(name)}, at that time`} dir="auto" {...press}><Icon name="linked" size={ctx ? 12 : 14} /><span>{emojify(plain(name))}</span></a>
+  return <a className="mention writer-thread" href={`#/c/${id}/${at}`} title={`From ${plain(name)}, at that time`} dir="auto" {...press}><Icon name="linked" size={12} /><span>{emojify(plain(name))}</span></a>
 }
 
 // One that calls him is for him: it stands whole, as any message.
@@ -1019,13 +1019,13 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
     {open && <div className="unfolds"><div className="relayed">{children}</div></div>}
   </>
 }
-/** All that it wrote. Each of several begins with the thread it is from, where that is known. */
+/** All that it wrote. Each of several begins with who it is from: its thread, where that is known. */
 const RelayedWords = ({ said: { words, parts }, ctx }: { said: Relayed; ctx: MarkdownContext }) => parts
   ? <><Markdown text={words.slice(0, words.indexOf('\n'))} ctx={ctx} />{parts.map((part, i) => <RelayedPart key={i} part={part} ctx={ctx} />)}</>
   : <Markdown text={words} ctx={ctx} />
 function RelayedPart({ part: { who, words, thread, at }, ctx }: { part: Part; ctx: MarkdownContext }) {
-  const known = useStore((d) => Boolean(writerThread(d.state, { thread })))
-  return <div className="relayed-part">{known && <><WriterThread id={thread!} at={at} ctx={ctx} />{' '}</>}<Markdown text={known ? words : `${who} ${words}`} ctx={ctx} /></div>
+  const known = useStore((d) => Boolean(writerThread(d.state, { thread }))), person = !known && who
+  return <div className="relayed-part">{known ? <WriterThread id={thread!} at={at} ctx={ctx} /> : !person && <AgentName>Another agent</AgentName>}{!person && ' '}<Markdown text={person ? `${who} ${words}` : words} ctx={ctx} /></div>
 }
 
 function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {

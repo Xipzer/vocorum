@@ -861,15 +861,15 @@ a {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* A pill is no word with a line under it: it fills, as a button (37-agent-markdown.css). */
 @media (hover: hover) {
-  a:hover:where(:not(.button)) {
+  a:hover:where(:not(.button, .mention)) {
     text-decoration: underline;
   }
 }
 /* Under a finger, words that are a link say so as they do under a mouse. */
 @media (hover: none) {
-  :is(.markdown, .embed-card) a:active,
-  a.mention:active,
+  :is(.markdown, .embed-card) a:where(:not(.mention)):active,
   .file-link:active {
     text-decoration: underline;
   }

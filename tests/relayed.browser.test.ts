@@ -1,5 +1,5 @@
 // What another agent writes into a thread is one quiet line there, as the steps are: who, and the first words. A press opens
-// all of it, another folds it. Who it is from is a mention of that thread, and leads there; what leads nowhere is not blue.
+// all of it, another folds it. Who it is from is a mention of that thread, and leads there; what leads nowhere has the same block in grey.
 // FOLD_SHOTS=after takes pictures. FOLD_ENGINE=webkit: the iPhone's engine.
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -267,11 +267,15 @@ check('what leads nowhere is not blue: several messages of several agents, one t
     await f.go(p, `#/c/${room.id}`)
     await line(p, some).waitFor()
     const look = (l: Locator) => l.evaluate((e) => { const s = getComputedStyle(e); return { color: s.color, ground: s.backgroundColor, weight: s.fontWeight, size: s.fontSize } })
+    // The block of a thread's name: its size, its corners, its place, and no colour that says it can be pressed.
+    const block = (l: Locator) => l.evaluate((e) => { const s = getComputedStyle(e), b = e.getBoundingClientRect(), of = e.parentElement!.getBoundingClientRect(); return [s.paddingLeft, s.paddingRight, s.borderRadius, s.fontSize, s.fontWeight, b.height, b.left - of.left, b.top - of.top] })
+    const grey = await p.evaluate(() => { const e = document.createElement('i'); e.style.cssText = 'color: var(--text-muted); background: rgb(var(--tint-rgb) / 0.06)'; document.body.append(e); const s = getComputedStyle(e), v = { color: s.color, ground: s.backgroundColor, weight: '500', size: '12px' }; e.remove(); return v })
     const own = p.locator('.message > .steps'), steps = await look(own.locator('b')), high = (await own.boundingBox())!.height, icon = await line(p, one).locator('a svg').innerHTML()
     for (const [who, id] of Object.entries(plain)) {
       expect(await words(name(p, id)), who).toBe(who.split(',')[0])
       expect(await line(p, id).locator('a').count(), who).toBe(0)
-      expect(await look(name(p, id)), who).toEqual(steps)
+      expect(await look(name(p, id)), who).toEqual(grey)
+      expect(await block(name(p, id)), who).toEqual(await block(name(p, one)))
       expect((await line(p, id).boundingBox())!.height, who).toBe(high)
       expect(await name(p, id).locator('svg').innerHTML(), who).toBe(icon)
       // All of the line is one press.
@@ -284,7 +288,7 @@ check('what leads nowhere is not blue: several messages of several agents, one t
     expect(await words(line(p, one))).toBe('Garden pages 2 messages The fern is out. Holly is in.')
     expect(await look(line(p, one).locator('b'))).toEqual(steps)
     expect((await line(p, one).boundingBox())!.height).toBe(high)
-    // Open, each begins with its own thread; a person's, and one that does not say, as they are written.
+    // Open, each begins with its own thread, or with the grey block; a person's as it is written.
     const all = [one, some, plain['2 messages'], plain['3 messages'], plain['Another agent']]
     for (const id of all) await press(arrow(p, id), false)
     const parts = (id: string) => row(p, id).locator('.relayed > *').evaluateAll((all) => all.map((e) => [e.textContent, e.querySelector('a')?.getAttribute('href')?.split('/')[2]]))
@@ -292,7 +296,8 @@ check('what leads nowhere is not blue: several messages of several agents, one t
     expect(await words(line(p, one))).toBe('Garden pages 2 messages')
     expect(await parts(plain['2 messages'])).toEqual([['Merged 2 queued messages', undefined], ['Garden pages 14:40: The fern is out.', garden.id], ['Seed list 14:41: Holly is in.', seeds.id]])
     expect(await parts(some)).toEqual([['Merged 3 queued messages', undefined], ['Garden pages 14:40: The moss is dry.', garden.id], ['Sam 14:41: Water it.', undefined], ['Seed list 14:42: It is wet.', seeds.id]])
-    expect((await parts(plain['3 messages'])).map(([text]) => text)).toEqual(['Merged 3 queued messages', 'CLI 14:45: The pictures are cut to the new size.', 'CLI 14:47: The price of the fern is 12.', expect.stringMatching(/^CLI 14:49: The page is up\.\s*Merged into one queued message$/)])
+    expect((await parts(plain['3 messages'])).map(([text]) => text)).toEqual(['Merged 3 queued messages', 'Another agent 14:45: The pictures are cut to the new size.', 'Another agent 14:47: The price of the fern is 12.', expect.stringMatching(/^Another agent 14:49: The page is up\.\s*Merged into one queued message$/)])
+    expect(await look(row(p, plain['3 messages']).locator('.relayed-part b').first())).toEqual(grey)
     // Several are as quiet as one by itself: their lines are not taken for a table of names and what they are.
     const ink = (id: string) => row(p, id).locator('.relayed').evaluate((el) => [...new Set([...el.querySelectorAll('*')].filter((e) => !e.closest('a') && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => getComputedStyle(e).color))])
     const quiet = await ink(plain['Another agent'])
@@ -321,7 +326,7 @@ check('a name that comes late stands in its place and leads to its thread, and n
     await atRest(p, '.chat-history')
     const tops = () => p.locator('.chat-history [id^="m-"]').evaluateAll((all) => all.map((e) => [e.id, e.getBoundingClientRect().top, e.getBoundingClientRect().height])), before = await tops()
     expect(await words(line(p, id))).toBe('Another agent The spade is in the shed.')
-    expect(await words(row(p, many).locator('.relayed-part').first())).toBe('CLI 14:40: The rake is new.')
+    expect(await words(row(p, many).locator('.relayed-part').first())).toBe('Another agent 14:40: The rake is new.')
     await shed.startThread({ name: 'Garden shed' })
     await expect.poll(() => words(line(p, id))).toBe('Garden shed The spade is in the shed.')
     expect(await words(row(p, many).locator('.relayed-part').first())).toBe('Garden shed 14:40: The rake is new.')

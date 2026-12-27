@@ -72,16 +72,13 @@
   .author {
     font-weight: var(--fw-semibold);
   }
-  .message-head > .writer-thread {
-    position: relative;
-  }
   /* As tall as a finger, also when only its icon is left. */
   .message-head > .writer-thread::after {
     content: '';
     position: absolute;
     inset: -12px -8px;
   }
-  .message-head > :not(.author, .writer-thread, .message-time) {
+  .message-head > :not(.author, .message-time) {
     align-self: center;
   }
   .message-head .avatar.inline,

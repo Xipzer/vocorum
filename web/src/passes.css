@@ -85,13 +85,6 @@
 .pass-talk {
   padding: 2px 16px 2px var(--gutter);
 }
-.pass-talk .steps:not(.open) > b {
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .pass-told p {
   margin: 0;
 }

@@ -82,13 +82,13 @@ for (const theme of ['vocorum', 'dark', 'ash', 'onyx'] as const) {
       await red.hover()
       await p.waitForTimeout(250)
       expect(await red.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual(['rgba(255, 0, 0, 0.3)', 'rgb(255, 0, 0)'])
-      // In the message that mentions him the pill underlines instead of filling.
+      // In the message that mentions him too.
       const mine = p.locator('.message', { hasText: 'Handed to' }).last()
       expect(await mine.evaluate((el) => el.classList.contains('mentioned'))).toBe(true)
       const inMine = mine.locator('.channel-chip').first()
       await inMine.hover()
       await p.waitForTimeout(250)
-      expect(await inMine.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).textDecorationLine])).toEqual([user!.bg, 'underline'])
+      expect(await inMine.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).textDecorationLine])).toEqual([hover, 'none'])
       if (process.env['PILL_SHOTS']) {
         await p.mouse.move(0, 0)
         await p.waitForTimeout(250)

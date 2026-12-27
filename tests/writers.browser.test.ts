@@ -169,14 +169,14 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message o
     await page.evaluate((on) => document.documentElement.style.setProperty('--chat-font', on ? '20px' : ''), big)
     if (shots) await page.locator('.message', { hasText: said }).screenshot({ path: path.join(shots, `line-${width}.png`) })
     await expect.poll(() => head.evaluate((e, width) => {
-      const middle = (one: Element) => { const r = one.getBoundingClientRect(); return Math.round(r.top + r.height / 2) }
+      const middle = (one: Element) => { const r = one.getBoundingClientRect(); return Math.round(r.top + r.height / 2) }, from = e.querySelector('.writer-thread')!
       const name = e.querySelector('.author')!
       const parts = [...e.children].filter((one) => one.getClientRects().length).map(middle)
       return {
         width, inside: e.scrollWidth <= e.clientWidth, cut: name.scrollWidth > name.clientWidth, line: e.getBoundingClientRect().height < 30,
-        apart: Math.max(...parts) - Math.min(...parts) <= 2, feet: middle(e.querySelector('.writer-thread span')!) - middle(e.querySelector('.message-time')!),
+        apart: Math.max(...parts) - Math.min(...parts) <= 2, beside: [from, ...from.children].map((one) => middle(one) - middle(e.querySelector('.bot-tag')!)),
       }
-    }, width)).toEqual({ width, inside: true, cut: false, line: true, apart: true, feet: 0 })
+    }, width)).toEqual({ width, inside: true, cut: false, line: true, apart: true, beside: [0, 0, 0] })
   }
   // A name that takes the whole line: the thread keeps its icon, which a finger still hits, clear of the time.
   await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: 'Second PC in the garden workshop' })
@@ -193,7 +193,7 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message o
         const [name, from, time] = ['.author', '.writer-thread', '.message-time'].map((one) => e.querySelector(one)!.getBoundingClientRect()), icon = e.querySelector('.writer-thread svg')!.getBoundingClientRect()
         const hit = (y: number) => document.elementFromPoint(icon.left + icon.width / 2, y)?.closest('.writer-thread') !== null
         return { line: name!.height < 30, icon: icon.width, clear: icon.right <= time!.left && time!.right <= e.getBoundingClientRect().right + 0.5, finger: hit(from!.top - 8) && hit(from!.bottom + 8) }
-      })).toEqual({ line: true, icon: 14, clear: true, finger: true })
+      })).toEqual({ line: true, icon: 12, clear: true, finger: true })
       // One line, beside its picture, and as high as the line of words after it.
       expect(await reply.evaluate((e) => {
         const name = e.getBoundingClientRect(), face = e.parentElement!.querySelector('.avatar')!.getBoundingClientRect(), whole = e.parentElement!.getBoundingClientRect()

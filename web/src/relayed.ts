@@ -9,8 +9,8 @@ import { agentWords } from './text.ts'
 /** `words`: all of it. `first`: what its line begins with. `thread`, `from`: where from, and who wrote, as the message itself says it. `count`: of several taken together,
  *  with each of them (`parts`) and the `thread` they are all from, `at` the time of the last. */
 export type Relayed = { words: string; first: string; thread?: string; at?: string; from?: string; count?: number; parts?: Part[] }
-/** One of several: whose it is as it is written there, its words, and the thread it is from with the time (moment.ts). */
-export type Part = { who: string; words: string; thread?: string; at: string }
+/** One of several: whose it is as it is written there, no name for an agent's, its words, and the thread it is from with the time (moment.ts). */
+export type Part = { who?: string; words: string; thread?: string; at: string }
 const PREFIX = 'kimaki-send-v2:'
 // A person's words written out have his name there: they are no agent's.
 const WRITTEN = /^-# » (?:\*\*CLI(?: \([^)\n]*\))?:\*\*|Queued message\b|Merged (\d+) queued messages)/
@@ -19,7 +19,7 @@ const EACH = /^-# (\*\*[^*\n]+\*\*) (?=(\d\d?:\d\d): )/m
 
 function several({ id, content }: Message, count: number): Pick<Relayed, 'thread' | 'at' | 'parts'> {
   const [, ...cut] = content.split(EACH), parts: Part[] = []
-  for (let i = 0; i < cut.length; i += 3) parts.push({ who: cut[i]!, words: agentWords(`-# » ${cut[i + 2]!.trimEnd()}`, true), thread: threadOf(cut[i + 2]!), at: momentAt(cut[i + 1]!, id) })
+  for (let i = 0; i < cut.length; i += 3) parts.push({ who: /^\*\*CLI\b/.test(cut[i]!) ? undefined : cut[i], words: agentWords(`-# » ${cut[i + 2]!.trimEnd()}`, true), thread: threadOf(cut[i + 2]!), at: momentAt(cut[i + 1]!, id) })
   // Words that look like the beginning of one: which is whose is not known then.
   if (parts.length !== count) return {}
   return { parts, ...(parts.every((part) => part.thread === parts[0]!.thread) && { thread: parts[0]!.thread, at: parts.at(-1)!.at }) }

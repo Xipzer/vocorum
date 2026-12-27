@@ -68,7 +68,13 @@ if (root) {
     if (Math.hypot(at.x - from.x, at.y - from.y) > 6) keys(false)
   }, heard)
   listen(window, 'wheel', () => keys(false), heard)
+  // What a key presses looks pressed until it is up, where the browser does that for buttons alone: a pill in a text.
+  let down: Element | null = null
+  const up = () => { down?.removeAttribute('data-down'); down = null }
+  addEventListener('keyup', up, true)
+  addEventListener('blur', up, true)
   addEventListener('keydown', (e) => {
+    if (e.target instanceof Element && (e.key === 'Enter' || e.key === ' ') && e.target.matches('.mention')) (down = e.target).setAttribute('data-down', '')
     if (works(e)) key = true
     if (!moves(e)) return
     from = at
