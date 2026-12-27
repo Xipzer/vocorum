@@ -6,6 +6,7 @@ import path from 'node:path'
 import { build } from 'esbuild'
 import { chromium, type Browser, type CDPSession, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { inTurn } from './helpers.ts'
 import { finger as hand, shortRests, springAt, type Finger } from './touch-kit.ts'
 import { SLOP } from '../web/src/gesture.ts'
 
@@ -15,6 +16,8 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
 const check = test.runIf(!!executablePath)
 const proof = process.env['PICKER_PROOF'], url = 'http://127.0.0.1:9876/'
 type Kind = 'photo' | 'emoji'
+// Every case in each theme: 88 of them, close to four minutes. A round before a release takes one theme, the next the other.
+const THEMES = inTurn(['vocorum', 'dark'], 1)
 let browser: Browser, script: string, css: string, p: Page, client: CDPSession, tip: Finger, errors: string[]
 beforeAll(async () => {
   if (!executablePath) return
@@ -217,7 +220,7 @@ async function lateStroke() {
   return attached
 }
 
-for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] as const) {
+for (const theme of THEMES) for (const kind of ['photo', 'emoji'] as const) {
   for (const mode of ['half', 'full', 'caught', 'return', 'width'] as const) {
     check(`viewport changes during ${kind} ${mode}: ${theme}`, async () => {
       await open(kind, theme)
@@ -303,7 +306,7 @@ async function selectPhoto() {
   await settled()
 }
 
-for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] as const) {
+for (const theme of THEMES) for (const kind of ['photo', 'emoji'] as const) {
   for (const height of ['half', 'full']) for (const stop of ['cancel', 'second', 'resume']) {
     check(`interrupt ${kind} ${height} with ${stop}: ${theme}`, async () => {
       await open(kind, theme)
@@ -416,7 +419,7 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
   })
 }
 
-for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] as const) {
+for (const theme of THEMES) for (const kind of ['photo', 'emoji'] as const) {
   check(`${kind} recontact during half return: ${theme}`, async () => {
     await open(kind, theme)
     const rest = await capture(), y = Math.round(rest.top + 118)

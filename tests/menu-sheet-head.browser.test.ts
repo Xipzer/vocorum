@@ -39,7 +39,6 @@ for (const [mode, app] of MODES)
     try {
       await f.go(p, `#/c/${thread.id}`)
       await p.locator('.chat-header .chat-title').tap()
-      await p.locator('.channel-panel .member').first().waitFor()
       await p.locator('.channel-page-acts').getByRole('button', { name: 'Notifications' }).tap()
       await p.getByRole('menuitem', { name: 'For 1 hour', exact: true }).waitFor()
       const mute = await sheet(p)

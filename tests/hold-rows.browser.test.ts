@@ -209,6 +209,8 @@ for (const [mode, size] of MODES) for (const [look_, storage] of THEMES) for (co
       await p.keyboard.press('Escape')
       await expect.poll(() => menu(p).count()).toBe(0)
       await p.waitForTimeout(300)
+      // The page's clock stands for the two looks: an age that turns from "now" into "1m" is no movement.
+      await p.evaluate(() => { const now = Date.now(); Date.now = () => now })
       const still = await look(row)
       await dragRow(row, -140)
       await p.waitForTimeout(400)
