@@ -10,8 +10,10 @@ import { Client, GatewayIntentBits } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX, HttpError } from '../src/auth.ts'
+import type { Viewer } from '../src/client-api.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
+import { StepUp } from '../src/step-up.ts'
 import { AWAY_MS, IDLE_MS, TOTAL_MS } from '../src/terminal.ts'
 import { typed as isTyped } from '../src/terminal-typed.ts'
 import { LOGIN, memberDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
@@ -403,6 +405,18 @@ test('no shell without a confirm of its own: none, one that was used, an old one
   expect((await priv(url)).json().session).toBeNull()
 })
 
+// An app signs the purpose itself. A passkey in a browser does not, so there this one check is all there is.
+test('a passkey in a browser confirms the one thing it was asked for', async () => {
+  const login = vi.fn(async () => ({ device: { id: 'laptop' } })), origin = 'https://hub.home.arpa'
+  const step = new StepUp({ auth: { loginOptions: async () => ({ challengeId: 'one' }), login } } as unknown as Hub)
+  const v = { device: { id: 'laptop', kind: 'browser' } } as unknown as Viewer
+  await step.options(v, 'terminal:desk', origin)
+  await expect(step.confirmed(v, 'terminal-switch:desk', { challengeId: 'one' }, origin)).rejects.toMatchObject({ status: 400 })
+  expect(login).not.toHaveBeenCalled()
+  await step.options(v, 'terminal:desk', origin)
+  await step.confirmed(v, 'terminal:desk', { challengeId: 'one' }, origin)
+})
+
 test("over this computer's own address nothing opens, turns or streams, also with a good confirm and a good token", async () => {
   await ready()
   const reason = async (r: Response) => [r.status, ((await r.json()) as { reason?: string }).reason]
@@ -597,8 +611,22 @@ test('every open is told to his other devices, and not to the one it was opened 
   } finally { told.mockRestore() }
 })
 
+test('a device that was removed without a word to the terminal loses its shell at the next look', async () => {
+  await ready()
+  const before = { keyId, token, approval }
+  ;({ keyId, token, approval } = await app('phone'))
+  try {
+    const { session } = await shell(), open = hub.terminal['sessions']
+    await hub.store.revokeDevice(open.get(session)!.deviceId)
+    expect(open.has(session)).toBe(true)
+    await hub.terminal.sweep()
+    expect(open.has(session)).toBe(false)
+  } finally { ({ keyId, token, approval } = before) }
+})
+
 test('logging out on the device itself ends its shell at once', async () => {
   await ready()
+  const look = vi.spyOn(hub.terminal, 'sweep').mockResolvedValue()
   const before = { keyId, token, approval }
   ;({ keyId, token, approval } = await app('phone'))
   try {
@@ -606,7 +634,7 @@ test('logging out on the device itself ends its shell at once', async () => {
     expect((await priv('/client/auth/logout', { method: 'POST', json: {} })).status).toBe(200)
     // Without a sweep, and without the app closing its stream.
     expect(await s.ended()).toContain('Signed out on that device')
-  } finally { ({ keyId, token, approval } = before) }
+  } finally { look.mockRestore(); ({ keyId, token, approval } = before) }
 })
 
 test('a device signed out from another one leaves nothing open: its shell ends at once, and its code for a new device is no code any more', async () => {
@@ -623,9 +651,10 @@ test('a device signed out from another one leaves nothing open: its shell ends a
   const lost = (await list()).find((d) => d.name === 'desktop app')!
   // The one it let in says so.
   expect((await list()).find((d) => d.name === 'made on it')!.added_on).toBe(lost.id)
+  // Without the look every 15 seconds, which would end it too.
+  const look = vi.spyOn(hub.terminal, 'sweep').mockResolvedValue()
   expect((await priv(`/client/devices/${lost.id}`, { method: 'DELETE', bearer: laptop })).status).toBe(200)
-  // Without a sweep.
-  await waitFor(() => s.got.some((g) => typeof g === 'string' && g.includes('The device was removed')), { timeout: 2_000 })
+  await waitFor(() => s.got.some((g) => typeof g === 'string' && g.includes('The device was removed')), { timeout: 2_000 }).finally(() => look.mockRestore())
   expect((await enrol(open)).status).toBeGreaterThanOrEqual(400)
   expect((await priv(url)).status).toBe(401)
 })
