@@ -422,7 +422,8 @@ function ticking(on: boolean) {
   const fake = Date as unknown as { now(): number; held?: () => number }
   if (on && !fake.held) {
     fake.held = fake.now
-    fake.now = () => { vi.setSystemTime(++clock); return clock }
+    // Who took it as its own clock while it moved asks here ever after: from then on it only reads.
+    fake.now = () => { if (!fake.held) return Date.now(); vi.setSystemTime(++clock); return clock }
   } else if (!on && fake.held) {
     fake.now = fake.held
     delete fake.held
