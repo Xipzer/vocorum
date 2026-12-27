@@ -342,7 +342,8 @@ export async function setOutput(deviceId: string) {
 const soundsFrom = async (player: HTMLAudioElement, id: string) => { await (player as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(id).catch(() => {}) }
 /** The speaker he chose, and the system's own while that one is not there: pulled out in a call, it took the sound with it. */
 function keepsSounding(player: HTMLAudioElement, signal: AbortSignal) {
-  let from = ui.output
+  // What he chose may not be there as the call begins: then it already sounds from the system's.
+  let from = ''
   navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
     if (!ui.output || !canPickOutput) return
     const there = (await outputs()).some((o) => o.id === ui.output) ? ui.output : ''

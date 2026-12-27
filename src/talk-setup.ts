@@ -128,6 +128,15 @@ export function lacking(at: TalkPaths, strength: TalkStrength): number {
   return strength === 'best' ? light + lacksOfBest(at.best, hasOwnVoice(at)) : light
 }
 
+/** The room there is for it: what came of a download that broke off is room it has already. */
+export function roomFor(paths: HubPaths, at: TalkPaths): number {
+  const { bavail, bsize } = fs.statfsSync(paths.root)
+  let came = 0
+  for (const dir of [at.models, at.best]) if (fs.existsSync(dir)) for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true }))
+    if (entry.isFile() && entry.name.endsWith('.part')) came += fs.statSync(path.join(entry.parentPath, entry.name), { throwIfNoEntry: false })?.size ?? 0
+  return bavail * bsize + came
+}
+
 /** Why the service cannot run, or null. `wanted`: where another version than this one names its packages. */
 export function talkReadiness(paths: HubPaths, wanted?: string): string | null {
   const at = talkPaths(paths)
@@ -366,10 +375,9 @@ async function serviceOf(paths: HubPaths) {
 export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, strength = strengthOf(talkPaths(paths)), replace = false, service = true, say, got = () => {} }: { agree: (terms: string) => Promise<boolean>; strength?: TalkStrength; replace?: boolean; service?: boolean; say: (line: string) => void; got?: (share: number) => void }): Promise<{ service: string; slow: string | null } | null> {
   const at = talkPaths(paths)
   // What is there already needs no room.
-  const { bavail, bsize } = fs.statfsSync(paths.root)
-  const lacks = lacking(at, 'light')
-  const obstacles = talkObstacles(lacks ? { free: bavail * bsize, lacks } : {})
-  if (strength === 'best') obstacles.push(...[bestObstacle(await card(), runsBest(at)), roomForBest(at, bavail * bsize)].filter((o) => o !== null))
+  const free = roomFor(paths, at), lacks = lacking(at, 'light')
+  const obstacles = talkObstacles(lacks ? { free, lacks } : {})
+  if (strength === 'best') obstacles.push(...[bestObstacle(await card(), runsBest(at)), roomForBest(at, free)].filter((o) => o !== null))
   if (obstacles.length) throw new Error(obstacles.join('\n'))
   await checkBot(paths, replace)
   if (!(await reload(config, paths))) throw new Error('The hub is not running. Start it (vocorum restart), then run this again.')

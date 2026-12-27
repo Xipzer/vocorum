@@ -14,7 +14,7 @@ import { stillRuns, thisProcess } from './folder-owner.ts'
 import { carried, keptOn, WAITS, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
 import { notWanted } from './not-wanted.ts'
 import { BEST_COST, bestObstacle, card } from './talk-best.ts'
-import { chooseVoice, COST, hasOwnBot, lacking, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
+import { chooseVoice, COST, hasOwnBot, lacking, roomFor, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
 import { VOICES } from './talk/voices.ts'
 import { writeWhole } from './whole-file.ts'
 
@@ -107,8 +107,7 @@ type Bots = Parameters<typeof hasOwnBot>[1]
 
 export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetupState> {
   const at = talkPaths(paths)
-  const { bavail, bsize } = fs.statfsSync(paths.root)
-  const free = bavail * bsize
+  const free = roomFor(paths, at), { bavail, bsize } = fs.statfsSync(paths.root)
   const progress = readProgress(paths)
   const loading = going(progress)
   const status = await talkStatus(paths)
@@ -125,7 +124,7 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, ...known }
   const strength = status.set_up ? (standsIn(at) ? 'light' : status.strength) : null
   // On a disk with no room at all it could not even write down why it stopped.
-  const waits = progress?.waits ?? (progress && !progress.failed && free < 50e6 ? 'room' : undefined)
+  const waits = progress?.waits ?? (progress && !progress.failed && bavail * bsize < 50e6 ? 'room' : undefined)
   if (progress && waits) return { state: 'failed', strength: progress.strength, percent: progress.percent ?? 0, why: `${WAITS[waits]}.`, ...waited({ ...progress, waits }), ...known }
   if (progress) {
     const why = progress.failed ?? 'It was broken off. Try again: it goes on where it stopped.'

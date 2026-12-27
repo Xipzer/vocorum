@@ -508,6 +508,26 @@ test.skipIf(!ready)('a thread beside its channel has the headphones too', async 
   await context.close()
 }, 60_000)
 
+test.skipIf(!ready)('the speaker he chose is not there as a talk begins: it sounds from it once it is', async () => {
+  const { context, page } = await open('desktop')
+  await page.evaluate(() => localStorage.setItem('voice:output', 'headset'))
+  await page.reload()
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
+  await page.evaluate(() => {
+    let there = false
+    const sinks: string[] = []
+    HTMLMediaElement.prototype.setSinkId = async (id: string) => { if (id && !there) throw new DOMException('gone', 'NotFoundError'); sinks.push(id) }
+    navigator.mediaDevices.enumerateDevices = async () => (there ? [{ kind: 'audiooutput', deviceId: 'headset', label: 'Headset' }] : []) as MediaDeviceInfo[]
+    Object.assign(window, { sinks, plug: () => { there = true; navigator.mediaDevices.dispatchEvent(new Event('devicechange')) } })
+  })
+  await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+  await page.locator('.call-bubble-face').waitFor()
+  await page.waitForTimeout(1000)
+  await page.evaluate(() => Reflect.get(window, 'plug')())
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'sinks'))).toEqual(['headset'])
+  await context.close()
+}, 60_000)
+
 test.skipIf(!ready)('a headset taken off in a talk: it goes on with the microphone and the speaker that are there', async () => {
   const { context, page } = await open('desktop')
   await page.evaluate(() => localStorage.setItem('voice:output', 'headset'))
