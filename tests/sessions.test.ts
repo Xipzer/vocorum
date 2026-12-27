@@ -186,6 +186,17 @@ describe('deriveState', () => {
     for (const lead of ['Why? It was dark.', 'Why now? It was dark.', 'It was dark.']) expect(ask(`${lead}\n\n${does}`)).toBe(does)
   })
 
+  test('a question taken out of a message shows no password whose name stands in the paragraph before, and no code', () => {
+    const report = 'The lamp is built and tested in both rooms, and the old one is in its box again, with the cable and the two screws that were left over from the first try.'
+    const said = (words: string) => {
+      const sent = bot('', { components: buttons('Keep', 'New') })
+      const named = deriveState([owner('go'), bot(`<@${OWNER}> ${words}`), sent], OWNER, { now: NOW }).ask!, alone = deriveState([owner('go'), bot(words), sent], OWNER, { now: NOW }).ask!
+      return [named.text, alone.before]
+    }
+    for (const words of said(`${report}\n\nAPI_KEY=\n\ntulipGarden77x Keep, or shall I make a new one?`)) expect(words).toBe('•••••• Keep, or shall I make a new one?')
+    for (const words of said(`${report} Shall I go on with it?\n\n\`\`\`sql\nselect 1\n\nselect * from t where a = ? and Keep it for now?\n\nend\n\`\`\`\n\nNo hurry.`)) expect(words).toMatch(/^Shall I go on with it\? The lamp is built/)
+  })
+
   test('disabled buttons do not wait', () => {
     const disabled = [{ type: 1, components: [{ type: 2, style: 3, label: 'Commit', custom_id: 'c', disabled: true }] }]
     expect(deriveState([owner('go'), bot(`Done\n${FOOTER}`, { components: disabled })], OWNER, { now: NOW }).state).toBe('done')

@@ -277,8 +277,10 @@ const askedIn = (part: string) => part.split(/(?<=[.!?…]["”’)\]]*)\s+/).fi
 /** What a message says to one who reads only its question, whole: what it asks, then where it tells him about one of its
  *  buttons; without a question that alone; else its last words. */
 function askingWords(content: string, labels: string[]) {
-  // Spoilers are covered in the whole text first: one can run over several paragraphs.
-  const parts = hideSpoilers(content.replace(FOOTER, '')).split(/\n\s*\n/).map(plainText).filter(Boolean)
+  // Covered in the whole text first: a spoiler can run over several paragraphs, and a password stand in the one after its
+  // name. A block of code is left out as everywhere: taken apart at an empty line, it would be words.
+  const covered = hideSpoilers(displayText(cutText(content.replace(FOOTER, ''), PLAIN_MAX))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n')
+  const parts = covered.split(/\n\s*\n/).map(plainText).filter(Boolean)
   const about = parts.findLast((part) => labels.some((label) => part.includes(label))), asks = parts.flatMap((part) => askedIn(part) ?? []).at(-1)
   const words = about ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? ''
   // One that asks by itself stays as it was written, unless its question would be cut off.
