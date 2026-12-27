@@ -101,10 +101,22 @@ export async function fillSurfaces(f: Fold) {
   const forum = await guild.channels.create({ name: 'ideas', type: ChannelType.GuildForum, availableTags: [{ name: 'bug' }, { name: 'docs' }] })
   await forum.threads.create({ name: 'Dark mode for the docs', message: { content: 'Too bright at night.' } })
   const quiet = await guild.channels.create({ name: 'quiet', type: ChannelType.GuildText, parent: kimaki.parentId! }) as TextChannel
+
+  // Names and words of people who are not English, so that every walk has them: from right to left, marks above and below, no
+  // spaces, one word wider than a phone, emoji alone. All of an app's words in one such script: other-scripts-walk.
+  const abroad = await guild.channels.create({ name: 'تقرير-المرفأ', type: ChannelType.GuildText, parent: kimaki.parentId! }) as TextChannel
+  const sara = await hub.twin.createUser({ username: 'sara', globalName: 'שרה כהן' })
+  await hub.twin.addGuildMember({ guildId: guild.id, userId: sara })
+  await hub.twin.simulateUserMessage({ channelId: abroad.id, userId: sara, content: 'راجع الملف `main.ts` قبل الإصدار 2.0، شكرا!\n- الجِسْر\n- المنارة' })
+  await abroad.send({ content: 'ไฟที่ท่าเรือติดแล้ว ผู้ใหญ่อยู่ที่นั่น', files: [new AttachmentBuilder(pdf(1), { name: 'تقرير المرفأ.pdf' })] })
+  const threads = []
+  for (const name of ['港口报告和码头的时间表', 'ผู้ใหญ่ที่ท่าเรือ ญี่ปุ่น', 'Donaudampfschifffahrtsgesellschaftskapitänsmütze', '👨‍👩‍👧‍👦 🇯🇵']) threads.push(await abroad.threads.create({ name }))
+  await threads[0]!.send('港口报告已经发布，请看时间表。\n-# *harbour ⋅ main ⋅ 3m 11s ⋅ 62% ⋅ claude-opus-5-6#high ⋅ build*')
+  await abroad.send(`التقرير في ${threads.map((t) => `<#${t.id}>`).join(' و')}`)
   await seedUsage(f)
   await hub.search.flush()
   await hub.events.flush()
-  return { cards, pier, mill, queue, locked, mine, lounge, forum, quiet, ask }
+  return { cards, pier, mill, queue, locked, mine, lounge, forum, quiet, abroad, ask }
 }
 export type Filled = Awaited<ReturnType<typeof fillSurfaces>>
 
@@ -263,6 +275,9 @@ export const SURFACES: Surface[] = [
     await press(message(at, 'Which parts go out?').getByRole('button', { name: 'Other…' }))
     await dialog(at, 'Your answer').waitFor()
     await look('Dialog, a bot’s form')
+  } },
+  { name: 'a chat in other languages', walk: async (at) => {
+    await chat(at, at.s.abroad.id); await message(at, 'التقرير في').waitFor(); await at.look('Chat, in other languages')
   } },
   { name: 'delete a message', walk: async (at) => {
     await chat(at, at.f.demo.website.id)
