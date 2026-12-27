@@ -27,7 +27,7 @@ for (const [name, size, how] of SIZES) test.skipIf(!behaviour || !calls)(`nothin
     await act()
     await there()
     await p.waitForTimeout(700)
-    const { found: all, frames } = await leaps(p)
+    const { found: all, frames } = await leaps(p, 11)
     // Fewer than this and nobody looked.
     expect(frames).toBeGreaterThan(10)
     if (process.env['LEAP_OUT']) fs.appendFileSync(process.env['LEAP_OUT'], `${name} ${what} ${frames}\n`)

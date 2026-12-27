@@ -48,7 +48,7 @@ const step = async (p: Page, what: string, run: () => Promise<unknown>, near?: s
   await watchLeaps(p, '.app > .chat .chat-history > div > *, .app > .chat > .chat-foot, .app > .chat > .chat-header', true)
   await run()
   await p.waitForTimeout(700)
-  const { found, frames } = await leaps(p)
+  const { found, frames } = await leaps(p, 11)
   expect(frames, what).toBeGreaterThan(10)
   for (const l of found) seen.push(`${what}: ${l.x} ${l.y} px, ${l.count}, ${l.what}`)
 }

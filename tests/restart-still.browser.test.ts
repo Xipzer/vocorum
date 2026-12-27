@@ -109,7 +109,7 @@ for (const { size, some } of inTurn(CASES, 2))
       await new Promise((done) => setTimeout(done, 1500))
       const moved: Array<Leap & { scene: string }> = [], failed: string[] = []
       for (const { scene, p } of on) {
-        const seen = await leaps(p)
+        const seen = await leaps(p, 21)
         moved.push(...seen.found.map((l) => ({ scene: scene.name, ...l })))
         failed.push(...(await p.evaluate(() => (window as unknown as { failed: string[] }).failed)).map((words) => `${scene.name}: ${words}`))
         expect(seen.frames, `${scene.name}: too few pictures to see a move in`).toBeGreaterThan(20)

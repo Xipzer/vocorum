@@ -48,7 +48,7 @@ for (const [name, size, touch] of SIZES) {
     await watchLeaps(p, within)
     await go()
     await p.waitForTimeout(LATE * 2 + 500)
-    const seen = await leaps(p)
+    const seen = await leaps(p, 11)
     expect(seen.frames, `${name}: ${what}, frames read`).toBeGreaterThan(10)
     expect.soft(seen.found.map((l) => `${l.x}, ${l.y} px at ${l.at} ms: ${l.what}`).join('\n'), `${name}: ${what}`).toBe('')
   }

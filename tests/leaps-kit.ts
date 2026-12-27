@@ -29,16 +29,19 @@ export async function answers<T>(what: string, ms: number, work: Promise<T>): Pr
 }
 
 /** What leapt since. The eye is tried at the end of every watch, in the same page: a leap of the kit's own must be found, or
- *  this fails. An eye that never opened finds nothing, and that looked like a page in which all is well. */
-export async function leaps(page: Page) {
-  const { found, frames, open } = await answers('The eye for leaps was shut, the page hangs', 20_000, page.evaluate(async () => {
-    const s = (window as unknown as { leaps: State }).leaps, planted = document.createElement('i'), frames = s.frames
+ *  this fails. An eye that never opened finds nothing, and that looked like a page in which all is well. `least`: it looks on
+ *  until it has seen that many frames. A computer at its limit draws a few in the time in which another draws forty. */
+export async function leaps(page: Page, least = 0) {
+  const { found, frames, open } = await answers('The eye for leaps was shut, the page hangs', 30_000, page.evaluate(async (least) => {
+    const s = (window as unknown as { leaps: State }).leaps, planted = document.createElement('i')
     planted.dataset['planted'] = ''
     planted.style.cssText = 'background: rgb(1 1 1); position: fixed; left: 8px; top: 8px; width: 8px; height: 8px; z-index: 2147483647; pointer-events: none; transition: none; animation: none'
-    document.body.append(planted)
     // A page that is hidden draws none.
     let blind = false
     const frame = () => new Promise<void>((done) => { const none = setTimeout(() => { blind = true; done() }, 3000); requestAnimationFrame(() => { clearTimeout(none); done() }) })
+    for (const since = performance.now(); s.frames < least && !blind && performance.now() - since < 10_000;) await frame()
+    const frames = s.frames
+    document.body.append(planted)
     for (let n = 0; n < 60 && !s.open && !blind; n++) {
       planted.style.top = `${n % 2 ? 8 : 48}px`
       for (let i = 0; i < 5 && !s.open && !blind; i++) await frame()
@@ -46,7 +49,7 @@ export async function leaps(page: Page) {
     planted.remove()
     s.stop()
     return { found: s.found, frames, open: s.open }
-  }))
+  }, least))
   if (!frames || !open) throw new Error(`The eye for leaps was shut: ${frames ? 'it did not find the leap planted for it' : 'it looked at no frame'}. What it did not find proves nothing.`)
   return { found, frames }
 }

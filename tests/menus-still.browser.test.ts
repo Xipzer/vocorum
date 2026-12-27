@@ -166,7 +166,7 @@ for (const { size, surface } of inTurn(CASES, 3))
   test.skipIf(!ready)(`${size.id}, ${surface.name}: nothing leaps as it loads or at a press`, async () => {
     const found: Array<{ press: string } & Leap> = [], missed: string[] = [], pressed = new Set<string>()
     // An eye that never opened finds nothing either.
-    const say = async (press: string, page: Page) => { const { found: all, frames } = await leaps(page); expect(frames, press).toBeGreaterThan(9); for (const l of all) found.push({ press, ...l }) }
+    const say = async (press: string, page: Page) => { const { found: all, frames } = await leaps(page, 10); expect(frames, press).toBeGreaterThan(9); for (const l of all) found.push({ press, ...l }) }
     let p: Page | null = null
     const open = async (watch: boolean) => {
       const page = await app(size)
