@@ -76,6 +76,7 @@ test('Talk: the strength that suits this computer, and no row where neither runs
 })
 
 test('one press begins all of it; what he turns off himself is not raised again', async () => {
+  expect((await owner.json('/client/state')).features).toContain('extras')
   // A test's hub makes none; here it is one of the rows.
   chooseBackup(t.paths, 'here')
   const before = await owner.json('/client/setup/extras') as Extra[]
