@@ -45,6 +45,10 @@ pub fn open_now(_app: &tauri::AppHandle, target: &str) -> Result<(), String> {
   Err("No program on this computer opens it".into())
 }
 
+/// The program's name in an AppImage's <root>/usr/bin.
+#[cfg(any(target_os = "linux", test))]
+const APP: &str = env!("CARGO_PKG_NAME");
+
 /// Where the AppImage this app runs from is unpacked: <root>/usr/bin/<app>, with its starter in <root>.
 #[cfg(target_os = "linux")]
 fn unpacked() -> Option<std::path::PathBuf> {
@@ -78,14 +82,21 @@ pub fn computers_own(command: &mut std::process::Command) {
   }
 }
 
-/// A variable as the computer had it: without the parts below `root`, or gone when nothing else was in it.
+/// Below a folder an AppImage of this app is unpacked in.
+#[cfg(any(target_os = "linux", test))]
+fn in_ours(path: &str) -> bool {
+  std::path::Path::new(path).ancestors().any(|root| root.join("AppRun").exists() && root.join("usr/bin").join(APP).is_file())
+}
+
+/// A variable as the computer had it: without the parts below `root`, or gone when nothing else was in it. An update
+/// starts the new AppImage out of the old one, whose folders then stand behind its own: those go as well.
 /// The few the AppImage sets to something other than its own folders go by name.
 #[cfg(any(target_os = "linux", test))]
 fn own(root: &str, name: &str, value: &str) -> Option<String> {
   if matches!(name, "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD" | "GTK_THEME") || name.starts_with("GST_") {
     return None;
   }
-  let below = |part: &str| part.strip_prefix(root).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+  let below = |part: &str| part.strip_prefix(root).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')) || part.starts_with('/') && in_ours(part);
   if !value.split(':').any(below) {
     return Some(value.into());
   }
@@ -115,5 +126,24 @@ mod tests {
     ] {
       assert_eq!(own(root, name, value).as_deref(), kept, "{name}");
     }
+  }
+
+  #[test]
+  fn what_the_appimage_before_an_update_put_there_goes_too() {
+    let folder = crate::kept::tests::Folder::new("outside-updated");
+    let folder = folder.0.to_str().unwrap();
+    let unpacked = |name: &str, app: &str| {
+      let root = format!("{folder}/{name}");
+      std::fs::create_dir_all(format!("{root}/usr/bin")).unwrap();
+      std::fs::write(format!("{root}/AppRun"), "").unwrap();
+      std::fs::write(format!("{root}/usr/bin/{app}"), "").unwrap();
+      root
+    };
+    let (now, before, another) = (unpacked("now", super::APP), unpacked("before", super::APP), unpacked("another", "editor"));
+    let kept = |value: String| own(&now, "XDG_DATA_DIRS", &value);
+    assert_eq!(kept(format!("{now}/usr/share/:/usr/share:{before}/usr/share/:{before}/usr/share:/opt/share:")).as_deref(), Some("/usr/share:/opt/share"));
+    assert_eq!(kept(format!("{before}/usr/share")), None);
+    // Another program's stays.
+    assert_eq!(kept(format!("{another}/usr/share:/usr/share")), Some(format!("{another}/usr/share:/usr/share")));
   }
 }
