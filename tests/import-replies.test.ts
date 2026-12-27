@@ -100,3 +100,25 @@ test('a table by the words in it, a file by its name, a line of Discord\'s own b
     [drawn(1, '', { components: table('one') }), drawn(3, '', file('my pots.png'))],
   )).toEqual(new Set([post(0, '').id, post(2, '').id, post(4, '').id]))
 })
+
+test('what was deleted here stays away with all its parts, and hides nothing else', () => {
+  const left = (posts: Post[], here: Drawn[], gone: number[]) => {
+    const held = alreadyDrawn(posts, here, gone.map((seconds) => T + seconds * 1000))
+    return posts.filter((p) => !held.has(p.id)).map((p) => p.content)
+  }
+  const long = words(80), parts = [post(0, long.slice(0, 40).join('\n')), post(1, long.slice(40).join('\n'))]
+  // Its footer stands here still, nearer in time than itself.
+  const footer = '-# *main ⋅ 3s ⋅ model*'
+  expect(left([...parts, post(2, footer)], [drawn(2, footer)], [3])).toEqual([])
+  // Said while the hub was away, next to an answer that has its own post.
+  expect(left([post(0, 'The gate is shut.'), post(100, 'The roses are cut.')], [drawn(0, 'The gate is shut.')], [])).toEqual(['The roses are cut.'])
+  expect(left([post(10 * MIN, 'The roses are cut.')], [], [0])).toEqual(['The roses are cut.'])
+})
+
+test('progress, a pressed button and a page beside the thread do not come as lines of their own; an error does', () => {
+  const here = [drawn(0, '-# ┣ shell _Water the beds_')]
+  expect(comes([post(1, '-# Merged 2 queued messages'), post(2, '-# » **CLI (Vocorum):** User clicked: Yes'), post(3, 'Workspace · Bed plan · v2')], here)).toEqual([])
+  expect(comes([post(1, '-# ✗ The pump did not answer.')], here)).toEqual(['-# ✗ The pump did not answer.'])
+  // While the hub was away nothing of it is here.
+  expect(comes([post(900, 'Workspace · Bed plan · v2')], here)).toEqual(['Workspace · Bed plan · v2'])
+})

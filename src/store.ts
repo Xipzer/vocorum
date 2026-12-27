@@ -58,6 +58,9 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS mirrored_channels (channel_id TEXT PRIMARY KEY)',
   // Those of them somebody deleted here. Discord has them still: an import must not make them again.
   'CREATE TABLE IF NOT EXISTS deleted_channels (channel_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, at INTEGER NOT NULL)',
+  // What was written here, not on Discord, and somebody deleted here, in chats Discord has too: its copy there is not
+  // to come back (discord/replies.ts). None of its words are kept.
+  'CREATE TABLE IF NOT EXISTS deleted_own (message_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL)',
   // A picture per machine (its bot's avatar, its Discord server icon); files in media/.
   `CREATE TABLE IF NOT EXISTS machine_icons (
     machine TEXT NOT NULL,
@@ -674,7 +677,9 @@ export class HubStore {
   }
 
   // A message from Discord that somebody deleted here: a later import finds it on Discord still, and must leave it out.
-  async deletedHere(ids: readonly string[]) {
+  // One written here has its copy there under another id: its place is noted (deleted_own).
+  async deletedHere(ids: readonly string[], channelId?: string) {
+    if (channelId) await this.db.execute({ sql: "INSERT OR IGNORE INTO deleted_own (message_id, channel_id) SELECT value, ?1 FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM mirrored_channels WHERE channel_id = ?1) AND NOT EXISTS (SELECT 1 FROM message_origins WHERE origin = 'discord' AND message_id = CAST(value AS INTEGER))", args: [channelId, JSON.stringify(ids)] })
     await this.db.execute({ sql: "UPDATE message_origins SET origin = 'deleted' WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })
   }
 
@@ -1718,7 +1723,7 @@ const REMOVED_WITH_CHATS: Array<[string, string]> = [
   ['message_index', 'channel_id'], ['message_mentions', 'channel_id'], ['mention_dismissals', 'channel_id'],
   ['read_state', 'channel_id'], ['user_read_state', 'channel_id'], ['user_bookmarks', 'channel_id'],
   ['favourites', 'channel_id'], ['user_favourites', 'channel_id'], ['channel_overwrites', 'channel_id'],
-  ['schedules', 'channel_id'], ['hub_made', 'channel_id'], ['poll_ballots', 'channel_id'],
+  ['schedules', 'channel_id'], ['hub_made', 'channel_id'], ['deleted_own', 'channel_id'], ['poll_ballots', 'channel_id'],
   ['message_nonces', 'channel_id'], ['waiting_sends', 'channel_id'], ['opened_modals', 'channel_id'], ['output_views', 'channel_id'],
   ['user_output_views', 'channel_id'], ['jobs', 'thread_id'], ['retired_job_runs', 'thread_id'],
   ['user_left_threads', 'thread_id'], ['owed_alerts', 'channel_id'],

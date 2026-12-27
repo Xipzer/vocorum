@@ -2175,7 +2175,7 @@ export class ClientApi {
         if (!access.isCurrent(view)) throw stale()
       },
     })
-    await this.hub.store.deletedHere([messageId])
+    await this.hub.store.deletedHere([messageId], message.channelId)
   }
 
   private async deleteSelectedMessages(v: Viewer, channelId: string, ids: string[]) {
@@ -2202,7 +2202,7 @@ export class ClientApi {
       if (!access.isCurrent(view)) throw stale()
       return channel.guildId
     })
-    await this.hub.store.deletedHere(ids)
+    await this.hub.store.deletedHere(ids, channelId)
     await this.hub.twin.tellLocalMessageDeletes(channelId, guildId, ids)
     return { deleted_ids: ids }
   }

@@ -156,6 +156,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       .filter((r) => !theirs.has(String(r['id'])))
       .map((r) => ({ at: Date.parse(String(r['timestamp'])), typed: !hubBots.includes(String(r['authorId'])), type: Number(r['type']), content: String(r['content']), components: JSON.parse(String(r['components'])), embeds: JSON.parse(String(r['embeds'])), attachments: JSON.parse(String(r['attachments'])) }))
   }
+  const deletedOwn = async (channelId: string) => (await hubDb.execute({ sql: 'SELECT message_id FROM deleted_own WHERE channel_id = ?', args: [channelId] })).rows.map((r) => snowflakeTime(String(r['message_id'])))
   const cameFromDiscord = async (ids: string[]) => new Set((await hubDb.execute({ sql: "SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })).rows.map((r) => String(r['id'])))
   // Where the next run reads a thread from when a post was too new to say whether the hub's bot still draws it.
   const againFile = path.join(dir, 'read-again.json')
@@ -271,7 +272,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         const old = (m: Message) => together?.bot.id === m.author.id && snowflakeTime(m.id) < together.since
         const known = works ? await hubIds(c.id) : new Set<string>()
         const posts = works ? [...seen.values(), ...fresh].filter((m) => m.author.bot === true && !old(m) && machineBots.has(m.author.id) && !known.has(m.id)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) })) : []
-        const stays = posts.length ? alreadyDrawn(posts, await drawn(c.id, Math.min(...posts.map((m) => snowflakeTime(m.id))) - LATE)) : new Set<string>()
+        const stays = posts.length ? alreadyDrawn(posts, await drawn(c.id, Math.min(...posts.map((m) => snowflakeTime(m.id))) - LATE), await deletedOwn(c.id)) : new Set<string>()
         const waiting = posts.filter((m) => !stays.has(m.id) && Math.abs(Date.now() - snowflakeTime(m.id)) <= REPLY_WINDOW).map((m) => m.id)
         const next = waiting.length ? String(BigInt(waiting.reduce(before)) - 1n) : null
         // What waited in an earlier run goes over in this one: until it has, a run that is cut off is begun from there again.

@@ -36,6 +36,9 @@ const REPEATED = /^\s*(?:-# )?» (?:\*\*(.*?):\*\*)?/
 // What the bot says under a repeated prompt.
 const UNDER = /^(?:Queued\b|No longer queued|Removed from queue|Merged into|News, |from )/
 
+// What each side shows its own way: a pressed button, a page put beside the thread.
+const OWN_WAY = /^(?:User clicked: |Workspace · )[^\n]*$/
+
 // What a status line is about, without its numbers: "thinking · 6s" ends as "thought · 34s".
 function kindOf(line: string) {
   if (/^[┣◼]/.test(line)) return 'tool'
@@ -69,8 +72,8 @@ function read(m: Shown) {
   return { words: words.join('\n'), status: status.join('\n'), kinds: new Set(status.length || words.length ? status.map(kindOf) : ['nothing']), repeats, fromHub, long: text.length > CUT_FROM }
 }
 
-/** The ids of those posts the hub holds already. */
-export function alreadyDrawn(posts: Post[], here: Drawn[]): Set<string> {
+/** The ids of those posts the hub holds already, or held: `gone` is when somebody deleted something written here. */
+export function alreadyDrawn(posts: Post[], here: Drawn[], gone: number[] = []): Set<string> {
   const held = new Set<string>()
   // `left`: the lines no post was found in yet.
   const drawn = here.map((m) => {
@@ -124,8 +127,12 @@ export function alreadyDrawn(posts: Post[], here: Drawn[]): Set<string> {
     if (!p.written) {
       if (drawn.some((d) => !d.typed && near(p, d))) held.add(p.id)
     } else if (!p.words) {
+      // How far it is, not what it says: each side words that its own way. Only an error is worth its own look.
       const has = (kind: string) => drawn.some((d) => !d.typed && near(p, d) && d.kinds.has(kind))
-      if ([...p.kinds].every(has) || (p.status && drawn.some((d) => !d.typed && d.status === p.status && late(p, d)))) held.add(p.id)
+      const beside = p.kinds.has('✗') ? [...p.kinds].every(has) : drawn.some((d) => !d.typed && near(p, d))
+      if (beside || (p.status && drawn.some((d) => !d.typed && d.status === p.status && late(p, d)))) held.add(p.id)
+    } else if (OWN_WAY.test(p.words)) {
+      if (drawn.some((d) => !d.typed && near(p, d))) held.add(p.id)
     } else if (p.fromHub) {
       // Typed in the hub, and changed since or said aloud: its words are not the same there.
       const source = drawn.filter((d) => d.typed && !d.used && !d.begun && near(p, d)).sort((a, b) => away(p, a) - away(p, b))[0]
@@ -133,6 +140,13 @@ export function alreadyDrawn(posts: Post[], here: Drawn[]): Set<string> {
       source.used = true
       held.add(p.id)
     }
+  }
+  // Its words are not kept: a post nearer to it than to anything here that has no post of its own was its copy.
+  const alone = drawn.filter((d) => !d.used && !d.begun && !(d.status && !d.words && open.some((p) => held.has(p.id) && !p.words && near(p, d)))).map((d) => d.at)
+  for (const p of open) {
+    const nearest = (all: number[]) => Math.min(...all.map((at) => Math.abs(at - p.at)), Infinity)
+    const since = nearest(gone)
+    if (!held.has(p.id) && since <= REPLY_WINDOW && since <= nearest(alone)) held.add(p.id)
   }
   return held
 }
